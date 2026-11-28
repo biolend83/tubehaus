@@ -743,7 +743,7 @@ export async function shorts(page, m, alive) {
     loadingMore = true;
     try {
       // learned on this server from what you watch; popular Shorts if it has nothing yet
-      const r = await lib(`shorts/next?n=10&region=${REGION}&skip=${[...slides.keys()].slice(-200).join(",")}`, { quiet: true });
+      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys()].slice(-200).join(",")}`, { quiet: true });
       r.items.forEach((v) => addSlide(v.id));
       if (!r.items.length) throw 0;
     } catch {

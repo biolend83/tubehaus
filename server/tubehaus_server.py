@@ -2415,7 +2415,7 @@ SH_MAX_LEN = 180             # what counts as a Short among search results (seco
 
 def _sh_load():
     d = jload(_shorts_file(), {})
-    for k, v in (("ch", {}), ("kw", {}), ("seen", {}), ("names", {}), ("decayed", time.time())):
+    for k, v in (("ch", {}), ("kw", {}), ("seen", {}), ("names", {}), ("seeds", []), ("decayed", time.time())):
         d.setdefault(k, v)
     return d
 
@@ -2477,6 +2477,8 @@ def shorts_signal(b):
         for t in toks:
             d["kw"][t] = max(-SH_CAP, min(SH_CAP, d["kw"].get(t, 0) + e * 0.5))
         d["seen"][vid] = int(now)
+        if e >= 1.0:                                  # watched to the end or liked: YouTube's next Shorts after it
+            d["seeds"] = ([vid] + [x for x in d["seeds"] if x != vid])[:5]
         if len(d["seen"]) > 3000:
             for k in sorted(d["seen"], key=d["seen"].get)[:len(d["seen"]) - 3000]:
                 del d["seen"][k]
@@ -2500,7 +2502,7 @@ def _sh_item(v, src, tags=()):
     if not vid or not re.fullmatch(r"[\w-]{11}", vid):
         return None
     ln = int(v.get("lengthSeconds") or v.get("len") or 0)
-    if src not in ("sub", "chan") and not (0 < ln <= SH_MAX_LEN):
+    if src not in ("sub", "chan", "reel") and not (0 < ln <= SH_MAX_LEN):
         return None
     return {"id": vid, "title": v.get("title", ""), "author": v.get("author", ""), "authorId": v.get("authorId", ""),
             "views": v.get("viewCount", v.get("views")), "published": v.get("published") or 0, "len": ln, "src": src,
@@ -2534,9 +2536,26 @@ def _sh_channel(cid):
     return [_sh_item(x, "chan") for x in yt_feed["items"].get(cid, []) if x.get("short")]
 
 
-def shorts_candidates(d, region):
-    """Candidate pools: subscriptions, channels you like, words you like, what's popular."""
+def _sh_after(seed):
+    """The Shorts YouTube's own app plays after seed (its Shorts-only list, reel_watch_sequence), ids only.
+    The list's key is what the Shorts page carries, protobuf {1: id, 5: {3: 12}}, made here from the id."""
+    key = urllib.parse.quote(base64.b64encode(b"\x0a\x0b" + seed.encode() + b"\x2a\x02\x18\x0c").decode(), safe="")
+    client, cid, ua = ENG_PLAYERS[0]
+    d = it_call("reel/reel_watch_sequence", {"sequenceParams": key}, client, cid, ua, timeout=15)
+    out = []
+    for e in d.get("entries") or []:
+        vid = (((e or {}).get("command") or {}).get("reelWatchEndpoint") or {}).get("videoId")
+        if isinstance(vid, str) and VID_RE.fullmatch(vid) and vid != seed and vid not in out:
+            out.append(vid)
+    return [_sh_item({"videoId": v}, "reel") for v in out]
+
+
+def shorts_candidates(d, region, seeds=()):
+    """Candidate pools: YouTube's next Shorts after ones you finished or liked, subscriptions, channels you
+    like, words you like, what's popular."""
     pools = []
+    for vid in list(dict.fromkeys([s for s in seeds if VID_RE.fullmatch(s)] + d.get("seeds", [])))[:2]:
+        pools.append(_sh_pool("reel:" + vid, 1800, lambda vid=vid: _sh_after(vid)))
     with yt_lock:
         subs = list(_yt_load()["subs"])
     pools.append([_sh_item(x, "sub") for cid in subs for x in yt_feed["items"].get(cid, []) if x.get("short")])
@@ -2558,7 +2577,7 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None):
     now = now or time.time()
     skip = set(skip)
     seen = {k for k, t in d["seen"].items() if now - t < SH_SEEN_DAYS * 86400}
-    src_bonus = {"sub": 0.6, "chan": 0.4, "kw": 0.2, "pop": 0.0}
+    src_bonus = {"sub": 0.6, "reel": 0.8, "chan": 0.4, "kw": 0.2, "pop": 0.0}
     best = {}
     for v in items:
         if not v or v["id"] in skip or v["id"] in seen:
@@ -2580,17 +2599,18 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None):
             break
         if len(out) % 4 == 3 and explore:          # every 4th slot: something new
             e = explore.pop()
-            if e["id"] not in {x["id"] for x in out} and per_ch.get(e["authorId"], 0) < 2:
+            if e["id"] not in {x["id"] for x in out} and per_ch.get(e["authorId"] or e["id"], 0) < 2:
                 out.append(dict(e, why="new"))
-                per_ch[e["authorId"]] = per_ch.get(e["authorId"], 0) + 1
+                per_ch[e["authorId"] or e["id"]] = per_ch.get(e["authorId"] or e["id"], 0) + 1
                 if len(out) >= n:
                     break
-        if v["id"] in {x["id"] for x in out} or per_ch.get(v["authorId"], 0) >= 2:
+        ch = v["authorId"] or v["id"]                 # YouTube's next Shorts come without their channel
+        if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2:
             continue
         if d["ch"].get(v["authorId"], 0) <= -3:      # channels you keep swiping away
             continue
         out.append(dict(v, why=v.get("src")))
-        per_ch[v["authorId"]] = per_ch.get(v["authorId"], 0) + 1
+        per_ch[ch] = per_ch.get(ch, 0) + 1
     return out
 
 
@@ -2607,7 +2627,11 @@ def shorts_next(qs):
     else:
         with sh_lock:
             d = _sh_load()
-    items = [v for pool in shorts_candidates(d, region) for v in pool]
+    # seq=1: the Shorts player, which only needs ids (YouTube's next Shorts come without titles, so not
+    # on Home's shelf); seed: the Short it was opened on
+    seeds = [qs.get("seed", "")] if qs.get("seq") == "1" else []
+    pools = shorts_candidates(d, region, seeds) if qs.get("seq") == "1" else shorts_candidates(dict(d, seeds=[]), region)
+    items = [v for pool in pools for v in pool]
     return {"items": shorts_rank(d, items, n, skip),
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]), "keywords": len(d["kw"])}}
 
