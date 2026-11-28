@@ -329,6 +329,12 @@ class Playback(private val app: AppState) {
                     YtError.Kind.AGE -> tr("This video has an age check, and YouTube only shows it to a signed-in account. You can watch it on YouTube.")
                     else -> e.message
                 }
+                // in a playlist or the queue, one that can't play here gives way to the next after a moment
+                if ((e.kind == YtError.Kind.AGE || e.kind == YtError.Kind.UNAVAILABLE) && queue.isNotEmpty()) {
+                    error = (error ?: "") + "\n" + tr("Moving on to the next video")
+                    val at = v.id
+                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) skipNext() }
+                }
             } catch (e: Exception) {
                 error = e.message ?: e.toString()
             } finally {

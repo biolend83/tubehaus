@@ -418,6 +418,7 @@ private fun Shell(app: AppState) {
                         is Screen.Artist -> ArtistScreen(app, cur.id, cur.name)
                         is Screen.SettingsPage -> SettingsPageScreen(app, cur.key)
                         Screen.Stats -> StatsScreen(app)
+                        Screen.Recommended -> HomeScreen(app)
                     } }
                   }
                 }

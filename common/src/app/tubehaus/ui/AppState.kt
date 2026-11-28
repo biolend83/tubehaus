@@ -50,6 +50,8 @@ sealed interface Screen {
     data class SettingsPage(val key: String) : Screen
     /** Settings → Wellbeing: watch time by day, channel and month */
     data object Stats : Screen
+    /** the TV home's recommendations as a page of their own, more coming as you go down */
+    data object Recommended : Screen
 }
 
 /** the screens a tab opens: going to one starts over from it (Music and Live are tabs at the top on phones) */
