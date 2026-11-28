@@ -1901,3 +1901,12 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .snd-sleep:empty { display: none; }
 .snd-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 @media (max-width: 520px) { .snd .sx-range input { width: 130px; } .snd-band input { height: 110px; } }
+
+/* a download the server is still getting, after its dialog was closed (core.js dlPill) */
+#dlpill { position: fixed; left: 16px; bottom: 16px; z-index: 60; display: flex; align-items: center; gap: 8px; max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 14px; border-radius: 12px; background: var(--bg2, #222); color: var(--fg, #fff); box-shadow: 0 4px 18px rgba(0,0,0,.3); cursor: pointer; overflow: hidden; font-size: 13px; }
+#dlpill span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dlpill b { font-weight: 600; white-space: nowrap; }
+#dlpill i { font-style: normal; opacity: .7; }
+#dlpill em { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent, #f00); transition: width .4s; }
+@media (max-width: 700px) { #dlpill { bottom: 72px; } }

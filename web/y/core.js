@@ -455,6 +455,20 @@ function atrack(f) {
   const kind = x.acont || (t.isDefault ? "original" : Object.keys(t).length ? "dubbed" : "");
   return { id: t.id || (lang ? `${lang}.${kind}` : ""), lang, kind, orig: kind === "original" || !!t.isDefault || !lang, drc: x.drc === "1", name: t.displayName || "" };
 }
+// downloads the server is still getting, shown in a small bar at the bottom once their dialog is closed
+const dlJobs = new Map();
+function dlPill() {
+  let p = $("#dlpill");
+  const open = [...dlJobs.values()].filter((j) => !j.box.isConnected);
+  if (!open.length) { p?.remove(); return; }
+  if (!p) {
+    p = el(`<div id="dlpill" role="status"></div>`);
+    p.onclick = () => { const k = [...dlJobs.values()].pop(); if (k?.keep) navigate("/feed/saved"); };
+    document.body.append(p);
+  }
+  const j = open[open.length - 1];
+  p.innerHTML = `${icon("download", "sm")}<span>${esc(j.name)}</span><b>${j.text}</b>${open.length > 1 ? `<i>+${open.length - 1}</i>` : ""}<em style="width:${j.pct}%"></em>`;
+}
 // follow the server job and download the file when it is done (keeps going if the dialog is closed)
 function watchDl(job, box, keep) {
   const prog = box.querySelector(".dlprog");
@@ -462,10 +476,14 @@ function watchDl(job, box, keep) {
   const tick = async () => {
     let s;
     try { s = await api(`/api/p/yt/dl?job=${job}`, { quiet: true }); } catch { return setTimeout(tick, 3000); }
+    const text = s.status === "merge" ? $t("영상과 소리를 합치는 중...") : s.status === "done" ? (keep ? $t("서버에 보관했어요") : $t("완료! 저장을 시작해요")) : s.status === "error" ? $tMsg(s.err) : `${$t("서버가 받는 중 {0}%", Math.floor(s.pct))}`;
     if (box.isConnected) {
       box.querySelector(".dlbar i").style.width = s.pct + "%";
-      box.querySelector(".dltxt").textContent = s.status === "merge" ? $t("영상과 소리를 합치는 중...") : s.status === "done" ? (keep ? $t("서버에 보관했어요") : $t("완료! 저장을 시작해요")) : s.status === "error" ? $tMsg(s.err) : `${$t("서버가 받는 중 {0}%", Math.floor(s.pct))}`;
+      box.querySelector(".dltxt").textContent = text;
     }
+    if (s.status === "done" || s.status === "error") dlJobs.delete(job);
+    else dlJobs.set(job, { box, keep, name: s.name || "", pct: Math.floor(s.pct || 0), text: s.status === "merge" ? text : Math.floor(s.pct || 0) + "%" });
+    dlPill();
     if (s.status === "error") { toast($t("저장 실패: ") + $tMsg(s.err || "")); return; }
     if (s.status === "done" && s.warn) toast($tMsg(s.warn));
     if (s.status !== "done") return setTimeout(tick, 1500);
