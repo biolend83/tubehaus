@@ -41,6 +41,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -197,6 +198,7 @@ fun App(app: AppState) {
                                 app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
                                 else -> Shell(app)
                             }
+                            OpeningIntro(app)
                         }
                     }
                     if (!app.extra) LaunchedEffect(Unit) {
@@ -611,6 +613,55 @@ fun HouseMark(modifier: Modifier = Modifier) {
             drawPath(house, Color(0xFF2DD4BF))
             drawPath(door, Color(0xFF14283F))
             drawPath(play, Color.White)
+        }
+    }
+}
+
+/** shown once per start of the app (not again when the language or the TV look rebuilds the page) */
+private var introDone = false
+
+/**
+ * The opening, as YouTube's app does it: the house springs up in the middle of a plain page, the name comes
+ * in beside it, then it all lifts away and fades to the page (already loading underneath). Under a second.
+ */
+@Composable
+private fun OpeningIntro(app: AppState) {
+    if (introDone) return
+    val mark = remember { Animatable(0f) }
+    val name = remember { Animatable(0f) }
+    val away = remember { Animatable(0f) }
+    var gone by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // a small TV stick: a short, plain fade
+        if (app.platform.weak) { mark.snapTo(1f); name.snapTo(1f); delay(250); away.animateTo(1f, tween(250)) }
+        else {
+            launch { mark.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 380f)) }
+            delay(160)
+            name.animateTo(1f, tween(260, easing = Motion.emphasizedIn))
+            delay(260)
+            away.animateTo(1f, tween(320, easing = Motion.emphasizedOut))
+        }
+        introDone = true
+        gone = true
+    }
+    if (gone) return
+    val c = MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = 1f - away.value }.background(c.background)
+            // nothing under it takes a tap while it shows
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.graphicsLayer { val k = 1f + 0.12f * away.value; scaleX = k; scaleY = k; translationY = -24.dp.toPx() * away.value },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HouseMark(Modifier.size(width = 52.dp, height = 44.dp).graphicsLayer {
+                val k = 0.4f + 0.6f * mark.value; scaleX = k; scaleY = k; alpha = mark.value.coerceIn(0f, 1f)
+            })
+            Text("TubeHaus", Modifier.padding(start = 10.dp).graphicsLayer {
+                alpha = name.value; translationX = -14.dp.toPx() * (1f - name.value)
+            }, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, letterSpacing = (-1.2).sp, color = c.onBackground)
         }
     }
 }
