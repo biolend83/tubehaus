@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
@@ -445,9 +446,25 @@ private fun Screen.lit(root: Screen?): Boolean = when {
 }
 
 /**
+ * The tabs that open up from a tab of the phone's bottom bar, as in Toss: tapping Library turns the bar
+ * into a back button and Library's own pages, and the back button brings the tabs back.
+ */
+@Composable
+private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
+    Screen.Library -> listOfNotNull(
+        Tab(Screen.Library, tr("Library"), Sym.VideoLibrary.fill, Sym.VideoLibrary.outline),
+        Tab(Screen.History, tr("History"), Sym.History.fill, Sym.History.outline),
+        Tab(Screen.Local("wl"), tr("Later"), Sym.WatchLater.fill, Sym.WatchLater.outline),
+        Tab(Screen.Local("likes"), tr("Likes"), Sym.ThumbUp.fill, Sym.ThumbUp.outline),
+        if (app.platform.canDownload) Tab(Screen.Downloads, tr("Downloads"), Sym.DownloadForOffline.fill, Sym.DownloadForOffline.outline) else null,
+    )
+    else -> null
+}
+
+/**
  * The phone's bottom bar as the web app 1.0 draws it: no line on top, the icons and small labels close
  * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
- * of Home's top tabs here.
+ * of Home's top tabs here. A tab with pages of its own (Library) opens up into them, see [subTabs].
  */
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
@@ -455,59 +472,102 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     // the cards and glass looks: the bar floats, a rounded pill a little above the bottom edge
     val look = LocalLook.current
     val pillShape = RoundedCornerShape(30.dp)
+    val sub = subTabs(app, root)
+    // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
+    val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
     Column(Modifier.fillMaxWidth().background(c.background).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
         // the 1.5 design: flat along the bottom with a hairline on top, as YouTube's
         if (look == 3) HorizontalDivider(color = c.outline, thickness = 0.5.dp)
-        val soft = accentSoft
-        Row(
+        Box(
             Modifier.fillMaxWidth().let {
                 if (look == 0 || look == 3) it else it.padding(horizontal = 14.dp, vertical = 6.dp).clip(pillShape)
                     .background(c.surfaceContainerHigh)
                     .border(1.dp, if (look == 2) (if (c.background.luminance() < 0.5f) Color(0x1FFFFFFF) else Color.White) else Color.Transparent, pillShape)
             }.height(58.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (t in tabs(app, phone = true)) {
-                val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
-                // pressed as in YouTube's app: a grey circle swells behind the icon, which dips and
-                // springs back when let go
-                val touch = remember { MutableInteractionSource() }
-                val pressed by touch.collectIsPressedAsState()
-                val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                val dip by animateFloatAsState(if (pressed) 0.86f else 1f,
-                    if (pressed) tween(Motion.SHORT) else spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
-                val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
-                val ink = c.onSurface
-                // the pill behind the open tab grows in with a little spring (the web's navPop)
-                val pill by animateFloatAsState(if (sel) 1f else 0f,
-                    if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); app.go(t.screen) }),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
-                            if (shade > 0f) drawRoundRect(ink.copy(alpha = shade), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
-                            if (pill > 0.01f) {
-                                val p = pill.coerceAtMost(1.15f)
-                                val w = size.width * (0.6f + 0.4f * p); val h = size.height * (0.82f + 0.18f * p)
-                                drawRoundRect(soft.copy(alpha = soft.alpha * pill.coerceIn(0f, 1f)), topLeft = Offset((size.width - w) / 2, (size.height - h) / 2),
-                                    size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
-                            }
-                        },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
-                            tint = if (sel) c.onSurface else c.onSurfaceVariant)
+            // opening up slides the pages in from the right over the tabs; the back button slides them out again
+            androidx.compose.animation.AnimatedContent(
+                targetState = sub != null,
+                transitionSpec = {
+                    val dir = if (targetState) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it * dir / 3 } + fadeIn(tween(Motion.MEDIUM)))
+                        .togetherWith(androidx.compose.animation.slideOutHorizontally(tween(Motion.SHORT, easing = Motion.emphasizedOut)) { -it * dir / 3 } + fadeOut(tween(Motion.SHORT)))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "bar",
+            ) { open ->
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    if (open && sub != null) {
+                        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                        val firstTab = tabs(app, phone = true).first().screen
+                        // the round back button at the left end, as Toss's
+                        Box(
+                            Modifier.padding(start = 8.dp, end = 4.dp).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(c.onSurface.copy(alpha = 0.08f))
+                                .clickable(role = Role.Button, onClickLabel = tr("Back")) {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                                    app.go(firstTab)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Sym.ArrowBack.outline, tr("Back"), Modifier.size(22.dp), tint = c.onSurface) }
+                        for (t in sub) BarTab(t, sel = t.screen == top) { app.goUnder(root!!, t.screen) }
+                    } else {
+                        for (t in tabs(app, phone = true)) {
+                            val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
+                            BarTab(t, sel) { app.go(t.screen) }
+                        }
                     }
-                    Text(t.label, fontSize = 11.sp, maxLines = 1, color = if (sel) c.onSurface else c.onSurfaceVariant,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(top = 3.dp))
                 }
             }
         }
     }
 }
+
+/**
+ * One tab of the phone's bar. Pressed as in YouTube's app: a grey circle swells behind the icon, which
+ * dips and springs back when let go; the open one sits in a soft teal pill that grows in with a little
+ * spring (the web's navPop).
+ */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val soft = accentSoft
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val dip by animateFloatAsState(if (pressed) 0.86f else 1f,
+        if (pressed) tween(Motion.SHORT) else spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
+    val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
+    val ink = c.onSurface
+    val pill by animateFloatAsState(if (sel) 1f else 0f,
+        if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
+    Column(
+        Modifier.weight(1f).fillMaxHeight()
+            .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onClick()
+            }),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
+                if (shade > 0f) drawRoundRect(ink.copy(alpha = shade), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                if (pill > 0.01f) {
+                    val p = pill.coerceAtMost(1.15f)
+                    val w = size.width * (0.6f + 0.4f * p); val h = size.height * (0.82f + 0.18f * p)
+                    drawRoundRect(soft.copy(alpha = soft.alpha * pill.coerceIn(0f, 1f)), topLeft = Offset((size.width - w) / 2, (size.height - h) / 2),
+                        size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
+                tint = if (sel) c.onSurface else c.onSurfaceVariant)
+        }
+        Text(t.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
+            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp))
+    }
+}
+
 
 /** A quieter item at the bottom of the side menu (Resume, Settings): a smaller icon and label */
 @Composable

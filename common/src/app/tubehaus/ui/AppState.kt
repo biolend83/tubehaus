@@ -239,6 +239,17 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         stack.add(s)
     }
 
+    /**
+     * Opens [s] as one of the pages of the tab [root] (the phone's opened-up bar): the tab stays
+     * underneath, so Back from it returns to the tab.
+     */
+    fun goUnder(root: Screen, s: Screen) {
+        if (s == root) { go(root); return }
+        ahead.clear()
+        lastMove = if (stack.firstOrNull() == root) 1 else 0
+        stack.clear(); stack.add(root); stack.add(s)
+    }
+
     /** false when there is nowhere to go back to (the app may close) */
     /** the TV's pages: Back first moves to the menu, and on Home asks to be pressed again (TvApp) */
     var tvBack: (() -> Boolean)? = null
