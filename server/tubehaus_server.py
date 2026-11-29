@@ -3638,7 +3638,8 @@ def _ejs_ready():
                 for variant in ("tv-player-ias.vflset/tv-player-ias.js", "player_ias.vflset/en_US/base.js"):
                     try:
                         js = get("https://www.youtube.com/s/player/%s/%s" % (pid, variant), 30).decode()
-                        sts = re.search(r"signatureTimestamp[=:](\d+)", js).group(1)
+                        # more than 5 digits ("tcl" player) is cut to the first 5, as yt-dlp does (#18126)
+                        sts = re.search(r"signatureTimestamp[=:](\d+)", js).group(1)[:5]
                         if _ejs_run("load", js, pre) == "ok":
                             break
                     except Exception:
