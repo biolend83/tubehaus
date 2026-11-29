@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -131,6 +133,7 @@ fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
     val lang = settings.lang.ifEmpty { "en" }
     L.lang = lang
+    Sym.apple = app.platform.name == "ios"
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
@@ -383,6 +386,10 @@ private fun Shell(app: AppState) {
               Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { floatArea = it }) {
                 NearbyAsk(app)
                 AutoSaveRunner(app)
+                // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
+                val edge = remember { Animatable(0f) }
+                val edgeScope = rememberCoroutineScope()
+                val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && cur !is Screen.Watch && cur !is Screen.Shorts
                 key(cur) {
                   // a new page fades in: going forward it slides in from the right, going back from the
                   // left, a tab settles from a touch smaller (not the watch page or Shorts: a video
@@ -390,13 +397,47 @@ private fun Shell(app: AppState) {
                   val move = remember { app.lastMove }
                   val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts) 1f else 0f) }
                   LaunchedEffect(Unit) { shown.animateTo(1f, if (move == 0) tween(400, easing = Motion.out) else tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) }
-                  Box(Modifier.fillMaxSize().graphicsLayer {
+                  Box(Modifier.fillMaxSize().then(if (swipeBack) Modifier.pointerInput(Unit) {
+                      val edgeW = 22.dp.toPx()
+                      awaitEachGesture {
+                          val down = awaitFirstDown(requireUnconsumed = false)
+                          if (down.position.x > edgeW) return@awaitEachGesture
+                          var x = 0f
+                          val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                          while (true) {
+                              val e = awaitPointerEvent()
+                              val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                              if (!ch.pressed) break
+                              x = (x + ch.position.x - ch.previousPosition.x).coerceAtLeast(0f)
+                              vt.addPosition(ch.uptimeMillis, ch.position)
+                              ch.consume()
+                              edgeScope.launch { edge.snapTo(x) }
+                          }
+                          val fling = vt.calculateVelocity().x
+                          edgeScope.launch {
+                              if (x > size.width / 3f || fling > 900f) {
+                                  edge.animateTo(size.width.toFloat(), tween(Motion.SHORT, easing = Motion.out))
+                                  app.back()
+                                  edge.snapTo(0f)
+                              } else edge.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 500f))
+                          }
+                      }
+                  } else Modifier).graphicsLayer {
+                      translationX = edge.value
+                      // Android's predictive back: the page draws in a little and leans away from the edge being swiped
+                      val peek = if (app.stack.size > 1) app.backPeek else 0f
+                      if (peek > 0f) {
+                          val k = 1f - 0.1f * peek
+                          scaleX = k; scaleY = k
+                          translationX += (if (app.backFromRight) -1f else 1f) * 20.dp.toPx() * peek
+                          shape = RoundedCornerShape(28.dp * peek); clip = true
+                      }
                       val rest = 1f - shown.value
                       alpha = shown.value
                       when (move) {
                           // the music player rises from the mini player, as a sheet
-                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX = rest * 40.dp.toPx()
-                          -1 -> translationX = -rest * 24.dp.toPx()
+                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX += rest * 40.dp.toPx()
+                          -1 -> translationX += -rest * 24.dp.toPx()
                           // a tab: the page rises in a little, as on the web
                           else -> translationY = rest * 10.dp.toPx()
                       }
@@ -476,9 +517,12 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     val sub = subTabs(app, root)
     // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
     val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
-    // flat along the bottom, a shade lighter than the page and no line on top; roomy, with big icons and labels
-    Column(Modifier.fillMaxWidth().background(c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(60.dp)) {
+    // Android: flat along the bottom, a shade lighter than the page, roomy, the open tab in a grey pill.
+    // iPhone: Apple's tab bar as YouTube's iOS app has it, a hairline on top, smaller labels, no pill
+    val apple = app.platform.name == "ios"
+    Column(Modifier.fillMaxWidth().background(if (apple) c.background.copy(alpha = 0.96f) else c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
+        if (apple) HorizontalDivider(thickness = 0.5.dp, color = c.outlineVariant.copy(alpha = 0.6f))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(if (apple) 50.dp else 60.dp)) {
             // opening up slides the pages in from the right over the tabs; the back button slides them out again
             androidx.compose.animation.AnimatedContent(
                 targetState = sub != null,
@@ -532,7 +576,8 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
         if (pressed) tween(Motion.SHORT) else spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
     val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
     val ink = c.onSurface
-    val pill by animateFloatAsState(if (sel) 1f else 0f,
+    val apple = LocalPlatform.current.name == "ios"
+    val pill by animateFloatAsState(if (sel && !apple) 1f else 0f,
         if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
     Column(
         Modifier.weight(1f).fillMaxHeight()
@@ -557,8 +602,8 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
             Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
                 tint = if (sel) c.onSurface else c.onSurfaceVariant)
         }
-        Text(t.label, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
-            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp))
+        Text(t.label, fontSize = if (apple) 10.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
+            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else 3.dp, start = 2.dp, end = 2.dp))
     }
 }
 

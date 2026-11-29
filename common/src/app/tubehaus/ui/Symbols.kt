@@ -21,6 +21,12 @@ class Symbol(val outline: ImageVector, val fill: ImageVector)
 private fun pair(name: String, mirror: Boolean, o: String, f: String) = Symbol(sym(name, o, mirror), sym(name + "Fill", f, mirror))
 
 object Sym {
+    /** iPhone and iPad: Apple's own back sign (a chevron) instead of Android's arrow, as YouTube's iOS app has it */
+    @kotlin.concurrent.Volatile var apple = false
+    val ChevronLeft by lazy { pair("chevron_left", true,
+        "M456-480 612-636q11-11 11-28t-11-28q-11-11-28-11t-28 11L372-508q-6 6-8.5 13t-2.5 15q0 8 2.5 15t8.5 13l184 184q11 11 28 11t28-11q11-11 11-28t-11-28L456-480Z",
+        "M456-480 612-636q11-11 11-28t-11-28q-11-11-28-11t-28 11L372-508q-6 6-8.5 13t-2.5 15q0 8 2.5 15t8.5 13l184 184q11 11 28 11t28-11q11-11 11-28t-11-28L456-480Z") }
+    val ArrowBack: Symbol get() = if (apple) ChevronLeft else materialBack
     val ChevronRight by lazy { pair("chevron_right", true,
         "M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z",
         "M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z") }
@@ -36,7 +42,7 @@ object Sym {
     val DragHandle by lazy { pair("drag_handle", false,
         "M200-360q-17 0-28.5-11.5T160-400q0-17 11.5-28.5T200-440h560q17 0 28.5 11.5T800-400q0 17-11.5 28.5T760-360H200Zm0-160q-17 0-28.5-11.5T160-560q0-17 11.5-28.5T200-600h560q17 0 28.5 11.5T800-560q0 17-11.5 28.5T760-520H200Z",
         "M200-360q-17 0-28.5-11.5T160-400q0-17 11.5-28.5T200-440h560q17 0 28.5 11.5T800-400q0 17-11.5 28.5T760-360H200Zm0-160q-17 0-28.5-11.5T160-560q0-17 11.5-28.5T200-600h560q17 0 28.5 11.5T800-560q0 17-11.5 28.5T760-520H200Z") }
-    val ArrowBack by lazy { pair("arrow_back", true,
+    private val materialBack by lazy { pair("arrow_back", true,
         "m313-440 196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z",
         "m313-440 196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z") }
     val ThumbUp by lazy { pair("thumb_up", false,

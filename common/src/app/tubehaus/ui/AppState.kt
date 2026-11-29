@@ -206,6 +206,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** how the last page change went, for its animation: 1 forward, -1 back, 0 to a tab */
     var lastMove = 0
+    /** Android 14+'s back gesture under way (predictive back): 0..1 how far, and from which side; the page shrinks to it */
+    var backPeek by mutableStateOf(0f)
+    var backFromRight by mutableStateOf(false)
     /** counts taps on the tab that is already open: its list goes back to the top (Refreshable) */
     var reselect by androidx.compose.runtime.mutableIntStateOf(0)
         private set
