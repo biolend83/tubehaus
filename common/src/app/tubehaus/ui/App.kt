@@ -112,10 +112,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Net
@@ -466,29 +462,28 @@ private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
 }
 
 /**
- * The phone's bottom bar as a floating piece of glass (Apple's Liquid Glass): a rounded pill with light
- * along its top edge and a bright rim, and the open tab in a drop of glass that flows to the next one,
- * stretching as it goes. A tab with pages of its own (Music) opens up into them, see [subTabs].
+ * The phone's bottom bar as the web app 1.0 draws it: no line on top, the icons and small labels close
+ * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
+ * of Home's top tabs here. A tab with pages of its own (Music) opens up into them, see [subTabs].
  */
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
     val c = MaterialTheme.colorScheme
-    val dark = c.background.luminance() < 0.5f
-    val pill = RoundedCornerShape(50)
+    // the cards and glass looks: the bar floats, a rounded pill a little above the bottom edge
+    val look = LocalLook.current
+    val pillShape = RoundedCornerShape(30.dp)
     val sub = subTabs(app, root)
     // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
     val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
-    val main = tabs(app, phone = true)
-    val firstTab = main.first().screen
     Column(Modifier.fillMaxWidth().background(c.background).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
+        // the 1.5 design: flat along the bottom with a hairline on top, as YouTube's
+        if (look == 3) HorizontalDivider(color = c.outline, thickness = 0.5.dp)
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).height(64.dp)
-                .shadow(18.dp, pill, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.5f))
-                .clip(pill)
-                .background(if (dark) c.surfaceContainerHigh.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.92f))
-                // the glass: a sheen over the top half and a rim that is bright above and fades below
-                .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.10f else 0.6f), 0.5f to Color.Transparent))
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.32f else 0.9f), Color.White.copy(alpha = if (dark) 0.05f else 0.3f))), pill),
+            Modifier.fillMaxWidth().let {
+                if (look == 0 || look == 3) it else it.padding(horizontal = 14.dp, vertical = 6.dp).clip(pillShape)
+                    .background(c.surfaceContainerHigh)
+                    .border(1.dp, if (look == 2) (if (c.background.luminance() < 0.5f) Color(0x1FFFFFFF) else Color.White) else Color.Transparent, pillShape)
+            }.height(58.dp),
         ) {
             // opening up slides the pages in from the right over the tabs; the back button slides them out again
             androidx.compose.animation.AnimatedContent(
@@ -501,23 +496,27 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                 modifier = Modifier.fillMaxSize(),
                 label = "bar",
             ) { open ->
-                if (open && sub != null) {
-                    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                    GlassTabs(sub, sub.indexOfFirst { it.screen == top }, lead = {
-                        // the round back button at the left end, a smaller drop of glass (Toss's)
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    if (open && sub != null) {
+                        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                        val firstTab = tabs(app, phone = true).first().screen
+                        // the round back button at the left end, as Toss's
                         Box(
-                            Modifier.padding(start = 8.dp, end = 2.dp).size(46.dp).clip(CircleShape)
-                                .background(c.onSurface.copy(alpha = if (dark) 0.1f else 0.06f))
-                                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.28f else 0.9f), Color.Transparent)), CircleShape)
+                            Modifier.padding(start = 8.dp, end = 4.dp).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(c.onSurface.copy(alpha = 0.08f))
                                 .clickable(role = Role.Button, onClickLabel = tr("Back")) {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
                                     app.go(firstTab)
                                 },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Sym.ArrowBack.outline, tr("Back"), Modifier.size(22.dp), tint = c.onSurface) }
-                    }) { t -> app.goUnder(root!!, t.screen) }
-                } else {
-                    GlassTabs(main, main.indexOfFirst { it.screen.lit(root) || (it.screen == Screen.Home && root == Screen.Subs) }) { t -> app.go(t.screen) }
+                        for (t in sub) BarTab(t, sel = t.screen == top) { app.goUnder(root!!, t.screen) }
+                    } else {
+                        for (t in tabs(app, phone = true)) {
+                            val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
+                            BarTab(t, sel) { app.go(t.screen) }
+                        }
+                    }
                 }
             }
         }
@@ -525,80 +524,39 @@ private fun PhoneBar(app: AppState, root: Screen?) {
 }
 
 /**
- * A row of tabs with the open one in a drop of glass. The drop flows to the tab picked: it springs
- * across and stretches with its speed, then settles round (a liquid more than a sliding box).
- */
-@Composable
-private fun GlassTabs(tabs: List<Tab>, sel: Int, lead: (@Composable () -> Unit)? = null, onPick: (Tab) -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val dark = c.background.luminance() < 0.5f
-    val d = LocalDensity.current
-    // where each tab sits in the row: its left edge and width
-    val spots = remember(tabs.size) { androidx.compose.runtime.mutableStateMapOf<Int, Pair<Float, Float>>() }
-    val x = remember { Animatable(0f) }
-    val w = remember { Animatable(0f) }
-    var placed by remember { mutableStateOf(false) }
-    val target = spots[sel]
-    LaunchedEffect(target) {
-        val t = target ?: return@LaunchedEffect
-        if (!placed) { x.snapTo(t.first); w.snapTo(t.second); placed = true; return@LaunchedEffect }
-        launch { x.animateTo(t.first, spring(dampingRatio = 0.68f, stiffness = 320f)) }
-        launch { w.animateTo(t.second, spring(dampingRatio = 0.6f, stiffness = 260f)) }
-    }
-    val fill = if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.07f)
-    val rimTop = Color.White.copy(alpha = if (dark) 0.42f else 0.95f)
-    val rimLow = Color.White.copy(alpha = if (dark) 0.06f else 0.35f)
-    Box(Modifier.fillMaxSize().padding(horizontal = 5.dp)) {
-        Spacer(Modifier.matchParentSize().drawBehind {
-            if (sel < 0 || !placed) return@drawBehind
-            // moving fast, the drop draws out long and a little thin, as a drop of water does
-            val stretch = (kotlin.math.abs(x.velocity) * 0.035f).coerceAtMost(28.dp.toPx())
-            val inset = 3.dp.toPx()
-            val h = size.height - 2 * 5.dp.toPx() - stretch * 0.15f
-            val left = x.value + inset - stretch / 2
-            val width = w.value - 2 * inset + stretch
-            val topY = (size.height - h) / 2
-            val r = androidx.compose.ui.geometry.CornerRadius(h / 2)
-            drawRoundRect(fill, Offset(left, topY), androidx.compose.ui.geometry.Size(width, h), r)
-            // the light on the drop: brighter above, as on the bar
-            drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.12f else 0.5f), Color.Transparent), startY = topY, endY = topY + h * 0.6f),
-                Offset(left, topY), androidx.compose.ui.geometry.Size(width, h), r)
-            drawRoundRect(Brush.verticalGradient(listOf(rimTop, rimLow), startY = topY, endY = topY + h), Offset(left, topY),
-                androidx.compose.ui.geometry.Size(width, h), r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-        })
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            lead?.invoke()
-            tabs.forEachIndexed { i, t ->
-                BarTab(t, i == sel, Modifier.onPlaced { spots[i] = it.positionInParent().x to it.size.width.toFloat() }) { onPick(t) }
-            }
-        }
-    }
-}
-
-/**
  * One tab of the phone's bar. Pressed as in YouTube's app: a grey circle swells behind the icon, which
- * dips and springs back when let go; the open one is drawn bold over the drop of glass ([GlassTabs]).
+ * dips and springs back when let go; the open one sits in a soft teal pill that grows in with a little
+ * spring (the web's navPop).
  */
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val soft = accentSoft
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val dip by animateFloatAsState(if (pressed) 0.86f else 1f,
         if (pressed) tween(Motion.SHORT) else spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
-    val shade by animateFloatAsState(if (pressed) 0.10f else 0f, tween(if (pressed) 90 else Motion.LONG))
+    val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
     val ink = c.onSurface
+    val pill by animateFloatAsState(if (sel) 1f else 0f,
+        if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
     Column(
-        Modifier.weight(1f).fillMaxHeight().then(modifier)
+        Modifier.weight(1f).fillMaxHeight()
             .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = {
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onClick()
             }),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            Modifier.size(width = 52.dp, height = 28.dp).drawBehind {
+            Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
                 if (shade > 0f) drawRoundRect(ink.copy(alpha = shade), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                if (pill > 0.01f) {
+                    val p = pill.coerceAtMost(1.15f)
+                    val w = size.width * (0.6f + 0.4f * p); val h = size.height * (0.82f + 0.18f * p)
+                    drawRoundRect(soft.copy(alpha = soft.alpha * pill.coerceIn(0f, 1f)), topLeft = Offset((size.width - w) / 2, (size.height - h) / 2),
+                        size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+                }
             },
             contentAlignment = Alignment.Center,
         ) {
@@ -606,7 +564,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
                 tint = if (sel) c.onSurface else c.onSurfaceVariant)
         }
         Text(t.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
-            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp))
+            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp))
     }
 }
 
