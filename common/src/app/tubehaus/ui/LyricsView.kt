@@ -189,14 +189,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
 @Composable
 private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color, style: androidx.compose.ui.text.TextStyle, soft: Int, flat: Color? = null, tap: () -> Unit) {
     val lit by animateFloatAsState(if (on) 1f else 0f, tween(420, easing = Motion.standard))
-    if (flat != null) {
-        // Spotify's: the line turns white as it starts, and stays white once sung
-        val col by androidx.compose.animation.animateColorAsState(if (on || past) ink else flat, tween(300, easing = Motion.standard), label = "line")
-        Text(r.text, style = style, color = col,
-            modifier = Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, indication = null, onClick = tap)
-                .padding(horizontal = 24.dp, vertical = 2.dp))
-        return
-    }
+    // over the cover's colour: the lines to come in a pale tint of it, the sung ones white (still filling as sung)
+    val col by androidx.compose.animation.animateColorAsState(if (flat == null || on || past) ink else flat, tween(300, easing = Motion.standard), label = "line")
     // depth: the further a line is from the sung one, the softer (up to four lines away), eased in and out
     val blurPx = with(androidx.compose.ui.platform.LocalDensity.current) { 0.9.dp.toPx() }
     val blur by animateFloatAsState(soft.coerceAtMost(4) * blurPx, tween(600, easing = Motion.standard))
@@ -206,7 +200,7 @@ private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color
     val span = remember(r) { minOf(r.end - r.ms - 120, r.text.length * 230L + 500).coerceAtLeast(400) }
     val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
     Text(
-        r.text, style = style, color = ink,
+        r.text, style = style, color = col,
         onTextLayout = { layout = it },
         modifier = Modifier.fillMaxWidth()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = tap)
@@ -214,7 +208,7 @@ private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color
             .graphicsLayer {
                 scaleX = grow; scaleY = grow
                 transformOrigin = TransformOrigin(0f, 0.5f)
-                alpha = (if (past) 0.38f else 0.5f) + (1f - (if (past) 0.38f else 0.5f)) * lit
+                alpha = if (flat != null) 1f else (if (past) 0.38f else 0.5f) + (1f - (if (past) 0.38f else 0.5f)) * lit
                 // whole pixels, so an easing blur reuses a few effects instead of one each frame
                 val b = blur.roundToInt()
                 renderEffect = if (b > 0) androidx.compose.ui.graphics.BlurEffect(b.toFloat(), b.toFloat(), androidx.compose.ui.graphics.TileMode.Decal) else null
