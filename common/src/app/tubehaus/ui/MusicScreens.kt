@@ -936,7 +936,8 @@ fun rememberCoverTone(s: Song?): Color {
     var tone by remember(url) { mutableStateOf(toneCache[url]) }
     if (url.isNotEmpty() && tone == null) {
         val ctx = coil3.compose.LocalPlatformContext.current
-        val req = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).size(24, 24).memoryCacheKey("$url#tone").build() }
+        val plat = LocalPlatform.current
+        val req = remember(url) { coil3.request.ImageRequest.Builder(ctx).let { plat.readableImage(it) }.data(url).size(24, 24).memoryCacheKey("$url#tone").build() }
         val painter = coil3.compose.rememberAsyncImagePainter(req)
         val ps by painter.state.collectAsState()
         val density = LocalDensity.current
@@ -944,10 +945,10 @@ fun rememberCoverTone(s: Song?): Color {
             val p = (ps as? coil3.compose.AsyncImagePainter.State.Success)?.painter ?: return@LaunchedEffect
             val n = 12
             val bmp = androidx.compose.ui.graphics.ImageBitmap(n, n)
-            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(density, androidx.compose.ui.unit.LayoutDirection.Ltr,
-                androidx.compose.ui.graphics.Canvas(bmp), androidx.compose.ui.geometry.Size(n.toFloat(), n.toFloat())) { with(p) { draw(size) } }
+            // never let the colour pick take the app down: a picture that cannot be read just keeps the plain colour
             val px = IntArray(n * n)
-            bmp.readPixels(px)
+            try { androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(density, androidx.compose.ui.unit.LayoutDirection.Ltr,
+                androidx.compose.ui.graphics.Canvas(bmp), androidx.compose.ui.geometry.Size(n.toFloat(), n.toFloat())) { with(p) { draw(size) } }; bmp.readPixels(px) } catch (e: Throwable) { toneCache[url] = fallback; tone = fallback; return@LaunchedEffect }
             var r = 0.0; var g = 0.0; var b = 0.0; var w = 0.0
             for (x in px) {
                 val R = (x shr 16 and 255) / 255.0; val G = (x shr 8 and 255) / 255.0; val B = (x and 255) / 255.0

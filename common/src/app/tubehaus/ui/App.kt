@@ -474,7 +474,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
     // flat along the bottom, a shade lighter than the page and no line on top; roomy, with big icons and labels
     Column(Modifier.fillMaxWidth().background(c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(72.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(60.dp)) {
             // opening up slides the pages in from the right over the tabs; the back button slides them out again
             androidx.compose.animation.AnimatedContent(
                 targetState = sub != null,
@@ -492,7 +492,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                         val firstTab = tabs(app, phone = true).first().screen
                         // the round back button at the left end, as Toss's
                         Box(
-                            Modifier.padding(start = 8.dp, end = 4.dp).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            Modifier.padding(start = 8.dp, end = 4.dp).size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                 .background(c.onSurface.copy(alpha = 0.08f))
                                 .clickable(role = Role.Button, onClickLabel = tr("Back")) {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
@@ -539,7 +539,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
     ) {
         // the open tab sits in a plain grey pill that grows in; pressing one shades it the same way
         Box(
-            Modifier.size(width = 64.dp, height = 36.dp).drawBehind {
+            Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
                 val a = maxOf(pill.coerceIn(0f, 1f) * 0.14f, shade)
                 if (a > 0.005f) {
                     val p = pill.coerceIn(0f, 1.1f)
@@ -550,11 +550,11 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
             },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (sel) t.on else t.off, null, Modifier.size(26.dp).graphicsLayer { scaleX = dip; scaleY = dip },
+            Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
                 tint = if (sel) c.onSurface else c.onSurfaceVariant)
         }
-        Text(t.label, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
-            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 5.dp, start = 2.dp, end = 2.dp))
+        Text(t.label, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
+            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp))
     }
 }
 

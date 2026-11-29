@@ -1,5 +1,6 @@
 package app.tubehaus.android
 
+import coil3.request.allowHardware
 import app.tubehaus.engine.JsSabr
 import app.tubehaus.engine.Fallback
 import app.tubehaus.engine.YouTube
@@ -59,6 +60,7 @@ private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6
 
 class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
+    override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
 
     // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView
     init {
