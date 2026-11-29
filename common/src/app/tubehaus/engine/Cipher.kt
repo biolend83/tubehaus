@@ -53,7 +53,8 @@ object Cipher {
         val js = runCatching { Net.get("https://www.youtube.com/s/player/$id/tv-player-ias.vflset/tv-player-ias.js", mapOf("User-Agent" to UA)) }.getOrNull()
             ?: runCatching { Net.get("https://www.youtube.com/s/player/$id/player_ias.vflset/en_US/base.js", mapOf("User-Agent" to UA)) }.getOrNull()
             ?: return@withLock if (player != null) sts else null
-        val t = Regex("""signatureTimestamp[=:](\d+)""").find(js)?.groupValues?.get(1)?.toIntOrNull()
+        // more than 5 digits (YouTube's "tcl" player, late 2026) is cut to the first 5, as yt-dlp does (#18126)
+        val t = Regex("""signatureTimestamp[=:](\d+)""").find(js)?.groupValues?.get(1)?.take(5)?.toIntOrNull()
             ?: return@withLock if (player != null) sts else null
         if (!s.load(js)) return@withLock null
         player = id; sts = t
