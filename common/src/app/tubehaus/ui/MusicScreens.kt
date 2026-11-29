@@ -782,9 +782,9 @@ fun NowPlayingScreen(app: AppState) {
                             exit = androidx.compose.animation.fadeOut(tween(Motion.SHORT)) + androidx.compose.animation.slideOutVertically(tween(Motion.SHORT)) { -it }) {
                             NowStickyBar(app, s, tone) { scope.launch { scroll.animateScrollTo(0) } }
                         }
-                    } else Column(Modifier.fillMaxSize()) {
+                    } else Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(tone) else Modifier)) {
                         PanelTop(app, s) { panel = false }
-                        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s) }
+                        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s, tone) }
                         // the lyrics opened up: the seek bar and the play button stay under them
                         if (tab == 1) Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -1156,7 +1156,7 @@ private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun LyricsPanel(app: AppState, s: Song) {
+private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
     var found by remember(s.id) { mutableStateOf(lyricsCache[s.id]) }
     var done by remember(s.id) { mutableStateOf(lyricsCache.containsKey(s.id)) }
     LaunchedEffect(s.id) {
@@ -1177,7 +1177,8 @@ private fun LyricsPanel(app: AppState, s: Song) {
             val st by app.player.state.collectAsState()
             if (f.synced) {
                 val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
-                SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt)
+                SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
+                    flat = tone?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.62f) })
                 return
             }
             val list = rememberLazyListState()
