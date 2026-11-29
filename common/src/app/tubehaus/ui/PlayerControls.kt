@@ -217,6 +217,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val player = app.player
     val st by player.state.collectAsState()
     var shown by remember { mutableStateOf(true) }
+    // captions step up over the controls while they show, and back down after
+    LaunchedEffect(shown) { player.setCaptionLift(shown) }
     var poke by remember { mutableIntStateOf(0) }          // any touch or mouse move restarts the hide timer
     var dragging by remember { mutableStateOf<Float?>(null) }
     var jump by remember { mutableStateOf<Pair<Int, Int>?>(null) }   // side (-1/1), seconds

@@ -191,6 +191,8 @@ interface VideoPlayer {
     fun setBufferMb(mb: Int) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
+    /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */
+    fun setCaptionLift(up: Boolean) {}
     /** the desktop: the sound outputs to choose from, as (name, description); empty where the system picks */
     fun audioDevices(): List<Pair<String, String>> = emptyList()
     /** one of [audioDevices]; "" = the system's default */

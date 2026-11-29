@@ -249,7 +249,15 @@ class MpvPlayer : VideoPlayer {
             else { o("sub-border-style", "outline-and-shadow"); o("sub-border-color", "#FF000000"); o("sub-border-size", "2.5") }
         }
         o("sub-align-y", if (pos == 2) "top" else "bottom")
-        o("sub-margin-y", if (pos == 1) "160" else "40")
+        // the controls are up: bottom captions step over them (mpv counts on a 720-high frame)
+        o("sub-margin-y", if (pos == 1) "160" else if (pos != 2 && capLift) "120" else "40")
+    }
+
+    @Volatile private var capLift = false
+    override fun setCaptionLift(up: Boolean) {
+        if (up == capLift) return
+        capLift = up
+        if (h != null) capOpts { k, v -> set(k, v) }
     }
 
     override fun setCaptionStyle(size: Int, bg: Int, pos: Int) {

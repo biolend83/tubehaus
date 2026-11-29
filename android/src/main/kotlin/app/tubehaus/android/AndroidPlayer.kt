@@ -457,13 +457,20 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         setStyle(CaptionStyleCompat(android.graphics.Color.WHITE, (a shl 24) or 0x080808, android.graphics.Color.TRANSPARENT,
             if (a == 0) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE, android.graphics.Color.BLACK, null))
         setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 1.1f * capSize / 100f)
-        setBottomPaddingFraction(if (capPos == 1) 0.2f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+        setBottomPaddingFraction(if (capPos == 1) 0.2f else if (capLift && capPos != 2) 0.16f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
         setApplyEmbeddedStyles(false)
     }
 
     @Volatile private var capSize = 100
     @Volatile private var capBg = 75
     @Volatile private var capPos = 0
+    @Volatile private var capLift = false
+
+    override fun setCaptionLift(up: Boolean) {
+        if (up == capLift) return
+        capLift = up
+        captions?.let { v -> v.post { v.youTubeLook() } }
+    }
 
     override fun setCaptionStyle(size: Int, bg: Int, pos: Int) {
         capSize = size; capBg = bg; capPos = pos
