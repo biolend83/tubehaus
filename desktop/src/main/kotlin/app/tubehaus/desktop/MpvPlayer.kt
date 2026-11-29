@@ -349,7 +349,8 @@ class MpvPlayer : VideoPlayer {
     private fun poll(l: LibMpv, p: Pointer) {
         while (!closing) {
             Thread.sleep(200)
-            val s = stream ?: continue
+            val s = stream
+            if (s == null) { StayAwake.set(this, false); continue }
             val pos = num(l, p, "time-pos")
             val dur = num(l, p, "duration")
             val paused = str(l, p, "pause") == "yes"
@@ -371,7 +372,9 @@ class MpvPlayer : VideoPlayer {
                     soundIssue = sound,
                 )
             }
+            StayAwake.set(this, st.value.playing)       // the screen stays on while a video plays (#137)
         }
+        StayAwake.set(this, false)
     }
 
     /**
