@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.ui.unit.sp
@@ -782,7 +783,7 @@ fun NowPlayingScreen(app: AppState) {
                             exit = androidx.compose.animation.fadeOut(tween(Motion.SHORT)) + androidx.compose.animation.slideOutVertically(tween(Motion.SHORT)) { -it }) {
                             NowStickyBar(app, s, tone) { scope.launch { scroll.animateScrollTo(0) } }
                         }
-                    } else Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(tone) else Modifier)) {
+                    } else Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(tone) else Modifier).navigationBarsPadding()) {
                         PanelTop(app, s) { panel = false }
                         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s, tone) }
                         // the lyrics opened up: the seek bar and the play button stay under them
