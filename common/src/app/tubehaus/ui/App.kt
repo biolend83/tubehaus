@@ -414,6 +414,8 @@ private fun Shell(app: AppState) {
                         Screen.Downloads -> DownloadsScreen(app)
                         is Screen.Topic -> TopicScreen(app, cur.key)
                         Screen.Music -> MusicScreen(app)
+                        Screen.MusicSearch -> MusicScreen(app, searchPage = true)
+                        Screen.MusicLibrary -> MusicLibraryScreen(app)
                         Screen.NowPlaying -> NowPlayingScreen(app)
                         is Screen.Album -> AlbumScreen(app, cur.id, cur.title)
                         is Screen.Artist -> ArtistScreen(app, cur.id, cur.name)
@@ -446,17 +448,15 @@ private fun Screen.lit(root: Screen?): Boolean = when {
 }
 
 /**
- * The tabs that open up from a tab of the phone's bottom bar, as in Toss: tapping Library turns the bar
- * into a back button and Library's own pages, and the back button brings the tabs back.
+ * The tabs that open up from a tab of the phone's bottom bar, as in Toss: tapping Music turns the bar
+ * into a back button and Music's own pages (home, search, library), and the back button brings the tabs back.
  */
 @Composable
 private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
-    Screen.Library -> listOfNotNull(
-        Tab(Screen.Library, tr("Library"), Sym.VideoLibrary.fill, Sym.VideoLibrary.outline),
-        Tab(Screen.History, tr("History"), Sym.History.fill, Sym.History.outline),
-        Tab(Screen.Local("wl"), tr("Later"), Sym.WatchLater.fill, Sym.WatchLater.outline),
-        Tab(Screen.Local("likes"), tr("Likes"), Sym.ThumbUp.fill, Sym.ThumbUp.outline),
-        if (app.platform.canDownload) Tab(Screen.Downloads, tr("Downloads"), Sym.DownloadForOffline.fill, Sym.DownloadForOffline.outline) else null,
+    Screen.Music -> listOf(
+        Tab(Screen.Music, tr("Home"), Sym.Home.fill, Sym.Home.outline),
+        Tab(Screen.MusicSearch, tr("Search"), Sym.Search.fill, Sym.Search.outline),
+        Tab(Screen.MusicLibrary, tr("Library"), Sym.QueueMusic.fill, Sym.QueueMusic.outline),
     )
     else -> null
 }
@@ -464,7 +464,7 @@ private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
 /**
  * The phone's bottom bar as the web app 1.0 draws it: no line on top, the icons and small labels close
  * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
- * of Home's top tabs here. A tab with pages of its own (Library) opens up into them, see [subTabs].
+ * of Home's top tabs here. A tab with pages of its own (Music) opens up into them, see [subTabs].
  */
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {

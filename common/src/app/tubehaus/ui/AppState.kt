@@ -42,6 +42,10 @@ sealed interface Screen {
     data class Topic(val key: String) : Screen
     /** the music tab: search, recent songs, albums and artists */
     data object Music : Screen
+    /** the music tab's search on a page of its own (the phone's opened-up bar) */
+    data object MusicSearch : Screen
+    /** the songs you liked and played, the albums and artists you opened */
+    data object MusicLibrary : Screen
     /** what is playing as music: the cover, the lyrics, the queue */
     data object NowPlaying : Screen
     data class Album(val id: String, val title: String = "") : Screen

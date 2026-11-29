@@ -190,9 +190,12 @@ private var picks: List<Song> = emptyList()
 private var lastTerm = ""
 private var lastResults: MusicResults? = null
 
-/** The music tab: a search over songs, artists and albums; what you played and opened. */
+/**
+ * The music tab: a search over songs, artists and albums; what you played and opened.
+ * [searchPage]: the search on its own (the phone's opened-up bar): the box at the top, your recent searches under it.
+ */
 @Composable
-fun MusicScreen(app: AppState) {
+fun MusicScreen(app: AppState, searchPage: Boolean = false) {
     var q by rememberSaveable { mutableStateOf(lastTerm) }
     var term by rememberSaveable { mutableStateOf(lastTerm) }
     var res by remember { mutableStateOf(lastResults.takeIf { term.isNotEmpty() && term == lastTerm }) }
@@ -223,13 +226,63 @@ fun MusicScreen(app: AppState) {
                     trailing = { IconButton(onClick = { submit(q) }) { Icon(Sym.Search.outline, tr("Search")) } },
                 )
             }
-            if (term.isNotEmpty()) box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            if (term.isNotEmpty() || searchPage) box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             when {
+                term.isEmpty() && searchPage -> RecentMusicSearches(md.searches) { submit(it) }
                 term.isEmpty() -> MusicHome(app, md.recent.map { it.song() }, md.opened.map { it.card() }, md.searches,
                     md.liked.map { it.song() }, { submit(it) }, box)
                 busy && res == null -> Busy(Modifier.fillMaxWidth().padding(32.dp))
                 failed && res == null -> Problem(tr("Couldn't search. Check the connection and try again.")) { attempt++ }
                 else -> res?.let { r -> MusicResultsList(app, r) }
+            }
+        }
+    }
+}
+
+/** the search page before you type: what you looked for lately, newest first */
+@Composable
+private fun RecentMusicSearches(searches: List<String>, search: (String) -> Unit) {
+    if (searches.isEmpty()) { Empty(tr("Songs, artists, albums")); return }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { SectionTitle(tr("Recent searches")) }
+        items(searches.take(30)) { t ->
+            Row(Modifier.fillMaxWidth().clickable { search(t) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Sym.History.outline, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t, Modifier.weight(1f).padding(start = 16.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** The music library: the songs you liked and the ones you played, the albums and artists you opened. */
+@Composable
+fun MusicLibraryScreen(app: AppState) {
+    val md by app.store.music.state.collectAsState()
+    val liked = md.liked.map { it.song() }
+    val recent = md.recent.map { it.song() }
+    val opened = md.opened.map { it.card() }
+    if (liked.isEmpty() && recent.isEmpty() && opened.isEmpty()) { Empty(tr("Find a song you want to hear")); return }
+    Narrow {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (opened.isNotEmpty()) item { CardShelf(app, tr("Albums and artists you opened"), opened) }
+            if (liked.isNotEmpty()) {
+                item {
+                    HomeSection(tr("Liked songs"), "${liked.size}", end = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton(tr("Play all"), Sym.PlayArrow.fill, height = 36.dp) { app.playback.playSongs(liked, 0) }
+                            PillButton(tr("Shuffle"), Sym.Shuffle.fill, height = 36.dp) { app.playback.playSongs(liked, 0, shuffled = true) }
+                        }
+                    })
+                }
+                itemsIndexed(liked, key = { _, s -> "l" + s.id }) { i, s -> SongRow(app, s) { app.playback.playSongs(liked, i) } }
+            }
+            if (recent.isNotEmpty()) {
+                item {
+                    HomeSection(tr("Listen again"), "${recent.size}", end = {
+                        PillButton(tr("Play all"), Sym.PlayArrow.fill, height = 36.dp) { app.playback.playSongs(recent.take(100), 0) }
+                    })
+                }
+                itemsIndexed(recent.take(100), key = { _, s -> "r" + s.id }) { i, s -> SongRow(app, s) { app.playback.playRadio(recent[i]) } }
             }
         }
     }
