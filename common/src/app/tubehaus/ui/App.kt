@@ -469,22 +469,12 @@ private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
     val c = MaterialTheme.colorScheme
-    // the cards and glass looks: the bar floats, a rounded pill a little above the bottom edge
-    val look = LocalLook.current
-    val pillShape = RoundedCornerShape(30.dp)
     val sub = subTabs(app, root)
     // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
     val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
-    Column(Modifier.fillMaxWidth().background(c.background).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
-        // the 1.5 design: flat along the bottom with a hairline on top, as YouTube's
-        if (look == 3) HorizontalDivider(color = c.outline, thickness = 0.5.dp)
-        Box(
-            Modifier.fillMaxWidth().let {
-                if (look == 0 || look == 3) it else it.padding(horizontal = 14.dp, vertical = 6.dp).clip(pillShape)
-                    .background(c.surfaceContainerHigh)
-                    .border(1.dp, if (look == 2) (if (c.background.luminance() < 0.5f) Color(0x1FFFFFFF) else Color.White) else Color.Transparent, pillShape)
-            }.height(58.dp),
-        ) {
+    // flat along the bottom, a shade lighter than the page and no line on top; roomy, with big icons and labels
+    Column(Modifier.fillMaxWidth().background(c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(72.dp)) {
             // opening up slides the pages in from the right over the tabs; the back button slides them out again
             androidx.compose.animation.AnimatedContent(
                 targetState = sub != null,
@@ -531,7 +521,6 @@ private fun PhoneBar(app: AppState, root: Screen?) {
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val soft = accentSoft
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -548,23 +537,24 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
             }),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
+        // the open tab sits in a plain grey pill that grows in; pressing one shades it the same way
         Box(
-            Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
-                if (shade > 0f) drawRoundRect(ink.copy(alpha = shade), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
-                if (pill > 0.01f) {
-                    val p = pill.coerceAtMost(1.15f)
-                    val w = size.width * (0.6f + 0.4f * p); val h = size.height * (0.82f + 0.18f * p)
-                    drawRoundRect(soft.copy(alpha = soft.alpha * pill.coerceIn(0f, 1f)), topLeft = Offset((size.width - w) / 2, (size.height - h) / 2),
-                        size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+            Modifier.size(width = 64.dp, height = 36.dp).drawBehind {
+                val a = maxOf(pill.coerceIn(0f, 1f) * 0.14f, shade)
+                if (a > 0.005f) {
+                    val p = pill.coerceIn(0f, 1.1f)
+                    val w = size.width * (if (shade > pill * 0.14f) 1f else 0.7f + 0.3f * p)
+                    drawRoundRect(ink.copy(alpha = a), topLeft = Offset((size.width - w) / 2, 0f),
+                        size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
                 }
             },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
+            Icon(if (sel) t.on else t.off, null, Modifier.size(26.dp).graphicsLayer { scaleX = dip; scaleY = dip },
                 tint = if (sel) c.onSurface else c.onSurfaceVariant)
         }
-        Text(t.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
-            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp))
+        Text(t.label, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
+            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 5.dp, start = 2.dp, end = 2.dp))
     }
 }
 
