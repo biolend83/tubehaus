@@ -5350,6 +5350,52 @@ def yt_fill_thumbs():
                     jsave(_ytlib_file(owner), d)
 
 
+# ---------- subscription feed: refreshed every 15 minutes, kept on disk ----------
+# The feed (with each video's length) is kept in STATE/feed.json, so after a restart the first refresh
+# only asks the Videos tab of channels with new uploads, not of every subscribed channel. Only the
+# library owners' subscriptions are written; public-mode visitors' channels stay in memory.
+FEED_FILE = os.path.join(STATE, "feed.json")
+FEED_MAX_AGE = 7 * 86400      # an older saved feed is ignored: most of it would be refetched anyway
+feed_save_lk = threading.Lock()  # two refreshes can overlap (a subscription import starts one)
+
+
+def feed_save(subs, path=FEED_FILE):
+    # copied first: the feed workers (a new subscription, public mode) replace lists meanwhile
+    items = {c: list(yt_feed["items"].get(c) or []) for c in subs}
+    items = {c: es for c, es in items.items() if es}
+    if not items:
+        return
+    try:
+        with feed_save_lk:
+            jsave(path, {"updated": yt_feed["updated"], "items": items})
+    except Exception as ex:
+        log("ytfeed", f"save FAIL {repr(ex)[:100]}", every=0)
+
+
+def feed_load(path=FEED_FILE):
+    """At startup: the feed saved by the last refresh, if it is recent. Bad entries are dropped one by
+    one; returns how many channels were loaded."""
+    d = jload(path, None)
+    if not isinstance(d, dict) or not isinstance(d.get("items"), dict):
+        return 0
+    upd, now = d.get("updated"), time.time()
+    if type(upd) not in (int, float) or not now - FEED_MAX_AGE < upd <= now:
+        return 0
+    items = {}
+    for cid, es in d["items"].items():
+        if not UCID.fullmatch(cid) or not isinstance(es, list):
+            continue
+        es = [e for e in es if isinstance(e, dict) and isinstance(e.get("id"), str) and type(e.get("published")) is int]
+        if es:
+            items[cid] = es
+    if not items:
+        return 0
+    yt_feed["items"].update(items)
+    yt_feed["updated"] = upd     # its own time: a feed older than 15 minutes is still refreshed at once
+    log("ytfeed", f"loaded {len(items)} channels from {os.path.basename(path)}", every=0)
+    return len(items)
+
+
 def yt_feed_refresh():
     if yt_feed["running"]:
         return
@@ -5363,6 +5409,7 @@ def yt_feed_refresh():
         with ThreadPoolExecutor(6) as ex:
             list(ex.map(yt_feed_one, subs))
         yt_feed["updated"] = time.time()
+        feed_save(subs)          # before the thumbnails: slow, and they may fail
         log("ytfeed", f"refreshed {len(subs)} channels", t0, every=0)
         yt_fill_thumbs()
     finally:
@@ -8121,6 +8168,7 @@ if __name__ == "__main__":
         sys.exit(1 if doctor() else 0)
     os.makedirs(STATE, exist_ok=True)
     setup_init()
+    feed_load()
     threading.Thread(target=yt_feed_loop, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
