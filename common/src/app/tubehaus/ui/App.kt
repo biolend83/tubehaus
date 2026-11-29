@@ -54,6 +54,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
@@ -621,47 +623,74 @@ fun HouseMark(modifier: Modifier = Modifier) {
 private var introDone = false
 
 /**
- * The opening, as YouTube's app does it: the house springs up in the middle of a plain page, the name comes
- * in beside it, then it all lifts away and fades to the page (already loading underneath). Under a second.
+ * The opening, like a film studio's: the house drops in big in the middle with a glow behind it, then
+ * moves aside as the name slides out from behind it letter by letter, holds a beat, and the whole mark
+ * rushes toward you and fades into the page (already loading underneath). About a second and a half.
  */
 @Composable
 private fun OpeningIntro(app: AppState) {
     if (introDone) return
+    val word = "TubeHaus"
     val mark = remember { Animatable(0f) }
-    val name = remember { Animatable(0f) }
-    val away = remember { Animatable(0f) }
+    val slide = remember { Animatable(0f) }
+    val letters = remember { List(word.length) { Animatable(0f) } }
+    val glow = remember { Animatable(0f) }
+    val zoom = remember { Animatable(0f) }
     var gone by remember { mutableStateOf(false) }
+    var wordW by remember { mutableStateOf(0f) }
     LaunchedEffect(Unit) {
-        // a small TV stick: a short, plain fade
-        if (app.platform.weak) { mark.snapTo(1f); name.snapTo(1f); delay(250); away.animateTo(1f, tween(250)) }
-        else {
-            launch { mark.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 380f)) }
-            delay(160)
-            name.animateTo(1f, tween(260, easing = Motion.emphasizedIn))
-            delay(260)
-            away.animateTo(1f, tween(320, easing = Motion.emphasizedOut))
+        if (app.platform.weak) {
+            // a small TV stick: everything at once and a short fade
+            mark.snapTo(1f); slide.snapTo(1f); letters.forEach { it.snapTo(1f) }
+            delay(400); zoom.animateTo(1f, tween(250))
+        } else {
+            launch { glow.animateTo(1f, tween(700, easing = Motion.out)) }
+            mark.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f))
+            // the house steps aside while the letters come out from behind it, one after another
+            launch { slide.animateTo(1f, tween(520, easing = Motion.emphasizedIn)) }
+            letters.forEachIndexed { i, a ->
+                launch { delay(i * 45L); a.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 420f)) }
+            }
+            delay(word.length * 45L + 520)
+            zoom.animateTo(1f, tween(480, easing = androidx.compose.animation.core.CubicBezierEasing(0.55f, 0f, 0.9f, 0.4f)))
         }
         introDone = true
         gone = true
     }
     if (gone) return
     val c = MaterialTheme.colorScheme
+    val accent = Color(0xFF2FD3B8)
     Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = 1f - away.value }.background(c.background)
+        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - zoom.value * 1.25f).coerceIn(0f, 1f) }.background(c.background)
             // nothing under it takes a tap while it shows
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
         contentAlignment = Alignment.Center,
     ) {
+        // the soft light behind the mark, swelling as it lands
+        Box(Modifier.size(320.dp).graphicsLayer { val k = 0.5f + 0.7f * glow.value + 2.5f * zoom.value; scaleX = k; scaleY = k; alpha = glow.value * 0.55f }
+            .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent))))
         Row(
-            Modifier.graphicsLayer { val k = 1f + 0.12f * away.value; scaleX = k; scaleY = k; translationY = -24.dp.toPx() * away.value },
+            Modifier.graphicsLayer {
+                // centred on the house alone at first, on the whole name once it is out; then the rush forward
+                translationX = (1f - slide.value) * wordW / 2
+                val k = 1f + 5f * zoom.value * zoom.value
+                scaleX = k; scaleY = k
+            },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HouseMark(Modifier.size(width = 52.dp, height = 44.dp).graphicsLayer {
-                val k = 0.4f + 0.6f * mark.value; scaleX = k; scaleY = k; alpha = mark.value.coerceIn(0f, 1f)
+            HouseMark(Modifier.zIndex(1f).size(width = 64.dp, height = 54.dp).graphicsLayer {
+                val k = 2.2f - 1.2f * mark.value; scaleX = k; scaleY = k; alpha = mark.value.coerceIn(0f, 1f)
             })
-            Text("TubeHaus", Modifier.padding(start = 10.dp).graphicsLayer {
-                alpha = name.value; translationX = -14.dp.toPx() * (1f - name.value)
-            }, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, letterSpacing = (-1.2).sp, color = c.onBackground)
+            Row(Modifier.padding(start = 12.dp).onSizeChanged { wordW = it.width.toFloat() }) {
+                word.forEachIndexed { i, ch ->
+                    val a = letters[i]
+                    Text(ch.toString(), Modifier.graphicsLayer {
+                        alpha = a.value.coerceIn(0f, 1f)
+                        // each letter slides out from the house's side
+                        translationX = -(i + 1) * 18.dp.toPx() * (1f - a.value)
+                    }, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, letterSpacing = (-1.4).sp, color = c.onBackground)
+                }
+            }
         }
     }
 }
