@@ -743,5 +743,8 @@ export default {
  "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Bez karty Shorts i bez Shorts gdziekolwiek",
  "숨긴 채널 {0}개 되돌리기": "Przywróć ukryte kanały ({0})",
  "숨긴 채널": "Ukryte kanały",
- "체크를 끄면 그 채널 영상이 다시 보여요": "Odznacz kanał, aby znów widzieć jego filmy"
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Odznacz kanał, aby znów widzieć jego filmy",
+ "다음 영상으로 넘어가요": "przechodzę do następnego filmu",
+ "다음 영상": "Następny film",
+ "YouTube에서 보기": "Obejrzyj w YouTube"
 };

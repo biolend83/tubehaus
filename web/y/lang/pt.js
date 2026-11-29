@@ -743,5 +743,8 @@ export default {
  "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Sem a aba Shorts e sem Shorts em lugar nenhum",
  "숨긴 채널 {0}개 되돌리기": "Restaurar {0} canais ocultos",
  "숨긴 채널": "Canais ocultos",
- "체크를 끄면 그 채널 영상이 다시 보여요": "Desmarque um canal para ver os vídeos dele de novo"
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Desmarque um canal para ver os vídeos dele de novo",
+ "다음 영상으로 넘어가요": "indo para o próximo vídeo",
+ "다음 영상": "Próximo vídeo",
+ "YouTube에서 보기": "Ver no YouTube"
 };

@@ -743,5 +743,8 @@ export default {
  "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Kein Shorts-Tab und nirgends Shorts",
  "숨긴 채널 {0}개 되돌리기": "{0} ausgeblendete Kanäle wiederherstellen",
  "숨긴 채널": "Ausgeblendete Kanäle",
- "체크를 끄면 그 채널 영상이 다시 보여요": "Häkchen entfernen, um die Videos des Kanals wieder zu sehen"
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Häkchen entfernen, um die Videos des Kanals wieder zu sehen",
+ "다음 영상으로 넘어가요": "weiter zum nächsten Video",
+ "다음 영상": "Nächstes Video",
+ "YouTube에서 보기": "Auf YouTube ansehen"
 };

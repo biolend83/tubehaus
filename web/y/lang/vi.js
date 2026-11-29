@@ -743,5 +743,8 @@ export default {
  "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Không có thẻ Shorts và không có Shorts ở đâu cả",
  "숨긴 채널 {0}개 되돌리기": "Khôi phục {0} kênh đã ẩn",
  "숨긴 채널": "Kênh đã ẩn",
- "체크를 끄면 그 채널 영상이 다시 보여요": "Bỏ chọn một kênh để xem lại video của kênh đó"
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Bỏ chọn một kênh để xem lại video của kênh đó",
+ "다음 영상으로 넘어가요": "chuyển sang video tiếp theo",
+ "다음 영상": "Video tiếp theo",
+ "YouTube에서 보기": "Xem trên YouTube"
 };

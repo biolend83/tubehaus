@@ -743,5 +743,8 @@ export default {
  "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Shorts sekmesi yok, hiçbir yerde Shorts yok",
  "숨긴 채널 {0}개 되돌리기": "Gizlenen {0} kanalı geri getir",
  "숨긴 채널": "Gizlenen kanallar",
- "체크를 끄면 그 채널 영상이 다시 보여요": "Videolarını yeniden görmek için kanalın işaretini kaldırın"
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Videolarını yeniden görmek için kanalın işaretini kaldırın",
+ "다음 영상으로 넘어가요": "sonraki videoya geçiliyor",
+ "다음 영상": "Sonraki video",
+ "YouTube에서 보기": "YouTube'da izle"
 };

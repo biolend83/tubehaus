@@ -743,5 +743,8 @@ export default {
  "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Tanpa tab Shorts dan tanpa Shorts di mana pun",
  "숨긴 채널 {0}개 되돌리기": "Pulihkan {0} saluran tersembunyi",
  "숨긴 채널": "Saluran tersembunyi",
- "체크를 끄면 그 채널 영상이 다시 보여요": "Hapus centang saluran untuk melihat videonya lagi"
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Hapus centang saluran untuk melihat videonya lagi",
+ "다음 영상으로 넘어가요": "lanjut ke video berikutnya",
+ "다음 영상": "Video berikutnya",
+ "YouTube에서 보기": "Tonton di YouTube"
 };
