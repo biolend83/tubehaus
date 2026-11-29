@@ -13,8 +13,9 @@ TV, 폰, PC, 아이패드에서. 내 서버에 돌리거나, 그냥 앱을 깔�
 [![Check](https://github.com/biolend83/tubehaus/actions/workflows/check.yml/badge.svg)](https://github.com/biolend83/tubehaus/actions/workflows/check.yml)
 ![Docker: amd64 | arm64](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)
 [![Featured in selfh.st Weekly](https://img.shields.io/badge/featured%20in-selfh.st%20weekly-2ea44f)](https://selfh.st/weekly/2026-10-23/)
+[![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/Xf3TfY7Sz)
 
-**[⬇ 앱 받기](#앱-받기)** &nbsp;·&nbsp; **[🖥️ 서버 설치](#빠른-설치-docker)** &nbsp;·&nbsp; **[📖 어떻게 재생하나](#어떻게-재생하나)** &nbsp;·&nbsp; **[❓ 자주 묻는 질문](#자주-묻는-질문)** &nbsp;·&nbsp; [English](README.md) · **한국어**
+**[⬇ 앱 받기](#앱-받기)** &nbsp;·&nbsp; **[🖥️ 서버 설치](#빠른-설치-docker)** &nbsp;·&nbsp; **[📖 어떻게 재생하나](#어떻게-재생하나)** &nbsp;·&nbsp; **[❓ 자주 묻는 질문](#자주-묻는-질문)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/Xf3TfY7Sz)** &nbsp;·&nbsp; [English](README.md) · **한국어**
 
 <img src="docs/devices.jpg" alt="Android TV, iPad, Android 폰에서 돌아가는 TubeHaus" width="860">
 
@@ -858,6 +859,7 @@ TubeHaus는 다른 이들의 작업 위에 서 있어요. [yt-dlp](https://githu
 
 ## 함께하기
 
+- **대화방:** [Discord](https://discord.gg/Xf3TfY7Sz) (영어): 인사, 가벼운 질문, 내 설정 자랑, 새 릴리스 소식
 - **질문과 설치 도움:** [Discussions](https://github.com/biolend83/tubehaus/discussions) (`--doctor` 결과를 같이 붙여 주세요)
 - **버그와 기능 제안:** [Issues](https://github.com/biolend83/tubehaus/issues/new/choose)
 - **기여:** [Contributing](README.md#contributing)(영어). 번역 고치기가 첫 기여로 좋아요
