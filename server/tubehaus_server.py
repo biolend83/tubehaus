@@ -3258,10 +3258,89 @@ def warp_sorry():
         return False
 
 
+_AGE_RE = re.compile(r"\bage\b", re.I)
+
+
+def age_gated(reason):
+    """YouTube's age gate ("Sign in to confirm your age", "age-restricted"), not just any reason with "age" in a
+    word ("page", "message", "usage")"""
+    return bool(_AGE_RE.search(reason or ""))
+
+
+# videos whose plain (VISIONOS, ...) streams YouTube cut off part way (a 403 past the start of the file): SABR for
+# them for a while, whatever HT_SABR says. The stream addresses' id= is how a 403 is traced back to its video.
+SABR_PREFER_TTL = 6 * 3600
+_sabr_prefer = {}      # video id -> until
+_gv_ids = {}           # googlevideo id= -> (video id, client, ts)
+_gv_lk = threading.Lock()
+
+
+def gv_remember(vid, client, formats):
+    with _gv_lk:
+        now = time.time()
+        for f in formats:
+            gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query).get("id") or [""])[0]
+            if gid:
+                _gv_ids[gid] = (vid, client, now)
+        if len(_gv_ids) > 4000:
+            for k in sorted(_gv_ids, key=lambda k: _gv_ids[k][2])[:1000]:
+                del _gv_ids[k]
+
+
+def sabr_preferred(vid):
+    with _gv_lk:
+        until = _sabr_prefer.get(vid)
+        if until and until < time.time():
+            del _sabr_prefer[vid]
+            until = None
+    return bool(until)
+
+
+def gv_cut_off(url, rng):
+    """a plain stream answered 403 past its start: SABR for that video from now on (for a while), and its cached
+    answer dropped, so the player's reload (it reopens once at the same time on a 403) gets SABR addresses"""
+    m = re.match(r"bytes=(\d+)", rng or "")
+    if SABR == "0" or not m or int(m.group(1)) == 0:
+        return None          # the whole stream refused: an expired or wrong-address URL, which a reload fixes as it is
+    gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("id") or [""])[0]
+    with _gv_lk:
+        hit = _gv_ids.get(gid)
+        if not hit or hit[1] == "WEB_SABR":
+            return None
+        vid = hit[0]
+        fresh = vid not in _sabr_prefer
+        _sabr_prefer[vid] = time.time() + SABR_PREFER_TTL
+        if len(_sabr_prefer) > 2000:
+            for k in sorted(_sabr_prefer, key=_sabr_prefer.get)[:500]:
+                del _sabr_prefer[k]
+    with vid_lk:
+        for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
+            vid_cache.pop(k, None)
+    with hls_lk:
+        for k in [k for k in hls_cache if k[0] == vid]:
+            hls_cache.pop(k, None)
+    with eng_futs_lk:
+        for k in [k for k in eng_futs if k[0] == vid]:
+            eng_futs.pop(k, None)
+    if fresh:
+        log("engine", "video %s: %s stream cut off at %s, SABR from now on" % (vid, hit[1], m.group(1)), every=0)
+    return vid
+
+
 def eng_sabr(vid, hl="", gl="", retry=False):
     """the watch page's player answer with its formats at /companion/sabr, or None"""
-    if SABR == "0" or not _sabr["ok"]:
+    if SABR == "0":
         return None
+    if not _sabr["ok"]:
+        # the helper is still starting (a minute after a restart, while deno fetches its packages): wait a little
+        # for it when SABR is all this video gets
+        for _ in range(30 if SABR == "only" or sabr_preferred(vid) else 0):
+            time.sleep(0.5)
+            if _sabr["ok"]:
+                break
+        else:
+            log("engine", "video %s SABR not ready yet" % vid, every=60)
+            return None
     t0 = time.time()
     try:
         with sabr_get("/prepare?" + urllib.parse.urlencode({"v": vid, "hl": hl or "en", "gl": gl or "US"}), timeout=40) as r:
@@ -3272,7 +3351,9 @@ def eng_sabr(vid, hl="", gl="", retry=False):
         if isinstance(ex, urllib.error.HTTPError) and ex.code == 502 and not retry and warp_sorry() and warp_rotate("watch page sorry", t0):
             return eng_sabr(vid, hl, gl, retry=True)
         return None
-    if (d.get("playabilityStatus") or {}).get("status") != "OK" or not (d.get("streamingData") or {}).get("adaptiveFormats"):
+    ps = d.get("playabilityStatus") or {}
+    if ps.get("status") != "OK" or not (d.get("streamingData") or {}).get("adaptiveFormats"):
+        log("engine", "video %s SABR %s: %s" % (vid, ps.get("status") or "no formats", (ps.get("reason") or "")[:80]), t0, every=0)
         return None
     return d
 
@@ -3537,7 +3618,7 @@ def eng_video(vid, hl="", gl="", fast=False):
         if f:
             fp, fm, fn = f[:3]
         else:
-            fp = None if SABR == "only" else ENG_POOL.submit(eng_player, vid)
+            fp = None if SABR == "only" or sabr_preferred(vid) else ENG_POOL.submit(eng_player, vid)
             fm = ENG_POOL.submit(it_call, "player", {"videoId": vid, "contentCheckOk": True, "racyCheckOk": True}, None, 1, BROWSER_UA, hl, gl)
             fn = ENG_POOL.submit(it_call, "next", {"videoId": vid}, None, 1, BROWSER_UA, hl, gl)
             eng_futs[(vid, hl, gl)] = (fp, fm, fn, now)
@@ -3550,7 +3631,7 @@ def eng_video(vid, hl="", gl="", fast=False):
         # SABR only: what YouTube's own web player plays; live streams and age-restricted videos as before
         wps = web.get("playabilityStatus") or {}
         live = (web.get("videoDetails") or {}).get("isLive") or "liveStreamability" in wps
-        if not live and "age" not in (wps.get("reason") or "").lower():
+        if not live and not age_gated(wps.get("reason")):
             sb = eng_sabr(vid, hl, gl)
             if sb:
                 d, client = sb, "WEB_SABR"
@@ -3567,7 +3648,7 @@ def eng_video(vid, hl="", gl="", fast=False):
     reason = ps.get("reason") or ""
     # "not available" to the token-free clients (made for kids, some labels): YouTube Kids for the ones
     # made for kids, the TV client (links unlocked) for the rest
-    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and "age" not in reason.lower()):
+    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and not age_gated(reason)):
         try:
             kids = eng_kids(vid)
         except Exception as ex:
@@ -3576,12 +3657,12 @@ def eng_video(vid, hl="", gl="", fast=False):
         if kids:
             d, client = kids, "ANDROID_KIDS"
     # nothing gave plain addresses (or SABR is asked for first): what YouTube's own web player gets
-    if (not client and "age" not in reason.lower() and SABR != "only") or (SABR == "first" and client):
+    if (not client and not age_gated(reason) and SABR != "only" and not sabr_preferred(vid)) or (SABR == "first" and client):
         sb = eng_sabr(vid, hl, gl)
         if sb:
             d, client = sb, "WEB_SABR"
     # the TV client last: its links wait behind the start ad it places (up to 8 s), SABR opens in 2 or 3
-    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and "age" not in reason.lower()):
+    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and not age_gated(reason)):
         try:
             tv = eng_tv(vid)
         except Exception as ex:
@@ -3636,6 +3717,8 @@ def eng_video(vid, hl="", gl="", fast=False):
                 eng_caps.pop(k, None)
     adaptive = [_fmt(f) for f in sd.get("adaptiveFormats") or [] if f.get("url") and not f.get("isDrc")]
     muxed = [_fmt(f) for f in sd.get("formats") or [] if f.get("url")]
+    if client != "WEB_SABR":
+        gv_remember(vid, client, adaptive + muxed)
     rel = _dig(watch, "secondaryResults", "secondaryResults") or {}
     desc = vd.get("shortDescription") or _txt(meta.get("description")) or ""
     author_id = vd.get("channelId") or ""
@@ -7623,6 +7706,8 @@ class H(BaseHTTPRequestHandler):
                 resp = gv_fetch(r2.full_url, dict(r2.header_items()), 120)
             except Exception as ex:
                 log("stream", "resume FAIL %dB %s" % (sent, repr(ex)[:60]), t0)
+                if isinstance(ex, urllib.error.HTTPError) and ex.code == 403:
+                    gv_cut_off(r2.full_url, "bytes=%d-" % sent)
                 break
         if resumes:
             log("stream", "%dB with %d resume(s) %s" % (
@@ -7667,6 +7752,8 @@ class H(BaseHTTPRequestHandler):
             r = gv_fetch(url, h, 60)
         except urllib.error.HTTPError as e:
             log("stream", "%d %s" % (e.code, url.split("?")[0][:60]), t0)
+            if e.code == 403:
+                gv_cut_off(url, h.get("Range"))
             return self.send(e.code, {"error": "YouTube answered %d for the stream" % e.code})
         except Exception as ex:
             log("stream", "FAIL %s" % repr(ex)[:80], t0)
