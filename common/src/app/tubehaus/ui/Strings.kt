@@ -377,6 +377,8 @@ private val KO by lazy { mapOf(
     "With subscription groups: no \"All\" tab, just the groups" to "구독 그룹이 있을 때 \"전체\" 탭 없이 그룹만 보여줘요",
     "Downloaded" to "저장됨",
     "Remove download" to "저장한 영상 삭제",
+    "Save song for offline" to "노래 오프라인 저장",
+    "Removed from downloads" to "저장한 노래를 지웠어요",
     "Cancel download" to "저장 취소",
     "Download with another app" to "다른 앱으로 받기",
     "Downloading: {t}" to "저장하는 중: {t}",

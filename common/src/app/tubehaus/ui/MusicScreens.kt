@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.blur
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -995,6 +996,12 @@ private fun NowTop(app: AppState, s: Song, drag: Modifier) {
                     onClick = { more = false; app.go(Screen.Artist(s.artistId, s.artist)) })
                 DropdownMenuItem(text = { Text(tr("Share")) }, leadingIcon = { Icon(Sym.Share.outline, null) },
                     onClick = { more = false; app.share(s.title, "https://youtu.be/${s.id}") })
+                if (LocalPlatform.current.canDownload) {
+                    val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
+                    DropdownMenuItem(text = { Text(tr(if (saved) "Remove download" else "Save song for offline")) },
+                        leadingIcon = { Icon(if (saved) Sym.DownloadDone.outline else Sym.Download.outline, null) },
+                        onClick = { more = false; if (saved) app.offline.remove(s.id) else saveSong(app, s) })
+                }
             }
         }
     }
@@ -1110,10 +1117,30 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
         if (phone) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onLyrics) { Icon(Sym.Lyrics.outline, tr("Lyrics")) }
             Spacer(Modifier.weight(1f))
+            SongSaveButton(app, s)
             IconButton(onClick = { app.share(s.title, "https://youtu.be/${s.id}") }) { Icon(Sym.Share.outline, tr("Share")) }
             IconButton(onClick = onQueue) { Icon(Sym.QueueMusic.outline, tr("Next songs")) }
         }
     }
+    }
+}
+
+/** a song saved on its own: just the sound (small), played from the file from then on, with no internet */
+private fun saveSong(app: AppState, s: Song) =
+    app.offline.start(s.video(), 0, audioOnly = true)
+
+/** the player's save button: save the song, its progress while it comes, a tick once it is here (a tap then removes it) */
+@Composable
+private fun SongSaveButton(app: AppState, s: Song) {
+    if (!LocalPlatform.current.canDownload) return
+    val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
+    val p = app.offline.progress[s.id]
+    when {
+        p != null -> IconButton(onClick = { app.offline.cancel(s.id) }) {
+            CircularProgressIndicator(progress = { p }, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current)
+        }
+        saved -> IconButton(onClick = { app.offline.remove(s.id); app.toast(tr("Removed from downloads")) }) { Icon(Sym.DownloadDone.fill, tr("Remove download")) }
+        else -> IconButton(onClick = { saveSong(app, s) }) { Icon(Sym.Download.outline, tr("Save song for offline")) }
     }
 }
 

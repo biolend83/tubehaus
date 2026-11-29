@@ -101,6 +101,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     // each row's own view of where the list is: they all head for the same place, at different moments
     val scroll = remember(rows) { List(rows.size + 1) { Animatable(0f) } }
     val tops = remember(rows) { FloatArray(rows.size + 1) }
+    // flat (Spotify's): how far the sung line walks down from the top before the list starts moving up under it
+    val room = remember { floatArrayOf(0f) }
     val user = remember(rows) { Animatable(0f) }
     var userAt by remember { mutableLongStateOf(0L) }
     var placed by remember(rows) { mutableStateOf(false) }
@@ -109,7 +111,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     LaunchedEffect(active, rows) {
         // the rows are measured in the frame after they arrive
         withFrameMillis { }
-        val target = tops[active.coerceIn(0, tops.size - 1)]
+        val at0 = tops[active.coerceIn(0, tops.size - 1)]
+        val target = if (flat != null) (at0 - room[0]).coerceAtLeast(0f) else at0
         if (!placed) { scroll.forEach { it.snapTo(target) }; placed = true; return@LaunchedEffect }
         val far = abs(scroll[active].value - target) > 1600f
         scroll.forEachIndexed { i, a ->
@@ -176,6 +179,7 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
         ps.forEachIndexed { i, p -> tops[i] = y; y += p.height + if (i < rows.size && rows[i].gap) gapPx * 0.4f else gapPx }
         val h = if (cs.hasBoundedHeight) cs.maxHeight else 1200
         val anchor = if (flat != null) topPx else h * at.coerceIn(10, 80) / 100f
+        room[0] = (h * 0.42f - anchor).coerceAtLeast(0f)
         layout(cs.maxWidth, h) {
             ps.forEachIndexed { i, p ->
                 val top = anchor + tops[i] - scroll[i].value + user.value

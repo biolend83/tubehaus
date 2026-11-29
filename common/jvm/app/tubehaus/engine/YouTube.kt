@@ -111,7 +111,9 @@ object YouTube {
         var first: YtError? = null
         for (attempt in 0..1) {
             var walled = true
-            for (c in Clients.PLAYERS) {
+            // Android VR's streams stop about a minute in: it waits until Kids, SABR and the TV client have had their turn
+            val (cutShort, whole) = Clients.PLAYERS.partition { it.name == "ANDROID_VR" }
+            for (c in whole) {
                 try {
                     return player(id, c)
                 } catch (e: YtError) {
@@ -134,6 +136,13 @@ object YouTube {
             }
             if (attempt == 0 && first?.kind != YtError.Kind.AGE && Cipher.available) {
                 try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+            }
+            for (c in cutShort) {
+                try { return player(id, c) } catch (e: YtError) {
+                    if (first == null || first.kind == YtError.Kind.LOGIN) first = e
+                    if (e.kind == YtError.Kind.NETWORK) throw e
+                    if (e.kind != YtError.Kind.LOGIN) walled = false
+                }
             }
             // every client asked to sign in: the wall is on this visitor identity, so try a new one
             if (!walled || attempt == 1 || !InnerTube.reroll()) break
