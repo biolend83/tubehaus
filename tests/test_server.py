@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import platform
 import re
 import tempfile
 import time
@@ -1536,6 +1537,91 @@ class MusicSongsFromAlbums(unittest.TestCase):
     def test_nothing_found_keeps_the_videos(self):
         videos = [ts._m_song("v0000000009", "Some vlog", "Someone")]
         self.assertEqual(ts.music_songs_first_from_albums("abc xyz", [], [], videos, "en", "US"), videos)
+
+
+
+class MemoryCaches(unittest.TestCase):
+    UCID = "UC" + "memcachetest" + "0" * 10      # its own: other tests subscribe to UCaaa... and fetch it behind
+
+    def setUp(self):
+        self._it_call = ts.it_call
+        self.calls = 0
+
+        def fake(endpoint, body, **k):
+            self.calls += 1
+            return {"contents": {"page": body["browseId"]}}
+        ts.it_call = fake
+        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.api_cache, ts.vid_cache)]
+        for c, _ in self.saved:
+            c.clear()
+
+    def tearDown(self):
+        ts.it_call = self._it_call
+        for c, before in self.saved:
+            c.clear()
+            c.update(before)
+
+    def test_feed_reads_dont_keep_channel_pages(self):
+        quiet = ts.ch_unkept(lambda: ts._ch_browse(self.UCID, "en", "US"))
+        self.assertEqual(quiet(), {"contents": {"page": self.UCID}})
+        self.assertEqual(ts.eng_ch_cache, {})
+        ts._ch_browse(self.UCID, "en", "US")                      # someone opening the channel: kept
+        self.assertEqual(len(ts.eng_ch_cache), 1)
+        quiet()                                                    # and a feed read still uses it
+        self.assertEqual(self.calls, 2)
+
+    def test_pages_are_kept_again_after_a_feed_read_fails(self):
+        def boom():
+            raise RuntimeError("YouTube")
+        with self.assertRaises(RuntimeError):
+            ts.ch_unkept(boom)()
+        ts._ch_browse(self.UCID, "en", "US")
+        self.assertEqual(len(ts.eng_ch_cache), 1)
+
+    def test_a_stale_answer_refreshed_behind_a_feed_read_keeps_no_page(self):
+        path = f"/api/v1/channels/{self.UCID}/videos"
+        key = (path, (), "", "")
+        ts.api_cache[key] = (time.time() - 700, 200, {"videos": [], "continuation": None})   # past its TTL, not stale
+        started = []
+
+        class Caught:                                              # the refresh thread, run below by hand: no timing
+            def __init__(self, target, args, **k):
+                started.append((target, args))
+
+            def start(self):
+                pass
+        thread = ts.threading.Thread
+        ts.threading.Thread = Caught
+        try:
+            code, _ = ts.ch_unkept(lambda: ts.eng_api(path, {}))()
+        finally:
+            ts.threading.Thread = thread
+        self.assertEqual(code, 200)
+        self.assertEqual(len(started), 1)
+        target, args = started[0]
+        target(*args)                                              # in this thread, outside ch_unkept
+        self.assertEqual(self.calls, 1)                            # it was refreshed behind the answer...
+        self.assertEqual(ts.eng_ch_cache, {})                      # ...without keeping the page
+        self.assertNotIn(key, ts.api_busy)
+
+    def test_feed_jobs_are_marked(self):
+        self.assertEqual(ts.yt_feed_one.__name__, "yt_feed_one")
+        for fn in (ts.yt_feed_one, ts.yt_fill_thumbs):
+            self.assertEqual(fn.__code__.co_name, "run", fn.__name__ + " isn't wrapped by ch_unkept")
+
+    def test_gc_drops_only_entries_too_old_to_be_served(self):
+        now = time.time()
+        ts.eng_ch_cache.update({"old": (now - ts.CH_TTL - 1, {}), "new": (now - 5, {})})
+        ts.api_cache.update({"old": (now - ts.API_STALE - 1, 200, {}), "stale but served": (now - ts.API_STALE + 60, 200, {})})
+        ts.vid_cache.update({"old": (now - ts.VID_STALE - 1, 200, b"{}"), "new": (now, 200, b"{}")})
+        ts.mem_gc()
+        self.assertEqual(set(ts.eng_ch_cache), {"new"})
+        self.assertEqual(set(ts.api_cache), {"stale but served"})
+        self.assertEqual(set(ts.vid_cache), {"new"})
+
+    @unittest.skipUnless(platform.libc_ver()[0] == "glibc", "glibc only")
+    def test_malloc_trim_found_on_glibc(self):
+        self.assertIsNotNone(ts._malloc_trim)
 
 
 if __name__ == "__main__":
