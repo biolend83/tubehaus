@@ -775,6 +775,7 @@ private fun MiniPlayer(app: AppState) {
     val v = app.playback.video ?: return
     val song = app.playback.song
     val st by app.player.state.collectAsState()
+    val tone = rememberCoverTone(song)
     // as YouTube's: swipe it up to open the video, sideways to close it (a song: to the next or the last
     // one); it follows the finger and fades as it goes, and let go early it slides back
     val scope = rememberCoroutineScope()
@@ -817,11 +818,12 @@ private fun MiniPlayer(app: AppState) {
                 },
             )
         }
-        // a card floating over the tabs, as the video's mini player
+        // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
         .shadow(6.dp, RoundedCornerShape(14.dp))
         .clip(RoundedCornerShape(14.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
+      CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
         Row(
             Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -831,19 +833,29 @@ private fun MiniPlayer(app: AppState) {
             else Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (song != null) MiniLyricLine(app, song, v.author)
+                if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
                 else Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            if (song != null) {
+                val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == song.id }
+                IconButton(onClick = { toggleSongLike(app, song) }) {
+                    Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
+                }
             }
             IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
             }
-            if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
-            IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
+            if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
         }
+        // a song: a thin white line along the bottom inside the card; a video: the red one across it
         if (st.durationMs > 0) {
-            Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
-                Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(if (song != null) accent else Red))
+            val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
+            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
+                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
+            } else Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
+                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Red))
             }
         }
+      }
     }
 }
