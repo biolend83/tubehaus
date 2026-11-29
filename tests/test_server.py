@@ -10,6 +10,7 @@ import pathlib
 import platform
 import re
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -1156,6 +1157,65 @@ class MostReplayed(unittest.TestCase):
         finally:
             ts.yt_next = real
 
+    def stub_next(self, fn):
+        real = ts.yt_next
+        ts.yt_next = fn
+        self.addCleanup(setattr, ts, "yt_next", real)
+
+    def expires_in(self, vid):
+        return ts.heat_cache._data[vid][0] - time.time()
+
+    def test_heat_kept_six_hours_none_ten_minutes(self):
+        self.stub_next(lambda vid: self.answer() if vid == "aaaaaaaaaaa" else {})
+        self.assertTrue(ts.heat_page({"v": "aaaaaaaaaaa"})["heat"])
+        self.assertEqual(ts.heat_page({"v": "bbbbbbbbbbb"})["heat"], [])
+        self.assertAlmostEqual(self.expires_in("aaaaaaaaaaa"), ts.HEAT_TTL, delta=5)
+        self.assertAlmostEqual(self.expires_in("bbbbbbbbbbb"), ts.HEAT_MISS_TTL, delta=5)
+
+    def test_past_its_time_it_is_asked_again(self):
+        ts.heat_cache.put("aaaaaaaaaaa", {"heat": [0.5] * 10, "span": 1, "peak": None}, ttl=-1)
+        self.stub_next(lambda vid: self.answer())
+        self.assertEqual(len(ts.heat_page({"v": "aaaaaaaaaaa"})["heat"]), 100)
+
+    def test_old_answer_when_youtube_fails(self):
+        old = {"heat": [0.5] * 10, "span": 1, "peak": None}
+        ts.heat_cache.put("aaaaaaaaaaa", old, ttl=-3600)
+        ts.heat_cache.sweep()                                      # a week past its time it's still there
+
+        def down(vid):
+            raise urllib.error.URLError("down")
+        self.stub_next(down)
+        self.assertEqual(ts.heat_page({"v": "aaaaaaaaaaa"}), old)
+        self.assertEqual(ts.heat_page({"v": "bbbbbbbbbbb"}), {"heat": [], "span": 0, "peak": None})
+
+    def test_each_answer_is_a_copy(self):
+        self.stub_next(lambda vid: self.answer())
+        ts.heat_page({"v": "aaaaaaaaaaa"})["heat"].clear()
+        self.assertEqual(len(ts.heat_page({"v": "aaaaaaaaaaa"})["heat"]), 100)
+
+    def test_one_request_for_players_asking_at_once(self):
+        gate, calls = threading.Event(), []
+
+        def slow(vid):
+            calls.append(vid)
+            gate.wait(5)
+            return self.answer()
+        self.stub_next(slow)
+        misses = ts.heat_cache.stats()["misses"]
+        out = []
+        threads = [threading.Thread(target=lambda: out.append(ts.heat_page({"v": "aaaaaaaaaaa"}))) for _ in range(4)]
+        for t in threads:
+            t.start()
+        deadline = time.time() + 5
+        while ts.heat_cache.stats()["misses"] - misses < 4 and time.time() < deadline:
+            time.sleep(0.01)
+        gate.set()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(calls, ["aaaaaaaaaaa"])
+        self.assertEqual(len(out), 4)
+        self.assertTrue(all(o == out[0] and o["heat"] for o in out))
+
     def test_dearrow_thumb_checks_its_input(self):
         self.assertEqual(ts.dearrow_thumb({"v": "aaaaaaaaaaa", "t": "1;x"})[0], 400)
         self.assertEqual(ts.dearrow_thumb({"v": "a/b", "t": "1.5"})[0], 400)
@@ -1622,6 +1682,224 @@ class MemoryCaches(unittest.TestCase):
     @unittest.skipUnless(platform.libc_ver()[0] == "glibc", "glibc only")
     def test_malloc_trim_found_on_glibc(self):
         self.assertIsNotNone(ts._malloc_trim)
+
+
+class CacheClass(unittest.TestCase):
+    """ts.Cache: byte budget, ttl/stale/keep, LRU, single-flight, sweep, stats."""
+
+    def make(self, max_bytes=10000, ttl=60, **k):
+        name = "test-%d" % id(self)
+        c = ts.Cache(name, max_bytes / (1024 * 1024), ttl, **k)
+        self.addCleanup(ts.CACHES.pop, name, None)
+        return c
+
+    def test_registered_by_name(self):
+        c = self.make()
+        self.assertIs(ts.CACHES[c.name], c)
+        self.assertIs(ts.CACHES["heat"], ts.heat_cache)
+
+    def test_fresh_stale_and_gone(self):
+        c = self.make(stale=60)
+        c.put("fresh", 1)
+        c.put("stale", 2, ttl=-10)
+        c.put("gone", 3, ttl=-61)
+        self.assertEqual([c.get(k) for k in ("fresh", "stale", "gone", "never")], [1, 2, None, None])
+        self.assertEqual(c.get("gone", allow_expired=True), 3)
+        self.assertEqual(c.stats()["hits"], 2)
+        self.assertEqual(c.stats()["misses"], 2)                  # the expired read counts as neither
+
+    def test_ttl_from_the_value(self):
+        c = self.make(ttl=lambda v: 60 if v else -1)
+        c.put("full", [1])
+        c.put("empty", [])
+        self.assertEqual(c.get("full"), [1])
+        self.assertIsNone(c.get("empty"))
+        c.put("empty", [], ttl=60)                                 # an explicit ttl wins
+        self.assertEqual(c.get("empty"), [])
+
+    def test_json_values_are_copies(self):
+        c = self.make()
+        v = {"a": [1, 2]}
+        c.put("k", v)
+        v["a"].append(3)
+        c.get("k")["a"].append(4)
+        self.assertEqual(c.get("k"), {"a": [1, 2]})
+        fetched = c.get_or_fetch("f", lambda: {"b": [1]})
+        fetched["b"].append(2)
+        self.assertEqual(c.get("f"), {"b": [1]})
+
+    def test_bytes_store(self):
+        c = self.make(store="bytes")
+        c.put("k", b"\x00\xffabc")
+        self.assertEqual(c.get("k"), b"\x00\xffabc")
+        self.assertEqual(c.stats()["bytes"], 5)
+
+    def test_least_recently_used_goes_first_by_bytes(self):
+        c = self.make(max_bytes=30)
+        for k in "abc":
+            c.put(k, "x" * 8)                                      # 10 bytes each as JSON
+        self.assertEqual(c.stats()["bytes"], 30)
+        c.get("a")                                                 # used: b is now the oldest
+        c.put("d", "x" * 8)
+        self.assertEqual([c.get(k) is not None for k in "abcd"], [True, False, True, True])
+        self.assertEqual(c.stats()["evictions"], 1)
+        c.put("a", "x" * 18)                                       # replaced: its old size is given back
+        self.assertEqual(c.stats()["bytes"], 30)
+        self.assertEqual(len(c), 2)
+
+    def test_a_value_over_the_budget_is_not_kept(self):
+        c = self.make(max_bytes=30)
+        c.put("a", "x")
+        c.put("big", "x" * 100)
+        self.assertIsNone(c.get("big"))
+        self.assertEqual(c.get("a"), "x")
+        self.assertEqual(c.stats()["evictions"], 0)
+
+    def test_sweep_keeps_what_can_still_be_read(self):
+        c = self.make(stale=10, keep=100)
+        c.put("fresh", 1)
+        c.put("kept", 2, ttl=-50)
+        c.put("dead", 3, ttl=-101)
+        self.assertEqual(c.sweep(), 1)
+        self.assertEqual(c.get("kept", allow_expired=True), 2)
+        self.assertEqual(c.sweep(time.time() + 200), 2)
+        self.assertEqual(c.stats()["entries"], 0)
+        self.assertEqual(c.stats()["bytes"], 0)
+
+    def test_sweep_without_stale_or_keep_drops_at_ttl(self):
+        c = self.make()
+        c.put("a", 1, ttl=-1)
+        c.put("b", 1)
+        c.sweep()
+        self.assertEqual(len(c), 1)
+
+    def test_clear(self):
+        c = self.make()
+        c.put("a", 1)
+        c.clear()
+        self.assertEqual((len(c), c.stats()["bytes"]), (0, 0))
+
+    def test_stats(self):
+        c = self.make(max_bytes=1024)
+        c.put("a", 1)
+        c.get("a")
+        c.get("b")
+        self.assertEqual(c.stats(), {"entries": 1, "bytes": 1, "hits": 1, "misses": 1, "evictions": 0, "max_bytes": 1024})
+
+    def test_get_or_fetch_fresh_hit_doesnt_fetch(self):
+        c = self.make()
+        calls = []
+        self.assertEqual(c.get_or_fetch("k", lambda: calls.append(1) or "v"), "v")
+        self.assertEqual(c.get_or_fetch("k", lambda: calls.append(1) or "w"), "v")
+        self.assertEqual(calls, [1])
+
+    def test_stale_is_answered_and_fetched_again_behind(self):
+        c = self.make(stale=60)
+        c.put("k", "old", ttl=-1)
+        started = []
+
+        class Caught:                                              # the refresh thread, run below by hand
+            def __init__(self, target, args, **k):
+                started.append((target, args))
+
+            def start(self):
+                pass
+        thread = ts.threading.Thread
+        ts.threading.Thread = Caught
+        try:
+            self.assertEqual(c.get_or_fetch("k", lambda: "new"), "old")
+            self.assertEqual(c.get_or_fetch("k", lambda: "newer"), "old")   # one refresh at a time
+        finally:
+            ts.threading.Thread = thread
+        self.assertEqual(len(started), 1)
+        target, args = started[0]
+        target(*args)
+        self.assertEqual(c.get("k"), "new")
+        self.assertEqual(c._busy, {})
+
+    def test_a_failed_refresh_behind_is_logged_and_released(self):
+        c = self.make(stale=60)
+        c.put("k", "old", ttl=-1)
+        logged = []
+        log = ts.log
+        ts.log = lambda tag, msg, *a, **k: logged.append(tag)
+        try:
+            ev = threading.Event()
+            c._busy["k"] = ev
+
+            def boom():
+                raise RuntimeError("YouTube")
+            c._fetch_put("k", boom, None, ev)
+        finally:
+            ts.log = log
+        self.assertEqual(logged, ["cache:" + c.name])
+        self.assertEqual(c._busy, {})
+        self.assertTrue(ev.is_set())
+        self.assertEqual(c.get("k"), "old")
+
+    def run_together(self, c, fetch, n=6):
+        """n threads ask for one missing key at once; returns their answers (or exceptions)"""
+        gate, out = threading.Event(), []
+
+        def one():
+            try:
+                out.append(c.get_or_fetch("k", lambda: fetch(gate)))
+            except Exception as e:
+                out.append(e)
+        threads = [threading.Thread(target=one) for _ in range(n)]
+        for t in threads:
+            t.start()
+        deadline = time.time() + 5
+        while c.stats()["misses"] < n and time.time() < deadline:    # all have looked and found nothing
+            time.sleep(0.01)
+        gate.set()
+        for t in threads:
+            t.join(5)
+        return out
+
+    def test_single_flight_one_fetch_for_many(self):
+        c = self.make()
+        calls = []
+
+        def fetch(gate):
+            calls.append(1)
+            gate.wait(5)
+            return {"v": 1}
+        out = self.run_together(c, fetch)
+        self.assertEqual(calls, [1])
+        self.assertEqual(out, [{"v": 1}] * 6)
+        self.assertEqual(c._busy, {})
+
+    def test_single_flight_error_waiters_fetch_themselves(self):
+        c = self.make()
+        calls = []
+
+        def fetch(gate):
+            calls.append(1)
+            if len(calls) == 1:
+                gate.wait(5)
+                raise RuntimeError("YouTube")
+            return "v"
+        out = self.run_together(c, fetch)
+        self.assertEqual(sum(isinstance(o, RuntimeError) for o in out), 1)   # the one that asked first
+        self.assertEqual(out.count("v"), 5)
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(c.get("k"), "v")
+        self.assertEqual(c._busy, {})
+
+    def test_mem_gc_sweeps_and_logs_each_cache(self):
+        c = self.make()
+        c.put("a", 1, ttl=-1)
+        logged = []
+        log = ts.log
+        ts.log = lambda tag, msg, *a, **k: logged.append((tag, k.get("every")))
+        try:
+            ts.mem_gc()
+        finally:
+            ts.log = log
+        self.assertEqual(len(c), 0)
+        self.assertIn(("cache:" + c.name, ts.CACHE_STATS_EVERY), logged)
+        self.assertIn(("cache:heat", ts.CACHE_STATS_EVERY), logged)
 
 
 if __name__ == "__main__":
