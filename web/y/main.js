@@ -39,9 +39,9 @@ modeReady.then(() => {
 routes.push(
   [/^\/$/, P.home, { name: "home" }],
   [/^\/watch$/, watch, { name: "watch" }],
-  [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => (settings.calm ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m, alive)), { name: "shorts" }],
+  [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => (settings.calm || settings.hideShorts ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m, alive)), { name: "shorts" }],
   [/^\/shorts\/?$/, async (page) => {
-    if (settings.calm) return navigate("/", { replace: true });
+    if (settings.calm || settings.hideShorts) return navigate("/", { replace: true });
     // Shorts tab: recommendations learned on this server -> Shorts from the subscription feed -> popular Shorts
     let id = null;
     try {
@@ -229,10 +229,11 @@ $("#mback").onclick = () => { document.body.classList.remove("msearch"); q.blur(
 // ---------------------------------------------------------------- things switched off in Settings, titles in your language
 const applyHidden = () => {
   document.documentElement.classList.toggle("no-music", !!settings.hideMusic);
+  document.documentElement.classList.toggle("no-shorts", !!settings.hideShorts);
   document.documentElement.classList.toggle("no-logo", !!settings.hideLogo);
 };
 applyHidden();
-addEventListener("settings", (e) => { if (e.detail === "hideMusic" || e.detail === "hideLogo") applyHidden(); });
+addEventListener("settings", (e) => { if (e.detail === "hideMusic" || e.detail === "hideShorts" || e.detail === "hideLogo") applyHidden(); });
 // its own file: it needs regular expressions older TV browsers don't have, and those just go without it
 modeReady.then((pub) => { if (!pub) import("./titletr.js").then((m) => m.startTitleTr()).catch(() => { }); });
 

@@ -736,5 +736,12 @@ export default {
  "SSO 로그인이 되지 않았어요. 다시 해 보세요": "Đăng nhập một lần (SSO) không thành công. Vui lòng thử lại",
  "이 서버를 쓰려면 로그인해야 해요": "Đăng nhập để dùng máy chủ này",
  "비밀번호 로그인은 이 서버에서 꺼져 있어요": "Máy chủ này đã tắt đăng nhập bằng mật khẩu",
- "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Xóa vị trí xem tiếp trên tất cả thiết bị? (Lịch sử xem vẫn được giữ)"
+ "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Xóa vị trí xem tiếp trên tất cả thiết bị? (Lịch sử xem vẫn được giữ)",
+ "채널 추천 안함": "Không đề xuất kênh",
+ "이 채널 영상은 이제 보이지 않아요": "Video của kênh này sẽ không hiện nữa",
+ "쇼츠 숨기기": "Ẩn Shorts",
+ "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Không có thẻ Shorts và không có Shorts ở đâu cả",
+ "숨긴 채널 {0}개 되돌리기": "Khôi phục {0} kênh đã ẩn",
+ "숨긴 채널": "Kênh đã ẩn",
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Bỏ chọn một kênh để xem lại video của kênh đó"
 };

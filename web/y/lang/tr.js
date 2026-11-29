@@ -736,5 +736,12 @@ export default {
  "SSO 로그인이 되지 않았어요. 다시 해 보세요": "Tek oturum açma başarısız oldu. Lütfen tekrar deneyin",
  "이 서버를 쓰려면 로그인해야 해요": "Bu sunucuyu kullanmak için oturum açın",
  "비밀번호 로그인은 이 서버에서 꺼져 있어요": "Bu sunucuda parolalar kapalı",
- "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Tüm cihazlardaki kaldığın yerler silinsin mi? (İzleme geçmişi kalır)"
+ "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Tüm cihazlardaki kaldığın yerler silinsin mi? (İzleme geçmişi kalır)",
+ "채널 추천 안함": "Kanalı önerme",
+ "이 채널 영상은 이제 보이지 않아요": "Bu kanalın videoları artık gösterilmeyecek",
+ "쇼츠 숨기기": "Shorts'u gizle",
+ "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Shorts sekmesi yok, hiçbir yerde Shorts yok",
+ "숨긴 채널 {0}개 되돌리기": "Gizlenen {0} kanalı geri getir",
+ "숨긴 채널": "Gizlenen kanallar",
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Videolarını yeniden görmek için kanalın işaretini kaldırın"
 };

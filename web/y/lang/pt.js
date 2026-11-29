@@ -736,5 +736,12 @@ export default {
  "SSO 로그인이 되지 않았어요. 다시 해 보세요": "O login único não funcionou. Tente novamente",
  "이 서버를 쓰려면 로그인해야 해요": "Entre para usar este servidor",
  "비밀번호 로그인은 이 서버에서 꺼져 있어요": "As senhas estão desativadas neste servidor",
- "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Apagar os pontos de retomada em todos os aparelhos? (O histórico continua)"
+ "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Apagar os pontos de retomada em todos os aparelhos? (O histórico continua)",
+ "채널 추천 안함": "Não recomendar o canal",
+ "이 채널 영상은 이제 보이지 않아요": "Os vídeos deste canal não vão aparecer mais",
+ "쇼츠 숨기기": "Ocultar Shorts",
+ "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Sem a aba Shorts e sem Shorts em lugar nenhum",
+ "숨긴 채널 {0}개 되돌리기": "Restaurar {0} canais ocultos",
+ "숨긴 채널": "Canais ocultos",
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Desmarque um canal para ver os vídeos dele de novo"
 };
