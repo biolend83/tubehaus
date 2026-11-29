@@ -454,7 +454,7 @@ private fun Screen.lit(root: Screen?): Boolean = when {
 @Composable
 private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
     Screen.Music -> listOf(
-        Tab(Screen.Music, tr("Home"), Sym.Home.fill, Sym.Home.outline),
+        Tab(Screen.Music, tr("Music home"), Sym.Home.fill, Sym.Home.outline),
         Tab(Screen.MusicSearch, tr("Search"), Sym.Search.fill, Sym.Search.outline),
         Tab(Screen.MusicLibrary, tr("Library"), Sym.QueueMusic.fill, Sym.QueueMusic.outline),
     )
