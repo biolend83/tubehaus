@@ -6042,8 +6042,9 @@ def ytdl_start(b):
         if len(busy) >= 2:
             return 429, {"error": "Two other saves are in progress. Try again when they finish"}
         os.makedirs(YTDL_DIR, exist_ok=True)
-        st = os.statvfs(YTDL_DIR)
-        if st.f_bavail * st.f_frsize < 10e9:
+        # shutil, not os.statvfs: the same on Windows and macOS, where a server is run by hand
+        import shutil
+        if shutil.disk_usage(YTDL_DIR).free < 2e9:     # a 4K hour is about 2 GB; a fuller disk ends the save with its own error
             return 507, {"error": "Not enough disk space on the server"}
         jid = secrets.token_hex(8)
         ytdl_jobs[jid] = {"key": (vid, vitag, aitag, track, sub), "status": "download", "prog": {}, "name": f"{name}.{ext}", "t": time.time(),
