@@ -210,6 +210,7 @@ fun App(app: AppState) {
                         app.fillSubInfo()
                         app.sync.refreshSoon()
                         app.whatsNewAfterUpdate()
+                        app.inviteToDiscordSoon()
                         // at start, and every hour for a window left open (Android also asks each time
                         // the app comes back to the front: MainActivity.onStart)
                         while (true) { app.checkForUpdates(); kotlinx.coroutines.delay(3_600_000) }
@@ -225,6 +226,7 @@ fun App(app: AppState) {
                     if (app.casting.picking) CastDialog(app)
                     app.whatsNew?.let { WhatsNewDialog(app, it) }
                     app.reminder?.let { ReminderDialog(app, it) }
+                    if (app.discord) DiscordDialog(app)
                     app.offline.asking?.let { OfflineDialog(app, it) }
                     if (app.playback.soundOpen) SoundDialog(app) { app.playback.soundOpen = false }
                 }
@@ -871,6 +873,23 @@ private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
             }
         }
     }
+}
+
+/** the TubeHaus Discord server (Settings → About has it too) */
+const val DISCORD = "https://discord.gg/Xf3TfY7Sz"
+
+/** Once ever: an invitation to the Discord server */
+@Composable
+private fun DiscordDialog(app: AppState) {
+    val done = { app.discord = false; app.store.settings.update { it.copy(discordAsked = true) } }
+    AlertDialog(
+        onDismissRequest = done,
+        icon = { Icon(Sym.Comment.outline, null) },
+        title = { Text(tr("Join us on Discord")) },
+        text = { Text(tr("TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app.")) },
+        confirmButton = { TextButton(onClick = { done(); app.platform.openExternal(DISCORD) }) { Text(tr("Join")) } },
+        dismissButton = { TextButton(onClick = done) { Text(tr("No thanks")) } },
+    )
 }
 
 /** Settings → Wellbeing: time for a break, or today's amount reached */

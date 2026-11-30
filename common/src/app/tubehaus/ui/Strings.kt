@@ -44,6 +44,11 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Join us on Discord" to "디스코드에서 만나요",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus 디스코드 서버가 있어요. 도움을 묻고, 버그를 알리고, 기능을 제안하고, 새 버전 소식을 먼저 들을 수 있어요. 아직 작은 곳이라 거기서 하는 말이 앱을 바꿔요.",
+    "Join" to "참여하기",
+    "No thanks" to "괜찮아요",
+    "Help, bug reports, ideas and news" to "도움, 버그 신고, 아이디어, 소식",
     "Flat" to "평탄",
     "Bass boost" to "저음 강화",
     "Treble boost" to "고음 강화",
@@ -859,6 +864,11 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Join us on Discord" to "Únete a nosotros en Discord",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus tiene un servidor de Discord: pide ayuda, informa de un error, sugiere una función y entérate antes que nadie de las nuevas versiones. Todavía es pequeño, así que lo que digas allí da forma a la app.",
+    "Join" to "Unirme",
+    "No thanks" to "No, gracias",
+    "Help, bug reports, ideas and news" to "Ayuda, errores, ideas y novedades",
     "Flat" to "Plano",
     "Bass boost" to "Graves",
     "Treble boost" to "Agudos",
@@ -1578,6 +1588,11 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Join us on Discord" to "Discordに参加しませんか",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHausにはDiscordサーバーがあります。質問、バグ報告、機能の提案ができ、新しいバージョンの情報もいち早く届きます。まだ小さなコミュニティなので、そこでの声がアプリを形作ります。",
+    "Join" to "参加する",
+    "No thanks" to "今はしない",
+    "Help, bug reports, ideas and news" to "ヘルプ、バグ報告、アイデア、お知らせ",
     "Flat" to "フラット",
     "Bass boost" to "低音強調",
     "Treble boost" to "高音強調",
@@ -2297,6 +2312,11 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Join us on Discord" to "Komm zu uns auf Discord",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus hat einen Discord-Server: Hilfe bekommen, Fehler melden, Funktionen vorschlagen und als Erste von neuen Versionen hören. Er ist noch klein, also prägt, was du dort sagst, die App.",
+    "Join" to "Beitreten",
+    "No thanks" to "Nein danke",
+    "Help, bug reports, ideas and news" to "Hilfe, Fehlerberichte, Ideen und Neuigkeiten",
     "Flat" to "Linear",
     "Bass boost" to "Bass-Boost",
     "Treble boost" to "Höhen-Boost",
@@ -3016,6 +3036,11 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Join us on Discord" to "加入我们的 Discord",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus 有一个 Discord 服务器：寻求帮助、报告错误、提出功能建议，并第一时间了解新版本。社区还很小，你在那里说的话会影响这个应用。",
+    "Join" to "加入",
+    "No thanks" to "不用了",
+    "Help, bug reports, ideas and news" to "帮助、错误报告、想法和动态",
     "Flat" to "平直",
     "Bass boost" to "低音增强",
     "Treble boost" to "高音增强",
@@ -3735,6 +3760,11 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Join us on Discord" to "Junte-se a nós no Discord",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "O TubeHaus tem um servidor no Discord: peça ajuda, relate um erro, sugira um recurso e saiba das novas versões antes de todos. Ainda é pequeno, então o que você diz lá molda o app.",
+    "Join" to "Entrar",
+    "No thanks" to "Não, obrigado",
+    "Help, bug reports, ideas and news" to "Ajuda, relatos de erros, ideias e novidades",
     "Flat" to "Plano",
     "Bass boost" to "Graves",
     "Treble boost" to "Agudos",
@@ -4454,6 +4484,11 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Join us on Discord" to "Rejoignez-nous sur Discord",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus a un serveur Discord : demandez de l'aide, signalez un bug, proposez une fonction et découvrez les nouvelles versions en premier. Il est encore petit, alors ce que vous y dites façonne l'app.",
+    "Join" to "Rejoindre",
+    "No thanks" to "Non merci",
+    "Help, bug reports, ideas and news" to "Aide, bugs, idées et nouveautés",
     "Flat" to "Plat",
     "Bass boost" to "Basses",
     "Treble boost" to "Aigus",
@@ -5173,6 +5208,11 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Join us on Discord" to "Присоединяйтесь к нам в Discord",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "У TubeHaus есть сервер в Discord: спросите совета, сообщите об ошибке, предложите функцию и первыми узнавайте о новых версиях. Он пока небольшой, поэтому ваши слова там влияют на приложение.",
+    "Join" to "Присоединиться",
+    "No thanks" to "Нет, спасибо",
+    "Help, bug reports, ideas and news" to "Помощь, ошибки, идеи и новости",
     "Flat" to "Ровно",
     "Bass boost" to "Басы",
     "Treble boost" to "Высокие",
@@ -5892,6 +5932,11 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Join us on Discord" to "Discord पर हमसे जुड़ें",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus का एक Discord सर्वर है: मदद माँगें, बग बताएँ, फ़ीचर सुझाएँ और नए वर्शन की खबर सबसे पहले पाएँ। यह अभी छोटा है, इसलिए वहाँ आपकी बात ऐप को आकार देती है।",
+    "Join" to "जुड़ें",
+    "No thanks" to "नहीं, धन्यवाद",
+    "Help, bug reports, ideas and news" to "मदद, बग रिपोर्ट, आइडिया और खबरें",
     "Flat" to "फ़्लैट",
     "Bass boost" to "बेस बूस्ट",
     "Treble boost" to "ट्रेबल बूस्ट",
@@ -6611,6 +6656,11 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Join us on Discord" to "Gabung dengan kami di Discord",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus punya server Discord: minta bantuan, laporkan bug, usulkan fitur, dan dengar kabar versi baru lebih dulu. Masih kecil, jadi apa yang kamu sampaikan di sana ikut membentuk aplikasi ini.",
+    "Join" to "Gabung",
+    "No thanks" to "Tidak, terima kasih",
+    "Help, bug reports, ideas and news" to "Bantuan, laporan bug, ide, dan kabar",
     "Flat" to "Datar",
     "Bass boost" to "Bass",
     "Treble boost" to "Treble",
@@ -7330,6 +7380,11 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Join us on Discord" to "Discord'da bize katılın",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus'un bir Discord sunucusu var: yardım isteyin, hata bildirin, özellik önerin ve yeni sürümlerden ilk siz haberdar olun. Henüz küçük, bu yüzden orada söyledikleriniz uygulamayı şekillendiriyor.",
+    "Join" to "Katıl",
+    "No thanks" to "Hayır, teşekkürler",
+    "Help, bug reports, ideas and news" to "Yardım, hata bildirimleri, fikirler ve haberler",
     "Flat" to "Düz",
     "Bass boost" to "Bas artırma",
     "Treble boost" to "Tiz artırma",
@@ -8186,6 +8241,11 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Join us on Discord" to "Discord-এ আমাদের সাথে যোগ দিন",
+    "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus-এর একটি Discord সার্ভার আছে: সাহায্য চান, বাগ জানান, ফিচারের পরামর্শ দিন আর নতুন সংস্করণের খবর সবার আগে পান। এটা এখনও ছোট, তাই সেখানে আপনার কথা অ্যাপটিকে গড়ে তোলে।",
+    "Join" to "যোগ দিন",
+    "No thanks" to "না, ধন্যবাদ",
+    "Help, bug reports, ideas and news" to "সাহায্য, বাগ রিপোর্ট, আইডিয়া ও খবর",
     "Flat" to "ফ্ল্যাট",
     "Bass boost" to "বেস বুস্ট",
     "Treble boost" to "ট্রেবল বুস্ট",
