@@ -314,7 +314,8 @@ export class Player {
         if (e && e.code === 7000) return;   // interrupted by switching to another video
         if (this.live || this.info !== info) { this.onError(e); return; }
         try {
-          await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0);
+          // This extensionless fallback is DASH; HEAD responses may omit Content-Type.
+          await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0, "application/dash+xml");
         } catch (e2) {
           if (e2 && e2.code === 7000) return;
           this.onError(e2);
