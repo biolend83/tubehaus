@@ -217,6 +217,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val player = app.player
     val st by player.state.collectAsState()
     var shown by remember { mutableStateOf(true) }
+    // captions step up over the controls while they show, and back down after
+    LaunchedEffect(shown) { player.setCaptionLift(shown) }
     var poke by remember { mutableIntStateOf(0) }          // any touch or mouse move restarts the hide timer
     var dragging by remember { mutableStateOf<Float?>(null) }
     var jump by remember { mutableStateOf<Pair<Int, Int>?>(null) }   // side (-1/1), seconds
@@ -1052,6 +1054,8 @@ internal fun Track(
     rounded: Boolean = false,
 ) {
     var hover by remember { mutableStateOf(false) }
+    // where a mouse pointer rests on the bar (0..1): the preview shows there without a press, as on YouTube's website
+    var mouseAt by remember { mutableStateOf<Float?>(null) }
     var held by remember { mutableStateOf<Float?>(null) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active = hover || held != null
@@ -1067,9 +1071,13 @@ internal fun Track(
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        when (awaitPointerEvent(PointerEventPass.Initial).type) {
-                            PointerEventType.Enter -> hover = true
-                            PointerEventType.Exit -> hover = false
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        val ch = e.changes.firstOrNull()
+                        val mouse = ch?.type == androidx.compose.ui.input.pointer.PointerType.Mouse
+                        when (e.type) {
+                            PointerEventType.Enter -> { hover = true; if (mouse) mouseAt = (ch!!.position.x / size.width).coerceIn(0f, 1f) }
+                            PointerEventType.Move -> if (mouse) mouseAt = (ch!!.position.x / size.width).coerceIn(0f, 1f)
+                            PointerEventType.Exit -> { hover = false; mouseAt = null }
                         }
                     }
                 }
@@ -1116,7 +1124,7 @@ internal fun Track(
             for (m in marks) if (m in 0.01f..0.99f) Box(Modifier.offset(x = wide * m - 1.dp).width(2.dp).height(thick).background(Color(0xCC000000)))
         }
         val full = constraints.maxWidth
-        val h = held
+        val h = held ?: mouseAt
         if (above != null && h != null) Box(Modifier.layout { m, _ ->
             val p = m.measure(Constraints())
             layout(0, 0) { p.place((full * h - p.width / 2f).toInt().coerceIn(0, maxOf(0, full - p.width)), -p.height - 16.dp.roundToPx()) }

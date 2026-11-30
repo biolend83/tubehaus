@@ -332,10 +332,21 @@ class Playback(private val app: AppState) {
                     YtError.Kind.AGE -> tr("This video has an age check, and YouTube only shows it to a signed-in account. You can watch it on YouTube.")
                     else -> e.message
                 }
+                // in a playlist or the queue, one that can't play here gives way to the next after a moment
+                if ((e.kind == YtError.Kind.AGE || e.kind == YtError.Kind.UNAVAILABLE) && queue.isNotEmpty()) {
+                    error = (error ?: "") + "\n" + tr("Moving on to the next video")
+                    val at = v.id
+                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) skipNext() }
+                }
             } catch (e: Exception) {
-                error = e.message ?: e.toString()
+                // a cancellation from inside (a timeout) while this video is still the one wanted is no reason
+                // to show "StandaloneCoroutine was cancelled" (#94)
+                if (e is kotlinx.coroutines.CancellationException && coroutineContext[kotlinx.coroutines.Job]?.isActive == false) throw e
+                error = if (e is kotlinx.coroutines.CancellationException) tr("The server didn't answer") else e.message ?: e.toString()
             } finally {
-                loading = false
+                // a job cancelled by the next open (or the same video opened again) ends after that one began:
+                // it leaves the spinner and the error to the job that replaced it
+                if (coroutineContext[kotlinx.coroutines.Job]?.isActive != false) loading = false
             }
         }
     }

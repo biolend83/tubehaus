@@ -90,14 +90,19 @@ private fun rowsOf(lines: List<Lyrics.Line>): List<Row> {
 /**
  * [now] the song's position, smoothed between the player's reports (read only while drawing and in
  * derived state, so the frames don't recompose the page)
+ *
+ * [flat] Spotify's look instead, in the phone's lyrics over the cover's colour: the sung line at the top,
+ * whole lines lit at once (no fill, blur or growing), the ones sung white and the ones to come in this colour
  */
 @Composable
-fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit, footer: String, modifier: Modifier = Modifier, at: Int = 45) {
+fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit, footer: String, modifier: Modifier = Modifier, at: Int = 45, flat: Color? = null) {
     val rows = remember(lines) { rowsOf(lines) }
     val active by remember(rows) { derivedStateOf { rows.indexOfLast { it.ms <= now() + LEAD_MS }.coerceAtLeast(0) } }
     // each row's own view of where the list is: they all head for the same place, at different moments
     val scroll = remember(rows) { List(rows.size + 1) { Animatable(0f) } }
     val tops = remember(rows) { FloatArray(rows.size + 1) }
+    // flat (Spotify's): how far the sung line walks down from the top before the list starts moving up under it
+    val room = remember { floatArrayOf(0f) }
     val user = remember(rows) { Animatable(0f) }
     var userAt by remember { mutableLongStateOf(0L) }
     var placed by remember(rows) { mutableStateOf(false) }
@@ -106,7 +111,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     LaunchedEffect(active, rows) {
         // the rows are measured in the frame after they arrive
         withFrameMillis { }
-        val target = tops[active.coerceIn(0, tops.size - 1)]
+        val at0 = tops[active.coerceIn(0, tops.size - 1)]
+        val target = if (flat != null) (at0 - room[0]).coerceAtLeast(0f) else at0
         if (!placed) { scroll.forEach { it.snapTo(target) }; placed = true; return@LaunchedEffect }
         val far = abs(scroll[active].value - target) > 1600f
         scroll.forEachIndexed { i, a ->
@@ -119,10 +125,11 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
         }
     }
     val c = MaterialTheme.colorScheme
-    val textStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold,
+    val textStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = if (flat != null) 25.sp else 24.sp, lineHeight = if (flat != null) 33.sp else 32.sp, fontWeight = FontWeight.Bold,
         // Korean and Japanese break between words (phrases), not in the middle of one
         lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)
-    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
+    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { (if (flat != null) 18.dp else 14.dp).toPx() }
+    val topPx = with(androidx.compose.ui.platform.LocalDensity.current) { 20.dp.toPx() }
     // read by hand (dragged): every line sharp, as Apple Music does; else the far ones go soft
     val reading by remember(rows) { derivedStateOf { abs(user.value) > 2f } }
     Layout(
@@ -130,7 +137,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
             rows.forEachIndexed { i, r ->
                 val on = i == active
                 if (r.gap) Pause(r, on, now)
-                else Line(r, on, past = i < active, now = now, ink = c.onBackground, style = textStyle, soft = if (reading) 0 else abs(i - active)) {
+                else Line(r, on, past = i < active, now = now, ink = if (flat != null) Color.White else c.onBackground, style = textStyle,
+                    soft = if (reading || flat != null) 0 else abs(i - active), flat = flat) {
                     scope.launch { user.animateTo(0f, tween(Motion.MEDIUM)) }
                     userAt = 0L
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
@@ -144,7 +152,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.1f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                drawRect(if (flat != null) Brush.verticalGradient(0f to Color.Transparent, 0.025f to Color.Black, 0.9f to Color.Black, 1f to Color.Transparent)
+                    else Brush.verticalGradient(0f to Color.Transparent, 0.1f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
             }
             .pointerInput(rows) {
             detectVerticalDragGestures(
@@ -169,7 +178,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
         var y = 0f
         ps.forEachIndexed { i, p -> tops[i] = y; y += p.height + if (i < rows.size && rows[i].gap) gapPx * 0.4f else gapPx }
         val h = if (cs.hasBoundedHeight) cs.maxHeight else 1200
-        val anchor = h * at.coerceIn(10, 80) / 100f
+        val anchor = if (flat != null) topPx else h * at.coerceIn(10, 80) / 100f
+        room[0] = (h * 0.42f - anchor).coerceAtLeast(0f)
         layout(cs.maxWidth, h) {
             ps.forEachIndexed { i, p ->
                 val top = anchor + tops[i] - scroll[i].value + user.value
@@ -181,8 +191,10 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
 
 /** a sung line; the sung one fills from the left as the song goes */
 @Composable
-private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color, style: androidx.compose.ui.text.TextStyle, soft: Int, tap: () -> Unit) {
+private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color, style: androidx.compose.ui.text.TextStyle, soft: Int, flat: Color? = null, tap: () -> Unit) {
     val lit by animateFloatAsState(if (on) 1f else 0f, tween(420, easing = Motion.standard))
+    // over the cover's colour: the lines to come in a pale tint of it, the sung ones white (still filling as sung)
+    val col by androidx.compose.animation.animateColorAsState(if (flat == null || on || past) ink else flat, tween(300, easing = Motion.standard), label = "line")
     // depth: the further a line is from the sung one, the softer (up to four lines away), eased in and out
     val blurPx = with(androidx.compose.ui.platform.LocalDensity.current) { 0.9.dp.toPx() }
     val blur by animateFloatAsState(soft.coerceAtMost(4) * blurPx, tween(600, easing = Motion.standard))
@@ -192,7 +204,7 @@ private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color
     val span = remember(r) { minOf(r.end - r.ms - 120, r.text.length * 230L + 500).coerceAtLeast(400) }
     val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
     Text(
-        r.text, style = style, color = ink,
+        r.text, style = style, color = col,
         onTextLayout = { layout = it },
         modifier = Modifier.fillMaxWidth()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = tap)
@@ -200,7 +212,7 @@ private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color
             .graphicsLayer {
                 scaleX = grow; scaleY = grow
                 transformOrigin = TransformOrigin(0f, 0.5f)
-                alpha = (if (past) 0.38f else 0.5f) + (1f - (if (past) 0.38f else 0.5f)) * lit
+                alpha = if (flat != null) 1f else (if (past) 0.38f else 0.5f) + (1f - (if (past) 0.38f else 0.5f)) * lit
                 // whole pixels, so an easing blur reuses a few effects instead of one each frame
                 val b = blur.roundToInt()
                 renderEffect = if (b > 0) androidx.compose.ui.graphics.BlurEffect(b.toFloat(), b.toFloat(), androidx.compose.ui.graphics.TileMode.Decal) else null
