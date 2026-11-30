@@ -106,7 +106,11 @@ object Learn {
     }
 
     /** A search: its words count a little as an interest, now and at this time of day. */
+    /** "Don't learn from what I watch" (or history off): nothing is learned, from any screen (#153) */
+    private fun off(store: Store) = store.settings.value.learnOff || store.settings.value.historyOff
+
     fun searched(store: Store, q: String) {
+        if (off(store)) return
         val ws = words(q).take(5)
         if (ws.isEmpty()) return
         val b = bucket()
@@ -146,6 +150,7 @@ object Learn {
     /** Learn from one viewing. [short]: also remember it as seen so it doesn't come back. */
     fun learn(store: Store, v: Video, keywords: List<String>, watched: Double, length: Double,
               liked: Boolean = false, disliked: Boolean = false, short: Boolean = false) {
+        if (off(store)) return
         val e = engagement(watched, length, liked, disliked)
         val toks = tokens(v.title, keywords)
         // the title's words count too, less than the tags (most videos found in lists have no tags)
