@@ -4614,6 +4614,14 @@ _IMG_CONNS = {}        # host -> [HTTPSConnection, ...]
 _IMG_CONN_LK = threading.Lock()
 
 
+def _img_proxied(host):
+    """True when the environment sends https to this host through a proxy (HTTPS_PROXY, minus NO_PROXY)"""
+    try:
+        return bool(urllib.request.getproxies().get("https")) and not urllib.request.proxy_bypass(host)
+    except Exception:
+        return False
+
+
 def _img_fetch_ka(url, timeout=15):
     """Fetch a Google/YouTube image over a kept-alive HTTPS connection per host (avoids a full TCP+TLS handshake
     on every thumbnail). Redirects fall back to PIC so _GoogleOnly() enforces host safety."""
@@ -4621,6 +4629,10 @@ def _img_fetch_ka(url, timeout=15):
         raise ValueError("non-google image host")
     u = urllib.parse.urlsplit(url)
     host = u.hostname or ""
+    # a server that reaches the internet only through HTTPS_PROXY: PIC honors it, a bare connection would not
+    if _img_proxied(host):
+        r = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+        return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
     path = u.path + ("?" + u.query if u.query else "")
     hdrs = {"User-Agent": BROWSER_UA, "Connection": "keep-alive"}
     for attempt in range(2):

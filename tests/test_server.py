@@ -1741,5 +1741,45 @@ class HlsMasterWarmup(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+
+class ImgProxyTest(unittest.TestCase):
+    def test_proxy_in_environment_goes_through_pic(self):
+        calls = []
+
+        class R:
+            headers = {"Content-Type": "image/webp"}
+
+            def read(self):
+                return b"img"
+
+        old_pic, old_conn = ts.PIC, ts.http.client.HTTPSConnection
+        old_env = {k: os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy")}
+        try:
+            for k in old_env:
+                os.environ.pop(k, None)
+            os.environ["HTTPS_PROXY"] = "http://127.0.0.1:3128"
+
+            class P:
+                def open(self, req, timeout=None):
+                    calls.append(req.full_url)
+                    return R()
+
+            ts.PIC = P()
+
+            def no_direct(*a, **k):
+                raise AssertionError("a direct connection was opened despite HTTPS_PROXY")
+
+            ts.http.client.HTTPSConnection = no_direct
+            status, ctype, body = ts._img_fetch_ka("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg")
+            self.assertEqual((status, ctype, body), (200, "image/webp", b"img"))
+            self.assertEqual(calls, ["https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"])
+        finally:
+            ts.PIC, ts.http.client.HTTPSConnection = old_pic, old_conn
+            for k, v in old_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
 if __name__ == "__main__":
     unittest.main()
