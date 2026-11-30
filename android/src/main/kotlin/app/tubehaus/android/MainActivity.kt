@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity() {
     /** the status and navigation bars stay hidden outside full screen too (Settings) */
     private var immersive = false
     private var full = false
+    /** the video going full screen is a tall one (a Short or a phone recording): it fills the screen upright */
+    var fullPortrait = false
 
     fun setHideBars(on: Boolean) {
         immersive = on
@@ -167,6 +169,7 @@ class MainActivity : ComponentActivity() {
         // tablets keep whichever way they're held when leaving full screen; phones go back upright
         val tablet = resources.configuration.smallestScreenWidthDp >= 600
         requestedOrientation = when {
+            on && fullPortrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             on -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             tablet -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -230,7 +233,7 @@ class MainActivity : ComponentActivity() {
         // Settings → Full screen when turned sideways (#58)
         if (landscape && state.store.settings.value.rotateFull && !state.fullscreen && state.current is Screen.Watch && state.playback.video != null) {
             state.fullscreen = true; bars(false)
-        } else if (!landscape && state.fullscreen) {
+        } else if (!landscape && state.fullscreen && !(full && fullPortrait)) {
             state.fullscreen = false; bars(true)
         }
     }

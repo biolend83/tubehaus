@@ -192,6 +192,8 @@ class AndroidPlatform(private val app: Application) : Platform {
         }
     }
 
+    override fun fullscreenPortrait(portrait: Boolean) { activity?.fullPortrait = portrait }
+
     override fun setFullscreen(on: Boolean) {
         activity?.setFullscreen(on)
         // brightness set by the gesture lasts while in full screen; out of it the system's applies again

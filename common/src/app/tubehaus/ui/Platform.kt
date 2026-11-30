@@ -50,6 +50,8 @@ interface Platform {
     /** lets the user pick one file or several; calls [done] with each one's name and text (none when cancelled) */
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) = openTextFile { t -> done(if (t == null) emptyList() else listOf("" to t)) }
     fun setFullscreen(on: Boolean)
+    /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
+    fun fullscreenPortrait(portrait: Boolean) {}
     /**
      * Downloads [url] (an app update) and opens the system installer; false when this platform
      * can't, and the release page is opened instead.

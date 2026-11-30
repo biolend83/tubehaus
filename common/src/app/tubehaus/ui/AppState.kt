@@ -276,6 +276,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     fun setFull(on: Boolean) {
         fullscreen = on
+        if (on) platform.fullscreenPortrait(playback.stream?.video?.maxByOrNull { it.height }?.let { it.height > it.width } == true)
         platform.setFullscreen(on)
     }
 
