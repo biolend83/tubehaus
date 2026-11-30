@@ -157,7 +157,9 @@ fun SearchScreen(app: AppState, initial: String) {
                     val n = filter.count + refine.count
                     Chip(n > 0, onClick = { filters = true }, label = tr("Filters") + if (n > 0) " ($n)" else "")
                 }
-                items(listOf(0 to "All", 1 to "Videos", 2 to "Channels", 3 to "Playlists", 4 to "Movies")) { (t, label) ->
+                // Shorts: YouTube's own type for them (9), not "under 4 minutes"; not offered with Shorts hidden
+                val kinds = listOfNotNull(0 to "All", 1 to "Videos", if (app.noShorts) null else 9 to "Shorts", 2 to "Channels", 3 to "Playlists", 4 to "Movies")
+                items(kinds) { (t, label) ->
                     Chip(filter.type == t, onClick = { filter = filter.copy(type = t) }, label = tr(label))
                 }
             }
