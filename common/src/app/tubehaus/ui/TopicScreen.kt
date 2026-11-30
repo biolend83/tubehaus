@@ -84,7 +84,7 @@ fun TopicScreen(app: AppState, key: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopTabs(app: AppState) {
+fun TopTabs(app: AppState, start: androidx.compose.ui.unit.Dp = 0.dp) {
     val root = app.stack.firstOrNull() ?: Screen.Home
     val discover = !app.store.settings.value.homeOff
     // on Home itself one row for everything, as YouTube's: All and Discover (the feed),
@@ -100,7 +100,7 @@ fun TopTabs(app: AppState) {
     // pills in a row that scrolls sideways, the open one filled (the web 1.0's tabs)
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
-            .padding(horizontal = if (LocalCompact.current) 12.dp else 16.dp, vertical = 6.dp),
+            .padding(start = start + (if (LocalCompact.current) 12.dp else 16.dp), end = if (LocalCompact.current) 12.dp else 16.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {

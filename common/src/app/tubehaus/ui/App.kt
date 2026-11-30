@@ -306,6 +306,8 @@ private fun Shell(app: AppState) {
     val unfold = { app.store.settings.update { it.copy(railCollapsed = false) } }
     // a computer: the menu button sits left of the logo in the top bar, as on YouTube's website
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
+    // the side menu down the left; the tabs under the top bar start where it ends, not over it
+    val railShown = !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
     val navScroll = remember {
         object : NestedScrollConnection {
@@ -322,7 +324,7 @@ private fun Shell(app: AppState) {
     }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
-        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) } },
+        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size, tabsStart = if (railShown) RAIL_INSET else 0.dp) } },
         bottomBar = {
             Column {
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
@@ -345,7 +347,7 @@ private fun Shell(app: AppState) {
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
-            if (!compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+            if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 NavigationRail(
                     containerColor = MaterialTheme.colorScheme.background,
                     header = {
@@ -752,10 +754,13 @@ fun Logo(modifier: Modifier = Modifier) {
     }
 }
 
+/** the side menu's width (Material's NavigationRail, 80dp) and the lists' own edge after it */
+private val RAIL_INSET = 88.dp
+
 @Composable
 // page, depth: the page shown and how deep it is, without the watch sheet over it (so the bar under
 // the sheet is already what it will be when the video folds away)
-private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = app.current, depth: Int = app.stack.size) {
+private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = app.current, depth: Int = app.stack.size, tabsStart: androidx.compose.ui.unit.Dp = 0.dp) {
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
@@ -786,7 +791,7 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
-        if (depth == 1 && page.underHome()) TopTabs(app)
+        if (depth == 1 && page.underHome()) TopTabs(app, start = tabsStart)
     }
 }
 
