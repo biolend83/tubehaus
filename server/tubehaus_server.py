@@ -382,6 +382,8 @@ def vid_bg(key, prefetch_from=None):
 HLS_KEEP = 300
 hls_cache = {}         # (id, itag) -> (ts, playlist text)
 hls_lk = threading.Lock()
+hls_wait = {}          # (id, itag) -> Event: an in-flight build shared between warmup and client requests
+HLS_WAIT_TIMEOUT = 65  # longer than _video_json + 30s gv_open so a follower does not duplicate an active build
 
 
 def _video_json(vid):
@@ -556,6 +558,27 @@ def hls_master(vid, h=0):
         if f.get("fps"):
             attrs += ",FRAME-RATE=%d" % int(f["fps"])
         out += ["#EXT-X-STREAM-INF:" + attrs, "%s/%s.m3u8" % (vid, f["itag"])]
+    # Warm the selected video + default audio media playlists in parallel while the client parses the master playlist
+    try:
+        a0t = _atrack(audio)
+        if len(audios) == 1 or not a0t["lang"]:
+            aref = str(audio["itag"])
+        else:
+            aref = "%s-%s%s" % (audio["itag"], a0t["lang"], "-ad" if a0t["kind"] == "descriptive" else "")
+        warm_tags = [str(video[0]["itag"]), aref]
+        def _warm_hls(v, tag):
+            try:
+                hls_media(v, tag)
+            except Exception:
+                pass
+        for tag in warm_tags:
+            with hls_lk:
+                hit = hls_cache.get((vid, tag))
+                busy = (vid, tag) in hls_wait
+            if not busy and (not hit or time.time() - hit[0] >= VID_FRESH):
+                HLS_WARM_POOL.submit(_warm_hls, vid, tag)
+    except Exception:
+        pass
     return "\n".join(out) + "\n"
 
 
@@ -645,12 +668,7 @@ def dash_mpd(vid):
     return "\n".join(out) + "\n"
 
 
-def hls_media(vid, itag):
-    """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
-    with hls_lk:
-        hit = hls_cache.get((vid, itag))
-    if hit and time.time() - hit[0] < VID_FRESH:
-        return hit[1]
+def _hls_media_build(vid, itag):
     d = _video_json(vid)
     num, _, lang = itag.partition("-")
     ad = lang.endswith("-ad")
@@ -685,6 +703,34 @@ def hls_media(vid, itag):
             for k in sorted(hls_cache, key=lambda k: hls_cache[k][0])[:len(hls_cache) - HLS_KEEP]:
                 del hls_cache[k]
     return text
+
+
+def hls_media(vid, itag):
+    """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
+    key = (vid, itag)
+    for attempt in range(2):
+        with hls_lk:
+            hit = hls_cache.get(key)
+            if hit and time.time() - hit[0] < VID_FRESH:
+                return hit[1]
+            ev = hls_wait.get(key)
+            mine = ev is None
+            if mine:
+                ev = hls_wait[key] = threading.Event()
+        if mine:
+            try:
+                return _hls_media_build(vid, itag)
+            finally:
+                with hls_lk:
+                    hls_wait.pop(key, None)
+                ev.set()
+        if not ev.wait(HLS_WAIT_TIMEOUT):
+            raise TimeoutError("HLS playlist build timed out")
+        with hls_lk:
+            hit = hls_cache.get(key)
+        if hit and time.time() - hit[0] < VID_FRESH:
+            return hit[1]
+    raise RuntimeError("HLS playlist build failed")
 
 
 # ---------- journal logging ----------
@@ -2723,6 +2769,7 @@ from concurrent.futures import ThreadPoolExecutor
 ENG_HL = env("HT_HL", "")                   # YouTube's language for texts ("3 days ago"); "" = the viewer's browser
 ENG_REGION = env("HT_REGION", "US")         # the default region of searches and topic pages
 ENG_POOL = ThreadPoolExecutor(16, thread_name_prefix="eng")
+HLS_WARM_POOL = ThreadPoolExecutor(4, thread_name_prefix="hls-warm")
 ENG_VISITOR = f"{STATE}/visitor.json"
 VIS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 IOS_PRODUCER_UA = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
@@ -4557,6 +4604,109 @@ def eng_caption_list(vid):
              "url": "/companion/api/v1/captions/%s?label=%s" % (vid, urllib.parse.quote_plus(c["label"]))} for c in (hit[1] if hit else [])]
 
 
+_IMG_CACHE = {}        # url -> (ts, ctype, bytes); insertion order = LRU
+_IMG_CACHE_BYTES = 0
+_IMG_CACHE_MAX = 512
+_IMG_CACHE_MAX_BYTES = 32 * 1024 * 1024
+_IMG_CACHE_TTL = 24 * 3600
+_IMG_CACHE_LK = threading.Lock()
+_IMG_CONNS = {}        # host -> [HTTPSConnection, ...]
+_IMG_CONN_LK = threading.Lock()
+
+
+def _img_proxied(host):
+    """True when the environment sends https to this host through a proxy (HTTPS_PROXY, minus NO_PROXY)"""
+    try:
+        return bool(urllib.request.getproxies().get("https")) and not urllib.request.proxy_bypass(host)
+    except Exception:
+        return False
+
+
+def _img_fetch_ka(url, timeout=15):
+    """Fetch a Google/YouTube image over a kept-alive HTTPS connection per host (avoids a full TCP+TLS handshake
+    on every thumbnail). Redirects fall back to PIC so _GoogleOnly() enforces host safety."""
+    if not google_host(url):
+        raise ValueError("non-google image host")
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    # a server that reaches the internet only through HTTPS_PROXY: PIC honors it, a bare connection would not
+    if _img_proxied(host):
+        r = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+        return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
+    path = u.path + ("?" + u.query if u.query else "")
+    hdrs = {"User-Agent": BROWSER_UA, "Connection": "keep-alive"}
+    for attempt in range(2):
+        conn = None
+        reused = False
+        with _IMG_CONN_LK:
+            pool = _IMG_CONNS.get(host)
+            if pool:
+                conn = pool.pop()
+                reused = True
+        if conn is None:
+            conn = http.client.HTTPSConnection(host, timeout=timeout)
+        try:
+            conn.request("GET", path, headers=hdrs)
+            r = conn.getresponse()
+            body = r.read()
+            status = r.status
+            ctype = r.getheader("Content-Type") or "image/jpeg"
+            if status in (301, 302, 303, 307, 308):
+                conn.close()
+                r2 = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+                return 200, r2.headers.get("Content-Type") or "image/jpeg", r2.read()
+            if (r.getheader("Connection") or "").lower() != "close":
+                with _IMG_CONN_LK:
+                    pool = _IMG_CONNS.setdefault(host, [])
+                    if len(pool) < 12:
+                        pool.append(conn)
+                    else:
+                        conn.close()
+            else:
+                conn.close()
+            return status, ctype, body
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if reused and attempt == 0:
+                continue
+            r2 = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+            return 200, r2.headers.get("Content-Type") or "image/jpeg", r2.read()
+    return 502, "text/plain", b""
+
+
+def _img_cache_get(url, now):
+    global _IMG_CACHE_BYTES
+    with _IMG_CACHE_LK:
+        hit = _IMG_CACHE.get(url)
+        if not hit:
+            return None
+        if now - hit[0] >= _IMG_CACHE_TTL:
+            _IMG_CACHE.pop(url, None)
+            _IMG_CACHE_BYTES -= len(hit[2])
+            return None
+        _IMG_CACHE.pop(url, None)
+        _IMG_CACHE[url] = hit
+        return hit[1], hit[2]
+
+
+def _img_cache_put(url, now, ctype, body):
+    global _IMG_CACHE_BYTES
+    if not body or len(body) > 2 * 1024 * 1024:
+        return
+    with _IMG_CACHE_LK:
+        old = _IMG_CACHE.pop(url, None)
+        if old:
+            _IMG_CACHE_BYTES -= len(old[2])
+        _IMG_CACHE[url] = (now, ctype, body)
+        _IMG_CACHE_BYTES += len(body)
+        while len(_IMG_CACHE) > _IMG_CACHE_MAX or _IMG_CACHE_BYTES > _IMG_CACHE_MAX_BYTES:
+            ev = _IMG_CACHE.pop(next(iter(_IMG_CACHE)))
+            _IMG_CACHE_BYTES -= len(ev[2])
+
+
 def eng_img(path):
     """/vi/<id>/<name>.jpg, /vi_webp/..., /ggpht/..., /sb/<i, i9...>/... -> (status, content type, bytes, from YouTube's picture servers"""
     m = re.fullmatch(r"/(vi|vi_webp)/([\w-]{11})/(\w+)\.(jpg|webp)", path.split("?")[0])
@@ -4570,9 +4720,16 @@ def eng_img(path):
         if not m:
             return 404, "text/plain", b"not found"
         url = "https://%s.ytimg.com/sb/%s" % (m.group(1), path.split("/", 3)[3])
+    now = time.time()
+    cached = _img_cache_get(url, now)
+    if cached:
+        return 200, cached[0], cached[1]
     try:
-        r = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=20)
-        return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
+        status, ctype, body = _img_fetch_ka(url, timeout=20)
+        if status == 200:
+            _img_cache_put(url, now, ctype, body)
+            return 200, ctype, body
+        return status, "text/plain", b""
     except urllib.error.HTTPError as e:
         return e.code, "text/plain", b""
     except Exception:

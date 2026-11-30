@@ -1242,10 +1242,13 @@ class HlsOneQuality(unittest.TestCase):
                                       {"itag": "140", "url": "u", "init": "0-1", "index": "2-3", "bitrate": 128000,
                                        "type": 'audio/mp4; codecs="mp4a.40.2"'}]}
         self._vj = ts._video_json
+        self._warm = ts.HLS_WARM_POOL.submit
         ts._video_json = lambda vid: self.d
+        ts.HLS_WARM_POOL.submit = lambda *a, **kw: None
 
     def tearDown(self):
         ts._video_json = self._vj
+        ts.HLS_WARM_POOL.submit = self._warm
 
     def variants(self, h):
         return re.findall(r"\n(\w{11}/\d+)\.m3u8", ts.hls_master("aaaaaaaaaaa", h))
@@ -1537,6 +1540,246 @@ class MusicSongsFromAlbums(unittest.TestCase):
         videos = [ts._m_song("v0000000009", "Some vlog", "Someone")]
         self.assertEqual(ts.music_songs_first_from_albums("abc xyz", [], [], videos, "en", "US"), videos)
 
+
+class ImageCache(unittest.TestCase):
+    """eng_img caches successful Google/YouTube images in memory with LRU byte eviction."""
+
+    def setUp(self):
+        self._orig_fetch = ts._img_fetch_ka
+        self._orig_max_bytes = ts._IMG_CACHE_MAX_BYTES
+        with ts._IMG_CACHE_LK:
+            ts._IMG_CACHE.clear()
+            ts._IMG_CACHE_BYTES = 0
+
+    def tearDown(self):
+        ts._img_fetch_ka = self._orig_fetch
+        ts._IMG_CACHE_MAX_BYTES = self._orig_max_bytes
+        with ts._IMG_CACHE_LK:
+            ts._IMG_CACHE.clear()
+            ts._IMG_CACHE_BYTES = 0
+
+    def test_cached_on_second_request(self):
+        calls = []
+        def fake_fetch(url, timeout=20):
+            calls.append(url)
+            return 200, "image/jpeg", b"JPEGDATA"
+        ts._img_fetch_ka = fake_fetch
+        r1 = ts.eng_img("/vi/aaaaaaaaaaa/mqdefault.jpg")
+        r2 = ts.eng_img("/vi/aaaaaaaaaaa/mqdefault.jpg")
+        self.assertEqual(r1, (200, "image/jpeg", b"JPEGDATA"))
+        self.assertEqual(r2, r1)
+        self.assertEqual(len(calls), 1)
+
+    def test_non_200_not_cached(self):
+        calls = []
+        def fake_fetch(url, timeout=20):
+            calls.append(url)
+            return 404, "text/plain", b"not found"
+        ts._img_fetch_ka = fake_fetch
+        self.assertEqual(ts.eng_img("/vi/bbbbbbbbbbb/mqdefault.jpg")[0], 404)
+        self.assertEqual(ts.eng_img("/vi/bbbbbbbbbbb/mqdefault.jpg")[0], 404)
+        self.assertEqual(len(calls), 2)
+
+    def test_byte_budget_evicts_oldest(self):
+        ts._IMG_CACHE_MAX_BYTES = 10
+        ts._img_fetch_ka = lambda url, timeout=20: (200, "image/jpeg", b"123456")
+        ts.eng_img("/vi/ccccccccccc/mqdefault.jpg")
+        ts.eng_img("/vi/ddddddddddd/mqdefault.jpg")
+        with ts._IMG_CACHE_LK:
+            self.assertEqual(len(ts._IMG_CACHE), 1)
+            self.assertLessEqual(ts._IMG_CACHE_BYTES, 10)
+
+
+class HlsMasterWarmup(unittest.TestCase):
+    """hls_master pre-warms the selected video and default audio media playlists on a dedicated pool,
+    and hls_media shares in-flight builds between warmups and client requests."""
+
+    def setUp(self):
+        self._orig_vj = ts._video_json
+        self._orig_submit = ts.HLS_WARM_POOL.submit
+        self._orig_build = ts._hls_media_build
+        self._orig_wait_timeout = ts.HLS_WAIT_TIMEOUT
+        with ts.hls_lk:
+            ts.hls_cache.clear()
+            ts.hls_wait.clear()
+
+    def tearDown(self):
+        ts._video_json = self._orig_vj
+        ts.HLS_WARM_POOL.submit = self._orig_submit
+        ts._hls_media_build = self._orig_build
+        ts.HLS_WAIT_TIMEOUT = self._orig_wait_timeout
+        with ts.hls_lk:
+            ts.hls_cache.clear()
+            ts.hls_wait.clear()
+
+    def _wrap_wait_event(self, key, entered):
+        with ts.hls_lk:
+            ev = ts.hls_wait[key]
+            orig_wait = ev.wait
+            def tracked_wait(timeout=None):
+                entered.set()
+                return orig_wait(timeout)
+            ev.wait = tracked_wait
+
+    def test_submits_video_and_audio_warmup(self):
+        ts._video_json = lambda vid: {
+            "adaptiveFormats": [
+                {"itag": "137", "type": 'video/mp4; codecs="avc1.640028"', "size": "1920x1080",
+                 "bitrate": "3000000", "fps": 30, "index": "0-100", "init": "0-50", "url": "https://rr1.googlevideo.com/v"},
+                {"itag": "140", "type": 'audio/mp4; codecs="mp4a.40.2"', "bitrate": "128000",
+                 "index": "0-100", "init": "0-50", "url": "https://rr1.googlevideo.com/a"},
+            ]
+        }
+        submitted = []
+        ts.HLS_WARM_POOL.submit = lambda fn, *a, **kw: submitted.append(a)
+        m3u = ts.hls_master("eeeeeeeeeee", h=1080)
+        self.assertIn("eeeeeeeeeee/137.m3u8", m3u)
+        self.assertEqual(submitted, [("eeeeeeeeeee", "137"), ("eeeeeeeeeee", "140")])
+
+    def test_hls_media_deduplicates_inflight_requests(self):
+        import threading
+        started, entered, release = threading.Event(), threading.Event(), threading.Event()
+        calls = []
+
+        def slow_build(vid, itag):
+            calls.append((vid, itag))
+            started.set()
+            release.wait(5)
+            text = "#EXTM3U\n#EXT-X-ENDLIST\n"
+            with ts.hls_lk:
+                ts.hls_cache[(vid, itag)] = (ts.time.time(), text)
+            return text
+
+        ts._hls_media_build = slow_build
+        results = []
+        t1 = threading.Thread(target=lambda: results.append(ts.hls_media("fffffffffff", "137")))
+        t1.start()
+        self.assertTrue(started.wait(5))
+        self._wrap_wait_event(("fffffffffff", "137"), entered)
+        t2 = threading.Thread(target=lambda: results.append(ts.hls_media("fffffffffff", "137")))
+        t2.start()
+        self.assertTrue(entered.wait(5))
+        release.set()
+        t1.join(5)
+        t2.join(5)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(results, ["#EXTM3U\n#EXT-X-ENDLIST\n", "#EXTM3U\n#EXT-X-ENDLIST\n"])
+
+    def test_hls_media_releases_waiter_on_failure_with_active_follower(self):
+        import threading
+        started, entered, release = threading.Event(), threading.Event(), threading.Event()
+        calls = []
+        errs, results = [], []
+
+        def flaky_build(vid, itag):
+            calls.append((vid, itag))
+            if len(calls) == 1:
+                started.set()
+                release.wait(5)
+                raise RuntimeError("boom")
+            text = "#EXTM3U\n#EXT-X-ENDLIST\n"
+            with ts.hls_lk:
+                ts.hls_cache[(vid, itag)] = (ts.time.time(), text)
+            return text
+
+        def run_owner():
+            try:
+                ts.hls_media("ggggggggggg", "137")
+            except RuntimeError as e:
+                errs.append(e)
+
+        ts._hls_media_build = flaky_build
+        t1 = threading.Thread(target=run_owner)
+        t1.start()
+        self.assertTrue(started.wait(5))
+        self._wrap_wait_event(("ggggggggggg", "137"), entered)
+        t2 = threading.Thread(target=lambda: results.append(ts.hls_media("ggggggggggg", "137")))
+        t2.start()
+        self.assertTrue(entered.wait(5))
+        release.set()
+        t1.join(5)
+        t2.join(5)
+        self.assertEqual(len(errs), 1)
+        self.assertEqual(results, ["#EXTM3U\n#EXT-X-ENDLIST\n"])
+        self.assertEqual(len(calls), 2)
+        with ts.hls_lk:
+            self.assertNotIn(("ggggggggggg", "137"), ts.hls_wait)
+
+    def test_hls_media_timeout_does_not_duplicate_active_build(self):
+        import threading
+        started, entered, release = threading.Event(), threading.Event(), threading.Event()
+        calls, errs = [], []
+        ts.HLS_WAIT_TIMEOUT = 0.05
+
+        def slow_build(vid, itag):
+            calls.append((vid, itag))
+            started.set()
+            release.wait(5)
+            text = "#EXTM3U\n#EXT-X-ENDLIST\n"
+            with ts.hls_lk:
+                ts.hls_cache[(vid, itag)] = (ts.time.time(), text)
+            return text
+
+        def run_follower():
+            try:
+                ts.hls_media("hhhhhhhhhhh", "137")
+            except TimeoutError as e:
+                errs.append(e)
+
+        ts._hls_media_build = slow_build
+        t1 = threading.Thread(target=lambda: ts.hls_media("hhhhhhhhhhh", "137"))
+        t1.start()
+        self.assertTrue(started.wait(5))
+        self._wrap_wait_event(("hhhhhhhhhhh", "137"), entered)
+        t2 = threading.Thread(target=run_follower)
+        t2.start()
+        self.assertTrue(entered.wait(5))
+        t2.join(5)
+        release.set()
+        t1.join(5)
+        self.assertEqual(len(errs), 1)
+        self.assertEqual(len(calls), 1)
+
+
+
+class ImgProxyTest(unittest.TestCase):
+    def test_proxy_in_environment_goes_through_pic(self):
+        calls = []
+
+        class R:
+            headers = {"Content-Type": "image/webp"}
+
+            def read(self):
+                return b"img"
+
+        old_pic, old_conn = ts.PIC, ts.http.client.HTTPSConnection
+        old_env = {k: os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy")}
+        try:
+            for k in old_env:
+                os.environ.pop(k, None)
+            os.environ["HTTPS_PROXY"] = "http://127.0.0.1:3128"
+
+            class P:
+                def open(self, req, timeout=None):
+                    calls.append(req.full_url)
+                    return R()
+
+            ts.PIC = P()
+
+            def no_direct(*a, **k):
+                raise AssertionError("a direct connection was opened despite HTTPS_PROXY")
+
+            ts.http.client.HTTPSConnection = no_direct
+            status, ctype, body = ts._img_fetch_ka("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg")
+            self.assertEqual((status, ctype, body), (200, "image/webp", b"img"))
+            self.assertEqual(calls, ["https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"])
+        finally:
+            ts.PIC, ts.http.client.HTTPSConnection = old_pic, old_conn
+            for k, v in old_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 if __name__ == "__main__":
     unittest.main()
