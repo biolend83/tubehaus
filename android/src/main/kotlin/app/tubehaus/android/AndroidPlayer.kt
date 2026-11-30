@@ -219,10 +219,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private var refreshedId: String? = null
     private var refreshedAt = 0L
+    private var netRetryId: String? = null
+    private var netRetries = 0
 
     init {
         exo.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = sync()
+            override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) netRetries = 0; sync() }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
@@ -231,6 +233,28 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // once per video and few minutes: links refused again right away (a TV answer whose start ad
                 // still holds them, a blocked address) would otherwise load, fail and load again for ever (#101)
                 val now = android.os.SystemClock.elapsedRealtime()
+                // a live stream fallen out of its window: back to the live edge
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    exo.seekToDefaultPosition(); exo.prepare(); return
+                }
+                // the connection dropped (Wi-Fi to mobile data, a tunnel, a lift): try again where it stopped as it
+                // comes back, a few times with longer waits, instead of sitting on the error
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+                ) {
+                    if (netRetryId != s.id) { netRetryId = s.id; netRetries = 0 }
+                    if (netRetries < 6) {
+                        val wait = 2_000L shl netRetries.coerceAtMost(4)
+                        netRetries++
+                        val play = exo.playWhenReady
+                        scope.launch {
+                            delay(wait)
+                            if (stream?.id == s.id && exo.playerError != null) { exo.prepare(); exo.playWhenReady = play }
+                        }
+                    }
+                    return
+                }
                 if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && (refreshedId != s.id || now - refreshedAt > 180_000L)) {
                     refreshedId = s.id; refreshedAt = now
                     val pos = exo.currentPosition
@@ -361,6 +385,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun setSpeed(x: Float) {
         exo.playbackParameters = PlaybackParameters(x); sync()
     }
+
+    override fun plays(f: Format): Boolean = !tv || decodes(f)
 
     override fun setHeight(h: Int) {
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()

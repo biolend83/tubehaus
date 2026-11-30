@@ -1251,7 +1251,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
         }
         "k" -> {
             val now = app.store.settings.value.codec
-            val families = app.playback.stream?.video?.map { it.codecFamily }?.distinct().orEmpty()
+            val families = app.playback.stream?.video?.filter { app.player.plays(it) }?.map { it.codecFamily }?.distinct().orEmpty()
             Pick(tr("Auto"), now.isEmpty()) { setCodec(app, ""); dismiss() }
             for (f in listOf("h264", "vp9", "av1")) if (f in families) Pick(codecName(f), now == f) { setCodec(app, f); dismiss() }
         }
@@ -1295,7 +1295,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             val pb = app.playback
             val top = st.heights.maxOrNull() ?: 0
             val more = if (app.platform.name == "ios") emptyMap() else pb.stream?.video.orEmpty()
-                .filter { it.height > top && it.indexRange != null }.groupBy { it.height }
+                .filter { it.height > top && it.indexRange != null && player.plays(it) }.groupBy { it.height }
                 .mapValues { (_, l) -> listOf("vp9", "av1", "h264").firstOrNull { c -> l.any { it.codecFamily == c } } ?: l.first().codecFamily }
             Pick(tr("Auto"), st.height == 0) { player.setHeight(0); dismiss() }
             for ((h, c) in more.entries.sortedByDescending { it.key }) Pick("${h}p", false, codecName(c)) { pb.playWithCodec(c, h); dismiss() }
