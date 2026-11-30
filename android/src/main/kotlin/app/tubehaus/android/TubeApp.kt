@@ -1,5 +1,6 @@
 package app.tubehaus.android
 
+import coil3.request.allowHardware
 import app.tubehaus.engine.JsSabr
 import app.tubehaus.engine.Fallback
 import app.tubehaus.engine.YouTube
@@ -59,6 +60,7 @@ private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6
 
 class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
+    override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
 
     // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView
     init {
@@ -102,8 +104,12 @@ class AndroidPlatform(private val app: Application) : Platform {
             app.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
     override val weak: Boolean by lazy {
-        Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 ||
-            (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        val am = app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        // TV sticks with 1.5 to 2 GB (Chromecast HD, Fire TV Stick 4K Max) may give an app a large heap and still
+        // have a slow GPU: count them as small too (#142)
+        val total = runCatching { android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem }.getOrDefault(0L)
+        Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 || am.isLowRamDevice ||
+            (isTv && total in 1L..(2560L * 1024 * 1024))
     }
     // Settings → TV mode can force it either way (a TV box that doesn't say it is one)
     override val tv: Boolean
@@ -189,6 +195,8 @@ class AndroidPlatform(private val app: Application) : Platform {
                 android.net.Uri.parse("package:" + app.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
+
+    override fun fullscreenPortrait(portrait: Boolean) { activity?.fullPortrait = portrait }
 
     override fun setFullscreen(on: Boolean) {
         activity?.setFullscreen(on)

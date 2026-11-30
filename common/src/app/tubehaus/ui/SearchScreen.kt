@@ -169,7 +169,12 @@ fun SearchScreen(app: AppState, initial: String) {
         }
         if (filters) SearchFilters(filter, { filter = it }, refine, { refine = it }) { filters = false }
         val pager = rememberPager(query to filter, { YouTube.search(query, filter) }, { YouTube.searchMore(it) })
-        val loaded = pager.items.filter { !(app.noShorts && it is Video && it.short) }
+        // channels hidden with "Don't recommend this channel" stay out of the results too
+        val hidden = app.store.taste.state.collectAsState().value.hiddenChannels.toSet()
+        val loaded = pager.items.filter {
+            !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) &&
+                !(it is app.tubehaus.engine.Channel && it.id in hidden)
+        }
         // refined: only within what is loaded, so more is loaded on request, not on reaching the end
         val shown = if (refine.active) refine.apply(loaded, Sys.nowMs() / 1000) else loaded
         when {

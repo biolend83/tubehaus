@@ -111,7 +111,9 @@ object YouTube {
         var first: YtError? = null
         for (attempt in 0..1) {
             var walled = true
-            for (c in Clients.PLAYERS) {
+            // Android VR's streams stop about a minute in: it waits until Kids, SABR and the TV client have had their turn
+            val (cutShort, whole) = Clients.PLAYERS.partition { it.name == "ANDROID_VR" }
+            for (c in whole) {
                 try {
                     return player(id, c)
                 } catch (e: YtError) {
@@ -134,6 +136,13 @@ object YouTube {
             }
             if (attempt == 0 && first?.kind != YtError.Kind.AGE && Cipher.available) {
                 try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+            }
+            for (c in cutShort) {
+                try { return player(id, c) } catch (e: YtError) {
+                    if (first == null || first.kind == YtError.Kind.LOGIN) first = e
+                    if (e.kind == YtError.Kind.NETWORK) throw e
+                    if (e.kind != YtError.Kind.LOGIN) walled = false
+                }
             }
             // every client asked to sign in: the wall is on this visitor identity, so try a new one
             if (!walled || attempt == 1 || !InnerTube.reroll()) break
@@ -341,6 +350,24 @@ object YouTube {
         val d = InnerTube.call("next", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedEndpoints")
         return Page(parseItems(root), continuationOf(root))
+    }
+
+    /**
+     * The Shorts YouTube's own app plays after [seed], 8 to a page ([cont] for the next page), from its
+     * Shorts-only list (reel_watch_sequence). They come as ids only: the title arrives with each one's stream.
+     * The list's key is what the Shorts page itself carries, {1: id, 5: {3: 12}}, made here from the id.
+     */
+    suspend fun shortsAfter(seed: String, cont: String? = null): Page<Video> {
+        val key = cont ?: run {
+            val id = seed.encodeToByteArray()
+            val b = byteArrayOf(0x0a, id.size.toByte()) + id + byteArrayOf(0x2a, 2, 0x18, 12)
+            @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+            urlEncode(kotlin.io.encoding.Base64.encode(b))      // as the page has it: "...GAw%3D"
+        }
+        val d = InnerTube.call("reel/reel_watch_sequence", mapOf("sequenceParams" to key), Clients.VISIONOS)
+        val ids = d.at("entries").arr.mapNotNull { it.at("command.reelWatchEndpoint.videoId").str }
+            .filter { it != seed && Regex("[\\w-]{11}").matches(it) }.distinct()
+        return Page(ids.map { Video(it, "", short = true) }, d.at("continuation").str ?: d.at("continuationEndpoint.continuationCommand.token").str)
     }
 
     /** One page of comments, or of replies when [token] is a thread's replies token. */

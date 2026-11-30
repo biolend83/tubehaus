@@ -174,6 +174,33 @@ internal fun TvShelf(
 
 internal val TV_EDGE = 40.dp
 
+/** "See all" on the home's recommendations: the ones shown there first, then more each time the end comes near */
+@Composable
+fun TvRecommended(app: AppState) {
+    val noShorts = app.noShorts
+    val items = remember { mutableStateListOf<Video>().apply { addAll(TvHomeCache.rec) } }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    suspend fun more() {
+        if (loading) return
+        loading = true; error = null
+        try {
+            val skip = items.map { it.id }.toSet()
+            val got = if (app.discover) app.rec.discover(48, skip) else app.rec.home(48, skip)
+            items.addAll(got.filter { g -> !(noShorts && g.short) && g.id !in skip })
+        } catch (e: Exception) {
+            error = e.message ?: tr("Something went wrong")
+        } finally { loading = false }
+    }
+    LaunchedEffect(Unit) { if (items.size < 24) more() }
+    when {
+        items.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
+        items.isEmpty() -> Busy(Modifier.fillMaxSize())
+        else -> ItemGrid(items.toList(), app, loading = loading, onEnd = { more() })
+    }
+}
+
 /** what Home showed last, kept while you watch so coming back finds the same rows */
 private object TvHomeCache {
     val rec = mutableStateListOf<Video>()
@@ -234,12 +261,13 @@ fun TvHome(app: AppState) {
 
     val shelves = buildList<Triple<String, List<Video>, (() -> Unit)?>> {
         if (cont.isNotEmpty()) add(Triple(tr("Continue watching"), cont, { app.go(Screen.History) }))
-        if (rec.isNotEmpty()) add(Triple(tr("Recommended for you"), rec.take(16), null))
+        val all = { app.go(Screen.Recommended) }
+        if (rec.isNotEmpty()) add(Triple(tr("Recommended for you"), rec.take(16), all))
         if (subs.isNotEmpty()) add(Triple(tr("Latest from your subscriptions"), subs, { app.go(Screen.Subs) }))
         for ((k, l) in TvHomeCache.topics.take(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
-        if (rec.size > 16) add(Triple(tr("More to watch"), rec.drop(16).take(16), null))
+        if (rec.size > 16) add(Triple(tr("More to watch"), rec.drop(16).take(16), all))
         for ((k, l) in TvHomeCache.topics.drop(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
-        if (rec.size > 32) add(Triple(tr("More to watch"), rec.drop(32), null))
+        if (rec.size > 32) add(Triple(tr("More to watch"), rec.drop(32), all))
     }
     var hero by remember { mutableStateOf<Video?>(null) }
     // the picture behind follows the focus once it rests (a quick run along a row doesn't load each one)

@@ -29,6 +29,7 @@
         android:name=".TubeApp"
         android:networkSecurityConfig="@xml/network_security"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="${appLabel}"

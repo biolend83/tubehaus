@@ -56,7 +56,10 @@ object ServerVideo {
                 if (e.code !in 502..504) throw e
                 last = e
             } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
+                // an HTTP client's own timeout can arrive as a cancellation of a job that isn't ours (#94):
+                // a dropped request like any other, unless this open itself was cancelled
+                if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) throw e
+                last = e
             } catch (e: Exception) {
                 last = e
             }
@@ -154,7 +157,8 @@ object ServerVideo {
         } catch (e: HttpError) {
             throw YtError(serverError(e.code), if (e.code == 404) YtError.Kind.UNAVAILABLE else YtError.Kind.NETWORK)
         } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
+            if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) throw e
+            throw YtError("The server didn't answer", YtError.Kind.NETWORK)
         } catch (e: Exception) {
             throw YtError("The server didn't answer", YtError.Kind.NETWORK)
         }
