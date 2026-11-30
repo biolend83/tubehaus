@@ -92,6 +92,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)
     override fun setAudioTrack(lang: String) = p.setAudioTrack(lang)
     override fun setLoop(on: Boolean) = p.setLoop(on)
+    override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
     override val memoryLimit get() = local.memoryLimit
     override fun setBufferMb(mb: Int) = local.setBufferMb(mb)

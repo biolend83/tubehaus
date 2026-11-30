@@ -356,9 +356,10 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     ) {
         val w = constraints.maxWidth.toFloat()
         // full screen on a phone: two fingers spread fill the screen with the picture, pinched fit it back
-        var zoom by remember { mutableStateOf(false) }
-        LaunchedEffect(fullscreen) { if (!fullscreen && zoom) { zoom = false } }
-        LaunchedEffect(zoom) { player.setZoom(zoom) }
+        val pbz = app.playback
+        // off when full screen ends; by the app's state, not this player's: the page's own player under the full-screen one is never full screen
+        LaunchedEffect(app.fullscreen) { if (!app.fullscreen && pbz.fillScreen) { pbz.fillScreen = false } }
+        LaunchedEffect(pbz.fillScreen) { player.setZoom(pbz.fillScreen) }
         var zoomNote by remember { mutableStateOf(0) }
         val pinchHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         // taps and clicks anywhere on the video
@@ -378,7 +379,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                                 if (!decided && (scale > 1.12f || scale < 0.88f)) {
                                     decided = true
                                     val want = scale > 1f
-                                    if (want != zoom) { zoom = want; zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
+                                    if (want != pbz.fillScreen) { pbz.fillScreen = want; zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
                                 }
                             }
                         } while (e.changes.any { it.pressed })
@@ -576,7 +577,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             var showNote by remember { mutableStateOf(false) }
             LaunchedEffect(zoomNote) { showNote = true; delay(1100); showNote = false }
             androidx.compose.animation.AnimatedVisibility(showNote, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.MEDIUM)), modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)) {
-                Text(tr(if (zoom) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge,
+                Text(tr(if (pbz.fillScreen) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }
@@ -1223,6 +1224,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             SheetHeader(tr("Playback"))
             SheetGroup(app) {
             SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
+            if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(if (pb.fillScreen) "On" else "Off")) { pb.fillScreen = !pb.fillScreen; dismiss() }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             SheetRow(Sym.SwapVert.outline, tr("A-B repeat"), when {
                 pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)

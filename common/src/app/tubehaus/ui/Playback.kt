@@ -112,6 +112,8 @@ class Playback(private val app: AppState) {
     /** "Loop video": this one plays again from the start; off again for the next video */
     var loop by mutableStateOf(false)
         private set
+    /** full screen only: the picture fills the screen, its edges cut off (spread two fingers, or the menu); stays on from video to video until full screen ends */
+    var fillScreen by mutableStateOf(false)
     /** the sleep timer: when it pauses (epoch ms), [END] for the end of this video, 0 when off */
     var sleepAt by mutableStateOf(0L)
         private set

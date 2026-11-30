@@ -167,9 +167,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** the view on screen, for [frame] */
     private var view: PlayerView? = null
     private var zoomed = false
+    private val views = mutableSetOf<PlayerView>()
     override fun setZoom(on: Boolean) {
         zoomed = on
-        view?.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        // every view showing it: the page's and the full-screen one are both alive while full screen
+        for (v in views) v.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
     /** the captions, drawn by a view of ours over the video in place of the PlayerView's own (see [youTubeLook]) */
     private var captions: SubtitleView? = null
@@ -570,7 +572,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     }
                     overlayFrameLayout?.addView(subs)
                     captions = subs
-                }.also { view = it }
+                }.also { view = it; views += it }
             },
             update = { v ->
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
@@ -580,6 +582,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             },
             onRelease = { v ->
                 v.player = null
+                views -= v
                 if (view === v) { view = null; captions = null }
             },
             modifier = modifier,

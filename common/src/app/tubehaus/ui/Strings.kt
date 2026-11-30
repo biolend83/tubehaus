@@ -44,6 +44,7 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Fill screen" to "화면 채우기",
     "Your order" to "내가 정한 순서",
     "Longest first" to "긴 영상부터",
     "Shortest first" to "짧은 영상부터",
@@ -874,6 +875,7 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Fill screen" to "Llenar pantalla",
     "Your order" to "Tu orden",
     "Longest first" to "Más largos primero",
     "Shortest first" to "Más cortos primero",
@@ -1608,6 +1610,7 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Fill screen" to "画面いっぱいに表示",
     "Your order" to "自分の並び順",
     "Longest first" to "長い順",
     "Shortest first" to "短い順",
@@ -2342,6 +2345,7 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Fill screen" to "Bildschirm füllen",
     "Your order" to "Eigene Reihenfolge",
     "Longest first" to "Längste zuerst",
     "Shortest first" to "Kürzeste zuerst",
@@ -3076,6 +3080,7 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Fill screen" to "填满屏幕",
     "Your order" to "自定义顺序",
     "Longest first" to "最长优先",
     "Shortest first" to "最短优先",
@@ -3810,6 +3815,7 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Fill screen" to "Preencher a tela",
     "Your order" to "Sua ordem",
     "Longest first" to "Mais longos primeiro",
     "Shortest first" to "Mais curtos primeiro",
@@ -4544,6 +4550,7 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Fill screen" to "Remplir l'écran",
     "Your order" to "Votre ordre",
     "Longest first" to "Les plus longues d'abord",
     "Shortest first" to "Les plus courtes d'abord",
@@ -5278,6 +5285,7 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Fill screen" to "Заполнить экран",
     "Your order" to "Ваш порядок",
     "Longest first" to "Сначала длинные",
     "Shortest first" to "Сначала короткие",
@@ -6012,6 +6020,7 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Fill screen" to "स्क्रीन भरें",
     "Your order" to "आपका क्रम",
     "Longest first" to "पहले लंबे वीडियो",
     "Shortest first" to "पहले छोटे वीडियो",
@@ -6746,6 +6755,7 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Fill screen" to "Penuhi layar",
     "Your order" to "Urutan Anda",
     "Longest first" to "Terpanjang dulu",
     "Shortest first" to "Terpendek dulu",
@@ -7480,6 +7490,7 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Fill screen" to "Ekranı doldur",
     "Your order" to "Kendi sıranız",
     "Longest first" to "Önce en uzunlar",
     "Shortest first" to "Önce en kısalar",
@@ -8351,6 +8362,7 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Fill screen" to "স্ক্রিন ভরাট করুন",
     "Your order" to "আপনার ক্রম",
     "Longest first" to "আগে দীর্ঘতম",
     "Shortest first" to "আগে ক্ষুদ্রতম",
