@@ -873,6 +873,8 @@ private val KO by lazy { mapOf(
     "Jump back in" to "다시 듣기",
     "Open TubeHaus" to "튜브하우스 열기",
     "Quit" to "종료",
+    "Close button minimizes to the tray" to "닫기 버튼으로 트레이로 최소화",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "튜브하우스가 시계 옆에서 계속 실행돼요. 아이콘 메뉴의 종료로 닫을 수 있어요",
 ) }
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
@@ -1610,6 +1612,8 @@ private val ES by lazy { mapOf(
     "Jump back in" to "Vuelve a escuchar",
     "Open TubeHaus" to "Abrir TubeHaus",
     "Quit" to "Salir",
+    "Close button minimizes to the tray" to "El botón de cerrar minimiza a la bandeja",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus sigue abierto junto al reloj; Salir en el menú de su icono lo cierra",
 ) }
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
@@ -2347,6 +2351,8 @@ private val JA by lazy { mapOf(
     "Jump back in" to "もう一度聴く",
     "Open TubeHaus" to "TubeHaus を開く",
     "Quit" to "終了",
+    "Close button minimizes to the tray" to "閉じるボタンでトレイに最小化",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus は時計の横で動き続けます。アイコンのメニューの「終了」で閉じます",
 ) }
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
@@ -3084,6 +3090,8 @@ private val DE by lazy { mapOf(
     "Jump back in" to "Nochmal hören",
     "Open TubeHaus" to "TubeHaus öffnen",
     "Quit" to "Beenden",
+    "Close button minimizes to the tray" to "Schließen-Knopf minimiert in den Infobereich",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus läuft neben der Uhr weiter; Beenden im Menü des Symbols schließt es",
 ) }
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -3821,6 +3829,8 @@ private val ZH by lazy { mapOf(
     "Jump back in" to "再听一遍",
     "Open TubeHaus" to "打开 TubeHaus",
     "Quit" to "退出",
+    "Close button minimizes to the tray" to "关闭按钮最小化到托盘",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus 会在时钟旁继续运行；在图标菜单中选择退出即可关闭",
 ) }
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -4558,6 +4568,8 @@ private val PT by lazy { mapOf(
     "Jump back in" to "Ouça de novo",
     "Open TubeHaus" to "Abrir o TubeHaus",
     "Quit" to "Sair",
+    "Close button minimizes to the tray" to "O botão de fechar minimiza para a bandeja",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "O TubeHaus continua aberto ao lado do relógio; Sair no menu do ícone o fecha",
 ) }
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
@@ -5295,6 +5307,8 @@ private val FR by lazy { mapOf(
     "Jump back in" to "À réécouter",
     "Open TubeHaus" to "Ouvrir TubeHaus",
     "Quit" to "Quitter",
+    "Close button minimizes to the tray" to "Le bouton Fermer réduit dans la zone de notification",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus reste ouvert près de l'horloge ; Quitter dans le menu de son icône le ferme",
 ) }
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6032,6 +6046,8 @@ private val RU by lazy { mapOf(
     "Jump back in" to "Слушать снова",
     "Open TubeHaus" to "Открыть TubeHaus",
     "Quit" to "Выйти",
+    "Close button minimizes to the tray" to "Кнопка закрытия сворачивает в трей",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus продолжит работать рядом с часами; закрыть его можно через «Выйти» в меню значка",
 ) }
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6769,6 +6785,8 @@ private val HI by lazy { mapOf(
     "Jump back in" to "फिर से सुनें",
     "Open TubeHaus" to "TubeHaus खोलें",
     "Quit" to "बंद करें",
+    "Close button minimizes to the tray" to "बंद करें बटन ट्रे में छोटा करे",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus घड़ी के पास चलता रहता है; इसके आइकन के मेनू में बंद करें से यह बंद होता है",
 ) }
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -7506,6 +7524,8 @@ private val ID by lazy { mapOf(
     "Jump back in" to "Dengarkan lagi",
     "Open TubeHaus" to "Buka TubeHaus",
     "Quit" to "Keluar",
+    "Close button minimizes to the tray" to "Tombol tutup meminimalkan ke baki",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus tetap berjalan di dekat jam; Keluar di menu ikonnya akan menutupnya",
 ) }
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
@@ -8380,6 +8400,8 @@ private val TR by lazy { mapOf(
     "The server didn't answer" to "Sunucu yanıt vermedi",
     "Open TubeHaus" to "TubeHaus'u aç",
     "Quit" to "Çık",
+    "Close button minimizes to the tray" to "Kapat düğmesi tepsiye küçültsün",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus saatin yanında çalışmaya devam eder; simgesinin menüsündeki Çık ile kapanır",
 ) }
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
@@ -9117,4 +9139,6 @@ private val BN by lazy { mapOf(
     "Jump back in" to "আবার শুনুন",
     "Open TubeHaus" to "TubeHaus খুলুন",
     "Quit" to "বন্ধ করুন",
+    "Close button minimizes to the tray" to "বন্ধ বোতাম ট্রেতে ছোট করবে",
+    "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus ঘড়ির পাশে চলতে থাকবে; এর আইকনের মেনুতে বন্ধ করুন দিয়ে বন্ধ হয়",
 ) }

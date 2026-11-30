@@ -75,6 +75,7 @@ class DesktopPlatform : Platform {
         app.tubehaus.cast.GoogleCast(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main))
     }
     override val nearby: app.tubehaus.ui.Nearby by lazy { app.tubehaus.cast.Lan() }
+    override val hasTray: Boolean get() = isWindows
     var window: WindowState? = null
     var frame: Frame? = null
     /** opens another window of the app with a video (set by [startApp]) */
@@ -263,7 +264,8 @@ private fun startApp() {
             exitApplication()
         }
         AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
-            if (isWindows && state.player.state.value.playing) shown = false else quit()
+            // to the tray while something plays, or always when Settings says so
+            if (isWindows && (state.store.settings.value.closeToTray || state.player.state.value.playing)) shown = false else quit()
         }
         if (isWindows) AppTray(state, platform, title = "TubeHaus", onOpen = { shown = true }, onQuit = quit)
         for (x in extras) androidx.compose.runtime.key(x) {
