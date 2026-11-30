@@ -1,6 +1,6 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs } from "./core.js";
+import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
 import { bgFallback } from "./avatars.js";
@@ -106,7 +106,7 @@ export async function home(page, m, alive) {
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
-  if (chip === "all" && !settings.calm) shortsShelf($(".shorts-shelf", page));
+  if (chip === "all" && !settings.calm && !settings.hideShorts) shortsShelf($(".shorts-shelf", page));
 }
 
 export async function topicShelves(box, key, alive) {
@@ -147,22 +147,28 @@ export async function topicShelves(box, key, alive) {
 }
 
 async function homeMix() {
-  const [feed, hist, trend] = await Promise.allSettled([
+  const trendP = api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }).catch(() => []);
+  const [feed, hist] = await Promise.allSettled([
     lib("feed", { ttl: 120000 }),
     lib("hist?n=6", { ttl: 30000 }),
-    api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }),
   ]);
   const watched = new Set();
   const histItems = hist.status === "fulfilled" ? hist.value.items : [];
   histItems.forEach((h) => watched.add(h.id));
-  // related videos of recently watched ones = recommendations to your taste
-  const rel = (await Promise.allSettled(histItems.slice(0, 3).map((h) => api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }))))
-    .filter((r) => r.status === "fulfilled").map((r) => norm(r.value.recommendedVideos || []));
   const feedItems = feed.status === "fulfilled" ? feedNorm(feed.value.items.filter((x) => !x.short)) : [];
+  const hasUnwatched = feedItems.some((v) => !watched.has(v.id));
+  // related videos of recently watched ones = recommendations to your taste; when unwatched subscription
+  // items are ready, cap the wait so cold YouTube lookups never block first paint (they still warm the cache)
+  const cap = (p, fb) => (hasUnwatched ? Promise.race([p, new Promise((r) => setTimeout(() => r(fb), 250))]) : p);
+  const [relRes, trendVal] = await Promise.all([
+    Promise.allSettled(histItems.slice(0, 2).map((h) => cap(api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }), null))),
+    cap(trendP, []),
+  ]);
+  const rel = relRes.filter((r) => r.status === "fulfilled" && r.value).map((r) => norm(r.value.recommendedVideos || []));
   const pools = [
     feedItems.filter((v) => Date.now() / 1000 - v.published < 7 * 86400),
     ...rel,
-    trend.status === "fulfilled" ? norm(trend.value) : [],
+    norm(trendVal || []),
     feedItems.filter((v) => Date.now() / 1000 - v.published >= 7 * 86400),
   ].map((p) => p.filter((v) => !watched.has(v.id)));
   const out = [], seen = new Set();
@@ -344,7 +350,7 @@ export async function channel(page, m, alive) {
   const av = pickThumb(c.authorThumbnails, 176);
   const banner = c.authorBanners?.length ? localUrl([...c.authorBanners].sort((a, b) => b.width - a.width)[0].url) : "";
   const base = `/channel/${ucid}`;
-  const tabsAvail = new Set((c.tabs || ["videos", "shorts", "streams", "playlists"]).map((t) => t.toLowerCase()).filter((t) => !(settings.calm && t === "shorts")));
+  const tabsAvail = new Set((c.tabs || ["videos", "shorts", "streams", "playlists"]).map((t) => t.toLowerCase()).filter((t) => !((settings.calm || settings.hideShorts) && t === "shorts")));
   const sp = new URLSearchParams(location.search);
   page.innerHTML = `
     <div class="channel">
@@ -799,6 +805,7 @@ export function settingsPage(page) {
       ${tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
       ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
       ${tog("hideMusic", $t("음악 탭 숨기기"))}
+      ${tog("hideShorts", $t("쇼츠 숨기기"), $t("쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요"))}
       ${tog("hideLogo", $t("로고 숨기기"))}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
     ["play", "play", $t("재생"), `
@@ -836,6 +843,7 @@ export function settingsPage(page) {
         ${tile("simp", "upload", plain($t("{0} 파일에서 가져오기", "")))}
         ${tile("sexp", "download", plain($t("{0} 내보내기", "")))}
         ${tile("unhide", "replay", $t("'관심 없음' {0}개 되돌리기", state.hidden.size))}
+        ${tile("unblock", "replay", $t("숨긴 채널 {0}개 되돌리기", Object.keys(state.blockedCh).length))}
         ${tile("keys", "keyboard", $t("단축키"))}
         <a class="sx-tile sx-server" href="/y/server.html" hidden><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
       </div><input type="file" class="simpfile" hidden multiple accept=".json,.csv,.opml,.xml,.db,.txt,.html">`],
@@ -910,6 +918,18 @@ export function settingsPage(page) {
     local.set("hidden", []);
     $(".unhide b", page).textContent = $t("'관심 없음' {0}개 되돌리기", 0);
     toast($t("되돌렸어요"));
+  };
+  $(".unblock", page).onclick = () => {
+    const names = Object.values(state.blockedCh);
+    if (!names.length) return;
+    const { box } = dialog(`
+      <div class="dh"><b>${$t("숨긴 채널")}</b><button data-close>${icon("close")}</button></div>
+      <div class="savelist">${Object.entries(state.blockedCh).map(([id, n]) => `<label class="chk"><input type="checkbox" data-ch="${esc(id)}" checked> ${esc(n || id)}</label>`).join("")}</div>
+      <p class="sx-note">${$t("체크를 끄면 그 채널 영상이 다시 보여요")}</p>`, { cls: "narrow" });
+    box.querySelectorAll("input[data-ch]").forEach((c) => (c.onchange = () => {
+      blockChannel(c.dataset.ch, c.closest("label").textContent.trim(), c.checked);
+      $(".unblock b", page).textContent = $t("숨긴 채널 {0}개 되돌리기", Object.keys(state.blockedCh).length);
+    }));
   };
   // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {

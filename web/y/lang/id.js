@@ -736,5 +736,15 @@ export default {
  "SSO 로그인이 되지 않았어요. 다시 해 보세요": "Masuk tunggal gagal. Coba lagi",
  "이 서버를 쓰려면 로그인해야 해요": "Masuk untuk memakai server ini",
  "비밀번호 로그인은 이 서버에서 꺼져 있어요": "Kata sandi dimatikan di server ini",
- "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Hapus titik lanjutan di semua perangkat? (Histori tontonan tetap ada)"
+ "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Hapus titik lanjutan di semua perangkat? (Histori tontonan tetap ada)",
+ "채널 추천 안함": "Jangan rekomendasikan saluran",
+ "이 채널 영상은 이제 보이지 않아요": "Video dari saluran ini tidak akan muncul lagi",
+ "쇼츠 숨기기": "Sembunyikan Shorts",
+ "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Tanpa tab Shorts dan tanpa Shorts di mana pun",
+ "숨긴 채널 {0}개 되돌리기": "Pulihkan {0} saluran tersembunyi",
+ "숨긴 채널": "Saluran tersembunyi",
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Hapus centang saluran untuk melihat videonya lagi",
+ "다음 영상으로 넘어가요": "lanjut ke video berikutnya",
+ "다음 영상": "Video berikutnya",
+ "YouTube에서 보기": "Tonton di YouTube"
 };

@@ -35,6 +35,9 @@ jobs:
       - name: SHA-256 tests
         run: node tests/test_sha256.mjs
 
+      - name: DASH capability tests
+        run: node tests/test_dash_capabilities.mjs
+
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py
 

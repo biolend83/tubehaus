@@ -736,5 +736,15 @@ export default {
  "SSO 로그인이 되지 않았어요. 다시 해 보세요": "L'authentification unique n'a pas fonctionné. Réessayez",
  "이 서버를 쓰려면 로그인해야 해요": "Connectez-vous pour utiliser ce serveur",
  "비밀번호 로그인은 이 서버에서 꺼져 있어요": "Les mots de passe sont désactivés sur ce serveur",
- "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Effacer les points de reprise sur tous les appareils ? (L'historique est conservé)"
+ "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Effacer les points de reprise sur tous les appareils ? (L'historique est conservé)",
+ "채널 추천 안함": "Ne pas recommander la chaîne",
+ "이 채널 영상은 이제 보이지 않아요": "Les vidéos de cette chaîne ne s'afficheront plus",
+ "쇼츠 숨기기": "Masquer les Shorts",
+ "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "Pas d'onglet Shorts, ni de Shorts nulle part",
+ "숨긴 채널 {0}개 되돌리기": "Rétablir {0} chaînes masquées",
+ "숨긴 채널": "Chaînes masquées",
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Décochez une chaîne pour revoir ses vidéos",
+ "다음 영상으로 넘어가요": "passage à la vidéo suivante",
+ "다음 영상": "Vidéo suivante",
+ "YouTube에서 보기": "Regarder sur YouTube"
 };

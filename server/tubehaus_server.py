@@ -396,6 +396,8 @@ def vid_bg(key, prefetch_from=None):
 HLS_KEEP = 300
 hls_cache = {}         # (id, itag) -> (ts, playlist text)
 hls_lk = threading.Lock()
+hls_wait = {}          # (id, itag) -> Event: an in-flight build shared between warmup and client requests
+HLS_WAIT_TIMEOUT = 65  # longer than _video_json + 30s gv_open so a follower does not duplicate an active build
 
 
 def _video_json(vid):
@@ -570,6 +572,27 @@ def hls_master(vid, h=0):
         if f.get("fps"):
             attrs += ",FRAME-RATE=%d" % int(f["fps"])
         out += ["#EXT-X-STREAM-INF:" + attrs, "%s/%s.m3u8" % (vid, f["itag"])]
+    # Warm the selected video + default audio media playlists in parallel while the client parses the master playlist
+    try:
+        a0t = _atrack(audio)
+        if len(audios) == 1 or not a0t["lang"]:
+            aref = str(audio["itag"])
+        else:
+            aref = "%s-%s%s" % (audio["itag"], a0t["lang"], "-ad" if a0t["kind"] == "descriptive" else "")
+        warm_tags = [str(video[0]["itag"]), aref]
+        def _warm_hls(v, tag):
+            try:
+                hls_media(v, tag)
+            except Exception:
+                pass
+        for tag in warm_tags:
+            with hls_lk:
+                hit = hls_cache.get((vid, tag))
+                busy = (vid, tag) in hls_wait
+            if not busy and (not hit or time.time() - hit[0] >= VID_FRESH):
+                HLS_WARM_POOL.submit(_warm_hls, vid, tag)
+    except Exception:
+        pass
     return "\n".join(out) + "\n"
 
 
@@ -659,12 +682,7 @@ def dash_mpd(vid):
     return "\n".join(out) + "\n"
 
 
-def hls_media(vid, itag):
-    """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
-    with hls_lk:
-        hit = hls_cache.get((vid, itag))
-    if hit and time.time() - hit[0] < VID_FRESH:
-        return hit[1]
+def _hls_media_build(vid, itag):
     d = _video_json(vid)
     num, _, lang = itag.partition("-")
     ad = lang.endswith("-ad")
@@ -699,6 +717,34 @@ def hls_media(vid, itag):
             for k in sorted(hls_cache, key=lambda k: hls_cache[k][0])[:len(hls_cache) - HLS_KEEP]:
                 del hls_cache[k]
     return text
+
+
+def hls_media(vid, itag):
+    """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
+    key = (vid, itag)
+    for attempt in range(2):
+        with hls_lk:
+            hit = hls_cache.get(key)
+            if hit and time.time() - hit[0] < VID_FRESH:
+                return hit[1]
+            ev = hls_wait.get(key)
+            mine = ev is None
+            if mine:
+                ev = hls_wait[key] = threading.Event()
+        if mine:
+            try:
+                return _hls_media_build(vid, itag)
+            finally:
+                with hls_lk:
+                    hls_wait.pop(key, None)
+                ev.set()
+        if not ev.wait(HLS_WAIT_TIMEOUT):
+            raise TimeoutError("HLS playlist build timed out")
+        with hls_lk:
+            hit = hls_cache.get(key)
+        if hit and time.time() - hit[0] < VID_FRESH:
+            return hit[1]
+    raise RuntimeError("HLS playlist build failed")
 
 
 # ---------- journal logging ----------
@@ -2873,6 +2919,7 @@ from concurrent.futures import ThreadPoolExecutor
 ENG_HL = env("HT_HL", "")                   # YouTube's language for texts ("3 days ago"); "" = the viewer's browser
 ENG_REGION = env("HT_REGION", "US")         # the default region of searches and topic pages
 ENG_POOL = ThreadPoolExecutor(16, thread_name_prefix="eng")
+HLS_WARM_POOL = ThreadPoolExecutor(4, thread_name_prefix="hls-warm")
 ENG_VISITOR = f"{STATE}/visitor.json"
 VIS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 IOS_PRODUCER_UA = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
@@ -3408,10 +3455,89 @@ def warp_sorry():
         return False
 
 
+_AGE_RE = re.compile(r"\bage\b", re.I)
+
+
+def age_gated(reason):
+    """YouTube's age gate ("Sign in to confirm your age", "age-restricted"), not just any reason with "age" in a
+    word ("page", "message", "usage")"""
+    return bool(_AGE_RE.search(reason or ""))
+
+
+# videos whose plain (VISIONOS, ...) streams YouTube cut off part way (a 403 past the start of the file): SABR for
+# them for a while, whatever HT_SABR says. The stream addresses' id= is how a 403 is traced back to its video.
+SABR_PREFER_TTL = 6 * 3600
+_sabr_prefer = {}      # video id -> until
+_gv_ids = {}           # googlevideo id= -> (video id, client, ts)
+_gv_lk = threading.Lock()
+
+
+def gv_remember(vid, client, formats):
+    with _gv_lk:
+        now = time.time()
+        for f in formats:
+            gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query).get("id") or [""])[0]
+            if gid:
+                _gv_ids[gid] = (vid, client, now)
+        if len(_gv_ids) > 4000:
+            for k in sorted(_gv_ids, key=lambda k: _gv_ids[k][2])[:1000]:
+                del _gv_ids[k]
+
+
+def sabr_preferred(vid):
+    with _gv_lk:
+        until = _sabr_prefer.get(vid)
+        if until and until < time.time():
+            del _sabr_prefer[vid]
+            until = None
+    return bool(until)
+
+
+def gv_cut_off(url, rng):
+    """a plain stream answered 403 past its start: SABR for that video from now on (for a while), and its cached
+    answer dropped, so the player's reload (it reopens once at the same time on a 403) gets SABR addresses"""
+    m = re.match(r"bytes=(\d+)", rng or "")
+    if SABR == "0" or not m or int(m.group(1)) == 0:
+        return None          # the whole stream refused: an expired or wrong-address URL, which a reload fixes as it is
+    gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("id") or [""])[0]
+    with _gv_lk:
+        hit = _gv_ids.get(gid)
+        if not hit or hit[1] == "WEB_SABR":
+            return None
+        vid = hit[0]
+        fresh = vid not in _sabr_prefer
+        _sabr_prefer[vid] = time.time() + SABR_PREFER_TTL
+        if len(_sabr_prefer) > 2000:
+            for k in sorted(_sabr_prefer, key=_sabr_prefer.get)[:500]:
+                del _sabr_prefer[k]
+    with vid_lk:
+        for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
+            vid_cache.pop(k, None)
+    with hls_lk:
+        for k in [k for k in hls_cache if k[0] == vid]:
+            hls_cache.pop(k, None)
+    with eng_futs_lk:
+        for k in [k for k in eng_futs if k[0] == vid]:
+            eng_futs.pop(k, None)
+    if fresh:
+        log("engine", "video %s: %s stream cut off at %s, SABR from now on" % (vid, hit[1], m.group(1)), every=0)
+    return vid
+
+
 def eng_sabr(vid, hl="", gl="", retry=False):
     """the watch page's player answer with its formats at /companion/sabr, or None"""
-    if SABR == "0" or not _sabr["ok"]:
+    if SABR == "0":
         return None
+    if not _sabr["ok"]:
+        # the helper is still starting (a minute after a restart, while deno fetches its packages): wait a little
+        # for it when SABR is all this video gets
+        for _ in range(30 if SABR == "only" or sabr_preferred(vid) else 0):
+            time.sleep(0.5)
+            if _sabr["ok"]:
+                break
+        else:
+            log("engine", "video %s SABR not ready yet" % vid, every=60)
+            return None
     t0 = time.time()
     try:
         with sabr_get("/prepare?" + urllib.parse.urlencode({"v": vid, "hl": hl or "en", "gl": gl or "US"}), timeout=40) as r:
@@ -3422,7 +3548,9 @@ def eng_sabr(vid, hl="", gl="", retry=False):
         if isinstance(ex, urllib.error.HTTPError) and ex.code == 502 and not retry and warp_sorry() and warp_rotate("watch page sorry", t0):
             return eng_sabr(vid, hl, gl, retry=True)
         return None
-    if (d.get("playabilityStatus") or {}).get("status") != "OK" or not (d.get("streamingData") or {}).get("adaptiveFormats"):
+    ps = d.get("playabilityStatus") or {}
+    if ps.get("status") != "OK" or not (d.get("streamingData") or {}).get("adaptiveFormats"):
+        log("engine", "video %s SABR %s: %s" % (vid, ps.get("status") or "no formats", (ps.get("reason") or "")[:80]), t0, every=0)
         return None
     return d
 
@@ -3687,7 +3815,7 @@ def eng_video(vid, hl="", gl="", fast=False):
         if f:
             fp, fm, fn = f[:3]
         else:
-            fp = None if SABR == "only" else ENG_POOL.submit(eng_player, vid)
+            fp = None if SABR == "only" or sabr_preferred(vid) else ENG_POOL.submit(eng_player, vid)
             fm = ENG_POOL.submit(it_call, "player", {"videoId": vid, "contentCheckOk": True, "racyCheckOk": True}, None, 1, BROWSER_UA, hl, gl)
             fn = ENG_POOL.submit(it_call, "next", {"videoId": vid}, None, 1, BROWSER_UA, hl, gl)
             eng_futs[(vid, hl, gl)] = (fp, fm, fn, now)
@@ -3700,7 +3828,7 @@ def eng_video(vid, hl="", gl="", fast=False):
         # SABR only: what YouTube's own web player plays; live streams and age-restricted videos as before
         wps = web.get("playabilityStatus") or {}
         live = (web.get("videoDetails") or {}).get("isLive") or "liveStreamability" in wps
-        if not live and "age" not in (wps.get("reason") or "").lower():
+        if not live and not age_gated(wps.get("reason")):
             sb = eng_sabr(vid, hl, gl)
             if sb:
                 d, client = sb, "WEB_SABR"
@@ -3717,7 +3845,7 @@ def eng_video(vid, hl="", gl="", fast=False):
     reason = ps.get("reason") or ""
     # "not available" to the token-free clients (made for kids, some labels): YouTube Kids for the ones
     # made for kids, the TV client (links unlocked) for the rest
-    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and "age" not in reason.lower()):
+    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and not age_gated(reason)):
         try:
             kids = eng_kids(vid)
         except Exception as ex:
@@ -3726,12 +3854,12 @@ def eng_video(vid, hl="", gl="", fast=False):
         if kids:
             d, client = kids, "ANDROID_KIDS"
     # nothing gave plain addresses (or SABR is asked for first): what YouTube's own web player gets
-    if (not client and "age" not in reason.lower() and SABR != "only") or (SABR == "first" and client):
+    if (not client and not age_gated(reason) and SABR != "only" and not sabr_preferred(vid)) or (SABR == "first" and client):
         sb = eng_sabr(vid, hl, gl)
         if sb:
             d, client = sb, "WEB_SABR"
     # the TV client last: its links wait behind the start ad it places (up to 8 s), SABR opens in 2 or 3
-    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and "age" not in reason.lower()):
+    if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and not age_gated(reason)):
         try:
             tv = eng_tv(vid)
         except Exception as ex:
@@ -3786,6 +3914,8 @@ def eng_video(vid, hl="", gl="", fast=False):
                 eng_caps.pop(k, None)
     adaptive = [_fmt(f) for f in sd.get("adaptiveFormats") or [] if f.get("url") and not f.get("isDrc")]
     muxed = [_fmt(f) for f in sd.get("formats") or [] if f.get("url")]
+    if client != "WEB_SABR":
+        gv_remember(vid, client, adaptive + muxed)
     rel = _dig(watch, "secondaryResults", "secondaryResults") or {}
     desc = vd.get("shortDescription") or _txt(meta.get("description")) or ""
     author_id = vd.get("channelId") or ""
@@ -4729,6 +4859,109 @@ def eng_caption_list(vid):
              "url": "/companion/api/v1/captions/%s?label=%s" % (vid, urllib.parse.quote_plus(c["label"]))} for c in (hit[1] if hit else [])]
 
 
+_IMG_CACHE = {}        # url -> (ts, ctype, bytes); insertion order = LRU
+_IMG_CACHE_BYTES = 0
+_IMG_CACHE_MAX = 512
+_IMG_CACHE_MAX_BYTES = 32 * 1024 * 1024
+_IMG_CACHE_TTL = 24 * 3600
+_IMG_CACHE_LK = threading.Lock()
+_IMG_CONNS = {}        # host -> [HTTPSConnection, ...]
+_IMG_CONN_LK = threading.Lock()
+
+
+def _img_proxied(host):
+    """True when the environment sends https to this host through a proxy (HTTPS_PROXY, minus NO_PROXY)"""
+    try:
+        return bool(urllib.request.getproxies().get("https")) and not urllib.request.proxy_bypass(host)
+    except Exception:
+        return False
+
+
+def _img_fetch_ka(url, timeout=15):
+    """Fetch a Google/YouTube image over a kept-alive HTTPS connection per host (avoids a full TCP+TLS handshake
+    on every thumbnail). Redirects fall back to PIC so _GoogleOnly() enforces host safety."""
+    if not google_host(url):
+        raise ValueError("non-google image host")
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    # a server that reaches the internet only through HTTPS_PROXY: PIC honors it, a bare connection would not
+    if _img_proxied(host):
+        r = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+        return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
+    path = u.path + ("?" + u.query if u.query else "")
+    hdrs = {"User-Agent": BROWSER_UA, "Connection": "keep-alive"}
+    for attempt in range(2):
+        conn = None
+        reused = False
+        with _IMG_CONN_LK:
+            pool = _IMG_CONNS.get(host)
+            if pool:
+                conn = pool.pop()
+                reused = True
+        if conn is None:
+            conn = http.client.HTTPSConnection(host, timeout=timeout)
+        try:
+            conn.request("GET", path, headers=hdrs)
+            r = conn.getresponse()
+            body = r.read()
+            status = r.status
+            ctype = r.getheader("Content-Type") or "image/jpeg"
+            if status in (301, 302, 303, 307, 308):
+                conn.close()
+                r2 = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+                return 200, r2.headers.get("Content-Type") or "image/jpeg", r2.read()
+            if (r.getheader("Connection") or "").lower() != "close":
+                with _IMG_CONN_LK:
+                    pool = _IMG_CONNS.setdefault(host, [])
+                    if len(pool) < 12:
+                        pool.append(conn)
+                    else:
+                        conn.close()
+            else:
+                conn.close()
+            return status, ctype, body
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if reused and attempt == 0:
+                continue
+            r2 = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+            return 200, r2.headers.get("Content-Type") or "image/jpeg", r2.read()
+    return 502, "text/plain", b""
+
+
+def _img_cache_get(url, now):
+    global _IMG_CACHE_BYTES
+    with _IMG_CACHE_LK:
+        hit = _IMG_CACHE.get(url)
+        if not hit:
+            return None
+        if now - hit[0] >= _IMG_CACHE_TTL:
+            _IMG_CACHE.pop(url, None)
+            _IMG_CACHE_BYTES -= len(hit[2])
+            return None
+        _IMG_CACHE.pop(url, None)
+        _IMG_CACHE[url] = hit
+        return hit[1], hit[2]
+
+
+def _img_cache_put(url, now, ctype, body):
+    global _IMG_CACHE_BYTES
+    if not body or len(body) > 2 * 1024 * 1024:
+        return
+    with _IMG_CACHE_LK:
+        old = _IMG_CACHE.pop(url, None)
+        if old:
+            _IMG_CACHE_BYTES -= len(old[2])
+        _IMG_CACHE[url] = (now, ctype, body)
+        _IMG_CACHE_BYTES += len(body)
+        while len(_IMG_CACHE) > _IMG_CACHE_MAX or _IMG_CACHE_BYTES > _IMG_CACHE_MAX_BYTES:
+            ev = _IMG_CACHE.pop(next(iter(_IMG_CACHE)))
+            _IMG_CACHE_BYTES -= len(ev[2])
+
+
 def eng_img(path):
     """/vi/<id>/<name>.jpg, /vi_webp/..., /ggpht/..., /sb/<i, i9...>/... -> (status, content type, bytes, from YouTube's picture servers"""
     m = re.fullmatch(r"/(vi|vi_webp)/([\w-]{11})/(\w+)\.(jpg|webp)", path.split("?")[0])
@@ -4742,9 +4975,16 @@ def eng_img(path):
         if not m:
             return 404, "text/plain", b"not found"
         url = "https://%s.ytimg.com/sb/%s" % (m.group(1), path.split("/", 3)[3])
+    now = time.time()
+    cached = _img_cache_get(url, now)
+    if cached:
+        return 200, cached[0], cached[1]
     try:
-        r = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=20)
-        return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
+        status, ctype, body = _img_fetch_ka(url, timeout=20)
+        if status == 200:
+            _img_cache_put(url, now, ctype, body)
+            return 200, ctype, body
+        return status, "text/plain", b""
     except urllib.error.HTTPError as e:
         return e.code, "text/plain", b""
     except Exception:
@@ -5477,6 +5717,52 @@ def yt_fill_thumbs():
                     jsave(_ytlib_file(owner), d)
 
 
+# ---------- subscription feed: refreshed every 15 minutes, kept on disk ----------
+# The feed (with each video's length) is kept in STATE/feed.json, so after a restart the first refresh
+# only asks the Videos tab of channels with new uploads, not of every subscribed channel. Only the
+# library owners' subscriptions are written; public-mode visitors' channels stay in memory.
+FEED_FILE = os.path.join(STATE, "feed.json")
+FEED_MAX_AGE = 7 * 86400      # an older saved feed is ignored: most of it would be refetched anyway
+feed_save_lk = threading.Lock()  # two refreshes can overlap (a subscription import starts one)
+
+
+def feed_save(subs, path=FEED_FILE):
+    # copied first: the feed workers (a new subscription, public mode) replace lists meanwhile
+    items = {c: list(yt_feed["items"].get(c) or []) for c in subs}
+    items = {c: es for c, es in items.items() if es}
+    if not items:
+        return
+    try:
+        with feed_save_lk:
+            jsave(path, {"updated": yt_feed["updated"], "items": items})
+    except Exception as ex:
+        log("ytfeed", f"save FAIL {repr(ex)[:100]}", every=0)
+
+
+def feed_load(path=FEED_FILE):
+    """At startup: the feed saved by the last refresh, if it is recent. Bad entries are dropped one by
+    one; returns how many channels were loaded."""
+    d = jload(path, None)
+    if not isinstance(d, dict) or not isinstance(d.get("items"), dict):
+        return 0
+    upd, now = d.get("updated"), time.time()
+    if type(upd) not in (int, float) or not now - FEED_MAX_AGE < upd <= now:
+        return 0
+    items = {}
+    for cid, es in d["items"].items():
+        if not UCID.fullmatch(cid) or not isinstance(es, list):
+            continue
+        es = [e for e in es if isinstance(e, dict) and isinstance(e.get("id"), str) and type(e.get("published")) is int]
+        if es:
+            items[cid] = es
+    if not items:
+        return 0
+    yt_feed["items"].update(items)
+    yt_feed["updated"] = upd     # its own time: a feed older than 15 minutes is still refreshed at once
+    log("ytfeed", f"loaded {len(items)} channels from {os.path.basename(path)}", every=0)
+    return len(items)
+
+
 def yt_feed_refresh():
     if yt_feed["running"]:
         return
@@ -5490,6 +5776,7 @@ def yt_feed_refresh():
         with ThreadPoolExecutor(6) as ex:
             list(ex.map(yt_feed_one, subs))
         yt_feed["updated"] = time.time()
+        feed_save(subs)          # before the thumbnails: slow, and they may fail
         log("ytfeed", f"refreshed {len(subs)} channels", t0, every=0)
         yt_fill_thumbs()
     finally:
@@ -7817,6 +8104,8 @@ class H(BaseHTTPRequestHandler):
                 resp = gv_fetch(r2.full_url, dict(r2.header_items()), 120)
             except Exception as ex:
                 log("stream", "resume FAIL %dB %s" % (sent, repr(ex)[:60]), t0)
+                if isinstance(ex, urllib.error.HTTPError) and ex.code == 403:
+                    gv_cut_off(r2.full_url, "bytes=%d-" % sent)
                 break
         if resumes:
             log("stream", "%dB with %d resume(s) %s" % (
@@ -7861,6 +8150,8 @@ class H(BaseHTTPRequestHandler):
             r = gv_fetch(url, h, 60)
         except urllib.error.HTTPError as e:
             log("stream", "%d %s" % (e.code, url.split("?")[0][:60]), t0)
+            if e.code == 403:
+                gv_cut_off(url, h.get("Range"))
             return self.send(e.code, {"error": "YouTube answered %d for the stream" % e.code})
         except Exception as ex:
             log("stream", "FAIL %s" % repr(ex)[:80], t0)
@@ -8253,6 +8544,7 @@ if __name__ == "__main__":
         sys.exit(1 if doctor() else 0)
     os.makedirs(STATE, exist_ok=True)
     setup_init()
+    feed_load()
     threading.Thread(target=yt_feed_loop, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
