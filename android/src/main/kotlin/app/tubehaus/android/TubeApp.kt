@@ -104,8 +104,12 @@ class AndroidPlatform(private val app: Application) : Platform {
             app.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
     override val weak: Boolean by lazy {
-        Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 ||
-            (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        val am = app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        // TV sticks with 1.5 to 2 GB (Chromecast HD, Fire TV Stick 4K Max) may give an app a large heap and still
+        // have a slow GPU: count them as small too (#142)
+        val total = runCatching { android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem }.getOrDefault(0L)
+        Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 || am.isLowRamDevice ||
+            (isTv && total in 1L..(2560L * 1024 * 1024))
     }
     // Settings → TV mode can force it either way (a TV box that doesn't say it is one)
     override val tv: Boolean
