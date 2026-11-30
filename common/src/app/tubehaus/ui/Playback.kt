@@ -336,9 +336,14 @@ class Playback(private val app: AppState) {
                     app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) skipNext() }
                 }
             } catch (e: Exception) {
-                error = e.message ?: e.toString()
+                // a cancellation from inside (a timeout) while this video is still the one wanted is no reason
+                // to show "StandaloneCoroutine was cancelled" (#94)
+                if (e is kotlinx.coroutines.CancellationException && coroutineContext[kotlinx.coroutines.Job]?.isActive == false) throw e
+                error = if (e is kotlinx.coroutines.CancellationException) tr("The server didn't answer") else e.message ?: e.toString()
             } finally {
-                loading = false
+                // a job cancelled by the next open (or the same video opened again) ends after that one began:
+                // it leaves the spinner and the error to the job that replaced it
+                if (coroutineContext[kotlinx.coroutines.Job]?.isActive != false) loading = false
             }
         }
     }
