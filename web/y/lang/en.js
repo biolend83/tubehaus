@@ -736,5 +736,15 @@ export default {
  "SSO 로그인이 되지 않았어요. 다시 해 보세요": "Single sign-on didn't work. Please try again",
  "이 서버를 쓰려면 로그인해야 해요": "Sign in to use this server",
  "비밀번호 로그인은 이 서버에서 꺼져 있어요": "Passwords are turned off on this server",
- "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Clear the resume points on all devices? (The watch history stays)"
+ "모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)": "Clear the resume points on all devices? (The watch history stays)",
+ "채널 추천 안함": "Don't recommend channel",
+ "이 채널 영상은 이제 보이지 않아요": "Videos from this channel won't show up any more",
+ "쇼츠 숨기기": "Hide Shorts",
+ "쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요": "No Shorts tab and no Shorts anywhere",
+ "숨긴 채널 {0}개 되돌리기": "Restore {0} hidden channels",
+ "숨긴 채널": "Hidden channels",
+ "체크를 끄면 그 채널 영상이 다시 보여요": "Untick a channel to see its videos again",
+ "다음 영상으로 넘어가요": "moving on to the next video",
+ "다음 영상": "Next video",
+ "YouTube에서 보기": "Watch on YouTube"
 };

@@ -43,6 +43,36 @@ class BotDetection(unittest.TestCase):
         self.assertFalse(ts.yt_blocked(body=b"<html>ok</html>"))
 
 
+class AgeGateAndSabrFallback(unittest.TestCase):
+    def test_age_gate_matches_the_word_only(self):
+        self.assertTrue(ts.age_gated("Sign in to confirm your age"))
+        self.assertTrue(ts.age_gated("This video is age-restricted"))
+        for r in ("Please reload the page", "An error message", "Data usage", None, ""):
+            self.assertFalse(ts.age_gated(r), r)
+
+    def test_cut_off_stream_switches_the_video_to_sabr(self):
+        url = "https://rr1---sn-x.googlevideo.com/videoplayback?id=o-abc&itag=140"
+        ts.gv_remember("IltsOcCj1Ak", "VISIONOS", [{"url": url}])
+        ts.vid_cache["/api/v1/videos/IltsOcCj1Ak"] = (time.time(), 200, b"{}")
+        ts.vid_cache["/api/v1/videos/IltsOcCj1Ak?hl=en"] = (time.time(), 200, b"{}")
+        ts.vid_cache["/api/v1/videos/jNQXAC9IVRw"] = (time.time(), 200, b"{}")
+        self.assertIsNone(ts.gv_cut_off(url, "bytes=0-"))           # refused from the start: an expired URL
+        self.assertFalse(ts.sabr_preferred("IltsOcCj1Ak"))
+        self.assertIsNone(ts.gv_cut_off(url.replace("o-abc", "o-zzz"), "bytes=500-"))   # not one we gave out
+        self.assertEqual(ts.gv_cut_off(url, "bytes=1400000-"), "IltsOcCj1Ak")
+        self.assertTrue(ts.sabr_preferred("IltsOcCj1Ak"))
+        self.assertNotIn("/api/v1/videos/IltsOcCj1Ak", ts.vid_cache)
+        self.assertNotIn("/api/v1/videos/IltsOcCj1Ak?hl=en", ts.vid_cache)
+        self.assertIn("/api/v1/videos/jNQXAC9IVRw", ts.vid_cache)
+        ts._sabr_prefer["IltsOcCj1Ak"] = time.time() - 1             # expires
+        self.assertFalse(ts.sabr_preferred("IltsOcCj1Ak"))
+
+    def test_sabr_streams_are_not_switched(self):
+        url = "https://rr1---sn-x.googlevideo.com/videoplayback?id=o-sabr"
+        ts.gv_remember("GCvt9C4FLgA", "WEB_SABR", [{"url": url}])
+        self.assertIsNone(ts.gv_cut_off(url, "bytes=9-"))
+
+
 class Loudness(unittest.TestCase):
     def test_perceptual_over_target(self):
         d = {"playerConfig": {"audioConfig": {"perceptualLoudnessDb": -13.01, "loudnessTargetLkfs": -14}}}
