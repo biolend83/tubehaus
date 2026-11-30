@@ -530,6 +530,7 @@ export default {
  "폰": "Ponsel",
  "표준": "Normal",
  "프레임이 빠져서 더 부드러운 코덱({0})으로 바꿨어요": "Bingkai hilang, jadi beralih ke codec yang lebih mulus ({0})",
+ "이 기기에서 {0}이 재생되지 않아 다른 화질로 바꿨어요": "{0} tidak bisa diputar di perangkat ini, jadi beralih ke kualitas lain",
  "현재 / 최적 해상도": "Resolusi saat ini / optimal",
  "현재 시간에 동영상 URL 복사": "Salin URL video pada waktu saat ini",
  "현재 재생목록": "Antrean",

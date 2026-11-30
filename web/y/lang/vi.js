@@ -530,6 +530,7 @@ export default {
  "폰": "Điện thoại",
  "표준": "Tiêu chuẩn",
  "프레임이 빠져서 더 부드러운 코덱({0})으로 바꿨어요": "Bị rớt khung hình nên đã chuyển sang codec mượt hơn ({0})",
+ "이 기기에서 {0}이 재생되지 않아 다른 화질로 바꿨어요": "{0} không phát được trên thiết bị này nên đã chuyển sang chất lượng khác",
  "현재 / 최적 해상도": "Độ phân giải hiện tại / tối ưu",
  "현재 시간에 동영상 URL 복사": "Sao chép URL video tại thời điểm hiện tại",
  "현재 재생목록": "Hàng đợi",

@@ -530,6 +530,7 @@ export default {
  "폰": "Teléfono",
  "표준": "Normal",
  "프레임이 빠져서 더 부드러운 코덱({0})으로 바꿨어요": "Se perdían fotogramas; se cambió a un códec más fluido ({0})",
+ "이 기기에서 {0}이 재생되지 않아 다른 화질로 바꿨어요": "{0} no se reproducía en este dispositivo; se cambió a otra calidad",
  "현재 / 최적 해상도": "Resolución actual / óptima",
  "현재 시간에 동영상 URL 복사": "Copiar URL del vídeo en el momento actual",
  "현재 재생목록": "Cola",

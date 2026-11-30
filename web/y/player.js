@@ -516,10 +516,31 @@ export class Player {
   dropWatch() {
     // When many frames drop (the device struggles with this codec) switch to another codec at the same height and frame rate. The quality stays.
     clearInterval(this.dropT);
-    let last = null, bad = 0;
+    let last = null, bad = 0, stuck = 0;
     this.dropT = setInterval(() => {
       const v = this.video, q = v.getVideoPlaybackQuality?.();
-      if (!q || v.paused || !this.info || this.lockH == null) { last = q; return; }
+      if (!q || v.paused || !this.info || this.lockH == null) { last = q; stuck = 0; return; }
+      // Not a single new frame for 8 s while seconds of video wait in the buffer: the decoder took the track and
+      // gives nothing back (4K AV1 on some GPUs that say they play it smoothly). Another codec at the same
+      // height, or else the next height down: this is the one case the quality goes down on its own.
+      const b = v.buffered, ahead = b.length ? b.end(b.length - 1) - v.currentTime : 0;
+      if (last && !this.live && q.totalVideoFrames === last.totalVideoFrames && v.readyState < 3 && ahead > 3) {
+        if (++stuck >= 2) {
+          stuck = 0;
+          const cur = this.curTrack();
+          if (cur) {
+            this.badCodec.add(cur.videoCodec);
+            const alt = this.tracks().find((t) => t.height === cur.height && t.videoCodec !== cur.videoCodec && !this.badCodec.has(t.videoCodec));
+            const lower = this.heights().find((t) => t.height < cur.height);
+            if (alt) this.sp.selectVariantTrack(alt, true, 2);
+            else if (lower) this.setQuality(lower.height);
+            if (alt || lower) toast($t("이 기기에서 {0}이 재생되지 않아 다른 화질로 바꿨어요", this.qLabel(cur)));
+          }
+        }
+        last = q;
+        return;
+      }
+      stuck = 0;
       if (last) {
         const tot = q.totalVideoFrames - last.totalVideoFrames, drop = q.droppedVideoFrames - last.droppedVideoFrames;
         bad = tot > 30 && drop / tot > 0.08 ? bad + 1 : 0;

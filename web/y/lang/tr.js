@@ -530,6 +530,7 @@ export default {
  "폰": "Telefon",
  "표준": "Normal",
  "프레임이 빠져서 더 부드러운 코덱({0})으로 바꿨어요": "Kareler atlanıyordu, daha akıcı bir kodeğe ({0}) geçildi",
+ "이 기기에서 {0}이 재생되지 않아 다른 화질로 바꿨어요": "{0} bu cihazda oynatılamadı, başka bir kaliteye geçildi",
  "현재 / 최적 해상도": "Mevcut / en iyi çözünürlük",
  "현재 시간에 동영상 URL 복사": "Videonun bulunduğu andaki bağlantısını kopyala",
  "현재 재생목록": "Sıra",
