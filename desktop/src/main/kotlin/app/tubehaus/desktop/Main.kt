@@ -47,6 +47,7 @@ import java.net.URI
 
 private val home = System.getProperty("user.home")
 val isMac = System.getProperty("os.name").startsWith("Mac")
+val isWindows = System.getProperty("os.name").startsWith("Windows")
 
 /** picture in picture: the small window's size (dp) */
 private const val PIP_W = 480
@@ -274,6 +275,9 @@ fun main() {
 private fun startApp() {
     // Windows: a window that grows is not painted white first (the flash while it opened maximized)
     System.setProperty("sun.awt.noerasebackground", "true")
+    // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
+    // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
+    if (isWindows && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
