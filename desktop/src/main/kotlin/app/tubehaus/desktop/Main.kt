@@ -14,6 +14,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -43,6 +45,7 @@ import java.net.URI
 
 private val home = System.getProperty("user.home")
 val isMac = System.getProperty("os.name").startsWith("Mac")
+val isWindows = System.getProperty("os.name").startsWith("Windows")
 
 /** Linux: $XDG_CONFIG_HOME or ~/.config (in the Flatpak, ~/.var/app/<id>/config: the sandbox can't write to ~/.config) */
 private val linuxConfig = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.config"
@@ -247,7 +250,9 @@ private fun startApp() {
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         platform.window = ws
-        AppWindow(state, platform, ws, "TubeHaus") {
+        // closing the window while something plays keeps TubeHaus in the tray, still playing (Windows)
+        var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+        val quit = {
             val max = ws.placement == WindowPlacement.Maximized
             val sz = ws.size
             state.store.settings.update { it.copy(winMax = max, winW = if (max || ws.placement == WindowPlacement.Fullscreen) it.winW else sz.width.value.toInt(), winH = if (max || ws.placement == WindowPlacement.Fullscreen) it.winH else sz.height.value.toInt()) }
@@ -257,6 +262,10 @@ private fun startApp() {
             platform.mpv.shutdown()
             exitApplication()
         }
+        AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
+            if (isWindows && state.player.state.value.playing) shown = false else quit()
+        }
+        if (isWindows) AppTray(state, platform, title = "TubeHaus", onOpen = { shown = true }, onQuit = quit)
         for (x in extras) androidx.compose.runtime.key(x) {
             val xs = rememberWindowState(size = DpSize(1100.dp, 720.dp))
             x.platform.window = xs
@@ -275,10 +284,11 @@ private class Extra(val platform: DesktopPlatform, val state: AppState, val vide
 
 /** one window of the app: [state]'s pages, the keys and the mouse's side buttons */
 @androidx.compose.runtime.Composable
-private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, onClose: () -> Unit) {
+private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onClose: () -> Unit) {
         Window(
             onCloseRequest = onClose,
             state = ws,
+            visible = visible,
             title = title,
             icon = androidx.compose.ui.res.painterResource("icon.png"),
             onPreviewKeyEvent = { e ->

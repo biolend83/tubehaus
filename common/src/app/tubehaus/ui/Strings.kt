@@ -871,6 +871,8 @@ private val KO by lazy { mapOf(
     "Coming up" to "다음 곡",
     "Your content" to "내 콘텐츠",
     "Jump back in" to "다시 듣기",
+    "Open TubeHaus" to "튜브하우스 열기",
+    "Quit" to "종료",
 ) }
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
@@ -1606,6 +1608,8 @@ private val ES by lazy { mapOf(
     "Coming up" to "A continuación",
     "Your content" to "Tu contenido",
     "Jump back in" to "Vuelve a escuchar",
+    "Open TubeHaus" to "Abrir TubeHaus",
+    "Quit" to "Salir",
 ) }
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
@@ -2341,6 +2345,8 @@ private val JA by lazy { mapOf(
     "Coming up" to "次の曲",
     "Your content" to "あなたのコンテンツ",
     "Jump back in" to "もう一度聴く",
+    "Open TubeHaus" to "TubeHaus を開く",
+    "Quit" to "終了",
 ) }
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
@@ -3076,6 +3082,8 @@ private val DE by lazy { mapOf(
     "Coming up" to "Als Nächstes",
     "Your content" to "Deine Inhalte",
     "Jump back in" to "Nochmal hören",
+    "Open TubeHaus" to "TubeHaus öffnen",
+    "Quit" to "Beenden",
 ) }
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -3811,6 +3819,8 @@ private val ZH by lazy { mapOf(
     "Coming up" to "接下来播放",
     "Your content" to "你的内容",
     "Jump back in" to "再听一遍",
+    "Open TubeHaus" to "打开 TubeHaus",
+    "Quit" to "退出",
 ) }
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -4546,6 +4556,8 @@ private val PT by lazy { mapOf(
     "Coming up" to "A seguir",
     "Your content" to "Seu conteúdo",
     "Jump back in" to "Ouça de novo",
+    "Open TubeHaus" to "Abrir o TubeHaus",
+    "Quit" to "Sair",
 ) }
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
@@ -5281,6 +5293,8 @@ private val FR by lazy { mapOf(
     "Coming up" to "À suivre",
     "Your content" to "Votre contenu",
     "Jump back in" to "À réécouter",
+    "Open TubeHaus" to "Ouvrir TubeHaus",
+    "Quit" to "Quitter",
 ) }
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6016,6 +6030,8 @@ private val RU by lazy { mapOf(
     "Coming up" to "Далее",
     "Your content" to "Ваш контент",
     "Jump back in" to "Слушать снова",
+    "Open TubeHaus" to "Открыть TubeHaus",
+    "Quit" to "Выйти",
 ) }
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6751,6 +6767,8 @@ private val HI by lazy { mapOf(
     "Coming up" to "आगे के गाने",
     "Your content" to "आपकी सामग्री",
     "Jump back in" to "फिर से सुनें",
+    "Open TubeHaus" to "TubeHaus खोलें",
+    "Quit" to "बंद करें",
 ) }
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -7486,6 +7504,8 @@ private val ID by lazy { mapOf(
     "Coming up" to "Berikutnya",
     "Your content" to "Konten Anda",
     "Jump back in" to "Dengarkan lagi",
+    "Open TubeHaus" to "Buka TubeHaus",
+    "Quit" to "Keluar",
 ) }
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
@@ -8358,6 +8378,8 @@ private val TR by lazy { mapOf(
     "Lyrics position" to "Şarkı sözü konumu",
     "Default" to "Varsayılan",
     "The server didn't answer" to "Sunucu yanıt vermedi",
+    "Open TubeHaus" to "TubeHaus'u aç",
+    "Quit" to "Çık",
 ) }
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
@@ -9093,4 +9115,6 @@ private val BN by lazy { mapOf(
     "Coming up" to "পরের গান",
     "Your content" to "আপনার কনটেন্ট",
     "Jump back in" to "আবার শুনুন",
+    "Open TubeHaus" to "TubeHaus খুলুন",
+    "Quit" to "বন্ধ করুন",
 ) }
