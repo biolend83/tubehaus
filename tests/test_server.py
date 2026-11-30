@@ -1598,6 +1598,7 @@ class HlsMasterWarmup(unittest.TestCase):
         self._orig_vj = ts._video_json
         self._orig_submit = ts.HLS_WARM_POOL.submit
         self._orig_build = ts._hls_media_build
+        self._orig_wait_timeout = ts.HLS_WAIT_TIMEOUT
         with ts.hls_lk:
             ts.hls_cache.clear()
             ts.hls_wait.clear()
@@ -1606,9 +1607,19 @@ class HlsMasterWarmup(unittest.TestCase):
         ts._video_json = self._orig_vj
         ts.HLS_WARM_POOL.submit = self._orig_submit
         ts._hls_media_build = self._orig_build
+        ts.HLS_WAIT_TIMEOUT = self._orig_wait_timeout
         with ts.hls_lk:
             ts.hls_cache.clear()
             ts.hls_wait.clear()
+
+    def _wrap_wait_event(self, key, entered):
+        with ts.hls_lk:
+            ev = ts.hls_wait[key]
+            orig_wait = ev.wait
+            def tracked_wait(timeout=None):
+                entered.set()
+                return orig_wait(timeout)
+            ev.wait = tracked_wait
 
     def test_submits_video_and_audio_warmup(self):
         ts._video_json = lambda vid: {
@@ -1627,8 +1638,7 @@ class HlsMasterWarmup(unittest.TestCase):
 
     def test_hls_media_deduplicates_inflight_requests(self):
         import threading
-        started = threading.Event()
-        release = threading.Event()
+        started, entered, release = threading.Event(), threading.Event(), threading.Event()
         calls = []
 
         def slow_build(vid, itag):
@@ -1645,34 +1655,90 @@ class HlsMasterWarmup(unittest.TestCase):
         t1 = threading.Thread(target=lambda: results.append(ts.hls_media("fffffffffff", "137")))
         t1.start()
         self.assertTrue(started.wait(5))
+        self._wrap_wait_event(("fffffffffff", "137"), entered)
         t2 = threading.Thread(target=lambda: results.append(ts.hls_media("fffffffffff", "137")))
         t2.start()
-        ts.time.sleep(0.05)
+        self.assertTrue(entered.wait(5))
         release.set()
         t1.join(5)
         t2.join(5)
         self.assertEqual(len(calls), 1)
         self.assertEqual(results, ["#EXTM3U\n#EXT-X-ENDLIST\n", "#EXTM3U\n#EXT-X-ENDLIST\n"])
 
-    def test_hls_media_releases_waiter_on_failure(self):
+    def test_hls_media_releases_waiter_on_failure_with_active_follower(self):
+        import threading
+        started, entered, release = threading.Event(), threading.Event(), threading.Event()
         calls = []
+        errs, results = [], []
 
         def flaky_build(vid, itag):
             calls.append((vid, itag))
             if len(calls) == 1:
+                started.set()
+                release.wait(5)
                 raise RuntimeError("boom")
             text = "#EXTM3U\n#EXT-X-ENDLIST\n"
             with ts.hls_lk:
                 ts.hls_cache[(vid, itag)] = (ts.time.time(), text)
             return text
 
+        def run_owner():
+            try:
+                ts.hls_media("ggggggggggg", "137")
+            except RuntimeError as e:
+                errs.append(e)
+
         ts._hls_media_build = flaky_build
-        with self.assertRaises(RuntimeError):
-            ts.hls_media("ggggggggggg", "137")
+        t1 = threading.Thread(target=run_owner)
+        t1.start()
+        self.assertTrue(started.wait(5))
+        self._wrap_wait_event(("ggggggggggg", "137"), entered)
+        t2 = threading.Thread(target=lambda: results.append(ts.hls_media("ggggggggggg", "137")))
+        t2.start()
+        self.assertTrue(entered.wait(5))
+        release.set()
+        t1.join(5)
+        t2.join(5)
+        self.assertEqual(len(errs), 1)
+        self.assertEqual(results, ["#EXTM3U\n#EXT-X-ENDLIST\n"])
+        self.assertEqual(len(calls), 2)
         with ts.hls_lk:
             self.assertNotIn(("ggggggggggg", "137"), ts.hls_wait)
-        self.assertEqual(ts.hls_media("ggggggggggg", "137"), "#EXTM3U\n#EXT-X-ENDLIST\n")
-        self.assertEqual(len(calls), 2)
+
+    def test_hls_media_timeout_does_not_duplicate_active_build(self):
+        import threading
+        started, entered, release = threading.Event(), threading.Event(), threading.Event()
+        calls, errs = [], []
+        ts.HLS_WAIT_TIMEOUT = 0.05
+
+        def slow_build(vid, itag):
+            calls.append((vid, itag))
+            started.set()
+            release.wait(5)
+            text = "#EXTM3U\n#EXT-X-ENDLIST\n"
+            with ts.hls_lk:
+                ts.hls_cache[(vid, itag)] = (ts.time.time(), text)
+            return text
+
+        def run_follower():
+            try:
+                ts.hls_media("hhhhhhhhhhh", "137")
+            except TimeoutError as e:
+                errs.append(e)
+
+        ts._hls_media_build = slow_build
+        t1 = threading.Thread(target=lambda: ts.hls_media("hhhhhhhhhhh", "137"))
+        t1.start()
+        self.assertTrue(started.wait(5))
+        self._wrap_wait_event(("hhhhhhhhhhh", "137"), entered)
+        t2 = threading.Thread(target=run_follower)
+        t2.start()
+        self.assertTrue(entered.wait(5))
+        t2.join(5)
+        release.set()
+        t1.join(5)
+        self.assertEqual(len(errs), 1)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":
