@@ -89,6 +89,16 @@
 			TXT 200
 	}
 
+	handle /y/lib/* {
+		root * /srv/web
+		header Cache-Control "public, max-age=604800, immutable"
+		file_server
+	}
+	handle /y/font/* {
+		root * /srv/web
+		header Cache-Control "public, max-age=604800, immutable"
+		file_server
+	}
 	handle /y/* {
 		root * /srv/web
 		header Cache-Control "no-cache"

@@ -147,22 +147,25 @@ export async function topicShelves(box, key, alive) {
 }
 
 async function homeMix() {
-  const [feed, hist, trend] = await Promise.allSettled([
+  const trendP = api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }).catch(() => []);
+  const [feed, hist] = await Promise.allSettled([
     lib("feed", { ttl: 120000 }),
     lib("hist?n=6", { ttl: 30000 }),
-    api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }),
   ]);
   const watched = new Set();
   const histItems = hist.status === "fulfilled" ? hist.value.items : [];
   histItems.forEach((h) => watched.add(h.id));
-  // related videos of recently watched ones = recommendations to your taste
-  const rel = (await Promise.allSettled(histItems.slice(0, 3).map((h) => api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }))))
-    .filter((r) => r.status === "fulfilled").map((r) => norm(r.value.recommendedVideos || []));
   const feedItems = feed.status === "fulfilled" ? feedNorm(feed.value.items.filter((x) => !x.short)) : [];
+  // related videos of recently watched ones = recommendations to your taste; when the user already has
+  // subscriptions, cap the wait so cold YouTube lookups never block first paint (they still warm the cache)
+  const relP = Promise.allSettled(histItems.slice(0, 2).map((h) => api(`/api/v1/videos/${h.id}`, { ttl: 1800000 })));
+  const cap = (p, fb) => (feedItems.length ? Promise.race([p, new Promise((r) => setTimeout(() => r(fb), 250))]) : p);
+  const [relRes, trendVal] = await Promise.all([cap(relP, []), cap(trendP, [])]);
+  const rel = relRes.filter((r) => r.status === "fulfilled").map((r) => norm(r.value.recommendedVideos || []));
   const pools = [
     feedItems.filter((v) => Date.now() / 1000 - v.published < 7 * 86400),
     ...rel,
-    trend.status === "fulfilled" ? norm(trend.value) : [],
+    norm(trendVal || []),
     feedItems.filter((v) => Date.now() / 1000 - v.published >= 7 * 86400),
   ].map((p) => p.filter((v) => !watched.has(v.id)));
   const out = [], seen = new Set();

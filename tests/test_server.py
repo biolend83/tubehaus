@@ -1538,5 +1538,85 @@ class MusicSongsFromAlbums(unittest.TestCase):
         self.assertEqual(ts.music_songs_first_from_albums("abc xyz", [], [], videos, "en", "US"), videos)
 
 
+class ImageCache(unittest.TestCase):
+    """eng_img caches successful Google/YouTube images in memory with LRU byte eviction."""
+
+    def setUp(self):
+        self._orig_fetch = ts._img_fetch_ka
+        self._orig_max_bytes = ts._IMG_CACHE_MAX_BYTES
+        with ts._IMG_CACHE_LK:
+            ts._IMG_CACHE.clear()
+            ts._IMG_CACHE_BYTES = 0
+
+    def tearDown(self):
+        ts._img_fetch_ka = self._orig_fetch
+        ts._IMG_CACHE_MAX_BYTES = self._orig_max_bytes
+        with ts._IMG_CACHE_LK:
+            ts._IMG_CACHE.clear()
+            ts._IMG_CACHE_BYTES = 0
+
+    def test_cached_on_second_request(self):
+        calls = []
+        def fake_fetch(url, timeout=20):
+            calls.append(url)
+            return 200, "image/jpeg", b"JPEGDATA"
+        ts._img_fetch_ka = fake_fetch
+        r1 = ts.eng_img("/vi/aaaaaaaaaaa/mqdefault.jpg")
+        r2 = ts.eng_img("/vi/aaaaaaaaaaa/mqdefault.jpg")
+        self.assertEqual(r1, (200, "image/jpeg", b"JPEGDATA"))
+        self.assertEqual(r2, r1)
+        self.assertEqual(len(calls), 1)
+
+    def test_non_200_not_cached(self):
+        calls = []
+        def fake_fetch(url, timeout=20):
+            calls.append(url)
+            return 404, "text/plain", b"not found"
+        ts._img_fetch_ka = fake_fetch
+        self.assertEqual(ts.eng_img("/vi/bbbbbbbbbbb/mqdefault.jpg")[0], 404)
+        self.assertEqual(ts.eng_img("/vi/bbbbbbbbbbb/mqdefault.jpg")[0], 404)
+        self.assertEqual(len(calls), 2)
+
+    def test_byte_budget_evicts_oldest(self):
+        ts._IMG_CACHE_MAX_BYTES = 10
+        ts._img_fetch_ka = lambda url, timeout=20: (200, "image/jpeg", b"123456")
+        ts.eng_img("/vi/ccccccccccc/mqdefault.jpg")
+        ts.eng_img("/vi/ddddddddddd/mqdefault.jpg")
+        with ts._IMG_CACHE_LK:
+            self.assertEqual(len(ts._IMG_CACHE), 1)
+            self.assertLessEqual(ts._IMG_CACHE_BYTES, 10)
+
+
+class HlsMasterWarmup(unittest.TestCase):
+    """hls_master pre-warms the selected video and default audio media playlists in the background."""
+
+    def setUp(self):
+        self._orig_vj = ts._video_json
+        self._orig_submit = ts.ENG_POOL.submit
+        with ts.hls_lk:
+            ts.hls_cache.clear()
+
+    def tearDown(self):
+        ts._video_json = self._orig_vj
+        ts.ENG_POOL.submit = self._orig_submit
+        with ts.hls_lk:
+            ts.hls_cache.clear()
+
+    def test_submits_video_and_audio_warmup(self):
+        ts._video_json = lambda vid: {
+            "adaptiveFormats": [
+                {"itag": "137", "type": 'video/mp4; codecs="avc1.640028"', "size": "1920x1080",
+                 "bitrate": "3000000", "fps": 30, "index": "0-100", "init": "0-50", "url": "https://rr1.googlevideo.com/v"},
+                {"itag": "140", "type": 'audio/mp4; codecs="mp4a.40.2"', "bitrate": "128000",
+                 "index": "0-100", "init": "0-50", "url": "https://rr1.googlevideo.com/a"},
+            ]
+        }
+        submitted = []
+        ts.ENG_POOL.submit = lambda fn, *a, **kw: submitted.append(a)
+        m3u = ts.hls_master("eeeeeeeeeee", h=1080)
+        self.assertIn("eeeeeeeeeee/137.m3u8", m3u)
+        self.assertEqual(submitted, [("eeeeeeeeeee", "137"), ("eeeeeeeeeee", "140")])
+
+
 if __name__ == "__main__":
     unittest.main()
