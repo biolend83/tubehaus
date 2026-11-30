@@ -68,6 +68,8 @@ class DesktopPlatform : Platform {
     override val tv = System.getenv("TUBEHAUS_TV") == "1"
     val mpv = MpvPlayer()
     override val player get() = mpv
+    // made on the first hover, small and silent (no TV: no pointer there)
+    override val previewPlayer: app.tubehaus.ui.VideoPlayer? by lazy { if (tv) null else MpvPlayer() }
     override val caster: app.tubehaus.ui.Caster by lazy {
         app.tubehaus.cast.GoogleCast(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main))
     }

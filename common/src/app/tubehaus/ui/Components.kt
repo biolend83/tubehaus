@@ -1,14 +1,9 @@
 package app.tubehaus.ui
 
-import app.tubehaus.engine.Storyboard
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1154,43 +1149,30 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 }
 
 /**
- * The computer: the pointer resting on a video's picture plays a few of its frames there, silently, from its
- * beginning to its end (YouTube's storyboard, the pictures over the seek bar), as YouTube's moving thumbnails.
- * The video's stream is asked for only after a moment's rest, and a click then starts at once.
+ * The computer: the pointer resting on a video's picture plays the video there, silent and small (360p), as
+ * YouTube does. One at a time, in a player of its own (Platform.previewPlayer); the picture stays until the
+ * video's first frame is there. The stream it asks for is the one a click then opens at once.
  */
 @Composable
 private fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
+    val pp = app.platform.previewPlayer ?: return
     if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
-    var board by remember(v.id) { mutableStateOf<Storyboard?>(null) }
-    var durationMs by remember(v.id) { mutableStateOf(0L) }
-    var step by remember(v.id) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(v.id) {
-        delay(HOVER_WAIT_MS)
-        val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@LaunchedEffect
-        durationMs = s.lengthSec * 1000L
-        board = Storyboard.parse(s.storyboard)
-        while (true) { delay(HOVER_STEP_MS); step++ }
-    }
-    val b = board ?: return
-    if (durationMs <= 0) return
-    // from 5% to 95% of the video, in HOVER_FRAMES steps, round and round
-    val at = durationMs / 20 + durationMs * 9 / 10 * (step % HOVER_FRAMES) / HOVER_FRAMES
-    val fr = b.frame(at, durationMs)
-    BoxWithConstraints(Modifier.matchParentSize().background(Color.Black)) {
-        // the frame's own shape, as large as fits
-        val fw = minOf(maxWidth, maxHeight * b.width / maxOf(1, b.height))
-        val fh = fw * b.height / maxOf(1, b.width)
-        Box(Modifier.align(Alignment.Center).size(fw, fh).clipToBounds()) {
-            AsyncImage(
-                fr.url, null, contentScale = ContentScale.FillBounds,
-                modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
-                    .requiredSize(fw * b.cols, fh * b.rows).offset(-fw * fr.col, -fh * fr.row),
-            )
+    DisposableEffect(v.id) {
+        val job = scope.launch {
+            delay(HOVER_WAIT_MS)
+            val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
+            val set = app.store.settings.value
+            pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
+        }
+        onDispose {
+            job.cancel()
+            if (pp.state.value.videoId == v.id) pp.stop()
         }
     }
+    val st by pp.state.collectAsState()
+    // only once it moves: until then YouTube's picture stays
+    if (st.videoId == v.id && st.positionMs > 0) pp.View(Modifier.matchParentSize().background(Color.Black))
 }
 
 private const val HOVER_WAIT_MS = 500L
-private const val HOVER_STEP_MS = 700L
-private const val HOVER_FRAMES = 12
