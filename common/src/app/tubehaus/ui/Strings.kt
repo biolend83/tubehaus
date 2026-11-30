@@ -636,6 +636,7 @@ private val KO by lazy { mapOf(
     "Music tab" to "음악 탭",
     "Music in the tabs" to "탭에 음악 보이기",
     "Logo in the top bar" to "위쪽 막대의 로고",
+    "Show in the side menu, below the tabs" to "사이드 메뉴의 탭 아래에 표시",
     "The TubeHaus name and house at the top" to "맨 위의 TubeHaus 이름과 집 모양",
     "Remove from queue" to "대기열에서 빼기",
     "Caption size" to "자막 크기",
@@ -871,7 +872,6 @@ private val KO by lazy { mapOf(
     "Coming up" to "다음 곡",
     "Your content" to "내 콘텐츠",
     "Jump back in" to "다시 듣기",
-    "Show in the side menu, below the tabs" to "사이드 메뉴의 탭 아래에 표시",
 ) }
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
@@ -1332,6 +1332,7 @@ private val ES by lazy { mapOf(
     "Music tab" to "Pestaña Música",
     "Music in the tabs" to "Música en las pestañas",
     "Logo in the top bar" to "Logo en la barra superior",
+    "Show in the side menu, below the tabs" to "Mostrar en el menú lateral, debajo de las pestañas",
     "The TubeHaus name and house at the top" to "El nombre y la casa de TubeHaus arriba",
     "Remove from queue" to "Quitar de la cola",
     "Caption size" to "Tamaño de los subtítulos",
@@ -1607,7 +1608,6 @@ private val ES by lazy { mapOf(
     "Coming up" to "A continuación",
     "Your content" to "Tu contenido",
     "Jump back in" to "Vuelve a escuchar",
-    "Show in the side menu, below the tabs" to "Mostrar en el menú lateral, debajo de las pestañas",
 ) }
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
@@ -2068,6 +2068,7 @@ private val JA by lazy { mapOf(
     "Music tab" to "音楽タブ",
     "Music in the tabs" to "タブに音楽を表示",
     "Logo in the top bar" to "上部バーのロゴ",
+    "Show in the side menu, below the tabs" to "サイドメニューのタブの下に表示",
     "The TubeHaus name and house at the top" to "上部のTubeHausの名前と家のマーク",
     "Remove from queue" to "キューから削除",
     "Caption size" to "字幕のサイズ",
@@ -2343,7 +2344,6 @@ private val JA by lazy { mapOf(
     "Coming up" to "次の曲",
     "Your content" to "あなたのコンテンツ",
     "Jump back in" to "もう一度聴く",
-    "Show in the side menu, below the tabs" to "サイドメニューのタブの下に表示",
 ) }
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
@@ -2804,6 +2804,7 @@ private val DE by lazy { mapOf(
     "Music tab" to "Musik-Tab",
     "Music in the tabs" to "Musik in den Tabs",
     "Logo in the top bar" to "Logo in der oberen Leiste",
+    "Show in the side menu, below the tabs" to "Im Seitenmenü unter den Tabs anzeigen",
     "The TubeHaus name and house at the top" to "Name und Haus von TubeHaus oben",
     "Remove from queue" to "Aus der Warteschlange entfernen",
     "Caption size" to "Untertitelgröße",
@@ -3079,7 +3080,6 @@ private val DE by lazy { mapOf(
     "Coming up" to "Als Nächstes",
     "Your content" to "Deine Inhalte",
     "Jump back in" to "Nochmal hören",
-    "Show in the side menu, below the tabs" to "Im Seitenmenü unter den Tabs anzeigen",
 ) }
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -3540,6 +3540,7 @@ private val ZH by lazy { mapOf(
     "Music tab" to "音乐标签",
     "Music in the tabs" to "在标签中显示音乐",
     "Logo in the top bar" to "顶栏的标志",
+    "Show in the side menu, below the tabs" to "显示在侧边菜单的标签下方",
     "The TubeHaus name and house at the top" to "顶部的 TubeHaus 名称和房子图标",
     "Remove from queue" to "从队列中移除",
     "Caption size" to "字幕大小",
@@ -3815,7 +3816,6 @@ private val ZH by lazy { mapOf(
     "Coming up" to "接下来播放",
     "Your content" to "你的内容",
     "Jump back in" to "再听一遍",
-    "Show in the side menu, below the tabs" to "显示在侧边菜单的标签下方",
 ) }
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -4276,6 +4276,7 @@ private val PT by lazy { mapOf(
     "Music tab" to "Aba Música",
     "Music in the tabs" to "Música nas abas",
     "Logo in the top bar" to "Logo na barra superior",
+    "Show in the side menu, below the tabs" to "Mostrar no menu lateral, abaixo das abas",
     "The TubeHaus name and house at the top" to "O nome e a casa do TubeHaus no topo",
     "Remove from queue" to "Remover da fila",
     "Caption size" to "Tamanho das legendas",
@@ -4551,7 +4552,6 @@ private val PT by lazy { mapOf(
     "Coming up" to "A seguir",
     "Your content" to "Seu conteúdo",
     "Jump back in" to "Ouça de novo",
-    "Show in the side menu, below the tabs" to "Mostrar no menu lateral, abaixo das abas",
 ) }
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
@@ -5012,6 +5012,7 @@ private val FR by lazy { mapOf(
     "Music tab" to "Onglet Musique",
     "Music in the tabs" to "La musique dans les onglets",
     "Logo in the top bar" to "Logo dans la barre du haut",
+    "Show in the side menu, below the tabs" to "Afficher dans le menu latéral, sous les onglets",
     "The TubeHaus name and house at the top" to "Le nom et la maison TubeHaus en haut",
     "Remove from queue" to "Retirer de la file",
     "Caption size" to "Taille des sous-titres",
@@ -5287,7 +5288,6 @@ private val FR by lazy { mapOf(
     "Coming up" to "À suivre",
     "Your content" to "Votre contenu",
     "Jump back in" to "À réécouter",
-    "Show in the side menu, below the tabs" to "Afficher dans le menu latéral, sous les onglets",
 ) }
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -5748,6 +5748,7 @@ private val RU by lazy { mapOf(
     "Music tab" to "Вкладка «Музыка»",
     "Music in the tabs" to "Музыка во вкладках",
     "Logo in the top bar" to "Логотип в верхней панели",
+    "Show in the side menu, below the tabs" to "Показывать в боковом меню под вкладками",
     "The TubeHaus name and house at the top" to "Название и домик TubeHaus вверху",
     "Remove from queue" to "Убрать из очереди",
     "Caption size" to "Размер субтитров",
@@ -6023,7 +6024,6 @@ private val RU by lazy { mapOf(
     "Coming up" to "Далее",
     "Your content" to "Ваш контент",
     "Jump back in" to "Слушать снова",
-    "Show in the side menu, below the tabs" to "Показывать в боковом меню под вкладками",
 ) }
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6484,6 +6484,7 @@ private val HI by lazy { mapOf(
     "Music tab" to "संगीत टैब",
     "Music in the tabs" to "टैब में संगीत",
     "Logo in the top bar" to "ऊपरी बार में लोगो",
+    "Show in the side menu, below the tabs" to "साइड मेनू में टैब के नीचे दिखाएँ",
     "The TubeHaus name and house at the top" to "ऊपर TubeHaus का नाम और घर",
     "Remove from queue" to "कतार से हटाएँ",
     "Caption size" to "कैप्शन का आकार",
@@ -6759,7 +6760,6 @@ private val HI by lazy { mapOf(
     "Coming up" to "आगे के गाने",
     "Your content" to "आपकी सामग्री",
     "Jump back in" to "फिर से सुनें",
-    "Show in the side menu, below the tabs" to "साइड मेनू में टैब के नीचे दिखाएँ",
 ) }
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -7220,6 +7220,7 @@ private val ID by lazy { mapOf(
     "Music tab" to "Tab Musik",
     "Music in the tabs" to "Musik di tab",
     "Logo in the top bar" to "Logo di bilah atas",
+    "Show in the side menu, below the tabs" to "Tampilkan di menu samping, di bawah tab",
     "The TubeHaus name and house at the top" to "Nama dan rumah TubeHaus di atas",
     "Remove from queue" to "Hapus dari antrean",
     "Caption size" to "Ukuran teks video",
@@ -7495,7 +7496,6 @@ private val ID by lazy { mapOf(
     "Coming up" to "Berikutnya",
     "Your content" to "Konten Anda",
     "Jump back in" to "Dengarkan lagi",
-    "Show in the side menu, below the tabs" to "Tampilkan di menu samping, di bawah tab",
 ) }
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
@@ -7956,6 +7956,7 @@ private val TR by lazy { mapOf(
     "Music tab" to "Müzik sekmesi",
     "Music in the tabs" to "Sekmelerde müzik",
     "Logo in the top bar" to "Üst çubukta logo",
+    "Show in the side menu, below the tabs" to "Yan menüde, sekmelerin altında göster",
     "The TubeHaus name and house at the top" to "Üstteki TubeHaus adı ve ev simgesi",
     "Remove from queue" to "Sıradan kaldır",
     "Caption size" to "Altyazı boyutu",
@@ -8368,7 +8369,6 @@ private val TR by lazy { mapOf(
     "Lyrics position" to "Şarkı sözü konumu",
     "Default" to "Varsayılan",
     "The server didn't answer" to "Sunucu yanıt vermedi",
-    "Show in the side menu, below the tabs" to "Yan menüde, sekmelerin altında göster",
 ) }
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
@@ -8829,6 +8829,7 @@ private val BN by lazy { mapOf(
     "Music tab" to "সংগীত ট্যাব",
     "Music in the tabs" to "ট্যাবে সংগীত",
     "Logo in the top bar" to "উপরের বারে লোগো",
+    "Show in the side menu, below the tabs" to "পাশের মেনুতে ট্যাবের নিচে দেখান",
     "The TubeHaus name and house at the top" to "উপরে TubeHaus-এর নাম ও বাড়ি",
     "Remove from queue" to "সারি থেকে সরান",
     "Caption size" to "ক্যাপশনের আকার",
@@ -9104,5 +9105,4 @@ private val BN by lazy { mapOf(
     "Coming up" to "পরের গান",
     "Your content" to "আপনার কনটেন্ট",
     "Jump back in" to "আবার শুনুন",
-    "Show in the side menu, below the tabs" to "পাশের মেনুতে ট্যাবের নিচে দেখান",
 ) }
