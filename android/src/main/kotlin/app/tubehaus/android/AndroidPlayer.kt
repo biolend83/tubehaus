@@ -110,6 +110,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
     }
 
+    /** a TV stick with up to 2.5 GB (Fire TV Stick 4K Max, Chromecast HD): VP9 and AV1 above 1080p crawl there
+     *  while H.264 plays smoothly (#142), so Automatic picks H.264; a higher quality is still one tap away */
+    private val smallTv: Boolean by lazy {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        tv && runCatching { android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem }.getOrDefault(0L) in 1L..(2560L * 1024 * 1024)
+    }
+
     /** loudness matching, the equalizer and effects (SoundProcessor), between the decoder and the speaker */
     // one per audio sink: a processor belongs to one chain only
     private val sounds = java.util.concurrent.CopyOnWriteArrayList<SoundProcessor>()
@@ -174,7 +181,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
         buildList {
             // a weak device decodes AV1 and VP9 in hardware on paper, yet stutters on them (#99): H.264 first there
-            if (weak) add("h264")
+            if (weak || smallTv) add("h264")
             if ("video/av01" in hw) add("av1")
             if ("video/x-vnd.on2.vp9" in hw) add("vp9")
             add("h264")
@@ -329,7 +336,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
             val mpd = if (!tv) Dash.manifest(s, order) else {
                 // on a TV the codec that reaches the highest quality there first (say VP9 at 4K over AV1 that stops at 1080p)
-                val best = if (opts.codec.isNotEmpty()) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
+                val best = if (opts.codec.isNotEmpty() || weak || smallTv) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
                 Dash.manifest(s, best, plays = ::decodes)
             }
             b.setUri("data:application/dash+xml;base64," + Base64.encodeToString(mpd.toByteArray(), Base64.NO_WRAP))

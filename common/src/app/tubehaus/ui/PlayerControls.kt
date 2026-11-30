@@ -1353,8 +1353,7 @@ private fun codecName(c: String) = when (c) { "h264" -> "H.264"; "vp9" -> "VP9";
 private fun setCodec(app: AppState, c: String) {
     if (app.store.settings.value.codec == c) return
     app.store.settings.update { it.copy(codec = c) }
-    app.playback.codecFor = null
-    app.playback.replay(app.player.state.value.positionMs)
+    app.playback.settingsChanged(keepHeight = true)
 }
 
 /** a small heading in the accent colour between the groups of the sheet */
