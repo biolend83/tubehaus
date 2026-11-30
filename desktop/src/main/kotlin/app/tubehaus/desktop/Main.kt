@@ -407,7 +407,10 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 // until the first frame is drawn the window shows its own colour: the app's, not white
                 val bg = if (state.store.settings.value.dark == 1) java.awt.Color.WHITE else java.awt.Color(0x0F, 0x0F, 0x0F)
                 window.background = bg
-                window.contentPane.background = bg
+                // every layer inside too (Compose's drawing surface among them): what shows of a growing window
+                // before the app has drawn it is this colour, not white
+                fun paint(c: java.awt.Component) { c.background = bg; (c as? java.awt.Container)?.components?.forEach(::paint) }
+                paint(window.rootPane)
                 // opened over the whole screen: un-maximized, it goes back to the size it was left at
                 val s0 = state.store.settings.value
                 if (s0.winMax && !platform.tv) WinFrame.normalBounds(window, maxOf(s0.winW, MIN_W).takeIf { s0.winW >= 400 } ?: firstSize.width,

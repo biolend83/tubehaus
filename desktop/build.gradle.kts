@@ -47,7 +47,8 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "app.tubehaus.desktop.MainKt"
-        jvmArgs += listOf("-Xmx512m")
+        // -Dsun.awt.noerasebackground: Windows doesn't paint a growing window white before the app draws it
+        jvmArgs += listOf("-Xmx512m", "-Dsun.awt.noerasebackground=true")
         nativeDistributions {
             // only the formats of the system it is built on (Compose refuses e.g. AppImage on macOS)
             val os = System.getProperty("os.name")
