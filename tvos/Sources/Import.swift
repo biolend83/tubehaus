@@ -18,7 +18,7 @@ struct ImportView: View {
                 Text("Scan the code with your phone (on the same Wi-Fi as this Apple TV), then pick the file you exported:")
                     .font(.system(size: 28)).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 14) {
-                    step("YouTube", "takeout.google.com → only YouTube → subscriptions.csv")
+                    step("YouTube", "takeout.google.com → only YouTube → the .zip as it came")
                     step("NewPipe", "Subscriptions → ⋮ → Export to → File")
                     step("FreeTube", "Settings → Data settings → Export subscriptions")
                     step("Invidious", "Settings → Import/Export → Export subscriptions")
@@ -254,7 +254,7 @@ final class ImportServer {
     <p>Everything stays on your home network.</p>
     <div class="card"><label>Export file</label><input id="file" type="file">
     <small><ul>
-    <li><b>YouTube</b>: takeout.google.com → deselect all → YouTube → "All YouTube data included" → only subscriptions → unzip → <i>subscriptions.csv</i></li>
+    <li><b>YouTube</b>: takeout.google.com → deselect all → YouTube → "All YouTube data included" → only subscriptions. Pick the .zip or .tgz as it came, or the subscriptions .csv inside it</li>
     <li><b>NewPipe</b>: Subscriptions → ⋮ → Export to → File</li>
     <li><b>FreeTube</b>: Settings → Data settings → Export subscriptions</li>
     <li><b>Invidious</b>: Settings → Import/Export</li>
@@ -262,10 +262,49 @@ final class ImportServer {
     <div class="card"><label>…or paste channel links, @handles or channel IDs (one per line)</label><textarea id="text" placeholder="https://www.youtube.com/@channel"></textarea></div>
     <button id="go">Send to Apple TV</button><div id="out"></div>
     <script>
+    // a Takeout download as it came (.zip or .tgz): its subscriptions list is found by what's in it,
+    // since Takeout names the file in the account's language (subscriptions.csv, Abos.csv, ...)
+    const subsCsv=(t)=>/^UC[A-Za-z0-9_-]{22},https?:[/][/][^,]*youtube[.]com[/]channel[/]UC/m.test(t);
+    const asText=(b)=>new TextDecoder().decode(b);
+    async function inflate(b,kind){return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream(kind))).arrayBuffer())}
+    async function fromZip(b){
+      const v=new DataView(b.buffer,b.byteOffset,b.byteLength);let e=-1;
+      for(let i=b.length-22;i>=Math.max(0,b.length-70000);i--){if(v.getUint32(i,true)===0x06054b50){e=i;break}}
+      if(e<0)return[];
+      const n=v.getUint16(e+10,true),files=[];let p=v.getUint32(e+16,true);
+      for(let k=0;k<n&&p+46<=b.length&&v.getUint32(p,true)===0x02014b50;k++){
+        const m=v.getUint16(p+10,true),cs=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),lo=v.getUint32(p+42,true);
+        const name=asText(b.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+        if(!/[.](csv|json|opml|xml)$/i.test(name)||cs>20000000)continue;
+        const d=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true),raw=b.subarray(d,d+cs);
+        try{files.push({name,text:asText(m===8?await inflate(raw,'deflate-raw'):raw)})}catch(x){}
+      }
+      return files;
+    }
+    function fromTar(b){
+      const files=[];let p=0;
+      while(p+512<=b.length){
+        const z=b.subarray(p,p+100).indexOf(0),name=asText(b.subarray(p,p+(z<0?100:z)));if(!name)break;
+        const size=parseInt(asText(b.subarray(p+124,p+136)).replace(/[^0-7]/g,''),8)||0;
+        if(/[.](csv|json|opml|xml)$/i.test(name)&&size<20000000)files.push({name,text:asText(b.subarray(p+512,p+512+size))});
+        p+=512+Math.ceil(size/512)*512;
+      }
+      return files;
+    }
+    async function readFile(f){
+      const b=new Uint8Array(await f.arrayBuffer());
+      let files=null;
+      if(b[0]===0x50&&b[1]===0x4b)files=await fromZip(b);
+      else if(b[0]===0x1f&&b[1]===0x8b)files=fromTar(await inflate(b,'gzip'));
+      if(!files)return asText(b);
+      const subs=files.filter((x)=>subsCsv(x.text));
+      if(!subs.length)throw new Error('No subscriptions list was found in that file. In Takeout, pick YouTube with subscriptions included.');
+      return subs.map((x)=>x.text).join(String.fromCharCode(10));
+    }
     document.getElementById('go').onclick=async()=>{
       const out=document.getElementById('out');const f=document.getElementById('file').files[0];
       let body=document.getElementById('text').value;
-      if(f){body=await f.text()+"\\n"+body}
+      if(f){try{body=await readFile(f)+String.fromCharCode(10)+body}catch(e){out.textContent=e.message;return}}
       if(!body.trim()){out.textContent='Pick a file or paste some links first.';return}
       out.textContent='Sending…';
       try{const r=await fetch('/import',{method:'POST',headers:{'Content-Type':'text/plain'},body});const j=await r.json();
