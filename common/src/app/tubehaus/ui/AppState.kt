@@ -147,6 +147,26 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** a Wellbeing reminder on screen (a break, today's amount) */
     var reminder by mutableStateOf<String?>(null)
+    /** the one-time invitation to the Discord server is up */
+    var discord by mutableStateOf(false)
+
+    /**
+     * Once ever, a minute after the app opens: the Discord server, for someone who has used the app a while
+     * (ten videos watched or ten subscriptions), not on a TV (no browser to open it in) or in kids mode, and
+     * not over another dialog.
+     */
+    fun inviteToDiscordSoon() {
+        val s = store.settings.value
+        if (s.discordAsked || s.kids || platform.tv) return
+        scope.launch {
+            kotlinx.coroutines.delay(60_000)
+            val l = store.lib.value
+            val now = store.settings.value
+            if (now.discordAsked || now.kids || (l.hist.size < 10 && l.subs.size < 10)) return@launch
+            if (update != null || whatsNew != null || reminder != null) return@launch
+            discord = true
+        }
+    }
 
     /** the release notes on screen (WhatsNewDialog); empty while they load */
     var whatsNew by mutableStateOf<List<Remote.Notes>?>(null)
