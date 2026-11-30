@@ -179,6 +179,9 @@ class MpvPlayer : VideoPlayer {
                 if (!fresh && !redraw) return@synchronized
                 // nothing on screen (another page is open), or the old frames not freed yet: mpv drops the frame and plays on
                 if (views == 0 || unfreed.get() > 2) return@synchronized
+                // the next video not started yet: whatever mpv draws now is still the last one's
+                if (holdFrames && System.currentTimeMillis() - holdSince < 3_000) return@synchronized
+                holdFrames = false
                 val (w, h) = target() ?: return@synchronized
                 redraw = false
                 val t = target?.takeIf { it.w == w && it.h == h } ?: Target(w, h).also { target?.bitmap?.close(); target = it }
@@ -221,6 +224,14 @@ class MpvPlayer : VideoPlayer {
     }
 
     private fun clearPicture() = show(null)
+
+    /**
+     * A new video is loading: no frame is put on screen until it starts playing. Until mpv has let go of the
+     * old file it can still draw a last frame of it, which showed the previous video for a moment.
+     */
+    @Volatile private var holdFrames = false
+    // and at most this long, should the start never be told
+    @Volatile private var holdSince = 0L
 
     // ------------------------------------------------------------------ mpv's side
     private fun cmd(vararg a: String) {
@@ -335,6 +346,8 @@ class MpvPlayer : VideoPlayer {
                     if (reason == LibMpv.END_FILE_REASON_EOF && st.value.videoId != null) st.update { it.copy(ended = true, playing = false) }
                     if (reason == LibMpv.END_FILE_REASON_ERROR) st.update { it.copy(error = "Playback failed", buffering = false) }
                 }
+                // the new video plays: its frames may show (and the first one at once)
+                LibMpv.EVENT_PLAYBACK_RESTART -> if (holdFrames) { holdFrames = false; redraw = true; wake.release() }
                 LibMpv.EVENT_FILE_LOADED -> {
                     st.update { it.copy(ended = false, error = null) }
                     // mpv downloads the track here, on this thread, never on the UI's
@@ -494,6 +507,8 @@ class MpvPlayer : VideoPlayer {
         set("sub-visibility", if (caption != null) "yes" else "no")
         val muted = st.value.muted
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo, volume = o.volume, muted = muted)
+        holdSince = System.currentTimeMillis()
+        holdFrames = true
         clearPicture()
         set("volume", (o.volume * 100).roundToInt().toString())
         open(o.startMs)
