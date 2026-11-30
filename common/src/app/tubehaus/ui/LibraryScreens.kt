@@ -418,6 +418,9 @@ fun HistoryScreen(app: AppState) {
     )
 }
 
+/** the ways a list's videos can be put in order; your own order first */
+private val LIST_SORTS = listOf("Your order", "Title", "Channel", "Longest first", "Shortest first")
+
 /** Watch later, liked videos or one of your playlists. */
 @Composable
 fun LocalListScreen(app: AppState, key: String) {
@@ -431,29 +434,99 @@ fun LocalListScreen(app: AppState, key: String) {
     FillMissingTitles(app, key, items)
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
-    val videos = items.map { it.video() }
+    var sort by remember(key) { mutableStateOf(0) }
+    var query by remember(key) { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var clean by remember { mutableStateOf(false) }
+    val all = items.map { it.video() }
+    // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
+    val watched = all.filter { v ->
+        val p = lib.pos[v.id] ?: return@filter false
+        val t = p.getOrNull(0) ?: 0
+        val len = p.getOrNull(1) ?: 0
+        len > 0 && t > len - 15
+    }
+    val q = query.trim()
+    val videos = all
+        .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.author.contains(q, ignoreCase = true) }
+        .let { l ->
+            when (LIST_SORTS[sort]) {
+                "Title" -> l.sortedBy { it.title.lowercase() }
+                "Channel" -> l.sortedBy { it.author.lowercase() }
+                "Longest first" -> l.sortedByDescending { it.lengthSec }
+                "Shortest first" -> l.sortedBy { if (it.lengthSec > 0) it.lengthSec else Int.MAX_VALUE }
+                else -> l
+            }
+        }
+    // moving by hand only makes sense in your own order with the whole list showing
+    val movable = pl != null && sort == 0 && q.isEmpty()
+    val total = all.sumOf { it.lengthSec.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val line = tr("{n} videos").replace("{n}", "${items.size}") + if (total > 0) " · " + duration(total) else ""
+    val canSave = LocalPlatform.current.canDownload
     val header: @Composable (Boolean) -> Unit = { panel ->
         ListHeader(
-            cover = if (app.store.settings.value.hideThumbs) "" else videos.firstOrNull()?.thumb ?: "",
-            title = title, line = tr("{n} videos").replace("{n}", "${items.size}"), enabled = videos.isNotEmpty(),
+            cover = if (app.store.settings.value.hideThumbs) "" else all.firstOrNull()?.thumb ?: "",
+            title = title, line = line, enabled = videos.isNotEmpty(),
             play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
             shuffle = { videos.shuffled().let { s -> s.firstOrNull()?.let { app.watch(it, s.drop(1)) } } },
             panel = panel,
         ) {
+            if (all.size > 1) Box {
+                PillButton(tr(LIST_SORTS[sort]), height = 36.dp) { sortMenu = true }
+                androidx.compose.material3.DropdownMenu(sortMenu, { sortMenu = false }) {
+                    LIST_SORTS.forEachIndexed { i, name ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(tr(name)) },
+                            leadingIcon = { if (i == sort) Icon(Sym.Check.outline, null, Modifier.size(18.dp)) else Spacer(Modifier.size(18.dp)) },
+                            onClick = { sort = i; sortMenu = false },
+                        )
+                    }
+                }
+            }
             if (pl != null) {
                 PillButton(tr("Rename"), height = 36.dp) { rename = true }
                 PillButton(tr("Delete"), height = 36.dp) { delete = true }
+            }
+            if (all.isNotEmpty()) Box {
+                PillButton(tr("More"), height = 36.dp) { menu = true }
+                androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Add all to queue")) }, onClick = {
+                        menu = false
+                        val pb = app.playback
+                        if (pb.video == null || pb.music) videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) }
+                        else { videos.forEach { pb.queueAdd(it) }; app.toast(tr("Added {n} videos to the queue").replace("{n}", "${videos.size}")) }
+                    })
+                    if (canSave) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Save all for offline")) }, onClick = {
+                        menu = false
+                        val h = app.store.settings.value.offlineHeight
+                        videos.filter { !it.live && !app.offline.has(it.id) }.forEach { app.offline.start(it, h) }
+                    })
+                    if (watched.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Remove watched videos")) }, onClick = {
+                        menu = false; clean = true
+                    })
+                }
             }
         }
     }
     SplitList({ header(true) }) { inList -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (inList) 0.dp else 8.dp)) {
         if (inList) item { header(false) }
+        if (all.size > 8) item {
+            OutlinedTextField(
+                query, { query = it }, singleLine = true,
+                placeholder = { Text(tr("Search this list")) },
+                leadingIcon = { Icon(Sym.Search.outline, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Sym.Close.outline, tr("Clear")) } },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
         if (items.isEmpty()) item { Empty(tr("Nothing here")) }
+        else if (videos.isEmpty()) item { Empty(tr("No results")) }
         items(videos.withIndex().toList(), key = { it.value.id }) { (i, v) ->
             val extra = buildList {
                 add(tr("Remove from this list") to { app.store.setInList(key, v, false) })
-                if (pl != null && i > 0) add(tr("Move up") to { app.store.movePlaylistItem(key, i, i - 1) })
-                if (pl != null && i < videos.size - 1) add(tr("Move down") to { app.store.movePlaylistItem(key, i, i + 1) })
+                if (movable && i > 0) add(tr("Move up") to { app.store.movePlaylistItem(key, i, i - 1) })
+                if (movable && i < videos.size - 1) add(tr("Move down") to { app.store.movePlaylistItem(key, i, i + 1) })
             }
             VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1)) }
         }
@@ -464,6 +537,13 @@ fun LocalListScreen(app: AppState, key: String) {
         title = { Text(tr("Delete this playlist?")) },
         confirmButton = { TextButton(onClick = { delete = false; app.back(); app.store.deletePlaylist(key) }) { Text(tr("Delete")) } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text(tr("Cancel")) } },
+    )
+    if (clean) AlertDialog(
+        onDismissRequest = { clean = false },
+        title = { Text(tr("Remove {n} watched videos from this list?").replace("{n}", "${watched.size}")) },
+        text = { Text(tr("Videos you've watched to the end. They stay in your history.")) },
+        confirmButton = { TextButton(onClick = { clean = false; watched.forEach { app.store.setInList(key, it, false) } }) { Text(tr("Remove")) } },
+        dismissButton = { TextButton(onClick = { clean = false }) { Text(tr("Cancel")) } },
     )
 }
 
@@ -514,6 +594,7 @@ fun NameDialog(title: String, initial: String, dismiss: () -> Unit, ok: (String)
 fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var making by remember { mutableStateOf(false) }
+    var find by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(tr("Save to playlist")) },
@@ -524,8 +605,14 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
                 TextButton(onClick = { making = true }) {
                     Icon(Sym.Add.outline, null, Modifier.size(18.dp)); Text(tr("New playlist"), Modifier.padding(start = 6.dp))
                 }
+                if (lib.playlists.size > 8) OutlinedTextField(
+                    find, { find = it }, singleLine = true, placeholder = { Text(tr("Search")) },
+                    leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                )
+                val f = find.trim()
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(lib.playlists.entries.sortedByDescending { it.value.updated }, key = { it.key }) { (id, p) ->
+                    items(lib.playlists.entries.filter { f.isEmpty() || it.value.title.contains(f, ignoreCase = true) }
+                        .sortedByDescending { it.value.updated }, key = { it.key }) { (id, p) ->
                         val on = p.items.any { it.id == v.id }
                         Row(Modifier.fillMaxWidth().clickable { app.store.setInList(id, v, !on) }, verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(on, { app.store.setInList(id, v, !on) })

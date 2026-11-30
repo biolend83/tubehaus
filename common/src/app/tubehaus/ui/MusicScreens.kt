@@ -144,6 +144,21 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
                 if (s.albumId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Go to album")) }, leadingIcon = { Icon(Sym.Album.outline, null) }, onClick = { menu = false; app.go(Screen.Album(s.albumId, s.album)) })
                 if (s.artistId.startsWith("UC")) DropdownMenuItem(text = { Text(tr("Go to artist")) }, leadingIcon = { Icon(Sym.Person.outline, null) }, onClick = { menu = false; app.go(Screen.Artist(s.artistId, s.artist)) })
                 DropdownMenuItem(text = { Text(tr("Watch video")) }, leadingIcon = { Icon(Sym.MusicVideo.outline, null) }, onClick = { menu = false; pb.open(s.video()); app.go(Screen.Watch(s.id)) })
+                // saving for offline from any list, not only from the player
+                if (LocalPlatform.current.canDownload) {
+                    val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
+                    val going = app.offline.progress[s.id] != null
+                    DropdownMenuItem(text = { Text(tr(when { going -> "Cancel download"; saved -> "Remove download"; else -> "Save song for offline" })) },
+                        leadingIcon = { Icon(if (saved) Sym.DownloadDone.outline else Sym.Download.outline, null) },
+                        onClick = {
+                            menu = false
+                            when {
+                                going -> app.offline.cancel(s.id)
+                                saved -> { app.offline.remove(s.id); app.toast(tr("Removed from downloads")) }
+                                else -> saveSong(app, s)
+                            }
+                        })
+                }
             }
         }
     }
