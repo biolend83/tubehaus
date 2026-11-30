@@ -298,8 +298,6 @@ private fun startApp() {
         )
         platform.window = ws
         AppWindow(state, platform, ws, "TubeHaus") {
-            // the close button of the small window only closes picture in picture: the window comes back as it was
-            if (platform.inPip) { state.setFull(false); return@AppWindow }
             val max = ws.placement == WindowPlacement.Maximized
             val sz = ws.size
             state.store.settings.update { it.copy(winMax = max, winW = if (max || ws.placement == WindowPlacement.Fullscreen) it.winW else sz.width.value.toInt(), winH = if (max || ws.placement == WindowPlacement.Fullscreen) it.winH else sz.height.value.toInt()) }
@@ -329,7 +327,8 @@ private class Extra(val platform: DesktopPlatform, val state: AppState, val vide
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, onClose: () -> Unit) {
         Window(
-            onCloseRequest = onClose,
+            // the close button of picture in picture only closes it: the window comes back as it was
+            onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
             state = ws,
             title = title,
             icon = androidx.compose.ui.res.painterResource("icon.png"),
