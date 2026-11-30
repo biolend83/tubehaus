@@ -53,6 +53,10 @@ import kotlin.concurrent.thread
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** how long a playing video may stand still before it is opened again where it stopped, and how often */
+private const val STUCK_MS = 10_000L
+private const val MAX_UNSTICK = 3
+
 /**
  * mpv (libmpv) as the desktop player. mpv plays YouTube's separate video and audio streams
  * together (the audio as an external track) and decodes on the GPU; through its render API it
@@ -354,6 +358,25 @@ class MpvPlayer : VideoPlayer {
         return try { r.getString(0, "UTF-8") } finally { l.mpv_free(r) }
     }
 
+    /**
+     * A video that stops moving while it should play (mpv waiting for data that never comes) is opened again
+     * where it stopped, as going to another video and back did by hand. At most [MAX_UNSTICK] times a video.
+     */
+    private var lastPos = -1.0
+    private var movedAt = 0L
+    private var unstuck = 0
+
+    private fun watchStuck(s: Stream, pos: Double?, paused: Boolean) {
+        val now = System.currentTimeMillis()
+        val cur = st.value
+        if (paused || pos == null || cur.ended || cur.error != null || pos != lastPos) { lastPos = pos ?: -1.0; movedAt = now; return }
+        if (now - movedAt < STUCK_MS || unstuck >= MAX_UNSTICK) return
+        unstuck++
+        movedAt = now
+        System.err.println("mpv: ${s.id} stuck at ${"%.1f".format(pos)} s, opening it again there ($unstuck)")
+        thread(isDaemon = true, name = "mpv-unstick") { if (stream === s) open((pos * 1000).toLong()) }
+    }
+
     private fun poll(l: LibMpv, p: Pointer) {
         while (!closing) {
             Thread.sleep(200)
@@ -367,6 +390,7 @@ class MpvPlayer : VideoPlayer {
             val speed = num(l, p, "speed")
             val cached = num(l, p, "demuxer-cache-time")
             val sound = soundProblem(l, p, playing = pos != null && !paused && !idle)
+            watchStuck(s, pos, paused || idle)
             st.update {
                 it.copy(
                     videoId = s.id,
@@ -494,6 +518,7 @@ class MpvPlayer : VideoPlayer {
         set("sub-visibility", if (caption != null) "yes" else "no")
         val muted = st.value.muted
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo, volume = o.volume, muted = muted)
+        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis()
         clearPicture()
         set("volume", (o.volume * 100).roundToInt().toString())
         open(o.startMs)
