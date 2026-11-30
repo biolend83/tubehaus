@@ -876,7 +876,7 @@ private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
 }
 
 /** the TubeHaus Discord server (Settings → About has it too) */
-const val DISCORD = "https://discord.gg/Xf3TfY7Sz"
+const val DISCORD = "https://discord.gg/GX88xUZMgm"
 
 /** Once ever: an invitation to the Discord server */
 @Composable
