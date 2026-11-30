@@ -156,10 +156,11 @@ async function homeMix() {
   const histItems = hist.status === "fulfilled" ? hist.value.items : [];
   histItems.forEach((h) => watched.add(h.id));
   const feedItems = feed.status === "fulfilled" ? feedNorm(feed.value.items.filter((x) => !x.short)) : [];
-  // related videos of recently watched ones = recommendations to your taste; when the user already has
-  // subscriptions, cap the wait so cold YouTube lookups never block first paint (they still warm the cache)
+  const hasUnwatched = feedItems.some((v) => !watched.has(v.id));
+  // related videos of recently watched ones = recommendations to your taste; when unwatched subscription
+  // items are ready, cap the wait so cold YouTube lookups never block first paint (they still warm the cache)
   const relP = Promise.allSettled(histItems.slice(0, 2).map((h) => api(`/api/v1/videos/${h.id}`, { ttl: 1800000 })));
-  const cap = (p, fb) => (feedItems.length ? Promise.race([p, new Promise((r) => setTimeout(() => r(fb), 250))]) : p);
+  const cap = (p, fb) => (hasUnwatched ? Promise.race([p, new Promise((r) => setTimeout(() => r(fb), 250))]) : p);
   const [relRes, trendVal] = await Promise.all([cap(relP, []), cap(trendP, [])]);
   const rel = relRes.filter((r) => r.status === "fulfilled").map((r) => norm(r.value.recommendedVideos || []));
   const pools = [
