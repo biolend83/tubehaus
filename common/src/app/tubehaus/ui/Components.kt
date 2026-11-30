@@ -193,12 +193,16 @@ fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties
 
 @Composable
 fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
-    AsyncImage(
-        model = url.ifEmpty { null },
-        contentDescription = null,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
-        contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-    )
+    // a new address starts afresh: Coil otherwise keeps showing the last picture until the new one arrives,
+    // and the next video's page showed the previous video's picture for a second or two
+    androidx.compose.runtime.key(url) {
+        AsyncImage(
+            model = url.ifEmpty { null },
+            contentDescription = null,
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+        )
+    }
 }
 
 @Composable
