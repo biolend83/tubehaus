@@ -4,6 +4,7 @@ import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT,
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
+import { installDashCapabilities } from "./dash-capabilities.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -230,6 +231,7 @@ export class Player {
     if (this.sp) return;
     await loadShaka();
     shaka.polyfill.installAll();
+    installDashCapabilities();
     this.sp = new shaka.Player();
     await this.sp.attach(this.video);
     this.sp.configure({
@@ -314,7 +316,8 @@ export class Player {
         if (e && e.code === 7000) return;   // interrupted by switching to another video
         if (this.live || this.info !== info) { this.onError(e); return; }
         try {
-          await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0);
+          // This extensionless fallback is DASH; HEAD responses may omit Content-Type.
+          await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0, "application/dash+xml");
         } catch (e2) {
           if (e2 && e2.code === 7000) return;
           this.onError(e2);
