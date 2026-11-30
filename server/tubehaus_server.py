@@ -6648,6 +6648,7 @@ USERS = f"{STATE}/users.json"
 SESSION_KEY = f"{STATE}/session.key"
 SESSION_DAYS = 30
 COOKIE = "th_session"
+OIDC_COOKIE = "th_oidc"
 auth_lk = threading.Lock()
 auth_tries = {}      # key -> [timestamps] for sign-up / login rate limits
 basic_fails = {}     # address -> times Caddy's basic_auth refused a password from it (TUBEHAUS_AUTH=basic)
@@ -6881,6 +6882,8 @@ def settings_access(user, password, ip):
             return "busy"
         return "ok" if hmac.compare_digest(_admin_hash(password, salt), h) else "wrong"
     if PUBLIC_MODE:
+        if password and _too_many("admin:" + ip, 10, 600):
+            return "busy"
         if ADMIN_TOKEN and password and hmac.compare_digest(password, ADMIN_TOKEN):
             return "ok"
         return "password"
@@ -7228,7 +7231,7 @@ def oidc_start(back):
                                 "scope": OIDC_SCOPES, "state": state, "nonce": secrets.token_urlsafe(16),
                                 "code_challenge": challenge, "code_challenge_method": "S256"})
     ep = conf["authorization_endpoint"]
-    return ep + ("&" if "?" in ep else "?") + q
+    return ep + ("&" if "?" in ep else "?") + q, state
 
 
 def _oidc_username(claims, sub, users):
@@ -7242,10 +7245,14 @@ def _oidc_username(claims, sub, users):
     return name
 
 
-def oidc_finish(q):
-    """(user, session generation, where to go back to) for the provider's answer; ValueError when it failed"""
+def oidc_finish(q, bound=""):
+    """(user, session generation, where to go back to) for the provider's answer; ValueError when it failed.
+    bound: the state this browser was given when it set out, so a sign-in someone else started can't be finished here"""
+    st = (q.get("state") or [""])[0]
+    if not st or not hmac.compare_digest(st, bound or ""):
+        raise ValueError("this sign-in wasn't started in this browser")
     with auth_lk:
-        pend = oidc_pending.pop((q.get("state") or [""])[0], None)
+        pend = oidc_pending.pop(st, None)
     if not pend or pend[2] < time.time():
         raise ValueError("unknown or expired sign-in")
     if q.get("error"):
@@ -7730,6 +7737,13 @@ class H(BaseHTTPRequestHandler):
         """the settings password the page sends (X-Admin-Password, percent-encoded so any letters pass)"""
         return urllib.parse.unquote(self.headers.get("X-Admin-Password") or "")[:200] or None
 
+    def cookie_value(self, name):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name:
+                return v
+        return ""
+
     def cookie_user(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
@@ -7785,14 +7799,14 @@ class H(BaseHTTPRequestHandler):
         # single sign-on: before the other-site check, since the provider's page sends the browser back here
         if OIDC and (p.endswith("/api/p/auth/oidc") or p.endswith("/api/p/auth/oidc/callback")):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-            cookie = None
+            cookie, started = None, None
             try:
                 if p.endswith("/oidc"):
                     if _too_many("oidc:" + self.client_ip(), 30, 600):
                         return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
-                    to = oidc_start((q.get("r") or ["/"])[0])
+                    to, started = oidc_start((q.get("r") or ["/"])[0])
                 else:
-                    user, gen, to = oidc_finish(q)
+                    user, gen, to = oidc_finish(q, self.cookie_value(OIDC_COOKIE))
                     cookie = session_make(user, gen)
             except Exception as ex:
                 log("auth", "single sign-on failed: %s" % str(ex)[:200], every=0)
@@ -7803,9 +7817,12 @@ class H(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", to)
             self.send_header("Cache-Control", "no-store")
+            flags = "HttpOnly; Secure; SameSite=Lax" if self.secure() else "HttpOnly; SameSite=Lax"
             if cookie:
-                flags = "HttpOnly; Secure; SameSite=Lax" if self.secure() else "HttpOnly; SameSite=Lax"
                 self.send_header("Set-Cookie", f"{COOKIE}={cookie}; Path=/; Max-Age={SESSION_DAYS * 86400}; {flags}")
+            if started or p.endswith("/callback"):
+                # the round trip's state, kept by this browser alone (Lax still comes back on the provider's redirect)
+                self.send_header("Set-Cookie", f"{OIDC_COOKIE}={started or ''}; Path=/; Max-Age={600 if started else 0}; {flags}")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
