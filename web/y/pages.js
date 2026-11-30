@@ -500,17 +500,29 @@ export async function playlist(page, m, alive) {
 // ---------------------------------------------------------------- subscriptions
 export async function subscriptions(page, m, alive) {
   await state.libReady;
-  const subs = Object.entries(state.lib.subs);
-  page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>
+  // groups (#171): a tab each, "All" first; the one picked is remembered
+  const groups = state.lib.groups || [];
+  const want = new URLSearchParams(location.search).get("g") ?? local.get("subsGroup", "");
+  const group = groups.find((g) => g.name === want) || null;
+  local.set("subsGroup", group ? group.name : "");
+  const inGroup = (cid) => !group || group.channels.includes(cid);
+  const subs = Object.entries(state.lib.subs).filter(([id]) => inGroup(id));
+  const tabs = groups.length ? `<div class="chips small sub-groups"><a class="chip ${group ? "" : "on"}" href="/feed/subscriptions?g=" data-nav>${$t("전체")}</a>${groups.map((g) =>
+    `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}</div>` : "";
+  page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>${tabs}
     <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a>`).join("")}</div>
     <div class="shorts-shelf" hidden></div>${grid()}`;
   const box = $(".vgrid", page);
-  if (!subs.length) { box.outerHTML = empty("subs", $t("구독한 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`); return; }
+  if (!subs.length) {
+    box.outerHTML = group ? empty("subs", $t("이 그룹에 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("그룹 관리")}</a>`)
+      : empty("subs", $t("구독한 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`);
+    return;
+  }
   box.innerHTML = skel();
   const f = await lib("feed", { ttl: 60000 });
   if (!alive()) return;
   box.innerHTML = "";
-  const all = feedNorm(f.items);
+  const all = feedNorm(f.items).filter((v) => inGroup(v.authorId));
   const vids = all.filter((v) => !v.short);
   const shorts = all.filter((v) => v.short).slice(0, 12);
   if (shorts.length) {
@@ -537,7 +549,22 @@ export async function channelsMgr(page) {
       <form class="addch"><input placeholder="${$t("채널 주소나 @핸들 (예: @MBCNEWS11)")}"><button class="pill">${$t("추가")}</button></form></div>
       ${PUBLIC ? `<p class="sub pub-note">${GUEST ? $t("로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.") + ` <a href="/login?r=${encodeURIComponent(location.pathname + location.search)}">${$t("로그인")}</a>` : $t("공개 서버예요. 구독과 기록은 이 브라우저에만 저장되고 서버에는 남지 않아요. 브라우저 데이터를 지우면 사라지니 가끔 내보내기로 백업해 두세요.")}</p>` : ""}
       <p class="sub imp-hint">${$t("구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일을 가져올 수 있어요")}</p>
-      <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a>${subBtn(id, s.name, s.thumb)}</div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
+      ${subs.length ? `<div class="grp-head"><b>${$t("그룹")}</b><span class="sub">${$t("채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요")}</span></div>
+      <div class="chips small grp-list">${(state.lib.groups || []).map((g) => `<span class="chip">${esc(g.name)} · ${g.channels.filter((c) => state.lib.subs[c]).length}<button class="grp-del" data-g="${esc(g.name)}" title="${$t("삭제")}">${icon("close")}</button></span>`).join("")}<button class="chip grp-new">+ ${$t("새 그룹")}</button></div>` : ""}
+      <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a><span class="chrow-b"><button class="pill ghost grp-pick" data-c="${esc(id)}">${$t("그룹")}${groupCount(id)}</button>${subBtn(id, s.name, s.thumb)}</span></div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
+    page.querySelectorAll(".grp-pick").forEach((b) => (b.onclick = () => groupPicker(b.dataset.c, draw)));
+    page.querySelectorAll(".grp-del").forEach((b) => (b.onclick = async () => {
+      if (!confirm($t("“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.", b.dataset.g))) return;
+      await saveGroups((state.lib.groups || []).filter((g) => g.name !== b.dataset.g));
+      draw();
+    }));
+    const nb = $(".grp-new", page);
+    if (nb) nb.onclick = async () => {
+      const n = (prompt($t("새 그룹 이름")) || "").trim().slice(0, 100);
+      if (!n) return;
+      if (!(state.lib.groups || []).some((g) => g.name === n)) await saveGroups([...(state.lib.groups || []), { name: n, channels: [] }]);
+      draw();
+    };
     $(".file", page).onclick = () => $(".impfile", page).click();
     $(".impfile", page).onchange = async (e) => { if (await importFiles(e.target.files)) draw(); };
     $(".exp", page).onclick = exportDialog;
@@ -557,6 +584,42 @@ export async function channelsMgr(page) {
     };
   };
   draw();
+}
+const groupCount = (cid) => { const n = (state.lib.groups || []).filter((g) => g.channels.includes(cid)).length; return n ? ` · ${n}` : ""; };
+// the whole set of groups saved at once (the server and the browser's own library take the same shape)
+async function saveGroups(groups) {
+  try {
+    const r = await lib("groups", { method: "POST", body: { groups } });
+    state.lib.groups = r.groups || groups;
+  } catch (e) { toast(e.message); }
+}
+// tick the groups a channel is in; a new one can be made right here
+function groupPicker(cid, done) {
+  const name = state.lib.subs[cid]?.name || $t("그룹");
+  const { box } = dialog(`<div class="dh"><b>${esc(name)}</b><button data-close>${icon("close")}</button></div>
+    <div class="grp-dlg"></div>
+    <form class="grp-add"><input placeholder="${$t("새 그룹")}" maxlength="100"><button class="pill">${$t("추가")}</button></form>`, { onClose: done });
+  const paint = () => {
+    $(".grp-dlg", box).innerHTML = (state.lib.groups || []).map((g, i) =>
+      `<label class="grp-row"><input type="checkbox" data-i="${i}" ${g.channels.includes(cid) ? "checked" : ""}><span>${esc(g.name)}</span></label>`).join("")
+      || `<p class="sub">${$t("아직 그룹이 없어요")}</p>`;
+    box.querySelectorAll(".grp-row input").forEach((c) => (c.onchange = async () => {
+      const gs = (state.lib.groups || []).map((g, i) => (i === +c.dataset.i
+        ? { ...g, channels: c.checked ? [...new Set([...g.channels, cid])] : g.channels.filter((x) => x !== cid) } : g));
+      await saveGroups(gs);
+    }));
+  };
+  $(".grp-add", box).onsubmit = async (e) => {
+    e.preventDefault();
+    const n = $(".grp-add input", box).value.trim().slice(0, 100);
+    if (!n) return;
+    const gs = state.lib.groups || [];
+    const old = gs.find((g) => g.name === n);
+    await saveGroups(old ? gs.map((g) => (g === old ? { ...g, channels: [...new Set([...g.channels, cid])] } : g)) : [...gs, { name: n, channels: [cid] }]);
+    $(".grp-add input", box).value = "";
+    paint();
+  };
+  paint();
 }
 // Your data is never stuck here: export everything, import from other apps
 export function exportDialog() {

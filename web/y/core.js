@@ -7,7 +7,7 @@ import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
 export const player = new Player();
 export const routes = [];        // [regex, handler]
 export const state = {
-  lib: { subs: {}, wl: [], likes: [], dislikes: [], playlists: {} },
+  lib: { subs: {}, wl: [], likes: [], dislikes: [], playlists: {}, groups: [] },
   libReady: null,
   route: "",
   hidden: new Set(local.get("hidden", [])),
@@ -24,7 +24,7 @@ export function blockChannel(id, name, on = true) {
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
 export function loadLib() {
-  state.libReady = lib("lib").then((d) => { if (d) state.lib = d; renderGuideSubs(); return state.lib; }).catch(() => state.lib);
+  state.libReady = lib("lib").then((d) => { if (d) state.lib = { groups: [], ...d }; renderGuideSubs(); return state.lib; }).catch(() => state.lib);
   return state.libReady;
 }
 export const isSub = (cid) => !!state.lib.subs[cid];

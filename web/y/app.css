@@ -1911,3 +1911,18 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 #dlpill i { font-style: normal; opacity: .7; }
 #dlpill em { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent, #f00); transition: width .4s; }
 @media (max-width: 700px) { #dlpill { bottom: 72px; } }
+/* subscription groups (#171) */
+.sub-groups { margin-bottom: 12px; }
+.grp-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 20px 0 8px; }
+.grp-list { flex-wrap: wrap; }
+.grp-list .chip { gap: 6px; }
+.grp-del { display: flex; padding: 0; border: 0; background: none; color: inherit; opacity: .7; cursor: pointer; }
+.grp-del:hover { opacity: 1; }
+.grp-del svg { width: 16px; height: 16px; }
+.chrow-b { display: flex; align-items: center; gap: 8px; flex: none; }
+.grp-dlg { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; margin: 8px 0 12px; }
+.grp-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-radius: 8px; cursor: pointer; }
+.grp-row:hover { background: var(--hover); }
+.grp-row input { width: 18px; height: 18px; }
+.grp-add { display: flex; gap: 8px; }
+.grp-add input { flex: 1; min-width: 0; }

@@ -11,7 +11,7 @@ const now = () => Math.floor(Date.now() / 1000);
 function load() {
   let d = {};
   try { d = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { }
-  for (const [k, v] of [["subs", {}], ["hist", []], ["pos", {}], ["wl", []], ["likes", []], ["dislikes", []], ["playlists", {}]]) d[k] ??= v;
+  for (const [k, v] of [["subs", {}], ["hist", []], ["pos", {}], ["wl", []], ["likes", []], ["dislikes", []], ["playlists", {}], ["groups", []]]) d[k] ??= v;
   return d;
 }
 function save(d) {
@@ -33,11 +33,23 @@ export function meta(v) {
   return VID.test(out.id) ? out : null;
 }
 const summary = (pl) => ({ title: pl.title || "", count: pl.items.length, first: pl.items[0]?.id || null, updated: pl.updated || 0, ids: pl.items.map((x) => x.id) });
+// same rules as the server's _yt_groups (#171)
+export function cleanGroups(raw) {
+  const out = [], seen = new Set();
+  for (const g of Array.isArray(raw) ? raw : []) {
+    const name = String(g?.name || "").trim().slice(0, 100);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ name, channels: [...new Set((Array.isArray(g.channels) ? g.channels : []).filter((c) => UCID.test(String(c))))].slice(0, 5000) });
+    if (out.length >= 100) break;
+  }
+  return out;
+}
 const fail = (status, error) => { const e = new Error(error); e.status = status; throw e; };
 
 export function libGet() {
   const d = load();
-  return { subs: d.subs, wl: d.wl, likes: d.likes, dislikes: d.dislikes, playlists: Object.fromEntries(Object.entries(d.playlists).map(([k, v]) => [k, summary(v)])) };
+  return { subs: d.subs, wl: d.wl, likes: d.likes, dislikes: d.dislikes, playlists: Object.fromEntries(Object.entries(d.playlists).map(([k, v]) => [k, summary(v)])), groups: d.groups };
 }
 
 export function libQuery(path, qs) {
@@ -71,6 +83,9 @@ export function libPost(path, b) {
     if (!UCID.test(cid)) fail(400, "bad channel");
     if (b.on) d.subs[cid] = { name: String(b.name || cid).slice(0, 200), thumb: String(b.thumb || "").slice(0, 500), at: t };
     else delete d.subs[cid];
+  } else if (path === "groups") {
+    d.groups = cleanGroups(b.groups);
+    res.groups = d.groups;
   } else if (path === "subs/import") {
     let added = 0;
     for (const x of (b.list || []).slice(0, 2000)) {
@@ -139,6 +154,12 @@ export function libMerge(p) {
   }
   d.dislikes = [...new Set([...d.dislikes, ...(p.dislikes || [])])];
   for (const [k, v] of Object.entries(p.pos || {})) if (!d.pos[k] || d.pos[k][2] < v[2]) d.pos[k] = v;
+  for (const g of cleanGroups(p.groups)) {
+    const old = d.groups.find((x) => x.name === g.name);
+    if (old) old.channels = [...new Set([...old.channels, ...g.channels])];
+    else d.groups.push(g);
+  }
+  d.groups = cleanGroups(d.groups);
   const seen = new Set(Object.values(d.playlists).map((pl) => pl.title + "\n" + pl.items.map((x) => x.id).join(",")));
   for (const pl of p.playlists || []) {
     if (!pl.items?.length || seen.has(pl.title + "\n" + pl.items.map((x) => x.id).join(","))) continue;

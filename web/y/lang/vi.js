@@ -747,5 +747,13 @@ export default {
  "체크를 끄면 그 채널 영상이 다시 보여요": "Bỏ chọn một kênh để xem lại video của kênh đó",
  "다음 영상으로 넘어가요": "chuyển sang video tiếp theo",
  "다음 영상": "Video tiếp theo",
- "YouTube에서 보기": "Xem trên YouTube"
+ "YouTube에서 보기": "Xem trên YouTube",
+ "그룹": "Nhóm",
+ "그룹 관리": "Quản lý nhóm",
+ "새 그룹": "Nhóm mới",
+ "새 그룹 이름": "Tên nhóm mới",
+ "아직 그룹이 없어요": "Chưa có nhóm nào",
+ "이 그룹에 채널이 없어요": "Nhóm này chưa có kênh nào",
+ "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Chia kênh thành nhóm, mục Kênh đăng ký sẽ có một thẻ cho mỗi nhóm",
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Xoá nhóm “{0}”? Bạn vẫn đăng ký các kênh trong đó."
 };

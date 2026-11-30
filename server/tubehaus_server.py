@@ -1791,9 +1791,27 @@ def _lib_owners():
 
 def _yt_load(u=_ME):
     d = jload(_ytlib_file(u), {})
-    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {})):
+    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", [])):
         d.setdefault(k, v)
     return d
+
+
+def _yt_groups(raw):
+    """Subscription groups as the apps keep them (#171): [{name, channels}], names unique, at most 100,
+    channels only real channel IDs"""
+    out, seen = [], set()
+    for g in raw if isinstance(raw, list) else []:
+        if not isinstance(g, dict):
+            continue
+        name = str(g.get("name") or "").strip()[:100]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        chans = g.get("channels") if isinstance(g.get("channels"), list) else []
+        out.append({"name": name, "channels": list(dict.fromkeys(c for c in chans if isinstance(c, str) and re.fullmatch(r"UC[\w-]{22}", c)))[:5000]})
+        if len(out) >= 100:
+            break
+    return out
 
 
 def _yt_meta(v):
@@ -1871,7 +1889,7 @@ def ytlib_get():
     with yt_lock:
         d = _yt_load()
     return {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
-            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}}
+            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"]}
 
 
 def ytlib_post(path, b):
@@ -1910,6 +1928,9 @@ def ytlib_post(path, b):
             else:
                 d["subs"].pop(cid, None)
                 yt_feed["items"].pop(cid, None)
+        elif path.endswith("/yt/groups"):         # the whole set of subscription groups, as the page has it now
+            d["groups"] = _yt_groups(b.get("groups"))
+            res["groups"] = d["groups"]
         elif path.endswith("/yt/subs/import"):
             added = 0
             for x in (b.get("list") or [])[:2000]:
@@ -2037,7 +2058,8 @@ def ytlib_export(fmt, d=None):
             d = _yt_load()
     else:   # public mode: the visitor's own library, sent from their browser
         d = {k: d.get(k) or ({} if k in ("subs", "pos", "playlists") else []) for k in
-             ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists")}
+             ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists", "groups")}
+        d["groups"] = _yt_groups(d["groups"])
     day = time.strftime("%Y-%m-%d")
     if fmt == "invidious":
         body = {"subscriptions": list(d["subs"]), "watch_history": [h["id"] for h in d["hist"]], "preferences": {},
@@ -2164,7 +2186,7 @@ def ytlib_parse_import(text, name=""):
     any OPML into one shape. [name], the file's name, only names a Takeout playlist. Pure, so it
     can be tested."""
     out = {"format": None, "subs": {}, "hist": [], "playlists": [], "wl": [], "likes": [], "dislikes": [],
-           "pos": {}, "shorts": None}
+           "pos": {}, "shorts": None, "groups": []}
     text = text.lstrip("﻿").strip()
 
     def sub(cid, name="", thumb=""):
@@ -2233,6 +2255,7 @@ def ytlib_parse_import(text, name=""):
         out["pos"] = {k: v for k, v in (data.get("pos") or {}).items()
                       if VID.fullmatch(k) and isinstance(v, list) and len(v) == 3}
         out["shorts"] = data.get("shorts") if isinstance(data.get("shorts"), dict) else None
+        out["groups"] = _yt_groups(data.get("groups"))
         return out
     if isinstance(data, dict) and isinstance(data.get("subscriptions"), list):
         subs = data["subscriptions"]
@@ -2352,6 +2375,14 @@ def ytlib_import(b):
         for k, v in p["pos"].items():
             if k not in d["pos"] or d["pos"][k][2] < v[2]:
                 d["pos"][k] = v
+        # groups: new ones added, the channels of one with the same name joined to it
+        have_g = {g["name"]: g for g in d["groups"]}
+        for g in p.get("groups") or []:
+            if g["name"] in have_g:
+                have_g[g["name"]]["channels"] = list(dict.fromkeys(have_g[g["name"]]["channels"] + g["channels"]))
+            else:
+                d["groups"].append(g)
+        d["groups"] = _yt_groups(d["groups"])
         titles = {(pl.get("title"), tuple(x["id"] for x in pl.get("items", []))) for pl in d["playlists"].values()}
         for pl in p["playlists"]:
             if (pl["title"], tuple(x["id"] for x in pl["items"])) in titles or not pl["items"]:

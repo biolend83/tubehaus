@@ -747,5 +747,13 @@ export default {
  "체크를 끄면 그 채널 영상이 다시 보여요": "Desmarca un canal para volver a ver sus vídeos",
  "다음 영상으로 넘어가요": "pasando al siguiente vídeo",
  "다음 영상": "Siguiente vídeo",
- "YouTube에서 보기": "Ver en YouTube"
+ "YouTube에서 보기": "Ver en YouTube",
+ "그룹": "Grupos",
+ "그룹 관리": "Gestionar grupos",
+ "새 그룹": "Nuevo grupo",
+ "새 그룹 이름": "Nombre del nuevo grupo",
+ "아직 그룹이 없어요": "Todavía no hay grupos",
+ "이 그룹에 채널이 없어요": "No hay canales en este grupo",
+ "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Ordena los canales en grupos y Suscripciones tendrá una pestaña para cada uno",
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "¿Eliminar el grupo «{0}»? Sigues suscrito a sus canales."
 };

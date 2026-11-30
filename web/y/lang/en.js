@@ -747,5 +747,13 @@ export default {
  "체크를 끄면 그 채널 영상이 다시 보여요": "Untick a channel to see its videos again",
  "다음 영상으로 넘어가요": "moving on to the next video",
  "다음 영상": "Next video",
- "YouTube에서 보기": "Watch on YouTube"
+ "YouTube에서 보기": "Watch on YouTube",
+ "그룹": "Groups",
+ "그룹 관리": "Manage groups",
+ "새 그룹": "New group",
+ "새 그룹 이름": "New group name",
+ "아직 그룹이 없어요": "No groups yet",
+ "이 그룹에 채널이 없어요": "No channels in this group",
+ "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Sort channels into groups and Subscriptions gets a tab for each",
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Delete the group “{0}”? You stay subscribed to its channels."
 };
