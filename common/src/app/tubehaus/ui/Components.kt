@@ -357,10 +357,16 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
             })
             for ((label, act) in extra) DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() })
             if (!own) DropdownMenuItem(text = { Text(tr("Not interested")) }, onClick = {
-                open = false; Learn.notInterested(app.store, v, channel = false); app.toast(tr("Got it. You'll see less like this"))
+                open = false
+                val before = app.store.taste.value
+                Learn.notInterested(app.store, v, channel = false)
+                app.toast(tr("Got it. You'll see less like this"), tr("Undo")) { Learn.undoNotInterested(app.store, v, channel = false, before) }
             })
             if (!own && v.channelId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Don't recommend this channel")) }, onClick = {
-                open = false; Learn.notInterested(app.store, v, channel = true); app.toast(tr("This channel won't be recommended"))
+                open = false
+                val before = app.store.taste.value
+                Learn.notInterested(app.store, v, channel = true)
+                app.toast(tr("This channel won't be recommended"), tr("Undo")) { Learn.undoNotInterested(app.store, v, channel = true, before) }
             })
         }
     }

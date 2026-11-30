@@ -370,6 +370,15 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         toastJob = scope.launch { snackbar.showSnackbar(msg) }
     }
 
+    /** a message with a button (Undo, ...), shown a little longer; [onAction] runs when the button is pressed */
+    fun toast(msg: String, action: String, onAction: () -> Unit) {
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            val r = snackbar.showSnackbar(msg, actionLabel = action, duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
+        }
+    }
+
     /**
      * Once, ever: after the fifth video watched for a while, or the first cast to a TV, a small note
      * with a link to star the project on GitHub. Not on TVs (no browser to open it), never again after.

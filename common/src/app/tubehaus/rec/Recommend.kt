@@ -202,6 +202,13 @@ object Learn {
             ch = if (v.channelId.isEmpty()) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
     }
 
+    /** Undo of [notInterested]: the video (or channel) as [before] had it; what was learned since stays */
+    fun undoNotInterested(store: Store, v: Video, channel: Boolean, before: Taste) = store.taste.update { t ->
+        val ch = if (v.channelId.isEmpty()) t.ch else before.ch[v.channelId]?.let { t.ch + (v.channelId to it) } ?: (t.ch - v.channelId)
+        if (channel) t.copy(hiddenChannels = t.hiddenChannels - v.channelId, ch = ch)
+        else t.copy(hiddenVideos = t.hiddenVideos - v.id, ch = ch)
+    }
+
     fun reset(store: Store) = store.taste.update { Taste() }
 }
 
