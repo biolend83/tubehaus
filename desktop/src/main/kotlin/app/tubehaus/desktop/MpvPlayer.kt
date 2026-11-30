@@ -507,6 +507,8 @@ class MpvPlayer : VideoPlayer {
 
     // ------------------------------------------------------------------ VideoPlayer
     override fun load(s: Stream, o: PlayOptions) {
+        // a new video: the stuck-video watch starts over
+        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis()
         if (stream?.id != s.id) audioLang = null
         stream = s
         opts = o
@@ -518,7 +520,6 @@ class MpvPlayer : VideoPlayer {
         set("sub-visibility", if (caption != null) "yes" else "no")
         val muted = st.value.muted
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo, volume = o.volume, muted = muted)
-        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis()
         clearPicture()
         set("volume", (o.volume * 100).roundToInt().toString())
         open(o.startMs)
