@@ -1242,10 +1242,13 @@ class HlsOneQuality(unittest.TestCase):
                                       {"itag": "140", "url": "u", "init": "0-1", "index": "2-3", "bitrate": 128000,
                                        "type": 'audio/mp4; codecs="mp4a.40.2"'}]}
         self._vj = ts._video_json
+        self._warm = ts.HLS_WARM_POOL.submit
         ts._video_json = lambda vid: self.d
+        ts.HLS_WARM_POOL.submit = lambda *a, **kw: None
 
     def tearDown(self):
         ts._video_json = self._vj
+        ts.HLS_WARM_POOL.submit = self._warm
 
     def variants(self, h):
         return re.findall(r"\n(\w{11}/\d+)\.m3u8", ts.hls_master("aaaaaaaaaaa", h))
@@ -1588,19 +1591,24 @@ class ImageCache(unittest.TestCase):
 
 
 class HlsMasterWarmup(unittest.TestCase):
-    """hls_master pre-warms the selected video and default audio media playlists in the background."""
+    """hls_master pre-warms the selected video and default audio media playlists on a dedicated pool,
+    and hls_media shares in-flight builds between warmups and client requests."""
 
     def setUp(self):
         self._orig_vj = ts._video_json
-        self._orig_submit = ts.ENG_POOL.submit
+        self._orig_submit = ts.HLS_WARM_POOL.submit
+        self._orig_build = ts._hls_media_build
         with ts.hls_lk:
             ts.hls_cache.clear()
+            ts.hls_wait.clear()
 
     def tearDown(self):
         ts._video_json = self._orig_vj
-        ts.ENG_POOL.submit = self._orig_submit
+        ts.HLS_WARM_POOL.submit = self._orig_submit
+        ts._hls_media_build = self._orig_build
         with ts.hls_lk:
             ts.hls_cache.clear()
+            ts.hls_wait.clear()
 
     def test_submits_video_and_audio_warmup(self):
         ts._video_json = lambda vid: {
@@ -1612,10 +1620,59 @@ class HlsMasterWarmup(unittest.TestCase):
             ]
         }
         submitted = []
-        ts.ENG_POOL.submit = lambda fn, *a, **kw: submitted.append(a)
+        ts.HLS_WARM_POOL.submit = lambda fn, *a, **kw: submitted.append(a)
         m3u = ts.hls_master("eeeeeeeeeee", h=1080)
         self.assertIn("eeeeeeeeeee/137.m3u8", m3u)
         self.assertEqual(submitted, [("eeeeeeeeeee", "137"), ("eeeeeeeeeee", "140")])
+
+    def test_hls_media_deduplicates_inflight_requests(self):
+        import threading
+        started = threading.Event()
+        release = threading.Event()
+        calls = []
+
+        def slow_build(vid, itag):
+            calls.append((vid, itag))
+            started.set()
+            release.wait(5)
+            text = "#EXTM3U\n#EXT-X-ENDLIST\n"
+            with ts.hls_lk:
+                ts.hls_cache[(vid, itag)] = (ts.time.time(), text)
+            return text
+
+        ts._hls_media_build = slow_build
+        results = []
+        t1 = threading.Thread(target=lambda: results.append(ts.hls_media("fffffffffff", "137")))
+        t1.start()
+        self.assertTrue(started.wait(5))
+        t2 = threading.Thread(target=lambda: results.append(ts.hls_media("fffffffffff", "137")))
+        t2.start()
+        ts.time.sleep(0.05)
+        release.set()
+        t1.join(5)
+        t2.join(5)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(results, ["#EXTM3U\n#EXT-X-ENDLIST\n", "#EXTM3U\n#EXT-X-ENDLIST\n"])
+
+    def test_hls_media_releases_waiter_on_failure(self):
+        calls = []
+
+        def flaky_build(vid, itag):
+            calls.append((vid, itag))
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            text = "#EXTM3U\n#EXT-X-ENDLIST\n"
+            with ts.hls_lk:
+                ts.hls_cache[(vid, itag)] = (ts.time.time(), text)
+            return text
+
+        ts._hls_media_build = flaky_build
+        with self.assertRaises(RuntimeError):
+            ts.hls_media("ggggggggggg", "137")
+        with ts.hls_lk:
+            self.assertNotIn(("ggggggggggg", "137"), ts.hls_wait)
+        self.assertEqual(ts.hls_media("ggggggggggg", "137"), "#EXTM3U\n#EXT-X-ENDLIST\n")
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == "__main__":

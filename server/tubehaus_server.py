@@ -382,6 +382,7 @@ def vid_bg(key, prefetch_from=None):
 HLS_KEEP = 300
 hls_cache = {}         # (id, itag) -> (ts, playlist text)
 hls_lk = threading.Lock()
+hls_wait = {}          # (id, itag) -> Event: an in-flight build shared between warmup and client requests
 
 
 def _video_json(vid):
@@ -572,8 +573,9 @@ def hls_master(vid, h=0):
         for tag in warm_tags:
             with hls_lk:
                 hit = hls_cache.get((vid, tag))
-            if not hit or time.time() - hit[0] >= VID_FRESH:
-                ENG_POOL.submit(_warm_hls, vid, tag)
+                busy = (vid, tag) in hls_wait
+            if not busy and (not hit or time.time() - hit[0] >= VID_FRESH):
+                HLS_WARM_POOL.submit(_warm_hls, vid, tag)
     except Exception:
         pass
     return "\n".join(out) + "\n"
@@ -665,12 +667,7 @@ def dash_mpd(vid):
     return "\n".join(out) + "\n"
 
 
-def hls_media(vid, itag):
-    """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
-    with hls_lk:
-        hit = hls_cache.get((vid, itag))
-    if hit and time.time() - hit[0] < VID_FRESH:
-        return hit[1]
+def _hls_media_build(vid, itag):
     d = _video_json(vid)
     num, _, lang = itag.partition("-")
     ad = lang.endswith("-ad")
@@ -705,6 +702,32 @@ def hls_media(vid, itag):
             for k in sorted(hls_cache, key=lambda k: hls_cache[k][0])[:len(hls_cache) - HLS_KEEP]:
                 del hls_cache[k]
     return text
+
+
+def hls_media(vid, itag):
+    """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
+    key = (vid, itag)
+    with hls_lk:
+        hit = hls_cache.get(key)
+        if hit and time.time() - hit[0] < VID_FRESH:
+            return hit[1]
+        ev = hls_wait.get(key)
+        mine = ev is None
+        if mine:
+            ev = hls_wait[key] = threading.Event()
+    if not mine:
+        ev.wait(30)
+        with hls_lk:
+            hit = hls_cache.get(key)
+        if hit and time.time() - hit[0] < VID_FRESH:
+            return hit[1]
+        return _hls_media_build(vid, itag)
+    try:
+        return _hls_media_build(vid, itag)
+    finally:
+        with hls_lk:
+            hls_wait.pop(key, None)
+        ev.set()
 
 
 # ---------- journal logging ----------
@@ -2743,6 +2766,7 @@ from concurrent.futures import ThreadPoolExecutor
 ENG_HL = env("HT_HL", "")                   # YouTube's language for texts ("3 days ago"); "" = the viewer's browser
 ENG_REGION = env("HT_REGION", "US")         # the default region of searches and topic pages
 ENG_POOL = ThreadPoolExecutor(16, thread_name_prefix="eng")
+HLS_WARM_POOL = ThreadPoolExecutor(4, thread_name_prefix="hls-warm")
 ENG_VISITOR = f"{STATE}/visitor.json"
 VIS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 IOS_PRODUCER_UA = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
