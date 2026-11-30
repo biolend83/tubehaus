@@ -378,6 +378,8 @@ private fun SettingsRows(
     fun hLabel(h: Int) = if (h == 0) tr("Best available") else "${h}p"
     val android = app.platform.name == "android"
     val touch = app.platform.touch
+    // a phone: no side menu (its pages can't be added to one)
+    val compact = LocalCompact.current
     // read once per page, for the sound output row
     val devices = remember { if (app.platform.player.hasVolume) app.platform.player.audioDevices() else emptyList() }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -421,8 +423,8 @@ private fun SettingsRows(
         r.row("display", tr("Music tab") + " music tabs") {
             Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
         }
-        // the computer: pages of the library added to the side menu, below its tabs
-        if (!touch) for (key in RAIL_EXTRAS) {
+        // wherever there is a side menu (a computer, a tablet; not a phone or a TV): pages of the library added to it, below its tabs
+        if (!compact && !app.platform.tv) for (key in RAIL_EXTRAS) {
             val t = railExtra(key) ?: continue
             r.row("display", t.label + tr("Show in the side menu, below the tabs") + " side menu rail") {
                 Toggle(t.label, tr("Show in the side menu, below the tabs"), key in s.railExtra) { b ->
