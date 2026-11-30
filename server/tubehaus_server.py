@@ -20,6 +20,20 @@ import datetime, secrets
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# glibc gives each thread that allocates its own malloc arena (up to 8 per core) and keeps what is freed in
+# one for that arena's later use: with the many short-lived worker threads here, the server's memory grew
+# to the sum of every arena's high point (32 arenas, ~450 MB on a NAS). Two are plenty for a server that
+# mostly waits on YouTube. Set here, before any thread exists; MALLOC_ARENA_MAX in the environment still
+# wins. macOS, Windows and musl have neither call, and there both stay off.
+try:
+    import ctypes
+    _libc = ctypes.CDLL("libc.so.6")
+    if "MALLOC_ARENA_MAX" not in os.environ:
+        _libc.mallopt(-8, 2)                      # M_ARENA_MAX
+    _malloc_trim = _libc.malloc_trim
+except (ImportError, OSError, AttributeError):
+    _malloc_trim = None
+
 
 # The settings a server's owner changes on its settings page (/y/server.html), kept in STATE/config.json.
 # A value in the environment (.env, docker-compose.yml) wins over the page's and shows there as fixed.
@@ -3939,8 +3953,26 @@ def eng_suggest(qs, hl, gl):
 # ---- channels ----
 CH_TABS = {"videos": "EgZ2aWRlb3PyBgQKAjoA", "shorts": "EgZzaG9ydHPyBgUKA5oBAA%3D%3D", "streams": "EgdzdHJlYW1z8gYECgJ6AA%3D%3D",
            "playlists": "EglwbGF5bGlzdHPyBgQKAkIA", "search": "EgZzZWFyY2jyBgQKAloA"}
-eng_ch_cache = {}        # (ucid, hl) -> (time, browse answer of the first tab)
+eng_ch_cache = {}        # (ucid, hl, tab, query) -> (time, YouTube's whole browse answer: ~0.5 MB of JSON, ~1.8 MB here)
 eng_ch_lk = threading.Lock()
+CH_TTL = 600             # a channel's pages ask for the same browse answer (its page, then its posts); the answers
+                         # made from it are kept in api_cache, so it is never wanted later than this
+_ch_quiet = threading.local()
+
+
+def ch_unkept(fn):
+    """Runs fn without keeping the channel pages it reads in eng_ch_cache. For background work that reads
+    each channel once: the subscription feed reads the Videos tab of every channel after a start (and of
+    those with new uploads later), which for ~100 subscriptions kept ~180 MB of pages nobody asked for again."""
+    def run(*a, **k):
+        was = getattr(_ch_quiet, "on", False)
+        _ch_quiet.on = True
+        try:
+            return fn(*a, **k)
+        finally:
+            _ch_quiet.on = was
+    run.__name__, run.__doc__ = fn.__name__, fn.__doc__
+    return run
 
 
 def _ch_browse(ucid, hl, gl, params=None, query=None):
@@ -3950,12 +3982,14 @@ def _ch_browse(ucid, hl, gl, params=None, query=None):
     key = (ucid, hl, params, query)
     with eng_ch_lk:
         hit = eng_ch_cache.get(key)
-    if hit and time.time() - hit[0] < 600:
+    if hit and time.time() - hit[0] < CH_TTL:
         return hit[1]
     d = it_call("browse", {"browseId": ucid, "params": urllib.parse.unquote(params) if params else None, "query": query}, hl=hl, gl=gl)
     if (d.get("alerts") and not d.get("contents")) or not d.get("contents"):
         msg = _txt(_first(d.get("alerts") or {}, "text")) or "This channel does not exist"
         raise EngError(msg, 404)
+    if getattr(_ch_quiet, "on", False):
+        return d
     with eng_ch_lk:
         eng_ch_cache[key] = (time.time(), d)
         if len(eng_ch_cache) > 300:
@@ -4418,7 +4452,9 @@ def eng_api(path, qs, hl="", gl=""):
         if hit and now - hit[0] < API_STALE:
             if key not in api_busy:              # sent as it is, fetched again behind it
                 api_busy[key] = threading.Event()
-                threading.Thread(target=_api_refresh, args=(key, path, qs, hl, gl), name="api-refresh", daemon=True).start()
+                # a thread doesn't inherit ch_unkept: the feed's channel pages would be kept by their refresh
+                refresh = ch_unkept(_api_refresh) if getattr(_ch_quiet, "on", False) else _api_refresh
+                threading.Thread(target=refresh, args=(key, path, qs, hl, gl), name="api-refresh", daemon=True).start()
             return hit[1], hit[2]
         wait = api_busy.get(key)
         if not wait:
@@ -5435,6 +5471,7 @@ def yt_feed_channel_page(cid):
 CH_GONE = {}   # channel id -> until when it's skipped: its feed and its page both said it isn't there
 
 
+@ch_unkept
 def yt_feed_one(cid):
     if CH_GONE.get(cid, 0) > time.time():
         return
@@ -5520,6 +5557,7 @@ def _feed_lengths(cid, out):
 _FEED_ASK = {"left": 0}       # videos asked one by one for their length, per refresh
 
 
+@ch_unkept
 def yt_fill_thumbs():
     """Imported subscriptions often come without a channel picture, and some import formats
     without a name either; fill both in from the channel's page."""
@@ -5569,6 +5607,7 @@ def yt_feed_refresh():
         yt_fill_thumbs()
     finally:
         yt_feed["running"] = False
+    mem_gc()                     # what reading the feeds took goes back now, not in 5 minutes
 
 
 def yt_feed_loop():
@@ -5578,6 +5617,29 @@ def yt_feed_loop():
         except Exception as e:
             log("ytfeed", f"loop FAIL {repr(e)[:160]}")
         time.sleep(900)
+
+
+def mem_gc():
+    """Drops the cache entries too old to be served again (their readers ask YouTube anew past these ages;
+    the caches only dropped entries by count, so dead ones stayed until 300 or 3000 had piled up), then
+    hands the memory glibc keeps free back to the system."""
+    now = time.time()
+    for cache, lock, max_age in ((eng_ch_cache, eng_ch_lk, CH_TTL), (api_cache, api_lk, API_STALE),
+                                 (vid_cache, vid_lk, VID_STALE)):
+        with lock:
+            for k in [k for k, v in cache.items() if now - v[0] > max_age]:
+                del cache[k]
+    if _malloc_trim:
+        _malloc_trim(0)
+
+
+def mem_gc_loop():
+    while True:
+        time.sleep(300)
+        try:
+            mem_gc()
+        except Exception as e:
+            log("mem", f"gc FAIL {repr(e)[:120]}")
 
 
 # ---------- high-quality offline save: YouTube serves 720p+ as separate video and
@@ -8306,6 +8368,7 @@ if __name__ == "__main__":
     threading.Thread(target=yt_feed_loop, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
+    threading.Thread(target=mem_gc_loop, name="mem-gc", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
     Server(BIND, H).serve_forever()
