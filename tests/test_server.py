@@ -1657,6 +1657,125 @@ class MemoryCaches(unittest.TestCase):
         self.assertIsNotNone(ts._malloc_trim)
 
 
+class FeedPersist(unittest.TestCase):
+    """The subscription feed is saved after each refresh and read back at startup, so a restart doesn't ask
+    every channel's Videos tab for lengths again."""
+    CID = "UC" + "feedpersist" + "0" * 11        # its own: other tests leave feed fetches running behind
+    VISITOR = "UC" + "feedvisitor" + "0" * 11
+    RSS = ('<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">'
+           '<entry><yt:videoId>rss00000001</yt:videoId><title>One</title>'
+           '<published>2026-11-20T10:00:00+00:00</published></entry>'
+           '<entry><yt:videoId>rss00000002</yt:videoId><title>Two</title>'
+           '<published>2026-11-21T10:00:00+00:00</published></entry></feed>').encode()
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=STATE)
+        self.path = os.path.join(self.dir, "feed.json")
+        self.old_get, self.old_inv, self.old_updated = ts.get, ts._inv, ts.yt_feed["updated"]
+        self.calls = []
+        ts.RSS_DOWN.update(until=0, fails=0)
+        ts.CH_GONE.pop(self.CID, None)
+        for c in (self.CID, self.VISITOR):
+            ts.yt_feed["items"].pop(c, None)
+
+    def tearDown(self):
+        ts.get, ts._inv = self.old_get, self.old_inv
+        ts.yt_feed["updated"] = self.old_updated
+        ts.RSS_DOWN.update(until=0, fails=0)
+        for c in (self.CID, self.VISITOR):
+            ts.yt_feed["items"].pop(c, None)
+
+    def entry(self, vid, **k):
+        return dict({"id": vid, "title": "T", "author": "Chan", "authorId": self.CID, "published": 1790000000,
+                     "views": 1, "short": False, "len": 300}, **k)
+
+    def write(self, v):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(v if isinstance(v, str) else json.dumps(v))
+
+    def fake(self):
+        page = json.dumps({"videos": [{"videoId": "rss00000001", "lengthSeconds": 61},
+                                      {"videoId": "rss00000002", "lengthSeconds": 62}]}).encode()
+
+        def get(url, *a, **k):
+            self.calls.append(url)
+            if "feeds/videos.xml" in url:
+                return self.RSS
+            raise AssertionError("only the RSS feed is fetched directly: " + url)
+
+        def inv(path, *a, **k):
+            self.calls.append(path)
+            return page
+        ts.get, ts._inv = get, inv
+
+    def mine(self, part):                        # other tests' feed fetches may run through the stubs too
+        return [u for u in self.calls if part in u and (self.CID in u or "/rss0000000" in u)]
+
+    def test_missing_file(self):
+        self.assertEqual(ts.feed_load(os.path.join(self.dir, "none.json")), 0)
+        self.assertNotIn(self.CID, ts.yt_feed["items"])
+
+    def test_corrupt_file(self):
+        self.write('{"updated": 1, "items": {')
+        self.assertEqual(ts.feed_load(self.path), 0)
+        self.write("[1, 2]")
+        self.assertEqual(ts.feed_load(self.path), 0)
+        self.assertNotIn(self.CID, ts.yt_feed["items"])
+
+    def test_old_or_future_file_is_ignored(self):
+        for at in (time.time() - ts.FEED_MAX_AGE - 60, time.time() + 3600, "yesterday", None):
+            self.write({"updated": at, "items": {self.CID: [self.entry("old00000001")]}})
+            self.assertEqual(ts.feed_load(self.path), 0, at)
+        self.assertNotIn(self.CID, ts.yt_feed["items"])
+
+    def test_valid_file_drops_only_bad_entries(self):
+        at = time.time() - 1000
+        self.write({"updated": at, "items": {
+            self.CID: [self.entry("ok000000001"), {"id": 5, "published": 1}, {"id": "x", "published": "1"},
+                       {"id": "y", "published": True}, {"published": 1}, "junk"],
+            "not a channel": [self.entry("bad00000001")], self.VISITOR: "junk"}})
+        self.assertEqual(ts.feed_load(self.path), 1)
+        self.assertEqual([e["id"] for e in ts.yt_feed["items"][self.CID]], ["ok000000001"])
+        self.assertNotIn("not a channel", ts.yt_feed["items"])
+        self.assertNotIn(self.VISITOR, ts.yt_feed["items"])
+        self.assertGreaterEqual(ts.yt_feed["updated"], at)     # its saved time (a refresh behind may be newer)
+        self.assertLess(ts.yt_feed["updated"], time.time() - 900)   # so the feed endpoint still refreshes
+
+    def test_save_writes_only_subscriptions(self):
+        ts.yt_feed["items"][self.CID] = [self.entry("sub00000001")]
+        ts.yt_feed["items"][self.VISITOR] = [self.entry("vis00000001", authorId=self.VISITOR)]   # public mode
+        ts.feed_save([self.CID, "UC" + "nothingyet" + "0" * 12], self.path)
+        with open(self.path, encoding="utf-8") as f:
+            d = json.load(f)
+        self.assertEqual(set(d["items"]), {self.CID})
+        self.assertEqual(d["items"][self.CID][0]["id"], "sub00000001")
+        self.assertIn("updated", d)
+
+    def test_nothing_to_save_keeps_the_file(self):
+        self.write({"updated": 1, "items": {}})
+        ts.feed_save([self.CID], self.path)                     # no feed yet (YouTube down): the old file stays
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"updated": 1, "items": {}})
+        ts.feed_save([], os.path.join(self.dir, "new.json"))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "new.json")))
+
+    def test_after_a_restart_a_known_channel_asks_no_channel_page(self):
+        self.write({"updated": time.time() - 3600, "items": {self.CID: [
+            self.entry("rss00000001", len=600), self.entry("rss00000002", len=0, lenAsked=True)]}})
+        self.assertEqual(ts.feed_load(self.path), 1)
+        self.fake()
+        ts.yt_feed_one(self.CID)
+        self.assertEqual(len(self.mine("feeds/videos.xml")), 1)
+        self.assertEqual(self.mine("/api/v1/"), [])            # neither the Videos tab nor a video one by one
+        got = {e["id"]: e for e in ts.yt_feed["items"][self.CID]}
+        self.assertEqual((got["rss00000001"]["len"], got["rss00000002"]["len"]), (600, 0))
+        self.assertTrue(got["rss00000002"]["lenAsked"])        # a past live's 0 isn't asked again
+        ts.yt_feed["items"].pop(self.CID)                      # without the saved feed: the Videos tab is read
+        ts.yt_feed_one(self.CID)
+        self.assertEqual(self.mine("/api/v1/channels/"), ["/api/v1/channels/%s/videos" % self.CID])
+        self.assertEqual([e["len"] for e in ts.yt_feed["items"][self.CID]], [61, 62])
+
+
 
 class ImageCache(unittest.TestCase):
     """eng_img caches successful Google/YouTube images in memory with LRU byte eviction."""

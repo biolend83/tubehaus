@@ -4,6 +4,7 @@
 
 ### Fixed
 - **Server memory:** the subscription feed no longer keeps YouTube's whole channel pages (~1.8 MB each in memory, ~180 MB for 100 subscriptions, kept for good), entries too old to be served are dropped every 5 minutes, and freed memory goes back to the system (two malloc arenas, `malloc_trim`). A server with 104 subscriptions went from 363 to 107 MB in a 25-minute side-by-side run
+- **Restarting the server** no longer re-reads every subscribed channel: the subscription feed, with each video's length, is kept in `feed.json` next to the library and read back at startup, so the feed shows at once and only channels with new videos are asked again (a saved feed older than 7 days is ignored)
 
 ## v2.1.0 — 2026-11-27
 
