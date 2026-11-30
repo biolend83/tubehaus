@@ -306,6 +306,17 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
     }
 }
 
+/**
+ * "Not interested": the video leaves the page at once, as on YouTube. Not in your own lists (Watch later,
+ * a playlist, history, downloads), where you put it yourself.
+ */
+@Composable
+fun AppState.dismissed(v: Video): Boolean {
+    val hidden = store.taste.state.collectAsState().value.hiddenVideos
+    val own = current.let { it is Screen.Local || it is Screen.Playlist || it == Screen.History || it == Screen.Downloads }
+    return !own && v.id in hidden
+}
+
 /** The ⋮ menu of a video: save, add to playlist, not interested, share. */
 @Composable
 fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = emptyList(), openState: MutableState<Boolean>? = null) {
@@ -355,6 +366,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
 @Composable
 fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
+    if (app.dismissed(v)) return
     if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
@@ -385,6 +397,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
 /** Compact row: small thumbnail on the left (related videos, playlists, history). */
 @Composable
 fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: List<Pair<String, () -> Unit>> = emptyList(), thumbWidth: Dp = 168.dp, big: Boolean = false, onClick: (() -> Unit)? = null) {
+    if (app.dismissed(v)) return
     if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
@@ -562,7 +575,9 @@ fun ItemGrid(
             }
         }
     }
-    val list = items.distinctBy { it.id }
+    val dismissed = app.store.taste.state.collectAsState().value.hiddenVideos.toSet()
+    val own = app.current.let { it is Screen.Local || it is Screen.Playlist || it == Screen.History || it == Screen.Downloads }
+    val list = items.distinctBy { it.id }.filter { own || !(it is Video && it.id in dismissed) }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
     val first = remember { FocusRequester() }
@@ -981,6 +996,7 @@ fun Narrow(content: @Composable () -> Unit) {
 /** Design 2 (glass): a small see-through card, two a row on a phone */
 @Composable
 fun GlassCard(v: Video, app: AppState, queue: List<Video> = emptyList(), solid: Boolean = false) {
+    if (app.dismissed(v)) return
     // the opaque box around every video made the lists heavy: a plain card on a phone
     if (solid && LocalCompact.current) { VideoCard(v, app, queue); return }
     if (!app.kidsAllow(v.channelId)) return
@@ -1020,6 +1036,7 @@ fun GlassCard(v: Video, app: AppState, queue: List<Video> = emptyList(), solid: 
 /** Design 1 (cards): Home's first video, large, its title over the picture */
 @Composable
 fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
+    if (app.dismissed(v)) return
     if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
     val phone = LocalCompact.current
