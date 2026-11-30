@@ -846,6 +846,8 @@ private fun MouseOverlay(
         // bottom: seek bar, then the buttons
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                // a click on the bar's empty parts is the bar's, not the picture's: it must not play or pause
+                .pointerInput(Unit) { detectTapGestures { } }
                 .onFocusChanged { onBarFocus(it.hasFocus) }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
                 .padding(horizontal = 12.dp).padding(top = 24.dp, bottom = 4.dp),
