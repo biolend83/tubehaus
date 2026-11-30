@@ -24,6 +24,8 @@ interface Platform {
     val weak: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
+    /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
+    val hasTray: Boolean get() = false
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
@@ -35,8 +37,6 @@ interface Platform {
     val airplay: (@Composable (Modifier) -> Unit)? get() = null
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */
     val canPip: Boolean get() = false
-    /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
-    val hasTray: Boolean get() = false
     /** Android 12+: the system page where YouTube's addresses are switched on for this app ("Open by default") */
     val linkSettings: Boolean get() = false
     fun openLinkSettings() {}
