@@ -313,9 +313,11 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
 @Composable
 fun AppState.dismissed(v: Video): Boolean {
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
-    val own = current.let { it is Screen.Local || it is Screen.Playlist || it == Screen.History || it == Screen.Downloads }
-    return !own && v.id in hidden
+    return !ownList() && v.id in hidden
 }
+
+/** a list you made yourself (Watch later, a playlist, history, downloads), not one suggested to you */
+fun AppState.ownList(): Boolean = current.let { it is Screen.Local || it is Screen.Playlist || it == Screen.History || it == Screen.Downloads }
 
 /** The ⋮ menu of a video: save, add to playlist, not interested, share. */
 @Composable
@@ -348,14 +350,16 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
                 app.offline.downloading(v.id) -> DropdownMenuItem(text = { Text(tr("Cancel download")) }, onClick = { open = false; app.offline.cancel(v.id) })
                 !v.live && app.platform.canDownload -> DropdownMenuItem(text = { Text(tr("Download")) }, onClick = { open = false; app.offline.asking = v })
             }
-            if (app.platform.name == "android") DropdownMenuItem(text = { Text(tr("Download with another app")) }, onClick = {
+            // in your own lists the menu is about the video, not about what is suggested to you
+            val own = app.ownList()
+            if (app.platform.name == "android" && !app.offline.has(v.id)) DropdownMenuItem(text = { Text(tr("Download with another app")) }, onClick = {
                 open = false; app.download(v)
             })
             for ((label, act) in extra) DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() })
-            DropdownMenuItem(text = { Text(tr("Not interested")) }, onClick = {
+            if (!own) DropdownMenuItem(text = { Text(tr("Not interested")) }, onClick = {
                 open = false; Learn.notInterested(app.store, v, channel = false); app.toast(tr("Got it. You'll see less like this"))
             })
-            if (v.channelId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Don't recommend this channel")) }, onClick = {
+            if (!own && v.channelId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Don't recommend this channel")) }, onClick = {
                 open = false; Learn.notInterested(app.store, v, channel = true); app.toast(tr("This channel won't be recommended"))
             })
         }
@@ -576,7 +580,7 @@ fun ItemGrid(
         }
     }
     val dismissed = app.store.taste.state.collectAsState().value.hiddenVideos.toSet()
-    val own = app.current.let { it is Screen.Local || it is Screen.Playlist || it == Screen.History || it == Screen.Downloads }
+    val own = app.ownList()
     val list = items.distinctBy { it.id }.filter { own || !(it is Video && it.id in dismissed) }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
