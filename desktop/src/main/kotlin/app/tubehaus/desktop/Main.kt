@@ -52,6 +52,19 @@ val isMac = System.getProperty("os.name").startsWith("Mac")
 private const val PIP_W = 480
 private const val PIP_H = 300
 
+/**
+ * The window's size on the first start (1440×900) and the smallest it can be made (1200×750, dp): below that
+ * the pages don't fit. Neither more than 90% of the screen's usable area, so a small laptop screen still holds it.
+ */
+private fun fitted(w: Int, h: Int): java.awt.Dimension {
+    val area = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
+    return java.awt.Dimension(minOf(w, ((area?.width ?: w) * 0.9).toInt()), minOf(h, ((area?.height ?: h) * 0.9).toInt()))
+}
+private val firstSize by lazy { fitted(1440, 900) }
+private val minSize by lazy { fitted(1200, 750) }
+private val MIN_W get() = minSize.width
+private val MIN_H get() = minSize.height
+
 /** Linux: $XDG_CONFIG_HOME or ~/.config (in the Flatpak, ~/.var/app/<id>/config: the sandbox can't write to ~/.config) */
 private val linuxConfig = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.config"
 private val linuxCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.cache"
@@ -148,6 +161,8 @@ class DesktopPlatform : Platform {
         if (a.fullscreen) a.setFull(false)
         beforePip = Triple(w.placement, w.size, w.position)
         val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        // the small window is the one thing allowed below the window's smallest size
+        frame?.minimumSize = java.awt.Dimension(PIP_W, PIP_H)
         w.placement = WindowPlacement.Floating
         w.size = DpSize(PIP_W.dp, PIP_H.dp)
         w.position = WindowPosition((area.x + area.width - PIP_W - 24).dp, (area.y + area.height - PIP_H - 24).dp)
@@ -162,6 +177,7 @@ class DesktopPlatform : Platform {
         beforePip = null
         pipOn = false
         frame?.isAlwaysOnTop = false
+        frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
         window?.let { w ->
             w.placement = WindowPlacement.Floating
             w.size = size
@@ -293,7 +309,8 @@ private fun startApp() {
     application {
         val s0 = state.store.settings.value
         val ws = rememberWindowState(
-            size = if (s0.winW >= 400 && s0.winH >= 300) DpSize(s0.winW.dp, s0.winH.dp) else DpSize(1280.dp, 820.dp),
+            // the first start: firstSize; afterwards the size it was left at, never below the smallest
+            size = if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         platform.window = ws
@@ -376,6 +393,8 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
         ) {
             if (platform.frame !== window) {
                 platform.frame = window
+                // AWT's sizes are the scaled ones, as Compose's dp
+                window.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
                 WinFrame.darkTitleBar(window)
             }
             // the mouse's side buttons go back and forward
