@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -197,6 +199,12 @@ fun ShortsScreen(app: AppState) {
             else -> VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { list[it].id }) { page ->
                 val v = list[page]
                 ShortPage(app, v, streams[v.id], active = current?.id == v.id)
+            }
+        }
+        // opened from another page (a Short in search results, a channel): a way back besides Esc
+        if (app.stack.size > 1) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp)) {
+            IconButton(onClick = { app.back() }, modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x66000000))) {
+                Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White)
             }
         }
         // the desktop's way through them, beside the Short
