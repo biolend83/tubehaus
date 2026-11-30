@@ -383,6 +383,7 @@ HLS_KEEP = 300
 hls_cache = {}         # (id, itag) -> (ts, playlist text)
 hls_lk = threading.Lock()
 hls_wait = {}          # (id, itag) -> Event: an in-flight build shared between warmup and client requests
+HLS_WAIT_TIMEOUT = 65  # longer than _video_json + 30s gv_open so a follower does not duplicate an active build
 
 
 def _video_json(vid):
@@ -707,27 +708,29 @@ def _hls_media_build(vid, itag):
 def hls_media(vid, itag):
     """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
     key = (vid, itag)
-    with hls_lk:
-        hit = hls_cache.get(key)
-        if hit and time.time() - hit[0] < VID_FRESH:
-            return hit[1]
-        ev = hls_wait.get(key)
-        mine = ev is None
+    for attempt in range(2):
+        with hls_lk:
+            hit = hls_cache.get(key)
+            if hit and time.time() - hit[0] < VID_FRESH:
+                return hit[1]
+            ev = hls_wait.get(key)
+            mine = ev is None
+            if mine:
+                ev = hls_wait[key] = threading.Event()
         if mine:
-            ev = hls_wait[key] = threading.Event()
-    if not mine:
-        ev.wait(30)
+            try:
+                return _hls_media_build(vid, itag)
+            finally:
+                with hls_lk:
+                    hls_wait.pop(key, None)
+                ev.set()
+        if not ev.wait(HLS_WAIT_TIMEOUT):
+            raise TimeoutError("HLS playlist build timed out")
         with hls_lk:
             hit = hls_cache.get(key)
         if hit and time.time() - hit[0] < VID_FRESH:
             return hit[1]
-        return _hls_media_build(vid, itag)
-    try:
-        return _hls_media_build(vid, itag)
-    finally:
-        with hls_lk:
-            hls_wait.pop(key, None)
-        ev.set()
+    raise RuntimeError("HLS playlist build failed")
 
 
 # ---------- journal logging ----------
