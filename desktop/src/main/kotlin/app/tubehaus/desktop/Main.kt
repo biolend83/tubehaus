@@ -62,6 +62,10 @@ private fun fitted(w: Int, h: Int): java.awt.Dimension {
 }
 private val firstSize by lazy { fitted(1440, 900) }
 private val minSize by lazy { fitted(1200, 750) }
+/** the screen's usable area (without the taskbar), in the scaled units of dp */
+private val maxArea: java.awt.Rectangle by lazy {
+    runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull() ?: java.awt.Rectangle(0, 0, 1440, 900)
+}
 private val MIN_W get() = minSize.width
 private val MIN_H get() = minSize.height
 
@@ -268,6 +272,8 @@ fun main() {
 }
 
 private fun startApp() {
+    // Windows: a window that grows is not painted white first (the flash while it opened maximized)
+    System.setProperty("sun.awt.noerasebackground", "true")
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
@@ -310,7 +316,10 @@ private fun startApp() {
         val s0 = state.store.settings.value
         val ws = rememberWindowState(
             // the first start: firstSize; afterwards the size it was left at, never below the smallest
-            size = if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
+            // left maximized: it opens over the whole screen at once, not small first and then growing
+            size = if (s0.winMax) maxArea.let { DpSize(it.width.dp, it.height.dp) }
+                else if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
+            position = if (s0.winMax) maxArea.let { WindowPosition(it.x.dp, it.y.dp) } else WindowPosition.PlatformDefault,
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         platform.window = ws
@@ -395,6 +404,14 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 platform.frame = window
                 // AWT's sizes are the scaled ones, as Compose's dp
                 window.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
+                // until the first frame is drawn the window shows its own colour: the app's, not white
+                val bg = if (state.store.settings.value.dark == 1) java.awt.Color.WHITE else java.awt.Color(0x0F, 0x0F, 0x0F)
+                window.background = bg
+                window.contentPane.background = bg
+                // opened over the whole screen: un-maximized, it goes back to the size it was left at
+                val s0 = state.store.settings.value
+                if (s0.winMax && !platform.tv) WinFrame.normalBounds(window, maxOf(s0.winW, MIN_W).takeIf { s0.winW >= 400 } ?: firstSize.width,
+                    maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
                 WinFrame.darkTitleBar(window)
             }
             // the mouse's side buttons go back and forward

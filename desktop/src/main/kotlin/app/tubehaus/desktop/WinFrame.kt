@@ -21,6 +21,8 @@ object WinFrame {
         fun GetWindowRect(hwnd: Pointer, rect: Memory): Boolean
         fun MonitorFromWindow(hwnd: Pointer, flags: Int): Pointer?
         fun GetMonitorInfoW(monitor: Pointer, info: Memory): Boolean
+        fun GetWindowPlacement(hwnd: Pointer, wp: Memory): Boolean
+        fun SetWindowPlacement(hwnd: Pointer, wp: Memory): Boolean
     }
 
     @Suppress("FunctionName")
@@ -44,6 +46,28 @@ object WinFrame {
     private var savedRect: IntArray? = null
 
     private fun hwnd(f: Frame): Pointer? = if (windows && f.isDisplayable) Native.getComponentPointer(f) else null
+
+    /**
+     * The size and place the window takes when it is no longer maximized ([w]×[h] in the scaled units, centred
+     * on its screen), it is (or becomes) maximized. Opened straight over the whole screen, it would otherwise
+     * stay that big when un-maximized.
+     */
+    fun normalBounds(f: Frame, w: Int, h: Int) {
+        val hw = hwnd(f) ?: return
+        val u = user32 ?: return
+        val scale = f.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
+        val area = f.graphicsConfiguration?.bounds ?: return
+        // WINDOWPLACEMENT: length, flags, showCmd, ptMinPosition, ptMaxPosition, rcNormalPosition (physical pixels)
+        val wp = Memory(44).apply { clear(); setInt(0, 44) }
+        if (!u.GetWindowPlacement(hw, wp)) return
+        val pw = (w * scale).toInt(); val ph = (h * scale).toInt()
+        val left = ((area.x + (area.width - w) / 2) * scale).toInt().coerceAtLeast(0)
+        val top = ((area.y + (area.height - h) / 2) * scale).toInt().coerceAtLeast(0)
+        wp.setInt(28, left); wp.setInt(32, top); wp.setInt(36, left + pw); wp.setInt(40, top + ph)
+        // shown maximized (SW_SHOWMAXIMIZED), whether or not it is yet: this only sets where it goes back to
+        wp.setInt(8, 3)
+        u.SetWindowPlacement(hw, wp)
+    }
 
     /** a title bar that matches the app instead of a white one */
     fun darkTitleBar(f: Frame) = titleBar(f, 0x0F, 0x0F, 0x0F)
