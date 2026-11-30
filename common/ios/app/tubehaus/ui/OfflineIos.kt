@@ -100,8 +100,10 @@ class Offline(private val app: AppState) {
         )
     }
 
-    fun start(v: Video, maxHeight: Int, track: String? = null, caption: app.tubehaus.engine.Caption? = null) {
+    /** [audioOnly] a song from the music player: iOS saves the HLS stream, so the smallest picture with the sound */
+    fun start(v: Video, maxHeight: Int, track: String? = null, caption: app.tubehaus.engine.Caption? = null, audioOnly: Boolean = false) {
         if (has(v.id) || downloading(v.id)) return
+        val most = if (audioOnly) 144 else maxHeight
         progress[v.id] = 0f
         pending[v.id] = v
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
@@ -110,10 +112,10 @@ class Offline(private val app: AppState) {
                 val s = YouTube.stream(v.id)
                 if (s.live) error(tr("Live streams can't be downloaded"))
                 val hls = s.hls ?: error(tr("This video can't be downloaded"))
-                val pick = variant(Net.get(hls), maxHeight)
+                val pick = variant(Net.get(hls), most)
                 val asset = AVURLAsset(uRL = NSURL(string = hls), options = ServerVideo.headersFor(hls)?.let { mapOf<Any?, Any>("AVURLAssetHTTPHeaderFieldsKey" to it) })
                 streams[v.id] = s
-                asked[v.id] = maxHeight
+                asked[v.id] = most
                 heights[v.id] = pick?.first ?: 0
                 pending[v.id] = Video(v.id, s.title.ifEmpty { v.title }, s.author.ifEmpty { v.author }, s.channelId.ifEmpty { v.channelId },
                     s.lengthSec.takeIf { it > 0 } ?: v.lengthSec)

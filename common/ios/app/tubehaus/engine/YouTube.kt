@@ -83,6 +83,15 @@ object YouTube {
     suspend fun details(id: String): Details = details(run("details", id))
     suspend fun relatedMore(token: String): Page<Item> = itemPage(run("relatedMore", token))
     suspend fun browseMore(token: String): Page<Item> = itemPage(run("browseMore", token))
+    /** the Shorts YouTube's own app plays after [seed], 8 to a page; nothing from an engine too old to know them */
+    suspend fun shortsAfter(seed: String, cont: String? = null): Page<Video> =
+        try {
+            val e = run("shortsAfter", seed, cont)
+            Page(e.at("items").arr.mapNotNull(::item).filterIsInstance<Video>(), e.at("next").str)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            Page(emptyList(), null)
+        }
 
     suspend fun comments(token: String): Page<Comment> {
         val d = run("comments", token)
