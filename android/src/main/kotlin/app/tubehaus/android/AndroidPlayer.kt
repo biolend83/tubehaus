@@ -110,6 +110,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
     }
 
+    /** a TV stick with up to 2.5 GB (Fire TV Stick 4K Max, Chromecast HD): VP9 and AV1 above 1080p crawl there
+     *  while H.264 plays smoothly (#142), so Automatic picks H.264; a higher quality is still one tap away */
+    private val smallTv: Boolean by lazy {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        tv && runCatching { android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem }.getOrDefault(0L) in 1L..(2560L * 1024 * 1024)
+    }
+
     /** loudness matching, the equalizer and effects (SoundProcessor), between the decoder and the speaker */
     // one per audio sink: a processor belongs to one chain only
     private val sounds = java.util.concurrent.CopyOnWriteArrayList<SoundProcessor>()
@@ -160,9 +167,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** the view on screen, for [frame] */
     private var view: PlayerView? = null
     private var zoomed = false
+    private val views = mutableSetOf<PlayerView>()
     override fun setZoom(on: Boolean) {
         zoomed = on
-        view?.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        // every view showing it: the page's and the full-screen one are both alive while full screen
+        for (v in views) v.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
     /** the captions, drawn by a view of ours over the video in place of the PlayerView's own (see [youTubeLook]) */
     private var captions: SubtitleView? = null
@@ -174,7 +183,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
         buildList {
             // a weak device decodes AV1 and VP9 in hardware on paper, yet stutters on them (#99): H.264 first there
-            if (weak) add("h264")
+            if (weak || smallTv) add("h264")
             if ("video/av01" in hw) add("av1")
             if ("video/x-vnd.on2.vp9" in hw) add("vp9")
             add("h264")
@@ -212,10 +221,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private var refreshedId: String? = null
     private var refreshedAt = 0L
+    private var netRetryId: String? = null
+    private var netRetries = 0
 
     init {
         exo.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = sync()
+            override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) netRetries = 0; sync() }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
@@ -224,6 +235,28 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // once per video and few minutes: links refused again right away (a TV answer whose start ad
                 // still holds them, a blocked address) would otherwise load, fail and load again for ever (#101)
                 val now = android.os.SystemClock.elapsedRealtime()
+                // a live stream fallen out of its window: back to the live edge
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    exo.seekToDefaultPosition(); exo.prepare(); return
+                }
+                // the connection dropped (Wi-Fi to mobile data, a tunnel, a lift): try again where it stopped as it
+                // comes back, a few times with longer waits, instead of sitting on the error
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+                ) {
+                    if (netRetryId != s.id) { netRetryId = s.id; netRetries = 0 }
+                    if (netRetries < 6) {
+                        val wait = 2_000L shl netRetries.coerceAtMost(4)
+                        netRetries++
+                        val play = exo.playWhenReady
+                        scope.launch {
+                            delay(wait)
+                            if (stream?.id == s.id && exo.playerError != null) { exo.prepare(); exo.playWhenReady = play }
+                        }
+                    }
+                    return
+                }
                 if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && (refreshedId != s.id || now - refreshedAt > 180_000L)) {
                     refreshedId = s.id; refreshedAt = now
                     val pos = exo.currentPosition
@@ -329,7 +362,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
             val mpd = if (!tv) Dash.manifest(s, order) else {
                 // on a TV the codec that reaches the highest quality there first (say VP9 at 4K over AV1 that stops at 1080p)
-                val best = if (opts.codec.isNotEmpty()) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
+                val best = if (opts.codec.isNotEmpty() || weak || smallTv) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
                 Dash.manifest(s, best, plays = ::decodes)
             }
             b.setUri("data:application/dash+xml;base64," + Base64.encodeToString(mpd.toByteArray(), Base64.NO_WRAP))
@@ -354,6 +387,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun setSpeed(x: Float) {
         exo.playbackParameters = PlaybackParameters(x); sync()
     }
+
+    override fun plays(f: Format): Boolean = !tv || decodes(f)
 
     override fun setHeight(h: Int) {
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
@@ -537,7 +572,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     }
                     overlayFrameLayout?.addView(subs)
                     captions = subs
-                }.also { view = it }
+                }.also { view = it; views += it }
             },
             update = { v ->
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
@@ -547,6 +582,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             },
             onRelease = { v ->
                 v.player = null
+                views -= v
                 if (view === v) { view = null; captions = null }
             },
             modifier = modifier,

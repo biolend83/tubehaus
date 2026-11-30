@@ -356,9 +356,10 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     ) {
         val w = constraints.maxWidth.toFloat()
         // full screen on a phone: two fingers spread fill the screen with the picture, pinched fit it back
-        var zoom by remember { mutableStateOf(false) }
-        LaunchedEffect(fullscreen) { if (!fullscreen && zoom) { zoom = false } }
-        LaunchedEffect(zoom) { player.setZoom(zoom) }
+        val pbz = app.playback
+        // off when full screen ends; by the app's state, not this player's: the page's own player under the full-screen one is never full screen
+        LaunchedEffect(app.fullscreen) { if (!app.fullscreen && pbz.fillScreen) { pbz.fillScreen = false } }
+        LaunchedEffect(pbz.fillScreen) { player.setZoom(pbz.fillScreen) }
         var zoomNote by remember { mutableStateOf(0) }
         val pinchHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         // taps and clicks anywhere on the video
@@ -378,7 +379,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                                 if (!decided && (scale > 1.12f || scale < 0.88f)) {
                                     decided = true
                                     val want = scale > 1f
-                                    if (want != zoom) { zoom = want; zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
+                                    if (want != pbz.fillScreen) { pbz.fillScreen = want; zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
                                 }
                             }
                         } while (e.changes.any { it.pressed })
@@ -576,7 +577,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             var showNote by remember { mutableStateOf(false) }
             LaunchedEffect(zoomNote) { showNote = true; delay(1100); showNote = false }
             androidx.compose.animation.AnimatedVisibility(showNote, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.MEDIUM)), modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)) {
-                Text(tr(if (zoom) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge,
+                Text(tr(if (pbz.fillScreen) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }
@@ -846,6 +847,8 @@ private fun MouseOverlay(
         // bottom: seek bar, then the buttons
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                // a click on the bar's empty parts is the bar's, not the picture's: it must not play or pause
+                .pointerInput(Unit) { detectTapGestures { } }
                 .onFocusChanged { onBarFocus(it.hasFocus) }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
                 .padding(horizontal = 12.dp).padding(top = 24.dp, bottom = 4.dp),
@@ -1221,6 +1224,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             SheetHeader(tr("Playback"))
             SheetGroup(app) {
             SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
+            if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(if (pb.fillScreen) "On" else "Off")) { pb.fillScreen = !pb.fillScreen; dismiss() }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             SheetRow(Sym.SwapVert.outline, tr("A-B repeat"), when {
                 pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)
@@ -1249,7 +1253,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
         }
         "k" -> {
             val now = app.store.settings.value.codec
-            val families = app.playback.stream?.video?.map { it.codecFamily }?.distinct().orEmpty()
+            val families = app.playback.stream?.video?.filter { app.player.plays(it) }?.map { it.codecFamily }?.distinct().orEmpty()
             Pick(tr("Auto"), now.isEmpty()) { setCodec(app, ""); dismiss() }
             for (f in listOf("h264", "vp9", "av1")) if (f in families) Pick(codecName(f), now == f) { setCodec(app, f); dismiss() }
         }
@@ -1293,7 +1297,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             val pb = app.playback
             val top = st.heights.maxOrNull() ?: 0
             val more = if (app.platform.name == "ios") emptyMap() else pb.stream?.video.orEmpty()
-                .filter { it.height > top && it.indexRange != null }.groupBy { it.height }
+                .filter { it.height > top && it.indexRange != null && player.plays(it) }.groupBy { it.height }
                 .mapValues { (_, l) -> listOf("vp9", "av1", "h264").firstOrNull { c -> l.any { it.codecFamily == c } } ?: l.first().codecFamily }
             Pick(tr("Auto"), st.height == 0) { player.setHeight(0); dismiss() }
             for ((h, c) in more.entries.sortedByDescending { it.key }) Pick("${h}p", false, codecName(c)) { pb.playWithCodec(c, h); dismiss() }
@@ -1351,8 +1355,7 @@ private fun codecName(c: String) = when (c) { "h264" -> "H.264"; "vp9" -> "VP9";
 private fun setCodec(app: AppState, c: String) {
     if (app.store.settings.value.codec == c) return
     app.store.settings.update { it.copy(codec = c) }
-    app.playback.codecFor = null
-    app.playback.replay(app.player.state.value.positionMs)
+    app.playback.settingsChanged(keepHeight = true)
 }
 
 /** a small heading in the accent colour between the groups of the sheet */

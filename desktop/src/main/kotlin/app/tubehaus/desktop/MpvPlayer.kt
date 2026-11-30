@@ -552,6 +552,8 @@ class MpvPlayer : VideoPlayer {
         cmd("sub-add", f ?: u, "select", c.name)
     }
 
+    /** fill the window, the edges cut off: mpv's pan-and-scan */
+    override fun setZoom(on: Boolean) { set("panscan", if (on) "1.0" else "0.0") }
     override fun setLoop(on: Boolean) { opts = opts.copy(loop = on); set("loop-file", if (on) "inf" else "no") }
 
     /** loudness matching, the equalizer and effects: mpv's audio filters (FFmpeg's) */

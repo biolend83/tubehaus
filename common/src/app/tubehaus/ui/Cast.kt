@@ -88,9 +88,11 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun seekTo(ms: Long) = p.seekTo(ms)
     override fun setSpeed(x: Float) = p.setSpeed(x)
     override fun setHeight(h: Int) = p.setHeight(h)
+    override fun plays(f: app.tubehaus.engine.Format) = p.plays(f)
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)
     override fun setAudioTrack(lang: String) = p.setAudioTrack(lang)
     override fun setLoop(on: Boolean) = p.setLoop(on)
+    override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
     override val memoryLimit get() = local.memoryLimit
     override fun setBufferMb(mb: Int) = local.setBufferMb(mb)

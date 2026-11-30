@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Format
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -179,6 +181,9 @@ interface VideoPlayer {
     fun setSpeed(x: Float)
     /** 0 = automatic */
     fun setHeight(h: Int)
+    /** whether this player plays [f] here: a TV only takes what its hardware decodes (#167), so the codec and
+     *  quality menus offer only those */
+    fun plays(f: Format): Boolean = true
     fun setCaptions(c: Caption?, translateTo: String?)
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
