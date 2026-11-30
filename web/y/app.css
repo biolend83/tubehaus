@@ -849,7 +849,7 @@ body[data-route="shorts"] { overflow: hidden; }
   .ytp-tip { bottom: 36px; }
   .dlg { padding: 16px; }
 }
-#bnav { position: fixed; z-index: 300; left: 0; right: 0; bottom: 0; height: 48px; background: var(--bg2); border-top: 1px solid var(--line); display: none; padding-bottom: env(safe-area-inset-bottom); }
+#bnav { position: fixed; z-index: 300; left: 0; right: 0; bottom: 0; height: calc(48px + env(safe-area-inset-bottom, 0px)); background: var(--bg2); border-top: 1px solid var(--line); display: none; padding-bottom: env(safe-area-inset-bottom); }
 #bnav a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; }
 #bnav a.act .ic { color: var(--red); }
 
@@ -1113,7 +1113,8 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .replies { padding-top: 8px; }
 
 /* phones: a glass bottom bar with the same pill under the current tab */
-#bnav { height: 56px; background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); border-top: 0; }
+/* the bar's own 56px sits above the home indicator: with border-box the inset padding would eat into it (#159) */
+#bnav { height: calc(56px + env(safe-area-inset-bottom, 0px)); background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); border-top: 0; }
 #bnav a { gap: 3px; font-weight: 500; color: var(--fg2); }
 #bnav a .ic { width: 52px; height: 28px; padding: 2px 14px; border-radius: 14px; }
 #bnav a.act { color: var(--fg); font-weight: 700; }
