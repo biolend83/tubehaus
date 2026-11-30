@@ -270,7 +270,9 @@ export class Player {
     this.info = info;
     this.live = !!(info.liveNow && info.hlsUrl);
     this.lockH = null;
-    this.retried = 0;
+    // a reload (onError) comes back through here: its count stays with the video, or one that never plays
+    // (a codec this browser can't decode, a stream that always fails) reloads forever
+    if (this.retriedId !== info.videoId) { this.retriedId = info.videoId; this.retried = 0; }
     this.skipped = new Set(); this.sbLast = -1;
     this.segments = [];
     this.heat = null;
@@ -1348,8 +1350,11 @@ export class Player {
       });
     }
     // the video URL expired (403) or the connection dropped: reopen once at the same time
+    // (a link that expires after an hour of playing may reopen again: the count starts over a minute after the last one)
+    if (this.retriedAt && Date.now() - this.retriedAt > 60000) this.retried = 0;
     if (this.info && this.retried < 2 && (d.code === 1001 || d.code === 1002 || d.code === 3016 || d.category === 3)) {
       this.retried++;
+      this.retriedAt = Date.now();
       const t = this.video.currentTime, info = this.info;
       this.on.reload?.(info.videoId, t);
       return;
