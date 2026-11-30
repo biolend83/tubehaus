@@ -32,6 +32,16 @@ object Net {
         }
     }
 
+    /**
+     * Ktor's timeouts on iOS can end a request with a CancellationException ("StandaloneCoroutine was cancelled")
+     * though nobody cancelled the caller: that is a failed connection, which the shared code tries again or names (#94).
+     * Only a caller that really was cancelled gets the cancellation back.
+     */
+    private suspend fun timedOut(e: CancellationException): Nothing {
+        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) throw e
+        throw okio.IOException("The connection timed out")
+    }
+
     suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String {
         val text = call(HttpMethod.Get, url, null, headers)
         // subtitles arrive cleaned (Vtt), as on the other platforms
@@ -56,7 +66,7 @@ object Net {
                 }
             }
         } catch (e: CancellationException) {
-            throw e
+            timedOut(e)
         } catch (e: Exception) {
             throw okio.IOException(e.message ?: "network error")
         }
@@ -68,7 +78,7 @@ object Net {
         val r: HttpResponse = try {
             client.request(url) { this.method = HttpMethod.Get; headers.forEach { (k, v) -> header(k, v) } }
         } catch (e: CancellationException) {
-            throw e
+            timedOut(e)
         } catch (e: Exception) {
             throw okio.IOException(e.message ?: "network error")
         }
@@ -84,12 +94,12 @@ object Net {
                 if (body != null) { contentType(ContentType.Application.Json); setBody(body) }
             }
         } catch (e: CancellationException) {
-            throw e
+            timedOut(e)
         } catch (e: Exception) {
             // the shared code catches okio's IOException for "no connection"; Ktor throws its own
             throw okio.IOException(e.message ?: "network error")
         }
-        val text = try { r.bodyAsText() } catch (e: CancellationException) { throw e } catch (e: Exception) { throw okio.IOException(e.message ?: "network error") }
+        val text = try { r.bodyAsText() } catch (e: CancellationException) { timedOut(e) } catch (e: Exception) { throw okio.IOException(e.message ?: "network error") }
         if (r.status.value !in 200..299) throw HttpError(r.status.value, "HTTP ${r.status.value}")
         return text
     }
