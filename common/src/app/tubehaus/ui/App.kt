@@ -282,7 +282,8 @@ private fun Shell(app: AppState) {
     val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && app.playback.song == null
     val cur = if (sheet && now is Screen.Watch) app.stack.lastOrNull { it !is Screen.Watch } ?: Screen.Home else now
     var barPx by remember { mutableStateOf(0) }
-    val showTop = cur !is Screen.Watch && cur !is Screen.Shorts && cur !is Screen.Search && cur !is Screen.NowPlaying
+    // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
+    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && cur !is Screen.Search && cur !is Screen.NowPlaying
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
     val floating = !app.platform.touch && !app.platform.tv
     // dragged with the mouse: how far from that corner it was moved, kept inside the window
@@ -379,8 +380,8 @@ private fun Shell(app: AppState) {
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-              // the watch page has no top bar: the folded menu's button sits in a slim row above the video
-              if (railCollapsed && cur is Screen.Watch && !app.platform.touch) {
+              // with no top bar on the watch page (a TV): the folded menu's button sits in a slim row above the video
+              if (railCollapsed && cur is Screen.Watch && !app.platform.touch && !showTop) {
                   IconButton(onClick = unfold, modifier = Modifier.padding(start = 4.dp).size(36.dp)) { Icon(Sym.Menu.fill, tr("Menu")) }
               }
               Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { floatArea = it }) {
