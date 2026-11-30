@@ -247,7 +247,21 @@ private fun tvKey(app: AppState, e: KeyEvent): Boolean {
     return false
 }
 
-private data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector)
+/** [short]: the name under its icon in the side menu, where a long one doesn't fit */
+internal data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector, val short: String = label)
+
+/** the pages that can be added to the side menu (the computer: Settings → Display) */
+internal val RAIL_EXTRAS = listOf("wl", "history", "likes", "downloads", "channels", "stats")
+
+internal fun railExtra(key: String): Tab? = when (key) {
+    "wl" -> Tab(Screen.Local("wl"), tr("Watch later"), Sym.WatchLater.fill, Sym.WatchLater.outline)
+    "history" -> Tab(Screen.History, tr("History"), Sym.History.fill, Sym.History.outline)
+    "likes" -> Tab(Screen.Local("likes"), tr("Liked videos"), Sym.ThumbUp.fill, Sym.ThumbUp.outline, short = tr("Likes"))
+    "downloads" -> Tab(Screen.Downloads, tr("Downloads"), Sym.DownloadDone.fill, Sym.DownloadDone.outline)
+    "channels" -> Tab(Screen.ManageSubs, tr("Channels"), Sym.Person.fill, Sym.Person.outline)
+    "stats" -> Tab(Screen.Stats, tr("Watch time"), Sym.BarChart.fill, Sym.BarChart.outline)
+    else -> null
+}
 
 /**
  * The tabs: on a phone, as in YouTube's app now, the bottom bar is Home, Shorts and Library, and
@@ -347,6 +361,8 @@ private fun Shell(app: AppState) {
             // tablets: the side rail steps aside while watching, so the video gets the room
             if (!compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 NavigationRail(
+                    // with pages added it can be taller than the window: it scrolls
+                    Modifier.verticalScroll(rememberScrollState()),
                     containerColor = MaterialTheme.colorScheme.background,
                     header = {
                         if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
@@ -370,8 +386,12 @@ private fun Shell(app: AppState) {
                             ),
                         )
                     }
-                    // below a line, smaller: back to the last video, and the settings
+                    // below a line, smaller: the pages added in the settings, back to the last video, and the settings
                     HorizontalDivider(Modifier.width(40.dp).padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline)
+                    val extras = app.store.settings.state.collectAsState().value.railExtra
+                    for (t in RAIL_EXTRAS.filter { it in extras }.mapNotNull { railExtra(it) }) {
+                        SmallRailItem(if (cur == t.screen) t.on else t.off, t.short, cur == t.screen) { app.go(t.screen) }
+                    }
                     val last = app.playback.video ?: app.store.lib.state.collectAsState().value.hist.firstOrNull()?.video()
                     if (last != null) SmallRailItem(Sym.History.outline, tr("Resume"), cur is Screen.Watch) {
                         if (app.playback.video?.id == last.id) app.go(Screen.Watch(last.id)) else app.watch(last)
@@ -619,7 +639,9 @@ private fun SmallRailItem(icon: ImageVector, label: String, selected: Boolean, o
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        // one line, centred under the icon (a longer name ends in …)
+        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, start = 2.dp, end = 2.dp))
     }
 }
 

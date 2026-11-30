@@ -421,6 +421,15 @@ private fun SettingsRows(
         r.row("display", tr("Music tab") + " music tabs") {
             Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
         }
+        // the computer: pages of the library added to the side menu, below its tabs
+        if (!touch) for (key in RAIL_EXTRAS) {
+            val t = railExtra(key) ?: continue
+            r.row("display", t.label + tr("Show in the side menu, below the tabs") + " side menu rail") {
+                Toggle(t.label, tr("Show in the side menu, below the tabs"), key in s.railExtra) { b ->
+                    set { it.copy(railExtra = if (b) it.railExtra + key else it.railExtra - key) }
+                }
+            }
+        }
         r.row("display", tr("Logo in the top bar") + " logo") {
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }

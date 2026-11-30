@@ -871,6 +871,7 @@ private val KO by lazy { mapOf(
     "Coming up" to "다음 곡",
     "Your content" to "내 콘텐츠",
     "Jump back in" to "다시 듣기",
+    "Show in the side menu, below the tabs" to "사이드 메뉴의 탭 아래에 표시",
 ) }
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
@@ -1606,6 +1607,7 @@ private val ES by lazy { mapOf(
     "Coming up" to "A continuación",
     "Your content" to "Tu contenido",
     "Jump back in" to "Vuelve a escuchar",
+    "Show in the side menu, below the tabs" to "Mostrar en el menú lateral, debajo de las pestañas",
 ) }
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
@@ -2341,6 +2343,7 @@ private val JA by lazy { mapOf(
     "Coming up" to "次の曲",
     "Your content" to "あなたのコンテンツ",
     "Jump back in" to "もう一度聴く",
+    "Show in the side menu, below the tabs" to "サイドメニューのタブの下に表示",
 ) }
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
@@ -3076,6 +3079,7 @@ private val DE by lazy { mapOf(
     "Coming up" to "Als Nächstes",
     "Your content" to "Deine Inhalte",
     "Jump back in" to "Nochmal hören",
+    "Show in the side menu, below the tabs" to "Im Seitenmenü unter den Tabs anzeigen",
 ) }
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -3811,6 +3815,7 @@ private val ZH by lazy { mapOf(
     "Coming up" to "接下来播放",
     "Your content" to "你的内容",
     "Jump back in" to "再听一遍",
+    "Show in the side menu, below the tabs" to "显示在侧边菜单的标签下方",
 ) }
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -4546,6 +4551,7 @@ private val PT by lazy { mapOf(
     "Coming up" to "A seguir",
     "Your content" to "Seu conteúdo",
     "Jump back in" to "Ouça de novo",
+    "Show in the side menu, below the tabs" to "Mostrar no menu lateral, abaixo das abas",
 ) }
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
@@ -5281,6 +5287,7 @@ private val FR by lazy { mapOf(
     "Coming up" to "À suivre",
     "Your content" to "Votre contenu",
     "Jump back in" to "À réécouter",
+    "Show in the side menu, below the tabs" to "Afficher dans le menu latéral, sous les onglets",
 ) }
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6016,6 +6023,7 @@ private val RU by lazy { mapOf(
     "Coming up" to "Далее",
     "Your content" to "Ваш контент",
     "Jump back in" to "Слушать снова",
+    "Show in the side menu, below the tabs" to "Показывать в боковом меню под вкладками",
 ) }
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6751,6 +6759,7 @@ private val HI by lazy { mapOf(
     "Coming up" to "आगे के गाने",
     "Your content" to "आपकी सामग्री",
     "Jump back in" to "फिर से सुनें",
+    "Show in the side menu, below the tabs" to "साइड मेनू में टैब के नीचे दिखाएँ",
 ) }
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -7486,6 +7495,7 @@ private val ID by lazy { mapOf(
     "Coming up" to "Berikutnya",
     "Your content" to "Konten Anda",
     "Jump back in" to "Dengarkan lagi",
+    "Show in the side menu, below the tabs" to "Tampilkan di menu samping, di bawah tab",
 ) }
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
@@ -8358,6 +8368,7 @@ private val TR by lazy { mapOf(
     "Lyrics position" to "Şarkı sözü konumu",
     "Default" to "Varsayılan",
     "The server didn't answer" to "Sunucu yanıt vermedi",
+    "Show in the side menu, below the tabs" to "Yan menüde, sekmelerin altında göster",
 ) }
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
@@ -9093,4 +9104,5 @@ private val BN by lazy { mapOf(
     "Coming up" to "পরের গান",
     "Your content" to "আপনার কনটেন্ট",
     "Jump back in" to "আবার শুনুন",
+    "Show in the side menu, below the tabs" to "পাশের মেনুতে ট্যাবের নিচে দেখান",
 ) }

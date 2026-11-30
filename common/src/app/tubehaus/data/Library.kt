@@ -96,6 +96,8 @@ data class Settings(
     val hideMusicTab: Boolean = false,
     val hideCastButton: Boolean = false,
     val hideLogo: Boolean = false,
+    /** the computer: pages added to the side menu below its tabs, in RAIL_EXTRAS' order ("wl", "history", ...) */
+    val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
     val backgroundPlay: Boolean = true,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
