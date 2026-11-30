@@ -518,16 +518,20 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
         onDismissRequest = dismiss,
         title = { Text(tr("Save to playlist")) },
         text = {
+            // "New playlist" first and the playlists in a list of their own that scrolls: with many playlists the
+            // dialog used to grow past the window, with no way to the ones below or to the button (#135)
             Column {
-                for ((id, p) in lib.playlists.entries.sortedByDescending { it.value.updated }) {
-                    val on = p.items.any { it.id == v.id }
-                    Row(Modifier.fillMaxWidth().clickable { app.store.setInList(id, v, !on) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(on, { app.store.setInList(id, v, !on) })
-                        Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
                 TextButton(onClick = { making = true }) {
                     Icon(Sym.Add.outline, null, Modifier.size(18.dp)); Text(tr("New playlist"), Modifier.padding(start = 6.dp))
+                }
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(lib.playlists.entries.sortedByDescending { it.value.updated }, key = { it.key }) { (id, p) ->
+                        val on = p.items.any { it.id == v.id }
+                        Row(Modifier.fillMaxWidth().clickable { app.store.setInList(id, v, !on) }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(on, { app.store.setInList(id, v, !on) })
+                            Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         },

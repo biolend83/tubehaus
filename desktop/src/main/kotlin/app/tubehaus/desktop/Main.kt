@@ -120,11 +120,21 @@ class DesktopPlatform : Platform {
         done(d.files.mapNotNull { f -> runCatching { f.name to f.readText() }.getOrNull() })
     }
 
+    // how the window was before full screen (maximized, most of the time): it goes back to that, not to a small window (#133)
+    private var beforeFull: WindowPlacement? = null
+
     override fun setFullscreen(on: Boolean) {
         // the title bar and borders come off and the window covers the monitor; Java's own full screen keeps the title bar
         val f = frame
         if (f != null && WinFrame.fullscreen(f, on)) return
-        window?.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Floating
+        val w = window ?: return
+        if (on) {
+            if (w.placement != WindowPlacement.Fullscreen) beforeFull = w.placement
+            w.placement = WindowPlacement.Fullscreen
+        } else {
+            w.placement = beforeFull ?: WindowPlacement.Floating
+            beforeFull = null
+        }
     }
 
     override fun titleBar(background: androidx.compose.ui.graphics.Color) {

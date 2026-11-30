@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
@@ -40,6 +41,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,9 +51,13 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
@@ -127,6 +133,7 @@ fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
     val lang = settings.lang.ifEmpty { "en" }
     L.lang = lang
+    Sym.apple = app.platform.name == "ios"
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
@@ -196,6 +203,7 @@ fun App(app: AppState) {
                                 app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
                                 else -> Shell(app)
                             }
+                            OpeningIntro(app)
                         }
                     }
                     if (!app.extra) LaunchedEffect(Unit) {
@@ -378,6 +386,10 @@ private fun Shell(app: AppState) {
               Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { floatArea = it }) {
                 NearbyAsk(app)
                 AutoSaveRunner(app)
+                // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
+                val edge = remember { Animatable(0f) }
+                val edgeScope = rememberCoroutineScope()
+                val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && cur !is Screen.Watch && cur !is Screen.Shorts
                 key(cur) {
                   // a new page fades in: going forward it slides in from the right, going back from the
                   // left, a tab settles from a touch smaller (not the watch page or Shorts: a video
@@ -385,13 +397,47 @@ private fun Shell(app: AppState) {
                   val move = remember { app.lastMove }
                   val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts) 1f else 0f) }
                   LaunchedEffect(Unit) { shown.animateTo(1f, if (move == 0) tween(400, easing = Motion.out) else tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) }
-                  Box(Modifier.fillMaxSize().graphicsLayer {
+                  Box(Modifier.fillMaxSize().then(if (swipeBack) Modifier.pointerInput(Unit) {
+                      val edgeW = 22.dp.toPx()
+                      awaitEachGesture {
+                          val down = awaitFirstDown(requireUnconsumed = false)
+                          if (down.position.x > edgeW) return@awaitEachGesture
+                          var x = 0f
+                          val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                          while (true) {
+                              val e = awaitPointerEvent()
+                              val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                              if (!ch.pressed) break
+                              x = (x + ch.position.x - ch.previousPosition.x).coerceAtLeast(0f)
+                              vt.addPosition(ch.uptimeMillis, ch.position)
+                              ch.consume()
+                              edgeScope.launch { edge.snapTo(x) }
+                          }
+                          val fling = vt.calculateVelocity().x
+                          edgeScope.launch {
+                              if (x > size.width / 3f || fling > 900f) {
+                                  edge.animateTo(size.width.toFloat(), tween(Motion.SHORT, easing = Motion.out))
+                                  app.back()
+                                  edge.snapTo(0f)
+                              } else edge.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 500f))
+                          }
+                      }
+                  } else Modifier).graphicsLayer {
+                      translationX = edge.value
+                      // Android's predictive back: the page draws in a little and leans away from the edge being swiped
+                      val peek = if (app.stack.size > 1) app.backPeek else 0f
+                      if (peek > 0f) {
+                          val k = 1f - 0.1f * peek
+                          scaleX = k; scaleY = k
+                          translationX += (if (app.backFromRight) -1f else 1f) * 20.dp.toPx() * peek
+                          shape = RoundedCornerShape(28.dp * peek); clip = true
+                      }
                       val rest = 1f - shown.value
                       alpha = shown.value
                       when (move) {
                           // the music player rises from the mini player, as a sheet
-                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX = rest * 40.dp.toPx()
-                          -1 -> translationX = -rest * 24.dp.toPx()
+                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX += rest * 40.dp.toPx()
+                          -1 -> translationX += -rest * 24.dp.toPx()
                           // a tab: the page rises in a little, as on the web
                           else -> translationY = rest * 10.dp.toPx()
                       }
@@ -413,11 +459,14 @@ private fun Shell(app: AppState) {
                         Screen.Downloads -> DownloadsScreen(app)
                         is Screen.Topic -> TopicScreen(app, cur.key)
                         Screen.Music -> MusicScreen(app)
+                        Screen.MusicSearch -> MusicScreen(app, searchPage = true)
+                        Screen.MusicLibrary -> MusicLibraryScreen(app)
                         Screen.NowPlaying -> NowPlayingScreen(app)
                         is Screen.Album -> AlbumScreen(app, cur.id, cur.title)
                         is Screen.Artist -> ArtistScreen(app, cur.id, cur.name)
                         is Screen.SettingsPage -> SettingsPageScreen(app, cur.key)
                         Screen.Stats -> StatsScreen(app)
+                        Screen.Recommended -> HomeScreen(app)
                     } }
                   }
                 }
@@ -444,69 +493,120 @@ private fun Screen.lit(root: Screen?): Boolean = when {
 }
 
 /**
+ * The tabs that open up from a tab of the phone's bottom bar, as in Toss: tapping Music turns the bar
+ * into a back button and Music's own pages (home, search, library), and the back button brings the tabs back.
+ */
+@Composable
+private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
+    Screen.Music -> listOf(
+        Tab(Screen.Music, tr("Music home"), Sym.Home.fill, Sym.Home.outline),
+        Tab(Screen.MusicSearch, tr("Search"), Sym.Search.fill, Sym.Search.outline),
+        Tab(Screen.MusicLibrary, tr("Library"), Sym.QueueMusic.fill, Sym.QueueMusic.outline),
+    )
+    else -> null
+}
+
+/**
  * The phone's bottom bar as the web app 1.0 draws it: no line on top, the icons and small labels close
  * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
- * of Home's top tabs here.
+ * of Home's top tabs here. A tab with pages of its own (Music) opens up into them, see [subTabs].
  */
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
     val c = MaterialTheme.colorScheme
-    // the cards and glass looks: the bar floats, a rounded pill a little above the bottom edge
-    val look = LocalLook.current
-    val pillShape = RoundedCornerShape(30.dp)
-    Column(Modifier.fillMaxWidth().background(c.background).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
-        // the 1.5 design: flat along the bottom with a hairline on top, as YouTube's
-        if (look == 3) HorizontalDivider(color = c.outline, thickness = 0.5.dp)
-        val soft = accentSoft
-        Row(
-            Modifier.fillMaxWidth().let {
-                if (look == 0 || look == 3) it else it.padding(horizontal = 14.dp, vertical = 6.dp).clip(pillShape)
-                    .background(c.surfaceContainerHigh)
-                    .border(1.dp, if (look == 2) (if (c.background.luminance() < 0.5f) Color(0x1FFFFFFF) else Color.White) else Color.Transparent, pillShape)
-            }.height(58.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (t in tabs(app, phone = true)) {
-                val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
-                // pressed as in YouTube's app: a grey circle swells behind the icon, which dips and
-                // springs back when let go
-                val touch = remember { MutableInteractionSource() }
-                val pressed by touch.collectIsPressedAsState()
-                val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                val dip by animateFloatAsState(if (pressed) 0.86f else 1f,
-                    if (pressed) tween(Motion.SHORT) else spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
-                val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
-                val ink = c.onSurface
-                // the pill behind the open tab grows in with a little spring (the web's navPop)
-                val pill by animateFloatAsState(if (sel) 1f else 0f,
-                    if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); app.go(t.screen) }),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
-                            if (shade > 0f) drawRoundRect(ink.copy(alpha = shade), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
-                            if (pill > 0.01f) {
-                                val p = pill.coerceAtMost(1.15f)
-                                val w = size.width * (0.6f + 0.4f * p); val h = size.height * (0.82f + 0.18f * p)
-                                drawRoundRect(soft.copy(alpha = soft.alpha * pill.coerceIn(0f, 1f)), topLeft = Offset((size.width - w) / 2, (size.height - h) / 2),
-                                    size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
-                            }
-                        },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
-                            tint = if (sel) c.onSurface else c.onSurfaceVariant)
+    val sub = subTabs(app, root)
+    // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
+    val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
+    // Android: flat along the bottom, a shade lighter than the page, roomy, the open tab in a grey pill.
+    // iPhone: Apple's tab bar as YouTube's iOS app has it, a hairline on top, smaller labels, no pill
+    val apple = app.platform.name == "ios"
+    Column(Modifier.fillMaxWidth().background(if (apple) c.background.copy(alpha = 0.96f) else c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
+        if (apple) HorizontalDivider(thickness = 0.5.dp, color = c.outlineVariant.copy(alpha = 0.6f))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(if (apple) 50.dp else 60.dp)) {
+            // opening up slides the pages in from the right over the tabs; the back button slides them out again
+            androidx.compose.animation.AnimatedContent(
+                targetState = sub != null,
+                transitionSpec = {
+                    val dir = if (targetState) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it * dir / 3 } + fadeIn(tween(Motion.MEDIUM)))
+                        .togetherWith(androidx.compose.animation.slideOutHorizontally(tween(Motion.SHORT, easing = Motion.emphasizedOut)) { -it * dir / 3 } + fadeOut(tween(Motion.SHORT)))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "bar",
+            ) { open ->
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    if (open && sub != null) {
+                        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                        val firstTab = tabs(app, phone = true).first().screen
+                        // the round back button at the left end, as Toss's
+                        Box(
+                            Modifier.padding(start = 8.dp, end = 4.dp).size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(c.onSurface.copy(alpha = 0.08f))
+                                .clickable(role = Role.Button, onClickLabel = tr("Back")) {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                                    app.go(firstTab)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Sym.ArrowBack.outline, tr("Back"), Modifier.size(22.dp), tint = c.onSurface) }
+                        for (t in sub) BarTab(t, sel = t.screen == top) { app.goUnder(root!!, t.screen) }
+                    } else {
+                        for (t in tabs(app, phone = true)) {
+                            val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
+                            BarTab(t, sel) { app.go(t.screen) }
+                        }
                     }
-                    Text(t.label, fontSize = 11.sp, maxLines = 1, color = if (sel) c.onSurface else c.onSurfaceVariant,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(top = 3.dp))
                 }
             }
         }
     }
 }
+
+/**
+ * One tab of the phone's bar. Pressed as in YouTube's app: a grey circle swells behind the icon, which
+ * dips and springs back when let go; the open one sits in a soft teal pill that grows in with a little
+ * spring (the web's navPop).
+ */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val dip by animateFloatAsState(if (pressed) 0.86f else 1f,
+        if (pressed) tween(Motion.SHORT) else spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
+    val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
+    val ink = c.onSurface
+    val apple = LocalPlatform.current.name == "ios"
+    val pill by animateFloatAsState(if (sel && !apple) 1f else 0f,
+        if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
+    Column(
+        Modifier.weight(1f).fillMaxHeight()
+            .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onClick()
+            }),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        // the open tab sits in a plain grey pill that grows in; pressing one shades it the same way
+        Box(
+            Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
+                val a = maxOf(pill.coerceIn(0f, 1f) * 0.14f, shade)
+                if (a > 0.005f) {
+                    val p = pill.coerceIn(0f, 1.1f)
+                    val w = size.width * (if (shade > pill * 0.14f) 1f else 0.7f + 0.3f * p)
+                    drawRoundRect(ink.copy(alpha = a), topLeft = Offset((size.width - w) / 2, 0f),
+                        size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
+                tint = if (sel) c.onSurface else c.onSurfaceVariant)
+        }
+        Text(t.label, fontSize = if (apple) 10.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
+            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else 3.dp, start = 2.dp, end = 2.dp))
+    }
+}
+
 
 /** A quieter item at the bottom of the side menu (Resume, Settings): a smaller icon and label */
 @Composable
@@ -560,6 +660,82 @@ fun HouseMark(modifier: Modifier = Modifier) {
             drawPath(house, Color(0xFF2DD4BF))
             drawPath(door, Color(0xFF14283F))
             drawPath(play, Color.White)
+        }
+    }
+}
+
+/** shown once per start of the app (not again when the language or the TV look rebuilds the page) */
+private var introDone = false
+
+/**
+ * The opening, like a film studio's: the house drops in big in the middle with a glow behind it, then
+ * moves aside as the name slides out from behind it letter by letter, holds a beat, and the whole mark
+ * rushes toward you and fades into the page (already loading underneath). About a second and a half.
+ */
+@Composable
+private fun OpeningIntro(app: AppState) {
+    if (introDone) return
+    val word = "TubeHaus"
+    val mark = remember { Animatable(0f) }
+    val slide = remember { Animatable(0f) }
+    val letters = remember { List(word.length) { Animatable(0f) } }
+    val glow = remember { Animatable(0f) }
+    val zoom = remember { Animatable(0f) }
+    var gone by remember { mutableStateOf(false) }
+    var wordW by remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) {
+        if (app.platform.weak) {
+            // a small TV stick: everything at once and a short fade
+            mark.snapTo(1f); slide.snapTo(1f); letters.forEach { it.snapTo(1f) }
+            delay(400); zoom.animateTo(1f, tween(250))
+        } else {
+            launch { glow.animateTo(1f, tween(700, easing = Motion.out)) }
+            mark.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f))
+            // the house steps aside while the letters come out from behind it, one after another
+            launch { slide.animateTo(1f, tween(520, easing = Motion.emphasizedIn)) }
+            letters.forEachIndexed { i, a ->
+                launch { delay(i * 45L); a.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 420f)) }
+            }
+            delay(word.length * 45L + 520)
+            zoom.animateTo(1f, tween(480, easing = androidx.compose.animation.core.CubicBezierEasing(0.55f, 0f, 0.9f, 0.4f)))
+        }
+        introDone = true
+        gone = true
+    }
+    if (gone) return
+    val c = MaterialTheme.colorScheme
+    val accent = Color(0xFF2FD3B8)
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - zoom.value * 1.25f).coerceIn(0f, 1f) }.background(c.background)
+            // nothing under it takes a tap while it shows
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
+        contentAlignment = Alignment.Center,
+    ) {
+        // the soft light behind the mark, swelling as it lands
+        Box(Modifier.size(320.dp).graphicsLayer { val k = 0.5f + 0.7f * glow.value + 2.5f * zoom.value; scaleX = k; scaleY = k; alpha = glow.value * 0.55f }
+            .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent))))
+        Row(
+            Modifier.graphicsLayer {
+                // centred on the house alone at first, on the whole name once it is out; then the rush forward
+                translationX = (1f - slide.value) * wordW / 2
+                val k = 1f + 5f * zoom.value * zoom.value
+                scaleX = k; scaleY = k
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HouseMark(Modifier.zIndex(1f).size(width = 64.dp, height = 54.dp).graphicsLayer {
+                val k = 2.2f - 1.2f * mark.value; scaleX = k; scaleY = k; alpha = mark.value.coerceIn(0f, 1f)
+            })
+            Row(Modifier.padding(start = 12.dp).onSizeChanged { wordW = it.width.toFloat() }) {
+                word.forEachIndexed { i, ch ->
+                    val a = letters[i]
+                    Text(ch.toString(), Modifier.graphicsLayer {
+                        alpha = a.value.coerceIn(0f, 1f)
+                        // each letter slides out from the house's side
+                        translationX = -(i + 1) * 18.dp.toPx() * (1f - a.value)
+                    }, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, letterSpacing = (-1.4).sp, color = c.onBackground)
+                }
+            }
         }
     }
 }
@@ -714,6 +890,7 @@ private fun MiniPlayer(app: AppState) {
     val v = app.playback.video ?: return
     val song = app.playback.song
     val st by app.player.state.collectAsState()
+    val tone = rememberCoverTone(song)
     // as YouTube's: swipe it up to open the video, sideways to close it (a song: to the next or the last
     // one); it follows the finger and fades as it goes, and let go early it slides back
     val scope = rememberCoroutineScope()
@@ -756,11 +933,12 @@ private fun MiniPlayer(app: AppState) {
                 },
             )
         }
-        // a card floating over the tabs, as the video's mini player
+        // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
         .shadow(6.dp, RoundedCornerShape(14.dp))
         .clip(RoundedCornerShape(14.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
+      CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
         Row(
             Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -770,19 +948,29 @@ private fun MiniPlayer(app: AppState) {
             else Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (song != null) MiniLyricLine(app, song, v.author)
+                if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
                 else Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            if (song != null) {
+                val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == song.id }
+                IconButton(onClick = { toggleSongLike(app, song) }) {
+                    Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
+                }
             }
             IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
             }
-            if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
-            IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
+            if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
         }
+        // a song: a thin white line along the bottom inside the card; a video: the red one across it
         if (st.durationMs > 0) {
-            Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
-                Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(if (song != null) accent else Red))
+            val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
+            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
+                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
+            } else Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
+                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Red))
             }
         }
+      }
     }
 }

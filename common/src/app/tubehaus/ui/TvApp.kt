@@ -197,11 +197,14 @@ fun TvApp(app: AppState) {
                         is Screen.Topic -> TopicScreen(app, cur.key)
                         is Screen.Watch -> {}
                         Screen.Music -> TvPage(tr("Music")) { MusicScreen(app) }
+                        Screen.MusicSearch -> TvPage(tr("Music")) { MusicScreen(app, searchPage = true) }
+                        Screen.MusicLibrary -> TvPage(tr("Library")) { MusicLibraryScreen(app) }
                         Screen.NowPlaying -> TvPage(null) { NowPlayingScreen(app) }
                         is Screen.Album -> TvPage(null) { AlbumScreen(app, cur.id, cur.title) }
                         is Screen.Artist -> TvPage(null) { ArtistScreen(app, cur.id, cur.name) }
                         is Screen.SettingsPage -> TvPage(catTitleOf(cur.key)) { SettingsPageScreen(app, cur.key) }
                         Screen.Stats -> TvPage(tr("Watch time")) { StatsScreen(app) }
+                        Screen.Recommended -> TvPage(tr("Recommended for you")) { TvRecommended(app) }
                     }
                 }
                 TvRail(app, root, rail, inRail, onFocus = { inRail = it }, toContent = { enterPending = true; enter++; runCatching { content.requestFocus() } })

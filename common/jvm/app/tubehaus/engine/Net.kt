@@ -122,7 +122,9 @@ object Net {
             if (!r.isSuccessful) return null
             val f = java.io.File.createTempFile("tubehaus-subs", ".vtt")
             f.deleteOnExit()
-            f.writeText(r.body?.string() ?: "")
+            // the cue settings after the times (YouTube's "align:start position:0%") pin captions where the player's
+            // own placement (margin, top or bottom, above the controls) can't move them: the player places them
+            f.writeText((r.body?.string() ?: "").replace(Regex("""(?m)^(\S+ --> \S+)[ \t]+.*$"""), "$1"))
             f.absolutePath
         }
     }.getOrNull()
