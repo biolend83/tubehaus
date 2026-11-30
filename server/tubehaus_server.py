@@ -6116,9 +6116,11 @@ def saved_add(vid, path, ext, meta):
     import shutil
     if not re.fullmatch(r"[\w-]{11}", vid) or ext not in ("mp4", "webm", "m4a"):
         raise ValueError("bad id or type")
-    d = _saved_dir()
+    d = os.path.realpath(_saved_dir())
     os.makedirs(d, exist_ok=True)
-    dst = os.path.join(d, f"{vid}.{ext}")
+    dst = os.path.realpath(os.path.join(d, f"{vid}.{ext}"))
+    if not dst.startswith(d + os.sep):
+        raise ValueError("bad id or type")
     tmp = dst + ".part"
     try:
         os.link(path, tmp)
@@ -6126,7 +6128,7 @@ def saved_add(vid, path, ext, meta):
         shutil.copyfile(path, tmp)
     with saved_lock:
         idx = _saved_index()
-        old = idx.get(vid, {}).get("file")
+        old = os.path.basename(str(idx.get(vid, {}).get("file") or ""))
         os.replace(tmp, dst)
         if old and old != os.path.basename(dst) and os.path.exists(os.path.join(d, old)):
             os.remove(os.path.join(d, old))
@@ -8246,6 +8248,8 @@ class H(BaseHTTPRequestHandler):
     def image(self):
         # /vi/<id>/<name>.jpg, /ggpht/..., /sb/i/...: pictures from YouTube's servers, so the viewer's browser talks only to this one
         code, ctype, body = eng_img(self.path)
+        if not re.fullmatch(r"[\w.+-]+/[\w.+-]+", ctype or ""):    # YouTube's own type, but never anything that could break the header
+            ctype = "application/octet-stream"
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "public, max-age=86400" if code == 200 else "public, max-age=300")
