@@ -1,8 +1,27 @@
 # Changelog
 
-## Unreleased
+## v2.2.0 — 2026-11-30
+
+### Added
+- **Hide Shorts** everywhere on the web with one switch in Settings, apart from Calm mode, so recommendations stay (#157)
+- **Hide channels:** a channel you hide stays out of the home page, search and recommendations (#139)
+- **Play next** puts a video right after the one playing, ahead of the rest of the queue (#146); the queue keeps only what's still to come, and Back brings a video back (#145)
+- **Shorts:** a volume slider and mute button on each Short (#147), and YouTube's own next Shorts after the ones you watch
+- **Clear Resume playback** on the home page, one video or all; the watch history stays (#148)
+- **Server downloads** show their progress in a small bar at the bottom once the dialog is closed (#126)
+- **Discord:** a community server, linked from the README
 
 ### Fixed
+- **Faster home page and thumbnails:** picture fetches keep their connection open and a small cache answers repeats; a video's HLS playlists are fetched as it opens (#160). Servers that reach the internet only through `HTTPS_PROXY` keep working
+- **Videos that stop partway** (googlevideo 403) go on over SABR, and `HT_SABR=only` no longer serves another client (#141)
+- **Playlists and the queue** skip a video that can't play (age-restricted, removed, private) after 4 seconds; an age-restricted video on its own gets "Watch on YouTube" (#138)
+- **A quality the device can't decode** (4K AV1 on some GPUs that say they can) gives way to another after 8 seconds instead of a black picture, and a video that keeps failing stops reloading after two tries
+- **The DASH fallback** loads as DASH instead of failing with error 4000 (#162); **Firefox** checks fewer decoders before videos with many dubbed tracks (#163)
+- **iPhone home screen app:** the bottom bar sits above the home indicator (#159)
+- **The quality picked in the player** is kept for the next videos (#150); no spinner left once a video has ended (#144)
+- **SponsorBlock and DeArrow over plain HTTP** (no Web Crypto there) (#149)
+- **Saving a video on the server** works on Windows and asks for 2 GB free instead of 10
+- **Signatures:** a 6-digit timestamp is cut to 5, as yt-dlp does
 - **Server memory:** the subscription feed no longer keeps YouTube's whole channel pages (~1.8 MB each in memory, ~180 MB for 100 subscriptions, kept for good), entries too old to be served are dropped every 5 minutes, and freed memory goes back to the system (two malloc arenas, `malloc_trim`). A server with 104 subscriptions went from 363 to 107 MB in a 25-minute side-by-side run
 - **Restarting the server** no longer re-reads every subscribed channel: the subscription feed, with each video's length, is kept in `feed.json` next to the library and read back at startup, so the feed shows at once and only channels with new videos are asked again (a saved feed older than 7 days is ignored)
 
