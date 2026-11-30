@@ -43,6 +43,7 @@ import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
 import platform.AVFoundation.AVLayerVideoGravityResizeAspect
+import platform.AVFoundation.AVLayerVideoGravityResizeAspectFill
 import platform.AVKit.AVPictureInPictureController
 import platform.AVFoundation.AVMediaCharacteristicAudible
 import platform.AVFoundation.AVMediaSelectionOption
@@ -358,6 +359,8 @@ class IosPlayer : VideoPlayer {
     }
 
     override fun setLoop(on: Boolean) { opts = opts.copy(loop = on) }
+    /** Fill screen: the picture covers the whole screen, its edges cut instead of black bars */
+    override fun setZoom(on: Boolean) { picture.fill(on) }
 
     override fun setReadAhead(long: Boolean) {
         // 0 lets AVPlayer choose (a few seconds to a minute)
@@ -447,6 +450,8 @@ private class PlayerView(player: AVPlayer) : UIView(frame = CGRectMake(0.0, 0.0,
         layer.addSublayer(picture)
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
     }
+
+    fun fill(on: Boolean) { picture.videoGravity = if (on) AVLayerVideoGravityResizeAspectFill else AVLayerVideoGravityResizeAspect }
 
     override fun layoutSubviews() {
         super.layoutSubviews()

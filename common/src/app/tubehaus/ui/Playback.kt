@@ -112,6 +112,8 @@ class Playback(private val app: AppState) {
     /** "Loop video": this one plays again from the start; off again for the next video */
     var loop by mutableStateOf(false)
         private set
+    /** full screen only: the picture fills the screen, its edges cut off (spread two fingers, or the menu); stays on from video to video until full screen ends */
+    var fillScreen by mutableStateOf(false)
     /** the sleep timer: when it pauses (epoch ms), [END] for the end of this video, 0 when off */
     var sleepAt by mutableStateOf(0L)
         private set
@@ -366,6 +368,18 @@ class Playback(private val app: AppState) {
         player.setHeight(height)
     }
 
+    /** Settings' quality or codec changed: the video playing now follows at once (#166); a quality picked in the
+     *  player stays across a codec change */
+    fun settingsChanged(keepHeight: Boolean) {
+        val s = stream ?: return
+        if (s.live || s.video.isEmpty()) return
+        val st = player.state.value
+        val h = if (keepHeight) st.height else 0
+        codecFor = null
+        replay(st.positionMs, autoplay = st.playing || st.buffering)
+        if (h > 0) player.setHeight(h)
+    }
+
     fun replay(posMs: Long, autoplay: Boolean = true) {
         val s = stream ?: return
         endHandled = false
@@ -374,13 +388,13 @@ class Playback(private val app: AppState) {
 
     private fun start(s: Stream, startSec: Long?, autoplay: Boolean = true) {
         val set = store.settings.value
-        val cap = if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight
+        val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
         val choice = captionChoice(s)
         player.load(
             s,
             PlayOptions(
                 startMs = (startSec ?: 0) * 1000,
-                maxHeight = if (cap <= 0) Int.MAX_VALUE else cap,
+                maxHeight = cap,
                 autoplay = autoplay,
                 speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
                 audioOnly = music && set.musicAudioOnly && !withVideo,
@@ -708,3 +722,11 @@ fun SongMeta.song() = Song(id, title, artist, artistId, album, albumId, len, art
 
 /** how long a suggested next video is counted down on the player before it starts */
 const val UP_NEXT_MS = 5000L
+
+/** the quality cap [q] (1080 for 1080p; 0: none) as a frame height for [s]: a quality names a picture's short
+ *  side, so a vertical one (a Short at 1080p is 1080x1920) may be as tall as its shape makes it */
+fun heightCap(s: Stream, q: Int): Int {
+    if (q <= 0) return Int.MAX_VALUE
+    val f = s.video.filter { it.width > 0 && it.height > it.width }.maxByOrNull { it.height } ?: return q
+    return q * f.height / f.width
+}
