@@ -226,8 +226,28 @@ export async function watch(page, m, alive) {
       const msg = up ? $t("예정된 라이브 방송이에요. {0} 시작해요", new Intl.RelativeTimeFormat(LOCALE).format(+up[1], up[2].toLowerCase()))
         : soon ? $t("곧 시작하는 라이브 방송이에요")
         : e.status === 500 || e.status === 502 ? $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.") : e.message;
-      player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
       $(".w-info", page).innerHTML = "";
+      // in a playlist (or the queue): one video that won't play (age-restricted, removed, private) doesn't stop the
+      // rest; the next one starts after a moment (#138)
+      if (listId && !up && !soon && e.status !== 500 && e.status !== 502) {      // not when the server or YouTube is down
+        let pl = null;
+        try { pl = listId === "QUEUE" ? { id: "QUEUE", videos: queue.get().map(normVideo) } : await loadPlaylist(listId); } catch { }
+        if (!alive()) return;
+        const at = pl ? pl.videos.findIndex((x) => x.id === id) : -1;
+        const i = (at >= 0 ? at : index) + 1;
+        if (pl && i < pl.videos.length) {
+          const href = `/watch?v=${pl.videos[i].id}&list=${encodeURIComponent(pl.id)}&index=${i + 1}`;
+          const timer = setTimeout(() => { if (alive() && location.search.includes(`v=${id}`)) goWatch(href); }, 4000);
+          player.showErr(`${msg} · ${$t("다음 영상으로 넘어가요")}`, $t("다음 영상"), () => { clearTimeout(timer); goWatch(href); });
+          return;
+        }
+      }
+      // age-restricted: YouTube plays those only to a signed-in account, so the button opens the video there
+      if (/\bage\b/i.test(e.message || "")) {
+        player.showErr(msg, $t("YouTube에서 보기"), () => window.open(`https://www.youtube.com/watch?v=${id}`, "_blank", "noopener"));
+        return;
+      }
+      player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
       return;
     }
     if (!alive()) return;

@@ -11,7 +11,16 @@ export const state = {
   libReady: null,
   route: "",
   hidden: new Set(local.get("hidden", [])),
+  blockedCh: local.get("blockedCh", {}),       // channels whose videos are never shown, id -> name (#139)
 };
+
+// a channel hidden everywhere but on its own page (Settings -> My data gives it back)
+export function blockChannel(id, name, on = true) {
+  if (!id) return;
+  if (on) state.blockedCh[id] = name || id;
+  else delete state.blockedCh[id];
+  local.set("blockedCh", state.blockedCh);
+}
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
 export function loadLib() {
@@ -148,7 +157,8 @@ export function chAvatar(v) {
 
 // kind: grid | row (search results / history) | compact (related videos) | short
 export function card(v, kind = "grid", extra = "") {
-  if (!v || !v.id || state.hidden.has(v.id) || (v.short && settings.calm)) return "";
+  if (!v || !v.id || state.hidden.has(v.id) || (v.short && (settings.calm || settings.hideShorts))) return "";
+  if (v.authorId && state.blockedCh[v.authorId] && state.route !== "channel") return "";
   const href = v.short ? `/shorts/${v.id}` : `/watch?v=${v.id}${extra}`;
   const by = v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by">${esc(v.author)}</span>`;
   const more = `<button class="dots" data-menu="${esc(v.id)}" aria-label="${$t("작업 메뉴")}">${icon("more")}</button>`;
@@ -264,6 +274,7 @@ export function videoMenu(anchor, v, ctx = {}) {
     ctx.pl ? mi("unpl", "trash", $t("재생목록에서 삭제")) : "",
     ctx.home ? mi("hide", "close", $t("관심 없음")) : "",
     v.authorId ? mi("chan", "account", $t("채널로 이동")) : "",
+    v.authorId && !state.lib.subs[v.authorId] ? mi("block", "close", $t("채널 추천 안함")) : "",
   ].join("");
   popup(anchor, items, async (a) => {
     if (a === "queue") queue.add(v);
@@ -279,6 +290,11 @@ export function videoMenu(anchor, v, ctx = {}) {
       local.set("hidden", [...state.hidden].slice(-2000));
       anchor.closest(".card")?.remove();
       toast($t("동영상이 삭제됨"), $t("실행취소"), () => { state.hidden.delete(v.id); local.set("hidden", [...state.hidden]); render(); });
+    }
+    if (a === "block") {
+      blockChannel(v.authorId, v.author);
+      document.querySelectorAll(".card[data-vid]").forEach((c) => { if (c.querySelector(`a.by[href="/channel/${CSS.escape(v.authorId)}"]`)) c.remove(); });
+      toast($t("이 채널 영상은 이제 보이지 않아요"), $t("실행취소"), () => { blockChannel(v.authorId, v.author, false); render(); });
     }
     if (a === "unhist") {
       await lib("hist/del", { method: "POST", body: { id: v.id } }).catch(() => { });

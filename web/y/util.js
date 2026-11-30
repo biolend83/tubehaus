@@ -95,6 +95,7 @@ const DEFAULTS = {
   annotations: true,
   trTitles: false,        // video titles written in another script, shown in the interface language (asked through the server)
   hideMusic: false,       // no Music tab
+  hideShorts: false,      // no Shorts tab, shelf or Shorts in lists (#143)
   hideLogo: false,        // no logo in the top bar and the side menu
   soundNorm: true,        // loudness matching: loud videos and songs turned down to YouTube's level
   soundVideo: false,      // the equalizer and effects for videos too (not only music)
