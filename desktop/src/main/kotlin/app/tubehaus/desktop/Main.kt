@@ -14,10 +14,14 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import java.awt.GraphicsEnvironment
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -43,6 +47,10 @@ import java.net.URI
 
 private val home = System.getProperty("user.home")
 val isMac = System.getProperty("os.name").startsWith("Mac")
+
+/** picture in picture: the small window's size (dp) */
+private const val PIP_W = 480
+private const val PIP_H = 300
 
 /** Linux: $XDG_CONFIG_HOME or ~/.config (in the Flatpak, ~/.var/app/<id>/config: the sandbox can't write to ~/.config) */
 private val linuxConfig = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.config"
@@ -74,6 +82,8 @@ class DesktopPlatform : Platform {
     override val nearby: app.tubehaus.ui.Nearby by lazy { app.tubehaus.cast.Lan() }
     var window: WindowState? = null
     var frame: Frame? = null
+    /** this window's pages and player, for picture in picture */
+    var appState: AppState? = null
     /** opens another window of the app with a video (set by [startApp]) */
     var onNewWindow: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
     override fun newWindow(v: app.tubehaus.engine.Video, queue: List<app.tubehaus.engine.Video>) = onNewWindow?.invoke(v, queue) ?: false
@@ -123,7 +133,46 @@ class DesktopPlatform : Platform {
     // how the window was before full screen (maximized, most of the time): it goes back to that, not to a small window (#133)
     private var beforeFull: WindowPlacement? = null
 
+    // picture in picture: the window itself becomes a small one at the bottom right, over every other window,
+    // with only the video in it (libmpv draws into this window, so the video can't move to another one).
+    // Leaving full screen (Esc, the button, a double click) brings the window back as it was.
+    override val canPip: Boolean get() = !tv
+    private var beforePip: Triple<WindowPlacement, DpSize, WindowPosition>? = null
+    private var pipOn by androidx.compose.runtime.mutableStateOf(false)
+    override val inPip: Boolean get() = pipOn
+
+    override fun startPip() {
+        val w = window ?: return
+        val a = appState ?: return
+        if (beforePip != null) return
+        if (a.fullscreen) a.setFull(false)
+        beforePip = Triple(w.placement, w.size, w.position)
+        val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        w.placement = WindowPlacement.Floating
+        w.size = DpSize(PIP_W.dp, PIP_H.dp)
+        w.position = WindowPosition((area.x + area.width - PIP_W - 24).dp, (area.y + area.height - PIP_H - 24).dp)
+        frame?.isAlwaysOnTop = true
+        pipOn = true
+        a.fullscreen = true
+    }
+
+    /** back from picture in picture to the window as it was; false when it wasn't in it */
+    private fun endPip(): Boolean {
+        val (placement, size, position) = beforePip ?: return false
+        beforePip = null
+        pipOn = false
+        frame?.isAlwaysOnTop = false
+        window?.let { w ->
+            w.placement = WindowPlacement.Floating
+            w.size = size
+            w.position = position
+            w.placement = placement
+        }
+        return true
+    }
+
     override fun setFullscreen(on: Boolean) {
+        if (endPip() && !on) return
         // the title bar and borders come off and the window covers the monitor; Java's own full screen keeps the title bar
         val f = frame
         if (f != null && WinFrame.fullscreen(f, on)) return
@@ -227,6 +276,7 @@ private fun startApp() {
     app.tubehaus.engine.YouTube.prewarm(4_000)
     app.tubehaus.engine.Sabr.only = System.getenv("TUBEHAUS_SABR_ONLY") != null
     val state = AppState(platform, Store(platform.dataDir))
+    platform.appState = state
     // macOS Control Center and the media keys: what plays and its buttons
     MacMediaControls(state, File(platform.cacheDir.toString(), "nowplaying")).start()
     // Windows: the keyboard's media keys (play/pause, next, previous)
@@ -236,7 +286,7 @@ private fun startApp() {
     var open: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
     open = { v, q ->
         val p = DesktopPlatform().also { it.onNewWindow = open }
-        extras.add(Extra(p, AppState(p, state.store, state), v, q))
+        extras.add(Extra(p, AppState(p, state.store, state).also { p.appState = it }, v, q))
         true
     }
     platform.onNewWindow = open
@@ -248,6 +298,8 @@ private fun startApp() {
         )
         platform.window = ws
         AppWindow(state, platform, ws, "TubeHaus") {
+            // the close button of the small window only closes picture in picture: the window comes back as it was
+            if (platform.inPip) { state.setFull(false); return@AppWindow }
             val max = ws.placement == WindowPlacement.Maximized
             val sz = ws.size
             state.store.settings.update { it.copy(winMax = max, winW = if (max || ws.placement == WindowPlacement.Fullscreen) it.winW else sz.width.value.toInt(), winH = if (max || ws.placement == WindowPlacement.Fullscreen) it.winH else sz.height.value.toInt()) }

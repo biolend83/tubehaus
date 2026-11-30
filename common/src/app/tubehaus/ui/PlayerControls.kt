@@ -828,7 +828,8 @@ private fun MouseOverlay(
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
+                // picture in picture has no back arrow: the window's close button, Esc or a double click leave it
+                if (!app.platform.inPip) IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
                 Text(
                     app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -868,6 +869,9 @@ private fun MouseOverlay(
                     modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp))
                 CastButton(app, iconSize = 26)
                 CaptionsButton(app, st) {}
+                // the computer: picture in picture, the window made small over the others (not while full screen)
+                if (app.platform.canPip && !fullscreen && app.casting.link == null)
+                    Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() }
                 Box {
                     Bar(Sym.Settings.fill, tr("Settings")) { setSettings(!settings) }
                     DropdownMenu(settings, { setSettings(false) }) {
