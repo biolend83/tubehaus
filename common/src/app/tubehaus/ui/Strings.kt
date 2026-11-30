@@ -44,6 +44,16 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Your order" to "내가 정한 순서",
+    "Longest first" to "긴 영상부터",
+    "Shortest first" to "짧은 영상부터",
+    "Add all to queue" to "모두 대기열에 추가",
+    "Save all for offline" to "모두 오프라인 저장",
+    "Remove watched videos" to "본 영상 지우기",
+    "Added {n} videos to the queue" to "영상 {n}개를 대기열에 추가했어요",
+    "Search this list" to "이 목록에서 검색",
+    "Remove {n} watched videos from this list?" to "본 영상 {n}개를 이 목록에서 지울까요?",
+    "Videos you've watched to the end. They stay in your history." to "끝까지 본 영상이에요. 시청 기록에는 그대로 남아요.",
     "Join us on Discord" to "디스코드에서 만나요",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus 디스코드 서버가 있어요. 도움을 묻고, 버그를 알리고, 기능을 제안하고, 새 버전 소식을 먼저 들을 수 있어요. 아직 작은 곳이라 거기서 하는 말이 앱을 바꿔요.",
     "Join" to "참여하기",
@@ -864,6 +874,16 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Your order" to "Tu orden",
+    "Longest first" to "Más largos primero",
+    "Shortest first" to "Más cortos primero",
+    "Add all to queue" to "Añadir todo a la cola",
+    "Save all for offline" to "Guardar todo sin conexión",
+    "Remove watched videos" to "Quitar vídeos vistos",
+    "Added {n} videos to the queue" to "Se añadieron {n} vídeos a la cola",
+    "Search this list" to "Buscar en esta lista",
+    "Remove {n} watched videos from this list?" to "¿Quitar {n} vídeos vistos de esta lista?",
+    "Videos you've watched to the end. They stay in your history." to "Vídeos que viste hasta el final. Siguen en tu historial.",
     "Join us on Discord" to "Únete a nosotros en Discord",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus tiene un servidor de Discord: pide ayuda, informa de un error, sugiere una función y entérate antes que nadie de las nuevas versiones. Todavía es pequeño, así que lo que digas allí da forma a la app.",
     "Join" to "Unirme",
@@ -1588,6 +1608,16 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Your order" to "自分の並び順",
+    "Longest first" to "長い順",
+    "Shortest first" to "短い順",
+    "Add all to queue" to "すべてキューに追加",
+    "Save all for offline" to "すべてオフライン保存",
+    "Remove watched videos" to "視聴済みの動画を削除",
+    "Added {n} videos to the queue" to "{n} 本の動画をキューに追加しました",
+    "Search this list" to "このリスト内を検索",
+    "Remove {n} watched videos from this list?" to "視聴済みの動画 {n} 本をこのリストから削除しますか？",
+    "Videos you've watched to the end. They stay in your history." to "最後まで見た動画です。再生履歴には残ります。",
     "Join us on Discord" to "Discordに参加しませんか",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHausにはDiscordサーバーがあります。質問、バグ報告、機能の提案ができ、新しいバージョンの情報もいち早く届きます。まだ小さなコミュニティなので、そこでの声がアプリを形作ります。",
     "Join" to "参加する",
@@ -2312,6 +2342,16 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Your order" to "Eigene Reihenfolge",
+    "Longest first" to "Längste zuerst",
+    "Shortest first" to "Kürzeste zuerst",
+    "Add all to queue" to "Alle zur Warteschlange",
+    "Save all for offline" to "Alle offline speichern",
+    "Remove watched videos" to "Angesehene Videos entfernen",
+    "Added {n} videos to the queue" to "{n} Videos zur Warteschlange hinzugefügt",
+    "Search this list" to "In dieser Liste suchen",
+    "Remove {n} watched videos from this list?" to "{n} angesehene Videos aus dieser Liste entfernen?",
+    "Videos you've watched to the end. They stay in your history." to "Videos, die du bis zum Ende angesehen hast. Sie bleiben in deinem Verlauf.",
     "Join us on Discord" to "Komm zu uns auf Discord",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus hat einen Discord-Server: Hilfe bekommen, Fehler melden, Funktionen vorschlagen und als Erste von neuen Versionen hören. Er ist noch klein, also prägt, was du dort sagst, die App.",
     "Join" to "Beitreten",
@@ -3036,6 +3076,16 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Your order" to "自定义顺序",
+    "Longest first" to "最长优先",
+    "Shortest first" to "最短优先",
+    "Add all to queue" to "全部加入队列",
+    "Save all for offline" to "全部离线保存",
+    "Remove watched videos" to "移除已看完的视频",
+    "Added {n} videos to the queue" to "已将 {n} 个视频加入队列",
+    "Search this list" to "在此列表中搜索",
+    "Remove {n} watched videos from this list?" to "要从此列表中移除 {n} 个已看完的视频吗？",
+    "Videos you've watched to the end. They stay in your history." to "这些是你已看完的视频。它们仍保留在观看记录中。",
     "Join us on Discord" to "加入我们的 Discord",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus 有一个 Discord 服务器：寻求帮助、报告错误、提出功能建议，并第一时间了解新版本。社区还很小，你在那里说的话会影响这个应用。",
     "Join" to "加入",
@@ -3760,6 +3810,16 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Your order" to "Sua ordem",
+    "Longest first" to "Mais longos primeiro",
+    "Shortest first" to "Mais curtos primeiro",
+    "Add all to queue" to "Adicionar tudo à fila",
+    "Save all for offline" to "Salvar tudo offline",
+    "Remove watched videos" to "Remover vídeos assistidos",
+    "Added {n} videos to the queue" to "{n} vídeos adicionados à fila",
+    "Search this list" to "Pesquisar nesta lista",
+    "Remove {n} watched videos from this list?" to "Remover {n} vídeos assistidos desta lista?",
+    "Videos you've watched to the end. They stay in your history." to "Vídeos que você assistiu até o fim. Eles continuam no seu histórico.",
     "Join us on Discord" to "Junte-se a nós no Discord",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "O TubeHaus tem um servidor no Discord: peça ajuda, relate um erro, sugira um recurso e saiba das novas versões antes de todos. Ainda é pequeno, então o que você diz lá molda o app.",
     "Join" to "Entrar",
@@ -4484,6 +4544,16 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Your order" to "Votre ordre",
+    "Longest first" to "Les plus longues d'abord",
+    "Shortest first" to "Les plus courtes d'abord",
+    "Add all to queue" to "Tout ajouter à la file",
+    "Save all for offline" to "Tout enregistrer hors ligne",
+    "Remove watched videos" to "Retirer les vidéos regardées",
+    "Added {n} videos to the queue" to "{n} vidéos ajoutées à la file",
+    "Search this list" to "Rechercher dans cette liste",
+    "Remove {n} watched videos from this list?" to "Retirer {n} vidéos regardées de cette liste ?",
+    "Videos you've watched to the end. They stay in your history." to "Vidéos regardées jusqu'au bout. Elles restent dans votre historique.",
     "Join us on Discord" to "Rejoignez-nous sur Discord",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus a un serveur Discord : demandez de l'aide, signalez un bug, proposez une fonction et découvrez les nouvelles versions en premier. Il est encore petit, alors ce que vous y dites façonne l'app.",
     "Join" to "Rejoindre",
@@ -5208,6 +5278,16 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Your order" to "Ваш порядок",
+    "Longest first" to "Сначала длинные",
+    "Shortest first" to "Сначала короткие",
+    "Add all to queue" to "Всё в очередь",
+    "Save all for offline" to "Сохранить всё офлайн",
+    "Remove watched videos" to "Убрать просмотренные",
+    "Added {n} videos to the queue" to "В очередь добавлено видео: {n}",
+    "Search this list" to "Поиск в этом списке",
+    "Remove {n} watched videos from this list?" to "Убрать из списка просмотренные видео ({n})?",
+    "Videos you've watched to the end. They stay in your history." to "Видео, досмотренные до конца. В истории они останутся.",
     "Join us on Discord" to "Присоединяйтесь к нам в Discord",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "У TubeHaus есть сервер в Discord: спросите совета, сообщите об ошибке, предложите функцию и первыми узнавайте о новых версиях. Он пока небольшой, поэтому ваши слова там влияют на приложение.",
     "Join" to "Присоединиться",
@@ -5932,6 +6012,16 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Your order" to "आपका क्रम",
+    "Longest first" to "पहले लंबे वीडियो",
+    "Shortest first" to "पहले छोटे वीडियो",
+    "Add all to queue" to "सभी को कतार में जोड़ें",
+    "Save all for offline" to "सभी को ऑफ़लाइन सेव करें",
+    "Remove watched videos" to "देखे गए वीडियो हटाएं",
+    "Added {n} videos to the queue" to "{n} वीडियो कतार में जोड़े गए",
+    "Search this list" to "इस सूची में खोजें",
+    "Remove {n} watched videos from this list?" to "इस सूची से देखे गए {n} वीडियो हटाएं?",
+    "Videos you've watched to the end. They stay in your history." to "ये वीडियो आपने अंत तक देखे हैं। ये आपके इतिहास में बने रहेंगे।",
     "Join us on Discord" to "Discord पर हमसे जुड़ें",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus का एक Discord सर्वर है: मदद माँगें, बग बताएँ, फ़ीचर सुझाएँ और नए वर्शन की खबर सबसे पहले पाएँ। यह अभी छोटा है, इसलिए वहाँ आपकी बात ऐप को आकार देती है।",
     "Join" to "जुड़ें",
@@ -6656,6 +6746,16 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Your order" to "Urutan Anda",
+    "Longest first" to "Terpanjang dulu",
+    "Shortest first" to "Terpendek dulu",
+    "Add all to queue" to "Tambahkan semua ke antrean",
+    "Save all for offline" to "Simpan semua untuk offline",
+    "Remove watched videos" to "Hapus video yang sudah ditonton",
+    "Added {n} videos to the queue" to "{n} video ditambahkan ke antrean",
+    "Search this list" to "Cari di daftar ini",
+    "Remove {n} watched videos from this list?" to "Hapus {n} video yang sudah ditonton dari daftar ini?",
+    "Videos you've watched to the end. They stay in your history." to "Video yang sudah Anda tonton sampai habis. Video tetap ada di histori Anda.",
     "Join us on Discord" to "Gabung dengan kami di Discord",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus punya server Discord: minta bantuan, laporkan bug, usulkan fitur, dan dengar kabar versi baru lebih dulu. Masih kecil, jadi apa yang kamu sampaikan di sana ikut membentuk aplikasi ini.",
     "Join" to "Gabung",
@@ -7380,6 +7480,16 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Your order" to "Kendi sıranız",
+    "Longest first" to "Önce en uzunlar",
+    "Shortest first" to "Önce en kısalar",
+    "Add all to queue" to "Tümünü sıraya ekle",
+    "Save all for offline" to "Tümünü çevrimdışı kaydet",
+    "Remove watched videos" to "İzlenen videoları kaldır",
+    "Added {n} videos to the queue" to "{n} video sıraya eklendi",
+    "Search this list" to "Bu listede ara",
+    "Remove {n} watched videos from this list?" to "İzlenen {n} video bu listeden kaldırılsın mı?",
+    "Videos you've watched to the end. They stay in your history." to "Sonuna kadar izlediğiniz videolar. Geçmişinizde kalmaya devam ederler.",
     "Join us on Discord" to "Discord'da bize katılın",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus'un bir Discord sunucusu var: yardım isteyin, hata bildirin, özellik önerin ve yeni sürümlerden ilk siz haberdar olun. Henüz küçük, bu yüzden orada söyledikleriniz uygulamayı şekillendiriyor.",
     "Join" to "Katıl",
@@ -8241,6 +8351,16 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Your order" to "আপনার ক্রম",
+    "Longest first" to "আগে দীর্ঘতম",
+    "Shortest first" to "আগে ক্ষুদ্রতম",
+    "Add all to queue" to "সব সারিতে যোগ করুন",
+    "Save all for offline" to "সব অফলাইনে সেভ করুন",
+    "Remove watched videos" to "দেখা ভিডিও সরান",
+    "Added {n} videos to the queue" to "{n}টি ভিডিও সারিতে যোগ হয়েছে",
+    "Search this list" to "এই তালিকায় খুঁজুন",
+    "Remove {n} watched videos from this list?" to "এই তালিকা থেকে দেখা {n}টি ভিডিও সরাবেন?",
+    "Videos you've watched to the end. They stay in your history." to "যে ভিডিওগুলো আপনি শেষ পর্যন্ত দেখেছেন। এগুলো আপনার ইতিহাসে থেকে যাবে।",
     "Join us on Discord" to "Discord-এ আমাদের সাথে যোগ দিন",
     "TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app." to "TubeHaus-এর একটি Discord সার্ভার আছে: সাহায্য চান, বাগ জানান, ফিচারের পরামর্শ দিন আর নতুন সংস্করণের খবর সবার আগে পান। এটা এখনও ছোট, তাই সেখানে আপনার কথা অ্যাপটিকে গড়ে তোলে।",
     "Join" to "যোগ দিন",
