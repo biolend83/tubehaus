@@ -23,6 +23,8 @@ interface Platform {
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
     val player: VideoPlayer
+    /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
+    fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
     /** Google Cast: the TVs on this Wi-Fi to send videos to (Android, the desktop); null where there is none */
     val caster: Caster? get() = null
     /** the other TubeHaus apps on this Wi-Fi (ui/Nearby.kt); null where there is none */
@@ -48,6 +50,8 @@ interface Platform {
     /** lets the user pick one file or several; calls [done] with each one's name and text (none when cancelled) */
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) = openTextFile { t -> done(if (t == null) emptyList() else listOf("" to t)) }
     fun setFullscreen(on: Boolean)
+    /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
+    fun fullscreenPortrait(portrait: Boolean) {}
     /**
      * Downloads [url] (an app update) and opens the system installer; false when this platform
      * can't, and the release page is opened instead.
@@ -189,6 +193,8 @@ interface VideoPlayer {
     fun setBufferMb(mb: Int) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
+    /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */
+    fun setCaptionLift(up: Boolean) {}
     /** the desktop: the sound outputs to choose from, as (name, description); empty where the system picks */
     fun audioDevices(): List<Pair<String, String>> = emptyList()
     /** one of [audioDevices]; "" = the system's default */

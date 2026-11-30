@@ -42,6 +42,10 @@ sealed interface Screen {
     data class Topic(val key: String) : Screen
     /** the music tab: search, recent songs, albums and artists */
     data object Music : Screen
+    /** the music tab's search on a page of its own (the phone's opened-up bar) */
+    data object MusicSearch : Screen
+    /** the songs you liked and played, the albums and artists you opened */
+    data object MusicLibrary : Screen
     /** what is playing as music: the cover, the lyrics, the queue */
     data object NowPlaying : Screen
     data class Album(val id: String, val title: String = "") : Screen
@@ -50,6 +54,8 @@ sealed interface Screen {
     data class SettingsPage(val key: String) : Screen
     /** Settings → Wellbeing: watch time by day, channel and month */
     data object Stats : Screen
+    /** the TV home's recommendations as a page of their own, more coming as you go down */
+    data object Recommended : Screen
 }
 
 /** the screens a tab opens: going to one starts over from it (Music and Live are tabs at the top on phones) */
@@ -200,6 +206,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** how the last page change went, for its animation: 1 forward, -1 back, 0 to a tab */
     var lastMove = 0
+    /** Android 14+'s back gesture under way (predictive back): 0..1 how far, and from which side; the page shrinks to it */
+    var backPeek by mutableStateOf(0f)
+    var backFromRight by mutableStateOf(false)
     /** counts taps on the tab that is already open: its list goes back to the top (Refreshable) */
     var reselect by androidx.compose.runtime.mutableIntStateOf(0)
         private set
@@ -237,6 +246,17 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         stack.add(s)
     }
 
+    /**
+     * Opens [s] as one of the pages of the tab [root] (the phone's opened-up bar): the tab stays
+     * underneath, so Back from it returns to the tab.
+     */
+    fun goUnder(root: Screen, s: Screen) {
+        if (s == root) { go(root); return }
+        ahead.clear()
+        lastMove = if (stack.firstOrNull() == root) 1 else 0
+        stack.clear(); stack.add(root); stack.add(s)
+    }
+
     /** false when there is nowhere to go back to (the app may close) */
     /** the TV's pages: Back first moves to the menu, and on Home asks to be pressed again (TvApp) */
     var tvBack: (() -> Boolean)? = null
@@ -256,6 +276,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     fun setFull(on: Boolean) {
         fullscreen = on
+        if (on) platform.fullscreenPortrait(playback.stream?.video?.maxByOrNull { it.height }?.let { it.height > it.width } == true)
         platform.setFullscreen(on)
     }
 

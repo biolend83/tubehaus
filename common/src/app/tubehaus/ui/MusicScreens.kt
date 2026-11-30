@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.ui.unit.sp
@@ -60,9 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.blur
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -190,9 +193,12 @@ private var picks: List<Song> = emptyList()
 private var lastTerm = ""
 private var lastResults: MusicResults? = null
 
-/** The music tab: a search over songs, artists and albums; what you played and opened. */
+/**
+ * The music tab: a search over songs, artists and albums; what you played and opened.
+ * [searchPage]: the search on its own (the phone's opened-up bar): the box at the top, your recent searches under it.
+ */
 @Composable
-fun MusicScreen(app: AppState) {
+fun MusicScreen(app: AppState, searchPage: Boolean = false) {
     var q by rememberSaveable { mutableStateOf(lastTerm) }
     var term by rememberSaveable { mutableStateOf(lastTerm) }
     var res by remember { mutableStateOf(lastResults.takeIf { term.isNotEmpty() && term == lastTerm }) }
@@ -223,13 +229,63 @@ fun MusicScreen(app: AppState) {
                     trailing = { IconButton(onClick = { submit(q) }) { Icon(Sym.Search.outline, tr("Search")) } },
                 )
             }
-            if (term.isNotEmpty()) box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            if (term.isNotEmpty() || searchPage) box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             when {
+                term.isEmpty() && searchPage -> RecentMusicSearches(md.searches) { submit(it) }
                 term.isEmpty() -> MusicHome(app, md.recent.map { it.song() }, md.opened.map { it.card() }, md.searches,
                     md.liked.map { it.song() }, { submit(it) }, box)
                 busy && res == null -> Busy(Modifier.fillMaxWidth().padding(32.dp))
                 failed && res == null -> Problem(tr("Couldn't search. Check the connection and try again.")) { attempt++ }
                 else -> res?.let { r -> MusicResultsList(app, r) }
+            }
+        }
+    }
+}
+
+/** the search page before you type: what you looked for lately, newest first */
+@Composable
+private fun RecentMusicSearches(searches: List<String>, search: (String) -> Unit) {
+    if (searches.isEmpty()) { Empty(tr("Songs, artists, albums")); return }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { SectionTitle(tr("Recent searches")) }
+        items(searches.take(30)) { t ->
+            Row(Modifier.fillMaxWidth().clickable { search(t) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Sym.History.outline, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t, Modifier.weight(1f).padding(start = 16.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** The music library: the songs you liked and the ones you played, the albums and artists you opened. */
+@Composable
+fun MusicLibraryScreen(app: AppState) {
+    val md by app.store.music.state.collectAsState()
+    val liked = md.liked.map { it.song() }
+    val recent = md.recent.map { it.song() }
+    val opened = md.opened.map { it.card() }
+    if (liked.isEmpty() && recent.isEmpty() && opened.isEmpty()) { Empty(tr("Find a song you want to hear")); return }
+    Narrow {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (opened.isNotEmpty()) item { CardShelf(app, tr("Albums and artists you opened"), opened) }
+            if (liked.isNotEmpty()) {
+                item {
+                    HomeSection(tr("Liked songs"), "${liked.size}", end = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton(tr("Play all"), Sym.PlayArrow.fill, height = 36.dp) { app.playback.playSongs(liked, 0) }
+                            PillButton(tr("Shuffle"), Sym.Shuffle.fill, height = 36.dp) { app.playback.playSongs(liked, 0, shuffled = true) }
+                        }
+                    })
+                }
+                itemsIndexed(liked, key = { _, s -> "l" + s.id }) { i, s -> SongRow(app, s) { app.playback.playSongs(liked, i) } }
+            }
+            if (recent.isNotEmpty()) {
+                item {
+                    HomeSection(tr("Listen again"), "${recent.size}", end = {
+                        PillButton(tr("Play all"), Sym.PlayArrow.fill, height = 36.dp) { app.playback.playSongs(recent.take(100), 0) }
+                    })
+                }
+                itemsIndexed(recent.take(100), key = { _, s -> "r" + s.id }) { i, s -> SongRow(app, s) { app.playback.playRadio(recent[i]) } }
             }
         }
     }
@@ -549,7 +605,8 @@ private var lyricsCached by mutableStateOf(0)
  * for that wasn't before).
  */
 @Composable
-fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier = Modifier) {
+fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier = Modifier,
+                  style: androidx.compose.ui.text.TextStyle? = null, color: Color = Color.Unspecified, lines: Int = 1) {
     LaunchedEffect(s.id, lyricsWanted) {
         if (!lyricsWanted || lyricsCache.containsKey(s.id)) return@LaunchedEffect
         lyricsCache[s.id] = runCatching { Lyrics.find(s) }.getOrNull(); lyricsCached++
@@ -567,7 +624,8 @@ fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier =
         (androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.standard)) { it } + androidx.compose.animation.fadeIn(tween(Motion.MEDIUM))) togetherWith
             (androidx.compose.animation.slideOutVertically(tween(Motion.MEDIUM, easing = Motion.standard)) { -it } + androidx.compose.animation.fadeOut(tween(Motion.SHORT)))
     }, label = "mini lyric") { t ->
-        Text(t, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(t, style = style ?: MaterialTheme.typography.bodySmall, color = color.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant },
+            maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -683,39 +741,232 @@ fun NowPlayingScreen(app: AppState) {
             translationY = drop.value
             alpha = 1f - (drop.value / tall).coerceIn(0f, 1f) * 0.6f
         }) {
-        CoverGlow(s)
-        Column(Modifier.fillMaxSize()) {
-            NowTop(app, s, pullDown)
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val wide = maxWidth > 760.dp
-                androidx.compose.runtime.SideEffect { wideNow = wide }
-                if (wide) Row(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, bottom = 32.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+        val tone = rememberCoverTone(s)
+        NowBackdrop(tone)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth > 760.dp
+            androidx.compose.runtime.SideEffect { wideNow = wide }
+            val viewH = maxHeight
+            if (wide) Column(Modifier.fillMaxSize()) {
+                NowTop(app, s, pullDown)
+                Row(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, bottom = 32.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { SongPanel(app, s, big = true, cover = coverDrag.then(coverLook), peek = peek) }
                     Column(Modifier.weight(1f).widthIn(max = 470.dp).fillMaxHeight().clip(RoundedCornerShape(28.dp))
                         .background(c.background.copy(alpha = 0.55f)).padding(8.dp)) {
                         NowTabs(tab) { tab = it }
                         Box(Modifier.weight(1f)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s) }
                     }
-                } else Column(Modifier.fillMaxSize().padding(bottom = 10.dp)) {
-                    // the cover and the one-line song trade places with a short fade
-                    androidx.compose.animation.AnimatedContent(panel, Modifier.let { if (!panel) it.weight(1f) else it }.fillMaxWidth(),
-                        transitionSpec = {
-                            (androidx.compose.animation.fadeIn(tween(Motion.MEDIUM, delayMillis = 60)) + androidx.compose.animation.scaleIn(tween(Motion.MEDIUM, easing = Motion.emphasizedIn), initialScale = 0.94f)) togetherWith
-                                androidx.compose.animation.fadeOut(tween(Motion.SHORT))
-                        }, label = "now") { small ->
-                        if (!small) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SongPanel(app, s, big = true, cover = coverDrag.then(coverLook), peek = peek) }
-                        else SongPanel(app, s, big = false, cover = pullDown.clickable(interactionSource = null, indication = null) { panel = false })
+                }
+            } else {
+                // the phone, as Spotify's: the player fills the screen, and scrolling on brings the lyrics
+                // and what plays next as cards; the lyrics or the queue open over the whole page
+                val scroll = rememberScrollState()
+                androidx.compose.animation.AnimatedContent(panel, Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(tween(Motion.MEDIUM, delayMillis = 60)) + androidx.compose.animation.scaleIn(tween(Motion.MEDIUM, easing = Motion.emphasizedIn), initialScale = 0.96f)) togetherWith
+                            androidx.compose.animation.fadeOut(tween(Motion.SHORT))
+                    }, label = "now") { open ->
+                    if (!open) Box(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                            Column(Modifier.fillMaxWidth().height(viewH)) {
+                                NowTop(app, s, pullDown)
+                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    SongPanel(app, s, big = true, cover = coverDrag.then(coverLook), peek = peek, phone = true,
+                                        onLyrics = { tab = 1; panel = true }, onQueue = { tab = 0; panel = true })
+                                }
+                            }
+                            NowCards(app, s, tone, onLyrics = { tab = 1; panel = true }, onQueue = { tab = 0; panel = true })
+                        }
+                        // scrolled down to the cards: the song stays in a bar at the top
+                        val past = with(d) { viewH.toPx() } * 0.8f
+                        androidx.compose.animation.AnimatedVisibility(scroll.value > past,
+                            enter = androidx.compose.animation.fadeIn(tween(Motion.SHORT)) + androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { -it },
+                            exit = androidx.compose.animation.fadeOut(tween(Motion.SHORT)) + androidx.compose.animation.slideOutVertically(tween(Motion.SHORT)) { -it }) {
+                            NowStickyBar(app, s, tone) { scope.launch { scroll.animateScrollTo(0) } }
+                        }
+                    } else Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(tone) else Modifier).navigationBarsPadding()) {
+                        PanelTop(app, s) { panel = false }
+                        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s, tone) }
+                        // the lyrics opened up: the seek bar and the play button stay under them
+                        if (tab == 1) Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                                PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(s.title, "https://youtu.be/${s.id}") }
+                            }
+                            SeekRow(app)
+                            BigPlay(app, 64.dp)
+                        }
                     }
-                    Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                        NowTabs(if (panel) tab else -1) { t -> if (panel && t == tab) panel = false else { tab = t; panel = true } }
-                    }
-                    // the lyrics straight on the page, as music apps show them; the queue in a soft card
-                    if (panel) Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(24.dp))
-                        .background(if (tab == 0) c.background.copy(alpha = 0.55f) else Color.Transparent).padding(6.dp)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s) }
                 }
             }
         }
     }
+}
+
+/** the page's colour: the cover's own, fading down into the background (Spotify's player) */
+@Composable
+private fun NowBackdrop(tone: Color) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tone, 0.55f to androidx.compose.ui.graphics.lerp(tone, bg, 0.55f), 1f to bg)))
+}
+
+/** the top of the opened lyrics or queue: down puts them away; the song in the middle */
+@Composable
+private fun PanelTop(app: AppState, s: Song, close: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = close) { Icon(Sym.KeyboardArrowDown.fill, tr("Close")) }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(s.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(48.dp))
+    }
+}
+
+/** the bar that stays at the top once the page is scrolled down to the cards; a tap goes back up */
+@Composable
+private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
+    val st by app.player.state.collectAsState()
+    val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == s.id }
+    Column(Modifier.fillMaxWidth().background(tone).clickable(onClick = up)) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(s.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(s.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = { toggleSongLike(app, s) }) {
+                Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
+            }
+            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), tint = Color.White)
+            }
+        }
+        val dur = st.durationMs.coerceAtLeast(1)
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / dur).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
+        }
+    }
+}
+
+/** under the player: the lyrics as they go, what plays next and the artist, each a card */
+@Composable
+private fun NowCards(app: AppState, s: Song, tone: Color, onLyrics: () -> Unit, onQueue: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val pb = app.playback
+    val card = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LyricsCard(app, s, tone, onLyrics)
+        pb.songs.getOrNull(pb.songAt + 1)?.let { next ->
+            Column(card.background(c.surfaceContainerHigh).padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Next songs"), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    TextButton(onClick = onQueue) { Text(tr("See all"), color = accent, fontWeight = FontWeight.Bold) }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp).clip(RoundedCornerShape(8.dp)).clickable { pb.playSongAt(pb.songAt + 1) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SongCover(next, Modifier.size(60.dp))
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(next.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(next.artist, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (s.artistId.startsWith("UC")) Row(card.background(c.surfaceContainerHigh).clickable { app.go(Screen.Artist(s.artistId, s.artist)) }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(c.onSurface.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+                Icon(Sym.Person.outline, null, Modifier.size(28.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(s.artist, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Go to artist"), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            }
+            Icon(Sym.ChevronRight.outline, null)
+        }
+    }
+}
+
+/** the lyrics card: a few lines around the one being sung, in the cover's colour; a tap opens them all */
+@Composable
+private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
+    LaunchedEffect(s.id) {
+        lyricsWanted = true
+        if (lyricsCache.containsKey(s.id)) return@LaunchedEffect
+        lyricsCache[s.id] = runCatching { Lyrics.find(s) }.getOrNull(); lyricsCached++
+    }
+    val f = remember(s.id, lyricsCached) { lyricsCache[s.id] }
+    if (f == null || f.lines.isEmpty()) return
+    val st by app.player.state.collectAsState()
+    val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
+    val cur by remember(f) { androidx.compose.runtime.derivedStateOf { if (!f.synced) -1 else clock().let { t -> f.lines.indexOfLast { it.ms <= t + 150 } } } }
+    val from = (cur - 1).coerceAtLeast(0).coerceAtMost((f.lines.size - 6).coerceAtLeast(0))
+    val face = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.1f)
+    val dim = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.55f)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(face).clickable(onClick = open).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Lyrics"), Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                Icon(Sym.Fullscreen.outline, tr("Lyrics"), Modifier.size(20.dp), tint = Color.White)
+            }
+        }
+        Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (i in from until minOf(from + 6, f.lines.size)) {
+                val lit by animateFloatAsState(if (i == cur) 1f else 0f, tween(380, easing = Motion.standard))
+                Text(f.lines[i].text.ifEmpty { "♪" }, color = androidx.compose.ui.graphics.lerp(dim, Color.White, lit),
+                    fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** likes the song or takes the like back (the heart): as a liked video and a liked song */
+fun toggleSongLike(app: AppState, s: Song) {
+    val liked = app.store.lib.value.likes.any { it.id == s.id }
+    app.store.setInList("likes", s.video(), !liked)
+    app.store.likeSong(s.meta(), !liked)
+}
+
+private val toneCache = mutableMapOf<String, Color>()
+
+/**
+ * The cover's own colour, darkened so white sits on it (Spotify's player and mini player): the cover
+ * drawn tiny, its colours averaged with the vivid ones counting most. The theme's card colour until it is known.
+ */
+@Composable
+fun rememberCoverTone(s: Song?): Color {
+    val url = s?.let { it.art.ifEmpty { it.cover } }.orEmpty()
+    val fallback = MaterialTheme.colorScheme.surfaceContainerHigh
+    var tone by remember(url) { mutableStateOf(toneCache[url]) }
+    if (url.isNotEmpty() && tone == null) {
+        val ctx = coil3.compose.LocalPlatformContext.current
+        val plat = LocalPlatform.current
+        val req = remember(url) { coil3.request.ImageRequest.Builder(ctx).let { plat.readableImage(it) }.data(url).size(24, 24).memoryCacheKey("$url#tone").build() }
+        val painter = coil3.compose.rememberAsyncImagePainter(req)
+        val ps by painter.state.collectAsState()
+        val density = LocalDensity.current
+        LaunchedEffect(ps) {
+            val p = (ps as? coil3.compose.AsyncImagePainter.State.Success)?.painter ?: return@LaunchedEffect
+            val n = 12
+            val bmp = androidx.compose.ui.graphics.ImageBitmap(n, n)
+            // never let the colour pick take the app down: a picture that cannot be read just keeps the plain colour
+            val px = IntArray(n * n)
+            try { androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(density, androidx.compose.ui.unit.LayoutDirection.Ltr,
+                androidx.compose.ui.graphics.Canvas(bmp), androidx.compose.ui.geometry.Size(n.toFloat(), n.toFloat())) { with(p) { draw(size) } }; bmp.readPixels(px) } catch (e: Throwable) { toneCache[url] = fallback; tone = fallback; return@LaunchedEffect }
+            var r = 0.0; var g = 0.0; var b = 0.0; var w = 0.0
+            for (x in px) {
+                val R = (x shr 16 and 255) / 255.0; val G = (x shr 8 and 255) / 255.0; val B = (x and 255) / 255.0
+                val mx = maxOf(R, G, B); val mn = minOf(R, G, B)
+                val sat = if (mx > 0) (mx - mn) / mx else 0.0
+                val k = 0.12 + sat * sat * mx
+                r += R * k; g += G * k; b += B * k; w += k
+            }
+            r /= w; g /= w; b /= w
+            val k = 0.42 / maxOf(r, g, b, 0.05)
+            val t = Color((r * k).toFloat().coerceIn(0f, 1f), (g * k).toFloat().coerceIn(0f, 1f), (b * k).toFloat().coerceIn(0f, 1f))
+            toneCache[url] = t
+            tone = t
+        }
+    }
+    return androidx.compose.animation.animateColorAsState(tone ?: fallback, tween(Motion.LONG), label = "tone").value
 }
 
 /** the player's top: down to leave, "Now playing" and where it came from, and the menu */
@@ -745,6 +996,12 @@ private fun NowTop(app: AppState, s: Song, drag: Modifier) {
                     onClick = { more = false; app.go(Screen.Artist(s.artistId, s.artist)) })
                 DropdownMenuItem(text = { Text(tr("Share")) }, leadingIcon = { Icon(Sym.Share.outline, null) },
                     onClick = { more = false; app.share(s.title, "https://youtu.be/${s.id}") })
+                if (LocalPlatform.current.canDownload) {
+                    val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
+                    DropdownMenuItem(text = { Text(tr(if (saved) "Remove download" else "Save song for offline")) },
+                        leadingIcon = { Icon(if (saved) Sym.DownloadDone.outline else Sym.Download.outline, null) },
+                        onClick = { more = false; if (saved) app.offline.remove(s.id) else saveSong(app, s) })
+                }
             }
         }
     }
@@ -785,7 +1042,8 @@ private fun NowTabs(at: Int, pick: (Int) -> Unit) {
 
 /** the cover, the title, the seek bar and the buttons; small: one line above the lyrics or the queue */
 @Composable
-private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Modifier, peek: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null) {
+private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Modifier, peek: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null,
+                      phone: Boolean = false, onLyrics: () -> Unit = {}, onQueue: () -> Unit = {}) {
     val pb = app.playback
     val st by app.player.state.collectAsState()
     val c = MaterialTheme.colorScheme
@@ -813,7 +1071,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
     }
     // the cover as big as fits with everything under it; on a short window the rest scrolls
     BoxWithConstraints(Modifier.widthIn(max = 520.dp)) {
-    val side = minOf(maxWidth - 48.dp, maxHeight - 340.dp, 400.dp).coerceAtLeast(140.dp)
+    val side = minOf(maxWidth - 48.dp, maxHeight - (if (phone) 470.dp else 340.dp), 400.dp).coerceAtLeast(140.dp)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (pb.withVideo) {
             Box(Modifier.widthIn(max = side * 16f / 9f).fillMaxWidth().aspectRatio(16f / 9f).then(cover).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.Black)
@@ -824,8 +1082,17 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             peek?.invoke(side)
             SongCover(s, Modifier.size(side).then(cover), round = 24)
         }
+        if (phone) {
+            // the line being sung, under the cover (Spotify's); nothing when the song has no timed lyrics
+            MiniLyricLine(app, s, "", Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(min = 26.dp),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = c.onBackground)
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                if (!pb.withVideo) PillButton(tr("Watch video"), Sym.MusicVideo.outline, height = 34.dp) { pb.showVideo() }
+                else PillButton(tr("Back to music"), Sym.Album.outline, height = 34.dp) { pb.hideVideo() }
+            }
+        }
         // the title on the left and the heart on the right, as music apps have it
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = if (phone) 12.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(s.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(s.artist, Modifier.tvClickable(RoundedCornerShape(6.dp)) { if (s.artistId.startsWith("UC")) app.go(Screen.Artist(s.artistId, s.artist)) },
@@ -833,49 +1100,91 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             }
             RoundIcon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), 48.dp, tint = if (liked) Red else Color.Unspecified) { like() }
         }
-        // seek bar: dragging moves the thumb; the song jumps when it is let go
-        var drag by remember { mutableStateOf<Float?>(null) }
-        val dur = st.durationMs.coerceAtLeast(1)
-        // a thin line with a round handle that grows while held, as YouTube Music's (Material's new
-        // slider, with its tall bar of a handle and a gap in the line, looked out of place here);
-        // white on the dark page (black on the light one), the rest a faint line
-        Track(
-            value = (st.positionMs.toFloat() / dur).coerceIn(0f, 1f), color = c.onBackground,
-            onDrag = { drag = it }, onDone = { app.player.seekTo((it * dur).toLong()); drag = null },
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
-            rail = c.onBackground.copy(alpha = 0.18f), rounded = true,
-            label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text(durationMs(drag?.let { (it * dur).toLong() } ?: st.positionMs), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(if (st.durationMs > 0) durationMs(st.durationMs) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        }
+        SeekRow(app)
         // the five buttons in one row, as on the web: shuffle, previous, the big round play, next, repeat
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Sym.Shuffle.fill, tr("Shuffle"), on = pb.shuffle) { pb.toggleShuffle() }
             RoundIcon(Sym.SkipPrevious.fill, tr("Previous"), 56.dp) { pb.previous() }
-            val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            val down by press.collectIsPressedAsState()
-            val dip by animateFloatAsState(if (down) 0.9f else 1f, if (down) tween(90) else spring(dampingRatio = 0.5f, stiffness = 500f))
-            Box(Modifier.size(76.dp).graphicsLayer { scaleX = dip; scaleY = dip }.clip(CircleShape).background(c.onBackground)
-                .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { if (st.playing) app.player.pause() else app.player.play() }, contentAlignment = Alignment.Center) {
-                if (st.buffering && !st.playing) CircularProgressIndicator(Modifier.size(30.dp), color = c.background, strokeWidth = 3.dp)
-                else Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(40.dp), tint = c.background)
-            }
+            BigPlay(app, 76.dp)
             RoundIcon(Sym.SkipNext.fill, tr("Next"), 56.dp) { pb.skipNext() }
             RoundIcon(if (pb.repeat == 2) Sym.RepeatOne.fill else Sym.Repeat.fill, tr("Repeat"), on = pb.repeat > 0) {
                 pb.repeat = (pb.repeat + 1) % 3
                 app.toast(tr(when (pb.repeat) { 1 -> "Repeat all"; 2 -> "Repeat this song"; else -> "Repeat off" }))
             }
         }
+        // Spotify's last row: the lyrics on the left; sharing and the queue on the right
+        if (phone) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onLyrics) { Icon(Sym.Lyrics.outline, tr("Lyrics")) }
+            Spacer(Modifier.weight(1f))
+            SongSaveButton(app, s)
+            IconButton(onClick = { app.share(s.title, "https://youtu.be/${s.id}") }) { Icon(Sym.Share.outline, tr("Share")) }
+            IconButton(onClick = onQueue) { Icon(Sym.QueueMusic.outline, tr("Next songs")) }
+        }
     }
     }
 }
 
+/** a song saved on its own: just the sound (small), played from the file from then on, with no internet */
+private fun saveSong(app: AppState, s: Song) =
+    app.offline.start(s.video(), 0, audioOnly = true)
+
+/** the player's save button: save the song, its progress while it comes, a tick once it is here (a tap then removes it) */
 @Composable
-private fun LyricsPanel(app: AppState, s: Song) {
+private fun SongSaveButton(app: AppState, s: Song) {
+    if (!LocalPlatform.current.canDownload) return
+    val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
+    val p = app.offline.progress[s.id]
+    when {
+        p != null -> IconButton(onClick = { app.offline.cancel(s.id) }) {
+            CircularProgressIndicator(progress = { p }, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current)
+        }
+        saved -> IconButton(onClick = { app.offline.remove(s.id); app.toast(tr("Removed from downloads")) }) { Icon(Sym.DownloadDone.fill, tr("Remove download")) }
+        else -> IconButton(onClick = { saveSong(app, s) }) { Icon(Sym.Download.outline, tr("Save song for offline")) }
+    }
+}
+
+/** the seek bar and the times under it: dragging moves the thumb; the song jumps when it is let go */
+@Composable
+private fun SeekRow(app: AppState) {
+    val st by app.player.state.collectAsState()
+    val c = MaterialTheme.colorScheme
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val dur = st.durationMs.coerceAtLeast(1)
+    // a thin line with a round handle that grows while held, as YouTube Music's (Material's new
+    // slider, with its tall bar of a handle and a gap in the line, looked out of place here);
+    // white on the dark page (black on the light one), the rest a faint line
+    Track(
+        value = (st.positionMs.toFloat() / dur).coerceIn(0f, 1f), color = c.onBackground,
+        onDrag = { drag = it }, onDone = { app.player.seekTo((it * dur).toLong()); drag = null },
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
+        rail = c.onBackground.copy(alpha = 0.18f), rounded = true,
+        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
+    )
+    Row(Modifier.fillMaxWidth()) {
+        Text(durationMs(drag?.let { (it * dur).toLong() } ?: st.positionMs), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Spacer(Modifier.weight(1f))
+        Text(if (st.durationMs > 0) durationMs(st.durationMs) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+    }
+}
+
+/** the big round play button that dips when pressed */
+@Composable
+private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
+    val st by app.player.state.collectAsState()
+    val c = MaterialTheme.colorScheme
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val down by press.collectIsPressedAsState()
+    val dip by animateFloatAsState(if (down) 0.9f else 1f, if (down) tween(90) else spring(dampingRatio = 0.5f, stiffness = 500f))
+    Box(Modifier.size(size).graphicsLayer { scaleX = dip; scaleY = dip }.clip(CircleShape).background(c.onBackground)
+        .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { if (st.playing) app.player.pause() else app.player.play() }, contentAlignment = Alignment.Center) {
+        if (st.buffering && !st.playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
+        else Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(size * 0.52f), tint = c.background)
+    }
+}
+
+@Composable
+private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
     var found by remember(s.id) { mutableStateOf(lyricsCache[s.id]) }
     var done by remember(s.id) { mutableStateOf(lyricsCache.containsKey(s.id)) }
     LaunchedEffect(s.id) {
@@ -896,7 +1205,8 @@ private fun LyricsPanel(app: AppState, s: Song) {
             val st by app.player.state.collectAsState()
             if (f.synced) {
                 val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
-                SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt)
+                SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
+                    flat = tone?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.62f) })
                 return
             }
             val list = rememberLazyListState()

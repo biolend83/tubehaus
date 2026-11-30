@@ -1,0 +1,8 @@
+- Music: the player takes the cover's colour, lyrics flow line by line, next songs under it; save songs for offline
+- Shorts: YouTube's own next Shorts after the ones you finish or like
+- A new opening animation; iOS tab bar and swipe back, Android predictive back
+- TV: See all for the recommendation rows (#134); lighter on 2 GB TV sticks (#142)
+- Tall videos go full screen upright on phones (#158); plain http home servers on Android (#161)
+- Don't learn from what I watch covers Shorts and search too (#153); hidden channels stay out of search
+- A video opened again while loading no longer shows a 'cancelled' error (#94)
+- Desktop: the screen stays on while playing, full screen returns to maximized, Save to playlist scrolls
