@@ -1,5 +1,9 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.withTimeoutOrNull
@@ -278,7 +282,9 @@ fun titleOf(v: Video, app: AppState): String = branded(v, app)?.title?.ifEmpty {
 @Composable
 fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
     val pos = app.store.lib.state.value.pos[v.id]
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp))) {
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp)).hoverable(hover)) {
         if (v.author.endsWith("- Topic") || v.author.endsWith("- 주제")) {
             // a song's picture is its square cover in grey bars: the cover sharp in the middle, a blur of it behind
             // (YouTube's 16:9 picture of it: the cover is its middle square; the 4:3 one has bars all round)
@@ -291,6 +297,7 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
         // DeArrow's frame laid over YouTube's picture: it shows once it has loaded, and not at all if it can't
         val sec = branded(v, app)?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
         if (sec != null) AsyncImage(DeArrow.thumbUrl(v.id, sec), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        HoverPreview(v, app, hovered)
         val label = v.badge()
         if (label.isNotEmpty()) {
             Text(
@@ -1179,3 +1186,32 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
         }
     }
 }
+
+/**
+ * The computer: the pointer resting on a video's picture plays the video there, silent and small (360p), as
+ * YouTube does. One at a time, in a player of its own (Platform.previewPlayer); the picture stays until the
+ * video's first frame is there. The stream it asks for is the one a click then opens at once.
+ */
+@Composable
+private fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
+    val pp = app.platform.previewPlayer ?: return
+    if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
+    val scope = rememberCoroutineScope()
+    DisposableEffect(v.id) {
+        val job = scope.launch {
+            delay(HOVER_WAIT_MS)
+            val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
+            val set = app.store.settings.value
+            pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
+        }
+        onDispose {
+            job.cancel()
+            if (pp.state.value.videoId == v.id) pp.stop()
+        }
+    }
+    val st by pp.state.collectAsState()
+    // only once it moves: until then YouTube's picture stays
+    if (st.videoId == v.id && st.positionMs > 0) pp.View(Modifier.matchParentSize().background(Color.Black))
+}
+
+private const val HOVER_WAIT_MS = 500L
