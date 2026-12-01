@@ -353,7 +353,8 @@ class Store(dir: Path) {
             val m = v.meta(now()).let { if (old != null && it.title.isEmpty()) old.copy(at = now()) else it }
             l.copy(pos = pos, hist = (listOf(m) + l.hist.filter { it.id != v.id }).take(3000))
         }
-        push("/yt/pos", "pos:${v.id}") {
+        // a server keeps one history, the main profile's; another profile's stays on this device
+        if (settings.value.profile.isEmpty()) push("/yt/pos", "pos:${v.id}") {
             put("id", v.id); put("t", seconds); put("len", length)
             put("meta", storeJson.encodeToJsonElement(Meta.serializer(), v.meta()))
         }
@@ -368,12 +369,12 @@ class Store(dir: Path) {
 
     fun removeFromHistory(id: String) {
         lib.update { it.copy(hist = it.hist.filter { h -> h.id != id }, pos = it.pos - id) }
-        push("/yt/hist/del") { put("id", id) }
+        if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("id", id) }
     }
 
     fun clearHistory() {
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
-        push("/yt/hist/del") { put("all", true) }
+        if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("all", true) }
         // what was watched when goes too, and the music tab's recent songs
         stats.update { WatchStats() }
         music.update { it.copy(recent = emptyList(), searches = emptyList()) }

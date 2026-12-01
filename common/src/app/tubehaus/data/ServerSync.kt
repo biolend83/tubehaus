@@ -119,7 +119,11 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         val lib = storeJson.decodeFromString(Library.serializer(), text)
         // a change made while it was on its way goes first; the next sync brings it back
         // the groups stay: the server doesn't keep them
-        if (store.queue.value.isEmpty()) store.lib.update { cur -> lib.copy(groups = cur.groups) }
+        // another profile than the main one keeps its own history: the server's is the main profile's
+        val own = store.settings.value.profile.isNotEmpty()
+        if (store.queue.value.isEmpty()) store.lib.update { cur ->
+            lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos)
+        }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
     }

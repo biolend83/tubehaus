@@ -259,6 +259,23 @@ fun main() = runBlocking {
         }
         "300 of 300 at every piece size"
     }
+    check("profile history") {
+        val dir = java.nio.file.Files.createTempDirectory("thprof").toFile()
+        val s = app.tubehaus.data.Store(with(okio.Path.Companion) { dir.absolutePath.toPath() })
+        val P = app.tubehaus.rec.Profiles
+        fun ids() = s.lib.value.hist.map { it.id }
+        s.savePosition(app.tubehaus.engine.Video("mainvideo01", "a"), 60, 600)
+        P.switch(s, "cooking")
+        require(ids().isEmpty()) { "a new profile came with ${ids()}" }
+        s.savePosition(app.tubehaus.engine.Video("cookvideo01", "b"), 30, 300)
+        P.switch(s, "")
+        require(ids() == listOf("mainvideo01")) { "main has ${ids()}" }
+        require(s.lib.value.pos.keys == setOf("mainvideo01")) { "main positions ${s.lib.value.pos.keys}" }
+        P.switch(s, "cooking")
+        require(ids() == listOf("cookvideo01")) { "cooking has ${ids()}" }
+        dir.deleteRecursively()
+        "main and cooking keep their own"
+    }
     check("update check") {
         val a = Remote.newerRelease("app-v", "0.2.0", ".apk")
         val d = Remote.newerRelease("app-v", "0.2.0", ".msi")

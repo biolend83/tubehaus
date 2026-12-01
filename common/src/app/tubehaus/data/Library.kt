@@ -67,6 +67,13 @@ data class Taste(
     val hiddenChannels: List<String> = emptyList(),
     /** keyword -> affinity by the time it was watched ("wdm" weekday morning ... "wen" weekend night) */
     val kwTime: Map<String, Map<String, Double>> = emptyMap(),
+    /**
+     * A profile waiting in store.profiles: its own watch history and resume points (the one in use has them in
+     * the library). ownHist false: put away before profiles had their own, so it takes the history as it is.
+     */
+    val hist: List<Meta> = emptyList(),
+    val pos: Map<String, List<Long>> = emptyMap(),
+    val ownHist: Boolean = false,
 )
 
 @Serializable
