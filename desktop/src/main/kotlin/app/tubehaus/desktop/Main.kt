@@ -55,6 +55,23 @@ private const val PIP_H = 300
 
 /** Linux: $XDG_CONFIG_HOME or ~/.config (in the Flatpak, ~/.var/app/<id>/config: the sandbox can't write to ~/.config) */
 private val linuxConfig = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.config"
+
+/**
+ * The window's size on the first start (1440×900) and the smallest it can be made (1200×750, dp): below that
+ * the pages don't fit. Neither more than 90% of the screen's usable area, so a small laptop screen still holds it.
+ */
+private fun fitted(w: Int, h: Int): java.awt.Dimension {
+    val area = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
+    return java.awt.Dimension(minOf(w, ((area?.width ?: w) * 0.9).toInt()), minOf(h, ((area?.height ?: h) * 0.9).toInt()))
+}
+private val firstSize by lazy { fitted(1440, 900) }
+private val minSize by lazy { fitted(1200, 750) }
+/** the screen's usable area (without the taskbar), in the scaled units of dp */
+private val maxArea: java.awt.Rectangle by lazy {
+    runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull() ?: java.awt.Rectangle(0, 0, 1440, 900)
+}
+private val MIN_W get() = minSize.width
+private val MIN_H get() = minSize.height
 private val linuxCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.cache"
 
 class DesktopPlatform : Platform {
@@ -152,6 +169,8 @@ class DesktopPlatform : Platform {
         if (a.fullscreen) a.setFull(false)
         beforePip = Triple(w.placement, w.size, w.position)
         val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        // the small window is the one thing allowed below the window's smallest size
+        frame?.minimumSize = java.awt.Dimension(PIP_W, PIP_H)
         w.placement = WindowPlacement.Floating
         w.size = DpSize(PIP_W.dp, PIP_H.dp)
         w.position = WindowPosition((area.x + area.width - PIP_W - 24).dp, (area.y + area.height - PIP_H - 24).dp)
@@ -166,6 +185,7 @@ class DesktopPlatform : Platform {
         beforePip = null
         pipOn = false
         frame?.isAlwaysOnTop = false
+        frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
         window?.let { w ->
             w.placement = WindowPlacement.Floating
             w.size = size
@@ -256,6 +276,11 @@ fun main() {
 }
 
 private fun startApp() {
+    // Windows: a window that grows is not painted white first (the flash while it opened maximized)
+    System.setProperty("sun.awt.noerasebackground", "true")
+    // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
+    // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
+    if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
@@ -299,7 +324,11 @@ private fun startApp() {
     application {
         val s0 = state.store.settings.value
         val ws = rememberWindowState(
-            size = if (s0.winW >= 400 && s0.winH >= 300) DpSize(s0.winW.dp, s0.winH.dp) else DpSize(1280.dp, 820.dp),
+            // the first start: firstSize; afterwards the size it was left at, never below the smallest
+            // left maximized: it opens over the whole screen at once, not small first and then growing
+            size = if (s0.winMax) maxArea.let { DpSize(it.width.dp, it.height.dp) }
+                else if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
+            position = if (s0.winMax) maxArea.let { WindowPosition(it.x.dp, it.y.dp) } else WindowPosition.PlatformDefault,
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         platform.window = ws
@@ -389,6 +418,19 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
         ) {
             if (platform.frame !== window) {
                 platform.frame = window
+                // AWT's sizes are the scaled ones, as Compose's dp
+                window.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
+                // until the first frame is drawn the window shows its own colour: the app's, not white
+                val bg = if (state.store.settings.value.dark == 1) java.awt.Color.WHITE else java.awt.Color(0x0F, 0x0F, 0x0F)
+                window.background = bg
+                // every layer inside too (Compose's drawing surface among them): what shows of a growing window
+                // before the app has drawn it is this colour, not white
+                fun paint(c: java.awt.Component) { c.background = bg; (c as? java.awt.Container)?.components?.forEach(::paint) }
+                paint(window.rootPane)
+                // opened over the whole screen: un-maximized, it goes back to the size it was left at
+                val s0 = state.store.settings.value
+                if (s0.winMax && !platform.tv) WinFrame.normalBounds(window, maxOf(s0.winW, MIN_W).takeIf { s0.winW >= 400 } ?: firstSize.width,
+                    maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
                 WinFrame.darkTitleBar(window)
             }
             // the mouse's side buttons go back and forward
