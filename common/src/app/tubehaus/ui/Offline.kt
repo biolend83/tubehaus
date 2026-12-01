@@ -281,6 +281,7 @@ fun DownloadsScreen(app: AppState) {
             )
             // desktop: where the files are, and a button to keep them somewhere else
             if (app.platform.canPickFolder) DownloadFolder(app)
+            SmartDownloadsCard(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }

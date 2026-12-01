@@ -205,7 +205,7 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
 }
 
 /** the speeds the player offers */
-val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
 
 /** brightness the swipe works in (what the eye sees, gamma 2.2) and the screen's own value */
 private fun perceived(b: Float) = b.coerceIn(0f, 1f).toDouble().pow(1 / 2.2).toFloat()
@@ -227,6 +227,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     var jumpTick by remember { mutableIntStateOf(0) }
     // held down: playing at twice the speed until let go (the speed it had before)
     var fast by remember { mutableStateOf<Float?>(null) }
+    /** the speed while held (2x, or what sliding picked) */
+    var holdSpeed by remember { mutableStateOf(2f) }
     var settings by remember { mutableStateOf(false) }
     // a sideways swipe over the picture: where it will land and how far that is from where it started
     var scrub by remember { mutableStateOf<Pair<Long, Long>?>(null) }
@@ -255,6 +257,13 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     LaunchedEffect(jumpTick) {
         if (jump != null) { delay(800); jump = null }
     }
+    // each jump forward brings up "Jump ahead" for a few seconds
+    var forward by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(jumpTick) { if (jump?.first == 1) forward = jumpTick }
+    // locked: the controls go, and come back only when it is opened (leaving full screen opens it too)
+    val pbLock = app.playback
+    LaunchedEffect(pbLock.locked) { if (pbLock.locked) { shown = false; settings = false } }
+    LaunchedEffect(app.fullscreen) { if (!app.fullscreen) pbLock.locked = false }
     if (tv) {
         LaunchedEffect(Unit) { runCatching { videoFocus.requestFocus() } }
         // the buttons fade away: the focus goes back to the video instead of getting lost
@@ -481,13 +490,24 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                             if (!playingNow || before >= 2f) return@awaitEachGesture
                             player.setSpeed(2f)
                             fast = before
+                            holdSpeed = 2f
                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                             shown = false
+                            // still held: sliding left or right picks another speed, a step every 36 dp (YouTube's)
+                            val startX = down.position.x
+                            val stepPx = 36.dp.toPx()
                             try {
                                 while (true) {
                                     val e = awaitPointerEvent()
                                     e.changes.forEach { if (it.pressed) it.consume() }
                                     if (e.changes.none { it.pressed }) break
+                                    val p = e.changes.firstOrNull { it.id == down.id }?.position ?: continue
+                                    val x = holdSpeedAt(p.x - startX, stepPx)
+                                    if (x != holdSpeed) {
+                                        holdSpeed = x
+                                        player.setSpeed(x)
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    }
                                 }
                             } finally {
                                 player.setSpeed(before)
@@ -548,6 +568,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         // a double tap's jump, as YouTube's app shows it: a light half-moon on that side, a ripple
         // from the finger, arrows running the way of the jump and the seconds jumped so far
         jump?.let { (side, secs) -> JumpRipple(side, secs, jumpAt, jumpTick, w) }
+        JumpAheadPill(app, forward)
         if (bezelTick > 0) {
             val grow = remember { androidx.compose.animation.core.Animatable(1f) }
             LaunchedEffect(bezelTick) { grow.snapTo(0f); grow.animateTo(1f, tween(520, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
@@ -577,10 +598,11 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("2x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(speedLabel(holdSpeed), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Arrows(1, Modifier.padding(start = 6.dp).size(width = 22.dp, height = 10.dp))
             }
         }
+        if (touch) HoldHint(fast != null, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
         if (st.buffering && (!shown || !touch)) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = Color.White, strokeWidth = 3.dp)
         }
@@ -613,6 +635,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 Box(Modifier.fillMaxWidth(if (atEdge) 1f else (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(Red))
             }
         }
+        if (pbLock.locked && fullscreen) LockLayer(app)
     }
     if (touch && settings) {
         // opened all the way and scrolling: a phone held sideways has room for only a few rows
@@ -1245,6 +1268,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             SheetGroup(app) {
             SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
             if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(if (pb.fillScreen) "On" else "Off")) { pb.fillScreen = !pb.fillScreen; dismiss() }
+            if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             SheetRow(Sym.SwapVert.outline, tr("A-B repeat"), when {
                 pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)
@@ -1253,6 +1277,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             }) { pb.abStep(); dismiss() }
             SheetRow(Sym.WatchLater.outline, tr("Sleep timer"), when {
                 pb.sleepAt == Playback.END -> tr("End of video")
+                pb.sleepAt == Playback.CHAPTER -> tr("End of chapter")
                 pb.sleepAt > 0 -> tr("{n} min left").replace("{n}", "${((pb.sleepAt - Sys.nowMs()) / 60_000 + 1)}")
                 else -> tr("Off")
             }) { page = "t" }
@@ -1286,7 +1311,10 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             val pb = app.playback
             Pick(tr("Off"), pb.sleepAt == 0L) { pb.sleep(0); dismiss() }
             for (m in listOf(10, 15, 20, 30, 45, 60, 90)) Pick(tr("{n} minutes").replace("{n}", "$m"), false) { pb.sleep(m); dismiss() }
+            if (pb.chapters.size > 1) Pick(tr("End of chapter"), pb.sleepAt == Playback.CHAPTER) { pb.sleep(-2); dismiss() }
             Pick(tr("End of video"), pb.sleepAt == Playback.END) { pb.sleep(-1); dismiss() }
+            if (app.player.hasVolume) Text(tr("The sound fades out over the last 10 seconds"), fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
         "n" -> {
             val s = app.playback.stream
@@ -1329,11 +1357,12 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
         "a" -> for ((lang, name) in st.audioTracks) {
             Pick(name, st.audioTrack == lang) { player.setAudioTrack(lang); dismiss() }
         }
-        "s" -> for (x in SPEEDS) {
+        // a TV keeps the plain list (a slider is hard with a remote); elsewhere YouTube's speed sheet
+        "s" -> if (app.platform.tv) for (x in SPEEDS) {
             Pick(if (x == 1f) tr("Normal") else "${x}x", st.speed == x) {
                 app.playback.setSpeed(x); dismiss()
             }
-        }
+        } else SpeedPage(app)
         "c" -> {
             val caps = app.playback.stream?.captions ?: emptyList()
             val lang = app.store.settings.value.let { s -> s.captionLang.ifEmpty { s.lang.ifEmpty { "en" } } }

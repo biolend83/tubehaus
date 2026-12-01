@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * plays the next one (your queue, else the top related video).
  */
 class Playback(private val app: AppState) {
-    companion object { const val END = -1L }
+    companion object { const val END = -1L; const val CHAPTER = -2L }
 
     var video by mutableStateOf<Video?>(null)
         private set
@@ -185,7 +185,7 @@ class Playback(private val app: AppState) {
     /** pause after [minutes]; [END] at the end of this video; 0 turns the timer off */
     fun sleep(minutes: Int) {
         sleepJob?.cancel()
-        sleepAt = when { minutes == 0 -> 0L; minutes < 0 -> END; else -> Sys.nowMs() + minutes * 60_000L }
+        sleepAt = when { minutes == 0 -> 0L; minutes == -2 -> CHAPTER; minutes < 0 -> END; else -> Sys.nowMs() + minutes * 60_000L }
         if (minutes > 0) sleepJob = app.scope.launch {
             delay(minutes * 60_000L)
             player.pause(); sleepAt = 0L
@@ -466,7 +466,7 @@ class Playback(private val app: AppState) {
         // what is kept at the end must never stand in the way of what plays next (#186)
         runCatching { learnNow() }
         runCatching { store.savePosition(v, v.lengthSec.toLong(), v.lengthSec.toLong()) }
-        if (sleepAt == END) { sleepAt = 0L; app.toast(tr("Sleep timer: paused")); return }
+        if (sleepAt == END || sleepAt == CHAPTER) { sleepAt = 0L; app.toast(tr("Sleep timer: paused")); return }
         if (music) {
             app.scope.launch {
                 delay(300)
@@ -621,6 +621,9 @@ class Playback(private val app: AppState) {
     /** the queue was made by hand with Play next / Add to queue (#59): it stays until it has played or playback stops */
     var ownQueue by mutableStateOf(false)
 
+    /** full screen locked: touches don't reach the controls until the lock is tapped */
+    var locked by mutableStateOf(false)
+
     /** a video's ⋮ menu: right after the one playing (nothing playing: it plays now) */
     fun queueNext(v: Video) {
         if (video == null || music) { app.watch(v); return }
@@ -698,6 +701,8 @@ class Playback(private val app: AppState) {
     private var countedStart = false
     private var lastTick = 0L
     private var pending = 0L
+    /** when the bedtime reminder last came up (once a night) */
+    private var bedSaid = 0L
     /** time played without a pause longer than 5 minutes, for the break reminder */
     private var streakMs = 0L
     private var lastPlaying = 0L
@@ -722,6 +727,10 @@ class Playback(private val app: AppState) {
             streakMs = 0
             if (!music) player.pause()
             app.reminder = tr("You've been watching for {n} minutes. Time for a short break?").replace("{n}", "${set.breakMinutes}")
+        }
+        if (bedtimeNow(set.bedStart, set.bedEnd, Sys.hour()) && Sys.nowMs() - bedSaid > 6 * 3600_000L) {
+            bedSaid = Sys.nowMs()
+            app.reminder = tr("It's your bedtime. Time to wind down?")
         }
         if (set.dailyMinutes > 0) {
             val today = Sys.today()

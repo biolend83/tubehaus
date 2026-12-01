@@ -231,6 +231,8 @@ fun App(app: AppState) {
                     app.whatsNew?.let { WhatsNewDialog(app, it) }
                     app.reminder?.let { ReminderDialog(app, it) }
                     if (app.discord) DiscordDialog(app)
+                    if (!app.extra) SmartDownloads(app)
+                    if (!app.extra) SleepWatch(app)
                     app.offline.asking?.let { OfflineDialog(app, it) }
                     if (app.playback.soundOpen) SoundDialog(app) { app.playback.soundOpen = false }
                 }
@@ -506,6 +508,7 @@ private fun Shell(app: AppState) {
                         Screen.Stats -> StatsScreen(app)
                         Screen.Recommended -> HomeScreen(app)
                         Screen.Notifications -> NotificationsScreen(app)
+                        Screen.Perks -> PerksScreen(app)
                     } }
                   }
                 }
