@@ -448,6 +448,13 @@ private fun SettingsRows(
             Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
             }
         }
+        // Windows: starting with Windows, in the tray (read from Windows itself, where the switch lives)
+        if (app.platform.canAutostart) r.row("player", tr("Start with Windows") + " startup autostart login boot tray") {
+            var auto by remember { mutableStateOf(app.platform.autostartOn()) }
+            Toggle(tr("Start with Windows"), tr("TubeHaus waits in the tray from when you sign in, so new video notifications can come"), auto) { b ->
+                if (app.platform.setAutostart(b)) auto = b else app.toast(tr("Something went wrong"))
+            }
+        }
         // Windows: the close button and the tray
         if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
             Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
