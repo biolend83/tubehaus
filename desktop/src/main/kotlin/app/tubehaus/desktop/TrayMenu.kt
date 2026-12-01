@@ -69,7 +69,7 @@ private const val ALERT_MAX_AGE_SEC = 2 * 86400L
 private const val ALERT_MANY = "many"
 
 /**
- * New video notifications (Settings â†’ New video notifications): every 15 minutes the subscriptions' feeds are
+ * New video notifications (Settings → New video notifications): every 15 minutes the subscriptions' feeds are
  * read again, and an upload not seen before shows as a system notification, while TubeHaus is in the tray or
  * another app is in front (in front, the bell already counts it). What was there at start-up isn't news; the
  * channels muted in the bell and Shorts are left out. One upload says its channel and title, several how many.

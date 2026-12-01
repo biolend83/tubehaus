@@ -1265,7 +1265,7 @@ private fun resumeVideo(app: AppState): Video? {
 /**
  * Home's first card when the last video you opened was left in the middle, after the app was closed too:
  * its picture with how far you got, and Continue, which opens it where you stopped (Playback resumes from the
- * saved point). Settings â†’ Continue watching on Home turns it off; its Ã— leaves this video out.
+ * saved point). Settings → Continue watching on Home turns it off; its × leaves this video out.
  */
 @Composable
 fun ResumeCard(app: AppState) {

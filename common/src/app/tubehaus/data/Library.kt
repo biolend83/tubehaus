@@ -137,7 +137,7 @@ data class Settings(
     val closeToTray: Boolean = false,
     /** Home opens with the video you left in the middle, and the Continue watching row (ui/Components.kt ResumeCard) */
     val continueHome: Boolean = true,
-    /** the video whose Continue card was closed with Ã—: not offered again */
+    /** the video whose Continue card was closed with ×: not offered again */
     val resumeHidden: String = "",
     /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
     val uploadAlerts: Boolean = true,
