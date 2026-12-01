@@ -54,18 +54,41 @@ class MainActivity : ComponentActivity() {
         val done = pendingOpen ?: return@registerForActivityResult
         pendingOpen = null
         if (uri == null) return@registerForActivityResult done(null)
-        done(runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull())
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val text = runCatching { readText(uri) }.getOrNull()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(text) }
+        }
     }
     private val openerMany = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val done = pendingOpenMany ?: return@registerForActivityResult
         pendingOpenMany = null
-        done(uris.mapNotNull { uri ->
-            runCatching {
-                val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: ""
-                name to contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
-            }.getOrNull()
-        })
+        if (uris.isEmpty()) return@registerForActivityResult done(emptyList())
+        // read away from the screen's thread: a big file froze the app (#110)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val files = uris.mapNotNull { uri ->
+                runCatching {
+                    val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: ""
+                    name to readText(uri)
+                }.getOrNull()
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(files) }
+        }
+    }
+
+    /**
+     * A picked file as text. Takeout's watch history (an HTML page that can be hundreds of MB) is read a
+     * piece at a time with only its video entries kept, so it fits in a phone's memory (#110).
+     */
+    private fun readText(uri: android.net.Uri): String = contentResolver.openInputStream(uri)!!.use { ins ->
+        val r = java.io.BufferedReader(java.io.InputStreamReader(ins, Charsets.UTF_8), 1 shl 16)
+        val buf = CharArray(1 shl 20)
+        fun piece(): String? { val got = r.read(buf); return if (got <= 0) null else String(buf, 0, got) }
+        val first = piece() ?: return@use ""
+        if ("content-cell" in first && "watch?v=" in first) {
+            var pending: String? = first
+            app.tubehaus.data.Transfer.takeoutHtmlCells { pending?.also { pending = null } ?: piece() }
+        } else first + r.readText()
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
