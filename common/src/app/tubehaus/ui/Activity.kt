@@ -229,7 +229,10 @@ fun NotifBell(app: AppState) {
                 .clip(RoundedCornerShape(8.dp)).background(Red).padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (n > 9) "9+" else "$n", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (n > 9) "9+" else "$n", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                // the line as tall as the digits and centred on them: with the font's usual line the number sat low in the bubble
+                style = androidx.compose.ui.text.TextStyle(lineHeight = 10.sp, lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)))
         }
     }
 }
