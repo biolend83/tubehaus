@@ -232,7 +232,7 @@ private fun DownloadFolder(app: AppState) {
             Text(folder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        TextButton(onClick = { app.platform.openFolder(folder) }) { Text(tr("Open")) }
+        if (app.platform.canPickFolder) TextButton(onClick = { app.platform.openFolder(folder) }) { Text(tr("Open")) }
         TextButton(onClick = {
             app.platform.pickFolder(folder) { picked ->
                 if (picked != null) scope.launch {
@@ -280,7 +280,7 @@ fun DownloadsScreen(app: AppState) {
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
             // desktop: where the files are, and a button to keep them somewhere else
-            if (app.platform.canPickFolder) DownloadFolder(app)
+            if (app.platform.canChooseDownloads) DownloadFolder(app)
             SmartDownloadsCard(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
