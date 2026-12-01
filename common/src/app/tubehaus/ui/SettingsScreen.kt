@@ -673,6 +673,7 @@ private fun SettingsRows(
         r.row("data", tr("Don't learn from what I watch")) { Toggle(tr("Don't learn from what I watch"), tr("History stays, but nothing goes into what TubeHaus learned about you"), s.learnOff) { b -> set { it.copy(learnOff = b) } } }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
         r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
+        r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
         r.row("data", tr("Manage subscriptions")) { SItem(tr("Manage subscriptions"), tr("Remove channels, or all of them")) { app.go(Screen.ManageSubs) } }
         r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
@@ -784,6 +785,29 @@ private fun SettingsRows(
                             val mime = when (fmt) { "csv" -> "text/csv"; "opml" -> "text/x-opml"; else -> "application/json" }
                             app.platform.saveFile(name, mime, bytes) { ok -> if (ok) app.toast(tr("Saved")) }
                         }.padding(vertical = 12.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
+        )
+        "takeout" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Import from Google Takeout")) },
+            text = {
+                // the files Takeout makes (YouTube and YouTube Music), with the English names; in other languages they're named alike
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for ((kind, label, file) in listOf(
+                        Triple("subs", tr("Subscriptions"), "subscriptions.csv"),
+                        Triple("history", tr("History"), "watch-history.html / .json"),
+                        Triple("playlist", tr("Playlists"), tr("One CSV per playlist; pick several")),
+                        Triple("liked", tr("Liked videos"), "Liked videos.csv"),
+                        Triple("later", tr("Watch later"), "Watch later.csv"),
+                        Triple("music", tr("YouTube Music library"), "music library songs.csv"),
+                    )) {
+                        Column(Modifier.fillMaxWidth().clickable { dialog = null; importTakeout(app, kind) }.padding(vertical = 10.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            Text(file, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             },
