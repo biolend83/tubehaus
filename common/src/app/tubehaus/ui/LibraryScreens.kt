@@ -273,7 +273,8 @@ fun LibraryScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     var newPl by remember { mutableStateOf(false) }
     val saved by app.offline.saved.collectAsState()
-    val busy = app.offline.progress.size
+    val songs = savedSongIds(app)
+    val busy = app.offline.progress.keys.count { it !in songs }
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
     // as music apps lay it out: the recap first, then what you watched, then rounded boxes of lists
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -299,7 +300,7 @@ fun LibraryScreen(app: AppState) {
                 GroupRow(Sym.WatchLater.outline, tr("Watch later"), videos(lib.wl.size)) { app.go(Screen.Local("wl")) }
                 GroupRow(Sym.ThumbUp.outline, tr("Liked videos"), videos(lib.likes.size)) { app.go(Screen.Local("likes")) }
                 if (app.platform.canDownload) GroupRow(Sym.DownloadForOffline.outline, tr("Downloads"),
-                    videos(saved.items.size) + if (busy > 0) " (+$busy)" else "") { app.go(Screen.Downloads) }
+                    videos(saved.items.keys.count { it !in songs }) + if (busy > 0) " (+$busy)" else "") { app.go(Screen.Downloads) }
             }
         }
         item { GroupLabel(tr("Playlists")) }

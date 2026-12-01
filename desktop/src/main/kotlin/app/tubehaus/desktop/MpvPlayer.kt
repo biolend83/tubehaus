@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import app.tubehaus.engine.Caption
+import app.tubehaus.engine.Dash
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
@@ -463,7 +464,8 @@ class MpvPlayer : VideoPlayer {
     private fun pickAudio(s: Stream): Format? {
         val main = audioLang?.let { l -> s.audio.filter { it.audioLang == l } }?.ifEmpty { null }
             ?: s.audio.filter { it.audioDefault }.ifEmpty { s.audio }
-        return main.filter { it.codecFamily == "opus" }.maxByOrNull { it.bitrate } ?: main.maxByOrNull { it.bitrate }
+        return Dash.audioFor(main, opts.audioQuality).firstOrNull()
+            ?: main.filter { it.codecFamily == "opus" }.maxByOrNull { it.bitrate } ?: main.maxByOrNull { it.bitrate }
     }
 
     private fun source(u: String) = if (u.startsWith("file:")) java.io.File(java.net.URI(u)).absolutePath else if (u.startsWith("http://127.0.0.1:")) u else LocalProxy.wrap(u)

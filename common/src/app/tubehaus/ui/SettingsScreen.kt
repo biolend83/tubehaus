@@ -542,6 +542,10 @@ private fun SettingsRows(
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
             Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
         }
+        r.row("quality", tr("Sound quality") + " audio opus m4a aac bitrate") {
+            val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))
+            Choice(tr("Sound quality"), opts.firstOrNull { it.first == s.audioQuality }?.second ?: tr("Best"), opts) { c -> val was = s.audioQuality; set { it.copy(audioQuality = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
+        }
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
         }
@@ -879,7 +883,8 @@ private fun ServerDialog(app: AppState, close: () -> Unit) {
         onDismissRequest = { if (!busy) close() },
         title = { Text(tr("TubeHaus server")) },
         text = {
-            Column {
+            // scrolls: on a TV the browser sign-in (single sign-on, nothing to type with the remote) is further down (#185)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(tr("The address of your TubeHaus server (the web version). Your subscriptions, history and playlists from here are added to it, and from then on both stay the same."),
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,

@@ -211,6 +211,8 @@ data class Settings(
     val speedPerChannel: Boolean = true,
     /** the video codec the player prefers: "" automatic, "h264", "vp9" or "av1" */
     val codec: String = "",
+    /** sound (#175): "" the best there is, "opus" or "m4a" the best of that kind, "low" the smallest */
+    val audioQuality: String = "",
     /** music: only the sound is downloaded (less data), the picture comes back with "Watch video" */
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
@@ -298,4 +300,8 @@ data class MusicData(
     val opened: List<CardMeta> = emptyList(),
     /** songs liked in the music player (also in Liked videos) */
     val liked: List<SongMeta> = emptyList(),
+    /** songs saved for offline from the music tab: they sit in its library, apart from the downloaded videos */
+    val saved: List<SongMeta> = emptyList(),
+    /** the songs saved before that list (2.2.0) moved into it */
+    val savedSorted: Boolean = false,
 )

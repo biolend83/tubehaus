@@ -274,6 +274,11 @@ class Store(dir: Path) {
         push("/yt/mstate") { put("k", "opened"); put("item", cardJson(c)) }
     }
 
+    /** a song saved for offline in the music tab (or no more) */
+    fun songSaved(m: SongMeta, on: Boolean) {
+        music.update { it.copy(saved = (if (on) listOf(m) else emptyList()) + it.saved.filter { l -> l.id != m.id }) }
+    }
+
     fun likeSong(m: SongMeta, on: Boolean) {
         music.update { it.copy(liked = (if (on) listOf(m) else emptyList()) + it.liked.filter { l -> l.id != m.id }) }
         push("/yt/mstate") { put("k", "likes"); if (on) put("item", songJson(m)) else put("drop", m.id) }

@@ -944,8 +944,8 @@ private fun MiniPlayer(app: AppState) {
     val song = app.playback.song
     val st by app.player.state.collectAsState()
     val tone = rememberCoverTone(song)
-    // as YouTube's: swipe it up to open the video, sideways to close it (a song: to the next or the last
-    // one); it follows the finger and fades as it goes, and let go early it slides back
+    // as YouTube's: swipe it up to open it, sideways to close it (a song too); it follows the finger and
+    // fades as it goes, and let go early it slides back
     val scope = rememberCoroutineScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slide = remember(v.id) { Animatable(0f) }
@@ -969,12 +969,8 @@ private fun MiniPlayer(app: AppState) {
                                 val dir = if (slide.value > 0) 1f else -1f
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                                 slide.animateTo(dir * wide, tween(Motion.SHORT, easing = Motion.emphasizedOut))
-                                // a song: sideways is the next or the last one, as in YouTube Music
-                                if (app.playback.song != null) {
-                                    if (dir < 0) app.playback.skipNext() else app.playback.previous()
-                                    slide.snapTo(-dir * wide * 0.5f)
-                                    slide.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f))
-                                } else app.playback.close()
+                                // a song as a video: sideways closes it (the next one is in the bar's player)
+                                app.playback.close()
                             }
                             up < -40.dp.toPx() && kotlin.math.abs(slide.value) < 48.dp.toPx() -> {
                                 slide.snapTo(0f)

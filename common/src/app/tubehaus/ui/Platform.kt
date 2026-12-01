@@ -172,6 +172,8 @@ data class PlayOptions(
     val audioOnly: Boolean = false,
     /** the video codec to prefer where there is a choice: "" automatic, "h264", "vp9", "av1" */
     val codec: String = "",
+    /** Settings → Sound quality: "" best, "opus", "m4a", "low" (see Dash.audioFor) */
+    val audioQuality: String = "",
     /** for the system media controls */
     val title: String = "",
     val artist: String = "",
