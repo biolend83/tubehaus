@@ -452,6 +452,9 @@ private fun SettingsRows(
         if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
             Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
         }
+        if (app.platform.hasTray) r.row("player", tr("New video notifications") + " notification upload subscriptions alert tray") {
+            Toggle(tr("New video notifications"), tr("While TubeHaus is in the tray or in the background, a notification when a channel you follow uploads"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
+        }
         if (!app.platform.tv) r.row("player", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
         }

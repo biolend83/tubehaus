@@ -139,6 +139,8 @@ data class Settings(
     val continueHome: Boolean = true,
     /** the video whose Continue card was closed with Ã—: not offered again */
     val resumeHidden: String = "",
+    /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
+    val uploadAlerts: Boolean = true,
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */
