@@ -93,6 +93,8 @@ import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun WatchScreen(app: AppState) {
@@ -131,7 +133,9 @@ fun WatchScreen(app: AppState) {
         }
         if (wide) {
             // theater mode (the desktop, T): the video across the window on black, all the rest under it (#119)
-            val theater = set.theater && !tablet
+            // followed as state (only this one setting), so the button and T switch it at once
+            val theaterOn by remember { app.store.settings.state.map { it.theater }.distinctUntilChanged() }.collectAsState(set.theater)
+            val theater = theaterOn && !tablet
             val tallest = maxHeight * 0.78f
             Column(Modifier.fillMaxSize()) {
             // the video fits the height first, narrower with black at the sides in a wide window: at the full

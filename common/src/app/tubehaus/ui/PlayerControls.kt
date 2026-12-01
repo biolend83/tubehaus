@@ -919,6 +919,13 @@ private fun MouseOverlay(
                         Column(Modifier.width(260.dp)) { SettingsPages(app) { setSettings(false) } }
                     }
                 }
+                // theater mode (T): the video across the window, the rest under it; only on the video's own page
+                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) {
+                    val theater = app.store.settings.state.collectAsState().value.theater
+                    Bar(if (theater) Sym.WidthNormal.fill else Sym.WidthWide.fill, tr(if (theater) "Default view" else "Theater mode")) {
+                        app.store.settings.update { it.copy(theater = !it.theater) }
+                    }
+                }
                 FullscreenButton(app, fullscreen)
             }
         }
