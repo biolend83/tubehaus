@@ -36,11 +36,13 @@ data class Imported(
     val pos: Map<String, List<Long>> = emptyMap(),
     /** subscription groups: name → channel ids */
     val groups: List<Pair<String, List<String>>> = emptyList(),
+    /** YouTube Music's library (Takeout's "music library songs.csv"): the music tab's Liked songs (#199) */
+    val songs: List<SongMeta> = emptyList(),
 ) {
-    val empty get() = subs.isEmpty() && hist.isEmpty() && playlists.isEmpty() && wl.isEmpty() && likes.isEmpty()
+    val empty get() = subs.isEmpty() && hist.isEmpty() && playlists.isEmpty() && wl.isEmpty() && likes.isEmpty() && songs.isEmpty()
 }
 
-data class ImportResult(val format: String, val subs: Int, val hist: Int, val playlists: Int, val videos: Int)
+data class ImportResult(val format: String, val subs: Int, val hist: Int, val playlists: Int, val videos: Int, val songs: Int = 0)
 
 object Transfer {
     fun exportFile(lib: Library, format: String): Pair<String, ByteArray> {
@@ -166,6 +168,128 @@ object Transfer {
         }
         return out.append("</body></html>").toString()
     }
+
+    /** one CSV line's cells, with quoted cells (commas and "" inside) as Takeout writes them */
+    private fun csvCells(line: String): List<String> {
+        val out = ArrayList<String>()
+        val cell = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                quoted && c == '"' && line.getOrNull(i + 1) == '"' -> { cell.append('"'); i++ }
+                c == '"' -> quoted = !quoted
+                c == ',' && !quoted -> { out += cell.toString().trim(); cell.clear() }
+                else -> cell.append(c)
+            }
+            i++
+        }
+        out += cell.toString().trim()
+        return out
+    }
+
+    /**
+     * Takeout's YouTube Music library ("music library songs.csv", #199). Takeout writes its column names in the
+     * account's language, so the file is recognised by what is in it: one column of video IDs and at least two of
+     * text (not dates). Columns are named by their header when it is a known word, else taken in Takeout's order
+     * (Song Title, Album Title, Artist Name 1...). Null when the file isn't that.
+     */
+    private fun takeoutSongs(text: String, sure: Boolean = false): List<SongMeta>? {
+        val lines = text.lines().filter { it.isNotBlank() }
+        if (lines.size < 2) return null
+        val head = csvCells(lines[0]).map { it.lowercase() }
+        val rows = lines.drop(1).map(::csvCells)
+        val sample = rows.take(50)
+        val date = Regex("""^\d{4}-\d{2}-\d{2}|^\d{10,13}$""")
+        // the IDs: the column where (nearly) every row is one, the header isn't
+        val id = (0 until head.size).firstOrNull { c ->
+            !VID.matches(head[c]) && sample.count { r -> r.getOrNull(c)?.let { VID.matches(it) } == true } >= maxOf(1, sample.size * (if (sure) 5 else 9) / 10)
+        } ?: return null
+        val textCols = (0 until head.size).filter { c ->
+            c != id && sample.any { r -> !r.getOrNull(c).isNullOrEmpty() } &&
+                sample.none { r -> r.getOrNull(c)?.let { date.containsMatchIn(it) } == true }
+        }
+        // picked with its own button ([songs]), a single text column will do
+        if (textCols.size < (if (sure) 1 else 2)) return null
+        fun named(words: List<String>, skip: Set<Int> = emptySet()) = textCols.firstOrNull { c -> c !in skip && words.any { it in head[c] } }
+        val album = named(ALBUM_WORDS)
+        val artist = named(ARTIST_WORDS, setOfNotNull(album))
+        val title = named(TITLE_WORDS, setOfNotNull(album, artist))
+        val rest = textCols.filter { it != album && it != artist && it != title }.toMutableList()
+        val t = title ?: rest.removeFirstOrNull()
+        val al = album ?: rest.removeFirstOrNull()
+        val ar = artist ?: rest.removeFirstOrNull()
+        return rows.mapNotNull { c ->
+            val v = c.getOrNull(id)?.takeIf { VID.matches(it) } ?: return@mapNotNull null
+            fun at(i: Int?) = i?.let { c.getOrNull(it) }.orEmpty().take(300)
+            SongMeta(v, at(t), at(ar), album = at(al))
+        }.distinctBy { it.id }.take(20000).takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * A file picked with Import's YouTube Music library button (#199): read as Takeout's song list whatever its
+     * name and language; empty when no column of video IDs is found.
+     */
+    fun songs(raw: String): Imported = Imported("takeout-music", songs = takeoutSongs(raw.trimStart('\uFEFF').trim(), sure = true).orEmpty())
+
+    /**
+     * A Google Takeout file whose kind was picked on Import's Google Takeout page: read as that, whatever the
+     * account's language named the file and its columns. [kind]: subs, history, playlist, liked, later, music.
+     * format = null when nothing of that kind is in it.
+     */
+    fun takeout(kind: String, raw: String, name: String): Imported {
+        val text = raw.trimStart('\uFEFF').trim()
+        val none = Imported(null)
+        return when (kind) {
+            "subs" -> {
+                val subs = LinkedHashMap<String, Sub>()
+                for (line in text.lines()) {
+                    val cells = csvCells(line)
+                    val cid = cells.firstOrNull { UCID.matches(it) } ?: UCID.find(line)?.value ?: continue
+                    val title = cells.firstOrNull { it.isNotEmpty() && !UCID.containsMatchIn(it) && "://" !in it } ?: ""
+                    if (cid !in subs) subs[cid] = Sub(title.ifEmpty { cid }.take(200), "")
+                }
+                if (subs.isEmpty()) none else Imported("takeout-subscriptions", subs)
+            }
+            "history" -> parse(text, name).let { if (it.hist.isEmpty()) none else Imported("takeout-history", hist = it.hist) }
+            "music" -> songs(text).let { if (it.songs.isEmpty()) none else it }
+            else -> {
+                val items = takeoutVideos(text)
+                if (items.isEmpty()) none else when (kind) {
+                    "liked" -> Imported("takeout-liked", likes = items)
+                    "later" -> Imported("takeout-later", wl = items)
+                    else -> {
+                        // the playlist's name: the older files' Title row, else the file's name without Takeout's "-videos"
+                        val rows = text.lines().map(::csvCells)
+                        var title = rows.first().indexOfFirst { it.equals("Title", true) }.takeIf { it >= 0 }?.let { rows.getOrNull(1)?.getOrNull(it) } ?: ""
+                        if (title.isEmpty()) {
+                            val base = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
+                            title = TAKEOUT_SUFFIXES.firstOrNull { base.endsWith(it, true) }?.let { base.dropLast(it.length) } ?: base
+                        }
+                        Imported("takeout-playlist", playlists = listOf(title.trim().ifEmpty { "Imported" }.take(150) to items))
+                    }
+                }
+            }
+        }
+    }
+
+    /** the videos of a Takeout playlist CSV (liked videos and Watch later are ones too): the column of video IDs, and the time added when there is one */
+    private fun takeoutVideos(text: String): List<Meta> {
+        val date = Regex("""^\d{4}-\d{2}-\d{2}""")
+        return text.lines().mapNotNull { l ->
+            val c = csvCells(l)
+            val id = c.firstOrNull { VID.matches(it) } ?: return@mapNotNull null
+            val when_ = c.firstOrNull { date.containsMatchIn(it) }
+            val at = when_?.let { Sys.isoSeconds(it) ?: Sys.isoSeconds(it.replace(" UTC", "Z").replace(' ', 'T')) } ?: 0
+            Meta(id, at = at)
+        }.distinctBy { it.id }.take(5000)
+    }
+
+    // column names in Takeout's languages (lowercase, a part is enough)
+    private val TITLE_WORDS = listOf("song title", "title", "노래 제목", "곡 제목", "제목", "曲名", "タイトル", "歌曲名", "标题", "標題", "titel", "titre", "título", "titolo", "название", "judul", "başlık", "শিরোনাম", "शीर्षक")
+    private val ALBUM_WORDS = listOf("album", "앨범", "アルバム", "专辑", "專輯", "álbum", "альбом")
+    private val ARTIST_WORDS = listOf("artist", "아티스트", "アーティスト", "艺人", "歌手", "藝人", "künstler", "interprète", "artiste", "artista", "исполнитель", "sanatçı", "শিল্পী", "कलाकार")
 
     /** the words Takeout puts after a playlist's name in its file name ("Cats-videos.csv") */
     private val TAKEOUT_SUFFIXES = listOf("-videos", "-video", "-동영상", "-vidéos", "-vídeos", "-videó", "-動画", "-视频", "-影片", "-видео", "-filmy")
@@ -305,6 +429,7 @@ object Transfer {
             }
             return Imported(if (subs.isEmpty()) null else "opml", subs)
         }
+        if (data == null) takeoutSongs(text)?.let { return Imported("takeout-music", songs = it) }
         if (data == null && !UCID.containsMatchIn(text)) takeoutPlaylist(text, name)?.let { (title, items) ->
             return when (title.lowercase()) {
                 in LIKED -> Imported("takeout-playlist", likes = items)
@@ -370,11 +495,19 @@ object Transfer {
                 val i = groups.indexOfFirst { it.name == name }
                 if (i < 0) groups += SubGroup(name, ids) else groups[i] = groups[i].copy(channels = (groups[i].channels + ids).distinct())
             }
+            n = n.copy(videos = n.videos + p.likes.count { m -> l.likes.none { it.id == m.id } } + p.wl.count { m -> l.wl.none { it.id == m.id } })
             l.copy(
                 subs = subs, hist = hist, pos = pos, playlists = pls, groups = groups,
                 wl = add(l.wl, p.wl), likes = add(l.likes, p.likes),
                 dislikes = (l.dislikes + p.dislikes).distinct(),
             )
+        }
+        // YouTube Music's library: the music tab's Liked songs, after the ones already there
+        if (p.songs.isNotEmpty()) store.music.update { m ->
+            val have = m.liked.map { it.id }.toSet()
+            val add = p.songs.filter { it.id !in have }
+            n = n.copy(songs = add.size)
+            m.copy(liked = m.liked + add)
         }
         return n
     }

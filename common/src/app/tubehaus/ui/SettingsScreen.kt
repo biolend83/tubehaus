@@ -111,6 +111,8 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
+    // the computer's own: only where TubeHaus has a tray icon (Windows)
+    if (app.platform.hasTray) Cat("system", Sym.Tune, "System", if (app.platform.canAutostart) "Start with Windows, the tray, new video notifications" else "The tray, new video notifications") else null,
     Cat("about", Sym.Info, "About", "Version, updates, source code"),
 )
 
@@ -119,13 +121,13 @@ fun catTitleOf(key: String) = catTitle(key)
 private fun catIcon(key: String): Symbol = when (key) {
     "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
-    "data" -> Sym.Database; else -> Sym.Info
+    "data" -> Sym.Database; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "integrations" -> tr("Integrations")
-    "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "about" -> tr("About"); else -> tr("Settings")
+    "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
 
 /**
@@ -448,9 +450,8 @@ private fun SettingsRows(
             Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
             }
         }
-        // Windows: the close button and the tray
-        if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
-            Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
+        if (!app.platform.tv) r.row("player", tr("Continue watching on Home") + " resume continue left off") {
+            Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
         }
         r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
             SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
@@ -585,6 +586,7 @@ private fun SettingsRows(
         r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
         r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
+        r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b) } } }
         r.row("focus", tr("Turn off the home feed")) { Toggle(tr("Turn off the home feed"), tr("Home becomes a search page"), s.homeOff) { b -> set { it.copy(homeOff = b) } } }
         r.row("focus", tr("Fade watched videos")) { Toggle(tr("Fade watched videos"), tr("In Subscriptions, videos you've watched are drawn faded"), s.dimWatched) { b -> set { it.copy(dimWatched = b) } } }
         r.row("focus", tr("Group feeds: last 30 days")) { Toggle(tr("Group feeds: last 30 days"), tr("A subscription group shows the last 30 days instead of 7"), s.groupDays >= 30) { b -> set { it.copy(groupDays = if (b) 30 else 7) } } }
@@ -671,6 +673,7 @@ private fun SettingsRows(
         r.row("data", tr("Don't learn from what I watch")) { Toggle(tr("Don't learn from what I watch"), tr("History stays, but nothing goes into what TubeHaus learned about you"), s.learnOff) { b -> set { it.copy(learnOff = b) } } }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
         r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
+        r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
         r.row("data", tr("Manage subscriptions")) { SItem(tr("Manage subscriptions"), tr("Remove channels, or all of them")) { app.go(Screen.ManageSubs) } }
         r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
@@ -678,6 +681,20 @@ private fun SettingsRows(
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
         r.group("data", tr("TubeHaus server"))
         r.row("data", tr("TubeHaus server") + " sync server") { ServerItems(app) { dialog = "server" } }
+        // ------------------------------------------------------------------ system (Windows: the tray, notifications)
+        // starting with Windows, in the tray (read from Windows itself, where the switch lives)
+        if (app.platform.canAutostart) r.row("system", tr("Start with Windows") + " startup autostart login boot tray") {
+            var auto by remember { mutableStateOf(app.platform.autostartOn()) }
+            Toggle(tr("Start with Windows"), tr("TubeHaus waits in the tray from when you sign in, so new video notifications can come"), auto) { b ->
+                if (app.platform.setAutostart(b)) auto = b else app.toast(tr("Something went wrong"))
+            }
+        }
+        if (app.platform.hasTray) r.row("system", tr("Close button minimizes to the tray") + " tray close minimize") {
+            Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
+        }
+        if (app.platform.hasTray) r.row("system", tr("New video notifications") + " notification upload subscriptions alert tray") {
+            Toggle(tr("New video notifications"), tr("While TubeHaus is in the tray or in the background, a notification when a channel you follow uploads"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
+        }
         // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))
@@ -768,6 +785,29 @@ private fun SettingsRows(
                             val mime = when (fmt) { "csv" -> "text/csv"; "opml" -> "text/x-opml"; else -> "application/json" }
                             app.platform.saveFile(name, mime, bytes) { ok -> if (ok) app.toast(tr("Saved")) }
                         }.padding(vertical = 12.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
+        )
+        "takeout" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Import from Google Takeout")) },
+            text = {
+                // the files Takeout makes (YouTube and YouTube Music), with the English names; in other languages they're named alike
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for ((kind, label, file) in listOf(
+                        Triple("subs", tr("Subscriptions"), "subscriptions.csv"),
+                        Triple("history", tr("History"), "watch-history.html / .json"),
+                        Triple("playlist", tr("Playlists"), tr("One CSV per playlist; pick several")),
+                        Triple("liked", tr("Liked videos"), "Liked videos.csv"),
+                        Triple("later", tr("Watch later"), "Watch later.csv"),
+                        Triple("music", tr("YouTube Music library"), "music library songs.csv"),
+                    )) {
+                        Column(Modifier.fillMaxWidth().clickable { dialog = null; importTakeout(app, kind) }.padding(vertical = 10.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            Text(file, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             },

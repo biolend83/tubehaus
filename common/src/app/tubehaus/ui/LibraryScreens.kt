@@ -796,7 +796,15 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
  * Asks for files (several at once: Takeout gives one CSV per playlist) and merges whatever is in
  * them into the library.
  */
-fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
+fun importFile(app: AppState, done: (Boolean) -> Unit = {}) = importFiles(app, null, done)
+
+/**
+ * The same for one kind of Google Takeout file, picked on Import's Google Takeout page (subs, history, playlist,
+ * liked, later, music): read as that whatever language Takeout wrote it in (#199).
+ */
+fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
+
+private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
     app.platform.openTextFiles { files ->
         if (files.isEmpty()) return@openTextFiles done(false)
         var total: ImportResult? = null
@@ -804,12 +812,12 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
         var profile = false
         for ((name, text) in files) {
             // a taste profile someone exported lands next to the other profiles
-            if (importProfile(app, text) != null) { profile = true; continue }
-            val p = Transfer.parse(text, name)
+            if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
+            val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
             if (p.format == null || p.empty) continue
             val r = Transfer.merge(app.store, p)
             formats += r.format
-            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos) } ?: r
+            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
         }
         val t = total
         if (t == null) {
@@ -820,7 +828,9 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
         app.sync.importedLocally()
         app.toast(
             tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
-                .replace("{f}", formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}"),
+                .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
+                (if (t.videos > 0 && takeout != null) ", " + tr("{n} videos").replace("{n}", "${t.videos}") else "") +
+                (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
         )
         done(true)
     }

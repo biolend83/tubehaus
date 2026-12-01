@@ -135,6 +135,14 @@ data class Settings(
     val leaveVideo: Int = 0,
     /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
     val closeToTray: Boolean = false,
+    /** Home opens with the video you left in the middle, and the Continue watching row (ui/Components.kt ResumeCard) */
+    val continueHome: Boolean = true,
+    /** the video whose Continue card was closed with ×: not offered again */
+    val resumeHidden: String = "",
+    /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
+    val uploadAlerts: Boolean = true,
+    /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
+    val hideWatched: Boolean = false,
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */

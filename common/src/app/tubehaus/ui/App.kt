@@ -802,13 +802,16 @@ fun Logo(modifier: Modifier = Modifier) {
 // page, depth: the page shown and how deep it is, without the watch sheet over it (so the bar under
 // the sheet is already what it will be when the video folds away)
 private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = app.current, depth: Int = app.stack.size, tabs: Boolean = true) {
+    // the settings read as state, so the bar is drawn again when one changes: the logo and the bell switched in
+    // Settings show at once (a plain read of them waited for something else to redraw the bar)
+    val set = app.store.settings.state.collectAsState().value
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
             if (depth > 1) {
                 IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             }
-            if (!app.store.settings.value.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
+            if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
             // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
                 val c = MaterialTheme.colorScheme

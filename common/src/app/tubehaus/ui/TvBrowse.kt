@@ -235,6 +235,7 @@ fun TvHome(app: AppState) {
                 }
                 val got = if (app.discover) app.rec.discover(48) else app.rec.home(48)
                 TvHomeCache.rec.clear(); TvHomeCache.rec.addAll(got.filter { !(noShorts && it.short) })
+                if (!app.discover) app.saveHomeSnap(got)
                 TvHomeCache.topics.clear()
                 TvHomeCache.topics.addAll(topics.map { it.await() }.map { (k, l) -> k to l.filter { !it.short && !it.members } }.filter { it.second.isNotEmpty() })
                 TvHomeCache.at = Sys.nowMs()
@@ -244,6 +245,11 @@ fun TvHome(app: AppState) {
         } finally { loading = false }
     }
     LaunchedEffect(Unit) {
+        // the TV just started: the last Home at once (HomeScreen.kt HomeSnap), while the fresh one loads
+        if (TvHomeCache.rec.isEmpty() && TvHomeCache.at == 0L && !app.discover && !settings.homeOff) {
+            val last = app.readHomeSnap().filter { !(noShorts && it.short) }
+            if (TvHomeCache.rec.isEmpty()) TvHomeCache.rec.addAll(last)
+        }
         if (TvHomeCache.rec.isEmpty() || Sys.nowMs() - TvHomeCache.at > 30 * 60_000) load()
     }
     // the subscription feed, as the Subscriptions page keeps it
