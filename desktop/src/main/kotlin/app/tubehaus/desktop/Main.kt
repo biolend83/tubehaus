@@ -1,6 +1,7 @@
 package app.tubehaus.desktop
 
 import app.tubehaus.ui.tr
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -281,9 +282,6 @@ private fun startApp() {
     // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
     // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
     if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
-    // the mouse wheel moves the page a step at each notch, as in a browser, with no glide on after the wheel
-    // stops (Compose's smooth scrolling felt like a phone's fling). Unless asked otherwise
-    if (System.getProperty("compose.scrolling.smooth.enabled") == null) System.setProperty("compose.scrolling.smooth.enabled", "false")
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
@@ -439,7 +437,7 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
             // the mouse's side buttons go back and forward
             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
             androidx.compose.foundation.layout.Box(
-                androidx.compose.ui.Modifier.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
+                androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
                     when (ev.button) {
                         PointerButton.Back -> { state.back(); ev.changes.forEach { it.consume() } }
                         PointerButton.Forward -> { state.forward(); ev.changes.forEach { it.consume() } }
@@ -448,4 +446,13 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 },
             ) { App(state) }
         }
+}
+
+/**
+ * The mouse wheel scrolls smoothly, as in a browser, but stops when the wheel stops: Compose throws the page
+ * on after the last notch, with the wheel's speed, as a phone does after a swipe. Taken at the window's root,
+ * before any list gets it, so every list scrolls the same.
+ */
+private object NoWheelGlide : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity) = available
 }
