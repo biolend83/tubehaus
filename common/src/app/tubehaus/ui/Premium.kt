@@ -248,7 +248,7 @@ private suspend fun smartWanted(app: AppState): List<Video> {
         for (v in feed) {
             if (out.size >= n) break
             if (v.live || v.short || v.members || v.id in watched || v.publishedAt < since) continue
-            out.putIfAbsent(v.id, v)
+            if (v.id !in out) out[v.id] = v
         }
     }
     return out.values.toList()
