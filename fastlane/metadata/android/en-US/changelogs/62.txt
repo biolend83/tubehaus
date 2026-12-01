@@ -1,0 +1,8 @@
+- A YouTube-like look on phones and a You page; Shorts rebuilt
+- Bell; History by day; Subscriptions chips; Continue watching
+- Jump ahead, lock screen, speed up to 4x (hold and slide)
+- Smart downloads; sleep timer to chapter end; bedtime reminder
+- Pick the download folder, SD card too
+- Google Takeout import by file, any language (#199)
+- Each profile keeps its own history; hide watched videos
+- Fixes: #110, #167, #186; downloads skip properly
