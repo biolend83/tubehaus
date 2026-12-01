@@ -505,6 +505,7 @@ private fun Shell(app: AppState) {
                         is Screen.SettingsPage -> SettingsPageScreen(app, cur.key)
                         Screen.Stats -> StatsScreen(app)
                         Screen.Recommended -> HomeScreen(app)
+                        Screen.Notifications -> NotificationsScreen(app)
                     } }
                   }
                 }
@@ -823,8 +824,11 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
                 }
             } else {
                 Spacer(Modifier.weight(1f))
+                if (app.bellShown()) NotifBell(app)
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
             }
+            // a computer: the bell beside the search box, as on YouTube's website
+            if (!LocalCompact.current && !app.platform.touch && !app.platform.tv && app.bellShown()) NotifBell(app)
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
