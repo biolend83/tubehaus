@@ -4,6 +4,9 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -221,12 +224,77 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private var refreshedId: String? = null
     private var refreshedAt = 0L
-    private var netRetryId: String? = null
-    private var netRetries = 0
+
+    // The connection dropped or changed (Wi-Fi to mobile data, another Wi-Fi, a tunnel): keep trying until the
+    // video plays again, as long as it is still the one open. A new network means a new address, and YouTube's
+    // links are tied to the address they were made for, so then fresh links, from where it stopped.
+    private var recovering: kotlinx.coroutines.Job? = null
+    private var recoverId: String? = null
+    private var lastPos = 0L
+    private val netChanged = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private var netSeen: Network? = null
+
+    private fun recover(s: Stream, fresh: Boolean) {
+        if (recovering?.isActive == true && recoverId == s.id) return
+        recoverId = s.id
+        val play = exo.playWhenReady
+        val pos = exo.currentPosition.takeIf { it > 0 } ?: lastPos
+        recovering = scope.launch {
+            var n = 0
+            var needFresh = fresh
+            while (stream?.id == s.id && exo.playerError != null) {
+                sync()
+                if (n > 0) {
+                    // longer waits, at most 30 s; a network coming back cuts the wait short
+                    kotlinx.coroutines.withTimeoutOrNull(minOf(30_000L, 1_000L shl n.coerceAtMost(5))) { netChanged.receive(); needFresh = true }
+                }
+                n++
+                if (stream?.id != s.id || exo.playerError == null) break
+                if (needFresh || n % 3 == 0) {
+                    val got = runCatching { YouTube.stream(s.id) }.getOrNull()
+                    if (got != null && stream?.id == s.id) {
+                        refreshedId = s.id; refreshedAt = android.os.SystemClock.elapsedRealtime()
+                        load(got, opts.copy(startMs = pos))
+                        exo.playWhenReady = play
+                        needFresh = false
+                        // the answer of this try before the next one
+                        kotlinx.coroutines.withTimeoutOrNull(20_000L) { while (exo.playerError == null && !exo.isPlaying) delay(300) }
+                        if (exo.playerError == null) break
+                    }
+                } else {
+                    exo.prepare(); exo.playWhenReady = play
+                    kotlinx.coroutines.withTimeoutOrNull(15_000L) { while (exo.playerError == null && !exo.isPlaying) delay(300) }
+                    if (exo.playerError == null) break
+                }
+            }
+            recovering = null
+            sync()
+        }
+    }
+
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+            if (netSeen == network) return
+            val had = netSeen
+            netSeen = network
+            if (had == null) return
+            // another network: the old pooled connections lead nowhere now
+            runCatching { Net.client.connectionPool.evictAll() }
+            netChanged.trySend(Unit)
+            scope.launch {
+                val s = stream ?: return@launch
+                if (exo.playerError != null) recover(s, true)
+            }
+        }
+    }
 
     init {
+        runCatching {
+            (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback)
+        }
         exo.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) netRetries = 0; sync() }
+            override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) lastPos = exo.currentPosition; sync() }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
@@ -239,31 +307,19 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     exo.seekToDefaultPosition(); exo.prepare(); return
                 }
-                // the connection dropped (Wi-Fi to mobile data, a tunnel, a lift): try again where it stopped as it
-                // comes back, a few times with longer waits, instead of sitting on the error
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                // the connection dropped or changed (Wi-Fi to mobile data, a tunnel, a lift): keep trying until it
+                // plays again (see recover)
+                val net = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                    error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
-                ) {
-                    if (netRetryId != s.id) { netRetryId = s.id; netRetries = 0 }
-                    if (netRetries < 6) {
-                        val wait = 2_000L shl netRetries.coerceAtMost(4)
-                        netRetries++
-                        val play = exo.playWhenReady
-                        scope.launch {
-                            delay(wait)
-                            if (stream?.id == s.id && exo.playerError != null) { exo.prepare(); exo.playWhenReady = play }
-                        }
-                    }
-                    return
-                }
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && (refreshedId != s.id || now - refreshedAt > 180_000L)) {
-                    refreshedId = s.id; refreshedAt = now
-                    val pos = exo.currentPosition
-                    scope.launch {
-                        runCatching { YouTube.stream(s.id) }.onSuccess { fresh ->
-                            if (stream?.id == s.id) load(fresh, opts.copy(startMs = pos))
-                        }
+                    error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                if (net) return recover(s, false)
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
+                    // refused links: fresh ones; again right after the last fresh ones only while reconnecting
+                    // (a new network), else links refused at once would load and fail for ever (#101)
+                    if (refreshedId != s.id || now - refreshedAt > 180_000L || recovering?.isActive == true) {
+                        refreshedId = s.id; refreshedAt = now
+                        recover(s, true)
                     }
                 }
             }
@@ -297,7 +353,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             it.copy(
                 videoId = stream?.id,
                 playing = exo.isPlaying,
-                buffering = exo.playbackState == Player.STATE_BUFFERING,
+                buffering = exo.playbackState == Player.STATE_BUFFERING || recovering?.isActive == true,
                 positionMs = exo.currentPosition.coerceAtLeast(0),
                 durationMs = exo.duration.takeIf { d -> d != C.TIME_UNSET } ?: 0,
                 bufferedMs = exo.bufferedPosition.coerceAtLeast(0),
@@ -309,7 +365,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 captionsTranslated = translateTo.takeIf { caption != null },
                 audioTracks = languages,
                 audioTrack = playingLang,
-                error = if (exo.playerError == null) null else it.error,
+                error = if (exo.playerError == null || recovering?.isActive == true) null else it.error,
             )
         }
     }
@@ -360,6 +416,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         } else {
             // the codec chosen in Settings first, then the best this phone decodes
             val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
+            val s = s.copy(audio = Dash.audioFor(s.audio, opts.audioQuality).ifEmpty { s.audio })
             val mpd = if (!tv) Dash.manifest(s, order) else {
                 // on a TV the codec that reaches the highest quality there first (say VP9 at 4K over AV1 that stops at 1080p)
                 val best = if (opts.codec.isNotEmpty() || weak || smallTv) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
