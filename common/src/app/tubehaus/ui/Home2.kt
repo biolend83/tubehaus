@@ -187,7 +187,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
             val rows = rest.chunked(cols)
             items(rows.size, key = { "row:" + rows[it].first().id }) { r ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = if (phone) 0.dp else edge - 5.dp).arrive("row:" + rows[r].first().id, r, seen)) {
-                    for (v in rows[r]) Box(Modifier.weight(1f)) { GlassCard(v, app, solid = true) }
+                    for (v in rows[r]) Box(Modifier.weight(1f)) { BigCard(v, app) }
                     repeat(cols - rows[r].size) { Spacer(Modifier.weight(1f)) }
                 }
             }

@@ -703,12 +703,11 @@ fun ItemGrid(
     val bigThumb = when { maxWidth > 900.dp -> 360.dp; maxWidth > 640.dp -> 246.dp; else -> 168.dp }
     LazyVerticalGrid(
         columns = if (big) GridCells.Fixed(1) else if (rows) GridCells.Adaptive(560.dp) else if (tv) GridCells.Fixed(4)
-            else if (look == 2) (if (LocalCompact.current) GridCells.Fixed(2) else GridCells.Adaptive(250.dp))
             else if (look == 1 || look == 3) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
         state = state,
         modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(if (LocalCompact.current || look != 0) 0.dp else if (tv) 22.dp else 20.dp),
-        contentPadding = PaddingValues(horizontal = if (LocalCompact.current) (if (look == 2 && !rows) 7.dp else 0.dp) else if (tv) TV_EDGE else 24.dp, vertical = if (tv) 16.dp else 8.dp),
+        contentPadding = PaddingValues(horizontal = if (LocalCompact.current) 0.dp else if (tv) TV_EDGE else 24.dp, vertical = if (tv) 16.dp else 8.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         // with a shelf: the first items, the shelf across, the rest
@@ -720,8 +719,7 @@ fun ItemGrid(
                         // TV: the big-screen card, which grows in a white frame when chosen
                         else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
                         else if (hero && i == 0) HeroCard(it, app)
-                        else if (look == 2) GlassCard(it, app)
-                        else if (look == 1 || look == 3) GlassCard(it, app, solid = true)
+                        else if (look == 1 || look == 3) BigCard(it, app)
                         else VideoCard(it, app)
                     is Channel -> ChannelRow(it, app)
                     is Playlist -> PlaylistRow(it, app)
@@ -1112,39 +1110,34 @@ fun Narrow(content: @Composable () -> Unit) {
 
 // ---------------------------------------------------------------------- the looks (Settings → Design)
 
-/** Design 2 (glass): a small see-through card, two a row on a phone */
+/** Design 1 and 3 (big cards, TubeHaus 1.5): an opaque rounded box with the channel's picture; a plain card on a phone */
 @Composable
-fun GlassCard(v: Video, app: AppState, queue: List<Video> = emptyList(), solid: Boolean = false) {
+fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
     // the opaque box around every video made the lists heavy: a plain card on a phone
-    if (solid && LocalCompact.current) { VideoCard(v, app, queue); return }
+    if (LocalCompact.current) { VideoCard(v, app, queue); return }
     if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
-    // solid: the big cards look, an opaque rounded box with the channel's picture; else see-through glass
-    val shape = RoundedCornerShape(if (solid) 24.dp else 18.dp)
+    val shape = RoundedCornerShape(24.dp)
     val c = MaterialTheme.colorScheme
     val calm = app.store.settings.value.calm
-    val darkBg = c.background.luminance() < 0.5f
-    val edge = if (solid) Color.Transparent else if (darkBg) Color(0x1FFFFFFF) else Color(0xCCFFFFFF)
-    val fill = if (solid) c.surfaceContainer else if (darkBg) Color(0x14FFFFFF) else Color(0x99FFFFFF)
-    val phone = LocalCompact.current
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = if (solid && phone) 12.dp else 5.dp, vertical = if (solid) 7.dp else 5.dp)
-            .clip(shape).background(fill).border(1.dp, edge, shape)
-            .tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(if (solid) 8.dp else 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp)
+            .clip(shape).background(c.surfaceContainer)
+            .tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(8.dp),
     ) {
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (solid) 18 else 13)
-        Row(Modifier.padding(top = if (solid) 10.dp else 7.dp, start = 2.dp, bottom = if (solid) 4.dp else 0.dp)) {
-            if (solid && v.channelId.isNotEmpty()) {
+        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 18)
+        Row(Modifier.padding(top = 10.dp, start = 2.dp, bottom = 4.dp)) {
+            if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 34,
                     Modifier.notOnTv().clickable { app.go(Screen.Channel(v.channelId, v.author)) })
                 Spacer(Modifier.width(10.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(titleOf(v, app), fontSize = if (solid) 15.sp else 13.sp, fontWeight = if (solid) FontWeight.Bold else FontWeight.SemiBold,
-                    lineHeight = if (solid) 20.sp else 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(titleOf(v, app), fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // the channel, views and age, as on the classic card
-                Text(v.details(app, calm), style = if (solid) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
+                Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
             VideoMenu(v, app, openState = menu)

@@ -45,11 +45,10 @@ val accentSoft: Color
         else -> Color(0xFF14B8A6).copy(alpha = 0.16f)
     }
 
-/** Settings → Design: 0 classic, 1 cards, 2 glass, 3 TubeHaus 1.5 */
+/** Settings → Design: 0 classic, 1 cards, 3 TubeHaus 1.5 (2 was the glass look, now shown as 3) */
 val LocalLook = androidx.compose.runtime.compositionLocalOf { 0 }
 
-// the cards look: violet-tinted greys; the glass look: lavender behind the see-through cards. The
-// containers stay opaque (menus, sheets and dialogs are drawn with them); only the cards are see-through
+// the cards look: violet-tinted greys
 private val cardsDark by lazy { dark.copy(
     background = Color(0xFF141218), surface = Color(0xFF141218), surfaceContainerLowest = Color(0xFF141218),
     surfaceContainerLow = Color(0xFF1B1922), surfaceContainer = Color(0xFF211E29), surfaceContainerHigh = Color(0xFF2B2734),
@@ -77,15 +76,6 @@ private val auroraLight by lazy { light.copy(
     surfaceContainerHighest = Color(0xFFE5E5E5), surfaceVariant = Color(0xFFF2F2F2), onSurfaceVariant = Color(0xFF606060),
     outline = Color(0xFFE5E5E5), outlineVariant = Color(0xFFE5E5E5), secondaryContainer = Color(0x29065FD4),
     secondary = Color(0xFF065FD4),
-) }
-private val glassDark by lazy { cardsDark.copy(
-    background = Color(0xFF121118), surface = Color(0xFF121118), surfaceContainerLowest = Color(0xFF121118),
-    surfaceContainerLow = Color(0xFF19171F), surfaceContainer = Color(0xFF1E1C25),
-) }
-private val glassLight by lazy { cardsLight.copy(
-    background = Color(0xFFE9E6F2), surface = Color(0xFFE9E6F2), surfaceContainerLowest = Color(0xFFE9E6F2),
-    surfaceContainerLow = Color(0xFFF1EFF7), surfaceContainer = Color(0xFFF5F3FA), surfaceVariant = Color(0xFFDFDBEA),
-    outline = Color(0xFFD9D4E6), outlineVariant = Color(0xFFD9D4E6),
 ) }
 
 // surfaceVariant: chips, pills, picture placeholders (--chip); surfaceContainer: the boxes that hold
@@ -179,7 +169,6 @@ fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: F
         mode == 0 && darkOn && night == 3 -> black
         mode == 4 -> wallpaper?.invoke(darkOn) ?: if (darkOn) dark else light
         look == 1 -> if (darkOn) cardsDark else cardsLight
-        look == 2 -> if (darkOn) glassDark else glassLight
         look == 3 -> if (darkOn) auroraDark else auroraLight
         darkOn -> dark
         else -> light
