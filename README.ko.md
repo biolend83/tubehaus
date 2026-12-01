@@ -1,3 +1,12 @@
+> [!CAUTION]
+> # ⚠️ 가짜 TubeHaus 다운로드 주의
+> ## 공식 TubeHaus는 **[github.com/biolend83/tubehaus](https://github.com/biolend83/tubehaus)** 하나뿐이에요
+> **`github.com/tubehaus/tubehaus`** 같은 복사본은 **제가 만든 게 아니에요**. 이 페이지를 베끼고 다운로드만 **`TubeHaus-x64.7z`**, **`TubeHaus-Linux-x64.run`** 으로 바꿔 놓았는데, 악성코드일 수 있어요.
+>
+> - TubeHaus는 `.7z`나 `.run` 파일을 **한 번도** 낸 적이 없어요. **[이 저장소의 Releases](https://github.com/biolend83/tubehaus/releases)**(또는 아래 스토어)에서만 받으세요.
+> - **그 파일을 실행했다면:** 지우고, 전체 악성코드 검사를 하고, 그 컴퓨터에서 쓴 비밀번호를 바꾸세요.
+> - 다른 복사본을 보셨다면 [Discord](https://discord.gg/GX88xUZMgm)나 이슈로 알려 주세요.
+
 <div align="center">
 
 <img src="docs/icon.svg" width="96" height="96" alt="">
