@@ -272,7 +272,7 @@ private fun tabs(app: AppState, phone: Boolean): List<Tab> {
     return listOfNotNull(
         if (app.store.settings.value.homeOff && !phone) null else Tab(Screen.Home, tr("Home"), Sym.Home.fill, Sym.Home.outline),
         if (app.noShorts) null else Tab(Screen.Shorts, tr("Shorts"), Sym.Bolt.fill, Sym.Bolt.outline),
-        if (phone) null else Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
+        Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
         if (app.store.settings.value.hideMusicTab) null else Tab(Screen.Music, tr("Music"), Sym.Music.fill, Sym.Music.outline),
         Tab(Screen.Library, tr("Library"), Sym.VideoLibrary.fill, Sym.VideoLibrary.outline),
     )
@@ -579,7 +579,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                         for (t in sub) BarTab(t, sel = t.screen == top) { app.goUnder(root!!, t.screen) }
                     } else {
                         for (t in tabs(app, phone = true)) {
-                            val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
+                            val sel = t.screen.lit(root)
                             BarTab(t, sel) { app.go(t.screen) }
                         }
                     }
@@ -818,8 +818,8 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
-        // with the side menu they sit beside it instead, over the page (Shell)
-        if (tabs && depth == 1 && page.underHome()) TopTabs(app)
+        // with the side menu they sit beside it instead, over the page (Shell); a phone's Subscriptions is a bottom tab of its own
+        if (tabs && depth == 1 && page.underHome() && !(LocalCompact.current && page == Screen.Subs)) TopTabs(app)
     }
 }
 
