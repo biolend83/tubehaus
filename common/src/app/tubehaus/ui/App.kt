@@ -141,6 +141,7 @@ fun App(app: AppState) {
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
+    PlayerExtrasEffects(app)
     setSingletonImageLoaderFactory { ctx ->
         ImageLoader.Builder(ctx)
             .components { Sys.imageNetwork(this) }

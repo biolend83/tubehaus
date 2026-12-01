@@ -543,6 +543,23 @@ private fun SettingsRows(
             val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
             Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
         }
+        // the computer: more buttons on the video's bar, left of Cast, each one switched on here
+        val pl = app.platform.player
+        if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !app.platform.tv) {
+            r.group("player", tr("Buttons on the video"))
+            if (!touch) r.row("player", tr("Speed button") + " speed playback rate button") {
+                Toggle(tr("Speed button"), tr("The speed, and a list to change it"), s.btnSpeed) { b -> set { it.copy(btnSpeed = b) } }
+            }
+            if (pl.canScreenshot) r.row("player", tr("Screenshot button") + " screenshot capture picture frame button") {
+                Toggle(tr("Screenshot button"), tr(if (touch) "Saves the frame showing now in your gallery and copies it" else "Saves the frame showing now in Pictures › TubeHaus and copies it"), s.btnShot) { b -> set { it.copy(btnShot = b) } }
+            }
+            if (pl.canPicture) r.row("player", tr("Picture button") + " filter brightness contrast saturation sharpness color button") {
+                Toggle(tr("Picture button"), tr("Brightness, contrast, colour and sharpness of the video"), s.btnPicture) { b -> set { it.copy(btnPicture = b) } }
+            }
+            if (pl.canBoost) r.row("player", tr("Volume boost button") + " boost louder volume amplify button") {
+                Toggle(tr("Volume boost button"), tr(if (touch) "Louder than the phone's highest volume, up to twice" else "Louder than the slider's highest, up to twice"), s.btnBoost) { b -> set { it.copy(btnBoost = b) } }
+            }
+        }
         // ------------------------------------------------------------------ quality
         r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
         if (android) r.row("quality", tr("Quality on mobile data")) {

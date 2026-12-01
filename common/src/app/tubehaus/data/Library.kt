@@ -76,6 +76,12 @@ data class Taste(
     val ownHist: Boolean = false,
 )
 
+/** the picture's look: each -100..100, 0 as the video is; sharpness 0..100 */
+@Serializable
+data class PictureFx(val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val gamma: Int = 0, val sharpness: Int = 0) {
+    val plain get() = this == PictureFx()
+}
+
 @Serializable
 data class Settings(
     /** interface language, "" until chosen (then English is used) */
@@ -145,6 +151,13 @@ data class Settings(
     val hideWatched: Boolean = false,
     /** the computer: the window stays over the other windows, not only in picture in picture */
     val onTop: Boolean = false,
+    /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
+    val btnSpeed: Boolean = false,
+    val btnShot: Boolean = false,
+    val btnPicture: Boolean = false,
+    val btnBoost: Boolean = false,
+    /** the picture's look, the Picture button's sliders (kept until set back) */
+    val picture: PictureFx = PictureFx(),
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */

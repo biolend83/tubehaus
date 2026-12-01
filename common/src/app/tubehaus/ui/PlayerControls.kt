@@ -904,8 +904,10 @@ private fun MouseOverlay(
                 Spacer(Modifier.width(8.dp))
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }
                 Spacer(Modifier.weight(1f))
-                if (st.speed != 1f) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                if (st.speed != 1f && !app.store.settings.value.btnSpeed) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp))
+                // the computer's own: speed, screenshot, picture, volume boost (each one switched on in Settings)
+                PlayerExtras(app, st)
                 CastButton(app, iconSize = 26)
                 CaptionsButton(app, st) {}
                 // the computer: picture in picture, the window made small over the others (not while full screen)

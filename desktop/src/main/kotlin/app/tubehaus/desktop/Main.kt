@@ -170,6 +170,26 @@ class DesktopPlatform : Platform {
         keepOnTop = on
         if (!pipOn) frame?.isAlwaysOnTop = on
     }
+    /** Pictures › TubeHaus, and the clipboard */
+    override fun saveScreenshot(png: String, name: String): String? = runCatching {
+        val dir = File(home, "Pictures${File.separator}TubeHaus").apply { mkdirs() }
+        val out = File(dir, "$name.png")
+        File(png).copyTo(out, overwrite = true)
+        File(png).delete()
+        copyImage(out)
+        dir.path
+    }.getOrNull()
+    override fun openScreenshot(at: String) = openFolder(at)
+    private fun copyImage(file: File) {
+        runCatching {
+            val img = javax.imageio.ImageIO.read(file) ?: return
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(object : java.awt.datatransfer.Transferable {
+                override fun getTransferDataFlavors() = arrayOf(java.awt.datatransfer.DataFlavor.imageFlavor)
+                override fun isDataFlavorSupported(f: java.awt.datatransfer.DataFlavor) = f == java.awt.datatransfer.DataFlavor.imageFlavor
+                override fun getTransferData(f: java.awt.datatransfer.DataFlavor): Any = img
+            }, null)
+        }
+    }
     private var beforePip: Triple<WindowPlacement, DpSize, WindowPosition>? = null
     private var pipOn by androidx.compose.runtime.mutableStateOf(false)
     /** where the small window was moved and how big it was made (#194): the next one opens there, while TubeHaus runs */
