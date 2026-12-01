@@ -42,6 +42,7 @@ import java.awt.Frame
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
+import androidx.compose.runtime.collectAsState
 import okio.Path
 import okio.Path.Companion.toOkioPath
 import java.net.URI
@@ -310,6 +311,8 @@ private fun startApp() {
     val bundled = System.getProperty("compose.application.resources.dir") ?: File("resources/windows").absolutePath
     System.setProperty("jna.library.path", if (isMac) "$bundled:/opt/homebrew/lib:/usr/local/lib:/opt/local/lib" else bundled)
     val platform = DesktopPlatform()
+    // TubeHaus already open (in the tray too): its window comes forward, and this start ends here
+    if (!SingleInstance.claim(File(platform.dataDir.toString()))) kotlin.system.exitProcess(0)
     // what nothing else plays: SABR in a small JavaScript engine of the app's own (QuickJS, no browser), its formats
     // kept in the cache while they play. TUBEHAUS_SABR=browser: the way before, a hidden Edge or Chrome page.
     app.tubehaus.engine.Sabr.dir = File(platform.cacheDir.toString(), "sabr").apply { deleteRecursively() }
@@ -359,6 +362,22 @@ private fun startApp() {
             state.store.flush()
             platform.mpv.shutdown()
             exitApplication()
+        }
+        // TubeHaus opened again: this window shows, out of the tray or the taskbar, in front of the others
+        val wake = SingleInstance.wakes.collectAsState().value
+        androidx.compose.runtime.LaunchedEffect(wake) {
+            if (wake == 0) return@LaunchedEffect
+            shown = true
+            ws.isMinimized = false
+            kotlinx.coroutines.delay(50)
+            platform.frame?.let { f ->
+                // Windows lets only the app in front bring a window forward; on top for a moment, it comes anyway
+                val top = f.isAlwaysOnTop
+                f.isAlwaysOnTop = true
+                f.toFront()
+                f.requestFocus()
+                f.isAlwaysOnTop = top
+            }
         }
         AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
             // to the tray while something plays, or always when Settings says so
