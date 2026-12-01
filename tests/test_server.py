@@ -1020,14 +1020,17 @@ class Engine(unittest.TestCase):
     def test_counts(self):
         for text, n in (("1.2M views", 1200000), ("조회수 79만회", 790000), ("1,234 views", 1234), ("12万回視聴", 120000),
                         ("No views", 0), ("조회수 1.5억회", 150000000), ("1,5 mil visualizações", 1500),
-                        ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000)):
+                        ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
+                        ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000)):
             self.assertEqual(ts.eng_count(text), n, text)
         self.assertIsNone(ts.eng_count(""))
 
     def test_ages(self):
         now = 2_000_000_000
         for text, sec in (("3 days ago", 3 * 86400), ("3일 전", 3 * 86400), ("Streamed 2 weeks ago", 14 * 86400),
-                          ("5분 전", 300), ("1年前", 365 * 86400), ("hace 2 horas", 7200)):
+                          ("5분 전", 300), ("1年前", 365 * 86400), ("hace 2 horas", 7200),
+                          ("2 дні тому", 2 * 86400), ("17 год тому", 17 * 3600), ("1 год назад", 365 * 86400),
+                          ("3 тижні тому", 21 * 86400), ("1 міс. тому", 30 * 86400), ("2 р. тому", 2 * 365 * 86400)):
             self.assertEqual(now - ts.eng_ago(text, now), sec, text)
         self.assertEqual(ts.eng_ago("214M views"), 0)
 
