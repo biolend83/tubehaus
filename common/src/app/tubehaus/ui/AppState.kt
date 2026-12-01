@@ -216,6 +216,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val snackbar = SnackbarHostState()
 
     var fullscreen by mutableStateOf(false)
+    /** the last search as it was left (its filters, results and scroll), for when Back returns to it */
+    internal var lastSearch: SearchMemo? = null
     /** Android picture-in-picture: only the video is drawn */
     var pip by mutableStateOf(false)
     /** the Shorts screen's keys while it is open (up and down change the Short) */

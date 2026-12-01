@@ -193,12 +193,16 @@ fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties
 
 @Composable
 fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
-    AsyncImage(
-        model = url.ifEmpty { null },
-        contentDescription = null,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
-        contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-    )
+    // a new address starts afresh: Coil otherwise keeps showing the last picture until the new one arrives,
+    // and the next video's page showed the previous video's picture for a second or two
+    androidx.compose.runtime.key(url) {
+        AsyncImage(
+            model = url.ifEmpty { null },
+            contentDescription = null,
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+        )
+    }
 }
 
 @Composable
@@ -552,6 +556,9 @@ fun ItemGrid(
     hero: Boolean = false,
     /** pulled down (touch), or its tab tapped again at the top: a fresh list */
     refresh: (suspend () -> Unit)? = null,
+    /** a full-width row (a shelf) after the first [shelfAt] items */
+    shelf: (@Composable () -> Unit)? = null,
+    shelfAt: Int = 4,
 ) {
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
@@ -591,7 +598,9 @@ fun ItemGrid(
         contentPadding = PaddingValues(horizontal = if (LocalCompact.current) (if (look == 2 && !rows) 7.dp else 0.dp) else if (tv) TV_EDGE else 24.dp, vertical = if (tv) 16.dp else 8.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-        itemsIndexed(list, key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it ->
+        // with a shelf: the first items, the shelf across, the rest
+        val cut = if (shelf != null) minOf(shelfAt, list.size) else list.size
+        val cell: @Composable (Int, Item) -> Unit = { i, it ->
             Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen)) {
                 when (it) {
                     is Video -> if (rows) VideoRow(it, app, thumbWidth = if (big) bigThumb else 168.dp, big = big)
@@ -606,6 +615,9 @@ fun ItemGrid(
                 }
             }
         }
+        itemsIndexed(list.take(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i, it) }
+        if (shelf != null && list.isNotEmpty()) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
+        itemsIndexed(list.drop(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i + cut, it) }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Busy() }
     }
     }
