@@ -283,6 +283,8 @@ private fun startApp() {
     MacMediaControls(state, File(platform.cacheDir.toString(), "nowplaying")).start()
     // Windows: the keyboard's media keys (play/pause, next, previous)
     WindowsMediaKeys(state).start()
+    // Windows: the media panel (volume flyout, lock screen): what plays and its buttons
+    WindowsMediaSession(state) { platform.frame }.start()
     // more windows: a video opened with a middle click, each with its own player, the library shared
     val extras = androidx.compose.runtime.mutableStateListOf<Extra>()
     var open: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
