@@ -67,6 +67,13 @@ data class Taste(
     val hiddenChannels: List<String> = emptyList(),
     /** keyword -> affinity by the time it was watched ("wdm" weekday morning ... "wen" weekend night) */
     val kwTime: Map<String, Map<String, Double>> = emptyMap(),
+    /**
+     * A profile waiting in store.profiles: its own watch history and resume points (the one in use has them in
+     * the library). ownHist false: put away before profiles had their own, so it takes the history as it is.
+     */
+    val hist: List<Meta> = emptyList(),
+    val pos: Map<String, List<Long>> = emptyMap(),
+    val ownHist: Boolean = false,
 )
 
 @Serializable
@@ -96,6 +103,8 @@ data class Settings(
     val hideMusicTab: Boolean = false,
     val hideCastButton: Boolean = false,
     val hideLogo: Boolean = false,
+    /** the computer: pages added to the side menu below its tabs, in RAIL_EXTRAS' order ("wl", "history", ...) */
+    val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
     val backgroundPlay: Boolean = true,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
@@ -124,6 +133,16 @@ data class Settings(
     val learnOff: Boolean = false,
     /** leaving the video page: 0 the mini player, 1 pause, 2 stop */
     val leaveVideo: Int = 0,
+    /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
+    val closeToTray: Boolean = false,
+    /** Home opens with the video you left in the middle, and the Continue watching row (ui/Components.kt ResumeCard) */
+    val continueHome: Boolean = true,
+    /** the video whose Continue card was closed with ×: not offered again */
+    val resumeHidden: String = "",
+    /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
+    val uploadAlerts: Boolean = true,
+    /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
+    val hideWatched: Boolean = false,
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */
@@ -135,6 +154,19 @@ data class Settings(
     val winH: Int = 0,
     val winMax: Boolean = false,
     val subsFeedOff: Boolean = false,
+    /** the bell at the top (new uploads from subscriptions) is hidden */
+    val bellOff: Boolean = false,
+    /** when the bell's page was last opened, epoch seconds; uploads after it count as new */
+    val notifSeen: Long = 0,
+    /** channels whose uploads the bell leaves out (their "None" in the Subscribed menu) */
+    val bellMuted: List<String> = emptyList(),
+    /** after a double tap forward, a button to the most replayed part ahead */
+    val jumpAhead: Boolean = true,
+    /** keep Watch later and new subscription videos downloaded, [smartCount] of them */
+    val smartDownloads: Boolean = false,
+    val smartCount: Int = 5,
+    /** the downloads smart downloads made itself (the only ones it ever takes away) */
+    val smartIds: List<String> = emptyList(),
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
     val subsHideAll: Boolean = false,
     /** the tab Subscriptions opens on: a group's name, "" = all */
@@ -207,6 +239,8 @@ data class Settings(
     val speedPerChannel: Boolean = true,
     /** the video codec the player prefers: "" automatic, "h264", "vp9" or "av1" */
     val codec: String = "",
+    /** sound (#175): "" the best there is, "opus" or "m4a" the best of that kind, "low" the smallest */
+    val audioQuality: String = "",
     /** music: only the sound is downloaded (less data), the picture comes back with "Watch video" */
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
@@ -215,6 +249,9 @@ data class Settings(
     val breakMinutes: Int = 0,
     /** wellbeing: a reminder once a day past this many minutes; 0 off */
     val dailyMinutes: Int = 0,
+    /** the bedtime reminder: from this hour (-1 off) to [bedEnd], local time */
+    val bedStart: Int = -1,
+    val bedEnd: Int = 6,
     /** Settings → Display → Design: 0 classic, 1 cards, 2 glass (ui/Theme.kt, Components.kt) */
     val look: Int = 3,
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
@@ -294,4 +331,8 @@ data class MusicData(
     val opened: List<CardMeta> = emptyList(),
     /** songs liked in the music player (also in Liked videos) */
     val liked: List<SongMeta> = emptyList(),
+    /** songs saved for offline from the music tab: they sit in its library, apart from the downloaded videos */
+    val saved: List<SongMeta> = emptyList(),
+    /** the songs saved before that list (2.2.0) moved into it */
+    val savedSorted: Boolean = false,
 )

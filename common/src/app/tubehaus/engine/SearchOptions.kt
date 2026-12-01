@@ -10,7 +10,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * duration = 3, live = 8}).
  */
 data class SearchOptions(
-    /** 0 any, 1 videos, 2 channels, 3 playlists, 4 movies */
+    /** 0 any, 1 videos, 2 channels, 3 playlists, 4 movies, 9 Shorts (YouTube's own type numbers) */
     val type: Int = 0,
     /** 0 any, 1 last hour, 2 today, 3 this week, 4 this month, 5 this year */
     val date: Int = 0,

@@ -1,6 +1,7 @@
 package app.tubehaus.desktop
 
 import app.tubehaus.ui.tr
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -14,10 +15,14 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import java.awt.GraphicsEnvironment
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -43,9 +48,31 @@ import java.net.URI
 
 private val home = System.getProperty("user.home")
 val isMac = System.getProperty("os.name").startsWith("Mac")
+val isWindows = System.getProperty("os.name").startsWith("Windows")
+
+/** picture in picture: the small window's size (dp) */
+private const val PIP_W = 480
+private const val PIP_H = 300
 
 /** Linux: $XDG_CONFIG_HOME or ~/.config (in the Flatpak, ~/.var/app/<id>/config: the sandbox can't write to ~/.config) */
 private val linuxConfig = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.config"
+
+/**
+ * The window's size on the first start (1440×900) and the smallest it can be made (1200×750, dp): below that
+ * the pages don't fit. Neither more than 90% of the screen's usable area, so a small laptop screen still holds it.
+ */
+private fun fitted(w: Int, h: Int): java.awt.Dimension {
+    val area = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
+    return java.awt.Dimension(minOf(w, ((area?.width ?: w) * 0.9).toInt()), minOf(h, ((area?.height ?: h) * 0.9).toInt()))
+}
+private val firstSize by lazy { fitted(1440, 900) }
+private val minSize by lazy { fitted(1200, 750) }
+/** the screen's usable area (without the taskbar), in the scaled units of dp */
+private val maxArea: java.awt.Rectangle by lazy {
+    runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull() ?: java.awt.Rectangle(0, 0, 1440, 900)
+}
+private val MIN_W get() = minSize.width
+private val MIN_H get() = minSize.height
 private val linuxCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.cache"
 
 class DesktopPlatform : Platform {
@@ -68,12 +95,20 @@ class DesktopPlatform : Platform {
     override val tv = System.getenv("TUBEHAUS_TV") == "1"
     val mpv = MpvPlayer()
     override val player get() = mpv
+    // made on the first hover, small and silent (no TV: no pointer there)
+    override val previewPlayer: app.tubehaus.ui.VideoPlayer? by lazy { if (tv) null else MpvPlayer() }
     override val caster: app.tubehaus.ui.Caster by lazy {
         app.tubehaus.cast.GoogleCast(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main))
     }
     override val nearby: app.tubehaus.ui.Nearby by lazy { app.tubehaus.cast.Lan() }
+    override val hasTray: Boolean get() = isWindows
+    override val canAutostart: Boolean get() = isWindows && Autostart.exe != null
+    override fun autostartOn() = isWindows && Autostart.on()
+    override fun setAutostart(on: Boolean) = isWindows && Autostart.set(on)
     var window: WindowState? = null
     var frame: Frame? = null
+    /** this window's pages and player, for picture in picture */
+    var appState: AppState? = null
     /** opens another window of the app with a video (set by [startApp]) */
     var onNewWindow: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
     override fun newWindow(v: app.tubehaus.engine.Video, queue: List<app.tubehaus.engine.Video>) = onNewWindow?.invoke(v, queue) ?: false
@@ -123,7 +158,57 @@ class DesktopPlatform : Platform {
     // how the window was before full screen (maximized, most of the time): it goes back to that, not to a small window (#133)
     private var beforeFull: WindowPlacement? = null
 
+    // picture in picture: the window itself becomes a small one at the bottom right, over every other window,
+    // with only the video in it (libmpv draws into this window, so the video can't move to another one).
+    // Leaving full screen (Esc, the button, a double click) brings the window back as it was.
+    override val canPip: Boolean get() = !tv
+    private var beforePip: Triple<WindowPlacement, DpSize, WindowPosition>? = null
+    private var pipOn by androidx.compose.runtime.mutableStateOf(false)
+    /** where the small window was moved and how big it was made (#194): the next one opens there, while TubeHaus runs */
+    private var lastPip: Pair<DpSize, WindowPosition>? = null
+    override val inPip: Boolean get() = pipOn
+
+    override fun startPip() {
+        val w = window ?: return
+        val a = appState ?: return
+        if (beforePip != null) return
+        if (a.fullscreen) a.setFull(false)
+        beforePip = Triple(w.placement, w.size, w.position)
+        val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        // the small window is the one thing allowed below the window's smallest size
+        frame?.minimumSize = java.awt.Dimension(PIP_W, PIP_H)
+        w.placement = WindowPlacement.Floating
+        val last = lastPip?.takeIf { (_, at) ->
+            // still on a screen (a monitor may have been unplugged since)
+            area.contains(at.x.value.toInt() + 40, at.y.value.toInt() + 40) ||
+                GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.any { it.defaultConfiguration.bounds.contains(at.x.value.toInt() + 40, at.y.value.toInt() + 40) }
+        }
+        w.size = last?.first ?: DpSize(PIP_W.dp, PIP_H.dp)
+        w.position = last?.second ?: WindowPosition((area.x + area.width - PIP_W - 24).dp, (area.y + area.height - PIP_H - 24).dp)
+        frame?.isAlwaysOnTop = true
+        pipOn = true
+        a.fullscreen = true
+    }
+
+    /** back from picture in picture to the window as it was; false when it wasn't in it */
+    private fun endPip(): Boolean {
+        val (placement, size, position) = beforePip ?: return false
+        beforePip = null
+        pipOn = false
+        window?.let { w -> lastPip = w.size to w.position }
+        frame?.isAlwaysOnTop = false
+        frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
+        window?.let { w ->
+            w.placement = WindowPlacement.Floating
+            w.size = size
+            w.position = position
+            w.placement = placement
+        }
+        return true
+    }
+
     override fun setFullscreen(on: Boolean) {
+        if (endPip() && !on) return
         // the title bar and borders come off and the window covers the monitor; Java's own full screen keeps the title bar
         val f = frame
         if (f != null && WinFrame.fullscreen(f, on)) return
@@ -192,7 +277,11 @@ fun crashed(where: String, e: Throwable) {
     }
 }
 
-fun main() {
+/** started by Windows at sign-in (Autostart): the window waits in the tray until it is opened */
+private var startInTray = false
+
+fun main(args: Array<String>) {
+    startInTray = isWindows && Autostart.FLAG in args
     Thread.setDefaultUncaughtExceptionHandler { t, e -> crashed("thread " + t.name, e) }
     try {
         startApp()
@@ -203,6 +292,11 @@ fun main() {
 }
 
 private fun startApp() {
+    // Windows: a window that grows is not painted white first (the flash while it opened maximized)
+    System.setProperty("sun.awt.noerasebackground", "true")
+    // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
+    // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
+    if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
@@ -227,27 +321,36 @@ private fun startApp() {
     app.tubehaus.engine.YouTube.prewarm(4_000)
     app.tubehaus.engine.Sabr.only = System.getenv("TUBEHAUS_SABR_ONLY") != null
     val state = AppState(platform, Store(platform.dataDir))
+    platform.appState = state
     // macOS Control Center and the media keys: what plays and its buttons
     MacMediaControls(state, File(platform.cacheDir.toString(), "nowplaying")).start()
     // Windows: the keyboard's media keys (play/pause, next, previous)
     WindowsMediaKeys(state).start()
+    // Windows: the media panel (volume flyout, lock screen): what plays and its buttons
+    WindowsMediaSession(state) { platform.frame }.start()
     // more windows: a video opened with a middle click, each with its own player, the library shared
     val extras = androidx.compose.runtime.mutableStateListOf<Extra>()
     var open: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
     open = { v, q ->
         val p = DesktopPlatform().also { it.onNewWindow = open }
-        extras.add(Extra(p, AppState(p, state.store, state), v, q))
+        extras.add(Extra(p, AppState(p, state.store, state).also { p.appState = it }, v, q))
         true
     }
     platform.onNewWindow = open
     application {
         val s0 = state.store.settings.value
         val ws = rememberWindowState(
-            size = if (s0.winW >= 400 && s0.winH >= 300) DpSize(s0.winW.dp, s0.winH.dp) else DpSize(1280.dp, 820.dp),
+            // the first start: firstSize; afterwards the size it was left at, never below the smallest
+            // left maximized: it opens over the whole screen at once, not small first and then growing
+            size = if (s0.winMax) maxArea.let { DpSize(it.width.dp, it.height.dp) }
+                else if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
+            position = if (s0.winMax) maxArea.let { WindowPosition(it.x.dp, it.y.dp) } else WindowPosition.PlatformDefault,
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         platform.window = ws
-        AppWindow(state, platform, ws, "TubeHaus") {
+        // closing the window while something plays keeps TubeHaus in the tray, still playing (Windows)
+        var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(!startInTray) }
+        val quit = {
             val max = ws.placement == WindowPlacement.Maximized
             val sz = ws.size
             state.store.settings.update { it.copy(winMax = max, winW = if (max || ws.placement == WindowPlacement.Fullscreen) it.winW else sz.width.value.toInt(), winH = if (max || ws.placement == WindowPlacement.Fullscreen) it.winH else sz.height.value.toInt()) }
@@ -257,6 +360,11 @@ private fun startApp() {
             platform.mpv.shutdown()
             exitApplication()
         }
+        AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
+            // to the tray while something plays, or always when Settings says so
+            if (isWindows && (state.store.settings.value.closeToTray || state.player.state.value.playing)) shown = false else quit()
+        }
+        if (isWindows) AppTray(state, platform, title = "TubeHaus", onOpen = { shown = true }, onQuit = quit)
         for (x in extras) androidx.compose.runtime.key(x) {
             val xs = rememberWindowState(size = DpSize(1100.dp, 720.dp))
             x.platform.window = xs
@@ -275,10 +383,12 @@ private class Extra(val platform: DesktopPlatform, val state: AppState, val vide
 
 /** one window of the app: [state]'s pages, the keys and the mouse's side buttons */
 @androidx.compose.runtime.Composable
-private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, onClose: () -> Unit) {
+private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onClose: () -> Unit) {
         Window(
-            onCloseRequest = onClose,
+            // the close button of picture in picture only closes it: the window comes back as it was
+            onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
             state = ws,
+            visible = visible,
             title = title,
             icon = androidx.compose.ui.res.painterResource("icon.png"),
             onPreviewKeyEvent = { e ->
@@ -324,12 +434,25 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
         ) {
             if (platform.frame !== window) {
                 platform.frame = window
+                // AWT's sizes are the scaled ones, as Compose's dp
+                window.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
+                // until the first frame is drawn the window shows its own colour: the app's, not white
+                val bg = if (state.store.settings.value.dark == 1) java.awt.Color.WHITE else java.awt.Color(0x0F, 0x0F, 0x0F)
+                window.background = bg
+                // every layer inside too (Compose's drawing surface among them): what shows of a growing window
+                // before the app has drawn it is this colour, not white
+                fun paint(c: java.awt.Component) { c.background = bg; (c as? java.awt.Container)?.components?.forEach(::paint) }
+                paint(window.rootPane)
+                // opened over the whole screen: un-maximized, it goes back to the size it was left at
+                val s0 = state.store.settings.value
+                if (s0.winMax && !platform.tv) WinFrame.normalBounds(window, maxOf(s0.winW, MIN_W).takeIf { s0.winW >= 400 } ?: firstSize.width,
+                    maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
                 WinFrame.darkTitleBar(window)
             }
             // the mouse's side buttons go back and forward
             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
             androidx.compose.foundation.layout.Box(
-                androidx.compose.ui.Modifier.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
+                androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
                     when (ev.button) {
                         PointerButton.Back -> { state.back(); ev.changes.forEach { it.consume() } }
                         PointerButton.Forward -> { state.forward(); ev.changes.forEach { it.consume() } }
@@ -338,4 +461,13 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 },
             ) { App(state) }
         }
+}
+
+/**
+ * The mouse wheel scrolls smoothly, as in a browser, but stops when the wheel stops: Compose throws the page
+ * on after the last notch, with the wheel's speed, as a phone does after a swipe. Taken at the window's root,
+ * before any list gets it, so every list scrolls the same.
+ */
+private object NoWheelGlide : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity) = available
 }

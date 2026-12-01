@@ -1,0 +1,540 @@
+package app.tubehaus.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.tubehaus.engine.Heat
+import app.tubehaus.engine.Sys
+import app.tubehaus.engine.Video
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+// ------------------------------------------------------------------ Jump ahead
+
+/**
+ * Where "Jump ahead" goes from [nowMs]: the start of the next part most people replay, as YouTube's
+ * Premium button does. The most-replayed graph is cut into equal slices; the first slice at least
+ * 10 seconds on that stands out (a local top, well above where you are now) is the place, moved back
+ * to where its rise begins so the moment isn't missed. Null when nothing ahead stands out.
+ */
+fun jumpAheadTarget(heat: Heat, nowMs: Long, durMs: Long): Long? {
+    val pts = heat.points
+    if (pts.size < 8 || heat.spanMs <= 0) return null
+    val slice = heat.spanMs.toDouble() / pts.size
+    val here = (nowMs / slice).toInt().coerceIn(0, pts.lastIndex)
+    val base = pts[here]
+    val from = ((nowMs + 10_000) / slice).toInt()
+    for (i in from until pts.size) {
+        val v = pts[i]
+        val top = v >= (pts.getOrNull(i - 1) ?: 0f) && v >= (pts.getOrNull(i + 1) ?: 0f)
+        if (!top || v < 0.5f || v < base + 0.15f) continue
+        // back to where it starts climbing
+        var s = i
+        while (s > from && pts[s - 1] >= v * 0.8f) s--
+        val at = (s * slice).toLong()
+        return at.coerceAtMost(maxOf(0L, durMs - 3_000))
+    }
+    return heat.peakMs?.takeIf { it > nowMs + 10_000 && it < durMs - 3_000 }
+}
+
+/**
+ * The "Jump ahead" pill: after a double tap forward it slides in at the right for a few seconds, and a
+ * tap on it goes on to the part of the video most people come back to. [trigger] changes with each
+ * forward jump; below zero it stays put.
+ */
+@Composable
+fun BoxScope.JumpAheadPill(app: AppState, trigger: Int) {
+    val set by app.store.settings.state.collectAsState()
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(trigger) {
+        if (trigger < 0) return@LaunchedEffect
+        visible = true
+        delay(5000)
+        visible = false
+    }
+    val heat = app.playback.details?.heat
+    val st = app.player.state.value
+    val to = if (set.jumpAhead && heat != null && app.playback.video?.live != true) jumpAheadTarget(heat, st.positionMs, st.durationMs) else null
+    AnimatedVisibility(visible && to != null,
+        enter = fadeIn(tween(Motion.SHORT)) + slideInHorizontally(tween(Motion.SHORT)) { it / 3 },
+        exit = fadeOut(tween(Motion.SHORT)) + slideOutHorizontally(tween(Motion.SHORT)) { it / 3 },
+        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 72.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Color(0xCC000000))
+                .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(50))
+                .clickable {
+                    val t = to ?: return@clickable
+                    app.player.seekTo(t)
+                    visible = false
+                    app.toast(tr("Jumped ahead to {t}").replace("{t}", durationMs(t)))
+                }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Sym.SkipNext.fill, null, Modifier.size(18.dp), tint = Color.White)
+            Text(tr("Jump ahead"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Lock screen
+
+/**
+ * Full screen, locked: the picture plays on and every touch is kept from the controls (a phone in a
+ * pocket, a child watching). A tap shows the lock for a moment; tapping the lock opens it again.
+ */
+@Composable
+fun BoxScope.LockLayer(app: AppState) {
+    var shownAt by remember { mutableIntStateOf(1) }
+    var visible by remember { mutableStateOf(true) }
+    LaunchedEffect(shownAt) { visible = true; delay(2500); visible = false }
+    Box(
+        Modifier.matchParentSize().pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                shownAt++
+                do {
+                    val e = awaitPointerEvent()
+                    e.changes.forEach { it.consume() }
+                } while (e.changes.any { it.pressed })
+            }
+        },
+    ) {
+        AnimatedVisibility(visible, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.MEDIUM)), modifier = Modifier.align(Alignment.Center)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(64.dp).clip(CircleShape).background(Color(0xB3000000))
+                        .clickable { app.playback.locked = false; app.toast(tr("Screen unlocked")) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Sym.Lock.fill, tr("Unlock"), Modifier.size(30.dp), tint = Color.White) }
+                Text(tr("Screen locked. Tap the lock to unlock"), color = Color.White, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000))
+                        .padding(horizontal = 12.dp, vertical = 5.dp))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Speed
+
+/** the speeds offered as chips under the slider, as YouTube's speed sheet */
+private val SPEED_CHIPS = listOf(1f, 1.25f, 1.5f, 2f, 3f)
+
+private fun speedText(x: Float): String {
+    val r = (x * 100).roundToInt() / 100f
+    val s = if (r == r.toInt().toFloat()) "${r.toInt()}.0" else r.toString().trimEnd('0')
+    return s + "x"
+}
+
+/**
+ * The speed page of the player's settings, as YouTube's newer sheet: the speed in big type, − and +
+ * in steps of 0.05, a slider from 0.25x to 4x, and the usual speeds as chips.
+ */
+@Composable
+fun ColumnScope.SpeedPage(app: AppState) {
+    val st by app.player.state.collectAsState()
+    var x by remember { mutableStateOf(st.speed) }
+    fun put(v: Float) {
+        val r = ((v.coerceIn(0.25f, 4f) * 20).roundToInt() / 20f)
+        x = r
+        app.playback.setSpeed(r)
+    }
+    Text(speedText(x), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundStep("−", tr("Slower")) { put(x - 0.05f) }
+        Slider(x, { put(it) }, valueRange = 0.25f..4f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+        RoundStep("+", tr("Faster")) { put(x + 0.05f) }
+    }
+    // a flowing row, not a lazy one: on a computer this page sits in a drop-down menu, which measures its content first
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (v in SPEED_CHIPS) Chip(kotlin.math.abs(x - v) < 0.01f, { put(v) }, if (v == 1f) tr("Normal") else speedText(v))
+    }
+    if (x > 2f) Text(tr("Above 2x the sound may skip on some devices"), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+}
+
+@Composable
+private fun RoundStep(sign: String, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text(sign, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ------------------------------------------------------------------ Smart downloads
+
+/** how many videos smart downloads keeps ready */
+val SMART_COUNTS = listOf(3, 5, 10, 20)
+
+private fun watchedToEnd(pos: List<Long>?): Boolean {
+    val t = pos?.getOrNull(0) ?: return false
+    val len = pos.getOrNull(1) ?: 0L
+    return len > 0 && t > len - 15
+}
+
+/**
+ * What smart downloads wants on the device: Watch later first (what you meant to watch), then the
+ * newest uploads of your subscriptions from the last three days that you haven't watched; no live
+ * streams, no Shorts, no members-only videos, nothing watched to the end.
+ */
+private suspend fun smartWanted(app: AppState): List<Video> {
+    val lib = app.store.lib.value
+    val n = app.store.settings.value.smartCount.coerceIn(1, 50)
+    val watched = lib.hist.mapTo(HashSet()) { it.id }
+    val out = LinkedHashMap<String, Video>()
+    for (m in lib.wl) {
+        if (out.size >= n) break
+        val v = m.video()
+        if (v.live || watchedToEnd(lib.pos[v.id])) continue
+        out[v.id] = v
+    }
+    if (out.size < n && lib.subs.isNotEmpty() && !app.store.settings.value.subsFeedOff) {
+        val since = Sys.nowMs() / 1000 - 3 * 86400
+        val feed = runCatching { app.feed.all() }.getOrDefault(app.feed.cached())
+        for (v in feed) {
+            if (out.size >= n) break
+            if (v.live || v.short || v.members || v.id in watched || v.publishedAt < since) continue
+            if (v.id !in out) out[v.id] = v
+        }
+    }
+    return out.values.toList()
+}
+
+/**
+ * One round of smart downloads: starts what is wanted and isn't on the device yet, and takes away
+ * what it brought earlier that isn't wanted any more (watched, or no longer new). Your own downloads
+ * are never touched: only the ones it started itself are in [smartIds]. Mobile data is left alone.
+ */
+suspend fun smartPass(app: AppState) {
+    val s = app.store.settings.value
+    if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
+    val want = smartWanted(app)
+    val wantIds = want.mapTo(HashSet()) { it.id }
+    val mine = s.smartIds.toMutableList()
+    // the ones no longer wanted go, unless they are still coming down
+    for (id in mine.toList()) {
+        if (id in wantIds || app.offline.downloading(id)) continue
+        if (app.offline.has(id)) app.offline.remove(id)
+        mine.remove(id)
+    }
+    val height = minOf(s.offlineHeight, 720)
+    for (v in want) {
+        if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
+        app.offline.start(v, height)
+        mine.add(v.id)
+    }
+    app.store.settings.update { it.copy(smartIds = mine.distinct()) }
+}
+
+/** keeps smart downloads going while the app is open: a little after start, then every half hour */
+@Composable
+fun SmartDownloads(app: AppState) {
+    val on = app.store.settings.state.collectAsState().value.smartDownloads
+    LaunchedEffect(on) {
+        if (!on || !app.platform.canDownload) return@LaunchedEffect
+        delay(20_000)
+        while (true) {
+            runCatching { smartPass(app) }
+            delay(30 * 60_000L)
+        }
+    }
+}
+
+/** turning it off: what it downloaded goes too (your own downloads stay) */
+fun smartOff(app: AppState) {
+    val ids = app.store.settings.value.smartIds
+    for (id in ids) if (app.offline.downloading(id)) app.offline.cancel(id) else if (app.offline.has(id)) app.offline.remove(id)
+    app.store.settings.update { it.copy(smartDownloads = false, smartIds = emptyList()) }
+}
+
+/** the smart downloads switch and how many, for the Downloads page and the benefits page */
+@Composable
+fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
+    val s by app.store.settings.state.collectAsState()
+    val c = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.Downloading.outline, null, Modifier.size(22.dp)) }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(tr("Smart downloads"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Keeps Watch later and new videos from your subscriptions ready to watch without internet. Not on mobile data."),
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            }
+            Switch(s.smartDownloads, { on ->
+                if (on) {
+                    app.store.settings.update { it.copy(smartDownloads = true) }
+                    app.scope.launchSmart(app)
+                } else smartOff(app)
+            })
+        }
+        if (s.smartDownloads) {
+            Text(tr("How many videos"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (n in SMART_COUNTS) Chip(s.smartCount == n, {
+                    app.store.settings.update { it.copy(smartCount = n) }
+                    app.scope.launchSmart(app)
+                }, "$n")
+            }
+            val ready = s.smartIds.count { app.offline.has(it) }
+            Text(tr("{n} ready").replace("{n}", "$ready") + " · " + tr("Up to {h}p").replace("{h}", "${minOf(s.offlineHeight, 720)}"),
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+private fun kotlinx.coroutines.CoroutineScope.launchSmart(app: AppState) {
+    launch { runCatching { smartPass(app) } }
+}
+
+// ------------------------------------------------------------------ Your benefits
+
+/**
+ * Settings → Your benefits: the things a paid YouTube plan sells, which TubeHaus does for free, each
+ * with its switch or the way to it. Nothing here needs an account.
+ */
+@Composable
+fun PerksScreen(app: AppState) {
+    val s by app.store.settings.state.collectAsState()
+    fun set(f: (app.tubehaus.data.Settings) -> app.tubehaus.data.Settings) = app.store.settings.update(f)
+    val touch = app.platform.touch
+    val android = app.platform.name == "android"
+    Narrow {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(20.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF8E0E1F), Red, Color(0xFFFF6A3D))))
+                        .padding(22.dp),
+                ) {
+                    Text(tr("Your benefits"), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(tr("No ads, background play, downloads and more. Free, with no account, on this device."),
+                        color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            item { Perk(Sym.Check.outline, tr("No ads"), tr("Nothing plays before, during or after a video. Always on.")) }
+            if (android) item {
+                Perk(Sym.Pip.outline, tr("Background play"), tr("Keep playing with the screen off or in another app"), on = s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
+            }
+            if (app.platform.canDownload) item {
+                Perk(Sym.DownloadForOffline.outline, tr("Downloads"), tr("Save videos to watch without internet"), go = { app.go(Screen.Downloads) })
+            }
+            if (app.platform.canDownload) item { SmartDownloadsCard(app) }
+            item {
+                Perk(Sym.SkipNext.outline, tr("Jump ahead"), tr("After a double tap forward, skip to the part most people replay"), on = s.jumpAhead) { b -> set { it.copy(jumpAhead = b) } }
+            }
+            item {
+                Perk(Sym.BarChart.outline, tr("Most replayed"), tr("The graph over the seek bar of the parts watched most"), on = s.heatmap) { b -> set { it.copy(heatmap = b) } }
+            }
+            item {
+                Perk(Sym.Bolt.outline, tr("Skip sponsors"), tr("Sponsored parts are skipped (SponsorBlock)"), on = s.sponsor) { b -> set { it.copy(sponsor = b) } }
+            }
+            item {
+                Perk(Sym.VolumeUp.outline, tr("Loudness matching"), tr("Loud videos and songs are turned down so everything plays at a similar level"), on = s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
+            }
+            item { Perk(Sym.Speed.outline, tr("Up to 4x speed"), tr("In the player's settings: Speed. Hold the video for 2x")) }
+            if (touch) item { Perk(Sym.Tune.outline, tr("Hold and slide"), tr("While holding the video at 2x, slide left or right for another speed")) }
+            item { Perk(Sym.Timer.outline, tr("Sleep timer"), tr("Pause after a while, at the end of the chapter or of the video; the sound fades out")) }
+            item {
+                Perk(Sym.Wellbeing.outline, tr("Remind me when it's bedtime"), if (s.bedStart < 0) tr("Off") else bedText(s.bedStart, s.bedEnd),
+                    go = { app.go(Screen.SettingsPage("wellbeing")) })
+            }
+            if (touch) item { Perk(Sym.Lock.outline, tr("Lock screen"), tr("In full screen, the player's settings: Lock screen. Touches are ignored until you unlock")) }
+            item { Perk(Sym.QueueMusic.outline, tr("Queue"), tr("A video's ⋮: Play next or Add to queue. Up next can shuffle, clear or be saved")) }
+            item { Perk(Sym.HighQuality.outline, tr("Best picture"), tr("Up to 4K, as sharp as the video and your screen allow"), go = { app.go(Screen.SettingsPage("player")) }) }
+        }
+    }
+}
+
+@Composable
+private fun Perk(icon: ImageVector, title: String, sub: String, on: Boolean? = null, go: (() -> Unit)? = null, set: ((Boolean) -> Unit)? = null) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer)
+            .let { m -> when { go != null -> m.clickable(onClick = go); on != null && set != null -> m.clickable { set(!on) }; else -> m } }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+        when {
+            on != null && set != null -> Switch(on, set)
+            go != null -> Icon(Sym.ChevronRight.outline, null, tint = c.onSurfaceVariant)
+            else -> Icon(Sym.Check.outline, null, tint = Teal)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ hold and slide for speed
+
+/** the speeds sliding a held finger walks through; 2x where the hold starts */
+internal val HOLD_SPEEDS = listOf(1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
+
+/** the speed for a held finger [dx] pixels from where it went down */
+internal fun holdSpeedAt(dx: Float, stepPx: Float): Float {
+    val home = HOLD_SPEEDS.indexOf(2f)
+    val steps = (dx / stepPx).toInt()
+    return HOLD_SPEEDS[(home + steps).coerceIn(0, HOLD_SPEEDS.lastIndex)]
+}
+
+/** "2x", "1.75x" */
+internal fun speedLabel(x: Float): String =
+    if (x == x.toInt().toFloat()) "${x.toInt()}x" else "${x}x"
+
+/** under the "2x" pill while held: how to pick another speed */
+@Composable
+internal fun HoldHint(held: Boolean, modifier: Modifier) {
+    AnimatedVisibility(held, enter = fadeIn(tween(400, delayMillis = 600)), exit = fadeOut(tween(150)), modifier = modifier) {
+        Text(
+            tr("Slide left or right to change speed"),
+            color = Color.White, fontSize = 12.sp,
+            modifier = Modifier.background(Color(0x66000000), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+// ------------------------------------------------------------------ sleep timer
+
+/**
+ * What the sleep timer can't do with one delay: pause where the chapter playing now ends, and, where the app
+ * has its own volume, fade the sound out over the last 10 seconds (put back once it has paused).
+ */
+@Composable
+fun SleepWatch(app: AppState) {
+    val pb = app.playback
+    LaunchedEffect(pb.sleepAt) {
+        val at = pb.sleepAt
+        when {
+            at == Playback.CHAPTER -> {
+                val startedAt = app.player.state.value.positionMs
+                val ends = chapterEndAfter(pb.chapters.map { it.startMs }, startedAt) ?: return@LaunchedEffect
+                while (true) {
+                    delay(400)
+                    if (pb.sleepAt != Playback.CHAPTER) return@LaunchedEffect
+                    val pos = app.player.state.value.positionMs
+                    // a seek back before the chapter keeps the same end; a seek past it pauses at once
+                    if (pos >= ends) {
+                        app.player.pause()
+                        pb.sleep(0)
+                        app.toast(tr("Sleep timer: paused"))
+                        return@LaunchedEffect
+                    }
+                }
+            }
+            at > 0 && app.player.hasVolume -> {
+                val wait = at - Sys.nowMs() - FADE_MS
+                if (wait > 0) delay(wait)
+                val from = app.player.state.value.volume
+                try {
+                    while (true) {
+                        val left = pb.sleepAt - Sys.nowMs()
+                        if (pb.sleepAt != at || left <= 0) break
+                        app.player.setVolume(from * fadeLevel(left))
+                        delay(200)
+                    }
+                    // the timer's own job pauses; wait for it so the sound doesn't come back first
+                    while (pb.sleepAt == at) delay(100)
+                } finally {
+                    app.player.setVolume(from)
+                }
+            }
+        }
+    }
+}
+
+private const val FADE_MS = 10_000L
+
+/** 1 when [leftMs] is the whole fade or more, down to 0, eased so the end is gentle */
+internal fun fadeLevel(leftMs: Long): Float {
+    val t = (leftMs.toFloat() / FADE_MS).coerceIn(0f, 1f)
+    return t * t
+}
+
+/** where the chapter playing at [posMs] ends: the next chapter's start; null in the last chapter (the video's end does it) */
+internal fun chapterEndAfter(starts: List<Long>, posMs: Long): Long? =
+    starts.sorted().firstOrNull { it > posMs + 500 }
+
+// ------------------------------------------------------------------ bedtime
+
+/** whether [hour] falls in the bedtime window [start]..[end] (over midnight when start > end); off when start < 0 */
+internal fun bedtimeNow(start: Int, end: Int, hour: Int): Boolean = when {
+    start < 0 || start == end -> false
+    start < end -> hour in start until end
+    else -> hour >= start || hour < end
+}
+
+private fun hh(h: Int) = h.toString().padStart(2, '0') + ":00"
+
+/** "22:00 – 06:00" */
+internal fun bedText(start: Int, end: Int): String = hh(start) + " – " + hh(end)
+
+private val BED_STARTS = listOf(-1, 20, 21, 22, 23, 0, 1)
+private val BED_ENDS = listOf(4, 5, 6, 7, 8)
+
+/** Settings → Wellbeing: when the reminder starts, and (once on) when it stops */
+@Composable
+internal fun BedtimeRows(start: Int, end: Int, set: (Int, Int) -> Unit) {
+    Column {
+        Choice(tr("Remind me when it's bedtime"), if (start < 0) tr("Off") else tr("From {t}").replace("{t}", hh(start)),
+            BED_STARTS.map { "$it" to if (it < 0) tr("Off") else tr("From {t}").replace("{t}", hh(it)) }) { c -> set(c.toInt(), end) }
+        if (start >= 0) Choice(tr("Until"), hh(end), BED_ENDS.map { "$it" to hh(it) }) { c -> set(start, c.toInt()) }
+    }
+}

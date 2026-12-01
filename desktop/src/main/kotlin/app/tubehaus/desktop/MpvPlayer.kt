@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import app.tubehaus.engine.Caption
+import app.tubehaus.engine.Dash
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
@@ -52,6 +53,10 @@ import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** how long a playing video may stand still before it is opened again where it stopped, and how often */
+private const val STUCK_MS = 10_000L
+private const val MAX_UNSTICK = 3
 
 /**
  * mpv (libmpv) as the desktop player. mpv plays YouTube's separate video and audio streams
@@ -179,6 +184,9 @@ class MpvPlayer : VideoPlayer {
                 if (!fresh && !redraw) return@synchronized
                 // nothing on screen (another page is open), or the old frames not freed yet: mpv drops the frame and plays on
                 if (views == 0 || unfreed.get() > 2) return@synchronized
+                // the next video not started yet: whatever mpv draws now is still the last one's
+                if (holdFrames && System.currentTimeMillis() - holdSince < 3_000) return@synchronized
+                holdFrames = false
                 val (w, h) = target() ?: return@synchronized
                 redraw = false
                 val t = target?.takeIf { it.w == w && it.h == h } ?: Target(w, h).also { target?.bitmap?.close(); target = it }
@@ -221,6 +229,14 @@ class MpvPlayer : VideoPlayer {
     }
 
     private fun clearPicture() = show(null)
+
+    /**
+     * A new video is loading: no frame is put on screen until it starts playing. Until mpv has let go of the
+     * old file it can still draw a last frame of it, which showed the previous video for a moment.
+     */
+    @Volatile private var holdFrames = false
+    // and at most this long, should the start never be told
+    @Volatile private var holdSince = 0L
 
     // ------------------------------------------------------------------ mpv's side
     private fun cmd(vararg a: String) {
@@ -335,6 +351,8 @@ class MpvPlayer : VideoPlayer {
                     if (reason == LibMpv.END_FILE_REASON_EOF && st.value.videoId != null) st.update { it.copy(ended = true, playing = false) }
                     if (reason == LibMpv.END_FILE_REASON_ERROR) st.update { it.copy(error = "Playback failed", buffering = false) }
                 }
+                // the new video plays: its frames may show (and the first one at once)
+                LibMpv.EVENT_PLAYBACK_RESTART -> if (holdFrames) { holdFrames = false; redraw = true; wake.release() }
                 LibMpv.EVENT_FILE_LOADED -> {
                     st.update { it.copy(ended = false, error = null) }
                     // mpv downloads the track here, on this thread, never on the UI's
@@ -354,6 +372,25 @@ class MpvPlayer : VideoPlayer {
         return try { r.getString(0, "UTF-8") } finally { l.mpv_free(r) }
     }
 
+    /**
+     * A video that stops moving while it should play (mpv waiting for data that never comes) is opened again
+     * where it stopped, as going to another video and back did by hand. At most [MAX_UNSTICK] times a video.
+     */
+    private var lastPos = -1.0
+    private var movedAt = 0L
+    private var unstuck = 0
+
+    private fun watchStuck(s: Stream, pos: Double?, paused: Boolean) {
+        val now = System.currentTimeMillis()
+        val cur = st.value
+        if (paused || pos == null || cur.ended || cur.error != null || pos != lastPos) { lastPos = pos ?: -1.0; movedAt = now; return }
+        if (now - movedAt < STUCK_MS || unstuck >= MAX_UNSTICK) return
+        unstuck++
+        movedAt = now
+        System.err.println("mpv: ${s.id} stuck at ${"%.1f".format(pos)} s, opening it again there ($unstuck)")
+        thread(isDaemon = true, name = "mpv-unstick") { if (stream === s) open((pos * 1000).toLong()) }
+    }
+
     private fun poll(l: LibMpv, p: Pointer) {
         while (!closing) {
             Thread.sleep(200)
@@ -367,6 +404,7 @@ class MpvPlayer : VideoPlayer {
             val speed = num(l, p, "speed")
             val cached = num(l, p, "demuxer-cache-time")
             val sound = soundProblem(l, p, playing = pos != null && !paused && !idle)
+            watchStuck(s, pos, paused || idle)
             st.update {
                 it.copy(
                     videoId = s.id,
@@ -426,7 +464,8 @@ class MpvPlayer : VideoPlayer {
     private fun pickAudio(s: Stream): Format? {
         val main = audioLang?.let { l -> s.audio.filter { it.audioLang == l } }?.ifEmpty { null }
             ?: s.audio.filter { it.audioDefault }.ifEmpty { s.audio }
-        return main.filter { it.codecFamily == "opus" }.maxByOrNull { it.bitrate } ?: main.maxByOrNull { it.bitrate }
+        return Dash.audioFor(main, opts.audioQuality).firstOrNull()
+            ?: main.filter { it.codecFamily == "opus" }.maxByOrNull { it.bitrate } ?: main.maxByOrNull { it.bitrate }
     }
 
     private fun source(u: String) = if (u.startsWith("file:")) java.io.File(java.net.URI(u)).absolutePath else if (u.startsWith("http://127.0.0.1:")) u else LocalProxy.wrap(u)
@@ -460,14 +499,18 @@ class MpvPlayer : VideoPlayer {
             url = s.hls?.let { if (it.startsWith("file:")) source(it) else it } ?: return
         } else if (opts.audioOnly && s.audio.isNotEmpty()) {
             // music: the sound alone (the app shows the cover)
-            url = source((pickAudio(s) ?: return).url)
+            val a = pickAudio(s) ?: return
+            st.update { it.copy(videoItag = 0, audioItag = a.itag) }
+            url = source(a.url)
         } else {
             val cap = if (pinned > 0) pinned else opts.maxHeight
             val v = pickVideo(s, cap) ?: return
             // through the local proxy, which fetches in 10 MB pieces (YouTube crawls on one long request);
             // a downloaded video is opened straight from its files
             url = source(v.url)
-            pickAudio(s)?.let { a -> audioUrl = source(a.url); cmd("change-list", "audio-files", "append", audioUrl!!) }
+            val a = pickAudio(s)
+            st.update { it.copy(videoItag = v.itag, audioItag = a?.itag ?: 0) }
+            a?.let { audioUrl = source(it.url); cmd("change-list", "audio-files", "append", audioUrl!!) }
         }
         set("start", if (startMs > 0) "+%.1f".format(java.util.Locale.ROOT, startMs / 1000.0) else "none")
         set("loop-file", if (opts.loop) "inf" else "no")
@@ -483,6 +526,8 @@ class MpvPlayer : VideoPlayer {
 
     // ------------------------------------------------------------------ VideoPlayer
     override fun load(s: Stream, o: PlayOptions) {
+        // a new video: the stuck-video watch starts over
+        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis()
         if (stream?.id != s.id) audioLang = null
         stream = s
         opts = o
@@ -494,6 +539,8 @@ class MpvPlayer : VideoPlayer {
         set("sub-visibility", if (caption != null) "yes" else "no")
         val muted = st.value.muted
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo, volume = o.volume, muted = muted)
+        holdSince = System.currentTimeMillis()
+        holdFrames = true
         clearPicture()
         set("volume", (o.volume * 100).roundToInt().toString())
         open(o.startMs)

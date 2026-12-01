@@ -38,7 +38,7 @@ import app.tubehaus.engine.Sys
 
 // ------------------------------------------------------------------ days as "2026-11-07"
 
-private fun daysFromCivil(y0: Int, m: Int, d: Int): Long {
+internal fun daysFromCivil(y0: Int, m: Int, d: Int): Long {
     val y = if (m <= 2) y0 - 1 else y0
     val era = (if (y >= 0) y else y - 399) / 400
     val yoe = y - era * 400
@@ -47,7 +47,7 @@ private fun daysFromCivil(y0: Int, m: Int, d: Int): Long {
     return era * 146097L + doe - 719468
 }
 
-private fun civil(z0: Long): Triple<Int, Int, Int> {
+internal fun civil(z0: Long): Triple<Int, Int, Int> {
     val z = z0 + 719468
     val era = (if (z >= 0) z else z - 146096) / 146097
     val doe = (z - era * 146097).toInt()
@@ -95,7 +95,13 @@ fun monthSums(st: WatchStats): List<MonthSum> =
 
 fun monthName(m: String): String {
     val i = m.drop(5).toIntOrNull() ?: return m
-    return tr(MONTHS[(i - 1).coerceIn(0, 11)]) + " " + m.take(4)
+    val name = tr(MONTHS[(i - 1).coerceIn(0, 11)])
+    // the year first where the language puts it first: 2026년 11월, 2026年11月
+    return when (L.lang) {
+        "ko" -> m.take(4) + "년 " + name
+        "ja", "zh" -> m.take(4) + "年" + name
+        else -> name + " " + m.take(4)
+    }
 }
 
 private fun hm(sec: Long) = minutesText(sec / 60)

@@ -100,6 +100,14 @@ fun main() = runBlocking {
         val code = r.code; r.close()
         "${s.client}: ${s.title} | ${s.video.size} video ${s.audio.size} audio ${s.captions.size} captions | ${v.height}p ${v.codecs} -> HTTP $code | mpd ${Dash.manifest(s, listOf("vp9")).length}B"
     }
+    // which codecs each height comes in (#167: AV1 missing, VP9 only above 1080p on a TV)
+    check("stream codecs") {
+        listOf("LXb3EKWsInQ", "dQw4w9WgXcQ").map { id ->
+            val s = YouTube.stream(id)
+            s.client + ": " + s.video.filter { it.indexRange != null }.groupBy { it.height }.toSortedMap(compareByDescending { it })
+                .map { (h, l) -> "${h}p " + l.map { it.codecFamily }.distinct().joinToString("/") }.joinToString(", ")
+        }.joinToString(" || ")
+    }
     // a video with dubs: the original language must be the default track
     check("stream dubs") {
         val s = YouTube.stream("0e3GPea1Tyg")
@@ -243,6 +251,38 @@ fun main() = runBlocking {
     check("import csv") {
         val p = Transfer.parse("Channel Id,Channel Url,Channel Title\nUCuAXFkgsw1L7xaCfnd5JJOw,http://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw,Rick Astley\n")
         "${p.format} ${p.subs}"
+    }
+    check("import takeout html in pieces") {
+        // cells cut across the pieces anywhere: every one still found, in order (#110)
+        val ids = (0 until 300).map { "vid" + it.toString().padStart(8, '0') }
+        val page = "<html><body><div class=\"mdl-grid\">" + ids.joinToString("") { id ->
+            "<div class=\"outer-cell\"><div class=\"content-cell mdl-cell mdl-cell--6-col mdl-typography--body-1\">Watched <a href=\"https://www.youtube.com/watch?v=$id\">Title $id</a><br>" +
+                "<a href=\"https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw\">Rick</a><br>Nov 30, 2026</div><div class=\"content-cell mdl-cell\"></div></div>"
+        } + "</div></body></html>"
+        for (size in listOf(37, 1000, 1 shl 20)) {
+            val parts = page.chunked(size).iterator()
+            val small = Transfer.takeoutHtmlCells { if (parts.hasNext()) parts.next() else null }
+            val got = Transfer.parse(small).hist.map { it.id }
+            require(got == ids) { "pieces of $size: ${got.size} of ${ids.size}" }
+        }
+        "300 of 300 at every piece size"
+    }
+    check("profile history") {
+        val dir = java.nio.file.Files.createTempDirectory("thprof").toFile()
+        val s = app.tubehaus.data.Store(with(okio.Path.Companion) { dir.absolutePath.toPath() })
+        val P = app.tubehaus.rec.Profiles
+        fun ids() = s.lib.value.hist.map { it.id }
+        s.savePosition(app.tubehaus.engine.Video("mainvideo01", "a"), 60, 600)
+        P.switch(s, "cooking")
+        require(ids().isEmpty()) { "a new profile came with ${ids()}" }
+        s.savePosition(app.tubehaus.engine.Video("cookvideo01", "b"), 30, 300)
+        P.switch(s, "")
+        require(ids() == listOf("mainvideo01")) { "main has ${ids()}" }
+        require(s.lib.value.pos.keys == setOf("mainvideo01")) { "main positions ${s.lib.value.pos.keys}" }
+        P.switch(s, "cooking")
+        require(ids() == listOf("cookvideo01")) { "cooking has ${ids()}" }
+        dir.deleteRecursively()
+        "main and cooking keep their own"
     }
     check("update check") {
         val a = Remote.newerRelease("app-v", "0.2.0", ".apk")

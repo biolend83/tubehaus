@@ -7,6 +7,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,12 +54,18 @@ import androidx.compose.foundation.layout.FlowRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** a search as it was left: Back from a result comes to it again, not to a fresh search */
+internal class SearchMemo(val query: String, val filter: SearchOptions, val refine: SearchRefine, val pager: Pager<app.tubehaus.engine.Item>,
+                          val index: Int, val offset: Int)
+
 @Composable
 fun SearchScreen(app: AppState, initial: String) {
+    // the same search as the one left (Back from a result): its filters, results and place come back
+    val memo = remember { app.lastSearch?.takeIf { initial.isNotEmpty() && it.query == initial } }
     var text by remember { mutableStateOf(initial) }
     var query by remember { mutableStateOf(initial) }
-    var filter by remember { mutableStateOf(SearchOptions()) }
-    var refine by remember { mutableStateOf(SearchRefine()) }
+    var filter by remember { mutableStateOf(memo?.filter ?: SearchOptions()) }
+    var refine by remember { mutableStateOf(memo?.refine ?: SearchRefine()) }
     var filters by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     val focus = remember { FocusRequester() }
@@ -157,7 +167,9 @@ fun SearchScreen(app: AppState, initial: String) {
                     val n = filter.count + refine.count
                     Chip(n > 0, onClick = { filters = true }, label = tr("Filters") + if (n > 0) " ($n)" else "")
                 }
-                items(listOf(0 to "All", 1 to "Videos", 2 to "Channels", 3 to "Playlists", 4 to "Movies")) { (t, label) ->
+                // Shorts: YouTube's own type for them (9), not "under 4 minutes"; not offered with Shorts hidden
+                val kinds = listOfNotNull(0 to "All", 1 to "Videos", if (app.noShorts) null else 9 to "Shorts", 2 to "Channels", 3 to "Playlists", 4 to "Movies")
+                items(kinds) { (t, label) ->
                     Chip(filter.type == t, onClick = { filter = filter.copy(type = t) }, label = tr(label))
                 }
             }
@@ -168,7 +180,21 @@ fun SearchScreen(app: AppState, initial: String) {
             }
         }
         if (filters) SearchFilters(filter, { filter = it }, refine, { refine = it }) { filters = false }
-        val pager = rememberPager(query to filter, { YouTube.search(query, filter) }, { YouTube.searchMore(it) })
+        val pager = remember(query to filter) {
+            memo?.pager?.takeIf { memo.query == query && memo.filter == filter } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
+        }
+        LaunchedEffect(pager) { if (!pager.started) pager.load() }
+        val gridState = remember(pager) {
+            if (pager === memo?.pager) androidx.compose.foundation.lazy.grid.LazyGridState(memo.index, memo.offset) else androidx.compose.foundation.lazy.grid.LazyGridState()
+        }
+        // kept when the page goes (a result opened), for Back
+        val keep by androidx.compose.runtime.rememberUpdatedState(Triple(query, filter, refine))
+        androidx.compose.runtime.DisposableEffect(pager) {
+            onDispose {
+                val (q, f, r) = keep
+                app.lastSearch = SearchMemo(q, f, r, pager, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+            }
+        }
         // channels hidden with "Don't recommend this channel" stay out of the results too
         val hidden = app.store.taste.state.collectAsState().value.hiddenChannels.toSet()
         val loaded = pager.items.filter {
@@ -176,13 +202,19 @@ fun SearchScreen(app: AppState, initial: String) {
                 !(it is app.tubehaus.engine.Channel && it.id in hidden)
         }
         // refined: only within what is loaded, so more is loaded on request, not on reaching the end
-        val shown = if (refine.active) refine.apply(loaded, Sys.nowMs() / 1000) else loaded
+        val refined = if (refine.active) refine.apply(loaded, Sys.nowMs() / 1000) else loaded
+        // "All": YouTube sends a shelf of Shorts with each page (about half of it); as on its site they go in one row,
+        // after the first results, and the list stays the videos you searched for
+        val shelfShorts = if (filter.type == 0 && !refine.active) refined.filter { it is Video && it.short }.map { it as Video } else emptyList()
+        val shown = if (shelfShorts.isEmpty()) refined else refined.filter { !(it is Video && it.short) }
         when {
             pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !app.platform.tv, wide = true)
             pager.items.isEmpty() && pager.error != null -> Problem(pager.error!!) { scope.launch { pager.load() } }
             pager.items.isEmpty() && pager.started -> Empty(tr("No results"))
             else -> ItemGrid(
                 shown, app,
+                state = gridState,
+                shelf = if (shelfShorts.isEmpty()) null else ({ SearchShorts(app, shelfShorts) }),
                 loading = pager.loading, onEnd = if (refine.active) null else ({ pager.loadMore() }),
                 rows = !compact && !grid && !app.platform.tv, wideRows = true,
                 header = if (!refine.active) null else ({
@@ -244,6 +276,29 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { set(SearchOptions(type = o.type)); setR(SearchRefine()) }) { Text(tr("Reset")) }
                 TextButton(onClick = close) { Text(tr("Done")) }
+            }
+        }
+    }
+}
+
+/** the Shorts among the results, standing up in one row (one opens in the Shorts player) */
+@Composable
+private fun SearchShorts(app: AppState, list: List<Video>) {
+    val edge = if (LocalCompact.current) 12.dp else 24.dp
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text("Shorts", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = edge, bottom = 10.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(list, key = { it.id }) { v ->
+                val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                androidx.compose.foundation.layout.Box(
+                    Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
+                ) {
+                    Img(v.thumb, Modifier.fillMaxSize())
+                    androidx.compose.foundation.layout.Box(Modifier.matchParentSize().background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to androidx.compose.ui.graphics.Color.Transparent, 1f to androidx.compose.ui.graphics.Color(0xD9000000))))
+                    Text(v.title, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
+                }
             }
         }
     }

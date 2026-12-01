@@ -131,6 +131,7 @@ private fun shelfTitle(src: String, tag: String?): String = when (src) {
 
 @Composable
 private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null) {
+    if (LocalCompact.current && app.platform.touch) { YtFeed(app, items, loading, onEnd, header, refresh); return }
     val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) }.distinctBy { it.id }
     val heroes = videos.take(5)
     // rows from the first batch only, so they keep their places while more arrives below
@@ -196,6 +197,37 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     }
 }
 
+/**
+ * A phone's home as YouTube's app draws it: one video after another down the page, each picture the
+ * width of the screen; Shorts in a row after the first few, what you stopped in the middle of a little later.
+ */
+@Composable
+private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
+    val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) && !it.short }.distinctBy { it.id }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(list, items.size) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+            if (last >= list.layoutInfo.totalItemsCount - 4) scope.launch { onEnd() }
+        }
+    }
+    Refreshable(app, refresh, atTop = { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 }, toTop = {
+        if (list.firstVisibleItemIndex > 6) list.scrollToItem(6)
+        list.animateScrollToItem(0)
+    }) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "head") { header() }
+            for ((i, v) in videos.withIndex()) {
+                if (i == 2) item(key = "shorts") { ShortsShelf(app, 12.dp) }
+                if (i == 6) item(key = "continue") { Column(Modifier.padding(top = 4.dp)) { ContinueRow(app, forYou = false) } }
+                item(key = v.id) { VideoCard(v, app, videos) }
+            }
+            if (videos.size <= 2) item(key = "shorts") { ShortsShelf(app, 12.dp) }
+            if (loading) item(key = "busy") { Busy() }
+        }
+    }
+}
+
 /** good morning (afternoon, evening), and how long you watched today */
 @Composable
 private fun Greeting(app: AppState, edge: androidx.compose.ui.unit.Dp) {
@@ -249,17 +281,27 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val list = remember { mutableStateListOf<Video>() }
     LaunchedEffect(Unit) { if (list.isEmpty()) runCatching { app.rec.shorts(12) }.getOrNull()?.let { list.addAll(it) } }
     if (list.isEmpty()) return
-    Heading("Shorts", edge) {
+    val phone = LocalCompact.current
+    // the Shorts row as YouTube's: its red mark, then tall cards two and a bit across
+    Row(Modifier.fillMaxWidth().padding(start = edge, end = edge - 8.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Sym.Bolt.fill, null, Modifier.size(24.dp), tint = Red)
+        Text("Shorts", fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
+            modifier = Modifier.padding(start = 6.dp).weight(1f))
         androidx.compose.material3.TextButton(onClick = { app.go(Screen.Shorts) }) { Text(tr("See all")) }
     }
-    LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(bottom = 22.dp)) {
         items(list, key = { it.id }) { v ->
-            val shape = RoundedCornerShape(18.dp)
-            Box(Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).tvClickable(shape) { app.watch(v) }) {
+            val shape = RoundedCornerShape(12.dp)
+            Box(Modifier.width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
                 Img(v.thumb, Modifier.fillMaxSize())
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xD9000000))))
-                Text(titleOf(v, app), color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC000000))))
+                Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                    Text(titleOf(v, app), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (v.viewsText.isNotEmpty()) Text(v.viewsText, color = Color(0xE6FFFFFF), fontSize = 12.sp, maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp))
+                }
             }
         }
     }

@@ -2,6 +2,10 @@ package app.tubehaus.ui
 
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +55,7 @@ import app.tubehaus.engine.Video
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- subscriptions
@@ -74,13 +79,25 @@ fun SubsScreen(app: AppState) {
     // typed words narrow the feed as you type (title or channel)
     var query by remember { mutableStateOf("") }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+    // a channel picked in the row of pictures: the feed is just its videos, as YouTube's Subscriptions does
+    var only by remember { mutableStateOf<String?>(null) }
+    // YouTube's chips over the feed: what kind, how new, watched or not
+    var kind by remember { mutableStateOf("All") }
+    if (only != null && only !in lib.subs) only = null
     if (lib.subs.isEmpty()) {
-        Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // in the middle with a big picture, as YouTube's empty pages: bring them in, or go find channels
+        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Icon(Sym.Subscriptions.outline, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Subscriptions"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp))
             Text(tr("Channels you subscribe to show up here. Subscriptions are kept on this device - no account needed."),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { importFile(app) }, modifier = Modifier.padding(top = 16.dp)) { Text(tr("Import subscriptions")) }
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp))
+            Button(onClick = { importFile(app) }, modifier = Modifier.padding(top = 20.dp)) { Text(tr("Import subscriptions")) }
+            OutlinedButton(onClick = { app.go(Screen.Search()) }, modifier = Modifier.padding(top = 8.dp)) { Text(tr("Find channels")) }
             Text(tr("From YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or any OPML file"),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         return
     }
@@ -110,8 +127,20 @@ fun SubsScreen(app: AppState) {
     val base = items.filter { (!it.short || !app.noShorts) && it.channelId in shown }
     // a group: its own short feed (unwatched, the last 7 days, every channel's newest first, at most 20)
     val feed = if (group != null) groupFeed(base, lib.hist.mapTo(HashSet()) { it.id }, app.store.settings.value.groupDays) else base
+    // the row of pictures in the order YouTube keeps it: who uploaded last first; a dot for an unwatched upload of the last 3 days
+    val watchedIds = remember(lib.hist) { lib.hist.mapTo(HashSet()) { it.id } }
+    val latest = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
+    val fresh = remember(items, watchedIds) {
+        val since = Sys.nowMs() / 1000 - 3 * 86400
+        items.filter { it.publishedAt > since && it.id !in watchedIds }.mapTo(HashSet()) { it.channelId }
+    }
+    val strip = lib.subs.entries.filter { it.key in shown }
+        .sortedWith(compareByDescending<Map.Entry<String, app.tubehaus.data.Sub>> { latest[it.key] ?: 0L }.thenByDescending { it.value.at }).toList()
+    val kinds = SUB_KINDS.filter { it != "Shorts" || !app.noShorts }
+    val today = Sys.today()
     ItemGrid(
-        feed.filter { v -> words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
+        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) &&
+            words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
         refresh = { load(true) },
         header = {
             Column {
@@ -127,17 +156,58 @@ fun SubsScreen(app: AppState) {
                     PillButton(tr("Refresh"), Sym.Replay.outline, height = 36.dp, modifier = Modifier.padding(start = 8.dp)) { scope.launch { load(true) } }
                 }
                 SearchField(query, { query = it }, tr("Search this feed"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(lib.subs.entries.filter { it.key in shown }.sortedByDescending { it.value.at }.toList(), key = { it.key }) { (cid, s) ->
-                        Column(Modifier.width(64.dp).tvClickable { app.go(Screen.Channel(cid, s.name)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Avatar(s.thumb, 56)
-                            Text(s.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(strip, key = { it.key }) { (cid, s) ->
+                            val picked = only == cid
+                            // a touch picks the channel (a second one opens its page); a TV or a mouse opens the page at once
+                            val tap = { if (app.platform.touch && !picked) only = cid else app.go(Screen.Channel(cid, s.name)) }
+                            Column(Modifier.width(64.dp).tvClickable(onClick = tap)
+                                .then(if (only != null && !picked) Modifier.alpha(0.45f) else Modifier),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box {
+                                    Avatar(s.thumb, 56)
+                                    if (cid in fresh) Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(androidx.compose.ui.graphics.Color(0xFF3EA6FF)))
+                                }
+                                Text(s.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (picked) androidx.compose.ui.text.font.FontWeight.Bold else null)
+                            }
                         }
                     }
+                    // YouTube's "All" at the end of the row: every channel, to manage
+                    if (app.platform.touch) Text(tr("All"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.ManageSubs) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp))
+                }
+                if (group == null) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(kinds) { k -> Chip(kind == k, { kind = k }, tr(k)) }
+                }
+                // the picked channel: its name, the way to its page, and back to everyone
+                val pickedSub = only?.let { lib.subs[it] }
+                if (pickedSub != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(pickedSub.name, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    PillButton(tr("View channel"), height = 34.dp) { app.go(Screen.Channel(only!!, pickedSub.name)) }
+                    IconButton(onClick = { only = null }) { Icon(Sym.Close.outline, tr("All")) }
                 }
             }
         },
     )
+}
+
+/** the chips over the subscription feed, as YouTube's */
+private val SUB_KINDS = listOf("All", "Today", "Unwatched", "Continue watching", "Videos", "Shorts", "Live")
+
+/** whether [v] belongs under the chip [kind]: uploaded [today], not watched, half watched, or of a kind */
+private fun subKind(v: Video, kind: String, today: String, watched: Set<String>, pos: Map<String, List<Long>>): Boolean = when (kind) {
+    "Today" -> v.publishedAt > 0 && dayOf(v.publishedAt) == today
+    "Unwatched" -> v.id !in watched
+    "Continue watching" -> pos[v.id]?.let { p -> val t = p.getOrNull(0) ?: 0L; val len = p.getOrNull(1) ?: 0L; t > 10 && (len == 0L || t < len - 15) } ?: false
+    "Videos" -> !v.short && !v.live
+    "Shorts" -> v.short
+    "Live" -> v.live
+    else -> true
 }
 
 /**
@@ -273,8 +343,15 @@ fun LibraryScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     var newPl by remember { mutableStateOf(false) }
     val saved by app.offline.saved.collectAsState()
-    val busy = app.offline.progress.size
+    val songs = savedSongIds(app)
+    val busy = app.offline.progress.keys.count { it !in songs }
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
+    // a phone: YouTube's "You" page (history and playlists as rows of pictures, then a plain list)
+    if (LocalCompact.current && app.platform.touch) {
+        YouPage(app, lib, videos(saved.items.keys.count { it !in songs }) + if (busy > 0) " (+$busy)" else "") { newPl = true }
+        if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
+        return
+    }
     // as music apps lay it out: the recap first, then what you watched, then rounded boxes of lists
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { RecapCard(app) }
@@ -299,7 +376,7 @@ fun LibraryScreen(app: AppState) {
                 GroupRow(Sym.WatchLater.outline, tr("Watch later"), videos(lib.wl.size)) { app.go(Screen.Local("wl")) }
                 GroupRow(Sym.ThumbUp.outline, tr("Liked videos"), videos(lib.likes.size)) { app.go(Screen.Local("likes")) }
                 if (app.platform.canDownload) GroupRow(Sym.DownloadForOffline.outline, tr("Downloads"),
-                    videos(saved.items.size) + if (busy > 0) " (+$busy)" else "") { app.go(Screen.Downloads) }
+                    videos(saved.items.keys.count { it !in songs }) + if (busy > 0) " (+$busy)" else "") { app.go(Screen.Downloads) }
             }
         }
         item { GroupLabel(tr("Playlists")) }
@@ -320,6 +397,121 @@ fun LibraryScreen(app: AppState) {
         }
     }
     if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
+}
+
+/** A phone's library as YouTube's "You" tab: who is watching, History and Playlists as rows you swipe, then a list. */
+@Composable
+private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: String, newPlaylist: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val profile = app.store.settings.value.profile
+    val hide = app.store.settings.value.hideThumbs
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        // who: the profile in use (Settings > Profiles), as YouTube shows the account
+        item {
+            Row(Modifier.fillMaxWidth().clickable { app.go(Screen.Learned) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Red, Teal))), contentAlignment = Alignment.Center) {
+                    Text((profile.ifEmpty { "TubeHaus" }).take(1).uppercase(), color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text(profile.ifEmpty { tr("You") }, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                    Text(tr("What TubeHaus learned about you") + " ›", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
+        // History
+        item {
+            YouShelf(tr("History")) { app.go(Screen.History) }
+            if (lib.hist.isEmpty()) Text(tr("Videos you watch show up here"), color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(lib.hist.take(20), key = { it.id }) { m ->
+                    val v = m.video()
+                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.watch(v) }) {
+                        if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
+                        Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        // Playlists: Watch later and Liked first, as YouTube puts them, then yours, then a new one
+        item {
+            YouShelf(tr("Playlists"), tr("New playlist")) { newPlaylist() }
+            val lists = buildList {
+                add(Triple("wl", tr("Watch later"), lib.wl))
+                add(Triple("likes", tr("Liked videos"), lib.likes))
+                for ((id, pl) in lib.playlists.entries.sortedByDescending { it.value.updated }) add(Triple(id, pl.title, pl.items))
+            }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(lists, key = { it.first }) { (id, title, items) ->
+                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                            // the stack behind, as YouTube draws a playlist
+                            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
+                            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh)) {
+                                val first = items.firstOrNull()
+                                if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
+                                else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
+                                    Modifier.align(Alignment.Center).size(32.dp), tint = c.onSurfaceVariant)
+                                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                                    .background(androidx.compose.ui.graphics.Color(0xB3000000)).padding(horizontal = 5.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Sym.PlaylistPlay.outline, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
+                                    Text("${items.size}", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 3.dp))
+                                }
+                            }
+                        }
+                        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        Text(tr("Private") + " · " + tr("Playlist"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+                item(key = "new") {
+                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { newPlaylist() }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                            .background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                            Icon(Sym.Add.outline, null, Modifier.size(32.dp))
+                        }
+                        Text(tr("New playlist"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(12.dp)) }
+        // the rest as a plain list, as YouTube's
+        item {
+            if (app.platform.canDownload) YouRow(Sym.DownloadForOffline.outline, tr("Downloads"), downloads) { app.go(Screen.Downloads) }
+            YouRow(Sym.BarChart.outline, tr("Recap"), monthName(Sys.today().take(7))) { app.go(Screen.Stats) }
+            YouRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
+            YouRow(Sym.Bolt.outline, tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
+            YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+        }
+    }
+}
+
+/** a shelf's name with YouTube's outlined "View all" pill at the right */
+@Composable
+private fun YouShelf(title: String, action: String = tr("View all"), onAll: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(action, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .clickable(onClick = onAll).padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
+private fun YouRow(icon: ImageVector, label: String, sub: String = "", onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(start = 24.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** this month's watch time and who it went to; opens the whole recap */
@@ -365,7 +557,7 @@ private fun LibRow(icon: ImageVector, label: String, count: String, onClick: () 
 /** Videos saved with only their id (a playlist or history imported from Google Takeout, Invidious and the
  *  like) have no title or channel to show (#71): look those up once the list is open, a few at a time. */
 @Composable
-private fun FillMissingTitles(app: AppState, list: String, items: List<Meta>) {
+internal fun FillMissingTitles(app: AppState, list: String, items: List<Meta>) {
     // again when the list changes (a sync from your server brings items after the list is open)
     val missing = items.filter { it.title.isEmpty() }.map { it.id }.distinct().take(200)
     LaunchedEffect(list, missing) {
@@ -389,33 +581,6 @@ private suspend fun oembed(id: String): Pair<String, String>? = try {
     if (t.isEmpty()) null else t to a
 } catch (_: Exception) {
     null
-}
-
-@Composable
-fun HistoryScreen(app: AppState) {
-    val lib by app.store.lib.state.collectAsState()
-    FillMissingTitles(app, "hist", lib.hist)
-    var q by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf(false) }
-    val list = lib.hist.filter { q.isBlank() || (it.title + " " + it.author).contains(q, ignoreCase = true) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SearchField(q, { q = it }, tr("Search your history"), Modifier.weight(1f).padding(vertical = 6.dp))
-            PillButton(tr("Clear all"), height = 40.dp, modifier = Modifier.padding(start = 8.dp)) { confirm = true }
-        }
-        if (list.isEmpty()) Empty(tr("Nothing here")) else LazyColumn(Modifier.fillMaxSize()) {
-            items(list, key = { it.id }) { m ->
-                VideoRow(m.video(), app, extra = listOf(tr("Remove from history") to { app.store.removeFromHistory(m.id) }))
-            }
-        }
-    }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text(tr("Clear all watch history?")) },
-        text = { Text(tr("Resume points are cleared too. This can't be undone.")) },
-        confirmButton = { TextButton(onClick = { app.store.clearHistory(); confirm = false }) { Text(tr("Clear")) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
-    )
 }
 
 /** the ways a list's videos can be put in order; your own order first */
@@ -631,7 +796,15 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
  * Asks for files (several at once: Takeout gives one CSV per playlist) and merges whatever is in
  * them into the library.
  */
-fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
+fun importFile(app: AppState, done: (Boolean) -> Unit = {}) = importFiles(app, null, done)
+
+/**
+ * The same for one kind of Google Takeout file, picked on Import's Google Takeout page (subs, history, playlist,
+ * liked, later, music): read as that whatever language Takeout wrote it in (#199).
+ */
+fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
+
+private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
     app.platform.openTextFiles { files ->
         if (files.isEmpty()) return@openTextFiles done(false)
         var total: ImportResult? = null
@@ -639,12 +812,12 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
         var profile = false
         for ((name, text) in files) {
             // a taste profile someone exported lands next to the other profiles
-            if (importProfile(app, text) != null) { profile = true; continue }
-            val p = Transfer.parse(text, name)
+            if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
+            val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
             if (p.format == null || p.empty) continue
             val r = Transfer.merge(app.store, p)
             formats += r.format
-            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos) } ?: r
+            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
         }
         val t = total
         if (t == null) {
@@ -655,7 +828,9 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
         app.sync.importedLocally()
         app.toast(
             tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
-                .replace("{f}", formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}"),
+                .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
+                (if (t.videos > 0 && takeout != null) ", " + tr("{n} videos").replace("{n}", "${t.videos}") else "") +
+                (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
         )
         done(true)
     }
