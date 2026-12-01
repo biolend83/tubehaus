@@ -112,7 +112,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
     // the computer's own: only where TubeHaus has a tray icon (Windows)
-    if (app.platform.hasTray) Cat("system", Sym.Tune, "System", "The tray, new video notifications") else null,
+    if (app.platform.hasTray) Cat("system", Sym.Tune, "System", if (app.platform.canAutostart) "Start with Windows, the tray, new video notifications" else "The tray, new video notifications") else null,
     Cat("about", Sym.Info, "About", "Version, updates, source code"),
 )
 
@@ -453,13 +453,6 @@ private fun SettingsRows(
         if (!app.platform.tv) r.row("player", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
         }
-        // Windows: starting with Windows, in the tray (read from Windows itself, where the switch lives)
-        if (app.platform.canAutostart) r.row("player", tr("Start with Windows") + " startup autostart login boot tray") {
-            var auto by remember { mutableStateOf(app.platform.autostartOn()) }
-            Toggle(tr("Start with Windows"), tr("TubeHaus waits in the tray from when you sign in, so new video notifications can come"), auto) { b ->
-                if (app.platform.setAutostart(b)) auto = b else app.toast(tr("Something went wrong"))
-            }
-        }
         r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
             SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
         }
@@ -688,6 +681,13 @@ private fun SettingsRows(
         r.group("data", tr("TubeHaus server"))
         r.row("data", tr("TubeHaus server") + " sync server") { ServerItems(app) { dialog = "server" } }
         // ------------------------------------------------------------------ system (Windows: the tray, notifications)
+        // starting with Windows, in the tray (read from Windows itself, where the switch lives)
+        if (app.platform.canAutostart) r.row("system", tr("Start with Windows") + " startup autostart login boot tray") {
+            var auto by remember { mutableStateOf(app.platform.autostartOn()) }
+            Toggle(tr("Start with Windows"), tr("TubeHaus waits in the tray from when you sign in, so new video notifications can come"), auto) { b ->
+                if (app.platform.setAutostart(b)) auto = b else app.toast(tr("Something went wrong"))
+            }
+        }
         if (app.platform.hasTray) r.row("system", tr("Close button minimizes to the tray") + " tray close minimize") {
             Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
         }
