@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -230,9 +231,15 @@ fun NotifBell(app: AppState) {
             contentAlignment = Alignment.Center,
         ) {
             Text(if (n > 9) "9+" else "$n", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                // the line as tall as the digits and centred on them: with the font's usual line the number sat low in the bubble
-                style = androidx.compose.ui.text.TextStyle(lineHeight = 10.sp, lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)))
+                // the digits' own middle on the bubble's: a line of text is centred with room for letters that go
+                // below it, which digits don't have, so they sat low. Digits stand on the baseline, about 0.72 em tall
+                modifier = Modifier.layout { m, c ->
+                    val p = m.measure(c)
+                    val base = p[androidx.compose.ui.layout.FirstBaseline]
+                    val shift = if (base == androidx.compose.ui.layout.AlignmentLine.Unspecified) 0
+                        else kotlin.math.round(p.height / 2f - (base - 10.sp.toPx() * 0.36f)).toInt()
+                    layout(p.width, p.height) { p.place(0, shift) }
+                })
         }
     }
 }
