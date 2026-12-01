@@ -452,6 +452,9 @@ private fun SettingsRows(
         if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
             Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
         }
+        if (!app.platform.tv) r.row("player", tr("Continue watching on Home") + " resume continue left off") {
+            Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
+        }
         r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
             SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
         }
