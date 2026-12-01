@@ -100,6 +100,14 @@ fun main() = runBlocking {
         val code = r.code; r.close()
         "${s.client}: ${s.title} | ${s.video.size} video ${s.audio.size} audio ${s.captions.size} captions | ${v.height}p ${v.codecs} -> HTTP $code | mpd ${Dash.manifest(s, listOf("vp9")).length}B"
     }
+    // which codecs each height comes in (#167: AV1 missing, VP9 only above 1080p on a TV)
+    check("stream codecs") {
+        listOf("LXb3EKWsInQ", "dQw4w9WgXcQ").map { id ->
+            val s = YouTube.stream(id)
+            s.client + ": " + s.video.filter { it.indexRange != null }.groupBy { it.height }.toSortedMap(compareByDescending { it })
+                .map { (h, l) -> "${h}p " + l.map { it.codecFamily }.distinct().joinToString("/") }.joinToString(", ")
+        }.joinToString(" || ")
+    }
     // a video with dubs: the original language must be the default track
     check("stream dubs") {
         val s = YouTube.stream("0e3GPea1Tyg")

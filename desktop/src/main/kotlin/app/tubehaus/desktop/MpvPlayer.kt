@@ -499,14 +499,18 @@ class MpvPlayer : VideoPlayer {
             url = s.hls?.let { if (it.startsWith("file:")) source(it) else it } ?: return
         } else if (opts.audioOnly && s.audio.isNotEmpty()) {
             // music: the sound alone (the app shows the cover)
-            url = source((pickAudio(s) ?: return).url)
+            val a = pickAudio(s) ?: return
+            st.update { it.copy(videoItag = 0, audioItag = a.itag) }
+            url = source(a.url)
         } else {
             val cap = if (pinned > 0) pinned else opts.maxHeight
             val v = pickVideo(s, cap) ?: return
             // through the local proxy, which fetches in 10 MB pieces (YouTube crawls on one long request);
             // a downloaded video is opened straight from its files
             url = source(v.url)
-            pickAudio(s)?.let { a -> audioUrl = source(a.url); cmd("change-list", "audio-files", "append", audioUrl!!) }
+            val a = pickAudio(s)
+            st.update { it.copy(videoItag = v.itag, audioItag = a?.itag ?: 0) }
+            a?.let { audioUrl = source(it.url); cmd("change-list", "audio-files", "append", audioUrl!!) }
         }
         set("start", if (startMs > 0) "+%.1f".format(java.util.Locale.ROOT, startMs / 1000.0) else "none")
         set("loop-file", if (opts.loop) "inf" else "no")

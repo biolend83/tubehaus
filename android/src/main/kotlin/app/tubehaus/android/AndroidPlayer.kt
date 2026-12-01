@@ -360,6 +360,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 ended = exo.playbackState == Player.STATE_ENDED,
                 heights = heights,
                 height = pinned,
+                // the manifest names each representation by its itag (an audio one "itag-track")
+                videoItag = exo.videoFormat?.id?.toIntOrNull() ?: 0,
+                audioItag = exo.audioFormat?.id?.substringBefore('-')?.toIntOrNull() ?: 0,
                 speed = exo.playbackParameters.speed,
                 captions = caption,
                 captionsTranslated = translateTo.takeIf { caption != null },

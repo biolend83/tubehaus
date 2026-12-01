@@ -141,6 +141,9 @@ data class PlayerState(
     val heights: List<Int> = emptyList(),
     /** chosen height, 0 = automatic */
     val height: Int = 0,
+    /** the picture and sound playing now, by YouTube's itag (0: unknown); Stats for nerds shows these (#167) */
+    val videoItag: Int = 0,
+    val audioItag: Int = 0,
     val speed: Float = 1f,
     val captions: Caption? = null,
     /** the language YouTube is machine-translating [captions] into; null: the track as it is */

@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -837,6 +839,9 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
     // the download in the app (Android): null before it starts, then 0..1
     var got by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // a TV remote starts on "Update now": nothing in the box had the focus, so the remote couldn't reach it (#167)
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
     AlertDialog(
         onDismissRequest = { if (got == null) app.update = null },
         title = { Text(tr("TubeHaus {v} is out").replace("{v}", r.version)) },
@@ -856,7 +861,7 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
             }
         },
         confirmButton = {
-            TextButton(enabled = got == null, onClick = {
+            TextButton(enabled = got == null, modifier = Modifier.focusRequester(first), onClick = {
                 val url = r.download
                 val inApp = url != null && app.platform.installUpdate(url, { got = it }) { ok ->
                     if (ok) app.update = null else { failed = true; app.platform.openExternal(r.page); app.update = null }
@@ -923,13 +928,15 @@ const val DISCORD = "https://discord.gg/GX88xUZMgm"
 @Composable
 private fun DiscordDialog(app: AppState) {
     val done = { app.discord = false; app.store.settings.update { it.copy(discordAsked = true) } }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
     AlertDialog(
         onDismissRequest = done,
         icon = { Icon(Sym.Comment.outline, null) },
         title = { Text(tr("Join us on Discord")) },
         text = { Text(tr("TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app.")) },
         confirmButton = { TextButton(onClick = { done(); app.platform.openExternal(DISCORD) }) { Text(tr("Join")) } },
-        dismissButton = { TextButton(onClick = done) { Text(tr("No thanks")) } },
+        dismissButton = { TextButton(onClick = done, modifier = Modifier.focusRequester(first)) { Text(tr("No thanks")) } },
     )
 }
 

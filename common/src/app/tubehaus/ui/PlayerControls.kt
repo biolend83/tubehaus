@@ -1290,8 +1290,11 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
         }
         "n" -> {
             val s = app.playback.stream
-            val v = s?.video?.filter { st.height == 0 || it.height == st.height }?.maxByOrNull { it.height * 1000 + it.bitrate / 1000 }
-            val a = s?.audio?.firstOrNull { st.audioTrack == null || it.audioTrack == null || it.audioTrack.startsWith(st.audioTrack!!) }
+            // what plays now, as the player reports it; before, Auto showed the highest the video has (4K) whatever played (#167)
+            val v = s?.video?.firstOrNull { st.videoItag > 0 && it.itag == st.videoItag }
+                ?: s?.video?.filter { st.height == 0 || it.height == st.height }?.maxByOrNull { it.height * 1000 + it.bitrate / 1000 }?.takeIf { st.videoItag == 0 && st.height > 0 }
+            val a = s?.audio?.firstOrNull { st.audioItag > 0 && it.itag == st.audioItag }
+                ?: s?.audio?.firstOrNull { st.audioTrack == null || it.audioTrack == null || it.audioTrack.startsWith(st.audioTrack!!) }
             val lines = listOfNotNull(
                 tr("Video ID") to (s?.id ?: st.videoId ?: ""),
                 tr("Through") to (s?.client ?: ""),
