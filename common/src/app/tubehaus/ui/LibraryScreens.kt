@@ -809,7 +809,7 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
             if (p.format == null || p.empty) continue
             val r = Transfer.merge(app.store, p)
             formats += r.format
-            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos) } ?: r
+            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
         }
         val t = total
         if (t == null) {
@@ -820,7 +820,8 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
         app.sync.importedLocally()
         app.toast(
             tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
-                .replace("{f}", formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}"),
+                .replace("{f}", formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
+                (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
         )
         done(true)
     }

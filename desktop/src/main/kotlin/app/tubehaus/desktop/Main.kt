@@ -164,6 +164,8 @@ class DesktopPlatform : Platform {
     override val canPip: Boolean get() = !tv
     private var beforePip: Triple<WindowPlacement, DpSize, WindowPosition>? = null
     private var pipOn by androidx.compose.runtime.mutableStateOf(false)
+    /** where the small window was moved and how big it was made (#194): the next one opens there, while TubeHaus runs */
+    private var lastPip: Pair<DpSize, WindowPosition>? = null
     override val inPip: Boolean get() = pipOn
 
     override fun startPip() {
@@ -176,8 +178,13 @@ class DesktopPlatform : Platform {
         // the small window is the one thing allowed below the window's smallest size
         frame?.minimumSize = java.awt.Dimension(PIP_W, PIP_H)
         w.placement = WindowPlacement.Floating
-        w.size = DpSize(PIP_W.dp, PIP_H.dp)
-        w.position = WindowPosition((area.x + area.width - PIP_W - 24).dp, (area.y + area.height - PIP_H - 24).dp)
+        val last = lastPip?.takeIf { (_, at) ->
+            // still on a screen (a monitor may have been unplugged since)
+            area.contains(at.x.value.toInt() + 40, at.y.value.toInt() + 40) ||
+                GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.any { it.defaultConfiguration.bounds.contains(at.x.value.toInt() + 40, at.y.value.toInt() + 40) }
+        }
+        w.size = last?.first ?: DpSize(PIP_W.dp, PIP_H.dp)
+        w.position = last?.second ?: WindowPosition((area.x + area.width - PIP_W - 24).dp, (area.y + area.height - PIP_H - 24).dp)
         frame?.isAlwaysOnTop = true
         pipOn = true
         a.fullscreen = true
@@ -188,6 +195,7 @@ class DesktopPlatform : Platform {
         val (placement, size, position) = beforePip ?: return false
         beforePip = null
         pipOn = false
+        window?.let { w -> lastPip = w.size to w.position }
         frame?.isAlwaysOnTop = false
         frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
         window?.let { w ->

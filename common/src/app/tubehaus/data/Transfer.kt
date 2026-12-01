@@ -36,11 +36,13 @@ data class Imported(
     val pos: Map<String, List<Long>> = emptyMap(),
     /** subscription groups: name → channel ids */
     val groups: List<Pair<String, List<String>>> = emptyList(),
+    /** YouTube Music's library (Takeout's "music library songs.csv"): the music tab's Liked songs (#199) */
+    val songs: List<SongMeta> = emptyList(),
 ) {
-    val empty get() = subs.isEmpty() && hist.isEmpty() && playlists.isEmpty() && wl.isEmpty() && likes.isEmpty()
+    val empty get() = subs.isEmpty() && hist.isEmpty() && playlists.isEmpty() && wl.isEmpty() && likes.isEmpty() && songs.isEmpty()
 }
 
-data class ImportResult(val format: String, val subs: Int, val hist: Int, val playlists: Int, val videos: Int)
+data class ImportResult(val format: String, val subs: Int, val hist: Int, val playlists: Int, val videos: Int, val songs: Int = 0)
 
 object Transfer {
     fun exportFile(lib: Library, format: String): Pair<String, ByteArray> {
@@ -165,6 +167,46 @@ object Transfer {
             }
         }
         return out.append("</body></html>").toString()
+    }
+
+    /** one CSV line's cells, with quoted cells (commas and "" inside) as Takeout writes them */
+    private fun csvCells(line: String): List<String> {
+        val out = ArrayList<String>()
+        val cell = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                quoted && c == '"' && line.getOrNull(i + 1) == '"' -> { cell.append('"'); i++ }
+                c == '"' -> quoted = !quoted
+                c == ',' && !quoted -> { out += cell.toString().trim(); cell.clear() }
+                else -> cell.append(c)
+            }
+            i++
+        }
+        out += cell.toString().trim()
+        return out
+    }
+
+    /**
+     * Takeout's YouTube Music library ("music library songs.csv", #199): a header naming the columns (Video ID,
+     * Song Title, Album Title, Artist Name 1...), read by name so their order doesn't matter. Null when the file
+     * isn't that.
+     */
+    private fun takeoutSongs(text: String): List<SongMeta>? {
+        val lines = text.lines().filter { it.isNotBlank() }
+        val head = lines.firstOrNull()?.let(::csvCells)?.map { it.lowercase() } ?: return null
+        val id = head.indexOfFirst { it == "video id" || it == "videoid" || it == "song id" }
+        if (id < 0 || head.none { "song" in it || "artist" in it }) return null
+        val title = head.indexOfFirst { it == "song title" }.takeIf { it >= 0 } ?: head.indexOfFirst { "title" in it && "album" !in it }
+        val artist = head.indexOfFirst { it == "artist name 1" }.takeIf { it >= 0 } ?: head.indexOfFirst { "artist" in it }
+        val album = head.indexOfFirst { "album" in it }
+        return lines.drop(1).mapNotNull { l ->
+            val c = csvCells(l)
+            val v = c.getOrNull(id)?.takeIf { VID.matches(it) } ?: return@mapNotNull null
+            SongMeta(v, c.getOrNull(title).orEmpty().take(300), c.getOrNull(artist).orEmpty().take(300), album = c.getOrNull(album).orEmpty().take(300))
+        }.distinctBy { it.id }.take(20000).takeIf { it.isNotEmpty() }
     }
 
     /** the words Takeout puts after a playlist's name in its file name ("Cats-videos.csv") */
@@ -305,6 +347,7 @@ object Transfer {
             }
             return Imported(if (subs.isEmpty()) null else "opml", subs)
         }
+        if (data == null) takeoutSongs(text)?.let { return Imported("takeout-music", songs = it) }
         if (data == null && !UCID.containsMatchIn(text)) takeoutPlaylist(text, name)?.let { (title, items) ->
             return when (title.lowercase()) {
                 in LIKED -> Imported("takeout-playlist", likes = items)
@@ -375,6 +418,13 @@ object Transfer {
                 wl = add(l.wl, p.wl), likes = add(l.likes, p.likes),
                 dislikes = (l.dislikes + p.dislikes).distinct(),
             )
+        }
+        // YouTube Music's library: the music tab's Liked songs, after the ones already there
+        if (p.songs.isNotEmpty()) store.music.update { m ->
+            val have = m.liked.map { it.id }.toSet()
+            val add = p.songs.filter { it.id !in have }
+            n = n.copy(songs = add.size)
+            m.copy(liked = m.liked + add)
         }
         return n
     }
