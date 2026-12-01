@@ -93,7 +93,7 @@ val UNDER_PARTS = listOf(
     "title" to "Title", "views" to "View count", "date" to "Upload date", "channel" to "Channel",
     "subscribers" to "Subscriber count", "subscribe" to "Subscribe button", "likes" to "Like and dislike",
     "later" to "Watch later", "save" to "Save to playlist", "share" to "Share", "download" to "Download",
-    "next" to "Next", "description" to "Description",
+    "description" to "Description",
 )
 
 const val VERSION = "2.5.0"
