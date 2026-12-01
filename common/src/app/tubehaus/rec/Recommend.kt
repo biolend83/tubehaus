@@ -202,6 +202,13 @@ object Learn {
             ch = if (v.channelId.isEmpty()) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
     }
 
+    /** Undo of [notInterested]: the video (or channel) as [before] had it; what was learned since stays */
+    fun undoNotInterested(store: Store, v: Video, channel: Boolean, before: Taste) = store.taste.update { t ->
+        val ch = if (v.channelId.isEmpty()) t.ch else before.ch[v.channelId]?.let { t.ch + (v.channelId to it) } ?: (t.ch - v.channelId)
+        if (channel) t.copy(hiddenChannels = t.hiddenChannels - v.channelId, ch = ch)
+        else t.copy(hiddenVideos = t.hiddenVideos - v.id, ch = ch)
+    }
+
     fun reset(store: Store) = store.taste.update { Taste() }
 }
 
@@ -209,7 +216,8 @@ object Learn {
  * Taste profiles: separate sets of what was learned, say one for machining videos, one for
  * documentaries and one for music, switched from Home. The one in use is store.taste, so learning
  * and ranking work unchanged; the others wait in store.profiles. What you hid and the Shorts
- * already shown count for every profile.
+ * already shown count for every profile. Each profile has its own watch history and resume points
+ * (Continue watching); subscriptions, playlists, Watch later and likes belong to the person.
  */
 object Profiles {
     fun active(store: Store): String = store.settings.value.profile
@@ -222,9 +230,19 @@ object Profiles {
         val from = active(store)
         if (name == from) return
         val cur = store.taste.value
-        val next = store.profiles.value[name] ?: Taste()
-        store.profiles.update { it - name + (from to cur.copy(seen = emptyMap(), hiddenVideos = emptyList(), hiddenChannels = emptyList())) }
-        store.taste.update { next.copy(seen = cur.seen, hiddenVideos = cur.hiddenVideos, hiddenChannels = cur.hiddenChannels) }
+        val stored = store.profiles.value[name]
+        val next = stored ?: Taste()
+        val lib = store.lib.value
+        store.profiles.update {
+            it - name + (from to cur.copy(seen = emptyMap(), hiddenVideos = emptyList(), hiddenChannels = emptyList(),
+                hist = lib.hist, pos = lib.pos, ownHist = true))
+        }
+        store.taste.update {
+            next.copy(seen = cur.seen, hiddenVideos = cur.hiddenVideos, hiddenChannels = cur.hiddenChannels,
+                hist = emptyList(), pos = emptyMap(), ownHist = false)
+        }
+        // its history comes in: a new profile starts with none; one put away before profiles had their own keeps today's
+        if (stored == null || stored.ownHist) store.lib.update { it.copy(hist = next.hist, pos = next.pos) }
         store.settings.update { it.copy(profile = name) }
     }
 
@@ -252,7 +270,7 @@ object Profiles {
      */
     fun export(store: Store, name: String): Pair<String, ByteArray> {
         val t = if (name == active(store)) store.taste.value else store.profiles.value[name] ?: Taste()
-        val clean = Taste(ch = t.ch, kw = t.kw, names = t.names.filterKeys { it in t.ch })
+        val clean = Taste(ch = t.ch, kw = t.kw, names = t.names.filterKeys { it in t.ch })  // no history: it's yours
         val slug = buildString {
             for (c in name.ifEmpty { "main" }) if (c.isLetterOrDigit() || c == '_' || c == '-') append(c) else if (lastOrNull() != '-') append('-')
         }.trim('-').ifEmpty { "profile" }
@@ -275,6 +293,7 @@ object Profiles {
                 ch = t.ch.mapValues { (_, v) -> v.coerceIn(-CAP, CAP) },
                 kw = t.kw.entries.take(2000).associate { (k, v) -> k to v.coerceIn(-CAP, CAP) },
                 names = t.names.filterKeys { it in t.ch },
+                ownHist = true,  // someone else's profile starts with no history here
             ))
         }
         return n

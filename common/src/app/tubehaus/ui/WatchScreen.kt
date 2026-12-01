@@ -210,7 +210,7 @@ fun WatchScreen(app: AppState) {
                 Box(Modifier.fillMaxSize().riseIn(v.id)) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-                        if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
+                        if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
                         if (narrow) related(app, big = true) else related(app, big = false, thumb = 240.dp)
                     }
@@ -744,13 +744,36 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
     val queue = pb.queue
     if (queue.isNotEmpty()) {
         item {
+            var saving by remember { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle(tr("Up next"), Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    SectionTitle(tr("Up next"))
+                    // how many and how long, as YouTube's queue says it
+                    val total = queue.sumOf { it.lengthSec.coerceAtLeast(0) }
+                    Text(tr("{n} videos").replace("{n}", "${queue.size}") + (if (total > 0) " · " + duration(total) else ""),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp))
+                }
                 // "Repeat playlist" (#91): after the last video the list starts again
-                IconButton(onClick = { pb.loopList = !pb.loopList }, modifier = Modifier.padding(end = 8.dp)) {
+                IconButton(onClick = { pb.loopList = !pb.loopList }) {
                     Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"),
                         tint = if (pb.loopList) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (queue.size > 1) IconButton(onClick = { pb.shuffleQueue() }) {
+                    Icon(Sym.Shuffle.outline, tr("Shuffle"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // keep it: the queue as a playlist of your own
+                IconButton(onClick = { saving = true }) { Icon(Sym.LibraryAdd.outline, tr("Save as playlist"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (pb.ownQueue) IconButton(onClick = { pb.clearQueue(); app.toast(tr("Queue cleared")) }, modifier = Modifier.padding(end = 4.dp)) {
+                    Icon(Sym.Close.outline, tr("Clear queue"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (saving) NameDialog(tr("Save as playlist"), pb.video?.title?.take(60) ?: "", { saving = false }) { name ->
+                val list = listOfNotNull(pb.video) + queue.filter { it.id != pb.video?.id }
+                val id = app.store.newPlaylist(name, list.firstOrNull())
+                for (v in list.drop(1)) app.store.setInList(id, v, true)
+                saving = false
+                app.toast(tr("Saved to your playlists"), tr("Open")) { app.go(Screen.Local(id)) }
             }
         }
         items(queue, key = { "q" + it.id }) { v ->
@@ -794,7 +817,7 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
 
 /** A card under the buttons: "Comments" and two lines of the first one; a tap opens them all. */
 @Composable
-private fun CommentsTeaser(token: String, open: () -> Unit) {
+private fun CommentsTeaser(token: String, count: String = "", open: () -> Unit) {
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
     val first = pager.items.firstOrNull()
     Column(
@@ -802,7 +825,11 @@ private fun CommentsTeaser(token: String, open: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .tvClickable(onClick = open).padding(12.dp),
     ) {
-        Text(tr("Comments"), style = MaterialTheme.typography.titleSmall)
+        // "Comments 1.2K", as YouTube's
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(tr("Comments"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        }
         if (first != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(first.avatar, 24)
             Text(first.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1076,7 +1103,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues()) {
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-            if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
+            if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
             related(app, big = true)
         }
         androidx.compose.animation.AnimatedVisibility(

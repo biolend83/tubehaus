@@ -274,6 +274,11 @@ class Store(dir: Path) {
         push("/yt/mstate") { put("k", "opened"); put("item", cardJson(c)) }
     }
 
+    /** a song saved for offline in the music tab (or no more) */
+    fun songSaved(m: SongMeta, on: Boolean) {
+        music.update { it.copy(saved = (if (on) listOf(m) else emptyList()) + it.saved.filter { l -> l.id != m.id }) }
+    }
+
     fun likeSong(m: SongMeta, on: Boolean) {
         music.update { it.copy(liked = (if (on) listOf(m) else emptyList()) + it.liked.filter { l -> l.id != m.id }) }
         push("/yt/mstate") { put("k", "likes"); if (on) put("item", songJson(m)) else put("drop", m.id) }
@@ -348,7 +353,8 @@ class Store(dir: Path) {
             val m = v.meta(now()).let { if (old != null && it.title.isEmpty()) old.copy(at = now()) else it }
             l.copy(pos = pos, hist = (listOf(m) + l.hist.filter { it.id != v.id }).take(3000))
         }
-        push("/yt/pos", "pos:${v.id}") {
+        // a server keeps one history, the main profile's; another profile's stays on this device
+        if (settings.value.profile.isEmpty()) push("/yt/pos", "pos:${v.id}") {
             put("id", v.id); put("t", seconds); put("len", length)
             put("meta", storeJson.encodeToJsonElement(Meta.serializer(), v.meta()))
         }
@@ -363,12 +369,12 @@ class Store(dir: Path) {
 
     fun removeFromHistory(id: String) {
         lib.update { it.copy(hist = it.hist.filter { h -> h.id != id }, pos = it.pos - id) }
-        push("/yt/hist/del") { put("id", id) }
+        if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("id", id) }
     }
 
     fun clearHistory() {
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
-        push("/yt/hist/del") { put("all", true) }
+        if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("all", true) }
         // what was watched when goes too, and the music tab's recent songs
         stats.update { WatchStats() }
         music.update { it.copy(recent = emptyList(), searches = emptyList()) }

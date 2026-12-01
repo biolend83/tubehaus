@@ -92,7 +92,7 @@ fun TopTabs(app: AppState) {
     val onHome = root == Screen.Home && discover && !app.store.settings.value.kids
     val screens = buildList<Pair<Screen, String>> {
         if (!onHome) add(Screen.Home to tr("Home"))
-        add(Screen.Subs to tr("Subscriptions"))
+        if (!LocalCompact.current) add(Screen.Subs to tr("Subscriptions"))
         if (discover) for (k in TOP_TOPICS) add(Screen.Topic(k) to tr(k))
     }
     var more by remember { mutableStateOf(false) }

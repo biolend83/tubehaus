@@ -98,6 +98,9 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
     override val dataDir: Path = File(app.filesDir, "tubehaus").toOkioPath()
     override val cacheDir: Path = app.cacheDir.toOkioPath()
+    /** the Downloads page's Change opens Android's folder picker (an SD card too) */
+    override val canChooseDownloads: Boolean get() = !isTv
+    override fun pickFolder(start: String, done: (String?) -> Unit) { activity?.pickFolder(done) ?: done(null) }
     /** a TV says so by its UI mode (Android TV, Google TV) or the leanback feature */
     private val isTv: Boolean by lazy {
         (app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||

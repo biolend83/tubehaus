@@ -43,6 +43,55 @@ class MainActivity : ComponentActivity() {
     private var pendingSave: Pair<ByteArray, (Boolean) -> Unit>? = null
     private var pendingOpen: ((String?) -> Unit)? = null
     private var pendingOpenMany: ((List<Pair<String, String>>) -> Unit)? = null
+    /** the download folder: what to tell once it is picked (and, if needed, all files access is given) */
+    private var pendingFolder: ((String?) -> Unit)? = null
+    /** a folder picked that needs all files access: answered when the user comes back from that setting */
+    private var pendingAccess: Pair<String, (String?) -> Unit>? = null
+    private var accessLeft = false
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val done = pendingFolder ?: return@registerForActivityResult
+        pendingFolder = null
+        val path = uri?.let { treePath(it) } ?: return@registerForActivityResult done(null)
+        if (writable(path)) return@registerForActivityResult done(path)
+        if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
+            // the downloads are written as plain files (and indexed in place, MuxIndex), which a folder outside
+            // TubeHaus's own needs all files access for; Android asks for it on its settings page
+            pendingAccess = path to done
+            val pkg = android.net.Uri.parse("package:$packageName")
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg)) }
+                .recoverCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                .onFailure { pendingAccess = null; done(path) }
+        } else if (Build.VERSION.SDK_INT < 30 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingAccess = path to done
+            askWrite.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else done(path)
+    }
+    private val askWrite = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        val (path, done) = pendingAccess ?: return@registerForActivityResult
+        pendingAccess = null
+        done(path)
+    }
+
+    /** a folder picked in the system's picker as a file path: "primary:Movies" is the phone's, "1A2B-3C4D:Videos" a card's */
+    private fun treePath(uri: android.net.Uri): String? = runCatching {
+        val id = android.provider.DocumentsContract.getTreeDocumentId(uri)
+        val volume = id.substringBefore(':')
+        val rel = id.substringAfter(':', "")
+        val base = if (volume.equals("primary", ignoreCase = true)) android.os.Environment.getExternalStorageDirectory() else java.io.File("/storage/$volume")
+        if (rel.isEmpty()) base.path else java.io.File(base, rel).path
+    }.getOrNull()
+
+    private fun writable(path: String): Boolean = runCatching {
+        val d = java.io.File(path)
+        if (!d.isDirectory) return@runCatching false
+        val t = java.io.File(d, ".tubehaus-write-test")
+        t.writeText("") ; t.delete()
+    }.getOrDefault(false)
+
+    fun pickFolder(done: (String?) -> Unit) {
+        pendingFolder = done
+        runCatching { folderPicker.launch(null) }.onFailure { pendingFolder = null; done(null) }
+    }
 
     private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val (bytes, done) = pendingSave ?: return@registerForActivityResult
@@ -54,18 +103,41 @@ class MainActivity : ComponentActivity() {
         val done = pendingOpen ?: return@registerForActivityResult
         pendingOpen = null
         if (uri == null) return@registerForActivityResult done(null)
-        done(runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull())
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val text = runCatching { readText(uri) }.getOrNull()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(text) }
+        }
     }
     private val openerMany = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val done = pendingOpenMany ?: return@registerForActivityResult
         pendingOpenMany = null
-        done(uris.mapNotNull { uri ->
-            runCatching {
-                val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: ""
-                name to contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
-            }.getOrNull()
-        })
+        if (uris.isEmpty()) return@registerForActivityResult done(emptyList())
+        // read away from the screen's thread: a big file froze the app (#110)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val files = uris.mapNotNull { uri ->
+                runCatching {
+                    val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: ""
+                    name to readText(uri)
+                }.getOrNull()
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(files) }
+        }
+    }
+
+    /**
+     * A picked file as text. Takeout's watch history (an HTML page that can be hundreds of MB) is read a
+     * piece at a time with only its video entries kept, so it fits in a phone's memory (#110).
+     */
+    private fun readText(uri: android.net.Uri): String = contentResolver.openInputStream(uri)!!.use { ins ->
+        val r = java.io.BufferedReader(java.io.InputStreamReader(ins, Charsets.UTF_8), 1 shl 16)
+        val buf = CharArray(1 shl 20)
+        fun piece(): String? { val got = r.read(buf); return if (got <= 0) null else String(buf, 0, got) }
+        val first = piece() ?: return@use ""
+        if ("content-cell" in first && "watch?v=" in first) {
+            var pending: String? = first
+            app.tubehaus.data.Transfer.takeoutHtmlCells { pending?.also { pending = null } ?: piece() }
+        } else first + r.readText()
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -218,9 +290,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (!state.platform.tv && tilt.canDetectOrientation()) tilt.enable()
+        // back from the all files access setting: moving there is tried either way, and says if it can't write
+        // (the activity also resumes once before the setting covers it: only after it was left)
+        if (Build.VERSION.SDK_INT >= 30 && accessLeft) pendingAccess?.let { (path, done) -> pendingAccess = null; accessLeft = false; done(path) }
     }
 
     override fun onPause() {
+        if (pendingAccess != null) accessLeft = true
         tilt.disable()
         super.onPause()
     }
