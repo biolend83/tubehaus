@@ -416,7 +416,23 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 }
                 .pointerInput(touch, st.durationMs, w, dtap) {
                     if (!touch) {
-                        detectTapGestures(onTap = { bezelPlay = !playingNow; toggle(); bezelTick++ }, onDoubleTap = { app.setFull(!fullscreen) })
+                        // as YouTube's website: a click plays or pauses at once (no wait to see if a second click
+                        // follows); a second click soon after undoes it and goes full screen
+                        var lastClick = 0L
+                        var before = false
+                        detectTapGestures(onTap = {
+                            val now = Sys.nowMs()
+                            if (now - lastClick < viewConfiguration.doubleTapTimeoutMillis) {
+                                lastClick = 0L
+                                // back to how it was before the first click
+                                if (before) player.play() else player.pause()
+                                app.setFull(!fullscreen)
+                            } else {
+                                lastClick = now
+                                before = playingNow
+                                bezelPlay = !playingNow; toggle(); bezelTick++
+                            }
+                        })
                         return@pointerInput
                     }
                     // as YouTube's app: a double tap on a side jumps 10 seconds, and each further tap
@@ -828,7 +844,8 @@ private fun MouseOverlay(
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
+                // picture in picture has no back arrow: the window's close button, Esc or a double click leave it
+                if (!app.platform.inPip) IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
                 Text(
                     app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -868,6 +885,9 @@ private fun MouseOverlay(
                     modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp))
                 CastButton(app, iconSize = 26)
                 CaptionsButton(app, st) {}
+                // the computer: picture in picture, the window made small over the others (not while full screen)
+                if (app.platform.canPip && !fullscreen && app.casting.link == null)
+                    Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() }
                 Box {
                     Bar(Sym.Settings.fill, tr("Settings")) { setSettings(!settings) }
                     DropdownMenu(settings, { setSettings(false) }) {
@@ -1270,8 +1290,11 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
         }
         "n" -> {
             val s = app.playback.stream
-            val v = s?.video?.filter { st.height == 0 || it.height == st.height }?.maxByOrNull { it.height * 1000 + it.bitrate / 1000 }
-            val a = s?.audio?.firstOrNull { st.audioTrack == null || it.audioTrack == null || it.audioTrack.startsWith(st.audioTrack!!) }
+            // what plays now, as the player reports it; before, Auto showed the highest the video has (4K) whatever played (#167)
+            val v = s?.video?.firstOrNull { st.videoItag > 0 && it.itag == st.videoItag }
+                ?: s?.video?.filter { st.height == 0 || it.height == st.height }?.maxByOrNull { it.height * 1000 + it.bitrate / 1000 }?.takeIf { st.videoItag == 0 && st.height > 0 }
+            val a = s?.audio?.firstOrNull { st.audioItag > 0 && it.itag == st.audioItag }
+                ?: s?.audio?.firstOrNull { st.audioTrack == null || it.audioTrack == null || it.audioTrack.startsWith(st.audioTrack!!) }
             val lines = listOfNotNull(
                 tr("Video ID") to (s?.id ?: st.videoId ?: ""),
                 tr("Through") to (s?.client ?: ""),

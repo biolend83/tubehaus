@@ -219,7 +219,7 @@ fun WatchScreen(app: AppState) {
                 Box(Modifier.fillMaxSize().riseIn(v.id)) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-                        if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
+                        if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
                         if (narrow) related(app, big = true) else related(app, big = false, thumb = 240.dp)
                     }
@@ -810,7 +810,7 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
 
 /** A card under the buttons: "Comments" and two lines of the first one; a tap opens them all. */
 @Composable
-private fun CommentsTeaser(token: String, open: () -> Unit) {
+private fun CommentsTeaser(token: String, count: String = "", open: () -> Unit) {
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
     val first = pager.items.firstOrNull()
     Column(
@@ -818,7 +818,11 @@ private fun CommentsTeaser(token: String, open: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .tvClickable(onClick = open).padding(12.dp),
     ) {
-        Text(tr("Comments"), style = MaterialTheme.typography.titleSmall)
+        // "Comments 1.2K", as YouTube's
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(tr("Comments"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        }
         if (first != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(first.avatar, 24)
             Text(first.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1092,7 +1096,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues()) {
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-            if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
+            if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
             related(app, big = true)
         }
         androidx.compose.animation.AnimatedVisibility(

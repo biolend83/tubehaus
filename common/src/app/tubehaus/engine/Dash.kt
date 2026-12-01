@@ -10,6 +10,22 @@ package app.tubehaus.engine
  * [plays] leaves out sizes its decoder can't take (some TVs freeze on 8K rather than fail).
  */
 object Dash {
+    /**
+     * The sound formats to offer (#175): one per audio track, the best of them ("" the highest bitrate of any
+     * kind, "opus" / "m4a" the highest of that kind where the track has it, "low" the smallest). Offered them all,
+     * a player starts on the smallest and seldom moves up, as sound is a small part of the data.
+     */
+    fun audioFor(audio: List<Format>, quality: String): List<Format> =
+        audio.groupBy { it.audioTrack ?: "" }.values.flatMap { all ->
+            val list = all.filter { !it.drc }.ifEmpty { all }
+            val kind = when (quality) {
+                "opus" -> list.filter { it.codecFamily == "opus" }
+                "m4a" -> list.filter { it.mime.endsWith("mp4") }
+                else -> emptyList()
+            }.ifEmpty { list }
+            listOfNotNull(if (quality == "low") kind.minByOrNull { it.bitrate } else kind.maxByOrNull { it.bitrate })
+        }
+
     fun manifest(s: Stream, codecs: List<String>, maxHeight: Int = Int.MAX_VALUE, plays: (Format) -> Boolean = { true }): String {
         val usable = s.video.filter { it.indexRange != null && plays(it) }.ifEmpty { s.video.filter { it.indexRange != null }.sortedBy { it.height }.take(1) }
         val family = codecs.firstOrNull { c -> usable.any { it.codecFamily == c } }

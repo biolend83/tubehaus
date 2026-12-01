@@ -92,6 +92,7 @@ internal fun TvCard(
     onFocus: () -> Unit = {}, onClick: (() -> Unit)? = null,
 ) {
     if (!app.kidsAllow(v.channelId)) return
+    if (app.dismissed(v)) return
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val grow by animateFloatAsState(if (focused) 1.08f else 1f, tween(Motion.SHORT, easing = Motion.standard))

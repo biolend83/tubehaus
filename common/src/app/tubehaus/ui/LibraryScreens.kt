@@ -2,6 +2,10 @@ package app.tubehaus.ui
 
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,12 +79,19 @@ fun SubsScreen(app: AppState) {
     var query by remember { mutableStateOf("") }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
     if (lib.subs.isEmpty()) {
-        Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // in the middle with a big picture, as YouTube's empty pages: bring them in, or go find channels
+        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Icon(Sym.Subscriptions.outline, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Subscriptions"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp))
             Text(tr("Channels you subscribe to show up here. Subscriptions are kept on this device - no account needed."),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { importFile(app) }, modifier = Modifier.padding(top = 16.dp)) { Text(tr("Import subscriptions")) }
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp))
+            Button(onClick = { importFile(app) }, modifier = Modifier.padding(top = 20.dp)) { Text(tr("Import subscriptions")) }
+            OutlinedButton(onClick = { app.go(Screen.Search()) }, modifier = Modifier.padding(top = 8.dp)) { Text(tr("Find channels")) }
             Text(tr("From YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or any OPML file"),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         return
     }
@@ -273,8 +284,15 @@ fun LibraryScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     var newPl by remember { mutableStateOf(false) }
     val saved by app.offline.saved.collectAsState()
-    val busy = app.offline.progress.size
+    val songs = savedSongIds(app)
+    val busy = app.offline.progress.keys.count { it !in songs }
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
+    // a phone: YouTube's "You" page (history and playlists as rows of pictures, then a plain list)
+    if (LocalCompact.current && app.platform.touch) {
+        YouPage(app, lib, videos(saved.items.keys.count { it !in songs }) + if (busy > 0) " (+$busy)" else "") { newPl = true }
+        if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
+        return
+    }
     // as music apps lay it out: the recap first, then what you watched, then rounded boxes of lists
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { RecapCard(app) }
@@ -299,7 +317,7 @@ fun LibraryScreen(app: AppState) {
                 GroupRow(Sym.WatchLater.outline, tr("Watch later"), videos(lib.wl.size)) { app.go(Screen.Local("wl")) }
                 GroupRow(Sym.ThumbUp.outline, tr("Liked videos"), videos(lib.likes.size)) { app.go(Screen.Local("likes")) }
                 if (app.platform.canDownload) GroupRow(Sym.DownloadForOffline.outline, tr("Downloads"),
-                    videos(saved.items.size) + if (busy > 0) " (+$busy)" else "") { app.go(Screen.Downloads) }
+                    videos(saved.items.keys.count { it !in songs }) + if (busy > 0) " (+$busy)" else "") { app.go(Screen.Downloads) }
             }
         }
         item { GroupLabel(tr("Playlists")) }
@@ -320,6 +338,120 @@ fun LibraryScreen(app: AppState) {
         }
     }
     if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
+}
+
+/** A phone's library as YouTube's "You" tab: who is watching, History and Playlists as rows you swipe, then a list. */
+@Composable
+private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: String, newPlaylist: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val profile = app.store.settings.value.profile
+    val hide = app.store.settings.value.hideThumbs
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        // who: the profile in use (Settings > Profiles), as YouTube shows the account
+        item {
+            Row(Modifier.fillMaxWidth().clickable { app.go(Screen.Learned) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Red, Teal))), contentAlignment = Alignment.Center) {
+                    Text((profile.ifEmpty { "TubeHaus" }).take(1).uppercase(), color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text(profile.ifEmpty { tr("You") }, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                    Text(tr("What TubeHaus learned about you") + " ›", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
+        // History
+        item {
+            YouShelf(tr("History")) { app.go(Screen.History) }
+            if (lib.hist.isEmpty()) Text(tr("Videos you watch show up here"), color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(lib.hist.take(20), key = { it.id }) { m ->
+                    val v = m.video()
+                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.watch(v) }) {
+                        if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
+                        Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        // Playlists: Watch later and Liked first, as YouTube puts them, then yours, then a new one
+        item {
+            YouShelf(tr("Playlists"), tr("New playlist")) { newPlaylist() }
+            val lists = buildList {
+                add(Triple("wl", tr("Watch later"), lib.wl))
+                add(Triple("likes", tr("Liked videos"), lib.likes))
+                for ((id, pl) in lib.playlists.entries.sortedByDescending { it.value.updated }) add(Triple(id, pl.title, pl.items))
+            }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(lists, key = { it.first }) { (id, title, items) ->
+                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                            // the stack behind, as YouTube draws a playlist
+                            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
+                            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh)) {
+                                val first = items.firstOrNull()
+                                if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
+                                else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
+                                    Modifier.align(Alignment.Center).size(32.dp), tint = c.onSurfaceVariant)
+                                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                                    .background(androidx.compose.ui.graphics.Color(0xB3000000)).padding(horizontal = 5.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Sym.PlaylistPlay.outline, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
+                                    Text("${items.size}", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 3.dp))
+                                }
+                            }
+                        }
+                        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        Text(tr("Private") + " · " + tr("Playlist"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+                item(key = "new") {
+                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { newPlaylist() }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                            .background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                            Icon(Sym.Add.outline, null, Modifier.size(32.dp))
+                        }
+                        Text(tr("New playlist"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(12.dp)) }
+        // the rest as a plain list, as YouTube's
+        item {
+            if (app.platform.canDownload) YouRow(Sym.DownloadForOffline.outline, tr("Downloads"), downloads) { app.go(Screen.Downloads) }
+            YouRow(Sym.Insights.fill, tr("Recap"), monthName(Sys.today().take(7))) { app.go(Screen.Stats) }
+            YouRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
+            YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+        }
+    }
+}
+
+/** a shelf's name with YouTube's outlined "View all" pill at the right */
+@Composable
+private fun YouShelf(title: String, action: String = tr("View all"), onAll: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(action, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .clickable(onClick = onAll).padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
+private fun YouRow(icon: ImageVector, label: String, sub: String = "", onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(start = 24.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** this month's watch time and who it went to; opens the whole recap */

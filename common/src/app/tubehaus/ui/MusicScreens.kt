@@ -79,6 +79,9 @@ import app.tubehaus.engine.Music
 import app.tubehaus.engine.MusicCard
 import app.tubehaus.engine.MusicResults
 import app.tubehaus.engine.Song
+import androidx.compose.material3.LinearProgressIndicator
+import kotlinx.coroutines.async
+import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
@@ -154,7 +157,7 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
                             menu = false
                             when {
                                 going -> app.offline.cancel(s.id)
-                                saved -> { app.offline.remove(s.id); app.toast(tr("Removed from downloads")) }
+                                saved -> { dropSong(app, s.id); app.toast(tr("Removed from downloads")) }
                                 else -> saveSong(app, s)
                             }
                         })
@@ -279,9 +282,53 @@ fun MusicLibraryScreen(app: AppState) {
     val liked = md.liked.map { it.song() }
     val recent = md.recent.map { it.song() }
     val opened = md.opened.map { it.card() }
-    if (liked.isEmpty() && recent.isEmpty() && opened.isEmpty()) { Empty(tr("Find a song you want to hear")); return }
+    // the songs saved here: on the device or on their way (the downloaded videos stay in the video library)
+    val ids = savedSongIds(app)
+    val files = app.offline.saved.collectAsState().value.items
+    val offline = md.saved.filter { it.id in ids && (it.id in files || app.offline.progress[it.id] != null) }.map { it.song() }
+    val lib by app.store.lib.state.collectAsState()
+    val lists = lib.playlists.entries.filter { it.value.items.isNotEmpty() }.sortedByDescending { it.value.updated }
+    var importing by remember { mutableStateOf(false) }
+    if (importing) ImportPlaylistDialog(app) { importing = false }
     Narrow {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                HomeSection(tr("Playlists"), if (lists.isEmpty()) "" else "${lists.size}", end = {
+                    PillButton(tr("Import a playlist"), Sym.Add.fill, height = 36.dp) { importing = true }
+                })
+            }
+            if (lists.isEmpty()) item {
+                Text(tr("Paste a YouTube or YouTube Music playlist link to bring its songs here."), Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(lists, key = { "p" + it.key }) { (id, pl) ->
+                val songs = pl.items.map { m -> Song(m.id, m.title, m.author, m.authorId, lengthSec = m.len) }
+                Row(
+                    Modifier.fillMaxWidth().tvClickable { app.playback.playSongs(songs, 0) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SongCover(songs.first(), Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(pl.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("{n} songs").replace("{n}", "${songs.size}"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { app.playback.playSongs(songs, 0, shuffled = true) }) { Icon(Sym.Shuffle.fill, tr("Shuffle")) }
+                    IconButton(onClick = { remix(app, songs) }) { Icon(Sym.Tune.outline, tr("Remix")) }
+                    IconButton(onClick = { app.go(Screen.Playlist(id, pl.title)) }) { Icon(Sym.ChevronRight.outline, tr("Open")) }
+                }
+            }
+            if (offline.isNotEmpty()) {
+                item {
+                    HomeSection(tr("Downloaded songs"), "${offline.size}", end = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton(tr("Play all"), Sym.PlayArrow.fill, height = 36.dp) { app.playback.playSongs(offline, 0) }
+                            PillButton(tr("Shuffle"), Sym.Shuffle.fill, height = 36.dp) { app.playback.playSongs(offline, 0, shuffled = true) }
+                        }
+                    })
+                }
+                itemsIndexed(offline, key = { _, s -> "d" + s.id }) { i, s -> SongRow(app, s) { app.playback.playSongs(offline, i) } }
+            }
             if (opened.isNotEmpty()) item { CardShelf(app, tr("Albums and artists you opened"), opened) }
             if (liked.isNotEmpty()) {
                 item {
@@ -289,6 +336,7 @@ fun MusicLibraryScreen(app: AppState) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillButton(tr("Play all"), Sym.PlayArrow.fill, height = 36.dp) { app.playback.playSongs(liked, 0) }
                             PillButton(tr("Shuffle"), Sym.Shuffle.fill, height = 36.dp) { app.playback.playSongs(liked, 0, shuffled = true) }
+                            PillButton(tr("Remix"), Sym.Tune.outline, height = 36.dp) { remix(app, liked) }
                         }
                     })
                 }
@@ -1015,7 +1063,7 @@ private fun NowTop(app: AppState, s: Song, drag: Modifier) {
                     val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
                     DropdownMenuItem(text = { Text(tr(if (saved) "Remove download" else "Save song for offline")) },
                         leadingIcon = { Icon(if (saved) Sym.DownloadDone.outline else Sym.Download.outline, null) },
-                        onClick = { more = false; if (saved) app.offline.remove(s.id) else saveSong(app, s) })
+                        onClick = { more = false; if (saved) dropSong(app, s.id) else saveSong(app, s) })
                 }
             }
         }
@@ -1140,9 +1188,97 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
     }
 }
 
+/**
+ * Remix: a list played anew. Its songs shuffled, with songs like them (the radios of a few of them) mixed in,
+ * one new song after every two of yours, so a list heard too often sounds fresh again.
+ */
+fun remix(app: AppState, songs: List<Song>) {
+    if (songs.isEmpty()) return
+    app.toast(tr("Mixing..."))
+    app.scope.launch {
+        val mine = songs.shuffled()
+        val seeds = mine.take(4)
+        val new = kotlinx.coroutines.coroutineScope {
+            seeds.map { s -> async { runCatching { Music.radio(s.id) }.getOrDefault(emptyList()) } }.map { it.await() }
+        }.flatten().distinctBy { it.id }.filter { n -> songs.none { it.id == n.id } }.shuffled()
+        val out = ArrayList<Song>()
+        var k = 0
+        mine.forEachIndexed { i, s ->
+            out += s
+            if (i % 2 == 1 && k < new.size) out += new[k++]
+        }
+        while (k < new.size && out.size < mine.size * 2) out += new[k++]
+        app.playback.playSongs(out.take(300), 0)
+    }
+}
+
+/** a YouTube or YouTube Music playlist (its link, or its ID) brought in as one of your playlists */
+@Composable
+private fun ImportPlaylistDialog(app: AppState, done: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!busy) done() },
+        title = { Text(tr("Import a playlist")) },
+        text = {
+            Column {
+                OutlinedTextField(text, { text = it; note = "" }, singleLine = true, enabled = !busy,
+                    placeholder = { Text("music.youtube.com/playlist?list=...") }, modifier = Modifier.fillMaxWidth())
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
+                if (note.isNotEmpty()) Text(note, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && text.isNotBlank(), onClick = {
+                val t = text.trim()
+                val id = Regex("list=([\\w-]+)").find(t)?.groupValues?.get(1)
+                    ?: t.removePrefix("VL").takeIf { Regex("(PL|OLAK5uy_|RD|LL|FL|UU)[\\w-]{8,}").matches(it) }
+                if (id == null) { note = tr("That doesn't look like a playlist link"); return@TextButton }
+                busy = true
+                app.scope.launch {
+                    try {
+                        val page = YouTube.playlist(id)
+                        val all = ArrayList<app.tubehaus.engine.Video>(page.items.items.filterIsInstance<app.tubehaus.engine.Video>())
+                        var next = page.items.next
+                        // a long list comes in pages: up to 1000 songs
+                        while (next != null && all.size < 1000) {
+                            val more = YouTube.browseMore(next)
+                            all += more.items.filterIsInstance<app.tubehaus.engine.Video>()
+                            next = more.next
+                        }
+                        val vids = all.filter { !it.live }.distinctBy { it.id }
+                        if (vids.isEmpty()) error(tr("This playlist is empty or private"))
+                        val title = page.title.ifEmpty { tr("Imported playlist") }
+                        val pl = app.store.newPlaylist(title, vids.first())
+                        vids.drop(1).forEach { app.store.setInList(pl, it, true) }
+                        app.toast(tr("Imported: {t}").replace("{t}", "$title · ${vids.size}"))
+                        done()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        note = e.message ?: tr("Couldn't load that playlist")
+                        busy = false
+                    }
+                }
+            }) { Text(tr("Import")) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = done) { Text(tr("Cancel")) } },
+    )
+}
+
 /** a song saved on its own: just the sound (small), played from the file from then on, with no internet */
-private fun saveSong(app: AppState, s: Song) =
+private fun saveSong(app: AppState, s: Song) {
+    app.store.songSaved(s.meta(), true)
     app.offline.start(s.video(), 0, audioOnly = true)
+}
+
+/** a saved song taken off the device (and out of the music library's downloads) */
+private fun dropSong(app: AppState, id: String) {
+    app.offline.remove(id)
+    app.store.music.value.saved.firstOrNull { it.id == id }?.let { app.store.songSaved(it, false) }
+}
 
 /** the player's save button: save the song, its progress while it comes, a tick once it is here (a tap then removes it) */
 @Composable
@@ -1154,7 +1290,7 @@ private fun SongSaveButton(app: AppState, s: Song) {
         p != null -> IconButton(onClick = { app.offline.cancel(s.id) }) {
             CircularProgressIndicator(progress = { p }, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current)
         }
-        saved -> IconButton(onClick = { app.offline.remove(s.id); app.toast(tr("Removed from downloads")) }) { Icon(Sym.DownloadDone.fill, tr("Remove download")) }
+        saved -> IconButton(onClick = { dropSong(app, s.id); app.toast(tr("Removed from downloads")) }) { Icon(Sym.DownloadDone.fill, tr("Remove download")) }
         else -> IconButton(onClick = { saveSong(app, s) }) { Icon(Sym.Download.outline, tr("Save song for offline")) }
     }
 }

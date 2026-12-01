@@ -24,6 +24,8 @@ interface Platform {
     val weak: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
+    /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
+    val hasTray: Boolean get() = false
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
@@ -31,10 +33,14 @@ interface Platform {
     val caster: Caster? get() = null
     /** the other TubeHaus apps on this Wi-Fi (ui/Nearby.kt); null where there is none */
     val nearby: Nearby? get() = null
+    /** the computer: a second, silent player for the video under the pointer (Components.HoverPreview); null elsewhere */
+    val previewPlayer: VideoPlayer? get() = null
     /** iPad and iPhone: the AirPlay button in the player's controls; null elsewhere */
     val airplay: (@Composable (Modifier) -> Unit)? get() = null
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */
     val canPip: Boolean get() = false
+    /** the computer: the window is in picture in picture now (small, over the others) */
+    val inPip: Boolean get() = false
     /** Android 12+: the system page where YouTube's addresses are switched on for this app ("Open by default") */
     val linkSettings: Boolean get() = false
     fun openLinkSettings() {}
@@ -135,6 +141,9 @@ data class PlayerState(
     val heights: List<Int> = emptyList(),
     /** chosen height, 0 = automatic */
     val height: Int = 0,
+    /** the picture and sound playing now, by YouTube's itag (0: unknown); Stats for nerds shows these (#167) */
+    val videoItag: Int = 0,
+    val audioItag: Int = 0,
     val speed: Float = 1f,
     val captions: Caption? = null,
     /** the language YouTube is machine-translating [captions] into; null: the track as it is */
@@ -166,6 +175,8 @@ data class PlayOptions(
     val audioOnly: Boolean = false,
     /** the video codec to prefer where there is a choice: "" automatic, "h264", "vp9", "av1" */
     val codec: String = "",
+    /** Settings → Sound quality: "" best, "opus", "m4a", "low" (see Dash.audioFor) */
+    val audioQuality: String = "",
     /** for the system media controls */
     val title: String = "",
     val artist: String = "",

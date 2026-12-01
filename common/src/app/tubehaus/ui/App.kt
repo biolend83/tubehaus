@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +93,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -247,7 +251,21 @@ private fun tvKey(app: AppState, e: KeyEvent): Boolean {
     return false
 }
 
-private data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector)
+/** [short]: the name under its icon in the side menu, where a long one doesn't fit */
+internal data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector, val short: String = label)
+
+/** the pages that can be added to the side menu (the computer: Settings → Display) */
+internal val RAIL_EXTRAS = listOf("wl", "history", "likes", "downloads", "channels", "stats")
+
+internal fun railExtra(key: String): Tab? = when (key) {
+    "wl" -> Tab(Screen.Local("wl"), tr("Watch later"), Sym.WatchLater.fill, Sym.WatchLater.outline)
+    "history" -> Tab(Screen.History, tr("History"), Sym.History.fill, Sym.History.outline)
+    "likes" -> Tab(Screen.Local("likes"), tr("Liked videos"), Sym.ThumbUp.fill, Sym.ThumbUp.outline, short = tr("Likes"))
+    "downloads" -> Tab(Screen.Downloads, tr("Downloads"), Sym.DownloadDone.fill, Sym.DownloadDone.outline)
+    "channels" -> Tab(Screen.ManageSubs, tr("Channels"), Sym.Person.fill, Sym.Person.outline)
+    "stats" -> Tab(Screen.Stats, tr("Watch time"), Sym.BarChart.fill, Sym.BarChart.outline)
+    else -> null
+}
 
 /**
  * The tabs: on a phone, as in YouTube's app now, the bottom bar is Home, Shorts and Library, and
@@ -258,7 +276,7 @@ private fun tabs(app: AppState, phone: Boolean): List<Tab> {
     return listOfNotNull(
         if (app.store.settings.value.homeOff && !phone) null else Tab(Screen.Home, tr("Home"), Sym.Home.fill, Sym.Home.outline),
         if (app.noShorts) null else Tab(Screen.Shorts, tr("Shorts"), Sym.Bolt.fill, Sym.Bolt.outline),
-        if (phone) null else Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
+        Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
         if (app.store.settings.value.hideMusicTab) null else Tab(Screen.Music, tr("Music"), Sym.Music.fill, Sym.Music.outline),
         Tab(Screen.Library, tr("Library"), Sym.VideoLibrary.fill, Sym.VideoLibrary.outline),
     )
@@ -306,6 +324,8 @@ private fun Shell(app: AppState) {
     val unfold = { app.store.settings.update { it.copy(railCollapsed = false) } }
     // a computer: the menu button sits left of the logo in the top bar, as on YouTube's website
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
+    // the side menu down the left; the tabs under the top bar start where it ends, not over it
+    val railShown = !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
     val navScroll = remember {
         object : NestedScrollConnection {
@@ -322,7 +342,7 @@ private fun Shell(app: AppState) {
     }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
-        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) } },
+        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size, tabs = !railShown) } },
         bottomBar = {
             Column {
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
@@ -334,19 +354,27 @@ private fun Shell(app: AppState) {
                 ) { MiniPlayer(app) }
                 // the sheet's mini player sits here, over this room
                 if (sheet && cur !is Screen.Shorts) Spacer(Modifier.height(66.dp))
+                val barOn = compact && cur !is Screen.Watch && cur !is Screen.NowPlaying
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
-                    if (compact && cur !is Screen.Watch && cur !is Screen.NowPlaying) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
+                    if (barOn) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
                         PhoneBar(app, root)
                     }
                 }
+                // no tab bar under it (scrolled away, or a tablet's side menu): the mini player and the page stop above
+                // Android's three buttons instead of under them (a swipe bar is thin, the buttons aren't). The video
+                // and Now playing pages keep clear of them by themselves
+                if (!(barOn && (navShown || !autoHide)) && cur !is Screen.Watch && cur !is Screen.NowPlaying)
+                    Spacer(Modifier.windowInsetsBottomHeight(androidx.compose.foundation.layout.WindowInsets.navigationBars))
             }
         },
         snackbarHost = { SnackbarHost(app.snackbar) },
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
-            if (!compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+            if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 NavigationRail(
+                    // with pages added it can be taller than the window: it scrolls
+                    Modifier.verticalScroll(rememberScrollState()),
                     containerColor = MaterialTheme.colorScheme.background,
                     header = {
                         if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
@@ -370,8 +398,12 @@ private fun Shell(app: AppState) {
                             ),
                         )
                     }
-                    // below a line, smaller: back to the last video, and the settings
+                    // below a line, smaller: the pages added in the settings, back to the last video, and the settings
                     HorizontalDivider(Modifier.width(40.dp).padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline)
+                    val extras = app.store.settings.state.collectAsState().value.railExtra
+                    for (t in RAIL_EXTRAS.filter { it in extras }.mapNotNull { railExtra(it) }) {
+                        SmallRailItem(if (cur == t.screen) t.on else t.off, t.short, cur == t.screen) { app.go(t.screen) }
+                    }
                     val last = app.playback.video ?: app.store.lib.state.collectAsState().value.hist.firstOrNull()?.video()
                     if (last != null) SmallRailItem(Sym.History.outline, tr("Resume"), cur is Screen.Watch) {
                         if (app.playback.video?.id == last.id) app.go(Screen.Watch(last.id)) else app.watch(last)
@@ -382,6 +414,9 @@ private fun Shell(app: AppState) {
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
+              // the side menu's pages: their tabs at the top of the page, beside the menu, not across the top bar
+              // (where the menu's column had an empty strip beside them)
+              if (railShown && showTop && cur.underHome() && (if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) == 1) TopTabs(app)
               // with no top bar on the watch page (a TV): the folded menu's button sits in a slim row above the video
               if (railCollapsed && cur is Screen.Watch && !app.platform.touch && !showTop) {
                   IconButton(onClick = unfold, modifier = Modifier.padding(start = 4.dp).size(36.dp)) { Icon(Sym.Menu.fill, tr("Menu")) }
@@ -554,7 +589,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                         for (t in sub) BarTab(t, sel = t.screen == top) { app.goUnder(root!!, t.screen) }
                     } else {
                         for (t in tabs(app, phone = true)) {
-                            val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
+                            val sel = t.screen.lit(root)
                             BarTab(t, sel) { app.go(t.screen) }
                         }
                     }
@@ -619,7 +654,9 @@ private fun SmallRailItem(icon: ImageVector, label: String, selected: Boolean, o
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        // one line, centred under the icon (a longer name ends in …)
+        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, start = 2.dp, end = 2.dp))
     }
 }
 
@@ -746,7 +783,12 @@ private fun OpeningIntro(app: AppState) {
 @Composable
 fun Logo(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
+        // the computer: the house on its dark rounded square, as the app's icon in the taskbar and on the .exe
+        val p = LocalPlatform.current
+        if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
+            HouseMark(Modifier.fillMaxSize().padding(4.dp))
+        }
+        else HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
         Spacer(Modifier.width(6.dp))
         Text("TubeHaus", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp)
     }
@@ -755,7 +797,7 @@ fun Logo(modifier: Modifier = Modifier) {
 @Composable
 // page, depth: the page shown and how deep it is, without the watch sheet over it (so the bar under
 // the sheet is already what it will be when the video folds away)
-private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = app.current, depth: Int = app.stack.size) {
+private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = app.current, depth: Int = app.stack.size, tabs: Boolean = true) {
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
@@ -786,7 +828,8 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
-        if (depth == 1 && page.underHome()) TopTabs(app)
+        // with the side menu they sit beside it instead, over the page (Shell); a phone's Subscriptions is a bottom tab of its own
+        if (tabs && depth == 1 && page.underHome() && !(LocalCompact.current && page == Screen.Subs)) TopTabs(app)
     }
 }
 
@@ -796,6 +839,9 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
     // the download in the app (Android): null before it starts, then 0..1
     var got by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // a TV remote starts on "Update now": nothing in the box had the focus, so the remote couldn't reach it (#167)
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
     AlertDialog(
         onDismissRequest = { if (got == null) app.update = null },
         title = { Text(tr("TubeHaus {v} is out").replace("{v}", r.version)) },
@@ -815,7 +861,7 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
             }
         },
         confirmButton = {
-            TextButton(enabled = got == null, onClick = {
+            TextButton(enabled = got == null, modifier = Modifier.focusRequester(first), onClick = {
                 val url = r.download
                 val inApp = url != null && app.platform.installUpdate(url, { got = it }) { ok ->
                     if (ok) app.update = null else { failed = true; app.platform.openExternal(r.page); app.update = null }
@@ -882,13 +928,15 @@ const val DISCORD = "https://discord.gg/GX88xUZMgm"
 @Composable
 private fun DiscordDialog(app: AppState) {
     val done = { app.discord = false; app.store.settings.update { it.copy(discordAsked = true) } }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
     AlertDialog(
         onDismissRequest = done,
         icon = { Icon(Sym.Comment.outline, null) },
         title = { Text(tr("Join us on Discord")) },
         text = { Text(tr("TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app.")) },
         confirmButton = { TextButton(onClick = { done(); app.platform.openExternal(DISCORD) }) { Text(tr("Join")) } },
-        dismissButton = { TextButton(onClick = done) { Text(tr("No thanks")) } },
+        dismissButton = { TextButton(onClick = done, modifier = Modifier.focusRequester(first)) { Text(tr("No thanks")) } },
     )
 }
 
@@ -911,8 +959,8 @@ private fun MiniPlayer(app: AppState) {
     val song = app.playback.song
     val st by app.player.state.collectAsState()
     val tone = rememberCoverTone(song)
-    // as YouTube's: swipe it up to open the video, sideways to close it (a song: to the next or the last
-    // one); it follows the finger and fades as it goes, and let go early it slides back
+    // as YouTube's: swipe it up to open it, sideways to close it (a song too); it follows the finger and
+    // fades as it goes, and let go early it slides back
     val scope = rememberCoroutineScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slide = remember(v.id) { Animatable(0f) }
@@ -936,12 +984,8 @@ private fun MiniPlayer(app: AppState) {
                                 val dir = if (slide.value > 0) 1f else -1f
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                                 slide.animateTo(dir * wide, tween(Motion.SHORT, easing = Motion.emphasizedOut))
-                                // a song: sideways is the next or the last one, as in YouTube Music
-                                if (app.playback.song != null) {
-                                    if (dir < 0) app.playback.skipNext() else app.playback.previous()
-                                    slide.snapTo(-dir * wide * 0.5f)
-                                    slide.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f))
-                                } else app.playback.close()
+                                // a song as a video: sideways closes it (the next one is in the bar's player)
+                                app.playback.close()
                             }
                             up < -40.dp.toPx() && kotlin.math.abs(slide.value) < 48.dp.toPx() -> {
                                 slide.snapTo(0f)

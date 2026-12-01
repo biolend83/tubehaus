@@ -243,7 +243,10 @@ class Playback(private val app: AppState) {
                     lastSave = now
                     store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), s.positionMs / 1000, s.durationMs / 1000)
                 }
-                if (s.ended && !endHandled) { endHandled = true; onEnded() }
+                // playing again after an end (replayed, sought back, the player reopened it): the next end counts
+                // too; before, a video that had "ended" once never went on to the next one again (#186)
+                if (!s.ended && endHandled && (s.playing || s.buffering)) endHandled = false
+                if (s.ended && !endHandled) { endHandled = true; runCatching { onEnded() } }
             }
         }
     }
@@ -399,6 +402,7 @@ class Playback(private val app: AppState) {
                 speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
                 audioOnly = music && set.musicAudioOnly && !withVideo,
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
+                audioQuality = set.audioQuality,
                 captions = choice?.first?.takeIf { set.captions || s.client == "offline" },
                 captionLang = set.captionLang.ifEmpty { lang() },
                 standbyCaption = choice?.first,
@@ -459,8 +463,9 @@ class Playback(private val app: AppState) {
 
     private fun onEnded() {
         val v = video ?: return
-        learnNow()
-        store.savePosition(v, v.lengthSec.toLong(), v.lengthSec.toLong())
+        // what is kept at the end must never stand in the way of what plays next (#186)
+        runCatching { learnNow() }
+        runCatching { store.savePosition(v, v.lengthSec.toLong(), v.lengthSec.toLong()) }
         if (sleepAt == END) { sleepAt = 0L; app.toast(tr("Sleep timer: paused")); return }
         if (music) {
             app.scope.launch {

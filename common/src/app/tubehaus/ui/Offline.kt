@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.SongMeta
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -133,13 +134,24 @@ private fun Choice(label: String, now: String, options: List<String>, pick: (Int
  */
 @Composable
 fun OfflineDialog(app: AppState, v: Video) {
-    val heights = listOf(2160, 1440, 1080, 720, 480, 360)
+    val all = listOf(2160, 1440, 1080, 720, 480, 360)
     var pick by remember { mutableStateOf(app.store.settings.value.offlineHeight) }
+    // remembered for next time only when picked here (not when lowered to fit this video)
+    var picked by remember { mutableStateOf(false) }
+    // the video's own sharpest picture (the short side, so an upright 1080×1920 is 1080p): only the qualities up to it
+    // are offered; 0 while it is asked for, or when it couldn't be
+    var best by remember { mutableStateOf(0) }
+    val heights = if (best <= 0) all else all.filter { it <= best }.ifEmpty { listOf(all.last()) }
     // the video's audio tracks and captions, asked for while the dialog is open
     var tracks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var caps by remember { mutableStateOf<List<Caption>>(emptyList()) }
-    if (app.offline.pickTracks) LaunchedEffect(v.id) {
-        runCatching { YouTube.stream(v.id) }.getOrNull()?.let { s -> tracks = audioChoices(s.audio); caps = s.captions }
+    LaunchedEffect(v.id) {
+        runCatching { YouTube.stream(v.id) }.getOrNull()?.let { s ->
+            best = s.video.maxOfOrNull { f -> if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else f.height } ?: 0
+            // the choice from last time, if this video doesn't have it: the best it has
+            if (best > 0 && pick > best) pick = all.firstOrNull { it <= best } ?: all.last()
+            if (app.offline.pickTracks) { tracks = audioChoices(s.audio); caps = s.captions }
+        }
     }
     var track by remember { mutableStateOf(0) }
     var cap by remember { mutableStateOf<Caption?>(null) }
@@ -153,11 +165,19 @@ fun OfflineDialog(app: AppState, v: Video) {
                 Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 8.dp))
                 for (h in heights) Row(
-                    Modifier.fillMaxWidth().clickable { pick = h }.padding(vertical = 2.dp),
+                    Modifier.fillMaxWidth().clickable { pick = h; picked = true }.padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(pick == h, onClick = { pick = h })
+                    RadioButton(pick == h, onClick = { pick = h; picked = true })
                     Text(if (h == 360) "${h}p · " + tr("smallest") else "${h}p")
+                }
+                // the sound alone, as a song is kept: much smaller, and it plays with the screen off
+                Row(
+                    Modifier.fillMaxWidth().clickable { pick = 0 }.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(pick == 0, onClick = { pick = 0 })
+                    Text(tr("Audio only"))
                 }
                 if (ServerVideo.on) Row(
                     Modifier.fillMaxWidth().clickable { onServer = !onServer }.padding(vertical = 4.dp),
@@ -170,9 +190,10 @@ fun OfflineDialog(app: AppState, v: Video) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (!onServer && tracks.isNotEmpty()) Choice(tr("Audio track"), tracks.getOrNull(track)?.second ?: "", tracks.map { it.second }) { track = it }
-                if (!onServer && caps.isNotEmpty()) Choice(tr("Captions"), cap?.name ?: tr("Off"), listOf(tr("Off")) + caps.map { it.name }) { cap = caps.getOrNull(it - 1) }
-                Text(tr("If the video isn't that sharp, the best it has is saved."), style = MaterialTheme.typography.bodySmall,
+                if (!onServer && pick > 0 && tracks.isNotEmpty()) Choice(tr("Audio track"), tracks.getOrNull(track)?.second ?: "", tracks.map { it.second }) { track = it }
+                if (!onServer && pick > 0 && caps.isNotEmpty()) Choice(tr("Captions"), cap?.name ?: tr("Off"), listOf(tr("Off")) + caps.map { it.name }) { cap = caps.getOrNull(it - 1) }
+                // only when the video's own qualities aren't known
+                if (best <= 0 && pick > 0) Text(tr("If the video isn't that sharp, the best it has is saved."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 Text(tr("For your own viewing only. Sharing or re-uploading it is your own responsibility."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
@@ -180,12 +201,13 @@ fun OfflineDialog(app: AppState, v: Video) {
         },
         confirmButton = {
             TextButton(onClick = {
-                app.store.settings.update { it.copy(offlineHeight = pick) }
+                if (picked && pick > 0) app.store.settings.update { it.copy(offlineHeight = pick) }
                 app.offline.asking = null
-                if (onServer) app.scope.launch {
+                if (pick == 0 && !onServer) app.offline.start(v, 0, audioOnly = true)
+                else if (onServer) app.scope.launch {
                     app.toast(tr("Keeping it on the server..."))
                     try {
-                        ServerVideo.keep(v, pick)
+                        ServerVideo.keep(v, pick.takeIf { it > 0 } ?: 360)
                         app.toast(tr("Kept on the server"))
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -225,11 +247,28 @@ private fun DownloadFolder(app: AppState) {
     }
 }
 
+/**
+ * The songs saved in the music tab, which its library shows rather than Downloads. Those saved before the
+ * list was kept (2.2.0: the sound alone, no picture) are put into it once.
+ */
+@Composable
+fun savedSongIds(app: AppState): Set<String> {
+    val md by app.store.music.state.collectAsState()
+    val saved by app.offline.saved.collectAsState()
+    LaunchedEffect(md.savedSorted, saved.items.size) {
+        if (md.savedSorted || saved.items.isEmpty()) return@LaunchedEffect
+        val old = saved.items.values.filter { it.video.file == it.audio.file && it.video.height <= 0 && md.saved.none { m -> m.id == it.id } }
+        app.store.music.update { m -> m.copy(saved = m.saved + old.map { SongMeta(it.id, it.title, it.author, it.channelId, len = it.lengthSec) }, savedSorted = true) }
+    }
+    return md.saved.map { it.id }.toSet()
+}
+
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
 @Composable
 fun DownloadsScreen(app: AppState) {
     val saved by app.offline.saved.collectAsState()
-    val items = saved.items.values.sortedByDescending { it.at }
+    val songs = savedSongIds(app)
+    val items = saved.items.values.filter { it.id !in songs }.sortedByDescending { it.at }
     var note by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -245,7 +284,7 @@ fun DownloadsScreen(app: AppState) {
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }
-        items(app.offline.pending.values.toList(), key = { "p" + it.id }) { v ->
+        items(app.offline.pending.values.filter { it.id !in songs }, key = { "p" + it.id }) { v ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -257,15 +296,15 @@ fun DownloadsScreen(app: AppState) {
             }
         }
         items(items, key = { "s" + it.id }) { s ->
+            // (Remove download is in the video's menu already)
             VideoRow(s.asVideo(), app, extra = listOfNotNull(
-                tr("Remove download") to { app.offline.remove(s.id) },
                 if (app.platform.canPickFolder) tr("Save as one file") to {
                     note = tr("Saving as one file...")
                     app.offline.export(s.id) { p -> note = if (p != null) tr("Saved: ") + p else tr("Couldn't put it into one file.") }
                 } else null,
             ))
             Text(
-                listOfNotNull("${s.video.height}p", s.audioName.ifEmpty { null }, s.caption?.name, sizeText(s.size)).joinToString(" · "),
+                listOfNotNull(if (s.video.height > 0) "${s.video.height}p" else tr("Audio only"), s.audioName.ifEmpty { null }, s.caption?.name, sizeText(s.size)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
             )

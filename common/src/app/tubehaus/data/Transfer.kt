@@ -137,6 +137,36 @@ object Transfer {
         }.take(20000).toList().mapIndexed { i, m -> m.copy(at = t - i) }
     }
 
+    /**
+     * Takeout's watch-history.html is often hundreds of MB, more than a phone can hold as one string (#110):
+     * read piece by piece ([next] gives the next piece, null at the end), only the cells naming a video are
+     * kept, the newest 20,000 (the file is newest first). What comes back is a small page [parse] reads as usual.
+     */
+    fun takeoutHtmlCells(next: () -> String?): String {
+        val cell = Regex("""<div class="content-cell[^"]*body-1">([\s\S]*?)</div>""")
+        val start = "<div class=\"content-cell"
+        val out = StringBuilder("<html><body>\n")
+        var n = 0
+        var carry = ""
+        while (n < 20000) {
+            val piece = next() ?: break
+            val buf = carry + piece
+            var end = 0
+            for (m in cell.findAll(buf)) {
+                end = m.range.last + 1
+                if ("watch?v=" in m.value) { out.append(m.value).append('\n'); if (++n >= 20000) break }
+            }
+            // what follows the last whole cell: the start of the next one, carried over to the next piece
+            val rest = buf.substring(end)
+            val k = rest.lastIndexOf(start)
+            carry = when {
+                k >= 0 && rest.length - k < 1_000_000 -> rest.substring(k)
+                else -> rest.takeLast(64)
+            }
+        }
+        return out.append("</body></html>").toString()
+    }
+
     /** the words Takeout puts after a playlist's name in its file name ("Cats-videos.csv") */
     private val TAKEOUT_SUFFIXES = listOf("-videos", "-video", "-동영상", "-vidéos", "-vídeos", "-videó", "-動画", "-视频", "-影片", "-видео", "-filmy")
     private val LIKED = setOf("liked videos", "좋아요 표시한 동영상", "vidéos j'aime", "videos que me gustan", "mag ich-videos", "高く評価した動画")

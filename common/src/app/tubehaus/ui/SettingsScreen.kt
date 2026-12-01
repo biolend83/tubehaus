@@ -378,6 +378,8 @@ private fun SettingsRows(
     fun hLabel(h: Int) = if (h == 0) tr("Best available") else "${h}p"
     val android = app.platform.name == "android"
     val touch = app.platform.touch
+    // a phone: no side menu (its pages can't be added to one)
+    val compact = LocalCompact.current
     // read once per page, for the sound output row
     val devices = remember { if (app.platform.player.hasVolume) app.platform.player.audioDevices() else emptyList() }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -421,6 +423,15 @@ private fun SettingsRows(
         r.row("display", tr("Music tab") + " music tabs") {
             Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
         }
+        // wherever there is a side menu (a computer, a tablet; not a phone or a TV): pages of the library added to it, below its tabs
+        if (!compact && !app.platform.tv) for (key in RAIL_EXTRAS) {
+            val t = railExtra(key) ?: continue
+            r.row("display", t.label + tr("Show in the side menu, below the tabs") + " side menu rail") {
+                Toggle(t.label, tr("Show in the side menu, below the tabs"), key in s.railExtra) { b ->
+                    set { it.copy(railExtra = if (b) it.railExtra + key else it.railExtra - key) }
+                }
+            }
+        }
         r.row("display", tr("Logo in the top bar") + " logo") {
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }
@@ -437,6 +448,10 @@ private fun SettingsRows(
             Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
             }
         }
+        // Windows: the close button and the tray
+        if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
+            Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
+        }
         r.row("player", tr("Default speed") + " speed") {
             Choice(tr("Default speed"), if (s.speed == 1f) tr("Normal") else "${s.speed}x", speeds.map { "$it" to if (it == 1f) tr("Normal") else "${it}x" }) { c -> set { it.copy(speed = c.toFloat()) } }
         }
@@ -446,7 +461,12 @@ private fun SettingsRows(
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
         }
-        r.row("player", tr("Autoplay") + tr("Play the next video when one ends")) { Toggle(tr("Autoplay"), tr("Play the next video when one ends"), s.autoplay) { b -> set { it.copy(autoplay = b) } } }
+        r.row("player", tr("Autoplay") + tr("Play the next video when one ends")) {
+            // Calm mode stops it: the switch says so instead of looking on (#186)
+            Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends"), s.autoplay && !s.calm) { b ->
+                set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
+            }
+        }
         if (touch) r.row("player", tr("Tap the video to pause")) {
             Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
         }
@@ -526,6 +546,10 @@ private fun SettingsRows(
         r.row("quality", tr("Video codec") + " codec h264 vp9 av1") {
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
             Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
+        }
+        r.row("quality", tr("Sound quality") + " audio opus m4a aac bitrate") {
+            val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))
+            Choice(tr("Sound quality"), opts.firstOrNull { it.first == s.audioQuality }?.second ?: tr("Best"), opts) { c -> val was = s.audioQuality; set { it.copy(audioQuality = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
         }
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
@@ -864,7 +888,8 @@ private fun ServerDialog(app: AppState, close: () -> Unit) {
         onDismissRequest = { if (!busy) close() },
         title = { Text(tr("TubeHaus server")) },
         text = {
-            Column {
+            // scrolls: on a TV the browser sign-in (single sign-on, nothing to type with the remote) is further down (#185)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(tr("The address of your TubeHaus server (the web version). Your subscriptions, history and playlists from here are added to it, and from then on both stay the same."),
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,

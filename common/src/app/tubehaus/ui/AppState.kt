@@ -216,6 +216,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val snackbar = SnackbarHostState()
 
     var fullscreen by mutableStateOf(false)
+    /** the last search as it was left (its filters, results and scroll), for when Back returns to it */
+    internal var lastSearch: SearchMemo? = null
     /** Android picture-in-picture: only the video is drawn */
     var pip by mutableStateOf(false)
     /** the Shorts screen's keys while it is open (up and down change the Short) */
@@ -368,6 +370,15 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         // cancelling the last one takes it off the screen, or out of the queue if it hasn't shown yet
         toastJob?.cancel()
         toastJob = scope.launch { snackbar.showSnackbar(msg) }
+    }
+
+    /** a message with a button (Undo, ...), shown a little longer; [onAction] runs when the button is pressed */
+    fun toast(msg: String, action: String, onAction: () -> Unit) {
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            val r = snackbar.showSnackbar(msg, actionLabel = action, duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
+        }
     }
 
     /**

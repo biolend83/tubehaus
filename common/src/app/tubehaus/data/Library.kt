@@ -67,6 +67,13 @@ data class Taste(
     val hiddenChannels: List<String> = emptyList(),
     /** keyword -> affinity by the time it was watched ("wdm" weekday morning ... "wen" weekend night) */
     val kwTime: Map<String, Map<String, Double>> = emptyMap(),
+    /**
+     * A profile waiting in store.profiles: its own watch history and resume points (the one in use has them in
+     * the library). ownHist false: put away before profiles had their own, so it takes the history as it is.
+     */
+    val hist: List<Meta> = emptyList(),
+    val pos: Map<String, List<Long>> = emptyMap(),
+    val ownHist: Boolean = false,
 )
 
 @Serializable
@@ -96,6 +103,8 @@ data class Settings(
     val hideMusicTab: Boolean = false,
     val hideCastButton: Boolean = false,
     val hideLogo: Boolean = false,
+    /** the computer: pages added to the side menu below its tabs, in RAIL_EXTRAS' order ("wl", "history", ...) */
+    val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
     val backgroundPlay: Boolean = true,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
@@ -124,6 +133,8 @@ data class Settings(
     val learnOff: Boolean = false,
     /** leaving the video page: 0 the mini player, 1 pause, 2 stop */
     val leaveVideo: Int = 0,
+    /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
+    val closeToTray: Boolean = false,
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */
@@ -207,6 +218,8 @@ data class Settings(
     val speedPerChannel: Boolean = true,
     /** the video codec the player prefers: "" automatic, "h264", "vp9" or "av1" */
     val codec: String = "",
+    /** sound (#175): "" the best there is, "opus" or "m4a" the best of that kind, "low" the smallest */
+    val audioQuality: String = "",
     /** music: only the sound is downloaded (less data), the picture comes back with "Watch video" */
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
@@ -294,4 +307,8 @@ data class MusicData(
     val opened: List<CardMeta> = emptyList(),
     /** songs liked in the music player (also in Liked videos) */
     val liked: List<SongMeta> = emptyList(),
+    /** songs saved for offline from the music tab: they sit in its library, apart from the downloaded videos */
+    val saved: List<SongMeta> = emptyList(),
+    /** the songs saved before that list (2.2.0) moved into it */
+    val savedSorted: Boolean = false,
 )
