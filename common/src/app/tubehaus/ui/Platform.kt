@@ -26,6 +26,10 @@ interface Platform {
     val canDownload: Boolean get() = true
     /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
     val hasTray: Boolean get() = false
+    /** Windows: TubeHaus can start with Windows, in the tray (desktop/Autostart.kt) */
+    val canAutostart: Boolean get() = false
+    fun autostartOn(): Boolean = false
+    fun setAutostart(on: Boolean): Boolean = false
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b

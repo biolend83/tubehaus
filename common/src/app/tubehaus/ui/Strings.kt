@@ -969,6 +969,9 @@ private val KO by lazy { mapOf(
     "Quit" to "종료",
     "System" to "시스템",
     "The tray, new video notifications" to "트레이, 새 영상 알림",
+    "Start with Windows" to "Windows와 함께 시작",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "로그인하면 TubeHaus가 트레이에서 기다려서 새 영상 알림을 받을 수 있어요",
+    "Start with Windows, the tray, new video notifications" to "Windows와 함께 시작, 트레이, 새 영상 알림",
     "Close button minimizes to the tray" to "닫기 버튼으로 트레이로 최소화",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "튜브하우스가 시계 옆에서 계속 실행돼요. 아이콘 메뉴의 종료로 닫을 수 있어요",
 ) }
@@ -1803,6 +1806,9 @@ private val ES by lazy { mapOf(
     "Quit" to "Salir",
     "System" to "Sistema",
     "The tray, new video notifications" to "La bandeja, avisos de vídeos nuevos",
+    "Start with Windows" to "Iniciar con Windows",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "TubeHaus espera en la bandeja desde que inicias sesión, para que lleguen los avisos de vídeos nuevos",
+    "Start with Windows, the tray, new video notifications" to "Iniciar con Windows, la bandeja, avisos de vídeos nuevos",
     "Close button minimizes to the tray" to "El botón de cerrar minimiza a la bandeja",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus sigue abierto junto al reloj; Salir en el menú de su icono lo cierra",
 ) }
@@ -2637,6 +2643,9 @@ private val JA by lazy { mapOf(
     "Quit" to "終了",
     "System" to "システム",
     "The tray, new video notifications" to "トレイ、新しい動画の通知",
+    "Start with Windows" to "Windows と同時に起動",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "サインインすると TubeHaus がトレイで待機し、新しい動画の通知を受け取れます",
+    "Start with Windows, the tray, new video notifications" to "Windows と同時に起動、トレイ、新しい動画の通知",
     "Close button minimizes to the tray" to "閉じるボタンでトレイに最小化",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus は時計の横で動き続けます。アイコンのメニューの「終了」で閉じます",
 ) }
@@ -3471,6 +3480,9 @@ private val DE by lazy { mapOf(
     "Quit" to "Beenden",
     "System" to "System",
     "The tray, new video notifications" to "Infobereich, Benachrichtigungen bei neuen Videos",
+    "Start with Windows" to "Mit Windows starten",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "TubeHaus wartet ab der Anmeldung im Infobereich, damit Benachrichtigungen bei neuen Videos kommen können",
+    "Start with Windows, the tray, new video notifications" to "Mit Windows starten, Infobereich, Benachrichtigungen bei neuen Videos",
     "Close button minimizes to the tray" to "Schließen-Knopf minimiert in den Infobereich",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus läuft neben der Uhr weiter; Beenden im Menü des Symbols schließt es",
 ) }
@@ -4305,6 +4317,9 @@ private val ZH by lazy { mapOf(
     "Quit" to "退出",
     "System" to "系统",
     "The tray, new video notifications" to "托盘、新视频通知",
+    "Start with Windows" to "随 Windows 启动",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "登录后 TubeHaus 在托盘中待命，这样才能收到新视频通知",
+    "Start with Windows, the tray, new video notifications" to "随 Windows 启动、托盘、新视频通知",
     "Close button minimizes to the tray" to "关闭按钮最小化到托盘",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus 会在时钟旁继续运行；在图标菜单中选择退出即可关闭",
 ) }
@@ -5139,6 +5154,9 @@ private val PT by lazy { mapOf(
     "Quit" to "Sair",
     "System" to "Sistema",
     "The tray, new video notifications" to "A bandeja, notificações de novos vídeos",
+    "Start with Windows" to "Iniciar com o Windows",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "O TubeHaus fica na bandeja desde que você entra no Windows, para que as notificações de novos vídeos possam chegar",
+    "Start with Windows, the tray, new video notifications" to "Iniciar com o Windows, a bandeja, notificações de novos vídeos",
     "Close button minimizes to the tray" to "O botão de fechar minimiza para a bandeja",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "O TubeHaus continua aberto ao lado do relógio; Sair no menu do ícone o fecha",
 ) }
@@ -5973,6 +5991,9 @@ private val FR by lazy { mapOf(
     "Quit" to "Quitter",
     "System" to "Système",
     "The tray, new video notifications" to "Zone de notification, notifications de nouvelles vidéos",
+    "Start with Windows" to "Lancer avec Windows",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "TubeHaus attend dans la zone de notification dès l'ouverture de session, pour que les notifications de nouvelles vidéos arrivent",
+    "Start with Windows, the tray, new video notifications" to "Lancement avec Windows, zone de notification, notifications de nouvelles vidéos",
     "Close button minimizes to the tray" to "Le bouton Fermer réduit dans la zone de notification",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus reste ouvert près de l'horloge ; Quitter dans le menu de son icône le ferme",
 ) }
@@ -6807,6 +6828,9 @@ private val RU by lazy { mapOf(
     "Quit" to "Выйти",
     "System" to "Система",
     "The tray, new video notifications" to "Трей, уведомления о новых видео",
+    "Start with Windows" to "Запускать вместе с Windows",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "TubeHaus ждёт в трее с момента входа в систему, чтобы приходили уведомления о новых видео",
+    "Start with Windows, the tray, new video notifications" to "Запуск вместе с Windows, трей, уведомления о новых видео",
     "Close button minimizes to the tray" to "Кнопка закрытия сворачивает в трей",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus продолжит работать рядом с часами; закрыть его можно через «Выйти» в меню значка",
 ) }
@@ -7641,6 +7665,9 @@ private val HI by lazy { mapOf(
     "Quit" to "बंद करें",
     "System" to "सिस्टम",
     "The tray, new video notifications" to "ट्रे, नए वीडियो की सूचनाएँ",
+    "Start with Windows" to "Windows के साथ शुरू करें",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "साइन इन करते ही TubeHaus ट्रे में रहता है, ताकि नए वीडियो की सूचनाएँ आ सकें",
+    "Start with Windows, the tray, new video notifications" to "Windows के साथ शुरू, ट्रे, नए वीडियो की सूचनाएँ",
     "Close button minimizes to the tray" to "बंद करें बटन ट्रे में छोटा करे",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus घड़ी के पास चलता रहता है; इसके आइकन के मेनू में बंद करें से यह बंद होता है",
 ) }
@@ -8475,6 +8502,9 @@ private val ID by lazy { mapOf(
     "Quit" to "Keluar",
     "System" to "Sistem",
     "The tray, new video notifications" to "Baki sistem, notifikasi video baru",
+    "Start with Windows" to "Mulai bersama Windows",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "TubeHaus menunggu di baki sistem sejak Anda masuk, agar notifikasi video baru bisa datang",
+    "Start with Windows, the tray, new video notifications" to "Mulai bersama Windows, baki sistem, notifikasi video baru",
     "Close button minimizes to the tray" to "Tombol tutup meminimalkan ke baki",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus tetap berjalan di dekat jam; Keluar di menu ikonnya akan menutupnya",
 ) }
@@ -9446,6 +9476,9 @@ private val TR by lazy { mapOf(
     "Quit" to "Çık",
     "System" to "Sistem",
     "The tray, new video notifications" to "Tepsi, yeni video bildirimleri",
+    "Start with Windows" to "Windows ile başlat",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "TubeHaus, Windows'a giriş yaptığınızdan itibaren tepside bekler; böylece yeni video bildirimleri gelebilir",
+    "Start with Windows, the tray, new video notifications" to "Windows ile başlat, tepsi, yeni video bildirimleri",
     "Close button minimizes to the tray" to "Kapat düğmesi tepsiye küçültsün",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus saatin yanında çalışmaya devam eder; simgesinin menüsündeki Çık ile kapanır",
 ) }
@@ -10280,6 +10313,9 @@ private val BN by lazy { mapOf(
     "Quit" to "বন্ধ করুন",
     "System" to "সিস্টেম",
     "The tray, new video notifications" to "ট্রে, নতুন ভিডিওর বিজ্ঞপ্তি",
+    "Start with Windows" to "Windows-এর সাথে চালু করুন",
+    "TubeHaus waits in the tray from when you sign in, so new video notifications can come" to "সাইন ইন করলেই TubeHaus ট্রেতে থাকে, যাতে নতুন ভিডিওর বিজ্ঞপ্তি আসতে পারে",
+    "Start with Windows, the tray, new video notifications" to "Windows-এর সাথে চালু, ট্রে, নতুন ভিডিওর বিজ্ঞপ্তি",
     "Close button minimizes to the tray" to "বন্ধ বোতাম ট্রেতে ছোট করবে",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus ঘড়ির পাশে চলতে থাকবে; এর আইকনের মেনুতে বন্ধ করুন দিয়ে বন্ধ হয়",
 ) }

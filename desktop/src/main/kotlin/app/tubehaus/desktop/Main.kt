@@ -102,6 +102,9 @@ class DesktopPlatform : Platform {
     }
     override val nearby: app.tubehaus.ui.Nearby by lazy { app.tubehaus.cast.Lan() }
     override val hasTray: Boolean get() = isWindows
+    override val canAutostart: Boolean get() = isWindows && Autostart.exe != null
+    override fun autostartOn() = isWindows && Autostart.on()
+    override fun setAutostart(on: Boolean) = isWindows && Autostart.set(on)
     var window: WindowState? = null
     var frame: Frame? = null
     /** this window's pages and player, for picture in picture */
@@ -266,7 +269,11 @@ fun crashed(where: String, e: Throwable) {
     }
 }
 
-fun main() {
+/** started by Windows at sign-in (Autostart): the window waits in the tray until it is opened */
+private var startInTray = false
+
+fun main(args: Array<String>) {
+    startInTray = isWindows && Autostart.FLAG in args
     Thread.setDefaultUncaughtExceptionHandler { t, e -> crashed("thread " + t.name, e) }
     try {
         startApp()
@@ -334,7 +341,7 @@ private fun startApp() {
         )
         platform.window = ws
         // closing the window while something plays keeps TubeHaus in the tray, still playing (Windows)
-        var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+        var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(!startInTray) }
         val quit = {
             val max = ws.placement == WindowPlacement.Maximized
             val sz = ws.size
