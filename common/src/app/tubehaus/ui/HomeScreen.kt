@@ -40,9 +40,52 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tubehaus.engine.Item
+import app.tubehaus.engine.Video
+import app.tubehaus.data.storeJson
+import kotlinx.coroutines.withContext
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
 import kotlinx.coroutines.launch
+
+/**
+ * The last Home, kept on disk: shown the moment the app opens instead of grey shapes, while the fresh feed
+ * loads behind it and then takes its place (and still there with no connection). Only the main feed, and only
+ * for the taste profile it was made for.
+ */
+@kotlinx.serialization.Serializable
+private data class HomeSnap(val profile: String = "", val videos: List<SnapVideo> = emptyList())
+
+@kotlinx.serialization.Serializable
+private data class SnapVideo(
+    val id: String, val title: String = "", val author: String = "", val channelId: String = "", val lengthSec: Int = 0,
+    val viewsText: String = "", val views: Long = 0, val publishedText: String = "", val publishedAt: Long = 0,
+    val live: Boolean = false, val short: Boolean = false, val avatar: String = "",
+)
+
+private fun AppState.homeSnapFile() = platform.cacheDir / "home.json"
+
+internal suspend fun AppState.readHomeSnap(): List<Video> = withContext(Sys.IO) {
+    runCatching {
+        val fs = okio.FileSystem.SYSTEM
+        val f = homeSnapFile()
+        if (!fs.exists(f)) return@runCatching emptyList()
+        val snap = storeJson.decodeFromString(HomeSnap.serializer(), fs.read(f) { readUtf8() })
+        if (snap.profile != store.settings.value.profile) emptyList()
+        else snap.videos.map { Video(it.id, it.title, it.author, it.channelId, it.lengthSec, it.viewsText, it.views, it.publishedText, it.publishedAt, it.live, it.short, it.avatar) }
+    }.getOrDefault(emptyList())
+}
+
+internal suspend fun AppState.saveHomeSnap(items: List<Item>) = withContext(Sys.IO) {
+    runCatching {
+        val videos = items.filterIsInstance<Video>().take(60).map {
+            SnapVideo(it.id, it.title, it.author, it.channelId, it.lengthSec, it.viewsText, it.views, it.publishedText, it.publishedAt, it.live, it.short, it.avatar)
+        }
+        val fs = okio.FileSystem.SYSTEM
+        val f = homeSnapFile()
+        f.parent?.let { fs.createDirectories(it) }
+        fs.write(f) { writeUtf8(storeJson.encodeToString(HomeSnap.serializer(), HomeSnap(store.settings.value.profile, videos))) }
+    }
+}
 
 /** Remembered across visits to the tab so going back to Home doesn't reshuffle it. */
 private object HomeCache {
@@ -86,11 +129,17 @@ fun HomeScreen(app: AppState) {
             if (!more) HomeCache.items.clear()
             HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
             HomeCache.at = Sys.nowMs()
+            if (!more && !app.discover) app.saveHomeSnap(HomeCache.items.toList())
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
     }
     LaunchedEffect(Unit) {
+        // the app just opened: the last Home at once, while the fresh one loads (HomeCache.at stays 0, so it does)
+        if (HomeCache.items.isEmpty() && HomeCache.at == 0L && !app.discover) {
+            val last = app.readHomeSnap()
+            if (HomeCache.items.isEmpty()) HomeCache.items.addAll(last)
+        }
         if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 30 * 60_000) load(false)
     }
     // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
