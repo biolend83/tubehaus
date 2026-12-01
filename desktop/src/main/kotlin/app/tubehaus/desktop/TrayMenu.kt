@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,10 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Window
+import app.tubehaus.engine.Sys
+import app.tubehaus.engine.Video
 import app.tubehaus.ui.AppState
+import app.tubehaus.ui.Screen
 import app.tubehaus.ui.Sym
 import app.tubehaus.ui.TubeTheme
 import app.tubehaus.ui.tr
+import java.awt.KeyboardFocusManager
 import java.awt.SystemTray
 import java.awt.Toolkit
 import java.awt.TrayIcon
@@ -56,6 +61,52 @@ import java.awt.event.MouseEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import javax.imageio.ImageIO
+
+/** how often the subscriptions are asked for new uploads, for the notifications */
+private const val ALERT_EVERY_MS = 15 * 60_000L
+/** uploads older than this when first seen are not news */
+private const val ALERT_MAX_AGE_SEC = 2 * 86400L
+private const val ALERT_MANY = "many"
+
+/**
+ * New video notifications (Settings â†’ New video notifications): every 15 minutes the subscriptions' feeds are
+ * read again, and an upload not seen before shows as a system notification, while TubeHaus is in the tray or
+ * another app is in front (in front, the bell already counts it). What was there at start-up isn't news; the
+ * channels muted in the bell and Shorts are left out. One upload says its channel and title, several how many.
+ */
+private suspend fun uploadAlerts(state: AppState, icon: TrayIcon, onAlert: (Video?) -> Unit) {
+    val known = HashSet<String>()
+    var ready = false
+    kotlinx.coroutines.delay(30_000)
+    while (true) {
+        val set = state.store.settings.value
+        if (set.uploadAlerts && !set.subsFeedOff && state.store.lib.value.subs.isNotEmpty()) {
+            val all = runCatching { state.feed.all(force = true) }.getOrNull().orEmpty()
+            if (all.isNotEmpty()) {
+                val muted = set.bellMuted.toSet()
+                val from = Sys.nowMs() / 1000 - ALERT_MAX_AGE_SEC
+                val fresh = all.filter { it.id !in known && !it.short && it.channelId !in muted && it.publishedAt > from }
+                known += all.map { it.id }
+                val inFront = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null
+                if (ready && fresh.isNotEmpty() && !inFront) {
+                    if (fresh.size == 1) {
+                        val v = fresh[0]
+                        onAlert(v)
+                        icon.actionCommand = ""
+                        icon.displayMessage(v.author.ifEmpty { "TubeHaus" }, v.title, TrayIcon.MessageType.NONE)
+                    } else {
+                        onAlert(null)
+                        icon.actionCommand = ALERT_MANY
+                        icon.displayMessage(tr("{n} new videos").replace("{n}", "${fresh.size}"),
+                            fresh.take(3).joinToString("\n") { it.author + ": " + it.title }, TrayIcon.MessageType.NONE)
+                    }
+                }
+                ready = true
+            }
+        }
+        kotlinx.coroutines.delay(ALERT_EVERY_MS)
+    }
+}
 
 private const val MENU_W = 260
 private const val ROW_H = 40
@@ -70,6 +121,9 @@ private const val HEAD_H = 54
 fun ApplicationScope.AppTray(state: AppState, platform: DesktopPlatform, title: String, onOpen: () -> Unit, onQuit: () -> Unit) {
     var menuAt by remember { mutableStateOf<IntOffset?>(null) }
     val open by rememberUpdatedState(onOpen)
+    var tray by remember { mutableStateOf<TrayIcon?>(null) }
+    // what a click on the last notification opens: its video, or the bell's page for several
+    var alerted by remember { mutableStateOf<Video?>(null) }
     DisposableEffect(Unit) {
         val img = if (SystemTray.isSupported()) javaClass.getResourceAsStream("/icon.png")?.use { ImageIO.read(it) } else null
         if (img == null) return@DisposableEffect onDispose { }
@@ -82,9 +136,17 @@ fun ApplicationScope.AppTray(state: AppState, platform: DesktopPlatform, title: 
                 }
             }
         })
+        icon.addActionListener {
+            // the notification (or a double click on the icon) brings the window back, at the video it was about
+            open()
+            alerted?.let { state.watch(it) } ?: run { if (it.actionCommand == ALERT_MANY) state.go(Screen.Notifications) }
+            alerted = null
+        }
         SystemTray.getSystemTray().add(icon)
-        onDispose { SystemTray.getSystemTray().remove(icon) }
+        tray = icon
+        onDispose { tray = null; SystemTray.getSystemTray().remove(icon) }
     }
+    tray?.let { icon -> LaunchedEffect(icon) { uploadAlerts(state, icon) { alerted = it } } }
     menuAt?.let { at ->
         TrayMenu(state, platform, at,
             onOpen = { menuAt = null; open() },
