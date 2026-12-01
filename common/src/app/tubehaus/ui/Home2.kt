@@ -173,7 +173,6 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "head") { Column(Modifier.padding(horizontal = if (phone) 0.dp else edge - 12.dp)) { header() } }
             if (app.platform.touch || app.platform.tv) item(key = "hello") { Greeting(app, edge) }
-            item(key = "continue") { Column(Modifier.padding(start = if (phone) 0.dp else edge - 4.dp, top = 8.dp)) { ContinueRow(app, forYou = false) } }
             item(key = "words") { Words(app, edge) }
             for ((n, s) in shelves.withIndex()) {
                 item(key = "shelf:" + s.key) {
@@ -199,7 +198,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
 
 /**
  * A phone's home as YouTube's app draws it: one video after another down the page, each picture the
- * width of the screen; Shorts in a row after the first few, what you stopped in the middle of a little later.
+ * width of the screen; Shorts in a row after the first few. What you stopped in the middle of is the one card at the top (ResumeCard).
  */
 @Composable
 private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
@@ -219,7 +218,6 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
             item(key = "head") { header() }
             for ((i, v) in videos.withIndex()) {
                 if (i == 2) item(key = "shorts") { ShortsShelf(app, 12.dp) }
-                if (i == 6) item(key = "continue") { Column(Modifier.padding(top = 4.dp)) { ContinueRow(app, forYou = false) } }
                 item(key = v.id) { VideoCard(v, app, videos) }
             }
             if (videos.size <= 2) item(key = "shorts") { ShortsShelf(app, 12.dp) }

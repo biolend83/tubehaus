@@ -135,7 +135,7 @@ data class Settings(
     val leaveVideo: Int = 0,
     /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
     val closeToTray: Boolean = false,
-    /** Home opens with the video you left in the middle, and the Continue watching row (ui/Components.kt ResumeCard) */
+    /** Home opens with the video you left in the middle, if the last one was (ui/Components.kt ResumeCard) */
     val continueHome: Boolean = true,
     /** the video whose Continue card was closed with ×: not offered again */
     val resumeHidden: String = "",

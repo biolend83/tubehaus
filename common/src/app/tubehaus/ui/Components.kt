@@ -1212,43 +1212,6 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     }
 }
 
-/** Design 1 (cards): the videos you stopped in the middle of, in a row that scrolls sideways */
-@Composable
-fun ContinueRow(app: AppState, forYou: Boolean = true) {
-    val lib by app.store.lib.state.collectAsState()
-    if (!app.store.settings.state.collectAsState().value.continueHome) return
-    val resume = resumeVideo(app)
-    val left = remember(lib.hist, lib.pos, resume) {
-        lib.hist.asSequence().filter { m ->
-            if (m.id == resume?.id) return@filter false
-            val p = lib.pos[m.id] ?: return@filter false
-            val t = p.getOrNull(0) ?: 0; val len = p.getOrNull(1) ?: 0
-            len > 0 && t > 20 && t < len - 30
-        }.map { it.video() }.filter { app.kidsAllow(it.channelId) }.take(12).toList()
-    }
-    if (left.isEmpty()) return
-    val phone = LocalCompact.current
-    Text(tr("Continue watching"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold,
-        modifier = Modifier.padding(start = if (phone) 16.dp else 4.dp, top = 4.dp, bottom = 8.dp))
-    androidx.compose.foundation.lazy.LazyRow(
-        contentPadding = PaddingValues(horizontal = if (phone) 12.dp else 0.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.padding(bottom = 18.dp),
-    ) {
-        items(left.size, key = { left[it].id }) { i ->
-            val v = left[i]
-            Column(Modifier.width(220.dp).clip(RoundedCornerShape(18.dp)).tvClickable(RoundedCornerShape(18.dp)) { app.watch(v) }) {
-                Thumb(v, app, Modifier.fillMaxWidth(), rounded = 18)
-                // kept clear of the card's rounded bottom corners, which cut off the start of the last line
-                Text(titleOf(v, app), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 10.dp))
-            }
-        }
-    }
-    if (forYou) Text(tr("For you"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold,
-        modifier = Modifier.padding(start = if (phone) 16.dp else 4.dp, bottom = 8.dp))
-}
-
 /** the last video you opened, if you left it in the middle (and its Continue card wasn't closed); null otherwise */
 @Composable
 private fun resumeVideo(app: AppState): Video? {
