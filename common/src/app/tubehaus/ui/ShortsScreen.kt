@@ -30,6 +30,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -254,7 +260,14 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
     // the comments come with the watch page's details, asked for when the button is pressed
     var comments by remember { mutableStateOf(false) }
     var info by remember(v.id) { mutableStateOf<Details?>(null) }
-    LaunchedEffect(comments) { if (comments && info == null) info = runCatching { YouTube.details(v.id) }.getOrNull() ?: Details() }
+    LaunchedEffect(comments, active) { if ((comments || active) && info == null) info = runCatching { YouTube.details(v.id) }.getOrNull() ?: Details() }
+    // a phone: a Short standing up fills the screen edge to edge, as YouTube's (a little of its top and
+    // bottom cut off); one lying down stays whole in the middle
+    val phone = LocalCompact.current
+    val tall = s?.video?.firstOrNull { it.width > 0 && it.height > 0 }?.let { it.height > it.width } ?: true
+    if (mine && phone) DisposableEffect(tall) { player.setZoom(tall); onDispose { player.setZoom(false) } }
+    var menu by remember { mutableStateOf(false) }
+    var more by remember(v.id) { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
@@ -323,35 +336,80 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 Text("2x  ▸▸", color = Color.White, fontWeight = FontWeight.Bold,
                     modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
-            // the bottom: channel, title, and a seek bar you can drag
-            // a soft shade up from the bottom, as YouTube's, so the white words read on any picture
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000))))
-                .padding(start = 14.dp, end = 14.dp, top = 40.dp, bottom = 6.dp)) {
-                val author = s?.author ?: v.author
-                val cid = s?.channelId ?: v.channelId
-                if (author.isNotEmpty()) Text(
-                    "@$author", color = Color.White, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) },
-                )
-                Text(s?.title ?: v.title, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp, end = 64.dp))
-                if (mine && st.durationMs > 0) {
-                    Track(
-                        value = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f), color = Red,
-                        onDrag = {}, onDone = { f -> player.seekTo((f * st.durationMs).toLong()) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
-                    )
+            // a soft shade at the top and the bottom, as YouTube's, so the white words and buttons read on any picture
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x66000000), Color.Transparent))))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.4f)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000)))))
+            val author = s?.author?.ifEmpty { null } ?: info?.author?.ifEmpty { null } ?: v.author
+            val cid = s?.channelId?.ifEmpty { null } ?: info?.channelId?.ifEmpty { null } ?: v.channelId
+            val avatar = info?.avatar?.ifEmpty { null } ?: if (cid.isNotEmpty()) channelAvatar(app, cid, v.avatar) else ""
+            // the top: search and the menu at the right, as YouTube's
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 4.dp, end = 4.dp)) {
+                IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search"), tint = Color.White, modifier = Modifier.size(26.dp)) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Sym.MoreVert.fill, tr("More"), tint = Color.White, modifier = Modifier.size(26.dp)) }
+                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        val inWl = app.store.inList("wl", v.id)
+                        DropdownMenuItem(text = { Text(tr(if (inWl) "Remove from Watch later" else "Save to Watch later")) }, onClick = { menu = false; app.store.setInList("wl", full, !inWl) })
+                        if (!app.offline.has(v.id) && app.platform.canDownload) DropdownMenuItem(text = { Text(tr("Download")) }, onClick = { menu = false; app.offline.asking = full })
+                        DropdownMenuItem(text = { Text(tr("Not interested")) }, onClick = {
+                            menu = false; Learn.notInterested(app.store, full, channel = false); app.toast(tr("Got it. You'll see less like this"))
+                        })
+                        if (cid.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Don't recommend this channel")) }, onClick = {
+                            menu = false; Learn.notInterested(app.store, full.copy(channelId = cid, author = author), channel = true); app.toast(tr("This channel won't be recommended"))
+                        })
+                    }
                 }
             }
-            // the buttons down the right, near the bottom, each with its word under it, as on YouTube
-            Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+            // the bottom left: the channel with its Subscribe button, then the title (tap for all of it)
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 76.dp, bottom = 18.dp)) {
+                if (author.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }
+                        .padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (avatar.isNotEmpty()) Avatar(avatar, 32) else Box(Modifier.size(32.dp).background(Color(0x55FFFFFF), CircleShape))
+                        Text("@" + author.removePrefix("@"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 180.dp))
+                    }
+                    if (cid.isNotEmpty()) {
+                        val subbed = cid in lib.subs
+                        Text(tr(if (subbed) "Subscribed" else "Subscribe"), color = if (subbed) Color.White else Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                .background(if (subbed) Color(0x40FFFFFF) else Color.White)
+                                .clickable {
+                                    haptic.performHapticFeedback(if (subbed) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
+                                    app.store.subscribe(cid, author, avatar, !subbed)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp))
+                    }
+                }
+                Text(s?.title?.ifEmpty { null } ?: v.title, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
+                    maxLines = if (more) 6 else 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 10.dp).clickable(interactionSource = null, indication = null) { more = !more })
+                val views = info?.viewsText?.ifEmpty { null } ?: v.viewsText
+                if (more && views.isNotEmpty()) Text(views, color = Color(0xCCFFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+            // the buttons down the right, each with its count or word under it, as on YouTube
+            Column(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                RoundAction(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), on = liked) { app.store.setInList("likes", full, !liked) }
+                RoundAction(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), info?.likesText?.ifEmpty { null }, on = liked) { app.store.setInList("likes", full, !liked) }
                 RoundAction(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), on = disliked) { app.store.setInList("dislikes", full, !disliked) }
-                if (!app.store.settings.value.hideComments) RoundAction(Sym.Comment.outline, tr("Comments")) { comments = true }
+                if (!app.store.settings.value.hideComments) RoundAction(Sym.Comment.outline, tr("Comments"), info?.commentsCount?.ifEmpty { null }) { comments = true }
                 RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtube.com/shorts/${v.id}") }
+                // the channel's picture last, a rounded square, as YouTube puts the sound's there
+                if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .background(Color(0x33FFFFFF)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }) {
+                    Img(avatar, Modifier.fillMaxSize())
+                }
+            }
+            // a thin bar along the very bottom for how far it has played; it thickens under a finger
+            if (mine && st.durationMs > 0) {
+                Track(
+                    value = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f), color = Red,
+                    onDrag = {}, onDone = { f -> player.seekTo((f * st.durationMs).toLong()) },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().offset(y = 10.dp),
+                    label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
+                )
             }
         }
     }
@@ -369,7 +427,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
 }
 
 @Composable
-private fun RoundAction(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
+private fun RoundAction(icon: ImageVector, label: String, count: String? = null, on: Boolean = false, onClick: () -> Unit) {
     // turned on: the button gives a little bounce, as YouTube's like does
     val pop = remember { Animatable(1f) }
     var was by remember { mutableStateOf(on) }
@@ -379,10 +437,12 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean = false, o
     }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = { haptic.performHapticFeedback(if (on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn); onClick() }, modifier = Modifier.size(48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.background(Color(0x40FFFFFF), CircleShape)) {
-            Icon(icon, label, tint = Color.White, modifier = Modifier.size(26.dp))
+        IconButton(onClick = { haptic.performHapticFeedback(if (on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn); onClick() }, modifier = Modifier.size(48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.background(Color(0x33000000), CircleShape)) {
+            Icon(icon, label, tint = Color.White, modifier = Modifier.size(28.dp))
         }
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+        Text(count ?: label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 6f)),
+            modifier = Modifier.padding(top = 2.dp))
     }
 }
 
