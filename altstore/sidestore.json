@@ -37,6 +37,15 @@
       },
       "versions": [
         {
+          "version": "2.5.0",
+          "buildVersion": "62",
+          "date": "2026-12-01T14:14:25+00:00",
+          "localizedDescription": "2.5.0: a new YouTube-like look, a rebuilt Shorts player, history per profile, and many fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-ipad.ipa",
+          "size": 23574189,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.2.0",
           "buildVersion": "61",
           "date": "2026-11-30T14:35:44+00:00",
@@ -347,11 +356,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "2.2.0",
-      "versionDate": "2026-11-30T14:35:44+00:00",
-      "versionDescription": "2.2.0: a new music player with flowing lyrics, YouTube's own next Shorts, and many fixes.",
-      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.2.0/TubeHaus-2.2.0-ipad.ipa",
-      "size": 22944042
+      "version": "2.5.0",
+      "versionDate": "2026-12-01T14:14:25+00:00",
+      "versionDescription": "2.5.0: a new YouTube-like look, a rebuilt Shorts player, history per profile, and many fixes.",
+      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-ipad.ipa",
+      "size": 23574189
     }
   ],
   "news": [],
