@@ -1,6 +1,6 @@
 # Maintainer: biolend83 <258010694+biolend83@users.noreply.github.com>
 pkgname=tubehaus-bin
-pkgver=2.2.0
+pkgver=2.5.0
 pkgrel=1
 pkgdesc="Private YouTube client with no Google account, no ads and no tracking"
 arch=('x86_64' 'aarch64')
@@ -12,8 +12,8 @@ conflicts=('tubehaus')
 options=('!strip')
 source_x86_64=("TubeHaus-${pkgver}-linux-amd64.deb::https://github.com/biolend83/tubehaus/releases/download/app-v${pkgver}/TubeHaus-${pkgver}-linux-amd64.deb")
 source_aarch64=("TubeHaus-${pkgver}-linux-arm64.deb::https://github.com/biolend83/tubehaus/releases/download/app-v${pkgver}/TubeHaus-${pkgver}-linux-arm64.deb")
-sha256sums_x86_64=('2745d0c80bf9c306a7dde8296c4cdcaf75e138b405b3766204815a4292184e75')
-sha256sums_aarch64=('edce0fe6e636aa9ac34d01faeb355a6ecac2700b09146fb710ee59b11a210dec')
+sha256sums_x86_64=('53db3b8a45795eccb8e6123f4d26c8aa3e070f6b48e8fe26f8858fcbfcf2dbc7')
+sha256sums_aarch64=('a0aeacb6d0e60d82994b555eddfae1e21391087ebe77016b28aa4e4995e586c5')
 noextract=("TubeHaus-${pkgver}-linux-amd64.deb" "TubeHaus-${pkgver}-linux-arm64.deb")
 
 package() {
