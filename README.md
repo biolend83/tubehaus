@@ -1,3 +1,12 @@
+> [!CAUTION]
+> # ⚠️ Beware of fake TubeHaus downloads
+> ## The only official TubeHaus is **[github.com/biolend83/tubehaus](https://github.com/biolend83/tubehaus)**
+> Copies such as **`github.com/tubehaus/tubehaus`** are **not mine**. They copy this page but swap the downloads for their own **`TubeHaus-x64.7z`** and **`TubeHaus-Linux-x64.run`**, which may be malware.
+>
+> - TubeHaus has **never** shipped a `.7z` or `.run` file. Download only from **[this repository's Releases](https://github.com/biolend83/tubehaus/releases)** (or the stores listed below).
+> - **If you ran one of those files:** delete it, run a full malware scan, and change the passwords you used on that computer.
+> - Seen another copy? Please tell us on [Discord](https://discord.gg/GX88xUZMgm) or in an issue.
+
 <div align="center">
 
 # TubeHaus for Linux
