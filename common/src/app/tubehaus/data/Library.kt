@@ -137,6 +137,8 @@ data class Settings(
     val closeToTray: Boolean = false,
     /** Home opens with the video you left in the middle, if the last one was (ui/Components.kt ResumeCard) */
     val continueHome: Boolean = true,
+    /** Settings → Home page: the parts of Home switched off (ui/Home2.kt HOME_PARTS: "shorts", "interests", "subs"...) */
+    val homeHidden: List<String> = emptyList(),
     /** the video whose Continue card was closed with ×: not offered again */
     val resumeHidden: String = "",
     /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
