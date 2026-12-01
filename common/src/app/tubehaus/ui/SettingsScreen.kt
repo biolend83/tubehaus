@@ -590,6 +590,10 @@ private fun SettingsRows(
         r.row("focus", tr("Turn off the home feed")) { Toggle(tr("Turn off the home feed"), tr("Home becomes a search page"), s.homeOff) { b -> set { it.copy(homeOff = b) } } }
         r.row("focus", tr("Fade watched videos")) { Toggle(tr("Fade watched videos"), tr("In Subscriptions, videos you've watched are drawn faded"), s.dimWatched) { b -> set { it.copy(dimWatched = b) } } }
         r.row("focus", tr("Group feeds: last 30 days")) { Toggle(tr("Group feeds: last 30 days"), tr("A subscription group shows the last 30 days instead of 7"), s.groupDays >= 30) { b -> set { it.copy(groupDays = if (b) 30 else 7) } } }
+        // a phone or tablet: by the bell, as there is no System section (no tray)
+        if (app.platform.notifiesUploads) r.row("focus", tr("New video notifications") + " notification upload subscriptions alert") {
+            Toggle(tr("New video notifications"), tr("A notification when a channel you follow uploads, also while TubeHaus is closed"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
+        }
         r.row("focus", tr("Hide the notification bell")) { Toggle(tr("Hide the notification bell"), tr("No count of new videos at the top"), s.bellOff) { b -> set { it.copy(bellOff = b) } } }
         r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }

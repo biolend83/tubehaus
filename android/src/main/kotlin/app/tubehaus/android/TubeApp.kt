@@ -50,6 +50,8 @@ class TubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         platform = AndroidPlatform(this)
+        // new video notifications, also while TubeHaus is closed (not on a TV)
+        if (!platform.tv) runCatching { UploadAlerts.schedule(this) }
     }
 }
 
@@ -60,6 +62,7 @@ private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6
 
 class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
+    override val notifiesUploads: Boolean get() = !tv
     override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
 
     // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView
