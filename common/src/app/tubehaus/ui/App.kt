@@ -91,6 +91,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -350,11 +352,17 @@ private fun Shell(app: AppState) {
                 ) { MiniPlayer(app) }
                 // the sheet's mini player sits here, over this room
                 if (sheet && cur !is Screen.Shorts) Spacer(Modifier.height(66.dp))
+                val barOn = compact && cur !is Screen.Watch && cur !is Screen.NowPlaying
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
-                    if (compact && cur !is Screen.Watch && cur !is Screen.NowPlaying) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
+                    if (barOn) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
                         PhoneBar(app, root)
                     }
                 }
+                // no tab bar under it (scrolled away, or a tablet's side menu): the mini player and the page stop above
+                // Android's three buttons instead of under them (a swipe bar is thin, the buttons aren't). The video
+                // and Now playing pages keep clear of them by themselves
+                if (!(barOn && (navShown || !autoHide)) && cur !is Screen.Watch && cur !is Screen.NowPlaying)
+                    Spacer(Modifier.windowInsetsBottomHeight(androidx.compose.foundation.layout.WindowInsets.navigationBars))
             }
         },
         snackbarHost = { SnackbarHost(app.snackbar) },
