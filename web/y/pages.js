@@ -979,7 +979,7 @@ export function settingsPage(page) {
   // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {
     if (!d?.accounts || !d.user) return;
-    const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span><button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost logout">${$t("로그아웃")}</button></div>`);
+    const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span>${d.sso && !d.sso_linked ? `<a class="pill ghost" href="/api/p/auth/oidc?link=1&r=%2Fsettings">${esc($t("{0} 연결", d.sso))}</a>` : ""}<button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost logout">${$t("로그아웃")}</button></div>`);
     $("#sx-data .sx-rows", page).prepend(r);
     $(".logout", r).onclick = async () => {
       await api("/api/p/auth/logout", { method: "POST", body: {} }).catch(() => { });

@@ -755,5 +755,6 @@ export default {
  "아직 그룹이 없어요": "Henüz grup yok",
  "이 그룹에 채널이 없어요": "Bu grupta kanal yok",
  "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Kanalları gruplara ayırın, Abonelikler'de her biri için bir sekme olsun",
- "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "“{0}” grubu silinsin mi? Kanallarına abone kalırsınız."
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "“{0}” grubu silinsin mi? Kanallarına abone kalırsınız.",
+ "{0} 연결": "{0} bağla"
 };

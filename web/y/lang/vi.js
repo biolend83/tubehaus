@@ -755,5 +755,6 @@ export default {
  "아직 그룹이 없어요": "Chưa có nhóm nào",
  "이 그룹에 채널이 없어요": "Nhóm này chưa có kênh nào",
  "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Chia kênh thành nhóm, mục Kênh đăng ký sẽ có một thẻ cho mỗi nhóm",
- "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Xoá nhóm “{0}”? Bạn vẫn đăng ký các kênh trong đó."
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Xoá nhóm “{0}”? Bạn vẫn đăng ký các kênh trong đó.",
+ "{0} 연결": "Liên kết {0}"
 };

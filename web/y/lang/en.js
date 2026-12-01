@@ -755,5 +755,6 @@ export default {
  "아직 그룹이 없어요": "No groups yet",
  "이 그룹에 채널이 없어요": "No channels in this group",
  "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Sort channels into groups and Subscriptions gets a tab for each",
- "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Delete the group “{0}”? You stay subscribed to its channels."
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Delete the group “{0}”? You stay subscribed to its channels.",
+ "{0} 연결": "Link {0}"
 };

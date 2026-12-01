@@ -755,5 +755,6 @@ export default {
  "아직 그룹이 없어요": "Ainda não há grupos",
  "이 그룹에 채널이 없어요": "Nenhum canal neste grupo",
  "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Organize os canais em grupos e Inscrições terá uma aba para cada um",
- "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Excluir o grupo “{0}”? Você continua inscrito nos canais."
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Excluir o grupo “{0}”? Você continua inscrito nos canais.",
+ "{0} 연결": "Vincular {0}"
 };

@@ -755,5 +755,6 @@ export default {
  "아직 그룹이 없어요": "Noch keine Gruppen",
  "이 그룹에 채널이 없어요": "Keine Kanäle in dieser Gruppe",
  "채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요": "Ordne Kanäle in Gruppen, und Abos bekommt für jede einen Tab",
- "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Gruppe „{0}“ löschen? Die Kanäle bleiben abonniert."
+ "“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.": "Gruppe „{0}“ löschen? Die Kanäle bleiben abonniert.",
+ "{0} 연결": "{0} verknüpfen"
 };

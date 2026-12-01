@@ -7190,9 +7190,13 @@ _read_oidc()
 oidc_pending = {}          # state -> (PKCE verifier, where to go back to, expiry)
 
 
+OIDC_UA = {"User-Agent": "TubeHaus/%s (+https://github.com/biolend83/tubehaus)" % VERSION}
+
+
 def _oidc_conf():
     if not oidc_meta.get("at") or time.time() - oidc_meta["at"] > 3600:
-        with urllib.request.urlopen(OIDC_ISSUER + "/.well-known/openid-configuration", timeout=10) as r:
+        # a User-Agent of our own: Cloudflare in front of a provider refuses Python's default one (#183)
+        with urllib.request.urlopen(urllib.request.Request(OIDC_ISSUER + "/.well-known/openid-configuration", headers=OIDC_UA), timeout=10) as r:
             d = json.loads(r.read())
         for k in ("authorization_endpoint", "token_endpoint", "userinfo_endpoint"):
             if not str(d.get(k, "")).startswith(("https://", "http://")):
@@ -7215,8 +7219,9 @@ def _safe_back(back):
     return urllib.parse.quote(back, safe="/?&=%#:@!$'()*+,;~-._")
 
 
-def oidc_start(back):
-    """the provider's sign-in address to send the browser to"""
+def oidc_start(back, link=None):
+    """the provider's sign-in address to send the browser to; link: a signed-in account that the provider's
+    account is to sign in to from now on (#182), instead of an account of its own"""
     conf = _oidc_conf()
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     now = time.time()
@@ -7225,7 +7230,7 @@ def oidc_start(back):
             del oidc_pending[k]
         if len(oidc_pending) > 5000:
             oidc_pending.clear()
-        oidc_pending[state] = (verifier, _safe_back(back), now + 600)
+        oidc_pending[state] = (verifier, _safe_back(back), now + 600, link)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     q = urllib.parse.urlencode({"response_type": "code", "client_id": OIDC_ID, "redirect_uri": _oidc_return(),
                                 "scope": OIDC_SCOPES, "state": state, "nonce": secrets.token_urlsafe(16),
@@ -7260,7 +7265,7 @@ def oidc_finish(q, bound=""):
     conf = _oidc_conf()
     form = {"grant_type": "authorization_code", "code": (q.get("code") or [""])[0], "redirect_uri": _oidc_return(),
             "client_id": OIDC_ID, "code_verifier": pend[0]}
-    head = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
+    head = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", **OIDC_UA}
     if OIDC_SECRET:
         # one way of sending the secret, the one the provider takes (client_secret_basic when it doesn't say)
         if "client_secret_basic" in conf.get("token_endpoint_auth_methods_supported", ["client_secret_basic"]):
@@ -7276,7 +7281,7 @@ def oidc_finish(q, bound=""):
         raise ValueError(f"the provider refused the code (HTTP {ex.code})")
     if not tok.get("access_token"):
         raise ValueError("no access token from the provider")
-    req = urllib.request.Request(conf["userinfo_endpoint"], headers={"Authorization": "Bearer " + tok["access_token"], "Accept": "application/json"})
+    req = urllib.request.Request(conf["userinfo_endpoint"], headers={"Authorization": "Bearer " + tok["access_token"], "Accept": "application/json", **OIDC_UA})
     with urllib.request.urlopen(req, timeout=15) as r:
         claims = json.loads(r.read())
     sub = str(claims.get("sub") or "")
@@ -7284,9 +7289,21 @@ def oidc_finish(q, bound=""):
         raise ValueError("the provider didn't say who signed in")
     key = OIDC_ISSUER + "|" + sub
     made = False
+    link = pend[3] if len(pend) > 3 else None
     with auth_lk:
         users = jload(USERS, {})
         user = next((u for u, v in users.items() if v.get("oidc") == key), None)
+        if link:
+            # the signed-in account takes the provider's account (an account made by it before keeps its library)
+            if link not in users:
+                raise ValueError("the account to link is gone")
+            if user and user != link:
+                raise ValueError("that single sign-on account already signs in to " + user)
+            users[link]["oidc"] = key
+            jsave(USERS, users)
+            os.chmod(USERS, 0o600)
+            log("auth", "single sign-on linked to an account", every=0)
+            return link, users[link].get("gen", 1), pend[1]
         first = not users
         if not user:
             if len(users) >= MAX_ACCOUNTS:
@@ -7804,7 +7821,12 @@ class H(BaseHTTPRequestHandler):
                 if p.endswith("/oidc"):
                     if _too_many("oidc:" + self.client_ip(), 30, 600):
                         return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
-                    to, started = oidc_start((q.get("r") or ["/"])[0])
+                    link = None
+                    if (q.get("link") or [""])[0] == "1":
+                        link = self.cookie_user()
+                        if not link:
+                            raise ValueError("sign in first to link single sign-on")
+                    to, started = oidc_start((q.get("r") or ["/"])[0], link)
                 else:
                     user, gen, to = oidc_finish(q, self.cookie_value(OIDC_COOKIE))
                     cookie = session_make(user, gen)
@@ -7841,7 +7863,8 @@ class H(BaseHTTPRequestHandler):
             who = self.cookie_user() if ACCOUNTS else None
             # the settings page: "ok" (the owner, or a server without sign-in), "password" (it asks one), else no
             acc = settings_access(who, None, self.client_ip()) if not setup["needed"] else "setup"
-            return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS,
+            linked = bool(who and OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
+            return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS, "sso_linked": linked,
                                    "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY,
                                    "settings": acc if acc in ("ok", "password", "setup") else None})
         if p.endswith("/api/p/server/settings"):
