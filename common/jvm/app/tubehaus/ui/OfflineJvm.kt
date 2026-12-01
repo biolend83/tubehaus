@@ -54,6 +54,19 @@ class Offline(private val app: AppState) {
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
 
+    init {
+        // saved videos from before the index (MuxIndex) are given one, once each, a little after start
+        io.launch {
+            kotlinx.coroutines.delay(15_000)
+            for (s in index.value.items.values.toList()) {
+                if (s.video.file != s.audio.file || s.id in progress) continue
+                val mark = File(dir, "${s.id}/.seekable")
+                if (mark.exists()) continue
+                if (MuxIndex.ensure(File(dir, s.video.file))) runCatching { mark.createNewFile() }
+            }
+        }
+    }
+
     /**
      * Moves the saved videos to [path] and keeps new ones there. Waits for no download: false
      * while one is under way, or when the folder can't be written; then nothing has moved.

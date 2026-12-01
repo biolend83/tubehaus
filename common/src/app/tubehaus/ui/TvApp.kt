@@ -190,6 +190,8 @@ fun TvApp(app: AppState) {
                         Screen.Learned -> TvPage(null) { LearnedScreen(app) }
                         Screen.ManageSubs -> TvPage(null) { ManageSubsScreen(app) }
                         Screen.History -> TvPage(tr("History")) { HistoryScreen(app) }
+                        Screen.Notifications -> TvPage(tr("Notifications")) { NotificationsScreen(app) }
+                        Screen.Perks -> TvPage(null) { PerksScreen(app) }
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
                         is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title)
                         is Screen.Local -> TvPage(null) { LocalListScreen(app, cur.key) }

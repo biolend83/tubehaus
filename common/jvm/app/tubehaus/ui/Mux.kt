@@ -18,6 +18,8 @@ object Mux {
             if (out.exists()) out.delete()
             if (!tmp.renameTo(out)) error("rename")
         } finally { tmp.delete() }
+        // and the index that lets a player jump in it
+        if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
     }
 
     private fun RandomAccessFile.bytes(at: Long, n: Int): ByteArray { seek(at); return ByteArray(n).also { readFully(it) } }
