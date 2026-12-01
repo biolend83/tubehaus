@@ -58,6 +58,8 @@ sealed interface Screen {
     data object Recommended : Screen
     /** the bell: new uploads from the subscriptions since it was last opened */
     data object Notifications : Screen
+    /** what a paid YouTube plan sells and TubeHaus does for free, each with its switch */
+    data object Perks : Screen
 }
 
 /** the screens a tab opens: going to one starts over from it (Music and Live are tabs at the top on phones) */

@@ -152,6 +152,13 @@ data class Settings(
     val notifSeen: Long = 0,
     /** channels whose uploads the bell leaves out (their "None" in the Subscribed menu) */
     val bellMuted: List<String> = emptyList(),
+    /** after a double tap forward, a button to the most replayed part ahead */
+    val jumpAhead: Boolean = true,
+    /** keep Watch later and new subscription videos downloaded, [smartCount] of them */
+    val smartDownloads: Boolean = false,
+    val smartCount: Int = 5,
+    /** the downloads smart downloads made itself (the only ones it ever takes away) */
+    val smartIds: List<String> = emptyList(),
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
     val subsHideAll: Boolean = false,
     /** the tab Subscriptions opens on: a group's name, "" = all */
@@ -234,6 +241,9 @@ data class Settings(
     val breakMinutes: Int = 0,
     /** wellbeing: a reminder once a day past this many minutes; 0 off */
     val dailyMinutes: Int = 0,
+    /** the bedtime reminder: from this hour (-1 off) to [bedEnd], local time */
+    val bedStart: Int = -1,
+    val bedEnd: Int = 6,
     /** Settings → Display → Design: 0 classic, 1 cards, 2 glass (ui/Theme.kt, Components.kt) */
     val look: Int = 3,
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;

@@ -452,6 +452,9 @@ private fun SettingsRows(
         if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
             Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
         }
+        r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
+            SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
+        }
         r.row("player", tr("Default speed") + " speed") {
             Choice(tr("Default speed"), if (s.speed == 1f) tr("Normal") else "${s.speed}x", speeds.map { "$it" to if (it == 1f) tr("Normal") else "${it}x" }) { c -> set { it.copy(speed = c.toFloat()) } }
         }
@@ -648,6 +651,9 @@ private fun SettingsRows(
         r.row("wellbeing", tr("Remind me to take a break") + " break reminder") {
             Choice(tr("Remind me to take a break"), if (s.breakMinutes == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(s.breakMinutes.toLong())),
                 mins.map { "$it" to if (it == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(breakMinutes = c.toInt()) } }
+        }
+        r.row("wellbeing", tr("Remind me when it's bedtime") + " bedtime sleep night") {
+            BedtimeRows(s.bedStart, s.bedEnd) { a, b -> set { it.copy(bedStart = a, bedEnd = b) } }
         }
         val daily = listOf(0, 30, 60, 90, 120, 180, 240)
         r.row("wellbeing", tr("Daily reminder") + " limit") {
@@ -1019,7 +1025,7 @@ private fun Toggle(title: String, sub: String, on: Boolean, enabled: Boolean = t
 }
 
 @Composable
-private fun Choice(title: String, value: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
+internal fun Choice(title: String, value: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val menu: @Composable () -> Unit = {
         DropdownMenu(open, { open = false }) {
