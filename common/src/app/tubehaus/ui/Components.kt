@@ -326,7 +326,16 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
 @Composable
 fun AppState.dismissed(v: Video): Boolean {
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
-    return !ownList() && v.id in hidden
+    val hideWatched = store.settings.state.collectAsState().value.hideWatched
+    val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
+    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]))
+}
+
+/** a resume point [t, length] (seconds) at the end, or within its last 30 s: the video was watched (Hide watched videos) */
+fun seenToEnd(p: List<Long>?): Boolean {
+    val t = p?.getOrNull(0) ?: return false
+    val len = p.getOrNull(1) ?: 0L
+    return len > 0 && t >= len - 30
 }
 
 /** a list you made yourself (Watch later, a playlist, history, downloads), not one suggested to you */
@@ -682,7 +691,9 @@ fun ItemGrid(
     }
     val dismissed = app.store.taste.state.collectAsState().value.hiddenVideos.toSet()
     val own = app.ownList()
-    val list = items.distinctBy { it.id }.filter { own || !(it is Video && it.id in dismissed) }
+    val hideWatched = app.store.settings.state.collectAsState().value.hideWatched
+    val pos = if (hideWatched && !own) app.store.lib.state.collectAsState().value.pos else emptyMap()
+    val list = items.distinctBy { it.id }.filter { own || !(it is Video && (it.id in dismissed || hideWatched && seenToEnd(pos[it.id]))) }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
     val first = remember { FocusRequester() }
@@ -1086,9 +1097,20 @@ fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boo
  */
 @Composable
 fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
-    if (LocalPlatform.current.tv) return this
-    val fresh = remember(key) { seen.add(key) }
+    val platform = LocalPlatform.current
+    if (platform.tv) return this
+    val fresh = remember(key) {
+        // the time the list first showed, kept in the same set
+        if (seen.none { it is ArriveStart }) seen.add(ArriveStart(Sys.nowMs()))
+        seen.add(key)
+    }
     if (!fresh) return this
+    // with a mouse, only the cards the page opens with come in this way; the ones the wheel brings are simply
+    // there, as on a web page (cards rising under a turning wheel looked like a phone)
+    if (!platform.touch) {
+        val start = seen.firstNotNullOfOrNull { it as? ArriveStart }?.at ?: 0L
+        if (remember(key) { Sys.nowMs() - start } > ARRIVE_FIRST_MS) return this
+    }
     val a = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
         if (order in 1..11) delay(order * 30L)
@@ -1101,6 +1123,12 @@ fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
         scaleX = s; scaleY = s
     }
 }
+
+/** when a list's first cards arrived (Modifier.arrive) */
+private data class ArriveStart(val at: Long)
+
+/** with a mouse, cards that show up this long after the list opened (scrolled to) don't animate */
+private const val ARRIVE_FIRST_MS = 1500L
 
 @Composable
 fun Narrow(content: @Composable () -> Unit) {
@@ -1188,8 +1216,11 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
 @Composable
 fun ContinueRow(app: AppState, forYou: Boolean = true) {
     val lib by app.store.lib.state.collectAsState()
-    val left = remember(lib.hist, lib.pos) {
+    if (!app.store.settings.state.collectAsState().value.continueHome) return
+    val resume = resumeVideo(app)
+    val left = remember(lib.hist, lib.pos, resume) {
         lib.hist.asSequence().filter { m ->
+            if (m.id == resume?.id) return@filter false
             val p = lib.pos[m.id] ?: return@filter false
             val t = p.getOrNull(0) ?: 0; val len = p.getOrNull(1) ?: 0
             len > 0 && t > 20 && t < len - 30
@@ -1216,6 +1247,51 @@ fun ContinueRow(app: AppState, forYou: Boolean = true) {
     }
     if (forYou) Text(tr("For you"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold,
         modifier = Modifier.padding(start = if (phone) 16.dp else 4.dp, bottom = 8.dp))
+}
+
+/** the last video you opened, if you left it in the middle (and its Continue card wasn't closed); null otherwise */
+@Composable
+private fun resumeVideo(app: AppState): Video? {
+    val lib by app.store.lib.state.collectAsState()
+    val set by app.store.settings.state.collectAsState()
+    if (!set.continueHome) return null
+    val m = lib.hist.firstOrNull() ?: return null
+    val p = lib.pos[m.id] ?: return null
+    val t = p.getOrNull(0) ?: 0L; val len = p.getOrNull(1) ?: 0L
+    if (m.live || len <= 0 || t <= 20 || t >= len - 30 || m.id == set.resumeHidden) return null
+    return m.video().takeIf { app.kidsAllow(it.channelId) }
+}
+
+/**
+ * Home's first card when the last video you opened was left in the middle, after the app was closed too:
+ * its picture with how far you got, and Continue, which opens it where you stopped (Playback resumes from the
+ * saved point). Settings â†’ Continue watching on Home turns it off; its Ã— leaves this video out.
+ */
+@Composable
+fun ResumeCard(app: AppState) {
+    val v = resumeVideo(app) ?: return
+    val p = app.store.lib.state.collectAsState().value.pos[v.id] ?: return
+    val phone = LocalCompact.current
+    Row(
+        Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .tvClickable(RoundedCornerShape(18.dp)) { app.watch(v) }.padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(tr("Pick up where you left off"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            androidx.compose.material3.FilledTonalButton(onClick = { app.watch(v) }, modifier = Modifier.padding(top = 8.dp)) {
+                Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
+                Text(tr("Continue"), Modifier.padding(start = 6.dp))
+            }
+        }
+        IconButton(onClick = { app.store.settings.update { it.copy(resumeHidden = v.id) } }) { Icon(Sym.Close.outline, tr("Close")) }
+    }
 }
 
 /**
