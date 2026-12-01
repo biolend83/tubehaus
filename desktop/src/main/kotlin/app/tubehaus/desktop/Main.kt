@@ -163,6 +163,13 @@ class DesktopPlatform : Platform {
     // with only the video in it (libmpv draws into this window, so the video can't move to another one).
     // Leaving full screen (Esc, the button, a double click) brings the window back as it was.
     override val canPip: Boolean get() = !tv
+    override val canStayOnTop: Boolean get() = !tv
+    /** Settings → System → Always on top; picture in picture is on top anyway and leaves it as this says */
+    @Volatile var keepOnTop = false
+    override fun setOnTop(on: Boolean) {
+        keepOnTop = on
+        if (!pipOn) frame?.isAlwaysOnTop = on
+    }
     private var beforePip: Triple<WindowPlacement, DpSize, WindowPosition>? = null
     private var pipOn by androidx.compose.runtime.mutableStateOf(false)
     /** where the small window was moved and how big it was made (#194): the next one opens there, while TubeHaus runs */
@@ -197,7 +204,7 @@ class DesktopPlatform : Platform {
         beforePip = null
         pipOn = false
         window?.let { w -> lastPip = w.size to w.position }
-        frame?.isAlwaysOnTop = false
+        frame?.isAlwaysOnTop = keepOnTop
         frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
         window?.let { w ->
             w.placement = WindowPlacement.Floating
@@ -363,6 +370,9 @@ private fun startApp() {
             platform.mpv.shutdown()
             exitApplication()
         }
+        // Settings → System → Always on top
+        val onTop = state.store.settings.state.collectAsState().value.onTop
+        androidx.compose.runtime.LaunchedEffect(onTop) { platform.setOnTop(onTop) }
         // TubeHaus opened again: this window shows, out of the tray or the taskbar, in front of the others
         val wake = SingleInstance.wakes.collectAsState().value
         androidx.compose.runtime.LaunchedEffect(wake) {
@@ -453,6 +463,7 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
         ) {
             if (platform.frame !== window) {
                 platform.frame = window
+                if (platform.keepOnTop) window.isAlwaysOnTop = true
                 // AWT's sizes are the scaled ones, as Compose's dp
                 window.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
                 // until the first frame is drawn the window shows its own colour: the app's, not white

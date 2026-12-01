@@ -43,6 +43,9 @@ interface Platform {
     val airplay: (@Composable (Modifier) -> Unit)? get() = null
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */
     val canPip: Boolean get() = false
+    /** desktop: the window can stay over the others (Settings → System → Always on top) */
+    val canStayOnTop: Boolean get() = false
+    fun setOnTop(on: Boolean) {}
     /** the computer: the window is in picture in picture now (small, over the others) */
     val inPip: Boolean get() = false
     /** Android 12+: the system page where YouTube's addresses are switched on for this app ("Open by default") */

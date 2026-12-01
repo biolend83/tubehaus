@@ -143,6 +143,8 @@ data class Settings(
     val uploadAlerts: Boolean = true,
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
+    /** the computer: the window stays over the other windows, not only in picture in picture */
+    val onTop: Boolean = false,
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */
