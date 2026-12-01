@@ -633,13 +633,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     }
                 }
             }
-            // how many of the votes are likes: a thin line along the bottom of the pill, as YouTube once had
-            val vt = votes?.takeIf { showVotes && it.likes + it.dislikes > 0 }
-            if (vt != null) Box(Modifier.matchParentSize().padding(start = 16.dp, end = 16.dp, bottom = 4.dp), contentAlignment = Alignment.BottomStart) {
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))) {
-                    Box(Modifier.fillMaxWidth(vt.likes.toFloat() / (vt.likes + vt.dislikes)).height(2.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)))
-                }
-            }
           }
         }
         if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
