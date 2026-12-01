@@ -645,6 +645,19 @@ class Playback(private val app: AppState) {
         ownQueue = true
     }
 
+    /** the queue in a new order; what plays now stays */
+    fun shuffleQueue() {
+        if (queue.size < 2) return
+        queue = queue.shuffled()
+        ownQueue = true
+    }
+
+    /** the queue made by hand, gone; the list this video came from isn't brought back */
+    fun clearQueue() {
+        queue = emptyList()
+        ownQueue = false
+    }
+
     fun unqueue(v: Video) {
         queue = queue.filter { it.id != v.id }
         if (queue.isEmpty()) ownQueue = false

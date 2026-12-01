@@ -333,57 +333,94 @@ fun AppState.dismissed(v: Video): Boolean {
 fun AppState.ownList(): Boolean = current.let { it is Screen.Local || it is Screen.Playlist || it == Screen.History || it == Screen.Downloads }
 
 /** The ⋮ menu of a video: save, add to playlist, not interested, share. */
+/** one line of a video's menu: what it says, its picture (in the phone's sheet), what it does */
+private class MenuEntry(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val act: () -> Unit)
+
+/** what a video's ⋮ offers, in YouTube's order: queue, save, download, share, then what to see less of */
+private fun videoMenuEntries(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>>, inWl: Boolean, own: Boolean, pickList: () -> Unit): List<MenuEntry> = buildList {
+    // while a video plays: line this one up after it (#59)
+    val pb = app.playback
+    if (pb.video != null && !pb.music && pb.video?.id != v.id) {
+        add(MenuEntry(tr("Play next"), Sym.SkipNext.outline) { pb.queueNext(v); app.toast(tr("Plays next")) })
+        add(MenuEntry(tr("Add to queue"), Sym.QueueMusic.outline) { pb.queueAdd(v); app.toast(tr("Added to the queue")) })
+    }
+    add(MenuEntry(tr(if (inWl) "Remove from Watch later" else "Save to Watch later"), Sym.WatchLater.outline) { app.store.setInList("wl", v, !inWl) })
+    add(MenuEntry(tr("Save to playlist"), Sym.LibraryAdd.outline, pickList))
+    // saved on this device to watch without internet
+    when {
+        app.offline.has(v.id) -> add(MenuEntry(tr("Remove download"), Sym.DownloadDone.outline) { app.offline.remove(v.id) })
+        app.offline.downloading(v.id) -> add(MenuEntry(tr("Cancel download"), Sym.Downloading.outline) { app.offline.cancel(v.id) })
+        !v.live && app.platform.canDownload -> add(MenuEntry(tr("Download"), Sym.Download.outline) { app.offline.asking = v })
+    }
+    if (app.platform.name == "android" && !app.offline.has(v.id)) add(MenuEntry(tr("Download with another app"), Sym.DownloadForOffline.outline) { app.download(v) })
+    add(MenuEntry(tr("Share"), Sym.Share.outline) { app.share(v.title, "https://youtu.be/${v.id}") })
+    if (v.channelId.isNotEmpty()) add(MenuEntry(tr("Go to channel"), Sym.Person.outline) { app.go(Screen.Channel(v.channelId, v.author)) })
+    for ((label, act) in extra) add(MenuEntry(label, Sym.Close.outline, act))
+    // in your own lists the menu is about the video, not about what is suggested to you
+    if (!own) add(MenuEntry(tr("Not interested"), Sym.ThumbDown.outline) {
+        val before = app.store.taste.value
+        Learn.notInterested(app.store, v, channel = false)
+        app.toast(tr("Got it. You'll see less like this"), tr("Undo")) { Learn.undoNotInterested(app.store, v, channel = false, before) }
+    })
+    if (!own && v.channelId.isNotEmpty()) add(MenuEntry(tr("Don't recommend this channel"), Sym.Close.outline) {
+        val before = app.store.taste.value
+        Learn.notInterested(app.store, v, channel = true)
+        app.toast(tr("This channel won't be recommended"), tr("Undo")) { Learn.undoNotInterested(app.store, v, channel = true, before) }
+    })
+}
+
+/**
+ * A video's ⋮. On a phone it opens a sheet from the bottom with a picture beside each line and the video
+ * at the top, as YouTube's app; with a mouse or a remote a menu drops down beside the button.
+ */
 @Composable
 fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = emptyList(), openState: MutableState<Boolean>? = null) {
     val opener = openState ?: remember { mutableStateOf(false) }
     var open by opener
     var pick by remember { mutableStateOf(false) }
+    val sheet = LocalCompact.current && app.platform.touch
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp).notOnTv()) {
             Icon(Sym.MoreVert.fill, tr("More"), modifier = Modifier.size(18.dp))
         }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            val inWl = app.store.inList("wl", v.id)
-            DropdownMenuItem(text = { Text(tr(if (inWl) "Remove from Watch later" else "Save to Watch later")) }, onClick = {
-                app.store.setInList("wl", v, !inWl); open = false
-            })
-            DropdownMenuItem(text = { Text(tr("Save to playlist")) }, onClick = { open = false; pick = true })
-            // while a video plays: line this one up after it (#59)
-            val pb = app.playback
-            if (pb.video != null && !pb.music && pb.video?.id != v.id) {
-                DropdownMenuItem(text = { Text(tr("Play next")) }, onClick = { open = false; pb.queueNext(v); app.toast(tr("Plays next")) })
-                DropdownMenuItem(text = { Text(tr("Add to queue")) }, onClick = { open = false; pb.queueAdd(v); app.toast(tr("Added to the queue")) })
+        if (!sheet) DropdownMenu(open, onDismissRequest = { open = false }) {
+            if (open) for (e in videoMenuEntries(v, app, extra, app.store.inList("wl", v.id), app.ownList()) { pick = true }) {
+                DropdownMenuItem(text = { Text(e.label) }, onClick = { open = false; e.act() })
             }
-            DropdownMenuItem(text = { Text(tr("Share")) }, onClick = {
-                open = false; app.share(v.title, "https://youtu.be/${v.id}")
-            })
-            // saved on this device to watch without internet
-            when {
-                app.offline.has(v.id) -> DropdownMenuItem(text = { Text(tr("Remove download")) }, onClick = { open = false; app.offline.remove(v.id) })
-                app.offline.downloading(v.id) -> DropdownMenuItem(text = { Text(tr("Cancel download")) }, onClick = { open = false; app.offline.cancel(v.id) })
-                !v.live && app.platform.canDownload -> DropdownMenuItem(text = { Text(tr("Download")) }, onClick = { open = false; app.offline.asking = v })
-            }
-            // in your own lists the menu is about the video, not about what is suggested to you
-            val own = app.ownList()
-            if (app.platform.name == "android" && !app.offline.has(v.id)) DropdownMenuItem(text = { Text(tr("Download with another app")) }, onClick = {
-                open = false; app.download(v)
-            })
-            for ((label, act) in extra) DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() })
-            if (!own) DropdownMenuItem(text = { Text(tr("Not interested")) }, onClick = {
-                open = false
-                val before = app.store.taste.value
-                Learn.notInterested(app.store, v, channel = false)
-                app.toast(tr("Got it. You'll see less like this"), tr("Undo")) { Learn.undoNotInterested(app.store, v, channel = false, before) }
-            })
-            if (!own && v.channelId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Don't recommend this channel")) }, onClick = {
-                open = false
-                val before = app.store.taste.value
-                Learn.notInterested(app.store, v, channel = true)
-                app.toast(tr("This channel won't be recommended"), tr("Undo")) { Learn.undoNotInterested(app.store, v, channel = true, before) }
-            })
         }
     }
+    if (sheet && open) VideoSheet(v, app, videoMenuEntries(v, app, extra, app.store.inList("wl", v.id), app.ownList()) { pick = true }) { open = false }
     if (pick) PlaylistPicker(v, app) { pick = false }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = close,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surfaceContainer,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            // which video this is about
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(titleOf(v, app), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant)
+            for (e in entries) Row(
+                Modifier.fillMaxWidth().clickable { close(); e.act() }.padding(horizontal = 20.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(e.icon, null, Modifier.size(22.dp))
+                Text(e.label, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
 }
 
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
@@ -497,16 +534,57 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
     val pop = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Button(
-        onClick = {
-            haptic.performHapticFeedback(if (subbed) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
-            app.store.subscribe(cid, name, thumb, !subbed)
-            if (!subbed) scope.launch { pop.snapTo(0.9f); pop.animateTo(1f, spring(0.4f, Spring.StiffnessMedium)) }
-        },
-        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
-        contentPadding = PaddingValues(horizontal = 18.dp),
-        modifier = Modifier.height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
-    ) { Text(tr(if (subbed) "Subscribed" else "Subscribe"), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+    // subscribed, with the bell in use: the pill carries the channel's bell and opens YouTube's menu (all, none, unsubscribe)
+    val set by app.store.settings.state.collectAsState()
+    val withBell = subbed && app.bellShown()
+    val muted = cid in set.bellMuted
+    var menu by remember { mutableStateOf(false) }
+    fun unsubscribe() {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff)
+        app.store.subscribe(cid, name, thumb, false)
+    }
+    Box {
+        Button(
+            onClick = {
+                if (withBell) { menu = true; return@Button }
+                if (subbed) { unsubscribe(); return@Button }
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
+                app.store.subscribe(cid, name, thumb, true)
+                scope.launch { pop.snapTo(0.9f); pop.animateTo(1f, spring(0.4f, Spring.StiffnessMedium)) }
+            },
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
+            contentPadding = PaddingValues(start = if (withBell) 12.dp else 18.dp, end = if (withBell) 10.dp else 18.dp),
+            modifier = Modifier.height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+        ) {
+            if (withBell) Icon(if (muted) Sym.Notifications.outline else Sym.Notifications.fill, null, Modifier.padding(end = 6.dp).size(18.dp))
+            Text(tr(if (subbed) "Subscribed" else "Subscribe"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (withBell) Icon(Sym.KeyboardArrowDown.outline, null, Modifier.padding(start = 2.dp).size(18.dp))
+        }
+        androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(tr("All notifications")) },
+                leadingIcon = { Icon(Sym.Notifications.fill, null) },
+                trailingIcon = { if (!muted) Icon(Sym.Check.outline, null) },
+                onClick = { menu = false; app.store.settings.update { it.copy(bellMuted = it.bellMuted - cid) } },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(tr("None")) },
+                leadingIcon = { Icon(Sym.Notifications.outline, null) },
+                trailingIcon = { if (muted) Icon(Sym.Check.outline, null) },
+                onClick = { menu = false; app.store.settings.update { it.copy(bellMuted = (it.bellMuted - cid) + cid) } },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(tr("Unsubscribe")) },
+                leadingIcon = { Icon(Sym.Close.outline, null) },
+                onClick = {
+                    menu = false
+                    unsubscribe()
+                    app.store.settings.update { it.copy(bellMuted = it.bellMuted - cid) }
+                    app.toast(tr("Unsubscribed"), tr("Undo")) { app.store.subscribe(cid, name, thumb, true) }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -948,6 +1026,13 @@ fun ListHeader(
         }
         return
     }
+    // a phone, as YouTube's app: the cover's colours soft behind the whole header, fading into the page
+    Box(Modifier.fillMaxWidth()) {
+    if (LocalCompact.current && cover.isNotEmpty()) {
+        Backdrop(cover, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0.5f to androidx.compose.ui.graphics.Color.Transparent, 1f to MaterialTheme.colorScheme.surface)))
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
         val wide = maxWidth > 700.dp
         val pic: @Composable (Modifier) -> Unit = { m ->
@@ -960,9 +1045,10 @@ fun ListHeader(
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PillButton(tr("Play all"), Sym.PlayArrow.fill, filled = true, enabled = enabled, onClick = play)
-                PillButton(tr("Shuffle"), Sym.Shuffle.fill, enabled = enabled, onClick = shuffle)
+            // narrow: the two buttons share the width, as YouTube's app
+            Row(Modifier.padding(top = 14.dp).then(if (wide) Modifier else Modifier.fillMaxWidth()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PillButton(tr("Play all"), Sym.PlayArrow.fill, filled = true, enabled = enabled, onClick = play, modifier = if (wide) Modifier else Modifier.weight(1f))
+                PillButton(tr("Shuffle"), Sym.Shuffle.fill, enabled = enabled, onClick = shuffle, modifier = if (wide) Modifier else Modifier.weight(1f))
             }
             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { more() }
         }
@@ -974,6 +1060,7 @@ fun ListHeader(
             Spacer(Modifier.height(16.dp))
             words()
         }
+    }
     }
 }
 

@@ -146,6 +146,12 @@ data class Settings(
     val winH: Int = 0,
     val winMax: Boolean = false,
     val subsFeedOff: Boolean = false,
+    /** the bell at the top (new uploads from subscriptions) is hidden */
+    val bellOff: Boolean = false,
+    /** when the bell's page was last opened, epoch seconds; uploads after it count as new */
+    val notifSeen: Long = 0,
+    /** channels whose uploads the bell leaves out (their "None" in the Subscribed menu) */
+    val bellMuted: List<String> = emptyList(),
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
     val subsHideAll: Boolean = false,
     /** the tab Subscriptions opens on: a group's name, "" = all */
