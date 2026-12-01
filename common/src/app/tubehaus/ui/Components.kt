@@ -326,7 +326,16 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
 @Composable
 fun AppState.dismissed(v: Video): Boolean {
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
-    return !ownList() && v.id in hidden
+    val hideWatched = store.settings.state.collectAsState().value.hideWatched
+    val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
+    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]))
+}
+
+/** a resume point [t, length] (seconds) at the end, or within its last 30 s: the video was watched (Hide watched videos) */
+fun seenToEnd(p: List<Long>?): Boolean {
+    val t = p?.getOrNull(0) ?: return false
+    val len = p.getOrNull(1) ?: 0L
+    return len > 0 && t >= len - 30
 }
 
 /** a list you made yourself (Watch later, a playlist, history, downloads), not one suggested to you */
@@ -682,7 +691,9 @@ fun ItemGrid(
     }
     val dismissed = app.store.taste.state.collectAsState().value.hiddenVideos.toSet()
     val own = app.ownList()
-    val list = items.distinctBy { it.id }.filter { own || !(it is Video && it.id in dismissed) }
+    val hideWatched = app.store.settings.state.collectAsState().value.hideWatched
+    val pos = if (hideWatched && !own) app.store.lib.state.collectAsState().value.pos else emptyMap()
+    val list = items.distinctBy { it.id }.filter { own || !(it is Video && (it.id in dismissed || hideWatched && seenToEnd(pos[it.id]))) }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
     val first = remember { FocusRequester() }
