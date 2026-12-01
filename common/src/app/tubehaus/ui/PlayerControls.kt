@@ -416,7 +416,23 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 }
                 .pointerInput(touch, st.durationMs, w, dtap) {
                     if (!touch) {
-                        detectTapGestures(onTap = { bezelPlay = !playingNow; toggle(); bezelTick++ }, onDoubleTap = { app.setFull(!fullscreen) })
+                        // as YouTube's website: a click plays or pauses at once (no wait to see if a second click
+                        // follows); a second click soon after undoes it and goes full screen
+                        var lastClick = 0L
+                        var before = false
+                        detectTapGestures(onTap = {
+                            val now = Sys.nowMs()
+                            if (now - lastClick < viewConfiguration.doubleTapTimeoutMillis) {
+                                lastClick = 0L
+                                // back to how it was before the first click
+                                if (before) player.play() else player.pause()
+                                app.setFull(!fullscreen)
+                            } else {
+                                lastClick = now
+                                before = playingNow
+                                bezelPlay = !playingNow; toggle(); bezelTick++
+                            }
+                        })
                         return@pointerInput
                     }
                     // as YouTube's app: a double tap on a side jumps 10 seconds, and each further tap

@@ -257,8 +257,8 @@ fun DownloadsScreen(app: AppState) {
             }
         }
         items(items, key = { "s" + it.id }) { s ->
+            // (Remove download is in the video's menu already)
             VideoRow(s.asVideo(), app, extra = listOfNotNull(
-                tr("Remove download") to { app.offline.remove(s.id) },
                 if (app.platform.canPickFolder) tr("Save as one file") to {
                     note = tr("Saving as one file...")
                     app.offline.export(s.id) { p -> note = if (p != null) tr("Saved: ") + p else tr("Couldn't put it into one file.") }
