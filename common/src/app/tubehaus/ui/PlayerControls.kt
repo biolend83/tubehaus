@@ -1393,7 +1393,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
 
 /** the languages captions can be read or translated in: the app's own, then more that YouTube translates into */
 private val CAPTION_LANGS = LANGS + listOf(
-    "ar" to "العربية", "it" to "Italiano", "nl" to "Nederlands", "pl" to "Polski", "uk" to "Українська",
+    "ar" to "العربية", "it" to "Italiano", "nl" to "Nederlands", "pl" to "Polski",
     "vi" to "Tiếng Việt", "th" to "ไทย", "fa" to "فارسی", "he" to "עברית", "ur" to "اردو", "sv" to "Svenska",
     "el" to "Ελληνικά", "cs" to "Čeština", "ro" to "Română", "hu" to "Magyar", "ms" to "Bahasa Melayu",
     "fil" to "Filipino", "ta" to "தமிழ்",
