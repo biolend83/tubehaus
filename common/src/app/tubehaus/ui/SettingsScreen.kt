@@ -111,6 +111,8 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
+    // the computer's own: only where TubeHaus has a tray icon (Windows)
+    if (app.platform.hasTray) Cat("system", Sym.Tune, "System", "The tray, new video notifications") else null,
     Cat("about", Sym.Info, "About", "Version, updates, source code"),
 )
 
@@ -119,13 +121,13 @@ fun catTitleOf(key: String) = catTitle(key)
 private fun catIcon(key: String): Symbol = when (key) {
     "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
-    "data" -> Sym.Database; else -> Sym.Info
+    "data" -> Sym.Database; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "integrations" -> tr("Integrations")
-    "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "about" -> tr("About"); else -> tr("Settings")
+    "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
 
 /**
@@ -448,13 +450,6 @@ private fun SettingsRows(
             Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
             }
         }
-        // Windows: the close button and the tray
-        if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
-            Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
-        }
-        if (app.platform.hasTray) r.row("player", tr("New video notifications") + " notification upload subscriptions alert tray") {
-            Toggle(tr("New video notifications"), tr("While TubeHaus is in the tray or in the background, a notification when a channel you follow uploads"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
-        }
         if (!app.platform.tv) r.row("player", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
         }
@@ -685,6 +680,13 @@ private fun SettingsRows(
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
         r.group("data", tr("TubeHaus server"))
         r.row("data", tr("TubeHaus server") + " sync server") { ServerItems(app) { dialog = "server" } }
+        // ------------------------------------------------------------------ system (Windows: the tray, notifications)
+        if (app.platform.hasTray) r.row("system", tr("Close button minimizes to the tray") + " tray close minimize") {
+            Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
+        }
+        if (app.platform.hasTray) r.row("system", tr("New video notifications") + " notification upload subscriptions alert tray") {
+            Toggle(tr("New video notifications"), tr("While TubeHaus is in the tray or in the background, a notification when a channel you follow uploads"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
+        }
         // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))
