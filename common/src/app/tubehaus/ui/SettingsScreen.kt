@@ -461,7 +461,12 @@ private fun SettingsRows(
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
         }
-        r.row("player", tr("Autoplay") + tr("Play the next video when one ends")) { Toggle(tr("Autoplay"), tr("Play the next video when one ends"), s.autoplay) { b -> set { it.copy(autoplay = b) } } }
+        r.row("player", tr("Autoplay") + tr("Play the next video when one ends")) {
+            // Calm mode stops it: the switch says so instead of looking on (#186)
+            Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends"), s.autoplay && !s.calm) { b ->
+                set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
+            }
+        }
         if (touch) r.row("player", tr("Tap the video to pause")) {
             Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
         }

@@ -241,6 +241,9 @@ class Playback(private val app: AppState) {
                     lastSave = now
                     store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), s.positionMs / 1000, s.durationMs / 1000)
                 }
+                // playing again after an end (replayed, sought back, the player reopened it): the next end counts
+                // too; before, a video that had "ended" once never went on to the next one again (#186)
+                if (!s.ended && endHandled && (s.playing || s.buffering)) endHandled = false
                 if (s.ended && !endHandled) { endHandled = true; runCatching { onEnded() } }
             }
         }
