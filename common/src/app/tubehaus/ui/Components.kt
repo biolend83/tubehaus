@@ -1214,7 +1214,7 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
 
 /** the last video you opened, if you left it in the middle (and its Continue card wasn't closed); null otherwise */
 @Composable
-private fun resumeVideo(app: AppState): Video? {
+fun resumeVideo(app: AppState): Video? {
     val lib by app.store.lib.state.collectAsState()
     val set by app.store.settings.state.collectAsState()
     if (!set.continueHome) return null
