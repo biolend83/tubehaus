@@ -437,6 +437,10 @@ private fun SettingsRows(
             Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
             }
         }
+        // Windows: the close button and the tray
+        if (app.platform.hasTray) r.row("player", tr("Close button minimizes to the tray") + " tray close minimize") {
+            Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
+        }
         r.row("player", tr("Default speed") + " speed") {
             Choice(tr("Default speed"), if (s.speed == 1f) tr("Normal") else "${s.speed}x", speeds.map { "$it" to if (it == 1f) tr("Normal") else "${it}x" }) { c -> set { it.copy(speed = c.toFloat()) } }
         }

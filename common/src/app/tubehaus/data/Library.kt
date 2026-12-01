@@ -124,6 +124,8 @@ data class Settings(
     val learnOff: Boolean = false,
     /** leaving the video page: 0 the mini player, 1 pause, 2 stop */
     val leaveVideo: Int = 0,
+    /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
+    val closeToTray: Boolean = false,
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */
