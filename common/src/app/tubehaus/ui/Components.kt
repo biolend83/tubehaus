@@ -1086,9 +1086,20 @@ fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boo
  */
 @Composable
 fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
-    if (LocalPlatform.current.tv) return this
-    val fresh = remember(key) { seen.add(key) }
+    val platform = LocalPlatform.current
+    if (platform.tv) return this
+    val fresh = remember(key) {
+        // the time the list first showed, kept in the same set
+        if (seen.none { it is ArriveStart }) seen.add(ArriveStart(Sys.nowMs()))
+        seen.add(key)
+    }
     if (!fresh) return this
+    // with a mouse, only the cards the page opens with come in this way; the ones the wheel brings are simply
+    // there, as on a web page (cards rising under a turning wheel looked like a phone)
+    if (!platform.touch) {
+        val start = seen.firstNotNullOfOrNull { it as? ArriveStart }?.at ?: 0L
+        if (remember(key) { Sys.nowMs() - start } > ARRIVE_FIRST_MS) return this
+    }
     val a = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
         if (order in 1..11) delay(order * 30L)
@@ -1101,6 +1112,12 @@ fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
         scaleX = s; scaleY = s
     }
 }
+
+/** when a list's first cards arrived (Modifier.arrive) */
+private data class ArriveStart(val at: Long)
+
+/** with a mouse, cards that show up this long after the list opened (scrolled to) don't animate */
+private const val ARRIVE_FIRST_MS = 1500L
 
 @Composable
 fun Narrow(content: @Composable () -> Unit) {

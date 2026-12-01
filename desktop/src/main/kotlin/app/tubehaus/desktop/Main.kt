@@ -281,6 +281,9 @@ private fun startApp() {
     // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
     // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
     if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
+    // the mouse wheel moves the page a step at each notch, as in a browser, with no glide on after the wheel
+    // stops (Compose's smooth scrolling felt like a phone's fling). Unless asked otherwise
+    if (System.getProperty("compose.scrolling.smooth.enabled") == null) System.setProperty("compose.scrolling.smooth.enabled", "false")
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
