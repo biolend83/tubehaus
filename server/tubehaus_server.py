@@ -371,7 +371,7 @@ def vid_bg(key, prefetch_from=None):
         warmed = 0
         for vid in ids:
             # with SABR only each one is a watch page fetched, which gets the address flagged: just the next
-            if warmed >= (min(VID_PREFETCH, 1) if SABR == "only" else VID_PREFETCH):
+            if warmed >= (min(VID_PREFETCH, 1) if SABR == "only" else VID_PREFETCH) or bot_walled():
                 break
             if not vid or not re.fullmatch(r"[\w-]{11}", vid):
                 continue
@@ -3406,10 +3406,40 @@ def eng_text_html(desc):
 
 
 # ---- a video: streams, details, related videos ----
+# YouTube's "Sign in to confirm you're not a bot" for every client, even after a new address (#184): a burst of
+# lookups right then (pre-loading, the app trying again) is what keeps the address flagged. So for a while after:
+# no pre-loading, one pass through the clients instead of three, and a video just refused is answered from memory.
+BOT_WALL = {"until": 0.0, "n": 0}
+BOT_REFUSED = {}          # video id -> (when, the refusal)
+
+
+def bot_walled():
+    return time.time() < BOT_WALL["until"]
+
+
 def eng_player(vid):
     """the first player answer with streams: each client in turn; all walled -> a new identity, then a new WARP address"""
+    now = time.time()
+    hit = BOT_REFUSED.get(vid)
+    if hit and now - hit[0] < 90:
+        return hit[1], None
+    d, client = _eng_player(vid, 1 if bot_walled() else 3)
+    if client:
+        BOT_WALL.update(until=0.0, n=0)
+        BOT_REFUSED.pop(vid, None)
+    elif yt_blocked(d):
+        wait = min(1800, 60 * 2 ** min(BOT_WALL["n"], 5))
+        BOT_WALL.update(until=time.time() + wait, n=BOT_WALL["n"] + 1)
+        if len(BOT_REFUSED) > 500:
+            BOT_REFUSED.clear()
+        BOT_REFUSED[vid] = (time.time(), d)
+        log("player", "YouTube asks for a sign-in on every client: no pre-loading for %d s" % wait, every=60)
+    return d, client
+
+
+def _eng_player(vid, tries):
     t0, first = time.time(), None
-    for attempt in range(3):
+    for attempt in range(tries):
         walled = True
         for client, cid, ua in ENG_PLAYERS:
             try:
@@ -4670,7 +4700,7 @@ def _api_refresh(key, path, qs, hl, gl):
                 if len(api_cache) > 3000:
                     for k in sorted(api_cache, key=lambda k: api_cache[k][0])[:600]:
                         api_cache.pop(k, None)
-            if key[0] == "/api/v1/search" and isinstance(obj, list):
+            if key[0] == "/api/v1/search" and isinstance(obj, list) and not bot_walled():
                 # the first results are the likely clicks: their videos are fetched now, as related videos already are
                 ids = [x.get("videoId") for x in obj if isinstance(x, dict) and x.get("type") == "video"][:VID_PREFETCH]
                 if ids:
@@ -8328,7 +8358,7 @@ class H(BaseHTTPRequestHandler):
                     d = json.loads(body)
             except Exception as ex:
                 log("videos", "parse FAIL %d %s" % (code, repr(ex)[:100]), t0)
-            if VID_PREFETCH and isinstance(d, dict) and d.get("recommendedVideos"):
+            if VID_PREFETCH and not bot_walled() and isinstance(d, dict) and d.get("recommendedVideos"):
                 threading.Thread(target=vid_bg, args=(None, d), name="vid-warm", daemon=True).start()
             m = re.match(r"/api/v1/videos/([\w-]{11})", key)
             if m and code == 200:
