@@ -31,6 +31,7 @@ val Teal = Color(0xFF2DD4BF)
 val accent: Color
     @Composable @ReadOnlyComposable get() = when {
         LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF3EA6FF) else Color(0xFF065FD4)
+        LocalLook.current == 4 -> YouTubeRed
         MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal
         else -> Color(0xFF0D9488)
     }
@@ -39,11 +40,12 @@ val accent: Color
 val accentSoft: Color
     @Composable @ReadOnlyComposable get() = when {
         LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+        LocalLook.current == 4 -> YouTubeRed.copy(alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.2f else 0.12f)
         MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal.copy(alpha = 0.18f)
         else -> Color(0xFF14B8A6).copy(alpha = 0.16f)
     }
 
-/** Settings → Design: 0 classic, 3 TubeHaus 1.5 (1 and 2 were the big cards and glass looks, now shown as 3) */
+/** Settings → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (1 and 2 were the big cards and glass looks, now shown as 3) */
 val LocalLook = androidx.compose.runtime.compositionLocalOf { 0 }
 
 // TubeHaus 1.5: YouTube's own greys, a near-black night (dark) or plain white (light), with YouTube's
@@ -62,6 +64,13 @@ private val auroraLight by lazy { light.copy(
     outline = Color(0xFFE5E5E5), outlineVariant = Color(0xFFE5E5E5), secondaryContainer = Color(0x29065FD4),
     secondary = Color(0xFF065FD4),
 ) }
+
+/** the YouTube look's red: the colour of YouTube's logo, its progress bar and Subscribe */
+private val YouTubeRed = Color(0xFFFF0033)
+
+// the YouTube look: YouTube's own greys (as TubeHaus 1.5), with its red where that one has blue
+private val youtubeDark by lazy { auroraDark.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.2f)) }
+private val youtubeLight by lazy { auroraLight.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.12f)) }
 
 // surfaceVariant: chips, pills, picture placeholders (--chip); surfaceContainer: the boxes that hold
 // rows, settings and descriptions (--box); surfaceContainerHigh: what sits on a box, such as the circle
@@ -154,6 +163,7 @@ fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: F
         mode == 0 && darkOn && night == 3 -> black
         mode == 4 -> wallpaper?.invoke(darkOn) ?: if (darkOn) dark else light
         look == 3 -> if (darkOn) auroraDark else auroraLight
+        look == 4 -> if (darkOn) youtubeDark else youtubeLight
         darkOn -> dark
         else -> light
     }

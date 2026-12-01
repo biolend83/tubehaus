@@ -706,7 +706,7 @@ fun ItemGrid(
             else if (look == 3) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
         state = state,
         modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(if (LocalCompact.current || look != 0) 0.dp else if (tv) 22.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (LocalCompact.current || look == 3) 0.dp else if (tv) 22.dp else 20.dp),
         contentPadding = PaddingValues(horizontal = if (LocalCompact.current) 0.dp else if (tv) TV_EDGE else 24.dp, vertical = if (tv) 16.dp else 8.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
