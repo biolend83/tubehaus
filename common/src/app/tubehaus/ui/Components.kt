@@ -703,7 +703,7 @@ fun ItemGrid(
     val bigThumb = when { maxWidth > 900.dp -> 360.dp; maxWidth > 640.dp -> 246.dp; else -> 168.dp }
     LazyVerticalGrid(
         columns = if (big) GridCells.Fixed(1) else if (rows) GridCells.Adaptive(560.dp) else if (tv) GridCells.Fixed(4)
-            else if (look == 1 || look == 3) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
+            else if (look == 3) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
         state = state,
         modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(if (LocalCompact.current || look != 0) 0.dp else if (tv) 22.dp else 20.dp),
@@ -719,7 +719,7 @@ fun ItemGrid(
                         // TV: the big-screen card, which grows in a white frame when chosen
                         else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
                         else if (hero && i == 0) HeroCard(it, app)
-                        else if (look == 1 || look == 3) BigCard(it, app)
+                        else if (look == 3) BigCard(it, app)
                         else VideoCard(it, app)
                     is Channel -> ChannelRow(it, app)
                     is Playlist -> PlaylistRow(it, app)
@@ -1110,7 +1110,7 @@ fun Narrow(content: @Composable () -> Unit) {
 
 // ---------------------------------------------------------------------- the looks (Settings → Design)
 
-/** Design 1 and 3 (big cards, TubeHaus 1.5): an opaque rounded box with the channel's picture; a plain card on a phone */
+/** Design 3 (TubeHaus 1.5): an opaque rounded box with the channel's picture; a plain card on a phone */
 @Composable
 fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
