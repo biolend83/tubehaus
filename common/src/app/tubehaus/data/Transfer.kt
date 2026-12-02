@@ -147,6 +147,8 @@ object Transfer {
     fun takeoutHtmlCells(next: () -> String?): String {
         val cell = Regex("""<div class="content-cell[^"]*body-1">([\s\S]*?)</div>""")
         val start = "<div class=\"content-cell"
+        val video = Regex("""<a href="https://(?:www|music)\.youtube\.com/watch\?v=[\w-]{11}[^"]*">[\s\S]*?</a>""")
+        val channel = Regex("""<a href="https://www\.youtube\.com/channel/UC[\w-]{22}">[\s\S]*?</a>""")
         val out = StringBuilder("<html><body>\n")
         var n = 0
         var carry = ""
@@ -156,7 +158,12 @@ object Transfer {
             var end = 0
             for (m in cell.findAll(buf)) {
                 end = m.range.last + 1
-                if ("watch?v=" in m.value) { out.append(m.value).append('\n'); if (++n >= 20000) break }
+                // only the two links [takeoutHtml] reads are kept, so 20,000 of them stay small (#110)
+                val v = video.find(m.value) ?: continue
+                out.append("<div class=\"content-cell body-1\">").append(v.value)
+                channel.find(m.value)?.let { out.append(' ').append(it.value) }
+                out.append("</div>\n")
+                if (++n >= 20000) break
             }
             // what follows the last whole cell: the start of the next one, carried over to the next piece
             val rest = buf.substring(end)
@@ -166,6 +173,8 @@ object Transfer {
                 else -> rest.takeLast(64)
             }
         }
+        // nothing named a video (search history, say): an empty text, so the import says it found nothing
+        if (n == 0) return ""
         return out.append("</body></html>").toString()
     }
 
