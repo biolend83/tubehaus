@@ -30,13 +30,13 @@ const CHIPS = [
 const CHIP_TOPIC = { live: "live", music: "music", news: "news", game: "gaming", sports: "sports", learn: "learning", fashion: "fashion" };
 const CHIP_SEARCH = {
   live: { q: $t("라이브"), features: "live", sort: "relevance" },
-  music: { q: $t("음악"), date: "week", sort: "views" },
-  news: { q: $t("뉴스"), date: "today", sort: "views" },
-  sports: { q: $t("스포츠 하이라이트"), date: "week", sort: "views" },
-  movie: { q: $t("영화 리뷰"), date: "month", sort: "views" },
-  cook: { q: $t("요리 레시피"), date: "month", sort: "views" },
-  learn: { q: $t("강의"), date: "month", sort: "views" },
-  fashion: { q: $t("패션·뷰티"), date: "week", sort: "views" },
+  music: { q: $t("음악"), date: "week", sort: "relevance" },
+  news: { q: $t("뉴스"), date: "today", sort: "relevance" },
+  sports: { q: $t("스포츠 하이라이트"), date: "week", sort: "relevance" },
+  movie: { q: $t("영화 리뷰"), date: "month", sort: "relevance" },
+  cook: { q: $t("요리 레시피"), date: "month", sort: "relevance" },
+  learn: { q: $t("강의"), date: "month", sort: "relevance" },
+  fashion: { q: $t("패션·뷰티"), date: "week", sort: "relevance" },
 };
 
 export async function home(page, m, alive) {
@@ -129,7 +129,7 @@ export async function topicShelves(box, key, alive) {
 }
 
 async function homeMix() {
-  const trendP = api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }).catch(() => []);
+  const trendP = api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 }).catch(() => []);
   const [feed, hist] = await Promise.allSettled([
     lib("feed", { ttl: 120000 }),
     lib("hist?n=6", { ttl: 30000 }),
@@ -810,7 +810,7 @@ export async function trending(page, m, alive) {
     <div class="ctabs">${tabs.map(([k, l]) => `<a href="/feed/trending${k ? "?type=" + k : ""}" data-nav class="${k === type ? "on" : ""}">${l}</a>`).join("")}</div><div class="results">${spinner}</div>`;
   let list;
   if (type === "music" || type === "news") {
-    list = norm(await api(`/api/v1/search?q=${type === "music" ? $t("음악") : $t("뉴스")}&type=video&region=${REGION}&date=week&sort=views`, { ttl: 600000 }));
+    list = norm(await api(`/api/v1/search?q=${type === "music" ? $t("음악") : $t("뉴스")}&type=video&region=${REGION}&date=week&sort=relevance`, { ttl: 600000 }));
   } else list = norm(await api(`/api/v1/trending?region=${REGION}${type ? "&type=" + type : ""}`, { ttl: 600000 }));
   if (!alive()) return;
   const box = $(".results", page);

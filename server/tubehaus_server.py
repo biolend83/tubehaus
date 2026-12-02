@@ -4595,10 +4595,11 @@ def eng_trending(qs, hl, gl):
     def one(k):
         r = topic_page({"key": k, "region": gl, "hl": hl})
         got = [eng_vitem(i) for s in r.get("shelves") or [] for i in s.get("items") or [] if i.get("type") == "video"]
-        if not got:              # no such topic page in this region (gaming in Korea): this week's most watched instead
+        if not got:              # no such topic page in this region (gaming in Korea): this week's search for it instead,
+            # by relevance (by views it was the biggest channels anywhere, not the region's: #204)
             try:
                 got = eng_search({"q": {"learning": "lecture", "live": "movie trailer"}.get(k, k), "type": "video",
-                                  "date": "week", "sort": "views"}, hl, gl)
+                                  "date": "week", "sort": "relevance"}, hl, gl)
             except EngError:
                 got = []
         return got
