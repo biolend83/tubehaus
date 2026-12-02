@@ -52,7 +52,6 @@ class ServerSyncWatchedTest {
         var overrideWatchedStatus: Int? = null
         var overrideWatchedBody: String? = null
         var overrideLegacyStatus: Int? = null
-        var overrideLibWatched: List<String>? = null
 
         private val serverSocket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         private val worker = thread(isDaemon = true, name = "mock-tubehaus-http") {
@@ -149,8 +148,7 @@ class ServerSyncWatchedTest {
                         put("playlists", buildJsonObject {})
                         put("groups", libJson["groups"] ?: buildJsonArray {})
                         if (!legacyMode) {
-                            val ids = overrideLibWatched ?: Watched.watchedIds(lib)
-                            put("watched", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } })
+                            put("watched", buildJsonArray {})
                         }
                     }
                     send(out, 200, obj.toString())
@@ -314,21 +312,38 @@ class ServerSyncWatchedTest {
     }
 
     @Test
-    fun getLibWatchedIdsReconciledOnSyncPull() = withSyncEnv { srv, store, sync, _ ->
+    fun pullUsesExportOnlyAndDoesNotDeleteHistoryOrCallYtLib() = withSyncEnv { srv, store, sync, dir ->
         srv.hist += listOf(
-            Meta("unmarked001", "Unmarked On Web", len = 200, at = 100),
+            Meta("histonly001", "History Only", len = 0, at = 100),
             Meta("partialvid1", "Partial", len = 600, at = 100),
+            Meta("nearend0001", "Near End", len = 600, at = 100),
+            Meta("markedvid01", "Marked Watched", len = 300, at = 100),
         )
-        srv.pos["unmarked001"] = listOf(200L, 200L, 100L)
-        srv.pos["partialvid1"] = listOf(100L, 600L, 100L)
-        srv.overrideLibWatched = listOf("newlywatch1")
+        srv.pos["partialvid1"] = listOf(120L, 600L, 100L)
+        srv.pos["nearend0001"] = listOf(560L, 600L, 100L)
+        srv.pos["markedvid01"] = listOf(300L, 300L, 100L)
 
         sync.sync(pull = true)
 
-        assertFalse(store.isWatched("unmarked001"))
-        assertTrue(store.lib.value.hist.none { it.id == "unmarked001" })
-        assertTrue(store.isWatched("newlywatch1"))
-        assertEquals(100L, store.position("partialvid1"))
+        assertTrue(srv.requests.none { it.second == "/api/p/yt/lib" })
+        val synced = Store(dir)
+        assertEquals(
+            setOf("histonly001", "partialvid1", "nearend0001", "markedvid01"),
+            synced.lib.value.hist.map { it.id }.toSet(),
+        )
+        assertEquals(120L, store.position("partialvid1"))
+        assertEquals(560L, store.position("nearend0001"))
+        assertTrue(store.isWatched("histonly001"))
+        assertTrue(store.isWatched("markedvid01"))
+        assertFalse(store.isWatched("partialvid1"))
+
+        // Server removal of one entry still syncs cleanly via /api/p/yt/export without touching remaining history
+        srv.hist.removeAll { it.id == "markedvid01" }
+        srv.pos.remove("markedvid01")
+        sync.sync(pull = true)
+
+        assertFalse(store.isWatched("markedvid01"))
+        assertEquals(setOf("histonly001", "partialvid1", "nearend0001"), store.lib.value.hist.map { it.id }.toSet())
     }
 
     @Test

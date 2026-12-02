@@ -46,7 +46,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -103,8 +102,6 @@ internal fun TvCard(
     val focused by src.collectIsFocusedAsState()
     val grow by animateFloatAsState(if (focused) 1.08f else 1f, tween(Motion.SHORT, easing = Motion.standard))
     val menu = remember { mutableStateOf(false) }
-    val (_, watched) = rememberWatchUi(app, v.id)
-    val dimWatched = app.store.settings.state.collectAsState().value.dimWatched
     val calm = app.store.settings.value.calm
     LaunchedEffect(focused) { if (focused) onFocus() }
     Column(
@@ -113,16 +110,18 @@ internal fun TvCard(
             .onKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { menu.value = true; true } else false
             }
-            .combinedClickable(src, indication = null, onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) }
-            .let { m -> if (dimWatched && app.current == Screen.Subs && watched) m.alpha(0.45f) else m },
+            .combinedClickable(src, indication = null, onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) },
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .let { if (focused) it.border(3.dp, Color.White, RoundedCornerShape(12.dp)) else it },
         ) {
-            if (app.store.settings.value.hideThumbs) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (watched) WatchedBadge(tv = true)
+            if (app.store.settings.value.hideThumbs) {
+                val (_, watched) = rememberWatchUi(app, v.id)
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (watched) WatchedBadge(tv = true)
+                }
             } else Thumb(v, app, Modifier.fillMaxSize(), rounded = 12)
             // the ⋮ menu, opened by holding OK or pressing Menu; it has no button of its own on a TV
             Box(Modifier.align(Alignment.BottomEnd).size(0.dp)) { VideoMenu(v, app, openState = menu) }

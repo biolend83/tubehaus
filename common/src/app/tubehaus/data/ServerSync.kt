@@ -137,8 +137,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             return null
         }
         return mutex.withLock {
-            val base = store.settings.value.server
-            if (base.isEmpty() || store.settings.value.profile.isNotEmpty()) {
+            val base = savedBase(store.settings.value)
+            if (base == null || store.settings.value.profile.isNotEmpty()) {
                 store.applyWatchedLocal(v, watched)
                 return@withLock null
             }
@@ -221,20 +221,6 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         }
     }
 
-    private suspend fun pullWatched(base: String): Set<String>? {
-        val text = try {
-            Net.get("$base/api/p/yt/lib", headers())
-        } catch (e: HttpError) {
-            if (e.code == 401 || e.code == 403) throw e
-            return null
-        } catch (_: Exception) {
-            return null
-        }
-        val obj = runCatching { storeJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
-        val arr = obj["watched"] as? JsonArray ?: return null
-        return arr.mapNotNull { it.str?.takeIf(Watched::isValidVideoId) }.toSet()
-    }
-
     private suspend fun pull(base: String) {
         val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
         val lib = storeJson.decodeFromString(Library.serializer(), text)
@@ -242,11 +228,9 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         // the groups stay: the server doesn't keep them
         // another profile than the main one keeps its own history: the server's is the main profile's
         val own = store.settings.value.profile.isNotEmpty()
-        val serverWatched = if (own) null else pullWatched(base)
-        val merged = if (serverWatched == null) lib else Watched.reconcileServerWatched(lib, serverWatched, Sys.nowMs() / 1000)
         if (store.queue.value.isEmpty()) {
             store.lib.update { cur ->
-                merged.copy(groups = cur.groups, hist = if (own) cur.hist else merged.hist, pos = if (own) cur.pos else merged.pos)
+                lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos)
             }
             store.lib.flushNow()
         }

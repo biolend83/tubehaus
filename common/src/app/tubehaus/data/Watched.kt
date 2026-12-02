@@ -2,7 +2,7 @@ package app.tubehaus.data
 
 import app.tubehaus.engine.Video
 
-/** Pure watched-state helpers matching TubeHaus server `/api/p/yt/watched` and `web/y/watched.js`. */
+/** Pure watched-state helpers scoped to explicit Mark as watched / Mark as not watched actions and card watched badges. */
 object Watched {
     const val RATIO = 0.93
     private const val MAX_POS = 5000
@@ -24,34 +24,11 @@ object Watched {
         return lib.hist.any { it.id == id }
     }
 
-    fun watchedIds(lib: Library): List<String> {
-        val out = ArrayList<String>()
-        val seen = HashSet<String>()
-        for (h in lib.hist) {
-            val vid = h.id
-            if (!isValidVideoId(vid) || vid in seen) continue
-            val p = lib.pos[vid]
-            if (p == null || p.size < 2 || p[1] <= 0L || isWatchedPos(p)) {
-                seen += vid
-                out += vid
-            }
-        }
-        for ((vid, p) in lib.pos) {
-            if (isValidVideoId(vid) && vid !in seen && isWatchedPos(p)) {
-                seen += vid
-                out += vid
-            }
-        }
-        return out
-    }
-
-    fun progressFraction(pos: List<Long>?, watched: Boolean): Float {
-        if (watched) return 1f
-        val t = pos?.getOrNull(0) ?: return 0f
-        val len = pos.getOrNull(1) ?: return 0f
-        if (len <= 0L) return 0f
-        val f = t.toDouble() / len.toDouble()
-        return if (f >= RATIO) 1f else f.toFloat().coerceIn(0f, 1f)
+    fun progressFraction(pos: List<Long>?): Float? {
+        val t = pos?.getOrNull(0) ?: return null
+        val len = pos.getOrNull(1) ?: return null
+        if (len <= 0L) return null
+        return (t.toFloat() / len.toFloat()).coerceIn(0f, 1f)
     }
 
     fun resolveLength(meta: Meta?, oldHist: Meta?, oldPos: List<Long>?): Pair<Int, Long> {
@@ -111,30 +88,5 @@ object Watched {
         val hist = (listOf(histEntry) + lib.hist.filter { it.id != video.id }).take(MAX_HIST)
         val pos = trimPos(lib.pos + (video.id to posEntry))
         return lib.copy(hist = hist, pos = pos)
-    }
-
-    fun reconcileServerWatched(lib: Library, serverWatched: Set<String>, nowSec: Long): Library {
-        val localWatched = watchedIds(lib).toSet()
-        val toUnmark = localWatched.filterTo(HashSet()) { it !in serverWatched }
-        val histById = lib.hist.associateBy { it.id }
-        val nextPos = lib.pos.toMutableMap()
-        var changed = false
-
-        for (vid in toUnmark) {
-            if (nextPos.remove(vid) != null) changed = true
-        }
-        val nextHist = if (toUnmark.isEmpty()) lib.hist else {
-            changed = true
-            lib.hist.filter { it.id !in toUnmark }
-        }
-
-        for (vid in serverWatched) {
-            if (!isValidVideoId(vid) || isWatched(lib, vid)) continue
-            val (_, posLen) = resolveLength(null, histById[vid], nextPos[vid])
-            nextPos[vid] = listOf(posLen, posLen, nowSec)
-            changed = true
-        }
-
-        return if (!changed) lib else lib.copy(hist = nextHist, pos = trimPos(nextPos))
     }
 }

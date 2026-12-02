@@ -7236,9 +7236,9 @@ private val RU by lazy { mapOf(
     "Close button minimizes to the tray" to "Кнопка закрытия сворачивает в трей",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus продолжит работать рядом с часами; закрыть его можно через «Выйти» в меню значка",
     "Mark as watched" to "Отметить как просмотренное",
-    "Mark as not watched" to "Отметить как не просмотренное",
+    "Mark as not watched" to "Отметить как непросмотренное",
     "Marked as watched" to "Отмечено как просмотренное",
-    "Marked as not watched" to "Отмечено как не просмотренное",
+    "Marked as not watched" to "Отмечено как непросмотренное",
     "Watched" to "Просмотрено",
 ) }
 
@@ -8123,10 +8123,10 @@ private val HI by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Windows के साथ शुरू, ट्रे, नए वीडियो की सूचनाएँ",
     "Close button minimizes to the tray" to "बंद करें बटन ट्रे में छोटा करे",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus घड़ी के पास चलता रहता है; इसके आइकन के मेनू में बंद करें से यह बंद होता है",
-    "Mark as watched" to "देखा गया चिह्नित करें",
-    "Mark as not watched" to "नहीं देखा चिह्नित करें",
-    "Marked as watched" to "देखा गया चिह्नित किया गया",
-    "Marked as not watched" to "नहीं देखा चिह्नित किया गया",
+    "Mark as watched" to "देखे गए के रूप में चिह्नित करें",
+    "Mark as not watched" to "नहीं देखे गए के रूप में चिह्नित करें",
+    "Marked as watched" to "देखे गए के रूप में चिह्नित किया गया",
+    "Marked as not watched" to "नहीं देखे गए के रूप में चिह्नित किया गया",
     "Watched" to "देखा गया",
 ) }
 
@@ -10921,10 +10921,10 @@ private val BN by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Windows-এর সাথে চালু, ট্রে, নতুন ভিডিওর বিজ্ঞপ্তি",
     "Close button minimizes to the tray" to "বন্ধ বোতাম ট্রেতে ছোট করবে",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus ঘড়ির পাশে চলতে থাকবে; এর আইকনের মেনুতে বন্ধ করুন দিয়ে বন্ধ হয়",
-    "Mark as watched" to "দেখা হয়েছে হিসেবে চিহ্নিত করুন",
-    "Mark as not watched" to "দেখা হয়নি হিসেবে চিহ্নিত করুন",
-    "Marked as watched" to "দেখা হয়েছে হিসেবে চিহ্নিত করা হয়েছে",
-    "Marked as not watched" to "দেখা হয়নি হিসেবে চিহ্নিত করা হয়েছে",
+    "Mark as watched" to "দেখা হয়েছে বলে চিহ্নিত করুন",
+    "Mark as not watched" to "দেখা হয়নি বলে চিহ্নিত করুন",
+    "Marked as watched" to "দেখা হয়েছে বলে চিহ্নিত করা হলো",
+    "Marked as not watched" to "দেখা হয়নি বলে চিহ্নিত করা হলো",
     "Watched" to "দেখা হয়েছে",
 ) }
 
