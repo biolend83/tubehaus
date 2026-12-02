@@ -396,8 +396,8 @@ private fun SettingsRows(
             if (s.dark == 0) r.row("display", tr("When it's dark") + " night dark black amoled") {
                 Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
             }
-            if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards glass") {
-                Seg(tr("Design"), "${s.look}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "1" to tr("Big cards"), "2" to tr("Glass"))) { c -> set { it.copy(look = c.toInt()) } }
+            if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards") {
+                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
             }
             val sizes = listOf(1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
             r.row("display", tr("Text size") + " font") {
