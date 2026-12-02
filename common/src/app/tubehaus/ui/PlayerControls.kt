@@ -942,14 +942,30 @@ private fun Bar(icon: ImageVector, label: String, modifier: Modifier = Modifier,
 @Composable
 private fun Volume(app: AppState, st: PlayerState) {
     val player = app.player
-    Bar(if (st.muted || st.volume == 0f) Sym.VolumeOff.fill else Sym.VolumeUp.fill, tr(if (st.muted) "Unmute" else "Mute")) {
+    // the mouse wheel over the volume button or bar turns it up or down, 5 % a notch, instead of scrolling the page (#208)
+    val now by androidx.compose.runtime.rememberUpdatedState(st)
+    val wheel = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent()
+                if (e.type != androidx.compose.ui.input.pointer.PointerEventType.Scroll) continue
+                val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (dy == 0f) continue
+                val v = ((if (now.muted) 0f else now.volume) - kotlin.math.sign(dy) * 0.05f).coerceIn(0f, 1f)
+                player.setMuted(false); player.setVolume(v)
+                if (app.casting.link == null) app.store.settings.update { it.copy(volume = v) }
+                e.changes.forEach { it.consume() }
+            }
+        }
+    }
+    Bar(if (st.muted || st.volume == 0f) Sym.VolumeOff.fill else Sym.VolumeUp.fill, tr(if (st.muted) "Unmute" else "Mute"), wheel) {
         player.setMuted(!st.muted)
     }
     Track(
         value = if (st.muted) 0f else st.volume, color = Color.White,
         onDrag = { v -> player.setMuted(false); player.setVolume(v) },
         onDone = { v -> if (app.casting.link == null) app.store.settings.update { it.copy(volume = v) } },
-        modifier = Modifier.width(88.dp).padding(end = 4.dp),
+        modifier = wheel.width(88.dp).padding(end = 4.dp),
         label = tr("Volume"), state = "${((if (st.muted) 0f else st.volume) * 100).toInt()}%",
     )
 }
@@ -1255,7 +1271,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             val families = pb.stream?.video?.map { it.codecFamily }?.distinct().orEmpty()
             SheetHeader(tr("Video"))
             SheetGroup(app) {
-            SheetRow(Sym.HighQuality.outline, tr("Quality"), (if (st.height > 0) "${st.height}p" else tr("Auto")) + codecName(codec).let { if (it.isEmpty()) "" else " · $it" }) { page = "q" }
+            SheetRow(Sym.HighQuality.outline, tr("Quality"), (if (st.height > 0) "${st.height}p" else autoLabel(app)) + codecName(codec).let { if (it.isEmpty()) "" else " · $it" }) { page = "q" }
             if (families.size > 1) SheetRow(Sym.Tune.outline, tr("Video codec"), codecName(codec).ifEmpty { tr("Auto") }) { page = "k" }
             if (YouTube.methods.isNotEmpty()) {
                 SheetRow(Sym.Tune.outline, tr("Playback method"), methodName(app.store.settings.state.collectAsState().value.playMethod) +
@@ -1337,7 +1353,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             val lines = listOfNotNull(
                 tr("Video ID") to (s?.id ?: st.videoId ?: ""),
                 tr("Through") to (s?.client ?: ""),
-                tr("Resolution") to (v?.let { "${it.width}x${it.height}@${it.fps}" + if (st.height == 0) " (" + tr("Auto") + ")" else "" } ?: ""),
+                tr("Resolution") to (v?.let { "${it.width}x${it.height}@${it.fps}" + if (st.height == 0) " (" + autoLabel(app) + ")" else "" } ?: ""),
                 tr("Video codec") to (v?.let { "${it.codecs} (itag ${it.itag}, ${it.bitrate / 1000} kbps)" } ?: ""),
                 tr("Audio codec") to (a?.let { "${it.codecs} (itag ${it.itag}, ${it.bitrate / 1000} kbps, ${it.sampleRate} Hz)" } ?: ""),
                 tr("Buffer health") to "${(st.bufferedMs - st.positionMs).coerceAtLeast(0) / 100 / 10.0} s",
@@ -1361,9 +1377,9 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             val more = if (app.platform.name == "ios") emptyMap() else pb.stream?.video.orEmpty()
                 .filter { it.height > top && it.indexRange != null && player.plays(it) }.groupBy { it.height }
                 .mapValues { (_, l) -> listOf("vp9", "av1", "h264").firstOrNull { c -> l.any { it.codecFamily == c } } ?: l.first().codecFamily }
-            Pick(tr("Auto"), st.height == 0) { player.setHeight(0); dismiss() }
+            Pick(autoLabel(app), st.height == 0) { player.setHeight(0); dismiss() }
             for ((h, c) in more.entries.sortedByDescending { it.key }) Pick("${h}p", false, codecName(c)) { pb.playWithCodec(c, h); dismiss() }
-            for (h in st.heights.sortedDescending()) Pick("${h}p", st.height == h, if (h > 1080) pb.stream?.video?.filter { it.height == h }?.map { it.codecFamily }?.distinct()?.singleOrNull()?.let(::codecName) ?: codecName(pb.codecNow()) else "") { player.setHeight(h); dismiss() }
+            for (h in st.heights.sortedDescending()) Pick("${h}p", st.height == h) { player.setHeight(h); dismiss() }
         }
         "a" -> for ((lang, name) in st.audioTracks) {
             Pick(name, st.audioTrack == lang) { player.setAudioTrack(lang); dismiss() }
@@ -1605,4 +1621,11 @@ internal fun methodName(m: String): String = when (m) {
     "SABR", "WEB_SABR" -> "SABR (web)"
     "TV", "TVHTML5" -> "TV"
     else -> m
+}
+
+/** "Auto", and with a highest quality set in Settings (for this connection) "Auto · up to 1080p" (#207) */
+fun autoLabel(app: AppState): String {
+    val set = app.store.settings.value
+    val cap = if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight
+    return if (cap > 0) tr("Auto") + " · " + tr("up to {q}").replace("{q}", "${cap}p") else tr("Auto")
 }
