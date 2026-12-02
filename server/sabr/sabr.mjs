@@ -197,8 +197,10 @@ function timeOf(t, n) {
   const ms = lo[1] + (hi[1] - lo[1]) * ((n - lo[0]) / Math.max(1, hi[0] - lo[0]));
   return Math.max(0, Math.floor(ms - 2000));
 }
-async function fetchFrom(t, n, back = 0) {
-  // a SABR fetch starting at the piece holding byte n (back: seconds earlier, after a start that came too late)
+async function fetchFrom(t, n, back, run) {
+  // a SABR fetch starting at the piece holding byte n (back: seconds earlier, after a start that came too late).
+  // run is already t.run while the session, the minter and the token are made, so players waiting meanwhile
+  // see a fetch on its way and don't start their own (#218)
   const s = await prepare(t.vid);
   if (s.failed) throw new Error("video not playable over SABR");
   const video = (t.f.mimeType || "").startsWith("video/");
@@ -214,8 +216,8 @@ async function fetchFrom(t, n, back = 0) {
     callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(t.vid) },
     fetchFunction: (u, o = {}) => fetch(u, { ...o, headers: { ...(o.headers || {}), "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" } }),
   });
-  const run = { stream, from: n, head: n, startMs, bad: false, over: false };
-  t.run = run;
+  if (run.replaced || t.run !== run || t.dead) { stream.abort().catch(() => {}); return run; }   // taken over while it was being made
+  run.stream = stream; run.startMs = startMs;
   // YouTube's first word on the token: 1 = taken; anything else = turned down (a new minter for the next fetch)
   let first = true;
   stream.on("streamProtectionStatusUpdate", (p) => {
@@ -284,22 +286,35 @@ async function fetchFrom(t, n, back = 0) {
 function ensure(t, n) {
   // byte n is wanted: a fetch that will bring it, unless one is on its way
   if (onDisk(t, n) || t.failed || t.dead) return;
+  // after a failed fetch the next one waits a moment (1, 2, 4… up to 30 s), so a format that keeps failing
+  // can't start fetch after fetch while every player waiting on it wakes up (#218)
+  if (Date.now() < t.retryAt) return;
   const r = t.run;
   // (a fetch started a little earlier than its byte is still on its way there while it catches up)
   if (r && r.from <= n && n - Math.max(r.head, r.from) < NEAR) return;
-  if (r) t.run = null;   // that fetch ends at its next piece; this one takes over
-  const tries = (back = 0, left = 4) => fetchFrom(t, n, back).then((run) => {
-    t.fails = run.bad ? t.fails + 1 : 0;
-    if (run.over && left > 0) return tries(back ? back * 3 : 20, left - 1);
-    if (run.bad && t.fails < 6 && !onDisk(t, n)) return tries(back, left);
-    if (t.fails >= 6) { t.failed = true; log("format", t.vid, t.key, "FAIL: tokens turned down"); }
-  }).catch((e) => {
-    t.fails++;
-    log("format", t.vid, t.key, "fetch FAIL", String(e?.message || e).slice(0, 160));
-    if (t.fails >= 6) t.failed = true;
-    if (t.fails === 2) sessions.delete(t.vid);   // a fresh watch page answer for the next try
-    wake(t);
-  });
+  if (r) { r.replaced = true; t.run = null; }   // that fetch ends at its next piece; this one takes over
+  const tries = (back = 0, left = 4) => {
+    const run = { stream: null, from: n, head: n, startMs: 0, bad: false, over: false };
+    t.run = run;
+    return fetchFrom(t, n, back, run).then(() => {
+      // taken over by a newer fetch: that one counts, this one says nothing about the format (#218)
+      if (run.replaced || t.dead) return;
+      t.fails = run.bad ? t.fails + 1 : 0;
+      if (run.bad) t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
+      if (run.over && left > 0) return tries(back ? back * 3 : 20, left - 1);
+      if (run.bad && t.fails < 6 && !onDisk(t, n)) return new Promise((ok) => setTimeout(ok, t.retryAt - Date.now())).then(() => t.dead || tries(back, left));
+      if (t.fails >= 6) { t.failed = true; log("format", t.vid, t.key, "FAIL: tokens turned down"); wake(t); }
+    }).catch((e) => {
+      if (t.run === run) t.run = null;
+      t.fails++;
+      t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
+      log("format", t.vid, t.key, "fetch FAIL", String(e?.message || e).slice(0, 160));
+      if (t.fails >= 6) t.failed = true;
+      if (t.fails === 2) sessions.delete(t.vid);   // a fresh watch page answer for the next try
+      // the players waiting are told once the pause is over (or now, when the format has failed)
+      setTimeout(() => wake(t), t.failed ? 0 : t.retryAt - Date.now());
+    });
+  };
   tries();
 }
 function track(vid, f) {
@@ -307,7 +322,7 @@ function track(vid, f) {
   let t = tracks.get(id);
   if (t) { t.used = Date.now(); return t; }
   t = { id, vid, key, f, length: +f.contentLength || 0, ranges: [], points: [], headEnd: 0, run: null, want: 0, wantWaiters: [], waiters: [],
-    fails: 0, done: false, failed: false, dead: false, used: Date.now(), path: `${DIR}/${vid}-${key.replace(/[^\w]/g, "_").slice(0, 60)}` };
+    fails: 0, retryAt: 0, done: false, failed: false, dead: false, used: Date.now(), path: `${DIR}/${vid}-${key.replace(/[^\w]/g, "_").slice(0, 60)}` };
   tracks.set(id, t);
   return t;
 }
