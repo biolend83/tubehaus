@@ -108,6 +108,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
+    if (!app.platform.tv) Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows") else null,
     Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
@@ -121,12 +122,12 @@ fun catTitleOf(key: String) = catTitle(key)
 private fun catIcon(key: String): Symbol = when (key) {
     "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
-    "data" -> Sym.Database; "system" -> Sym.Tune; else -> Sym.Info
+    "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
-    "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "integrations" -> tr("Integrations")
+    "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page"); "integrations" -> tr("Integrations")
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
 
@@ -450,9 +451,6 @@ private fun SettingsRows(
             Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
             }
         }
-        if (!app.platform.tv) r.row("player", tr("Continue watching on Home") + " resume continue left off") {
-            Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
-        }
         r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
             SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
         }
@@ -609,6 +607,19 @@ private fun SettingsRows(
             Box(Modifier.padding(start = 24.dp).alpha(if (s.underVideo == 0) 1f else 0.4f)) {
                 Toggle(tr(label), "", k !in s.hideUnder, enabled = s.underVideo == 0) { b ->
                     set { it.copy(hideUnder = if (b) it.hideUnder - k else (it.hideUnder + k).distinct()) }
+                }
+            }
+        }
+        // ------------------------------------------------------------------ home page: what Home shows (Home2.kt HOME_PARTS)
+        if (!app.platform.tv) r.row("home", tr("Continue watching on Home") + " resume continue left off") {
+            Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
+        }
+        if (!app.platform.tv) for ((k, label) in HOME_PARTS) {
+            // the greeting is only on phones, tablets and TVs
+            if (k == "greeting" && !app.platform.touch) continue
+            r.row("home", tr(label) + " home shelf row") {
+                Toggle(tr(label), tr("Shown on Home"), k !in s.homeHidden) { b ->
+                    set { it.copy(homeHidden = if (b) it.homeHidden - k else (it.homeHidden + k).distinct()) }
                 }
             }
         }

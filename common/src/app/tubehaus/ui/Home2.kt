@@ -121,6 +121,31 @@ fun Modifier.riseIn(key: Any): Modifier {
 
 private data class Shelf(val key: String, val title: String, val videos: List<Video>)
 
+/**
+ * The parts of Home that Settings → Home page can switch off, with their names there. A row switched off
+ * leaves its videos to More for you below; Shorts off here is only Home's row (Hide Shorts takes them
+ * out everywhere).
+ */
+val HOME_PARTS = listOf(
+    "shorts" to "Shorts row",
+    "interests" to "Your interests",
+    "subs" to "New from your subscriptions",
+    "related" to "More like what you watched",
+    "channels" to "Channels you might like",
+    "picked" to "Rows picked for a topic",
+    "greeting" to "Greeting",
+)
+
+/** which part of Home a row is (HOME_PARTS), from its key (source:topic); null: a row that is always there */
+private fun homePartOf(key: String): String? {
+    val tag = key.substringAfter(':', "")
+    return when (key.substringBefore(':')) {
+        "sub" -> "subs"; "rel" -> "related"; "chan" -> "channels"
+        "kw", "pop" -> if (tag.isNotEmpty()) "picked" else null
+        else -> null
+    }
+}
+
 @Composable
 private fun shelfTitle(src: String, tag: String?): String = when (src) {
     "sub" -> tr("New from your subscriptions")
@@ -133,6 +158,7 @@ private fun shelfTitle(src: String, tag: String?): String = when (src) {
 private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null) {
     if (LocalCompact.current && app.platform.touch) { YtFeed(app, items, loading, onEnd, header, refresh); return }
     val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) }.distinctBy { it.id }
+    val off = app.store.settings.state.collectAsState().value.homeHidden.toSet()
     val heroes = videos.take(5)
     // rows from the first batch only, so they keep their places while more arrives below
     val firstBatch = videos.drop(5).take(45)
@@ -142,14 +168,14 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
         val key = src + ":" + (if (src == "kw" || src == "pop") tag ?: "" else "")
         if (key !in labels) labels[key] = shelfTitle(src, tag)
     }
-    val shelves = remember(firstBatch.size, firstBatch.firstOrNull()?.id) {
+    val shelves = remember(firstBatch.size, firstBatch.firstOrNull()?.id, off) {
         val groups = LinkedHashMap<String, MutableList<Video>>()
         for (v in firstBatch) {
             val (src, tag) = app.rec.sourceOf(v.id) ?: continue
             val key = src + ":" + (if (src == "kw" || src == "pop") tag ?: "" else "")
             groups.getOrPut(key) { ArrayList() } += v
         }
-        groups.filter { it.value.size >= 4 }.entries.take(6).map { Shelf(it.key, "", it.value.take(12)) }
+        groups.filter { it.value.size >= 4 && homePartOf(it.key) !in off }.entries.take(6).map { Shelf(it.key, "", it.value.take(12)) }
     }
     val inShelf = shelves.flatMap { s -> s.videos.map { it.id } }.toSet()
     val rest = videos.filter { it.id !in inShelf }
@@ -172,17 +198,16 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
         val cols = if (phone) 1 else ((maxWidth - edge * 2) / 320.dp).toInt().coerceAtLeast(1)
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "head") { Column(Modifier.padding(horizontal = if (phone) 0.dp else edge - 12.dp)) { header() } }
-            if (app.platform.touch || app.platform.tv) item(key = "hello") { Greeting(app, edge) }
-            item(key = "continue") { Column(Modifier.padding(start = if (phone) 0.dp else edge - 4.dp, top = 8.dp)) { ContinueRow(app, forYou = false) } }
-            item(key = "words") { Words(app, edge) }
+            if ((app.platform.touch || app.platform.tv) && "greeting" !in off) item(key = "hello") { Greeting(app, edge) }
+            if ("interests" !in off) item(key = "words") { Words(app, edge) }
             for ((n, s) in shelves.withIndex()) {
                 item(key = "shelf:" + s.key) {
                     Column(Modifier.arrive("shelf:" + s.key, n, seen)) { ShelfRow(app, labels[s.key] ?: "", s.videos, edge) }
                 }
                 // the Shorts after the first row
-                if (n == 0) item(key = "shorts") { ShortsShelf(app, edge) }
+                if (n == 0 && "shorts" !in off) item(key = "shorts") { ShortsShelf(app, edge) }
             }
-            if (shelves.isEmpty()) item(key = "shorts") { ShortsShelf(app, edge) }
+            if (shelves.isEmpty() && "shorts" !in off) item(key = "shorts") { ShortsShelf(app, edge) }
             if (rest.isNotEmpty()) item(key = "more") { Heading(tr("More for you"), edge) }
             val rows = rest.chunked(cols)
             items(rows.size, key = { "row:" + rows[it].first().id }) { r ->
@@ -199,11 +224,12 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
 
 /**
  * A phone's home as YouTube's app draws it: one video after another down the page, each picture the
- * width of the screen; Shorts in a row after the first few, what you stopped in the middle of a little later.
+ * width of the screen; Shorts in a row after the first few. What you stopped in the middle of is the one card at the top (ResumeCard).
  */
 @Composable
 private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
     val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) && !it.short }.distinctBy { it.id }
+    val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
@@ -218,11 +244,10 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "head") { header() }
             for ((i, v) in videos.withIndex()) {
-                if (i == 2) item(key = "shorts") { ShortsShelf(app, 12.dp) }
-                if (i == 6) item(key = "continue") { Column(Modifier.padding(top = 4.dp)) { ContinueRow(app, forYou = false) } }
+                if (i == 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
                 item(key = v.id) { VideoCard(v, app, videos) }
             }
-            if (videos.size <= 2) item(key = "shorts") { ShortsShelf(app, 12.dp) }
+            if (videos.size <= 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
             if (loading) item(key = "busy") { Busy() }
         }
     }
