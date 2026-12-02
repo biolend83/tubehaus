@@ -518,6 +518,9 @@ private fun SettingsRows(
         if (android) r.row("player", tr("Background play")) {
             Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
         }
+        if (android && !app.platform.tv) r.row("player", tr("Keep playing after swiping the app away") + " background recent close") {
+            Toggle(tr("Keep playing after swiping the app away"), tr("Off: swiping TubeHaus away from recent apps stops the video and closes it"), s.playAfterSwipe) { b -> set { it.copy(playAfterSwipe = b) } }
+        }
         r.row("player", tr("Read further ahead") + " buffer") {
             Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }

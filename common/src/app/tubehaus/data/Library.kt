@@ -107,6 +107,8 @@ data class Settings(
     val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
     val backgroundPlay: Boolean = true,
+    /** Android: swiped away from recent apps while playing, the video goes on in the background; off, it stops and the app closes */
+    val playAfterSwipe: Boolean = false,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
     val calm: Boolean = false,
     val dark: Int = 0,            // 0 follow system, 1 light, 2 dark

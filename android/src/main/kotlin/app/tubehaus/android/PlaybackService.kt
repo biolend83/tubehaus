@@ -30,9 +30,10 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // swiped away from recents while paused: nothing left to do
+        // swiped away from recents while paused, or while playing unless Settings says to go on: stop and close
         val p = session?.player
-        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) {
+        val goOn = tube.state.store.settings.value.playAfterSwipe
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0 || !goOn) {
             p?.stop()
             stopSelf()
         }
