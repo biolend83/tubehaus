@@ -1689,7 +1689,7 @@ chạm tới từ internet, đặt một đăng nhập trước nó:
 - hoặc không mở nó ra chút nào và chạm tới nó qua WireGuard hoặc Tailscale: [Mở TubeHaus cho gia đình bạn](#mở-tubehaus-cho-gia-đình-bạn).
 
 Một **instance công khai** (`HT_PUBLIC_MODE=1`) giữ thư viện của mỗi khách trong trình duyệt của chính họ, và
-máy chủ từ chối hoàn toàn các lệnh gọi thư viện, tải xuống và truyền phát. Với `HT_ACCOUNTS=1`, mọi người
+máy chủ từ chối hoàn toàn các lệnh gọi thư viện, tải xuống và Send to TV. Với `HT_ACCOUNTS=1`, mọi người
 đăng ký bằng một tên người dùng và mật khẩu trước khi họ dùng được nó chút nào.
 
 ### Máy chủ làm gì để bảo vệ bạn
