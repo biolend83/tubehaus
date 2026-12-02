@@ -7,6 +7,7 @@ plugins {
 
 val appVersion = providers.gradleProperty("app.version").get()
 val appVersionCode = providers.gradleProperty("app.versionCode").get().toInt()
+val okHttpVersion = providers.gradleProperty("okhttp.version").get()
 
 android {
     namespace = "app.tubehaus.android"
@@ -97,6 +98,9 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:$okHttpVersion")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:$okHttpVersion")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     val composeBom = platform("androidx.compose:compose-bom:2025.06.01")
     implementation(composeBom)
@@ -117,7 +121,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:$okHttpVersion")
     // QuickJS, the JavaScript engine SABR can run in without a WebView (JsSabr)
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
