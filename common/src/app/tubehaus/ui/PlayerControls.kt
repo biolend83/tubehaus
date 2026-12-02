@@ -679,6 +679,7 @@ private fun TouchOverlay(
                 }
             }
             // phones and tablets: Screenshot and Volume boost, each one switched on in Settings
+            AutoplaySwitch(app)
             PlayerExtras(app, st, iconSize = 24)
             if (app.platform.canPip && app.casting.link == null)
                 IconButton(onClick = { app.platform.startPip() }) { Icon(Sym.Pip.outline, tr("Picture in picture"), tint = Color.White) }
@@ -911,6 +912,8 @@ private fun MouseOverlay(
                 // the computer's own: speed, screenshot, picture, volume boost (each one switched on in Settings)
                 PlayerExtras(app, st)
                 CastButton(app, iconSize = 26)
+                // as on YouTube's website: Autoplay just left of captions
+                AutoplaySwitch(app)
                 CaptionsButton(app, st) {}
                 // the computer: picture in picture, the window made small over the others (not while full screen)
                 if (app.platform.canPip && !fullscreen && app.casting.link == null)

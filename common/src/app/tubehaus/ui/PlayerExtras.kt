@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,22 +78,30 @@ fun PlayerExtrasEffects(app: AppState) {
     if (app.player.canBoost) LaunchedEffect(set.btnBoost) { if (!set.btnBoost) { boosts.remove(app); app.player.setBoost(1f) } }
 }
 
+/** the speed: the wheel over it turns it 0.1x a notch (0.1x to 4x), a click puts it back to 1x */
 @Composable
 private fun SpeedButton(app: AppState, st: PlayerState) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Text(
-            if (st.speed == 1f) "1x" else "${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 4.dp).clip(CircleShape).background(Color(0x33FFFFFF))
-                .clickable { open = true }.padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-        DropdownMenu(open, { open = false }) {
-            for (x in SPEEDS) DropdownMenuItem(
-                text = { Text(if (x == 1f) tr("Normal") else "${x}x", fontWeight = if (x == st.speed) FontWeight.Bold else null) },
-                onClick = { app.playback.setSpeed(x); open = false },
-            )
+    val now by androidx.compose.runtime.rememberUpdatedState(st.speed)
+    val wheel = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent()
+                if (e.type != PointerEventType.Scroll) continue
+                val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (dy == 0f) continue
+                // in tenths, so 1.1 stays 1.1 and not 1.0999
+                val x = ((kotlin.math.round(now * 10) - kotlin.math.sign(dy)).coerceIn(1f, 40f)) / 10f
+                if (x != now) app.playback.setSpeed(x)
+                e.changes.forEach { it.consume() }
+            }
         }
     }
+    val label = ((kotlin.math.round(st.speed * 100) / 100f).toString().removeSuffix(".0")) + "x"
+    Text(
+        label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 4.dp).then(wheel).clip(CircleShape).background(Color(0x33FFFFFF))
+            .clickable { if (st.speed != 1f) app.playback.setSpeed(1f) }.padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }
 
 @Composable
@@ -182,6 +192,38 @@ private fun BoostButton(app: AppState, iconSize: Int, accent: Color) {
                 text = { Text("${(x * 100).toInt()}%", fontWeight = if (x == now) FontWeight.Bold else null) },
                 onClick = { if (x == 1f) boosts.remove(app) else boosts[app] = x; app.player.setBoost(x); open = false },
             )
+        }
+    }
+}
+
+/**
+ * Autoplay on the video, as on YouTube: a small switch left of the other buttons. The same setting as
+ * Player & playback → Autoplay; Calm mode keeps it off, and switching it on ends Calm mode there too (#186).
+ */
+@Composable
+fun AutoplaySwitch(app: AppState, scale: Float = 1f) {
+    if (app.platform.tv || app.casting.link != null) return
+    val set by app.store.settings.state.collectAsState()
+    val on = set.autoplay && !set.calm
+    val accent = MaterialTheme.colorScheme.primary
+    val knob by androidx.compose.animation.core.animateDpAsState(if (on) 14.dp else 0.dp)
+    Box(
+        Modifier.padding(horizontal = 6.dp).size((36 * scale).dp, (24 * scale).dp)
+            .clip(CircleShape)
+            .clickable {
+                val next = !on
+                app.store.settings.update { it.copy(autoplay = next, calm = if (next) false else it.calm) }
+                app.toast(tr(if (next) "Autoplay is on" else "Autoplay is off"))
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // the track, and the knob with play or pause on it
+        Box(Modifier.size((34 * scale).dp, (12 * scale).dp).clip(CircleShape).background(if (on) accent.copy(alpha = 0.6f) else Color(0x80FFFFFF)))
+        Box(
+            Modifier.padding(start = knob * scale).size((20 * scale).dp).clip(CircleShape).background(if (on) Color.White else Color(0xFFE0E0E0)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (on) Sym.PlayArrow.fill else Sym.Pause.fill, tr("Autoplay"), tint = Color.Black, modifier = Modifier.size((14 * scale).dp))
         }
     }
 }

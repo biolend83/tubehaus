@@ -549,7 +549,7 @@ private fun SettingsRows(
         if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !app.platform.tv) {
             r.group("player", tr("Buttons on the video"))
             if (!touch) r.row("player", tr("Speed button") + " speed playback rate button") {
-                Toggle(tr("Speed button"), tr("The speed, and a list to change it"), s.btnSpeed) { b -> set { it.copy(btnSpeed = b) } }
+                Toggle(tr("Speed button"), tr("The speed: the mouse wheel over it changes it by 0.1x, a click puts it back to 1x"), s.btnSpeed) { b -> set { it.copy(btnSpeed = b) } }
             }
             if (pl.canScreenshot) r.row("player", tr("Screenshot button") + " screenshot capture picture frame button") {
                 Toggle(tr("Screenshot button"), tr(if (touch) "Saves the frame showing now in your gallery and copies it" else "Saves the frame showing now in Pictures › TubeHaus and copies it"), s.btnShot) { b -> set { it.copy(btnShot = b) } }
