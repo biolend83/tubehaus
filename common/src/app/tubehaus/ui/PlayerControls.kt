@@ -248,8 +248,10 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val settingsNow by rememberUpdatedState(settings)
 
-    LaunchedEffect(shown, poke, st.playing, dragging, settings) {
-        if (shown && st.playing && dragging == null && !settings) {
+    // the mouse resting over the bottom bar keeps the controls up, as on YouTube; they hide once it leaves
+    var overBar by remember { mutableStateOf(false) }
+    LaunchedEffect(shown, poke, st.playing, dragging, settings, overBar) {
+        if (shown && st.playing && dragging == null && !settings && !overBar) {
             delay(if (touch) 3000 else 2500)
             shown = false
         }
@@ -351,12 +353,13 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                             PointerEventType.Move, PointerEventType.Enter -> {
                                 val moved = at == null || last == null || (at - last!!).getDistance() > 3f
                                 if (at != null) last = at
+                                overBar = at != null && at.y >= size.height - 80.dp.toPx()
                                 if (moved) { shown = true; poke++ }
                             }
                             PointerEventType.Exit -> {
                                 // a real exit: the pointer is outside the video now
                                 val out = at == null || at.x < 0 || at.y < 0 || at.x >= size.width || at.y >= size.height
-                                if (out) { last = null; if (playingNow && !settingsNow) shown = false }
+                                if (out) { last = null; overBar = false; if (playingNow && !settingsNow) shown = false }
                             }
                         }
                     }
