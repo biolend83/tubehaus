@@ -205,11 +205,13 @@ object Transfer {
      * (Song Title, Album Title, Artist Name 1...). Null when the file isn't that.
      */
     private fun takeoutSongs(text: String, sure: Boolean = false): List<SongMeta>? {
-        val lines = text.lines().filter { it.isNotBlank() }
-        if (lines.size < 2) return null
-        val head = csvCells(lines[0]).map { it.lowercase() }
-        val rows = lines.drop(1).map(::csvCells)
-        val sample = rows.take(50)
+        val iter = text.lineSequence().filter { it.isNotBlank() }.iterator()
+        if (!iter.hasNext()) return null
+        val head = csvCells(iter.next()).map { it.lowercase() }
+        // only parse enough rows to recognise the columns before walking the whole file
+        val sample = ArrayList<List<String>>(50)
+        while (iter.hasNext() && sample.size < 50) sample += csvCells(iter.next())
+        if (sample.isEmpty()) return null
         val date = Regex("""^\d{4}-\d{2}-\d{2}|^\d{10,13}$""")
         // the IDs: the column where (nearly) every row is one, the header isn't
         val id = (0 until head.size).firstOrNull { c ->
@@ -229,11 +231,20 @@ object Transfer {
         val t = title ?: rest.removeFirstOrNull()
         val al = album ?: rest.removeFirstOrNull()
         val ar = artist ?: rest.removeFirstOrNull()
-        return rows.mapNotNull { c ->
-            val v = c.getOrNull(id)?.takeIf { VID.matches(it) } ?: return@mapNotNull null
+        val seen = HashSet<String>()
+        val out = ArrayList<SongMeta>()
+        fun addRow(c: List<String>) {
+            val v = c.getOrNull(id)?.takeIf { VID.matches(it) } ?: return
+            if (!seen.add(v)) return
             fun at(i: Int?) = i?.let { c.getOrNull(it) }.orEmpty().take(300)
-            SongMeta(v, at(t), at(ar), album = at(al))
-        }.distinctBy { it.id }.take(20000).takeIf { it.isNotEmpty() }
+            out += SongMeta(v, at(t), at(ar), album = at(al))
+        }
+        for (c in sample) {
+            addRow(c)
+            if (out.size >= 20000) break
+        }
+        while (iter.hasNext() && out.size < 20000) addRow(csvCells(iter.next()))
+        return out.takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -253,7 +264,7 @@ object Transfer {
         return when (kind) {
             "subs" -> {
                 val subs = LinkedHashMap<String, Sub>()
-                for (line in text.lines()) {
+                for (line in text.lineSequence()) {
                     val cells = csvCells(line)
                     val cid = cells.firstOrNull { UCID.matches(it) } ?: UCID.find(line)?.value ?: continue
                     val title = cells.firstOrNull { it.isNotEmpty() && !UCID.containsMatchIn(it) && "://" !in it } ?: ""
@@ -270,7 +281,7 @@ object Transfer {
                     "later" -> Imported("takeout-later", wl = items)
                     else -> {
                         // the playlist's name: the older files' Title row, else the file's name without Takeout's "-videos"
-                        val rows = text.lines().map(::csvCells)
+                        val rows = text.lineSequence().take(2).map(::csvCells).toList()
                         var title = rows.first().indexOfFirst { it.equals("Title", true) }.takeIf { it >= 0 }?.let { rows.getOrNull(1)?.getOrNull(it) } ?: ""
                         if (title.isEmpty()) {
                             val base = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
@@ -286,13 +297,13 @@ object Transfer {
     /** the videos of a Takeout playlist CSV (liked videos and Watch later are ones too): the column of video IDs, and the time added when there is one */
     private fun takeoutVideos(text: String): List<Meta> {
         val date = Regex("""^\d{4}-\d{2}-\d{2}""")
-        return text.lines().mapNotNull { l ->
+        return text.lineSequence().mapNotNull { l ->
             val c = csvCells(l)
             val id = c.firstOrNull { VID.matches(it) } ?: return@mapNotNull null
             val when_ = c.firstOrNull { date.containsMatchIn(it) }
             val at = when_?.let { Sys.isoSeconds(it) ?: Sys.isoSeconds(it.replace(" UTC", "Z").replace(' ', 'T')) } ?: 0
             Meta(id, at = at)
-        }.distinctBy { it.id }.take(5000)
+        }.distinctBy { it.id }.take(5000).toList()
     }
 
     // column names in Takeout's languages (lowercase, a part is enough)
@@ -310,16 +321,20 @@ object Transfer {
      * the older files' header (a Title column) or else the file name.
      */
     private fun takeoutPlaylist(text: String, name: String): Pair<String, List<Meta>>? {
-        val rows = text.lines().map { l -> l.split(',').map { it.trim().trim('"') } }
         val date = Regex("""^\d{4}-\d{2}-\d{2}""")
-        val items = rows.mapNotNull { r ->
-            val id = r.getOrNull(0)?.takeIf { VID.matches(it) } ?: return@mapNotNull null
-            val when_ = r.getOrNull(1)?.takeIf { date.containsMatchIn(it) } ?: return@mapNotNull null
+        var row0: List<String>? = null
+        var row1: List<String>? = null
+        val items = ArrayList<Meta>()
+        for (l in text.lineSequence()) {
+            val r = l.split(',').map { it.trim().trim('"') }
+            if (row0 == null) row0 = r else if (row1 == null) row1 = r
+            val id = r.getOrNull(0)?.takeIf { VID.matches(it) } ?: continue
+            val when_ = r.getOrNull(1)?.takeIf { date.containsMatchIn(it) } ?: continue
             val at = Sys.isoSeconds(when_) ?: Sys.isoSeconds(when_.replace(" UTC", "Z").replace(' ', 'T')) ?: 0
-            Meta(id, at = at)
+            items += Meta(id, at = at)
         }
         if (items.isEmpty()) return null
-        var title = rows.first().indexOfFirst { it.equals("Title", true) }.takeIf { it >= 0 }?.let { rows.getOrNull(1)?.getOrNull(it) } ?: ""
+        var title = row0?.indexOfFirst { it.equals("Title", true) }?.takeIf { it >= 0 }?.let { row1?.getOrNull(it) } ?: ""
         if (title.isEmpty()) {
             val base = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
             title = TAKEOUT_SUFFIXES.firstOrNull { base.endsWith(it, true) }?.let { base.dropLast(it.length) } ?: base
@@ -447,7 +462,7 @@ object Transfer {
             }
         }
         if (UCID.containsMatchIn(text)) {
-            for (line in text.lines()) {
+            for (line in text.lineSequence()) {
                 val cells = line.split(',').map { it.trim().trim('"') }
                 val cid = cells.firstOrNull { UCID.matches(it) } ?: UCID.find(line)?.value ?: continue
                 val name = cells.getOrNull(2)?.takeIf { !UCID.matches(it) } ?: ""

@@ -252,6 +252,18 @@ fun main() = runBlocking {
         val p = Transfer.parse("Channel Id,Channel Url,Channel Title\nUCuAXFkgsw1L7xaCfnd5JJOw,http://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw,Rick Astley\n")
         "${p.format} ${p.subs}"
     }
+    check("import csv lazy") {
+        val songs = Transfer.parse("Video ID,Song Title,Album Title,Artist Name 1\ndQw4w9WgXcQ,Never Gonna Give You Up,Whenever You Need Somebody,Rick Astley\n")
+        require(songs.format == "takeout-music" && songs.songs.size == 1) { "songs=${songs.format} ${songs.songs.size}" }
+        // a large non-song CSV shouldn't parse every row just to check the first 50
+        val big = buildString {
+            appendLine("Timestamp,Title,URL,Channel")
+            repeat(100_000) { i -> appendLine("\"Dec 1, 2026\",Video $i,https://www.youtube.com/watch?v=dQw4w9WgXcQ,Channel") }
+        }
+        val none = Transfer.parse(big)
+        require(none.format == null) { "unexpected format=${none.format}" }
+        "songs=1, non-song 100k skipped"
+    }
     check("import takeout html in pieces") {
         // cells cut across the pieces anywhere: every one still found, in order (#110)
         val ids = (0 until 300).map { "vid" + it.toString().padStart(8, '0') }
