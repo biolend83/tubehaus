@@ -20,10 +20,18 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CancellationException
+import app.tubehaus.data.Watched
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.DeArrow
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -166,7 +174,13 @@ fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: 
             .drawBehind { if (shade > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), ink.copy(alpha = shade)) }
             .combinedClickable(touch, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
     }
-    return tvFocus(shape).combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+    return tvFocus(shape)
+        .let { m ->
+            if (onLongClick != null) m.onKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { onLongClick(); true } else false
+            } else m
+        }
+        .combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
 }
 
 /**
@@ -280,10 +294,41 @@ fun branded(v: Video, app: AppState): DeArrow.Brand? {
 @Composable
 fun titleOf(v: Video, app: AppState): String = branded(v, app)?.title?.ifEmpty { null } ?: v.title
 
+internal fun watchedMenuLabel(watched: Boolean): String = tr(if (watched) "Mark as not watched" else "Mark as watched")
+
+@Composable
+internal fun rememberWatchUi(app: AppState, videoId: String): Pair<Float, Boolean> =
+    remember(videoId, app.store) {
+        app.store.lib.state.map { lib ->
+            val watched = Watched.isWatched(lib, videoId)
+            Watched.progressFraction(lib.pos[videoId], watched) to watched
+        }.distinctUntilChanged()
+    }.collectAsState(
+        initial = app.store.lib.value.let { lib ->
+            val watched = Watched.isWatched(lib, videoId)
+            Watched.progressFraction(lib.pos[videoId], watched) to watched
+        },
+    ).value
+
+@Composable
+internal fun BoxScope.WatchedBadge(tv: Boolean, compact: Boolean = false) {
+    Row(
+        Modifier.align(Alignment.TopStart)
+            .padding(if (tv) 8.dp else if (compact) 4.dp else 8.dp)
+            .background(Color(0xC7000000), RoundedCornerShape(if (tv) 8.dp else 6.dp))
+            .padding(horizontal = if (tv) 7.dp else 6.dp, vertical = if (tv) 3.dp else 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Sym.Check.fill, null, tint = Color.White, modifier = Modifier.size(if (tv) 15.dp else 13.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(tr("Watched"), color = Color.White, fontSize = if (tv) 13.sp else 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
 fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
-    val pos = app.store.lib.state.value.pos[v.id]
+    val (progress, watched) = rememberWatchUi(app, v.id)
     val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp)).hoverable(hover)) {
@@ -300,6 +345,7 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
         val sec = branded(v, app)?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
         if (sec != null) AsyncImage(DeArrow.thumbUrl(v.id, sec), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         HoverPreview(v, app, hovered)
+        if (watched) WatchedBadge(tv = LocalPlatform.current.tv, compact = rounded < 12)
         val label = v.badge()
         if (label.isNotEmpty()) {
             Text(
@@ -310,10 +356,9 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
-        if (pos != null && (pos.getOrNull(1) ?: 0) > 0) {
-            val f = (pos[0].toFloat() / pos[1]).coerceIn(0f, 1f)
+        if (progress > 0.01f) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
-                Box(Modifier.fillMaxWidth(f).height(4.dp).background(Red))
+                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Red))
             }
         }
     }
@@ -327,8 +372,8 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
 fun AppState.dismissed(v: Video): Boolean {
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
     val hideWatched = store.settings.state.collectAsState().value.hideWatched
-    val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
-    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]))
+    val lib = if (hideWatched) store.lib.state.collectAsState().value else null
+    return !ownList() && (v.id in hidden || (lib != null && (Watched.isWatched(lib, v.id) || seenToEnd(lib.pos[v.id]))))
 }
 
 /** a resume point [t, length] (seconds) at the end, or within its last 30 s: the video was watched (Hide watched videos) */
@@ -345,14 +390,15 @@ fun AppState.ownList(): Boolean = current.let { it is Screen.Local || it is Scre
 /** one line of a video's menu: what it says, its picture (in the phone's sheet), what it does */
 private class MenuEntry(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val act: () -> Unit)
 
-/** what a video's ⋮ offers, in YouTube's order: queue, save, download, share, then what to see less of */
-private fun videoMenuEntries(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>>, inWl: Boolean, own: Boolean, pickList: () -> Unit): List<MenuEntry> = buildList {
+/** what a video's ⋮ offers, in YouTube's order: queue, watched, save, download, share, then what to see less of */
+private fun videoMenuEntries(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>>, inWl: Boolean, watched: Boolean, own: Boolean, pickList: () -> Unit): List<MenuEntry> = buildList {
     // while a video plays: line this one up after it (#59)
     val pb = app.playback
     if (pb.video != null && !pb.music && pb.video?.id != v.id) {
         add(MenuEntry(tr("Play next"), Sym.SkipNext.outline) { pb.queueNext(v); app.toast(tr("Plays next")) })
         add(MenuEntry(tr("Add to queue"), Sym.QueueMusic.outline) { pb.queueAdd(v); app.toast(tr("Added to the queue")) })
     }
+    add(MenuEntry(watchedMenuLabel(watched), if (watched) Sym.Replay.outline else Sym.Check.outline) { app.setWatched(v, !watched) })
     add(MenuEntry(tr(if (inWl) "Remove from Watch later" else "Save to Watch later"), Sym.WatchLater.outline) { app.store.setInList("wl", v, !inWl) })
     add(MenuEntry(tr("Save to playlist"), Sym.LibraryAdd.outline, pickList))
     // saved on this device to watch without internet
@@ -393,12 +439,26 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
             Icon(Sym.MoreVert.fill, tr("More"), modifier = Modifier.size(18.dp))
         }
         if (!sheet) DropdownMenu(open, onDismissRequest = { open = false }) {
-            if (open) for (e in videoMenuEntries(v, app, extra, app.store.inList("wl", v.id), app.ownList()) { pick = true }) {
-                DropdownMenuItem(text = { Text(e.label) }, onClick = { open = false; e.act() })
+            if (open) {
+                val lib by app.store.lib.state.collectAsState()
+                val inWl = lib.wl.any { it.id == v.id }
+                val watched = Watched.isWatched(lib, v.id)
+                for (e in videoMenuEntries(v, app, extra, inWl, watched, app.ownList()) { pick = true }) {
+                    DropdownMenuItem(
+                        text = { Text(e.label) },
+                        leadingIcon = { Icon(e.icon, null, Modifier.size(20.dp)) },
+                        onClick = { open = false; e.act() },
+                    )
+                }
             }
         }
     }
-    if (sheet && open) VideoSheet(v, app, videoMenuEntries(v, app, extra, app.store.inList("wl", v.id), app.ownList()) { pick = true }) { open = false }
+    if (sheet && open) {
+        val lib by app.store.lib.state.collectAsState()
+        val inWl = lib.wl.any { it.id == v.id }
+        val watched = Watched.isWatched(lib, v.id)
+        VideoSheet(v, app, videoMenuEntries(v, app, extra, inWl, watched, app.ownList()) { pick = true }) { open = false }
+    }
     if (pick) PlaylistPicker(v, app) { pick = false }
 }
 
@@ -438,6 +498,8 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
     if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
+    val dimWatched = app.store.settings.state.collectAsState().value.dimWatched
+    val watched = if (dimWatched && app.current == Screen.Subs) rememberWatchUi(app, v.id).second else false
     val menu = remember { mutableStateOf(false) }
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
@@ -445,7 +507,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val bleed = phone && LocalPlatform.current.touch
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
         .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
-        .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
+        .let { m -> if (watched) m.alpha(0.45f) else m }) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
@@ -692,8 +754,10 @@ fun ItemGrid(
     val dismissed = app.store.taste.state.collectAsState().value.hiddenVideos.toSet()
     val own = app.ownList()
     val hideWatched = app.store.settings.state.collectAsState().value.hideWatched
-    val pos = if (hideWatched && !own) app.store.lib.state.collectAsState().value.pos else emptyMap()
-    val list = items.distinctBy { it.id }.filter { own || !(it is Video && (it.id in dismissed || hideWatched && seenToEnd(pos[it.id]))) }
+    val lib = if (hideWatched && !own) app.store.lib.state.collectAsState().value else null
+    val list = items.distinctBy { it.id }.filter {
+        own || !(it is Video && (it.id in dismissed || (lib != null && (Watched.isWatched(lib, it.id) || seenToEnd(lib.pos[it.id])))))
+    }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
     val first = remember { FocusRequester() }
@@ -1146,13 +1210,16 @@ fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (LocalCompact.current) { VideoCard(v, app, queue); return }
     if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
+    val dimWatched = app.store.settings.state.collectAsState().value.dimWatched
+    val watched = if (dimWatched && app.current == Screen.Subs) rememberWatchUi(app, v.id).second else false
     val shape = RoundedCornerShape(24.dp)
     val c = MaterialTheme.colorScheme
     val calm = app.store.settings.value.calm
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp)
             .clip(shape).background(c.surfaceContainer)
-            .tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(8.dp),
+            .tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(8.dp)
+            .let { m -> if (watched) m.alpha(0.45f) else m },
     ) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 18)
         Row(Modifier.padding(top = 10.dp, start = 2.dp, bottom = 4.dp)) {
@@ -1179,6 +1246,7 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
     if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
+    val (progress, watched) = rememberWatchUi(app, v.id)
     val phone = LocalCompact.current
     val calm = app.store.settings.value.calm
     val shape = RoundedCornerShape(26.dp)
@@ -1190,6 +1258,7 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     ) {
         Img(if (phone || app.platform.weak) v.thumb else v.thumbHigh, Modifier.fillMaxSize())
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD9000000))))
+        if (watched) WatchedBadge(tv = LocalPlatform.current.tv)
         val label = v.badge()
         if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(if (v.live) Red else Color(0xB3000000), RoundedCornerShape(6.dp))
@@ -1200,6 +1269,9 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
                 lineHeight = if (phone) 24.sp else 32.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(v.details(app, calm), color = Color(0xD9FFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (progress > 0.01f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
+            Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Red))
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) { VideoMenu(v, app, openState = menu) }
     }

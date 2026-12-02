@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.Watched
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -234,12 +235,12 @@ private fun watchedToEnd(pos: List<Long>?): Boolean {
 private suspend fun smartWanted(app: AppState): List<Video> {
     val lib = app.store.lib.value
     val n = app.store.settings.value.smartCount.coerceIn(1, 50)
-    val watched = lib.hist.mapTo(HashSet()) { it.id }
+    val watched = Watched.watchedIds(lib).toHashSet()
     val out = LinkedHashMap<String, Video>()
     for (m in lib.wl) {
         if (out.size >= n) break
         val v = m.video()
-        if (v.live || watchedToEnd(lib.pos[v.id])) continue
+        if (v.live || Watched.isWatched(lib, v.id) || watchedToEnd(lib.pos[v.id])) continue
         out[v.id] = v
     }
     if (out.size < n && lib.subs.isNotEmpty() && !app.store.settings.value.subsFeedOff) {

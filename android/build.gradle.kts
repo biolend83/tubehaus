@@ -42,6 +42,7 @@ android {
 
     // The shared code (engine, library, screens) is compiled into this module as plain sources.
     sourceSets["main"].java.srcDirs("src/main/kotlin", "../common/src", "../common/jvm")
+    sourceSets["test"].java.srcDirs("src/test/kotlin", "../common/test")
     // Pretendard, the type face of the web app 1.0 (one copy for every platform: common/fonts)
     sourceSets["main"].assets.srcDirs("../common/fonts", "../common/ejs", "../common/sabr")
     // not common/sabr/lite: the sources sabr-lite.js is built from (and its node_modules)
@@ -127,4 +128,5 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("com.squareup.okio:okio:3.10.2")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
+    testImplementation("junit:junit:4.13.2")
 }

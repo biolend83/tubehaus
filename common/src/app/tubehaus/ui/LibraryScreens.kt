@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.Watched
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -125,10 +126,10 @@ fun SubsScreen(app: AppState) {
         return
     }
     val base = items.filter { (!it.short || !app.noShorts) && it.channelId in shown }
+    val watchedIds = remember(lib.hist, lib.pos) { Watched.watchedIds(lib).toHashSet() }
     // a group: its own short feed (unwatched, the last 7 days, every channel's newest first, at most 20)
-    val feed = if (group != null) groupFeed(base, lib.hist.mapTo(HashSet()) { it.id }, app.store.settings.value.groupDays) else base
+    val feed = if (group != null) groupFeed(base, watchedIds, app.store.settings.value.groupDays) else base
     // the row of pictures in the order YouTube keeps it: who uploaded last first; a dot for an unwatched upload of the last 3 days
-    val watchedIds = remember(lib.hist) { lib.hist.mapTo(HashSet()) { it.id } }
     val latest = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
     val fresh = remember(items, watchedIds) {
         val since = Sys.nowMs() / 1000 - 3 * 86400
@@ -605,12 +606,12 @@ fun LocalListScreen(app: AppState, key: String) {
     var sortMenu by remember { mutableStateOf(false) }
     var clean by remember { mutableStateOf(false) }
     val all = items.map { it.video() }
-    // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
+    // watched to the end (as the resume point or watched state counts it): what "Remove watched videos" takes away
     val watched = all.filter { v ->
-        val p = lib.pos[v.id] ?: return@filter false
-        val t = p.getOrNull(0) ?: 0
-        val len = p.getOrNull(1) ?: 0
-        len > 0 && t > len - 15
+        val p = lib.pos[v.id]
+        val t = p?.getOrNull(0) ?: 0L
+        val len = p?.getOrNull(1) ?: 0L
+        Watched.isWatched(lib, v.id) || (len > 0 && t > len - 15)
     }
     val q = query.trim()
     val videos = all

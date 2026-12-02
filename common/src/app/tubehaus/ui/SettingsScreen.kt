@@ -953,7 +953,7 @@ private fun ServerItems(app: AppState, open: () -> Unit) {
     }
 }
 
-private fun serverProblem(code: String) = when (code) {
+internal fun serverProblem(code: String) = when (code) {
     "address" -> tr("That doesn't look like a web address")
     "login" -> tr("The user name or password is wrong")
     "public" -> tr("This is a public instance: it keeps libraries in each browser, so there is nothing to sync")
@@ -961,6 +961,7 @@ private fun serverProblem(code: String) = when (code) {
     "noBrowserSignIn" -> tr("This server has no accounts, or is older than 1.6.5: use the user name and password")
     "expired" -> tr("Nobody pressed Allow in time. Try again")
     "cert" -> tr("The server's certificate isn't trusted. Add its CA certificate with Add certificate")
+    "badId" -> tr("Something went wrong")
     else -> tr("Couldn't reach the server") + (code.substringAfter("network: ", "").takeIf { it.isNotEmpty() }?.let { "\n($it)" } ?: "")
 }
 

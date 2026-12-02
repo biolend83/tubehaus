@@ -3,8 +3,10 @@ package app.tubehaus.data
 import app.tubehaus.engine.HttpError
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
+import app.tubehaus.engine.Video
 import app.tubehaus.engine.at
 import app.tubehaus.engine.bool
+import app.tubehaus.engine.long
 import app.tubehaus.engine.str
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -14,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -120,6 +123,118 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * Marks [v] as [watched] or not watched.
+     * On a connected server (main profile), waits for server confirmation via `POST /api/p/yt/watched`
+     * (falling back to `/api/p/yt/pos` or `/api/p/yt/hist/del` only on 404 from an older server) before
+     * updating local state and clearing queued watch ops for [v.id], preventing false success or sync
+     * resurrection. Returns null on success, or an error code on failure.
+     */
+    suspend fun setWatched(v: Video, watched: Boolean): String? {
+        if (!Watched.isValidVideoId(v.id)) return "badId"
+        if (!connected || store.settings.value.profile.isNotEmpty()) {
+            store.applyWatchedLocal(v, watched)
+            return null
+        }
+        return mutex.withLock {
+            val base = store.settings.value.server
+            if (base.isEmpty() || store.settings.value.profile.isNotEmpty()) {
+                store.applyWatchedLocal(v, watched)
+                return@withLock null
+            }
+            val curLib = store.lib.value
+            val oldHist = curLib.hist.firstOrNull { it.id == v.id }
+            val oldPos = curLib.pos[v.id]
+            val (resolvedLen, posLen) = Watched.resolveLength(v.meta(), oldHist, oldPos)
+            val mergedMeta = Watched.mergeHistoryMeta(oldHist, v.meta(), v.id, 0L)
+                .let { if (resolvedLen > 0 && it.len <= 0) it.copy(len = resolvedLen) else it }
+            val metaJson by lazy { storeJson.encodeToJsonElement(Meta.serializer(), mergedMeta) }
+            val body = buildJsonObject {
+                put("id", v.id)
+                put("watched", watched)
+                if (watched) put("meta", metaJson)
+            }
+            try {
+                val answer = Net.post("$base/api/p/yt/watched", body.toString(), headers())
+                val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+                if (obj == null || obj["watched"] != JsonPrimitive(watched)) {
+                    problem.value = "notTubeHaus"
+                    return@withLock "notTubeHaus"
+                }
+                val serverPos = if (watched) {
+                    val arr = obj["pos"] as? JsonArray
+                    val t = arr?.getOrNull(0)?.long
+                    val len = arr?.getOrNull(1)?.long
+                    if (t != null && len != null && len > 0L) t to len else null
+                } else null
+                store.dropQueuedWatchOps(v.id)
+                store.applyWatchedLocal(v, watched, serverPos)
+                problem.value = ""
+                null
+            } catch (e: HttpError) {
+                if (e.code != 404) {
+                    val r = reason(e)
+                    problem.value = r
+                    return@withLock r
+                }
+                setWatchedLegacy(base, v, watched, posLen, metaJson)
+            } catch (e: Exception) {
+                val r = reason(e)
+                problem.value = r
+                r
+            }
+        }
+    }
+
+    private suspend fun setWatchedLegacy(
+        base: String,
+        v: Video,
+        watched: Boolean,
+        posLen: Long,
+        metaJson: kotlinx.serialization.json.JsonElement,
+    ): String? {
+        val (endpoint, payload) = if (watched) {
+            "/api/p/yt/pos" to buildJsonObject {
+                put("id", v.id)
+                put("t", posLen)
+                put("len", posLen)
+                put("meta", metaJson)
+            }
+        } else {
+            "/api/p/yt/hist/del" to buildJsonObject { put("id", v.id) }
+        }
+        return try {
+            val answer = Net.post("$base$endpoint", payload.toString(), headers())
+            val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+            if (obj == null || obj["ok"] != JsonPrimitive(true)) {
+                problem.value = "notTubeHaus"
+                return "notTubeHaus"
+            }
+            store.dropQueuedWatchOps(v.id)
+            store.applyWatchedLocal(v, watched, if (watched) posLen to posLen else null)
+            problem.value = ""
+            null
+        } catch (e: Exception) {
+            val r = reason(e)
+            problem.value = r
+            r
+        }
+    }
+
+    private suspend fun pullWatched(base: String): Set<String>? {
+        val text = try {
+            Net.get("$base/api/p/yt/lib", headers())
+        } catch (e: HttpError) {
+            if (e.code == 401 || e.code == 403) throw e
+            return null
+        } catch (_: Exception) {
+            return null
+        }
+        val obj = runCatching { storeJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+        val arr = obj["watched"] as? JsonArray ?: return null
+        return arr.mapNotNull { it.str?.takeIf(Watched::isValidVideoId) }.toSet()
+    }
+
     private suspend fun pull(base: String) {
         val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
         val lib = storeJson.decodeFromString(Library.serializer(), text)
@@ -127,8 +242,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         // the groups stay: the server doesn't keep them
         // another profile than the main one keeps its own history: the server's is the main profile's
         val own = store.settings.value.profile.isNotEmpty()
-        if (store.queue.value.isEmpty()) store.lib.update { cur ->
-            lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos)
+        val serverWatched = if (own) null else pullWatched(base)
+        val merged = if (serverWatched == null) lib else Watched.reconcileServerWatched(lib, serverWatched, Sys.nowMs() / 1000)
+        if (store.queue.value.isEmpty()) {
+            store.lib.update { cur ->
+                merged.copy(groups = cur.groups, hist = if (own) cur.hist else merged.hist, pos = if (own) cur.pos else merged.pos)
+            }
+            store.lib.flushNow()
         }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()

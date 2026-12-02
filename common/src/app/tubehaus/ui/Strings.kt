@@ -1019,6 +1019,11 @@ private val KO by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Windows와 함께 시작, 트레이, 새 영상 알림",
     "Close button minimizes to the tray" to "닫기 버튼으로 트레이로 최소화",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "튜브하우스가 시계 옆에서 계속 실행돼요. 아이콘 메뉴의 종료로 닫을 수 있어요",
+    "Mark as watched" to "시청함으로 표시",
+    "Mark as not watched" to "시청하지 않음으로 표시",
+    "Marked as watched" to "시청함으로 표시했어요",
+    "Marked as not watched" to "시청하지 않음으로 표시했어요",
+    "Watched" to "시청함",
 ) }
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
@@ -1902,6 +1907,11 @@ private val ES by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Iniciar con Windows, la bandeja, avisos de vídeos nuevos",
     "Close button minimizes to the tray" to "El botón de cerrar minimiza a la bandeja",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus sigue abierto junto al reloj; Salir en el menú de su icono lo cierra",
+    "Mark as watched" to "Marcar como visto",
+    "Mark as not watched" to "Marcar como no visto",
+    "Marked as watched" to "Marcado como visto",
+    "Marked as not watched" to "Marcado como no visto",
+    "Watched" to "Visto",
 ) }
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
@@ -2785,6 +2795,11 @@ private val JA by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Windows と同時に起動、トレイ、新しい動画の通知",
     "Close button minimizes to the tray" to "閉じるボタンでトレイに最小化",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus は時計の横で動き続けます。アイコンのメニューの「終了」で閉じます",
+    "Mark as watched" to "視聴済みにする",
+    "Mark as not watched" to "未視聴にする",
+    "Marked as watched" to "視聴済みにしました",
+    "Marked as not watched" to "未視聴にしました",
+    "Watched" to "視聴済み",
 ) }
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
@@ -3668,6 +3683,11 @@ private val DE by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Mit Windows starten, Infobereich, Benachrichtigungen bei neuen Videos",
     "Close button minimizes to the tray" to "Schließen-Knopf minimiert in den Infobereich",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus läuft neben der Uhr weiter; Beenden im Menü des Symbols schließt es",
+    "Mark as watched" to "Als gesehen markieren",
+    "Mark as not watched" to "Als ungesehen markieren",
+    "Marked as watched" to "Als gesehen markiert",
+    "Marked as not watched" to "Als ungesehen markiert",
+    "Watched" to "Gesehen",
 ) }
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -4551,6 +4571,11 @@ private val ZH by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "随 Windows 启动、托盘、新视频通知",
     "Close button minimizes to the tray" to "关闭按钮最小化到托盘",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus 会在时钟旁继续运行；在图标菜单中选择退出即可关闭",
+    "Mark as watched" to "标记为已观看",
+    "Mark as not watched" to "标记为未观看",
+    "Marked as watched" to "已标记为已观看",
+    "Marked as not watched" to "已标记为未观看",
+    "Watched" to "已观看",
 ) }
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
@@ -5434,6 +5459,11 @@ private val PT by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Iniciar com o Windows, a bandeja, notificações de novos vídeos",
     "Close button minimizes to the tray" to "O botão de fechar minimiza para a bandeja",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "O TubeHaus continua aberto ao lado do relógio; Sair no menu do ícone o fecha",
+    "Mark as watched" to "Marcar como assistido",
+    "Mark as not watched" to "Marcar como não assistido",
+    "Marked as watched" to "Marcado como assistido",
+    "Marked as not watched" to "Marcado como não assistido",
+    "Watched" to "Assistido",
 ) }
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
@@ -6317,6 +6347,11 @@ private val FR by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Lancement avec Windows, zone de notification, notifications de nouvelles vidéos",
     "Close button minimizes to the tray" to "Le bouton Fermer réduit dans la zone de notification",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus reste ouvert près de l'horloge ; Quitter dans le menu de son icône le ferme",
+    "Mark as watched" to "Marquer comme regardé",
+    "Mark as not watched" to "Marquer comme non regardé",
+    "Marked as watched" to "Marqué comme regardé",
+    "Marked as not watched" to "Marqué comme non regardé",
+    "Watched" to "Regardé",
 ) }
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -7200,6 +7235,11 @@ private val RU by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Запуск вместе с Windows, трей, уведомления о новых видео",
     "Close button minimizes to the tray" to "Кнопка закрытия сворачивает в трей",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus продолжит работать рядом с часами; закрыть его можно через «Выйти» в меню значка",
+    "Mark as watched" to "Отметить как просмотренное",
+    "Mark as not watched" to "Отметить как не просмотренное",
+    "Marked as watched" to "Отмечено как просмотренное",
+    "Marked as not watched" to "Отмечено как не просмотренное",
+    "Watched" to "Просмотрено",
 ) }
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
@@ -8083,6 +8123,11 @@ private val HI by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Windows के साथ शुरू, ट्रे, नए वीडियो की सूचनाएँ",
     "Close button minimizes to the tray" to "बंद करें बटन ट्रे में छोटा करे",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus घड़ी के पास चलता रहता है; इसके आइकन के मेनू में बंद करें से यह बंद होता है",
+    "Mark as watched" to "देखा गया चिह्नित करें",
+    "Mark as not watched" to "नहीं देखा चिह्नित करें",
+    "Marked as watched" to "देखा गया चिह्नित किया गया",
+    "Marked as not watched" to "नहीं देखा चिह्नित किया गया",
+    "Watched" to "देखा गया",
 ) }
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
@@ -8966,6 +9011,11 @@ private val ID by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Mulai bersama Windows, baki sistem, notifikasi video baru",
     "Close button minimizes to the tray" to "Tombol tutup meminimalkan ke baki",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus tetap berjalan di dekat jam; Keluar di menu ikonnya akan menutupnya",
+    "Mark as watched" to "Tandai sudah ditonton",
+    "Mark as not watched" to "Tandai belum ditonton",
+    "Marked as watched" to "Ditandai sudah ditonton",
+    "Marked as not watched" to "Ditandai belum ditonton",
+    "Watched" to "Sudah ditonton",
 ) }
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
@@ -9983,6 +10033,11 @@ private val TR by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Windows ile başlat, tepsi, yeni video bildirimleri",
     "Close button minimizes to the tray" to "Kapat düğmesi tepsiye küçültsün",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus saatin yanında çalışmaya devam eder; simgesinin menüsündeki Çık ile kapanır",
+    "Mark as watched" to "İzlendi olarak işaretle",
+    "Mark as not watched" to "İzlenmedi olarak işaretle",
+    "Marked as watched" to "İzlendi olarak işaretlendi",
+    "Marked as not watched" to "İzlenmedi olarak işaretlendi",
+    "Watched" to "İzlendi",
 ) }
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
@@ -10866,6 +10921,11 @@ private val BN by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Windows-এর সাথে চালু, ট্রে, নতুন ভিডিওর বিজ্ঞপ্তি",
     "Close button minimizes to the tray" to "বন্ধ বোতাম ট্রেতে ছোট করবে",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus ঘড়ির পাশে চলতে থাকবে; এর আইকনের মেনুতে বন্ধ করুন দিয়ে বন্ধ হয়",
+    "Mark as watched" to "দেখা হয়েছে হিসেবে চিহ্নিত করুন",
+    "Mark as not watched" to "দেখা হয়নি হিসেবে চিহ্নিত করুন",
+    "Marked as watched" to "দেখা হয়েছে হিসেবে চিহ্নিত করা হয়েছে",
+    "Marked as not watched" to "দেখা হয়নি হিসেবে চিহ্নিত করা হয়েছে",
+    "Watched" to "দেখা হয়েছে",
 ) }
 
 private val UK by lazy { mapOf(
@@ -11843,4 +11903,9 @@ private val UK by lazy { mapOf(
     "Start with Windows, the tray, new video notifications" to "Запуск із Windows, трей, сповіщення про нові відео",
     "Close button minimizes to the tray" to "Кнопка закриття згортає в трей",
     "TubeHaus keeps running by the clock; Quit in its icon's menu closes it" to "TubeHaus працює й далі біля годинника; «Вийти» в меню його значка закриває застосунок",
+    "Mark as watched" to "Позначити як переглянуте",
+    "Mark as not watched" to "Позначити як непереглянуте",
+    "Marked as watched" to "Позначено як переглянуте",
+    "Marked as not watched" to "Позначено як непереглянуте",
+    "Watched" to "Переглянуто",
 ) }
