@@ -1829,35 +1829,9 @@ def _yt_meta(v):
     return out if re.fullmatch(r"[\w-]{11}", out["id"]) else None
 
 
-WATCHED_RATIO = 0.93
-
-
-def _yt_is_watched_pos(p):
-    if not p or len(p) < 2:
-        return False
-    try:
-        t, ln = float(p[0] or 0), float(p[1] or 0)
-    except (TypeError, ValueError):
-        return False
-    return ln > 0 and (t / ln) >= WATCHED_RATIO
-
-
-def _yt_watched_ids(d):
-    pos = d.get("pos") or {}
-    out, seen = [], set()
-    for h in d.get("hist") or []:
-        vid = h.get("id") if isinstance(h, dict) else None
-        if not vid or vid in seen or not re.fullmatch(r"[\w-]{11}", str(vid)):
-            continue
-        p = pos.get(vid)
-        if p is None or len(p) < 2 or float(p[1] or 0) <= 0 or _yt_is_watched_pos(p):
-            seen.add(vid)
-            out.append(vid)
-    for vid, p in pos.items():
-        if vid not in seen and re.fullmatch(r"[\w-]{11}", str(vid)) and _yt_is_watched_pos(p):
-            seen.add(vid)
-            out.append(vid)
-    return out
+def _yt_del_hist(d, vid):
+    d["hist"] = [x for x in d["hist"] if x["id"] != vid]
+    d["pos"].pop(vid, None)
 
 
 def _yt_merge_meta(old, meta, vid, now):
@@ -1945,8 +1919,7 @@ def ytlib_get():
     with yt_lock:
         d = _yt_load()
     return {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
-            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"],
-            "watched": _yt_watched_ids(d)}
+            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"]}
 
 
 def ytlib_post(path, b):
@@ -1969,7 +1942,8 @@ def ytlib_post(path, b):
             meta = _yt_meta(b.get("meta")) if b.get("meta") else None
             old = next((h for h in d["hist"] if h["id"] == vid), None)
             if meta or old:
-                h = _yt_merge_meta(old, meta, vid, now)
+                h = dict(old or {}, **(meta or {}))
+                h["at"], h["id"] = now, vid
                 d["hist"] = [h] + [x for x in d["hist"] if x["id"] != vid]
                 d["hist"] = d["hist"][:3000]
         elif path.endswith("/yt/sub"):
@@ -2052,9 +2026,7 @@ def ytlib_post(path, b):
             if b.get("all"):
                 d["hist"], d["pos"] = [], {}
             else:
-                vid = str(b.get("id", ""))
-                d["hist"] = [x for x in d["hist"] if x["id"] != vid]
-                d["pos"].pop(vid, None)
+                _yt_del_hist(d, str(b.get("id", "")))
         elif path.endswith("/yt/pos/del"):          # resume points only (Home's "Resume playback"): the history stays
             if b.get("all"):
                 d["pos"] = {}
@@ -2091,8 +2063,7 @@ def ytlib_post(path, b):
                 d["hist"] = ([h] + [x for x in d["hist"] if x["id"] != vid])[:3000]
                 res.update(watched=True, pos=[pos_len, pos_len])
             else:
-                d["hist"] = [x for x in d["hist"] if x["id"] != vid]
-                d["pos"].pop(vid, None)
+                _yt_del_hist(d, vid)
                 res.update(watched=False, pos=None)
         else:
             return 404, {"error": "not found"}

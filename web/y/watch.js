@@ -1,6 +1,6 @@
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName } from "./util.js";
-import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, setPosMissing, getPos, isWatched, setWatched, pageCleanup, popup, mi } from "./core.js";
+import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -16,6 +16,16 @@ const W = {
   watchedSession: new Set(),
 };
 export const watchState = W;
+
+function applyActiveWatchedGuard(id, on) {
+  if (!W.id || (id && W.id !== id)) return;
+  W.sentMeta = false;
+  W.watchedLocked = on;
+  W.unwatchedAt = on ? null : Math.floor(player.video.currentTime || 0);
+  if (on) W.watchedSession.add(W.id);
+  else W.watchedSession.delete(W.id);
+}
+onWatchedChange(applyActiveWatchedGuard);
 
 // ---------------------------------------------------------------- saving progress (resume + history)
 function saveProgress(force) {
@@ -284,14 +294,15 @@ export async function watch(page, m, alive) {
   // start position: ?t= > resume point > beginning
   if (!same) {
     let start = tParam;
-    if (!info.liveNow) {
+    if (start == null && settings.resume && !info.liveNow) {
+      const tok = posToken(id);
       try {
         const p = (await lib("pos?ids=" + id, { quiet: true }))[id];
-        if (p) setPosCache(id, p[0], p[1]);
-        else setPosMissing(id);
-        if (start == null && settings.resume && p && p[0] > 10 && p[0] < (p[1] || info.lengthSeconds) - 20) start = p[0];
+        applyPosFetched(id, p || null, tok);
+        if (p && p[0] > 10 && p[0] < (p[1] || info.lengthSeconds) - 20) start = p[0];
       } catch { }
     }
+    if (!alive()) return;
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
     player.load(info, { start: start || 0 });
@@ -301,6 +312,7 @@ export async function watch(page, m, alive) {
     if (tParam != null) player.seek(tParam);
   }
   player.setIcons();
+  if (!info.liveNow && !hasPos(id)) ensurePos(id);
 
   // started on the quick answer: the rest when the full one comes
   if (info.partial && full) full.then((f) => {
@@ -430,8 +442,8 @@ function renderInfo(page, info) {
   $(".save", box).onclick = () => saveDialog(v);
   $(".dl", box)?.addEventListener("click", () => downloadDialog(v));
   $(".more", box).onclick = (e) => {
-    const watched = isWatched(v.id);
-    popup(e.currentTarget, [
+    let watched = isWatched(v.id);
+    const seq = popup(e.currentTarget, [
       mi("queue", "playlists", $t("현재 재생목록에 추가")),
       mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
       mi("transcript", "notes", $t("스크립트 표시")),
@@ -441,23 +453,19 @@ function renderInfo(page, info) {
       mi("keys", "keyboard", $t("단축키")),
     ].join(""), async (a) => {
       if (a === "queue") queue.add(v);
-      if (a === "watched") {
-        const metaV = v.len > 0 || !player.video.duration ? v : { ...v, len: Math.floor(player.video.duration) };
-        const ok = await setWatched(metaV, !watched);
-        if (ok && W.id === v.id) {
-          W.sentMeta = false;
-          W.watchedLocked = !watched;
-          W.unwatchedAt = watched ? Math.floor(player.video.currentTime || 0) : null;
-          if (watched) W.watchedSession.delete(v.id);
-          else W.watchedSession.add(v.id);
-        }
-      }
+      if (a === "watched") await setWatched(v, !watched);
       if (a === "transcript") openPanel("transcript");
       if (a === "chapters") openPanel("chapters");
       if (a === "yt") open(`https://www.youtube.com/watch?v=${v.id}`, "_blank", "noopener");
       if (a === "loop") { player.video.loop = !player.video.loop; toast(player.video.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐")); }
       if (a === "keys") keysDialog();
     });
+    if (!info.liveNow && !hasPos(v.id)) {
+      ensurePos(v.id).then(() => {
+        const next = isWatched(v.id);
+        if (next !== watched && syncWatchedMenuItem(seq, next)) watched = next;
+      });
+    }
   };
   // dislike count (Return YouTube Dislike)
   if (settings.dislikes) {
@@ -802,9 +810,10 @@ export async function shorts(page, m, alive) {
     const nx = [...slides.keys()];
     nx.slice(nx.indexOf(id) + 1, nx.indexOf(id) + 3).forEach(prefetch);
     if (active !== s) return;
-    W.id = id; W.info = info; W.v = remember([normVideo(info)])[0]; W.sentMeta = false; W.pl = null;
+    W.id = id; W.info = info; W.v = remember([normVideo(info)])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null;
     player.next = null; player.hasPrev = false;
     await player.load(info, { start: 0 });
+    if (!hasPos(id)) ensurePos(id);
     player.video.loop = true;
     watched = 0; lastT = 0; cur = { id, info };
     const av = pickThumb(info.authorThumbnails, 88);

@@ -172,7 +172,7 @@ export function initTV() {
 
   let holdTimer = 0, holdEl = null, holdOpened = false;
   const clearHold = () => { clearTimeout(holdTimer); holdTimer = 0; holdEl = null; holdOpened = false; };
-  addEventListener("blur", () => { if (!holdOpened) clearHold(); }, true);
+  addEventListener("blur", (e) => { if (e.target === window || !holdOpened) clearHold(); }, true);
 
   addEventListener("keyup", (e) => {
     const k = e.key;
@@ -186,7 +186,8 @@ export function initTV() {
 
   addEventListener("keydown", (e) => {
     const k = e.key;
-    if (k !== "Enter" && k !== "Accept" && k !== "Select") clearHold();
+    const isConfirm = k === "Enter" || k === "Accept" || k === "Select";
+    if (!isConfirm) clearHold();
     const typing = e.target.closest?.("input,textarea,select");
     // Back button (remotes deliver Back differently per browser; Samsung Tizen sends key code 10009, LG webOS 461)
     if (k === "GoBack" || k === "BrowserBack" || k === "XF86Back" || k === "Escape" || (k === "Backspace" && !typing) || e.keyCode === 10009 || e.keyCode === 461) {
@@ -248,8 +249,15 @@ export function initTV() {
       if (!move(arrows[k]) && k === "ArrowUp") { scrollTo({ top: 0, behavior: "smooth" }); }
       return;
     }
+    if (isConfirm && holdOpened) {
+      if (e.repeat) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        return;
+      }
+      clearHold();
+    }
     const t = document.activeElement;
-    if ((k === "Enter" || k === "Accept" || k === "Select") && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show") && !document.body.classList.contains("tvfull") && t?.matches?.(".card[data-vid] .th")) {
+    if (isConfirm && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show") && !document.body.classList.contains("tvfull") && t?.matches?.(".card[data-vid] .th")) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (!e.repeat) {
         clearHold();
@@ -264,7 +272,7 @@ export function initTV() {
       }
       return;
     }
-    if ((k === "Enter" || k === "Accept" || k === "Select") && t?.matches?.("[data-tvfocus]")) { e.preventDefault(); t.click(); }
+    if (isConfirm && !e.repeat && t?.matches?.("[data-tvfocus]")) { e.preventDefault(); t.click(); }
   }, true);
 
   // first focus after a page change: watch page = the player, elsewhere = the first video

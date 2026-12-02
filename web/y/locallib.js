@@ -2,7 +2,7 @@
 // Used on public instances (HT_PUBLIC_MODE=1), where the server keeps nothing about its
 // visitors. Same paths and answers as the server's /api/p/yt/* so the rest of the app
 // doesn't need to know which one it talks to.
-import { watchedIdsFromLib, resolveWatchedLength, mergeHistoryMeta } from "./watched.js";
+import { resolveWatchedLength, mergeHistoryMeta } from "./watched.js";
 
 const KEY = "yt.library";
 const VID = /^[\w-]{11}$/, UCID = /^UC[\w-]{22}$/, PLID = /^HP[0-9a-f]{16}$/;
@@ -21,7 +21,7 @@ function save(d) {
   catch {
     // storage full: drop the oldest half of the history and try once more
     d.hist = d.hist.slice(0, Math.floor(d.hist.length / 2));
-    try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { }
+    localStorage.setItem(KEY, JSON.stringify(d));
   }
 }
 
@@ -49,6 +49,11 @@ export function cleanGroups(raw) {
 }
 const fail = (status, error) => { const e = new Error(error); e.status = status; throw e; };
 
+function delHist(d, vid) {
+  d.hist = d.hist.filter((x) => x.id !== vid);
+  delete d.pos[vid];
+}
+
 function trimPos(d) {
   const keys = Object.keys(d.pos);
   if (keys.length > 5000) keys.sort((a, c) => d.pos[a][2] - d.pos[c][2]).slice(0, keys.length - 5000).forEach((k) => delete d.pos[k]);
@@ -56,7 +61,7 @@ function trimPos(d) {
 
 export function libGet() {
   const d = load();
-  return { subs: d.subs, wl: d.wl, likes: d.likes, dislikes: d.dislikes, playlists: Object.fromEntries(Object.entries(d.playlists).map(([k, v]) => [k, summary(v)])), groups: d.groups, watched: watchedIdsFromLib(d) };
+  return { subs: d.subs, wl: d.wl, likes: d.likes, dislikes: d.dislikes, playlists: Object.fromEntries(Object.entries(d.playlists).map(([k, v]) => [k, summary(v)])), groups: d.groups };
 }
 
 export function libQuery(path, qs) {
@@ -83,7 +88,7 @@ export function libPost(path, b) {
     d.pos[vid] = [Math.floor(+b.t || 0), Math.floor(+b.len || 0), t];
     trimPos(d);
     const m = b.meta ? meta(b.meta) : null, old = d.hist.find((h) => h.id === vid);
-    if (m || old) d.hist = [mergeHistoryMeta(old, m, vid, t), ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
+    if (m || old) d.hist = [{ ...(old || {}), ...(m || {}), at: t, id: vid }, ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
   } else if (path === "sub") {
     const cid = String(b.id || "");
     if (!UCID.test(cid)) fail(400, "bad channel");
@@ -131,7 +136,7 @@ export function libPost(path, b) {
     res.playlist = summary(pl);
   } else if (path === "hist/del") {
     if (b.all) { d.hist = []; d.pos = {}; }
-    else { d.hist = d.hist.filter((x) => x.id !== String(b.id || "")); delete d.pos[String(b.id || "")]; }
+    else delHist(d, String(b.id || ""));
   } else if (path === "pos/del") {    // resume points only: the history stays
     if (b.all) d.pos = {};
     else if (Array.isArray(b.ids)) b.ids.forEach((id) => delete d.pos[String(id)]);
@@ -152,8 +157,7 @@ export function libPost(path, b) {
       d.hist = [h, ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
       Object.assign(res, { watched: true, pos: [posLen, posLen] });
     } else {
-      d.hist = d.hist.filter((x) => x.id !== vid);
-      delete d.pos[vid];
+      delHist(d, vid);
       Object.assign(res, { watched: false, pos: null });
     }
   } else if (path === "shorts/sig" || path === "shorts/reset") {

@@ -262,7 +262,10 @@ class WatchedState(unittest.TestCase):
         vid_wl, _, _, _ = self._seed_library_items()
         before = self._snapshot_non_watch()
 
-        self.assertNotIn(vid_wl, ts.ytlib_get()["watched"])
+        lib_before = ts.ytlib_get()
+        self.assertNotIn("watched", lib_before)
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_wl}), {})
+        self.assertEqual(ts.ytlib_query("/api/p/yt/hist", {})["items"], [])
 
         # Mark unwatched video as watched
         code, r = ts.ytlib_post("/api/p/yt/watched", {
@@ -273,7 +276,7 @@ class WatchedState(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(r["watched"])
         self.assertEqual(r["pos"], [600, 600])
-        self.assertIn(vid_wl, ts.ytlib_get()["watched"])
+        self.assertNotIn("watched", ts.ytlib_get())
         self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_wl}), {vid_wl: [600, 600]})
         self.assertEqual([x["id"] for x in ts.ytlib_query("/api/p/yt/hist", {})["items"]], [vid_wl])
         self.assertEqual(self._snapshot_non_watch(), before)
@@ -289,7 +292,7 @@ class WatchedState(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertFalse(r["watched"])
         self.assertIsNone(r["pos"])
-        self.assertNotIn(vid_wl, ts.ytlib_get()["watched"])
+        self.assertNotIn("watched", ts.ytlib_get())
         self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_wl}), {})
         self.assertEqual(ts.ytlib_query("/api/p/yt/hist", {})["items"], [])
         self.assertEqual(self._snapshot_non_watch(), before)
@@ -300,7 +303,7 @@ class WatchedState(unittest.TestCase):
         self.assertNotIn(vid_wl, exp2["pos"])
         self.assertEqual(exp2["hist"], [])
 
-    def test_unknown_length_partial_near_end_and_history_only_cases(self):
+    def test_unknown_length_partial_near_end_and_history_only_and_hist_del(self):
         # 1) Unknown length (len=0) uses [1, 1] in pos without storing fake len=1 in hist
         vid_short = "sssssssssss"
         code, r = ts.ytlib_post("/api/p/yt/watched", {
@@ -308,49 +311,54 @@ class WatchedState(unittest.TestCase):
         })
         self.assertEqual(code, 200)
         self.assertEqual(r["pos"], [1, 1])
-        self.assertIn(vid_short, ts.ytlib_get()["watched"])
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_short}), {vid_short: [1, 1]})
         self.assertEqual(ts.ytlib_query("/api/p/yt/hist", {})["items"][0]["len"], 0)
         ts.ytlib_post("/api/p/yt/watched", {"id": vid_short, "watched": False})
-        self.assertNotIn(vid_short, ts.ytlib_get()["watched"])
         self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_short}), {})
+        self.assertEqual(ts.ytlib_query("/api/p/yt/hist", {})["items"], [])
 
-        # 2) Partially watched (< 93%) is not in watched until explicitly marked watched (preserves len=600)
+        # 2) Partially watched (<= 93%) upgrades cleanly without losing stored metadata
         vid_part = "mmmmmmmmmmm"
         ts.ytlib_post("/api/p/yt/pos", {
             "id": vid_part, "t": 120, "len": 600, "meta": {"id": vid_part, "title": "Part Vid", "len": 600},
         })
-        self.assertNotIn(vid_part, ts.ytlib_get()["watched"])
         code, r = ts.ytlib_post("/api/p/yt/watched", {
             "id": vid_part, "watched": True, "meta": {"id": vid_part, "title": "", "len": 0},
         })
         self.assertEqual(code, 200)
         self.assertEqual(r["pos"], [600, 600])
-        self.assertIn(vid_part, ts.ytlib_get()["watched"])
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_part}), {vid_part: [600, 600]})
         hist_items = [x for x in ts.ytlib_query("/api/p/yt/hist", {})["items"] if x["id"] == vid_part]
         self.assertEqual(len(hist_items), 1)
         self.assertEqual(hist_items[0]["title"], "Part Vid")
         self.assertEqual(hist_items[0]["len"], 600)
 
-        # 3) Near-end resume progress (>= 93%) counts as watched and is cleared by mark unwatched
+        # 3) Near-end resume progress (> 93%) is cleared cleanly by mark unwatched
         vid_near = "nnnnnnnnnnn"
         ts.ytlib_post("/api/p/yt/pos", {
             "id": vid_near, "t": 580, "len": 600, "meta": {"id": vid_near, "title": "Near End", "len": 600},
         })
-        self.assertIn(vid_near, ts.ytlib_get()["watched"])
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_near}), {vid_near: [580, 600]})
         ts.ytlib_post("/api/p/yt/watched", {"id": vid_near, "watched": False})
-        self.assertNotIn(vid_near, ts.ytlib_get()["watched"])
         self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_near}), {})
         self.assertNotIn(vid_near, [x["id"] for x in ts.ytlib_query("/api/p/yt/hist", {})["items"]])
 
-        # 4) History-only imported video (in hist without pos) counts as watched and clears cleanly
+        # 4) History-only imported video (in hist without pos) clears cleanly
         vid_imp = "iiiiiiiiiii"
         d = ts._yt_load()
         d["hist"].insert(0, {"id": vid_imp, "title": "Imported", "author": "", "authorId": "", "len": 0, "published": 0, "views": 0, "at": 100})
         ts.jsave(ts._ytlib_file(), d)
-        self.assertIn(vid_imp, ts.ytlib_get()["watched"])
+        self.assertIn(vid_imp, [x["id"] for x in ts.ytlib_query("/api/p/yt/hist", {})["items"]])
         ts.ytlib_post("/api/p/yt/watched", {"id": vid_imp, "watched": False})
-        self.assertNotIn(vid_imp, ts.ytlib_get()["watched"])
         self.assertNotIn(vid_imp, [x["id"] for x in ts.ytlib_query("/api/p/yt/hist", {})["items"]])
+
+        # 5) Existing single-item /yt/hist/del shares _yt_del_hist semantics
+        vid_hd = "hhhhhhhhhhh"
+        ts.ytlib_post("/api/p/yt/watched", {"id": vid_hd, "watched": True, "meta": {"id": vid_hd, "title": "HD", "len": 90}})
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_hd}), {vid_hd: [90, 90]})
+        self.assertEqual(ts.ytlib_post("/api/p/yt/hist/del", {"id": vid_hd})[0], 200)
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid_hd}), {})
+        self.assertNotIn(vid_hd, [x["id"] for x in ts.ytlib_query("/api/p/yt/hist", {})["items"]])
 
     def test_validation_and_public_mode(self):
         for bad_id in ("", "bad", "../escape", "too_long_video_id"):
@@ -367,12 +375,15 @@ class WatchedState(unittest.TestCase):
         vid = "aaaaaaaaaaa"
         ts._req.user = "alice"
         self.assertEqual(ts.ytlib_post("/api/p/yt/watched", {"id": vid, "watched": True, "meta": {"id": vid, "title": "A", "len": 100}})[0], 200)
-        self.assertIn(vid, ts.ytlib_get()["watched"])
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid}), {vid: [100, 100]})
+        self.assertEqual([x["id"] for x in ts.ytlib_query("/api/p/yt/hist", {})["items"]], [vid])
         ts._req.user = "bob"
-        self.assertNotIn(vid, ts.ytlib_get()["watched"])
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid}), {})
+        self.assertEqual(ts.ytlib_query("/api/p/yt/hist", {})["items"], [])
         ts._req.user = "alice"
         self.assertEqual(ts.ytlib_post("/api/p/yt/watched", {"id": vid, "watched": False})[0], 200)
-        self.assertNotIn(vid, ts.ytlib_get()["watched"])
+        self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": vid}), {})
+        self.assertEqual(ts.ytlib_query("/api/p/yt/hist", {})["items"], [])
 
     def test_http_round_trip(self):
         import urllib.request
@@ -392,14 +403,14 @@ class WatchedState(unittest.TestCase):
             st, r = call("/api/p/yt/watched", {"id": vid_wl, "watched": True, "meta": {"id": vid_wl, "title": "WL Vid", "len": 600}})
             self.assertEqual((st, r["watched"], r["pos"]), (200, True, [600, 600]))
             _, lib_after_mark = call("/api/p/yt/lib")
-            self.assertIn(vid_wl, lib_after_mark["watched"])
+            self.assertNotIn("watched", lib_after_mark)
             _, pos_after_mark = call(f"/api/p/yt/pos?ids={vid_wl}")
             self.assertEqual(pos_after_mark, {vid_wl: [600, 600]})
 
             st, r = call("/api/p/yt/watched", {"id": vid_wl, "watched": False})
             self.assertEqual((st, r["watched"], r["pos"]), (200, False, None))
             _, lib_after_unmark = call("/api/p/yt/lib")
-            self.assertNotIn(vid_wl, lib_after_unmark["watched"])
+            self.assertNotIn("watched", lib_after_unmark)
             self.assertEqual([x["id"] for x in lib_after_unmark["wl"]], [vid_wl])
             self.assertEqual([x["id"] for x in lib_after_unmark["likes"]], [vid_like])
             self.assertIn(pid, lib_after_unmark["playlists"])
