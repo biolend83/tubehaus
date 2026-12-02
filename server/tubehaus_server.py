@@ -3133,9 +3133,9 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
 
 # ---- numbers and times in YouTube's texts, in the languages it writes them in ----
 _MULT = {"k": 1e3, "m": 1e6, "b": 1e9, "천": 1e3, "만": 1e4, "억": 1e8, "千": 1e3, "万": 1e4, "萬": 1e4, "亿": 1e8, "億": 1e8,
-         "mil": 1e3, "mio": 1e6, "mln": 1e6, "mrd": 1e9, "tys": 1e3, "тыс": 1e3, "млн": 1e6, "млрд": 1e9, "lakh": 1e5, "crore": 1e7,
+         "mil": 1e3, "mio": 1e6, "mln": 1e6, "mrd": 1e9, "tys": 1e3, "тыс": 1e3, "тис": 1e3, "млн": 1e6, "млрд": 1e9, "lakh": 1e5, "crore": 1e7,
          "jt": 1e6, "rb": 1e3, "bin": 1e3, "mn": 1e6, "md": 1e9}
-_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|млн|млрд|jt|rb|bin|mn|md|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
+_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|тис|млн|млрд|jt|rb|bin|mn|md|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
 
 
 def eng_count(text):
@@ -3157,12 +3157,12 @@ def eng_count(text):
 
 
 _AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye", 1),
-              (r"minute|min|분|分|minuto|минут|menit|dakika", 60),
-              (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|jam|saat", 3600),
-              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|hari|gün", 86400),
-              (r"week|주|週|周|semana|semaine|woche|недел|minggu|hafta", 7 * 86400),
-              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|bulan|ay", 30 * 86400),
-              (r"year|년|年|año|ano|an|jahr|год|лет|tahun|yıl", 365 * 86400)]
+              (r"minute|min|분|分|minuto|минут|хв|menit|dakika", 60),
+              (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat", 3600),
+              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün", 86400),
+              (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta", 7 * 86400),
+              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay", 30 * 86400),
+              (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl", 365 * 86400)]
 
 
 def eng_ago(text, now=None):
@@ -3173,6 +3173,8 @@ def eng_ago(text, now=None):
     if not m:
         return 0
     n, word = int(m.group(1)), m.group(2).lower()
+    if word == "год" and "тому" in text:  # Ukrainian "5 год тому" is hours; Russian "1 год назад" a year
+        return int((now or time.time()) - n * 3600)
     for pat, sec in _AGO_UNITS:
         if re.match(pat, word):
             return int((now or time.time()) - n * sec)
