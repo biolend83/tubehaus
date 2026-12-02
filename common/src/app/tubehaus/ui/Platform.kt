@@ -45,6 +45,15 @@ interface Platform {
     val airplay: (@Composable (Modifier) -> Unit)? get() = null
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */
     val canPip: Boolean get() = false
+    /** desktop: the window can stay over the others (Settings → System → Always on top) */
+    val canStayOnTop: Boolean get() = false
+    fun setOnTop(on: Boolean) {}
+    /** the Screenshot button: keeps the PNG the player made at [png] where this device keeps pictures, as [name],
+     *  and copies it; returns where it went, for [openScreenshot], or null when it couldn't */
+    fun saveScreenshot(png: String, name: String): String? = null
+    fun openScreenshot(at: String) {}
+    /** the screenshot message's button: the folder on the computer, the picture itself on a phone */
+    val screenshotOpen: String get() = "Open folder"
     /** the computer: the window is in picture in picture now (small, over the others) */
     val inPip: Boolean get() = false
     /** Android 12+: the system page where YouTube's addresses are switched on for this app ("Open by default") */
@@ -236,6 +245,16 @@ interface VideoPlayer {
 
     /** phones use the system volume; the desktop has a slider of its own */
     val hasVolume: Boolean get() = false
+    /** the extra buttons on the video (PlayerExtras.kt), each one where the player can do it */
+    val canScreenshot: Boolean get() = false
+    val canBoost: Boolean get() = false
+    val canPicture: Boolean get() = false
+    /** louder than 100 %: 1, 1.25, 1.5 or 2 times the volume slider */
+    fun setBoost(x: Float) {}
+    /** brightness, contrast, saturation and sharpness ([app.tubehaus.data.PictureFx]) */
+    fun setPicture(fx: app.tubehaus.data.PictureFx) {}
+    /** the frame showing now, at the video's own size, as a PNG in [path]; false when there is none */
+    suspend fun screenshot(path: String): Boolean = false
     fun setVolume(v: Float) {}
     fun setMuted(on: Boolean) {}
 

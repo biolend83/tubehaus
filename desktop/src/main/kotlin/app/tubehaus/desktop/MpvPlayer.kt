@@ -146,6 +146,7 @@ class MpvPlayer : VideoPlayer {
             o("vo", "libmpv")
             if (o("hwdec", "auto-copy-safe") < 0) o("hwdec", "auto-copy")   // GPU decoding, frames copied back for us
             o("idle", "yes"); o("keep-open", "no"); o("ytdl", "no")
+            o("volume-max", "200")   // the Boost button: up to twice the slider
             o("input-default-bindings", "no"); o("input-vo-keyboard", "no"); o("osc", "no")
             // read ahead (5 minutes, up to 150 MB, mpv's own limit) and keep the last 50 MB for seeking back.
             // It was 500 + 100 MB: all of it sits in memory, and the app took 1.5 GB on a long video (#87)
@@ -542,7 +543,7 @@ class MpvPlayer : VideoPlayer {
         holdSince = System.currentTimeMillis()
         holdFrames = true
         clearPicture()
-        set("volume", (o.volume * 100).roundToInt().toString())
+        set("volume", (o.volume * 100 * boost).roundToInt().toString())
         open(o.startMs)
     }
 
@@ -637,8 +638,43 @@ class MpvPlayer : VideoPlayer {
     override val hasVolume get() = true
     override fun setVolume(v: Float) {
         val x = v.coerceIn(0f, 1f)
-        set("volume", (x * 100).roundToInt().toString())
+        set("volume", (x * 100 * boost).roundToInt().toString())
         st.update { it.copy(volume = x) }
+    }
+
+    override val canScreenshot get() = true
+    override val canBoost get() = true
+    override val canPicture get() = true
+    /** the Boost button: the slider's volume times this (mpv goes up to 200 %, volume-max) */
+    @Volatile private var boost = 1f
+    override fun setBoost(x: Float) {
+        boost = x.coerceIn(1f, 2f)
+        set("volume", (st.value.volume * 100 * boost).roundToInt().toString())
+    }
+
+    /** the Picture button: FFmpeg's eq (brightness, contrast, saturation, gamma) and unsharp, as a video filter
+     *  (this mpv draws in software for the app, where its own brightness/contrast properties don't apply) */
+    private var vfNow = ""
+    override fun setPicture(fx: app.tubehaus.data.PictureFx) {
+        val f = mutableListOf<String>()
+        if (fx.brightness != 0 || fx.contrast != 0 || fx.saturation != 0 || fx.gamma != 0) {
+            val l = java.util.Locale.ROOT
+            f += "eq=brightness=%.3f:contrast=%.3f:saturation=%.3f:gamma=%.3f".format(l,
+                fx.brightness / 100.0 * 0.3, 1 + fx.contrast / 100.0 * 0.6, 1 + fx.saturation / 100.0, Math.pow(2.0, fx.gamma / 100.0))
+        }
+        if (fx.sharpness > 0) f += "unsharp=5:5:%.2f".format(java.util.Locale.ROOT, fx.sharpness / 100.0 * 1.5)
+        val vf = if (f.isEmpty()) "" else "lavfi=[" + f.joinToString(",") + "]"
+        if (vf == vfNow) return
+        vfNow = vf
+        set("vf", vf)
+    }
+
+    /** mpv's screenshot of the video alone (no captions), at its own size */
+    override suspend fun screenshot(path: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val p = mpv() ?: return@withContext false
+        if (stream == null) return@withContext false
+        java.io.File(path).parentFile?.mkdirs()
+        lib!!.mpv_command(p, arrayOf("screenshot-to-file", path, "video", null)) >= 0 && java.io.File(path).length() > 0
     }
 
     override fun setMuted(on: Boolean) {

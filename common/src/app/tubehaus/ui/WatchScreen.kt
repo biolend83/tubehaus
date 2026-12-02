@@ -93,6 +93,8 @@ import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun WatchScreen(app: AppState) {
@@ -131,7 +133,9 @@ fun WatchScreen(app: AppState) {
         }
         if (wide) {
             // theater mode (the desktop, T): the video across the window on black, all the rest under it (#119)
-            val theater = set.theater && !tablet
+            // followed as state (only this one setting), so the button and T switch it at once
+            val theaterOn by remember { app.store.settings.state.map { it.theater }.distinctUntilChanged() }.collectAsState(set.theater)
+            val theater = theaterOn && !tablet
             val tallest = maxHeight * 0.78f
             Column(Modifier.fillMaxSize()) {
             // the video fits the height first, narrower with black at the sides in a wide window: at the full
@@ -629,13 +633,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     }
                 }
             }
-            // how many of the votes are likes: a thin line along the bottom of the pill, as YouTube once had
-            val vt = votes?.takeIf { showVotes && it.likes + it.dislikes > 0 }
-            if (vt != null) Box(Modifier.matchParentSize().padding(start = 16.dp, end = 16.dp, bottom = 4.dp), contentAlignment = Alignment.BottomStart) {
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))) {
-                    Box(Modifier.fillMaxWidth(vt.likes.toFloat() / (vt.likes + vt.dislikes)).height(2.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)))
-                }
-            }
           }
         }
         if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
@@ -649,7 +646,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
         }
         if (has("download") && !v.live && app.platform.canDownload) item { DownloadChip(app, v) }
         if (!pb.stream?.captions.isNullOrEmpty() && !app.platform.tv) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
-        if (pb.next != null && has("next")) item { Chip(Sym.SkipNext.outline, tr("Next")) { pb.skipNext() } }
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
 }

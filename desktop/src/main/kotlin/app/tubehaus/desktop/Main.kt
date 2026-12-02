@@ -42,6 +42,7 @@ import java.awt.Frame
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
+import androidx.compose.runtime.collectAsState
 import okio.Path
 import okio.Path.Companion.toOkioPath
 import java.net.URI
@@ -162,6 +163,33 @@ class DesktopPlatform : Platform {
     // with only the video in it (libmpv draws into this window, so the video can't move to another one).
     // Leaving full screen (Esc, the button, a double click) brings the window back as it was.
     override val canPip: Boolean get() = !tv
+    override val canStayOnTop: Boolean get() = !tv
+    /** Settings → System → Always on top; picture in picture is on top anyway and leaves it as this says */
+    @Volatile var keepOnTop = false
+    override fun setOnTop(on: Boolean) {
+        keepOnTop = on
+        if (!pipOn) frame?.isAlwaysOnTop = on
+    }
+    /** Pictures › TubeHaus, and the clipboard */
+    override fun saveScreenshot(png: String, name: String): String? = runCatching {
+        val dir = File(home, "Pictures${File.separator}TubeHaus").apply { mkdirs() }
+        val out = File(dir, "$name.png")
+        File(png).copyTo(out, overwrite = true)
+        File(png).delete()
+        copyImage(out)
+        dir.path
+    }.getOrNull()
+    override fun openScreenshot(at: String) = openFolder(at)
+    private fun copyImage(file: File) {
+        runCatching {
+            val img = javax.imageio.ImageIO.read(file) ?: return
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(object : java.awt.datatransfer.Transferable {
+                override fun getTransferDataFlavors() = arrayOf(java.awt.datatransfer.DataFlavor.imageFlavor)
+                override fun isDataFlavorSupported(f: java.awt.datatransfer.DataFlavor) = f == java.awt.datatransfer.DataFlavor.imageFlavor
+                override fun getTransferData(f: java.awt.datatransfer.DataFlavor): Any = img
+            }, null)
+        }
+    }
     private var beforePip: Triple<WindowPlacement, DpSize, WindowPosition>? = null
     private var pipOn by androidx.compose.runtime.mutableStateOf(false)
     /** where the small window was moved and how big it was made (#194): the next one opens there, while TubeHaus runs */
@@ -196,7 +224,7 @@ class DesktopPlatform : Platform {
         beforePip = null
         pipOn = false
         window?.let { w -> lastPip = w.size to w.position }
-        frame?.isAlwaysOnTop = false
+        frame?.isAlwaysOnTop = keepOnTop
         frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
         window?.let { w ->
             w.placement = WindowPlacement.Floating
@@ -310,6 +338,8 @@ private fun startApp() {
     val bundled = System.getProperty("compose.application.resources.dir") ?: File("resources/windows").absolutePath
     System.setProperty("jna.library.path", if (isMac) "$bundled:/opt/homebrew/lib:/usr/local/lib:/opt/local/lib" else bundled)
     val platform = DesktopPlatform()
+    // TubeHaus already open (in the tray too): its window comes forward, and this start ends here
+    if (!SingleInstance.claim(File(platform.dataDir.toString()))) kotlin.system.exitProcess(0)
     // what nothing else plays: SABR in a small JavaScript engine of the app's own (QuickJS, no browser), its formats
     // kept in the cache while they play. TUBEHAUS_SABR=browser: the way before, a hidden Edge or Chrome page.
     app.tubehaus.engine.Sabr.dir = File(platform.cacheDir.toString(), "sabr").apply { deleteRecursively() }
@@ -359,6 +389,25 @@ private fun startApp() {
             state.store.flush()
             platform.mpv.shutdown()
             exitApplication()
+        }
+        // Settings → System → Always on top
+        val onTop = state.store.settings.state.collectAsState().value.onTop
+        androidx.compose.runtime.LaunchedEffect(onTop) { platform.setOnTop(onTop) }
+        // TubeHaus opened again: this window shows, out of the tray or the taskbar, in front of the others
+        val wake = SingleInstance.wakes.collectAsState().value
+        androidx.compose.runtime.LaunchedEffect(wake) {
+            if (wake == 0) return@LaunchedEffect
+            shown = true
+            ws.isMinimized = false
+            kotlinx.coroutines.delay(50)
+            platform.frame?.let { f ->
+                // Windows lets only the app in front bring a window forward; on top for a moment, it comes anyway
+                val top = f.isAlwaysOnTop
+                f.isAlwaysOnTop = true
+                f.toFront()
+                f.requestFocus()
+                f.isAlwaysOnTop = top
+            }
         }
         AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
             // to the tray while something plays, or always when Settings says so
@@ -434,6 +483,7 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
         ) {
             if (platform.frame !== window) {
                 platform.frame = window
+                if (platform.keepOnTop) window.isAlwaysOnTop = true
                 // AWT's sizes are the scaled ones, as Compose's dp
                 window.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
                 // until the first frame is drawn the window shows its own colour: the app's, not white
