@@ -8,6 +8,7 @@ plugins {
 }
 
 val appVersion = providers.gradleProperty("app.version").get()
+val okHttpVersion = providers.gradleProperty("okhttp.version").get()
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21
@@ -35,7 +36,7 @@ dependencies {
     implementation(compose.material3)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:$okHttpVersion")
     // QuickJS, the JavaScript engine SABR runs in (JsSabr)
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")

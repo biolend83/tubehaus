@@ -40,21 +40,12 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private val mutex = Mutex()
     private val kick = Channel<Unit>(Channel.CONFLATED)
 
-    val connected get() = store.settings.value.server.isNotEmpty()
+    val connected get() = normalize(store.settings.value.server) != null
 
     init {
         store.onQueued = { kick.trySend(Unit) }
-        // with a server connected, videos play through it (ServerVideo)
-        store.settings.value.let {
-            ServerVideo.set(it.server, it.serverUser, it.serverPass, it.serverToken)
-            ServerVideo.playVia = it.serverPlayback
-            Net.setCustomCerts(it.serverCerts, it.server)
-        }
-        scope.launch { store.settings.state.collect {
-            ServerVideo.set(it.server, it.serverUser, it.serverPass, it.serverToken)
-            ServerVideo.playVia = it.serverPlayback
-            Net.setCustomCerts(it.serverCerts, it.server)
-        } }
+        useSettings(store.settings.value)
+        scope.launch { store.settings.state.collect(::useSettings) }
         scope.launch {
             while (true) {
                 // a change: send it a little later, so a burst (a playing video saves its position
@@ -63,6 +54,19 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 if (connected) runCatching { sync(pull = !changed) }
             }
         }
+    }
+
+    private fun savedBase(s: Settings): String? {
+        val base = normalize(s.server)
+        if (base == null && s.server.isNotEmpty()) problem.value = "address"
+        return base
+    }
+
+    private fun useSettings(s: Settings) {
+        val base = savedBase(s).orEmpty()
+        ServerVideo.set(base, s.serverUser, s.serverPass, s.serverToken)
+        ServerVideo.playVia = s.serverPlayback
+        Net.setCustomCerts(s.serverCerts, base)
     }
 
     /** now, in the background: when the app comes to the front, after an import, "Sync now" */
@@ -84,7 +88,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** sends the changes that are waiting, then (if [pull]) takes the server's library */
     suspend fun sync(pull: Boolean = true) = mutex.withLock {
-        val base = store.settings.value.server.ifEmpty { return@withLock }
+        val base = savedBase(store.settings.value) ?: return@withLock
         try {
             flush(base)
             if (pull) pull(base)
@@ -167,7 +171,10 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         if (!connected) return
         scope.launch {
             runCatching {
-                mutex.withLock { pushAll(store.settings.value.server, store.settings.value) }
+                mutex.withLock {
+                    val s = store.settings.value
+                    savedBase(s)?.let { pushAll(it, s) }
+                }
                 sync()
             }
         }
@@ -253,7 +260,9 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** another person on this device: their server (or none), nothing of the last one's sync state */
     fun personChanged() {
-        problem.value = if (store.settings.value.server.isEmpty()) null else ""
+        val s = store.settings.value
+        problem.value = if (s.server.isEmpty()) null else ""
+        useSettings(s)
         syncedAt.value = 0
     }
 
@@ -279,12 +288,41 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
 
     companion object {
+        private val addressPattern = Regex("""https?://(?:\[([0-9a-fA-F:.]+)\]|[^/\[\]?#:]+)(?::([0-9]+))?(?:[/?#].*)?""")
+        private val hextet = Regex("[0-9a-fA-F]{1,4}")
+        private val octet = Regex("0|[1-9][0-9]{0,2}")
+
+        // A full IPv6 address occupies eight 16-bit groups. A single :: fills one or more groups.
+        private fun validIpv6(literal: String): Boolean {
+            val sides = literal.split("::")
+            if (sides.size > 2) return false
+            val groups = sides.filter { it.isNotEmpty() }.flatMap { it.split(':') }
+            var count = groups.size
+            for ((i, group) in groups.withIndex()) {
+                if (hextet.matches(group)) continue
+                // An IPv4 tail occupies the last two groups, even in a compressed address.
+                if (i != groups.lastIndex || !literal.endsWith(group)) return false
+                val bytes = group.split('.')
+                if (bytes.size != 4 || bytes.any { !octet.matches(it) || it.toInt() > 255 }) return false
+                count++
+            }
+            return if (sides.size == 2) count < 8 else count == 8
+        }
+
         /** "tube.example.com" or "https://tube.example.com/" → "https://tube.example.com"; null when it isn't an address */
         fun normalize(raw: String): String? {
-            var u = raw.trim().trimEnd('/')
-            if (u.isEmpty() || ' ' in u) return null
-            if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
-            return u.takeIf { Regex("^https?://[^/?#:]+(:[0-9]+)?([/?#].*)?$").matches(it) }
+            val address = raw.trim().trimEnd('/')
+            if (address.isEmpty() || ' ' in address) return null
+            val scheme = address.substringBefore("://", missingDelimiterValue = "").lowercase()
+            val u = when (scheme) {
+                "http", "https" -> scheme + address.substring(scheme.length)
+                else -> "https://$address"
+            }
+            val match = addressPattern.matchEntire(u) ?: return null
+            val literal = match.groups[1]?.value
+            val port = match.groups[2]?.value
+            if (port != null && (port.toIntOrNull() ?: 0) !in 1..65535) return null
+            return u.takeIf { literal == null || validIpv6(literal) }
         }
     }
 }

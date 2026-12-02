@@ -18,8 +18,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * server's password goes only to the server: [authFor] answers for its own addresses.
  */
 object ServerVideo {
-    @Volatile private var base = ""
-    @Volatile private var auth: String? = null
+    private data class Connection(val base: String, val auth: String?)
+    @Volatile private var connection = Connection("", null)
+    private val base get() = connection.base
 
     val on get() = base.isNotEmpty()
     /** Settings → TubeHaus server → Play videos through the server; off, videos come from YouTube on this device (#206) */
@@ -30,21 +31,36 @@ object ServerVideo {
     /** from Settings: the server's address and its login (empty when it has none) */
     @OptIn(ExperimentalEncodingApi::class)
     fun set(server: String, user: String, pass: String, token: String = "") {
-        base = server.trim().trimEnd('/')
-        auth = if (token.isNotEmpty()) "Bearer $token"
+        val auth = if (token.isNotEmpty()) "Bearer $token"
             else if (user.isNotEmpty()) "Basic " + Base64.encode("$user:$pass".encodeToByteArray()) else null
+        connection = Connection(server.trim().trimEnd('/'), auth)
     }
 
-    /** the Authorization header for [url] when it is on the server, else null */
-    fun authFor(url: String): String? {
-        val b = base
-        if (b.isEmpty() || !url.startsWith(b, ignoreCase = true)) return null
-        return if (url.length == b.length || url[b.length] == '/' || url[b.length] == '?') auth else null
+    /** The login for [url] when it is on this server. */
+    fun authFor(url: String): String? = authFor(url) { it }
+
+    /** An HTTP client supplies its wire spelling of the saved base. */
+    internal fun authFor(url: String, wireBase: (String) -> String?): String? {
+        val server = connection
+        val login = server.auth ?: return null
+        if (server.base.isEmpty()) return null
+        val base = wireBase(server.base)?.trimEnd('/') ?: return null
+        if (url.length < base.length) return null
+        if (url.length > base.length && url[base.length] != '/' && url[base.length] != '?') return null
+        return login.takeIf { url.startsWith(base) || scopeKey(url.take(base.length)) == scopeKey(base) }
+    }
+
+    private val escapedByte = Regex("%[0-9a-fA-F]{2}")
+    private fun scopeKey(prefix: String): String {
+        val path = prefix.indexOfAny(charArrayOf('/', '?', '#'), startIndex = prefix.indexOf("://") + 3)
+        if (path < 0) return prefix.lowercase()
+        // Fold only the hex spelling of escapes. An encoded slash stays within its path segment.
+        return prefix.substring(0, path).lowercase() + escapedByte.replace(prefix.substring(path)) { it.value.uppercase() }
     }
 
     private fun headers() = buildMap {
         put("Accept", "application/json")
-        auth?.let { put("Authorization", it) }
+        connection.auth?.let { put("Authorization", it) }
     }
 
     /** a phone between Wi-Fi and mobile data, or the server getting a fresh WARP address, can drop one
