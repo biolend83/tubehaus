@@ -108,7 +108,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
-    if (!app.platform.tv) Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows") else null,
+    Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
     Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
@@ -618,12 +618,13 @@ private fun SettingsRows(
             }
         }
         // ------------------------------------------------------------------ home page: what Home shows (Home2.kt HOME_PARTS)
-        if (!app.platform.tv) r.row("home", tr("Continue watching on Home") + " resume continue left off") {
+        r.row("home", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
         }
-        if (!app.platform.tv) for ((k, label) in HOME_PARTS) {
-            // the greeting is only on phones, tablets and TVs
+        for ((k, label) in HOME_PARTS) {
+            // the greeting is only on phones and tablets; a TV's Home has only the subscriptions' and the topics' rows (TvBrowse.kt)
             if (k == "greeting" && !app.platform.touch) continue
+            if (app.platform.tv && k != "subs" && k != "picked") continue
             r.row("home", tr(label) + " home shelf row") {
                 Toggle(tr(label), tr("Shown on Home"), k !in s.homeHidden) { b ->
                     set { it.copy(homeHidden = if (b) it.homeHidden - k else (it.homeHidden + k).distinct()) }
