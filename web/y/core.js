@@ -3,11 +3,13 @@ import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, 
 import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
+import { isWatchedPos, isVideoWatched, progressFraction } from "./watched.js";
 
 export const player = new Player();
 export const routes = [];        // [regex, handler]
 export const state = {
-  lib: { subs: {}, wl: [], likes: [], dislikes: [], playlists: {}, groups: [] },
+  lib: { subs: {}, wl: [], likes: [], dislikes: [], playlists: {}, groups: [], watched: [] },
+  watched: new Set(),
   libReady: null,
   route: "",
   hidden: new Set(local.get("hidden", [])),
@@ -24,7 +26,13 @@ export function blockChannel(id, name, on = true) {
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
 export function loadLib() {
-  state.libReady = lib("lib").then((d) => { if (d) state.lib = { groups: [], ...d }; renderGuideSubs(); return state.lib; }).catch(() => state.lib);
+  state.libReady = lib("lib").then((d) => {
+    if (d) state.lib = { groups: [], watched: [], ...d };
+    state.watched = new Set(state.lib.watched || []);
+    renderGuideSubs();
+    paintVideoProgress();
+    return state.lib;
+  }).catch(() => state.lib);
   return state.libReady;
 }
 export const isSub = (cid) => !!state.lib.subs[cid];
@@ -96,34 +104,122 @@ export const queue = {
   },
 };
 
-// ---------------------------------------------------------------- resume positions
+// ---------------------------------------------------------------- resume positions & watched state
 const posCache = new Map();
+export function isWatched(id) {
+  return isVideoWatched(id, posCache.get(id), state.watched);
+}
+function removeContinueItem(id) {
+  const sel = id ? `.h2-ci[data-id="${CSS.escape(id)}"]` : ".h2-ci";
+  $$(sel).forEach((it) => {
+    const row = it.closest(".h2-cont");
+    it.remove();
+    if (row && !row.querySelector(".h2-ci")) row.remove();
+  });
+}
+function paintCardProgress(c) {
+  const id = c.dataset.vid;
+  if (!id) return;
+  const watched = isWatched(id);
+  const f = progressFraction(posCache.get(id), watched);
+  c.classList.toggle("watched", watched);
+  const th = c.querySelector(".th");
+  if (!th) return;
+  let bar = th.querySelector(".resume");
+  if (f > 0.01) {
+    if (!bar) { bar = el(`<div class="resume"><i></i></div>`); th.append(bar); }
+    bar.firstElementChild.style.width = `${f * 100}%`;
+  } else {
+    bar?.remove();
+  }
+  let badgeEl = th.querySelector(".watched-badge");
+  if (watched) {
+    if (!badgeEl) th.append(el(`<span class="watched-badge">${icon("check")}<span>${$t("시청함")}</span></span>`));
+  } else {
+    badgeEl?.remove();
+  }
+}
+export function paintVideoProgress(id) {
+  const sel = id ? `.card[data-vid="${CSS.escape(id)}"]` : ".card[data-vid]";
+  $$(sel).forEach(paintCardProgress);
+  const wSel = id ? `.w-watched[data-vid="${CSS.escape(id)}"]` : ".w-watched[data-vid]";
+  $$(wSel).forEach((b) => { b.hidden = !isWatched(b.dataset.vid); });
+}
 export async function fillProgress(root) {
-  const cards = $$("[data-vid]", root).filter((c) => !c.dataset.pos);
+  await state.libReady?.catch(() => { });
+  if (root !== document && !root.isConnected) return;
+  const cards = $$(".card[data-vid]", root).filter((c) => !c.dataset.pos);
   const ids = [...new Set(cards.map((c) => c.dataset.vid))].filter((id) => !posCache.has(id));
   for (let i = 0; i < ids.length; i += 100) {
     try {
       const d = await lib("pos?ids=" + ids.slice(i, i + 100).join(","), { quiet: true });
-      for (const id of ids.slice(i, i + 100)) posCache.set(id, d[id] || null);
+      for (const id of ids.slice(i, i + 100)) {
+        const p = d[id] || null;
+        posCache.set(id, p);
+        if (p && p[1] > 0) {
+          if (isWatchedPos(p)) state.watched.add(id);
+          else state.watched.delete(id);
+        }
+      }
     } catch { break; }
   }
   for (const c of cards) {
     if (!posCache.has(c.dataset.vid)) continue; // batch failed: leave the card unmarked so the next call retries it
     c.dataset.pos = "1";
-    const p = posCache.get(c.dataset.vid);
-    if (!p || !p[1]) continue;
-    const f = p[0] / p[1] > 0.93 ? 1 : p[0] / p[1];
-    const th = c.querySelector(".th");
-    if (th && f > 0.01) th.insertAdjacentHTML("beforeend", `<div class="resume"><i style="width:${f * 100}%"></i></div>`);
+    paintCardProgress(c);
   }
 }
-export function setPosCache(id, t, len) { posCache.set(id, [t, len]); }
+export function setPosCache(id, t, len) {
+  posCache.set(id, [t, len]);
+  if (len > 0) {
+    if (isWatchedPos([t, len])) state.watched.add(id);
+    else state.watched.delete(id);
+  }
+  paintVideoProgress(id);
+}
+export function setPosMissing(id) {
+  posCache.set(id, null);
+}
 // resume points were cleared (one video, or all with no id): forget them and take their bars off the cards on screen
 export function dropPos(id) {
-  if (id) posCache.delete(id); else posCache.clear();
-  $$(id ? `[data-vid="${CSS.escape(id)}"] .resume` : "[data-vid] .resume").forEach((b) => b.remove());
+  if (id) posCache.set(id, null); else posCache.clear();
+  paintVideoProgress(id);
+}
+export function clearWatchedCache(id) {
+  if (id) {
+    posCache.set(id, null);
+    state.watched.delete(id);
+  } else {
+    posCache.clear();
+    state.watched.clear();
+  }
+  dropCache("/yt/hist");
+  paintVideoProgress(id);
+  removeContinueItem(id);
 }
 export function getPos(id) { return posCache.get(id); }
+export async function setWatched(v, on) {
+  try {
+    const r = await lib("watched", { method: "POST", body: on ? { id: v.id, watched: true, meta: metaOf(v) } : { id: v.id, watched: false } });
+    if (on) {
+      const fallbackLen = v.len > 0 ? v.len : 1;
+      const pos = r && Array.isArray(r.pos) ? r.pos : [fallbackLen, fallbackLen];
+      posCache.set(v.id, pos);
+      state.watched.add(v.id);
+      dropCache("/yt/hist");
+      paintVideoProgress(v.id);
+      removeContinueItem(v.id);
+      toast($t("시청함으로 표시했어요"));
+    } else {
+      clearWatchedCache(v.id);
+      toast($t("시청하지 않음으로 표시했어요"));
+    }
+    return true;
+  } catch (e) {
+    toast(e.message);
+    return false;
+  }
+}
 
 // ---------------------------------------------------------------- cards
 function badge(v) {
@@ -228,11 +324,18 @@ export function infinite(container, loadMore) {
 export const pageCleanup = [];
 
 // ---------------------------------------------------------------- popup menu (⋮)
+let closer = null, escCloser = null, popupAnchor = null;
 export function popup(anchor, html, onClick, { align = "right" } = {}) {
   closePopup();
+  popupAnchor = anchor;
   const p = $("#popup");
   p.innerHTML = html;
   p.className = "show";
+  $$(".mi[data-a]", p).forEach((it) => {
+    it.tabIndex = 0;
+    it.dataset.tvfocus = "";
+    it.setAttribute("role", "menuitem");
+  });
   const b = anchor.getBoundingClientRect();
   const w = p.offsetWidth, hgt = p.offsetHeight;
   let x = align === "right" ? b.right - w : b.left;
@@ -241,30 +344,64 @@ export function popup(anchor, html, onClick, { align = "right" } = {}) {
   x = Math.max(8, Math.min(innerWidth - w - 8, x));
   p.style.left = x + "px";
   p.style.top = y + "px";
+  const tv = document.documentElement.classList.contains("tv");
   p.onclick = (e) => {
     const it = e.target.closest("[data-a]");
     if (!it) return;
     e.stopPropagation();
-    closePopup();
+    closePopup(tv);
     onClick(it.dataset.a, it);
   };
+  p.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closePopup(true);
+    } else if (e.key === "Enter" || e.key === " ") {
+      const it = e.target.closest?.("[data-a]");
+      if (it) {
+        e.preventDefault();
+        e.stopPropagation();
+        it.click();
+      }
+    }
+  };
+  if (tv) p.querySelector(".mi[data-a]")?.focus({ preventScroll: true });
   setTimeout(() => {
     closer = (e) => { if (!p.contains(e.target)) closePopup(); };
+    escCloser = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closePopup(true);
+      }
+    };
     document.addEventListener("click", closer);
+    document.addEventListener("keydown", escCloser);
   }, 0);
 }
-let closer = null;
-export function closePopup() {
+export function closePopup(restoreFocus = false) {
   const p = $("#popup");
-  if (p) p.className = "";
+  const prev = popupAnchor;
+  popupAnchor = null;
+  if (p) {
+    p.className = "";
+    p.onclick = null;
+    p.onkeydown = null;
+  }
   if (closer) { document.removeEventListener("click", closer); closer = null; }
+  if (escCloser) { document.removeEventListener("keydown", escCloser); escCloser = null; }
+  if (restoreFocus && prev && prev.isConnected && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show")) {
+    prev.focus({ preventScroll: true });
+  }
 }
 export const mi = (a, ic, label) => `<div class="mi" data-a="${a}">${icon(ic)}<span>${label}</span></div>`;
 
 export function videoMenu(anchor, v, ctx = {}) {
+  const watched = isWatched(v.id);
   const items = [
     player.info && player.info.videoId !== v.id && player.mode !== "shorts" && !queue.otherList ? mi("next", "next", $t("다음에 재생")) : "",
     mi("queue", "playlists", $t("현재 재생목록에 추가")),
+    mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
     mi("wl", "later", inList("wl", v.id) ? $t("나중에 볼 동영상에서 삭제") : $t("나중에 볼 동영상에 저장")),
     mi("save", "save", $t("재생목록에 저장")),
     v.live || PUBLIC ? "" : mi("dl", "download", $t("오프라인 저장 (다운로드)")),
@@ -280,6 +417,7 @@ export function videoMenu(anchor, v, ctx = {}) {
   popup(anchor, items, async (a) => {
     if (a === "queue") queue.add(v);
     if (a === "next") queue.next(v);
+    if (a === "watched") await setWatched(v, !watched);
     if (a === "wl") setList("wl", v, !inList("wl", v.id));
     if (a === "save") saveDialog(v);
     if (a === "dl") downloadDialog(v);
@@ -299,6 +437,7 @@ export function videoMenu(anchor, v, ctx = {}) {
     }
     if (a === "unhist") {
       await lib("hist/del", { method: "POST", body: { id: v.id } }).catch(() => { });
+      clearWatchedCache(v.id);
       anchor.closest(".card")?.remove();
       toast($t("시청 기록에서 삭제됨"));
     }

@@ -1,6 +1,6 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel } from "./core.js";
+import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
 import { bgFallback } from "./avatars.js";
@@ -184,6 +184,7 @@ async function shortsShelf(box) {
     if (!list.length) return;
     box.hidden = false;
     box.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${list.map((v) => card(v, "short")).join("")}</div>`;
+    fillProgress(box);
     sessionStorage.setItem("yt.shortsCtx", JSON.stringify(list.map((v) => v.id)));
   } catch { }
 }
@@ -387,6 +388,7 @@ export async function channel(page, m, alive) {
         ${p.attachment?.imageThumbnails ? `<img class="pimg" loading="lazy" src="${esc(pickThumb(p.attachment.imageThumbnails, 600))}">` : ""}
         ${p.attachment?.type === "video" && p.attachment.videoId ? card(remember([normVideo(p.attachment)])[0], "row") : ""}
         <div class="s">${icon("like")} ${esc(p.likeCount ?? "")}</div></div></div>`).join("") || empty("chat", $t("게시물이 없어요"))}</div>`;
+      fillProgress(body);
     } catch { body.innerHTML = empty("chat", $t("게시물을 불러오지 못했어요")); }
     return;
   }
@@ -529,6 +531,7 @@ export async function subscriptions(page, m, alive) {
     const sh = $(".shorts-shelf", page);
     sh.hidden = false;
     sh.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${shorts.map((v) => card(v, "short")).join("")}</div>`;
+    fillProgress(sh);
     sessionStorage.setItem("yt.shortsCtx", JSON.stringify(shorts.map((v) => v.id)));
   }
   let i = 0;
@@ -719,6 +722,7 @@ export async function history(page, m, alive) {
   $(".clear", page).onclick = async () => {
     if (!confirm($t("모든 기기의 시청 기록을 지울까요? (이어보기 위치도 지워져요)"))) return;
     await lib("hist/del", { method: "POST", body: { all: true } });
+    clearWatchedCache();
     toast($t("시청 기록을 지웠어요"));
     restart();
   };

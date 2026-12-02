@@ -1,6 +1,6 @@
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName } from "./util.js";
-import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, getPos, pageCleanup, popup, mi } from "./core.js";
+import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, setPosMissing, getPos, isWatched, setWatched, pageCleanup, popup, mi } from "./core.js";
 import { loadPlaylist } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -11,6 +11,8 @@ const W = {
   related: [],
   sentMeta: false,
   lastSave: 0,
+  unwatchedAt: null,
+  watchedLocked: false,
   watchedSession: new Set(),
 };
 export const watchState = W;
@@ -21,8 +23,13 @@ function saveProgress(force) {
   if (!W.id || !W.v || player.live || player.info?.videoId !== W.id || W.v.id !== W.id) return;
   const now = Date.now();
   if (!force && now - W.lastSave < 9000) return;
-  W.lastSave = now;
   const t = Math.floor(v.currentTime), len = Math.floor(v.duration || W.v.len || 0);
+  if (W.watchedLocked) return;
+  if (W.unwatchedAt != null) {
+    if (force === "beacon" || Math.abs(t - W.unwatchedAt) < 3) return;
+    W.unwatchedAt = null;
+  }
+  W.lastSave = now;
   if (t < 3 && !W.sentMeta) return;
   setPosCache(W.id, t, len);
   const body = { id: W.id, t, len };
@@ -207,7 +214,7 @@ export async function watch(page, m, alive) {
   if (same) info = W.info;
   else {
     saveProgress(true);
-    W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0;
+    W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false;
     player.next = null; player.hasPrev = false;
     try {
       // the full answer when it is here already (prefetched); else the quick one, so the video starts about half
@@ -277,10 +284,12 @@ export async function watch(page, m, alive) {
   // start position: ?t= > resume point > beginning
   if (!same) {
     let start = tParam;
-    if (start == null && settings.resume && !info.liveNow) {
+    if (!info.liveNow) {
       try {
         const p = (await lib("pos?ids=" + id, { quiet: true }))[id];
-        if (p && p[0] > 10 && p[0] < (p[1] || info.lengthSeconds) - 20) start = p[0];
+        if (p) setPosCache(id, p[0], p[1]);
+        else setPosMissing(id);
+        if (start == null && settings.resume && p && p[0] > 10 && p[0] < (p[1] || info.lengthSeconds) - 20) start = p[0];
       } catch { }
     }
     player.next = nextItem()?.v || null;
@@ -377,7 +386,7 @@ function renderInfo(page, info) {
     </div>
     <div class="w-desc collapsed">
       <div class="w-dmeta"><b>${info.liveNow ? `${$t("{0}명 시청 중", fmtCount(info.viewCount))}` : fmtViews(info.viewCount)}</b> <b${pub ? ` title="${esc(exactTime(info.published))}"` : ""}>${pub ? (info.liveNow ? $t("실시간 스트리밍 시작: ") + ago(info.published) : ago(info.published)) : esc(info.publishedText || "")}</b>
-        ${pub ? `<span class="full-date">${pub.toLocaleDateString(LOCALE)}</span>` : ""}</div>
+        ${pub ? `<span class="full-date">${pub.toLocaleDateString(LOCALE)}</span>` : ""}<span class="w-watched" data-vid="${esc(v.id)}"${isWatched(v.id) ? "" : " hidden"}>${icon("check")}<span>${$t("시청함")}</span></span></div>
       <div class="w-dtext">${info.descriptionHtml ? safeHtml(info.descriptionHtml.replace(/\n/g, "<br>")) : linkify(info.description || "")}</div>
       ${player.chapters.length ? `<div class="w-dchap"><h4>${$t("챕터")}</h4><div class="chap-row">${player.chapters.map((c) => `<button data-seek="${c.start}"><span class="ct">${fmtTime(c.start)}</span><span>${esc(c.title)}</span></button>`).join("")}</div></div>` : ""}
       <div class="w-dbtns"><button class="pill ghost transcript">${$t("{0} 스크립트 표시", icon("notes"))}</button></div>
@@ -420,21 +429,36 @@ function renderInfo(page, info) {
   if (pty) pty.onclick = (e) => { const btn = e.currentTarget; import("./party.js").then((m) => m.partyMenu(btn)); };
   $(".save", box).onclick = () => saveDialog(v);
   $(".dl", box)?.addEventListener("click", () => downloadDialog(v));
-  $(".more", box).onclick = (e) => popup(e.currentTarget, [
-    mi("queue", "playlists", $t("현재 재생목록에 추가")),
-    mi("transcript", "notes", $t("스크립트 표시")),
-    player.chapters.length ? mi("chapters", "sort", $t("챕터")) : "",
-    mi("yt", "open", $t("YouTube 에서 열기")),
-    mi("loop", "loop", player.video.loop ? $t("반복 재생 끄기") : $t("반복 재생")),
-    mi("keys", "keyboard", $t("단축키")),
-  ].join(""), (a) => {
-    if (a === "queue") queue.add(v);
-    if (a === "transcript") openPanel("transcript");
-    if (a === "chapters") openPanel("chapters");
-    if (a === "yt") open(`https://www.youtube.com/watch?v=${v.id}`, "_blank", "noopener");
-    if (a === "loop") { player.video.loop = !player.video.loop; toast(player.video.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐")); }
-    if (a === "keys") keysDialog();
-  });
+  $(".more", box).onclick = (e) => {
+    const watched = isWatched(v.id);
+    popup(e.currentTarget, [
+      mi("queue", "playlists", $t("현재 재생목록에 추가")),
+      mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
+      mi("transcript", "notes", $t("스크립트 표시")),
+      player.chapters.length ? mi("chapters", "sort", $t("챕터")) : "",
+      mi("yt", "open", $t("YouTube 에서 열기")),
+      mi("loop", "loop", player.video.loop ? $t("반복 재생 끄기") : $t("반복 재생")),
+      mi("keys", "keyboard", $t("단축키")),
+    ].join(""), async (a) => {
+      if (a === "queue") queue.add(v);
+      if (a === "watched") {
+        const metaV = v.len > 0 || !player.video.duration ? v : { ...v, len: Math.floor(player.video.duration) };
+        const ok = await setWatched(metaV, !watched);
+        if (ok && W.id === v.id) {
+          W.sentMeta = false;
+          W.watchedLocked = !watched;
+          W.unwatchedAt = watched ? Math.floor(player.video.currentTime || 0) : null;
+          if (watched) W.watchedSession.delete(v.id);
+          else W.watchedSession.add(v.id);
+        }
+      }
+      if (a === "transcript") openPanel("transcript");
+      if (a === "chapters") openPanel("chapters");
+      if (a === "yt") open(`https://www.youtube.com/watch?v=${v.id}`, "_blank", "noopener");
+      if (a === "loop") { player.video.loop = !player.video.loop; toast(player.video.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐")); }
+      if (a === "keys") keysDialog();
+    });
+  };
   // dislike count (Return YouTube Dislike)
   if (settings.dislikes) {
     fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${v.id}`, { referrerPolicy: "no-referrer" }).then((r) => r.json()).then((d) => {

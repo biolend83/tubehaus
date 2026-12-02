@@ -2,6 +2,8 @@
 // Used on public instances (HT_PUBLIC_MODE=1), where the server keeps nothing about its
 // visitors. Same paths and answers as the server's /api/p/yt/* so the rest of the app
 // doesn't need to know which one it talks to.
+import { watchedIdsFromLib, resolveWatchedLength, mergeHistoryMeta } from "./watched.js";
+
 const KEY = "yt.library";
 const VID = /^[\w-]{11}$/, UCID = /^UC[\w-]{22}$/, PLID = /^HP[0-9a-f]{16}$/;
 // only our own playlist IDs ever index the playlists object (no "__proto__" and friends)
@@ -47,9 +49,14 @@ export function cleanGroups(raw) {
 }
 const fail = (status, error) => { const e = new Error(error); e.status = status; throw e; };
 
+function trimPos(d) {
+  const keys = Object.keys(d.pos);
+  if (keys.length > 5000) keys.sort((a, c) => d.pos[a][2] - d.pos[c][2]).slice(0, keys.length - 5000).forEach((k) => delete d.pos[k]);
+}
+
 export function libGet() {
   const d = load();
-  return { subs: d.subs, wl: d.wl, likes: d.likes, dislikes: d.dislikes, playlists: Object.fromEntries(Object.entries(d.playlists).map(([k, v]) => [k, summary(v)])), groups: d.groups };
+  return { subs: d.subs, wl: d.wl, likes: d.likes, dislikes: d.dislikes, playlists: Object.fromEntries(Object.entries(d.playlists).map(([k, v]) => [k, summary(v)])), groups: d.groups, watched: watchedIdsFromLib(d) };
 }
 
 export function libQuery(path, qs) {
@@ -74,10 +81,9 @@ export function libPost(path, b) {
     const vid = String(b.id || "");
     if (!VID.test(vid)) fail(400, "bad id");
     d.pos[vid] = [Math.floor(+b.t || 0), Math.floor(+b.len || 0), t];
-    const keys = Object.keys(d.pos);
-    if (keys.length > 5000) keys.sort((a, c) => d.pos[a][2] - d.pos[c][2]).slice(0, keys.length - 5000).forEach((k) => delete d.pos[k]);
+    trimPos(d);
     const m = b.meta ? meta(b.meta) : null, old = d.hist.find((h) => h.id === vid);
-    if (m || old) d.hist = [{ ...(old || {}), ...(m || {}), at: t, id: vid }, ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
+    if (m || old) d.hist = [mergeHistoryMeta(old, m, vid, t), ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
   } else if (path === "sub") {
     const cid = String(b.id || "");
     if (!UCID.test(cid)) fail(400, "bad channel");
@@ -130,6 +136,26 @@ export function libPost(path, b) {
     if (b.all) d.pos = {};
     else if (Array.isArray(b.ids)) b.ids.forEach((id) => delete d.pos[String(id)]);
     else fail(400, "bad ids");
+  } else if (path === "watched") {
+    const vid = String(b.id || "");
+    if (!VID.test(vid)) fail(400, "bad id");
+    if (typeof b.watched !== "boolean") fail(400, "bad watched");
+    if (b.watched) {
+      const m = b.meta && typeof b.meta === "object" ? meta({ ...b.meta, id: vid }) : null;
+      const oldHist = d.hist.find((h) => h.id === vid);
+      const { len, posLen } = resolveWatchedLength(m, oldHist, d.pos[vid]);
+      d.pos[vid] = [posLen, posLen, t];
+      trimPos(d);
+      const baseMeta = m || { id: vid, title: "", author: "", authorId: "", len, published: 0, views: 0 };
+      const h = mergeHistoryMeta(oldHist, baseMeta, vid, t);
+      if (len > 0 && !h.len) h.len = len;
+      d.hist = [h, ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
+      Object.assign(res, { watched: true, pos: [posLen, posLen] });
+    } else {
+      d.hist = d.hist.filter((x) => x.id !== vid);
+      delete d.pos[vid];
+      Object.assign(res, { watched: false, pos: null });
+    }
   } else if (path === "shorts/sig" || path === "shorts/reset") {
     return res;                       // no learning on public instances
   } else fail(404, "not found");
