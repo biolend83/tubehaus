@@ -22,6 +22,10 @@ object ServerVideo {
     @Volatile private var auth: String? = null
 
     val on get() = base.isNotEmpty()
+    /** Settings → TubeHaus server → Play videos through the server; off, videos come from YouTube on this device (#206) */
+    @Volatile var playVia = true
+    /** the player's videos come from the server */
+    val plays get() = on && playVia
 
     /** from Settings: the server's address and its login (empty when it has none) */
     @OptIn(ExperimentalEncodingApi::class)

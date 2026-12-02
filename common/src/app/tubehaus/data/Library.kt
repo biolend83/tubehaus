@@ -200,6 +200,8 @@ data class Settings(
     val serverPass: String = "",
     /** a sign-in from the server's page in the browser (single sign-on), used instead of a password */
     val serverToken: String = "",
+    /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
+    val serverPlayback: Boolean = true,
     /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */

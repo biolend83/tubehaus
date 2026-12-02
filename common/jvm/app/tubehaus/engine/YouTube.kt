@@ -76,7 +76,7 @@ object YouTube {
         }
         // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client, no server
         if (Sabr.only && Sabr.available) return sabr(id)
-        if (!ServerVideo.on) return liveOr(id, device(id))
+        if (!ServerVideo.plays) return liveOr(id, device(id))
         return try {
             liveOr(id, ServerVideo.stream(id))
         } catch (e: YtError) {

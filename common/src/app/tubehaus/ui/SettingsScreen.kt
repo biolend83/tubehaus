@@ -943,6 +943,9 @@ private fun ServerItems(app: AppState, open: () -> Unit) {
             else -> tr("Syncing…")
         }
         SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")), status, open)
+        Toggle(tr("Play videos through the server"), tr("Off: videos come straight from YouTube to this device, and the server keeps only your library in sync"), s.serverPlayback) { b ->
+            app.store.settings.update { it.copy(serverPlayback = b) }
+        }
         SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
             app.sync.refreshSoon()
         }
