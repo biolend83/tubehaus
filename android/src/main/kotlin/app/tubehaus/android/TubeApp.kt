@@ -194,6 +194,32 @@ class AndroidPlatform(private val app: Application) : Platform {
         get() = !tv && android.os.Build.VERSION.SDK_INT >= 26 &&
             app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
     override fun startPip() { activity?.startPip() }
+
+    /** the Screenshot button: into Pictures/TubeHaus with MediaStore (no permission needed on Android 10+), and the clipboard */
+    override fun saveScreenshot(png: String, name: String): String? = runCatching {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/TubeHaus")
+        }
+        val r = app.contentResolver
+        val uri = r.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        r.openOutputStream(uri)?.use { out -> java.io.File(png).inputStream().use { it.copyTo(out) } } ?: return null
+        java.io.File(png).delete()
+        runCatching {
+            val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newUri(r, name, uri))
+        }
+        uri.toString()
+    }.getOrNull()
+    override fun openScreenshot(at: String) {
+        runCatching {
+            app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(at), "image/png")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
+    }
+    override val screenshotOpen: String get() = "Open"
     override val linkSettings: Boolean get() = !tv && android.os.Build.VERSION.SDK_INT >= 31
     override fun openLinkSettings() {
         runCatching {

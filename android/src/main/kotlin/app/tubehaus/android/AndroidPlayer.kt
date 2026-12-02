@@ -125,7 +125,43 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val sounds = java.util.concurrent.CopyOnWriteArrayList<SoundProcessor>()
     @Volatile private var soundFx = app.tubehaus.ui.SoundFx()
     override val canSound get() = true
-    override fun setSound(fx: app.tubehaus.ui.SoundFx) { soundFx = fx; for (p in sounds) p.fx = fx }
+    override fun setSound(fx: app.tubehaus.ui.SoundFx) { heard = fx; soundFx = boosted(fx); for (p in sounds) p.fx = soundFx }
+    /** the sound settings as asked, before the Volume boost is added */
+    @Volatile private var heard = app.tubehaus.ui.SoundFx()
+    /** the Volume boost button: decibels added to the sound's gain (SoundProcessor clips what goes over) */
+    @Volatile private var boostDb = 0f
+    private fun boosted(fx: app.tubehaus.ui.SoundFx) = if (boostDb == 0f) fx else fx.copy(gainDb = fx.gainDb + boostDb)
+
+    // the extra buttons on the video (PlayerExtras.kt): Screenshot (Android 10+, saved with MediaStore) and Volume boost
+    override val canScreenshot get() = !tv && Build.VERSION.SDK_INT >= 29
+    override val canBoost get() = !tv
+    override fun setBoost(x: Float) {
+        boostDb = if (x <= 1f) 0f else (20 * kotlin.math.log10(x.toDouble())).toFloat()
+        setSound(heard)
+    }
+
+    /** the frame showing now, copied off the video surface at the video's own size (as many pixels as it shows) */
+    override suspend fun screenshot(path: String): Boolean {
+        val surface = view?.videoSurfaceView ?: return false
+        val vs = exo.videoSize
+        val w = if (vs.width > 0) vs.width else surface.width
+        val h = if (vs.height > 0) vs.height else surface.height
+        if (w <= 0 || h <= 0) return false
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val ok = runCatching {
+            when (surface) {
+                is SurfaceView -> surface.holder.surface.isValid && suspendCancellableCoroutine { c ->
+                    PixelCopy.request(surface, bmp, { r -> c.resume(r == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+                }
+                is TextureView -> surface.getBitmap(bmp) != null
+                else -> false
+            }
+        }.getOrDefault(false)
+        if (!ok) return false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { java.io.File(path).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
+        }
+    }
 
     val exo: ExoPlayer = ExoPlayer.Builder(ctx, object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
