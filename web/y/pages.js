@@ -906,7 +906,7 @@ export function settingsPage(page) {
     // the server's version at the bottom, linking to that release's notes
     if (!SERVER_VERSION) return;
     const tag = /^\d+\.\d+\.\d+$/.test(SERVER_VERSION) ? "tag/v" + SERVER_VERSION : "";
-    $(".sx-main", page)?.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="https://github.com/biolend83/tubehaus/releases/${tag}" target="_blank" rel="noopener">TubeHaus v${esc(SERVER_VERSION)}</a>`);
+    $(".sx-main", page)?.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="https://github.com/biolend83/tubehaus/releases/${tag}" target="_blank" rel="noopener">${esc($t("튜브하우스"))} v${esc(SERVER_VERSION)}</a>`);
   });
   let cur = "", raf = 0, held = 0;
   const nav = $(".sx-nav nav", page);
