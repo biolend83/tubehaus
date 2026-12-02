@@ -267,6 +267,31 @@ fun main() = runBlocking {
         }
         "300 of 300 at every piece size"
     }
+    check("import takeout history csv in pieces") {
+        val ids = (0 until 300).map { "vid" + it.toString().padStart(8, '0') }
+        val rows = ids.mapIndexed { i, id ->
+            when {
+                i % 50 == 10 -> "\"Dec 1, 2026\",https://www.youtube.com/watch?v=$id,https://www.youtube.com/watch?v=$id,,,\"Watched https://www.youtube.com/watch?v=$id\""
+                i % 50 == 20 -> "\"Dec 1, 2026\",\"Song \"\"$i\"\", Live\",https://music.youtube.com/watch?v=$id,Artist,https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw,\"Watched\n\nArtist\""
+                else -> "\"Dec 1, 2026\",\"Title, $i\",https://www.youtube.com/watch?v=$id,Rick,https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw,\"Watched Title\nRick\""
+            }
+        }
+        val nonWatch = "\"Dec 1, 2026\",\"Post\nLine\",https://www.youtube.com/post/Ugkx123,Chan,https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw,\"Viewed\""
+        val csv = "\uFEFFTimestamp (as exported),Video title,Video URL,Channel,Channel URL,Activity\r\n" +
+            nonWatch + "\r\n" + rows.joinToString("\r\n") + "\r\n"
+        require(Transfer.looksLikeHistoryCsv(csv.take(1024))) { "looksLikeHistoryCsv failed" }
+        for (size in listOf(37, 1000, 1 shl 20)) {
+            val parts = csv.chunked(size).iterator()
+            val small = Transfer.takeoutHistoryCsvCells { if (parts.hasNext()) parts.next() else null }
+            val p = Transfer.parse(small)
+            require(p.format == "takeout-history" && p.hist.map { it.id } == ids) { "pieces of $size: ${p.hist.size} of ${ids.size}" }
+            require(p.hist[10].authorId.isEmpty()) { "deleted video kept authorId" }
+            require(p.hist[20].title == "Song \"20\", Live" && p.hist[20].author == "Artist") { "music row mismatch: ${p.hist[20]}" }
+            val byKind = Transfer.takeout("history", small, "YouTube watch history.csv")
+            require(byKind.format == "takeout-history" && byKind.hist.size == ids.size) { "takeout kind failed" }
+        }
+        "300 of 300 at every piece size"
+    }
     check("profile history") {
         val dir = java.nio.file.Files.createTempDirectory("thprof").toFile()
         val s = app.tubehaus.data.Store(with(okio.Path.Companion) { dir.absolutePath.toPath() })

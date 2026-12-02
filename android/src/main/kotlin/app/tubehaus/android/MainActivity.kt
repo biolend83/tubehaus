@@ -135,11 +135,18 @@ class MainActivity : ComponentActivity() {
         val buf = CharArray(1 shl 20)
         fun piece(): String? { val got = r.read(buf); return if (got <= 0) null else String(buf, 0, got) }
         val first = piece() ?: return@use ""
-        // any Takeout activity page (watch or search history) is read in pieces, never whole
-        if ("content-cell" in first) {
-            var pending: String? = first
-            app.tubehaus.data.Transfer.takeoutHtmlCells { pending?.also { pending = null } ?: piece() }
-        } else first + r.readText()
+        // any Takeout activity page or watch history CSV is read in pieces, never whole
+        when {
+            "content-cell" in first -> {
+                var pending: String? = first
+                app.tubehaus.data.Transfer.takeoutHtmlCells { pending?.also { pending = null } ?: piece() }
+            }
+            app.tubehaus.data.Transfer.looksLikeHistoryCsv(first) -> {
+                var pending: String? = first
+                app.tubehaus.data.Transfer.takeoutHistoryCsvCells { pending?.also { pending = null } ?: piece() }
+            }
+            else -> first + r.readText()
+        }
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
