@@ -688,7 +688,7 @@ private fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false,
 
 /** The comments with a title and a close button: under the video on a phone, beside it in full screen. */
 @Composable
-fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.details, handle: Modifier = Modifier, onClose: () -> Unit) {
+fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.details, handle: Modifier = Modifier, list: androidx.compose.foundation.lazy.LazyListState? = null, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // a phone: a small grip on top, as YouTube's sheet; the header drags the panel down
         if (handle != Modifier) Box(Modifier.fillMaxWidth().then(handle).padding(top = 8.dp), contentAlignment = Alignment.Center) {
@@ -703,18 +703,19 @@ fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.de
             IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
         }
         HorizontalDivider()
-        Comments(app, token, info)
+        Comments(app, token, info, list)
     }
 }
 
 /** A scrolling list of comments that loads the next page by itself when you reach the end. */
 @Composable
-private fun Comments(app: AppState, token: String, info: Details? = app.playback.details) {
+private fun Comments(app: AppState, token: String, info: Details? = app.playback.details, list: androidx.compose.foundation.lazy.LazyListState? = null) {
     // "Top" and "Newest", as YouTube offers them; each is its own list
     val sorts = info?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
     var sorted by remember(token) { mutableStateOf(token) }
     val pager = rememberPager(sorted, { YouTube.comments(sorted) }, { YouTube.comments(it) })
-    LazyColumn(Modifier.fillMaxSize()) {
+    // a TV hands in the list's state: its remote scrolls it with up and down (TvWatch)
+    LazyColumn(Modifier.fillMaxSize(), state = list ?: androidx.compose.foundation.lazy.rememberLazyListState()) {
         if (sorts.size > 1) item("sorts") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sorts.forEachIndexed { i, (title, t) ->
