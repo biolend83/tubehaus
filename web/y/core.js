@@ -108,6 +108,7 @@ export async function fillProgress(root) {
     } catch { break; }
   }
   for (const c of cards) {
+    if (!posCache.has(c.dataset.vid)) continue; // batch failed: leave the card unmarked so the next call retries it
     c.dataset.pos = "1";
     const p = posCache.get(c.dataset.vid);
     if (!p || !p[1]) continue;
