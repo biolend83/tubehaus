@@ -507,6 +507,9 @@ private fun SettingsRows(
         if (app.near.available) r.row("player", tr("Nearby devices") + " remote tv handoff wifi cast") {
             Toggle(tr("Nearby devices"), tr("Find TubeHaus on your other devices on this Wi-Fi: carry on watching, send videos, use this as a remote"), s.nearby) { b -> set { it.copy(nearby = b) } }
         }
+        if (app.near.available && s.nearby) r.row("player", tr("Sync library") + " nearby devices wifi qr sync another device") {
+            SItem(tr("Sync library"), tr("With another device on this Wi-Fi: both get everything either has, without a server")) { dialog = "libsync" }
+        }
         if (app.near.available && s.nearAllowed.isNotEmpty()) r.row("player", tr("Forget allowed devices") + " nearby") {
             SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
         }
@@ -808,6 +811,7 @@ private fun SettingsRows(
                 dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
             )
         }
+        "libsync" -> SyncLibraryDialog(app) { dialog = null }
         "export" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Export")) },

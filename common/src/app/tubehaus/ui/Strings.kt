@@ -47,6 +47,13 @@ fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
     "Add a topic" to "주제 추가",
+    "Sync library" to "라이브러리 동기화",
+    "With another device on this Wi-Fi: both get everything either has, without a server" to "같은 Wi-Fi의 다른 기기와: 서버 없이 양쪽이 서로의 모든 것을 받아요",
+    "Both devices get everything either has: subscriptions, history, playlists, likes and Watch later. Nothing is removed. It goes straight between the two over this Wi-Fi, without a server." to "두 기기가 서로 가진 것을 모두 받아요: 구독, 시청 기록, 재생목록, 좋아요, 나중에 볼 동영상. 지워지는 건 없어요. 서버 없이 이 Wi-Fi로 두 기기 사이에서 바로 주고받아요.",
+    "Syncing with {d}. Allow it there if it asks" to "{d}와 동기화하는 중이에요. 그쪽에서 물어보면 허용해 주세요",
+    "Synced with {d}: {s} subscriptions, {h} watched videos, {p} playlists added" to "{d}와 동기화했어요: 구독 {s}개, 본 동영상 {h}개, 재생목록 {p}개 추가",
+    "Couldn't sync the library" to "라이브러리를 동기화하지 못했어요",
+    "This device on your Wi-Fi wants to sync its library with this one: both get everything either has. Allow it from now on?" to "같은 Wi-Fi의 이 기기가 라이브러리를 동기화하려고 해요: 양쪽이 서로의 모든 것을 받아요. 앞으로 허용할까요?",
     "Add all to favorites" to "모두 즐겨찾기에 추가",
     "Remove all from favorites" to "모두 즐겨찾기에서 삭제",
     "Added to favorites" to "즐겨찾기에 추가했어요",
