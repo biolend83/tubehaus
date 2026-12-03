@@ -244,6 +244,13 @@ internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab
             }
             GuideItem(if (sel) t.on else t.off, t.label, sel) { app.go(t.screen) }
         }
+        // Music's own pages, which a phone opens up from its Music tab (subTabs): here always in reach
+        GuideLine()
+        GuideHeading(tr("Music"), false) { app.go(Screen.Music) }
+        GuideItem(if (cur == Screen.Music) Sym.Home.fill else Sym.Home.outline, tr("Music home"), cur == Screen.Music) { app.go(Screen.Music) }
+        GuideItem(Sym.Search.outline, tr("Search music"), cur == Screen.MusicSearch) { app.go(Screen.MusicSearch) }
+        GuideItem(if (cur == Screen.MusicLibrary) Sym.QueueMusic.fill else Sym.QueueMusic.outline, tr("Songs and playlists"), cur == Screen.MusicLibrary) { app.go(Screen.MusicLibrary) }
+        if (app.playback.song != null) GuideItem(Sym.Album.outline, tr("Now playing"), cur == Screen.NowPlaying) { app.go(Screen.NowPlaying) }
         GuideLine()
         GuideHeading(tr("Your page"), cur == Screen.Library) { app.go(Screen.Library) }
         GuideItem(Sym.History.outline, tr("History"), cur == Screen.History) { app.go(Screen.History) }
