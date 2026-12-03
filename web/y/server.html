@@ -67,9 +67,9 @@
     try { localStorage.setItem("yt.settings", JSON.stringify(s)); } catch { }
     location.reload();
   };
+  let adminPw = "";     // the settings password: kept only in this page's memory, never in storage
   const call = async (path, body) => {
-    let pw = "";
-    try { pw = sessionStorage.getItem("th.adminpw") || ""; } catch { }
+    const pw = adminPw;
     const r = await fetch(path, {
       method: body ? "POST" : "GET", credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json", ...(pw ? { "X-Admin-Password": encodeURIComponent(pw) } : {}) },
@@ -141,7 +141,6 @@
       try {
         await call("/api/p/server/setup", { code: $("code").value, mode, username: $("u").value, password: $("p").value,
           max_accounts: $("max").value, guests: $("guests").checked, admin_password: $("apw").value, name: $("name").value });
-        try { if ($("apw").value) sessionStorage.setItem("th.adminpw", $("apw").value); } catch { }
         location.replace("/");
       } catch (ex) {
         $("err").textContent = ex.message;
@@ -259,7 +258,7 @@
       if (!$("owner").hidden) body.owner = { username: $("ou").value, password: $("op").value };
       try {
         await call("/api/p/server/settings", body);
-        if ("admin_password" in body) try { body.admin_password ? sessionStorage.setItem("th.adminpw", body.admin_password) : sessionStorage.removeItem("th.adminpw"); } catch { }
+        if ("admin_password" in body) adminPw = body.admin_password || "";
         // the page again from what the server now has (a new owner, the password asked or not, ...)
         await settingsPage();
         $("err").textContent = $t("저장했어요");
@@ -278,9 +277,9 @@
       box.innerHTML = `<h1>${$t("서버 설정")}</h1><p class="sub">${$t("설정 비밀번호를 넣어 주세요")}</p>
         <form id="f"><input id="apw" type="password" autocomplete="current-password" maxlength="200"><button class="go">${$t("열기")}</button>
         <div class="err" id="err" role="alert">${e.need === "wrong" ? esc($t("비밀번호가 맞지 않아요")) : e.need === "busy" ? esc(e.message) : ""}</div></form>`;
-      try { sessionStorage.removeItem("th.adminpw"); } catch { }
+      adminPw = "";
       $("apw").focus();
-      $("f").onsubmit = (ev) => { ev.preventDefault(); try { sessionStorage.setItem("th.adminpw", $("apw").value); } catch { } settingsPage(); };
+      $("f").onsubmit = (ev) => { ev.preventDefault(); adminPw = $("apw").value; settingsPage(); };
       return;
     }
     box.innerHTML = `<h1>${$t("서버 설정")}</h1><p class="sub">${e.need === "owner" ? esc($t("서버 주인만 설정을 바꿀 수 있어요")) : esc(e.message)}</p><p><a href="/">${$t("돌아가기")}</a></p>`;
