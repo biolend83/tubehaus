@@ -11,14 +11,16 @@ import kotlinx.coroutines.launch
 /**
  * The keyboard's media keys (play/pause, next, previous, stop) on Windows. Windows sends them to the window in
  * front, and the app's window (drawn by Compose, the picture by libmpv) doesn't answer them, so they did
- * nothing. A low-level keyboard hook on a thread of its own sees them wherever the focus is. While a video or
- * song is loaded the app answers them and keeps them from other players; otherwise they pass on untouched.
+ * nothing. A low-level keyboard hook on a thread of its own sees them. While TubeHaus is in front and a video or
+ * song is loaded the app answers them; otherwise they pass on (to its media session too, see WindowsMediaSession).
  */
 class WindowsMediaKeys(private val app: AppState) {
     private interface User32 : Library {
         fun SetWindowsHookExW(idHook: Int, fn: Hook, module: Pointer?, threadId: Int): Pointer?
         fun CallNextHookEx(hook: Pointer?, code: Int, wParam: Long, lParam: Pointer?): Long
         fun GetMessageW(msg: Pointer, window: Pointer?, min: Int, max: Int): Int
+        fun GetForegroundWindow(): Pointer?
+        fun GetWindowThreadProcessId(window: Pointer?, pid: Pointer?): Int
     }
 
     private interface Kernel32 : Library {
@@ -58,8 +60,22 @@ class WindowsMediaKeys(private val app: AppState) {
         if (key != VK_NEXT && key != VK_PREV && key != VK_STOP && key != VK_PLAY_PAUSE) return next()
         // nothing loaded: the keys stay for whatever else plays
         if (app.playback.video == null && app.playback.song == null) return next()
+        // another app in front: the keys go on to Windows, which hands them to the player that played last
+        // (TubeHaus too, through its media session); taking them here paused TubeHaus while music played elsewhere
+        if (!inFront()) return next()
         if (wParam == WM_KEYDOWN.toLong()) app.scope.launch { pressed(key) }
         return 1L                          // taken (the key's release too)
+    }
+
+    private val pid = ProcessHandle.current().pid().toInt()
+    private val pidOut = Memory(4)
+
+    /** the window in front is one of TubeHaus's own */
+    private fun inFront(): Boolean {
+        val u = user32 ?: return false
+        val w = u.GetForegroundWindow() ?: return false
+        u.GetWindowThreadProcessId(w, pidOut)
+        return pidOut.getInt(0) == pid
     }
 
     private fun pressed(key: Int) {
