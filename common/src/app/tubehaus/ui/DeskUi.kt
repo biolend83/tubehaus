@@ -125,7 +125,8 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
-    val shownQuery = (app.current as? Screen.Search)?.query ?: ""
+    // the search the open page came from: a video opened from the results keeps it in the box (the × clears it)
+    val shownQuery = (app.stack.lastOrNull { it is Screen.Search } as? Screen.Search)?.query ?: ""
     var text by remember(shownQuery) { mutableStateOf(shownQuery) }
     var focused by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
