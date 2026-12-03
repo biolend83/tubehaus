@@ -19,7 +19,7 @@ export { SB_CATS };
 // Each source: { list(info) -> [{ label, lang, url (unique), poll() -> Promise<{ cues: [[start, end, text]], done }> }] }.
 // poll() is asked again every few seconds until done, so the cues can grow while they are being made.
 export const captionSources = ((window.tubehaus ||= {}).captionSources ||= []);
-const HIGHLIGHT = "poi_highlight";
+const HIGHLIGHT = "poi_highlight", HIGHLIGHT_COLOR = "#ff1684";
 
 // ---------------------------------------------------------------- captions (WebVTT)
 function vttTime(s) {
@@ -186,7 +186,7 @@ export class Player {
     <div class="ytp-prog">
       <svg class="ytp-heat" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div class="ytp-segs"></div><div class="ytp-sbmarks"></div><div class="ytp-scrub"></div>
-      <div class="ytp-tip"><div class="ytp-tipimg"></div><div class="ytp-tipchap"></div><div class="ytp-tiptime"></div></div>
+      <div class="ytp-tip"><div class="ytp-tipimg"></div><div class="ytp-tipsb"></div><div class="ytp-tipchap"></div><div class="ytp-tiptime"></div></div>
     </div>
     <div class="ytp-bar">
       <div class="ytp-l">
@@ -337,7 +337,7 @@ export class Player {
     this.setupCaptions();
     this.syncQualityLabel();
     this.mediaSession();
-    sponsorSegments(info.videoId).then((s) => { if (this.info === info) { this.segments = s; this.drawSegs(); } });
+    sponsorSegments(info.videoId).then((s) => { if (this.info === info) { this.segments = s; this.drawSegs(); this.refreshTip?.(); } });
     if (!this.live && settings.heatmap) {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
@@ -773,7 +773,7 @@ export class Player {
       `<div class="seg" style="flex:${Math.max(0.001, (c.end - c.start) / dur)}"><i class="ld"></i><i class="hv"></i><i class="pl"></i></div>`).join("");
     this.segEls = $$(".seg", this.q(".ytp-segs"));
     this.q(".ytp-sbmarks").innerHTML = this.segments.map((s) =>
-      `<i style="left:${(s.start / dur) * 100}%;width:${s.cat === HIGHLIGHT ? "4px" : ((s.end - s.start) / dur) * 100 + "%"};background:${s.cat === HIGHLIGHT ? "#ff1684" : SB_CATS[s.cat]?.[1] || "#0f0"}"></i>`).join("");
+      `<i style="left:${(s.start / dur) * 100}%;width:${s.cat === HIGHLIGHT ? "4px" : ((s.end - s.start) / dur) * 100 + "%"};background:${s.cat === HIGHLIGHT ? HIGHLIGHT_COLOR : SB_CATS[s.cat]?.[1] || "#0f0"}"></i>`).join("");
     this.q(".ytp-prog").classList.toggle("chaptered", segs.length > 1);
     this.drawHeat();
   }
@@ -824,6 +824,7 @@ export class Player {
       return lo + Math.max(0, Math.min(1, (x - b.left) / b.width)) * (hi - lo);
     };
     const showTip = (x) => {
+      this.tipX = x;
       const t = tAt(x);
       this.hoverT = t;
       const b = pg.getBoundingClientRect();
@@ -845,12 +846,26 @@ export class Player {
       // near the peak YouTube says "Most replayed" where the chapter name would be
       const hot = this.heat && this.heat.peak != null && Math.abs(t - this.heat.peak) <= Math.max(2, (this.range()[1] || 0) * 0.012);
       this.q(".ytp-tipchap").textContent = hot ? $t("가장 많이 다시 본 장면") : ch ? ch.title : "";
+      // the SponsorBlock part under the pointer, named next to its timeline colour. Marks are painted in this.segments order,
+      // so where they overlap the last one covering the pointer is the one on top. The highlight is painted 4px wide from its
+      // start; only where no other mark is under the pointer does it also count up to 4px to its left, as it's hard to hit
+      const near = (4 / (b.width || 1)) * ((this.range()[1] - this.range()[0]) || 0);
+      const sb = this.live ? null : this.segments.filter((x) => x.cat === HIGHLIGHT ? t >= x.start && t <= x.start + near : t >= x.start && t < x.end).pop()
+        || this.segments.find((x) => x.cat === HIGHLIGHT && t >= x.start - near && t < x.start);
+      const sbEl = this.q(".ytp-tipsb");
+      if (sb) {
+        const [name, col] = sb.cat === HIGHLIGHT ? [$t("하이라이트"), HIGHLIGHT_COLOR] : SB_CATS[sb.cat] || [sb.cat, "#0f0"];
+        sbEl.innerHTML = `<i style="background:${col}"></i>${esc(name)}`;
+      }
+      sbEl.classList.toggle("on", !!sb);
       this.q(".ytp-tiptime").textContent = this.live ? "-" + fmtTime(this.range()[1] - t) : fmtTime(t);
       tip.classList.add("show");
       const w = tip.offsetWidth, x0 = Math.max(4, Math.min(b.width - w - 4, x - b.left - w / 2));
       tip.style.left = x0 + "px";
     };
     pg.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || this.scrubbing) showTip(e.clientX); });
+    // SponsorBlock segments arrive after the page: redraw an open tooltip so it names the part already under the pointer
+    this.refreshTip = () => { if (tip.classList.contains("show") && this.tipX != null) showTip(this.tipX); };
     pg.addEventListener("pointerleave", () => { if (!this.scrubbing) { tip.classList.remove("show"); this.hoverT = null; } });
     pg.addEventListener("pointerdown", (e) => {
       e.preventDefault();

@@ -381,6 +381,7 @@ export default {
  "재생바 위에 사람들이 많이 다시 본 구간을 물결 모양으로 보여줘요": "Shows a wave over the progress bar where people replay the most",
  "낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)": "Replaces clickbait titles and thumbnails with ones people fixed (dearrow.ajay.app; only the first 4 characters of the video ID are sent)",
  "하이라이트로 이동": "Jump to the highlight",
+ "하이라이트": "Highlight",
  "DeArrow 썸네일": "DeArrow thumbnails",
  "사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)": "Uses a frame people picked as the thumbnail (fetched through this server)",
  "원래 제목: {0}": "Original title: {0}",

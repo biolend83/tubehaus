@@ -381,6 +381,7 @@ export default {
  "재생바 위에 사람들이 많이 다시 본 구간을 물결 모양으로 보여줘요": "İlerleme çubuğunun üstünde en çok tekrar izlenen yerleri dalga olarak gösterir",
  "낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)": "Tık tuzağı başlık ve küçük resimleri topluluğun düzelttikleriyle değiştirir (dearrow.ajay.app; video kimliğinin yalnızca ilk 4 karakteri gönderilir)",
  "하이라이트로 이동": "Öne çıkan ana atla",
+ "하이라이트": "Öne çıkan an",
  "DeArrow 썸네일": "DeArrow küçük resimleri",
  "사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)": "Topluluğun seçtiği kareyi küçük resim yapar (bu sunucu üzerinden)",
  "원래 제목: {0}": "Orijinal başlık: {0}",

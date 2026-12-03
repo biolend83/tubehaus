@@ -381,6 +381,7 @@ export default {
  "재생바 위에 사람들이 많이 다시 본 구간을 물결 모양으로 보여줘요": "Muestra una onda sobre la barra de progreso donde la gente más repite",
  "낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)": "Cambia títulos y miniaturas clickbait por los que corrigió la comunidad (dearrow.ajay.app; solo se envían los 4 primeros caracteres del ID del vídeo)",
  "하이라이트로 이동": "Ir al momento destacado",
+ "하이라이트": "Momento destacado",
  "DeArrow 썸네일": "Miniaturas de DeArrow",
  "사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)": "Usa como miniatura el fotograma que eligió la comunidad (a través de este servidor)",
  "원래 제목: {0}": "Título original: {0}",
