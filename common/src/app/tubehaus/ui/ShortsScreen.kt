@@ -106,7 +106,9 @@ fun ShortsScreen(app: AppState) {
         loading = true
         try {
             val got = app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList())
-            list.addAll(got.filter { g -> list.none { it.id == g.id } })
+            // each Short once: the pager keys its pages by id, and the same key twice ends the app
+            val have = list.mapTo(HashSet()) { it.id }
+            list.addAll(got.filter { it.id.isNotEmpty() && have.add(it.id) })
             error = if (list.isEmpty()) tr("No Shorts found") else null
         } catch (e: Exception) {
             if (list.isEmpty()) error = e.message
@@ -162,7 +164,7 @@ fun ShortsScreen(app: AppState) {
         snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
             val v = got ?: return@collect
             if (current?.id == v.id) return@collect
-            current?.let { learnFrom(it) }
+            current?.let { runCatching { learnFrom(it) } }
             current = v
             if (page >= list.size - 4) scope.launch { more() }
             ahead(page)
@@ -202,7 +204,7 @@ fun ShortsScreen(app: AppState) {
         when {
             list.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
             list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-            else -> VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { list[it].id }) { page ->
+            else -> VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { list.getOrNull(it)?.id ?: "#$it" }) { page ->
                 val v = list[page]
                 ShortPage(app, v, streams[v.id], active = current?.id == v.id)
             }
