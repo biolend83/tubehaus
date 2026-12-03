@@ -487,23 +487,31 @@ private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close:
 }
 
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
+/**
+ * Settings → Fade watched videos: in Subscriptions, a video you've opened is drawn faded. Taken here, around
+ * the card, so it holds for every look of the list (rows, the computer's cards, big cards), not one card only
+ */
+@Composable
+fun watchedDim(app: AppState, v: Video): Boolean {
+    val on = app.store.settings.state.collectAsState().value.dimWatched
+    if (!on || app.current != Screen.Subs) return false
+    return remember(v.id, app.store) {
+        app.store.lib.state.map { l -> l.hist.any { it.id == v.id } }.distinctUntilChanged()
+    }.collectAsState(initial = app.store.lib.value.hist.any { it.id == v.id }).value
+}
+
 @Composable
 fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
     if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
-    val dimWatched = app.store.settings.state.collectAsState().value.dimWatched
-    val dimmed = if (dimWatched && app.current == Screen.Subs) remember(v.id, app.store) {
-        app.store.lib.state.map { l -> l.hist.any { it.id == v.id } }.distinctUntilChanged()
-    }.collectAsState(initial = app.store.lib.value.hist.any { it.id == v.id }).value else false
     val menu = remember { mutableStateOf(false) }
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
     val bleed = phone && LocalPlatform.current.touch
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
-        .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
-        .let { m -> if (dimmed) m.alpha(0.45f) else m }) {
+        .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
@@ -782,7 +790,7 @@ fun ItemGrid(
         // with a shelf: the first items, the shelf across, the rest
         val cut = if (shelf != null) minOf(shelfAt, list.size) else list.size
         val cell: @Composable (Int, Item) -> Unit = { i, it ->
-            Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen)) {
+            Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen).let { m -> if (it is Video && watchedDim(app, it)) m.alpha(0.45f) else m }) {
                 when (it) {
                     is Video -> if (rows) VideoRow(it, app, thumbWidth = if (big) bigThumb else 168.dp, big = big)
                         // TV: the big-screen card, which grows in a white frame when chosen
