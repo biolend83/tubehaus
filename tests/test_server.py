@@ -1102,6 +1102,14 @@ class FeedLive(unittest.TestCase):
         ts.yt_feed_live(self.CID)
         self.assertNotIn(self.CID, ts.feed_live)
         self.fake([{"videoId": "live0000001", "liveNow": True}])
+        planned = ts.live_gens([self.CID])                       # a refresh read the subscription list...
+        ts.live_forget(self.CID)                                 # ...then the channel was unsubscribed
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(2) as ex:
+            ts.yt_feed_lives([self.CID], ex, planned)
+        self.assertNotIn(self.CID, ts.feed_live)
+        ts.yt_feed_live(self.CID, planned[self.CID])             # also a new subscription's worker, after its RSS
+        self.assertNotIn(self.CID, ts.feed_live)
         ts.yt_feed_live(self.CID)                                # subscribed again: read as usual
         self.assertIn(self.CID, ts.feed_live)
 

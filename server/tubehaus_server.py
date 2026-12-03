@@ -1924,7 +1924,8 @@ def ytlib_post(path, b):
                 return 400, {"error": "bad channel"}
             if b.get("on"):
                 d["subs"][cid] = {"name": str(b.get("name") or cid)[:200], "thumb": str(b.get("thumb") or "")[:500], "at": now}
-                threading.Thread(target=lambda: (yt_feed_one(cid), yt_feed_live(cid)), daemon=True).start()
+                gen = live_gens([cid])[cid]
+                threading.Thread(target=lambda: (yt_feed_one(cid), yt_feed_live(cid, gen)), daemon=True).start()
             else:
                 d["subs"].pop(cid, None)
                 yt_feed["items"].pop(cid, None)
@@ -5799,6 +5800,12 @@ def live_forget(cid):
         live_tried.pop(cid, None)
 
 
+def live_gens(cids):
+    """each channel's generation, taken when work for it is planned (see yt_feed_live)"""
+    with feed_live_lk:
+        return {c: live_gen.get(c, 0) for c in cids}
+
+
 def live_due(cid, now=None):
     """whether the channel's Live tab should be read in this refresh"""
     s = feed_live.get(cid)
@@ -5825,12 +5832,14 @@ def live_parse(cid, videos, now=None):
 
 
 @ch_unkept
-def yt_feed_live(cid):
+def yt_feed_live(cid, gen=None):
     """reads the channel's Live tab now. Asked fresh (not from the API cache, which may answer with the
     previous state while it refreshes). A channel without one is asked again tomorrow; any other failure
-    keeps what was known, and the tab is asked again in the next refresh"""
-    with feed_live_lk:
-        gen = live_gen.get(cid, 0)
+    keeps what was known, and the tab is asked again in the next refresh. gen: the channel's generation when
+    the work was planned (before an RSS read or with a refresh's subscription list); unsubscribed since, the
+    result is thrown away"""
+    if gen is None:
+        gen = live_gens([cid])[cid]
     try:
         code, d = eng_api_now(f"/api/v1/channels/{cid}/streams", {})
     except Exception as ex:
@@ -5854,9 +5863,11 @@ def yt_feed_live(cid):
         feed_live[cid] = {"at": time.time(), "recent": recent, "live": live[:LIVE_PER_CHANNEL], "seen": seen}
 
 
-def yt_feed_lives(cids, ex):
+def yt_feed_lives(cids, ex, gens=None):
     """reads the Live tabs due among cids with the executor ex: the longest untried first, at most LIVE_ASK_MAX
-    (the rest stay due for the next refresh; a tab that failed waits behind them, not in front)"""
+    (the rest stay due for the next refresh; a tab that failed waits behind them, not in front). gens: as
+    live_gens(cids) when the channel list was read"""
+    gens = gens or live_gens(cids)
     now = time.time()
     with feed_live_lk:
         due = [c for c in dict.fromkeys(cids) if c not in live_busy and CH_GONE.get(c, 0) <= now and live_due(c, now)]
@@ -5865,7 +5876,7 @@ def yt_feed_lives(cids, ex):
         for c in due:
             live_tried[c] = now
     try:
-        list(ex.map(yt_feed_live, due))
+        list(ex.map(lambda c: yt_feed_live(c, gens.get(c, 0)), due))
     finally:
         with feed_live_lk:
             live_busy.difference_update(due)
@@ -5970,11 +5981,12 @@ def yt_feed_refresh():
     try:
         with yt_lock:            # everyone's channels: one fetch each, however many people follow it
             subs = list(dict.fromkeys(c for u in _lib_owners() for c in _yt_load(u)["subs"]))
+            gens = live_gens(subs)   # with the list: a channel unsubscribed during the refresh stays dropped
         from concurrent.futures import ThreadPoolExecutor
         _FEED_ASK["left"] = 300
         with ThreadPoolExecutor(6) as ex:
             list(ex.map(yt_feed_one, subs))
-            yt_feed_lives(subs, ex)
+            yt_feed_lives(subs, ex, gens)
         yt_feed["updated"] = time.time()
         feed_save(subs)          # before the thumbnails: slow, and they may fail
         log("ytfeed", f"refreshed {len(subs)} channels", t0, every=0)
@@ -7609,6 +7621,7 @@ def feed_for(chs):
     from concurrent.futures import ThreadPoolExecutor
     chs = list(dict.fromkeys(c for c in chs if UCID.fullmatch(c)))[:300]
     now = time.time()
+    gens = live_gens(chs)
     with load_lk:      # a channel another visitor is already fetching isn't fetched twice
         stale = [c for c in chs if now - yt_feed_at.get(c, 0) > 900 and c not in feed_busy][:60]
         feed_busy.update(stale)
@@ -7622,7 +7635,7 @@ def feed_for(chs):
             with load_lk:
                 feed_busy.difference_update(stale)
     with ThreadPoolExecutor(6) as ex:     # by when each was last read, not with the RSS batch: each gets its turn
-        yt_feed_lives(chs, ex)
+        yt_feed_lives(chs, ex, gens)
     if len(yt_feed_at) > 5000:
         for c in sorted(yt_feed_at, key=yt_feed_at.get)[:1000]:
             yt_feed_at.pop(c, None)
