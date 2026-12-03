@@ -570,7 +570,7 @@ object Transfer {
                 else -> sub(s.str)
             }
             val t = Sys.nowMs() / 1000
-            val hist = data["watch_history"].arr.mapNotNull { it.str?.takeIf { s -> VID.matches(s) } }.take(3000)
+            val hist = data["watch_history"].arr.mapNotNull { it.str?.takeIf { s -> VID.matches(s) } }.take(Watched.MAX_HIST)
                 .mapIndexed { i, id -> Meta(id, at = t - i) }
             val pls = data["playlists"].arr.mapNotNull { p ->
                 val ids = p.at("videos").arr.mapNotNull { it.str?.takeIf { s -> VID.matches(s) } }
@@ -659,7 +659,7 @@ object Transfer {
             val have = l.hist.map { it.id }.toSet()
             val newHist = p.hist.filter { it.id !in have }.distinctBy { it.id }.map { if (it.at == 0L) it.copy(at = t) else it }
             n = n.copy(hist = newHist.size)
-            val hist = (l.hist + newHist).sortedByDescending { it.at }.take(3000)
+            val hist = (l.hist + newHist).sortedByDescending { it.at }.take(Watched.MAX_HIST)
             fun add(a: List<Meta>, b: List<Meta>) = (a + b.filter { m -> a.none { it.id == m.id } }).take(5000)
             val pos = l.pos.toMutableMap()
             p.pos.forEach { (k, v) -> if ((pos[k]?.getOrNull(2) ?: -1) < v[2]) pos[k] = v }

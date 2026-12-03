@@ -353,7 +353,7 @@ class Store(dir: Path) {
             val pos = Watched.trimPos(l.pos + (v.id to listOf(seconds, length, t)))
             val old = l.hist.firstOrNull { it.id == v.id }
             val m = Watched.mergeHistoryMeta(old, v.meta(t), v.id, t)
-            l.copy(pos = pos, hist = (listOf(m) + l.hist.filter { it.id != v.id }).take(3000))
+            l.copy(pos = pos, hist = (listOf(m) + l.hist.filter { it.id != v.id }).take(Watched.MAX_HIST))
         }
         // a server keeps one history, the main profile's; another profile's stays on this device
         if (settings.value.profile.isEmpty()) push("/yt/pos", "pos:${v.id}") {

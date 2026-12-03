@@ -6,7 +6,8 @@ import app.tubehaus.engine.Video
 object Watched {
     const val RATIO = 0.93
     private const val MAX_POS = 5000
-    private const val MAX_HIST = 3000
+    /** how many videos the watch history keeps */
+    const val MAX_HIST = 20000
     private val VID = Regex("^[\\w-]{11}$")
 
     fun isValidVideoId(id: String): Boolean = VID.matches(id)
