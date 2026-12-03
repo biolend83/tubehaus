@@ -676,6 +676,9 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-tip { position: absolute; bottom: 30px; display: none; flex-direction: column; align-items: center; pointer-events: none; z-index: 3; }
 .ytp-tip.show { display: flex; }
 .ytp-tipimg { border: 2px solid #fff; border-radius: 4px; background-repeat: no-repeat; background-color: #000; display: none; }
+.ytp-tipsb { display: none; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 8px 2px 6px; border-radius: 10px; background: rgba(0,0,0,.72); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ytp-tipsb.on { display: flex; }
+.ytp-tipsb i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 .ytp-tipchap { font-size: 12px; margin-top: 4px; text-shadow: 0 0 4px #000; max-width: 200px; text-align: center; }
 .ytp-tiptime { font-size: 13px; font-weight: 500; text-shadow: 0 0 4px #000; padding: 2px 6px; }
 .ytp-bar { display: flex; justify-content: space-between; align-items: center; height: 48px; }

@@ -381,6 +381,7 @@ export default {
  "재생바 위에 사람들이 많이 다시 본 구간을 물결 모양으로 보여줘요": "Zeigt über der Fortschrittsleiste als Welle, welche Stellen am häufigsten wiederholt werden",
  "낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)": "Ersetzt Clickbait-Titel und -Thumbnails durch von der Community korrigierte (dearrow.ajay.app; nur die ersten 4 Zeichen der Video-ID werden gesendet)",
  "하이라이트로 이동": "Zum Highlight springen",
+ "하이라이트": "Highlight",
  "DeArrow 썸네일": "DeArrow-Thumbnails",
  "사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)": "Nutzt das von der Community gewählte Bild als Thumbnail (über diesen Server)",
  "원래 제목: {0}": "Originaltitel: {0}",

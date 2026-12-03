@@ -381,6 +381,7 @@ export default {
  "재생바 위에 사람들이 많이 다시 본 구간을 물결 모양으로 보여줘요": "Hiện dạng sóng trên thanh tiến trình ở những đoạn được xem lại nhiều nhất",
  "낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)": "Thay tiêu đề và ảnh thu nhỏ giật gân bằng bản do người dùng sửa (dearrow.ajay.app; chỉ gửi 4 ký tự đầu của ID video)",
  "하이라이트로 이동": "Tới đoạn nổi bật",
+ "하이라이트": "Đoạn nổi bật",
  "DeArrow 썸네일": "Ảnh thu nhỏ DeArrow",
  "사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)": "Dùng khung hình do người dùng chọn làm ảnh thu nhỏ (tải qua máy chủ này)",
  "원래 제목: {0}": "Tiêu đề gốc: {0}",
