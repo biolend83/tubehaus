@@ -291,6 +291,9 @@ data class Settings(
     val nearId: String = "",
     val nearName: String = "",
     val nearAllowed: List<String> = emptyList(),
+    /** send to TV through the server (ui/ServerCast.kt): every account on it may send videos here, not only
+     *  this one's; null is the default, on for a TV (the household's shared screen) and off elsewhere */
+    val castFromAll: Boolean? = null,
     /** channels whose new videos are saved by themselves (ui/AutoSave.kt): channel id → from when (epoch s) */
     val autoSave: Map<String, Long> = emptyMap(),
     /** extra CA / server certificates (PEM) trusted when connecting to a TubeHaus server over HTTPS,

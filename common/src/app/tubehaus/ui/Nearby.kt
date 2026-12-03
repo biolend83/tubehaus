@@ -234,8 +234,13 @@ class NearbyHub(private val app: AppState) {
 /** at the top of both apps: starts or stops it with the setting, and asks before obeying a new device */
 @Composable
 fun NearbyAsk(app: AppState) {
-    val on = app.store.settings.state.collectAsState().value.nearby
+    val s = app.store.settings.state.collectAsState().value
+    val on = s.nearby
     LaunchedEffect(on) { app.near.sync(on) }
+    // through the server: a TV connected to one always waits there for videos, another device when Nearby devices is on
+    LaunchedEffect(on, s.server, s.serverUser, s.serverPass, s.serverToken, s.castFromAll) {
+        app.serverCast.receive(app.serverCast.available && (app.platform.tv || on))
+    }
     val ask = app.near.asking ?: return
     AlertDialog(
         onDismissRequest = { app.near.answer(false) },

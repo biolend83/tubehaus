@@ -236,6 +236,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val feed = Feed(store)
     val rec = Recommender(store, feed)
     val near by lazy { NearbyHub(this) }
+    /** send to TV through the connected TubeHaus server */
+    val serverCast by lazy { ServerCast(this) }
     /** the player in use: this device's own, or a TV's while casting */
     val player by lazy { SwitchPlayer(platform.player, scope) }
     val casting by lazy { Casting(this) }

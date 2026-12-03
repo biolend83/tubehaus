@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -136,13 +137,23 @@ class Casting(private val app: AppState) {
 
     fun connect(d: CastDevice) {
         val c = caster ?: return
+        start(d, viaCaster = true) { c.connect(d) }
+    }
+
+    /** the TubeHaus app on another screen, driven through the TubeHaus server (ServerCast) */
+    fun connect(s: ServerScreen) = start(ServerLink.deviceOf(s), viaCaster = false) { ServerLink(app, s) }
+
+    /** a Google Cast link: the platform keeps running meanwhile (Android: a notification) */
+    private var viaCaster = false
+
+    private fun start(d: CastDevice, viaCaster: Boolean, make: suspend () -> CastLink) {
         picking = false
         if (link?.device?.id == d.id) return
         job?.cancel()
         job = app.scope.launch {
             connecting = d
             val l = try {
-                c.connect(d)
+                make()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -154,7 +165,8 @@ class Casting(private val app: AppState) {
             val pos = app.player.state.value.positionMs
             link?.let { leave(it, resume = false) }
             link = l
-            c.casting(d)
+            this@Casting.viaCaster = viaCaster
+            if (viaCaster) caster?.casting(d)
             app.player.target.value = l
             app.player.local.stop()
             app.playback.replay(pos)
@@ -175,7 +187,7 @@ class Casting(private val app: AppState) {
         if (link !== l) return
         val pos = l.state.value.positionMs
         link = null
-        caster?.casting(null)
+        if (viaCaster) caster?.casting(null)
         app.player.target.value = app.player.local
         l.disconnect()
         if (resume) app.playback.replay(pos, autoplay = false)
@@ -188,8 +200,17 @@ fun CastButton(app: AppState, tint: Color = Color.White, iconSize: Int = 24, pok
     // Settings → Cast button off (#57); still there while something is playing on a TV, to stop it
     if (app.store.settings.value.hideCastButton && app.casting.link == null) return
     val air = app.platform.airplay
-    if (air != null) { air(Modifier.size(48.dp)); return }
-    if (app.platform.caster == null || app.platform.tv) return
+    // TubeHaus on the account's other screens, through the TubeHaus server (ServerCast)
+    val viaServer = app.serverCast.available && !app.platform.tv
+    if (air != null) {
+        air(Modifier.size(48.dp))
+        // AirPlay's list is the system's own: the server's screens get a button of their own beside it
+        if (viaServer) IconButton(onClick = { app.casting.open(); poke() }) {
+            Icon(Sym.LiveTv.outline, tr("Play on another device"), tint = tint, modifier = Modifier.size(iconSize.dp))
+        }
+        return
+    }
+    if (app.platform.tv || (app.platform.caster == null && !viaServer)) return
     val c = app.casting
     IconButton(onClick = { c.open(); poke() }) {
         if (c.connecting != null) CircularProgressIndicator(Modifier.size(20.dp), color = tint, strokeWidth = 2.dp)
@@ -201,9 +222,13 @@ fun CastButton(app: AppState, tint: Color = Color.White, iconSize: Int = 24, pok
 @Composable
 fun CastDialog(app: AppState) {
     val c = app.casting
-    val caster = c.caster ?: return
-    val devices by caster.devices.collectAsState()
-    val scanning by caster.scanning.collectAsState()
+    // no Google Cast here (the iPhone and iPad): only the TubeHaus screens on the server
+    val caster = c.caster
+    val none = remember { MutableStateFlow(emptyList<CastDevice>()) }
+    val idle = remember { MutableStateFlow(false) }
+    val devices by (caster?.devices ?: none).collectAsState()
+    val scanning by (caster?.scanning ?: idle).collectAsState()
+    val viaServer by app.serverCast.screens.collectAsState()
     AlertDialog(
         onDismissRequest = { c.picking = false },
         title = { Text(tr("Cast to a TV")) },
@@ -229,15 +254,18 @@ fun CastDialog(app: AppState) {
                         }
                     }
                 }
+                ServerScreenRows(app) { c.connect(it) }
                 if (scanning) {
                     Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Text(tr("Looking for TVs on this Wi-Fi..."), style = MaterialTheme.typography.bodyMedium)
                     }
-                } else if (devices.isEmpty()) {
+                } else if (caster == null && viaServer.isEmpty()) {
+                    Text(tr("No other TubeHaus found. Open TubeHaus on the TV, connected to the same TubeHaus server."), style = MaterialTheme.typography.bodyMedium)
+                } else if (caster != null && devices.isEmpty() && viaServer.isEmpty()) {
                     Text(tr("No TVs found. The TV (Chromecast, Google TV or a TV with Cast built in) has to be on the same Wi-Fi as this device."), style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(
+                if (caster != null) Text(
                     tr("While casting, the video goes to the TV through this device: keep it on the same Wi-Fi, with TubeHaus open."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
@@ -246,7 +274,7 @@ fun CastDialog(app: AppState) {
         },
         confirmButton = {
             if (c.link != null) TextButton(onClick = { c.stop(); c.picking = false }) { Text(tr("Stop casting")) }
-            else TextButton(enabled = !scanning, onClick = { caster.scan() }) { Text(tr("Search again")) }
+            else if (caster != null) TextButton(enabled = !scanning, onClick = { caster.scan() }) { Text(tr("Search again")) }
         },
         dismissButton = { TextButton(onClick = { c.picking = false }) { Text(tr("Close")) } },
     )
