@@ -24,7 +24,7 @@ On the TV, the phone, the PC and the iPad. Run it on your own server, or just in
 [![Featured in selfh.st Weekly](https://img.shields.io/badge/featured%20in-selfh.st%20weekly-2ea44f)](https://selfh.st/weekly/2026-10-23/)
 [![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/GX88xUZMgm)
 
-**[⬇ Get the app](#get-the-app)** &nbsp;·&nbsp; **[🖥️ Run the server](#quick-start-docker)** &nbsp;·&nbsp; **[📖 How it works](#how-it-works)** &nbsp;·&nbsp; **[❓ FAQ](#faq)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; **English** · [한국어](README.ko.md)
+**[⬇ Get the app](#get-the-app)** &nbsp;·&nbsp; **[🖥️ Run the server](#quick-start-docker)** &nbsp;·&nbsp; **[📖 How it works](#how-it-works)** &nbsp;·&nbsp; **[❓ FAQ](#faq)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; **English** · [한국어](README.ko.md) · [Tiếng Việt](README.vi.md)
 
 <img src="docs/devices.jpg" alt="TubeHaus on Android TV, iPad and an Android phone" width="860">
 
