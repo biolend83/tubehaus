@@ -827,9 +827,9 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
-            // a computer has none: the mouse's side buttons, Alt+arrows and the side menu go back; the logo stays where
-            // the open long menu has it
-            if (depth > 1 && !app.desk) {
+            // a computer: only on a video opened from search results (back to them); elsewhere the mouse's side
+            // buttons, Alt+arrows and the side menu go back
+            if (depth > 1 && (!app.desk || page is Screen.Watch && app.stack.getOrNull(app.stack.size - 2) is Screen.Search)) {
                 IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             }
             if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
