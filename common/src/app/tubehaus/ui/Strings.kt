@@ -46,6 +46,11 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Add a topic" to "주제 추가",
+    "Add all to favorites" to "모두 즐겨찾기에 추가",
+    "Remove all from favorites" to "모두 즐겨찾기에서 삭제",
+    "Added to favorites" to "즐겨찾기에 추가했어요",
+    "Removed from favorites" to "즐겨찾기에서 삭제했어요",
     "Fill screen" to "화면 채우기",
     "Your order" to "내가 정한 순서",
     "Longest first" to "긴 영상부터",

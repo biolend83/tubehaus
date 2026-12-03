@@ -7,6 +7,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Puts the app's one player in a media session: notification, lock screen, headset buttons, background play,
@@ -15,6 +21,7 @@ import androidx.media3.session.MediaSession
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
+    private val scope = MainScope()
 
     override fun onCreate() {
         super.onCreate()
@@ -25,6 +32,12 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) })
         val car = CarLibrary(this)
         session = MediaLibrarySession.Builder(this, CarPlayer(this, tube.platform.androidPlayer.exo, car), car).setSessionActivity(open).build()
+        // the notification's heart follows what plays and what is liked, wherever it was changed
+        val app = tube.state
+        scope.launch {
+            combine(app.player.state.map { it.videoId }.distinctUntilChanged(), app.store.lib.state.map { l -> l.likes.map { it.id } }.distinctUntilChanged()) { _, _ -> car.liked() }
+                .distinctUntilChanged().collect { session?.setMediaButtonPreferences(listOf(car.likeButton())) }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -40,6 +53,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         session?.run { release() }   // the player itself belongs to the app and stays
         session = null
         super.onDestroy()
