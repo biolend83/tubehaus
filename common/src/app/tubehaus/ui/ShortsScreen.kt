@@ -116,7 +116,10 @@ fun ShortsScreen(app: AppState) {
     }
     LaunchedEffect(Unit) {
         app.shortFirst?.let { list.add(it); seeds.add(it.id); app.shortFirst = null }
-        more()
+        // opened on a channel: its next Shorts, then the usual mix
+        val have = list.mapTo(HashSet()) { it.id }
+        list.addAll(app.shortsNext.filter { it.id.isNotEmpty() && have.add(it.id) }); app.shortsNext = emptyList()
+        if (list.size < 5) more()
     }
     val pager = rememberPagerState { list.size }
     val streams = remember { mutableStateMapOf<String, Stream>() }

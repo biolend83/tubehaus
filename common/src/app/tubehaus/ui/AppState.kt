@@ -349,6 +349,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
     var shortFirst: Video? = null
+    /** the Shorts of the channel page last open (its Shorts tab), and the ones the Shorts player plays after [shortFirst] */
+    var channelShorts: List<Video> = emptyList()
+    var shortsNext: List<Video> = emptyList()
 
     fun watch(v: Video, queue: List<Video> = emptyList()) {
         // a middle click: in a window of its own
@@ -357,6 +360,11 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         if (v.short && !noShorts) {
             playback.close()
             shortFirst = v
+            // opened on a channel: that channel's next Shorts come first
+            shortsNext = if (current is Screen.Channel) {
+                val src = if (channelShorts.any { it.id == v.id }) channelShorts.dropWhile { it.id != v.id }.drop(1) else queue
+                src.filter { it.short && it.id != v.id }.take(60)
+            } else emptyList()
             // on top of where it was tapped, so Back returns there (the Shorts tab itself starts over)
             ahead.clear(); lastMove = 1
             if (current != Screen.Shorts) stack.add(Screen.Shorts)
