@@ -337,7 +337,7 @@ export class Player {
     this.setupCaptions();
     this.syncQualityLabel();
     this.mediaSession();
-    sponsorSegments(info.videoId).then((s) => { if (this.info === info) { this.segments = s; this.drawSegs(); } });
+    sponsorSegments(info.videoId).then((s) => { if (this.info === info) { this.segments = s; this.drawSegs(); this.refreshTip?.(); } });
     if (!this.live && settings.heatmap) {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
@@ -824,6 +824,7 @@ export class Player {
       return lo + Math.max(0, Math.min(1, (x - b.left) / b.width)) * (hi - lo);
     };
     const showTip = (x) => {
+      this.tipX = x;
       const t = tAt(x);
       this.hoverT = t;
       const b = pg.getBoundingClientRect();
@@ -861,6 +862,8 @@ export class Player {
       tip.style.left = x0 + "px";
     };
     pg.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || this.scrubbing) showTip(e.clientX); });
+    // SponsorBlock segments arrive after the page: redraw an open tooltip so it names the part already under the pointer
+    this.refreshTip = () => { if (tip.classList.contains("show") && this.tipX != null) showTip(this.tipX); };
     pg.addEventListener("pointerleave", () => { if (!this.scrubbing) { tip.classList.remove("show"); this.hoverT = null; } });
     pg.addEventListener("pointerdown", (e) => {
       e.preventDefault();
