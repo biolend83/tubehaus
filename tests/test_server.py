@@ -1094,6 +1094,24 @@ class FeedLive(unittest.TestCase):
         self.assertIn("UC" + "n" * 22, self.calls)               # the new channel gets its turn at once
         self.assertEqual(len(self.calls), ts.LIVE_ASK_MAX)
 
+    def test_an_older_read_finishing_last_is_dropped(self):
+        import threading as th
+        go, started = th.Event(), th.Event()
+
+        def slow(path, qs, *a, **k):                             # the first read sees the stream live, but is slow
+            started.set()
+            go.wait(5)
+            return 200, {"videos": [{"videoId": "live0000001", "liveNow": True}]}
+        ts.eng_api_now = slow
+        t = th.Thread(target=ts.yt_feed_live, args=(self.CID,))
+        t.start()
+        started.wait(5)
+        self.fake([])                                            # a later read: the stream has ended
+        ts.yt_feed_live(self.CID)
+        go.set()
+        t.join(5)
+        self.assertEqual(ts.feed_live[self.CID]["live"], [])     # the ended stream doesn't come back
+
     def test_a_read_finishing_after_unsubscribe_is_dropped(self):
         def api(path, qs, *a, **k):
             ts.live_forget(self.CID)                             # unsubscribed while the tab was being read

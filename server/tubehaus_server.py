@@ -5786,6 +5786,8 @@ feed_live_lk = threading.Lock()
 live_busy = set()             # Live tabs being read now (public mode: two visitors may share channels)
 live_tried = {}               # cid -> last attempt, read or failed: the order in which due tabs get their turn
 live_gen = {}                 # cid -> bumped when the channel is dropped: a read still running then is thrown away
+live_seq = {"n": 0}           # each Live-tab read is numbered when it starts...
+live_done = {}                # ...cid -> the number of the read last kept: an older read finishing later is stale
 LIVE_RECENT = 30 * 86400
 LIVE_OTHER_EVERY = 86400
 LIVE_ASK_MAX = 40
@@ -5798,6 +5800,7 @@ def live_forget(cid):
         live_gen[cid] = live_gen.get(cid, 0) + 1
         feed_live.pop(cid, None)
         live_tried.pop(cid, None)
+        live_done.pop(cid, None)
 
 
 def live_gens(cids):
@@ -5840,6 +5843,9 @@ def yt_feed_live(cid, gen=None):
     result is thrown away"""
     if gen is None:
         gen = live_gens([cid])[cid]
+    with feed_live_lk:
+        live_seq["n"] += 1
+        seq = live_seq["n"]
     try:
         code, d = eng_api_now(f"/api/v1/channels/{cid}/streams", {})
     except Exception as ex:
@@ -5848,13 +5854,15 @@ def yt_feed_live(cid, gen=None):
         log("ytfeed", f"{cid} live tab FAIL {code} {str((d or {}).get('error'))[:100]}")
         if code == 404:
             with feed_live_lk:
-                if live_gen.get(cid, 0) == gen:
+                if live_gen.get(cid, 0) == gen and seq > live_done.get(cid, 0):
+                    live_done[cid] = seq
                     feed_live[cid] = {"at": time.time(), "recent": False, "live": [], "seen": {}}
         return
     live, recent = live_parse(cid, d.get("videos"))
     with feed_live_lk:
-        if live_gen.get(cid, 0) != gen:          # unsubscribed meanwhile
+        if live_gen.get(cid, 0) != gen or seq < live_done.get(cid, 0):   # unsubscribed, or a later read is in
             return
+        live_done[cid] = seq
         # a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
         old = (feed_live.get(cid) or {}).get("seen") or {}
         seen = {e["id"]: old.get(e["id"], e["published"]) for e in live}
