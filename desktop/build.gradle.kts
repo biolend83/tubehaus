@@ -51,12 +51,10 @@ compose.desktop {
     application {
         mainClass = "app.tubehaus.desktop.MainKt"
         // -Dsun.awt.noerasebackground: Windows doesn't paint a growing window white before the app draws it
-        // memory: the heap starts small and gives back what it doesn't use (G1 checks once a minute when idle),
-        // and the JIT keeps a smaller code cache; strings that repeat (titles, ids) are kept once
-        jvmArgs += listOf(
-            "-Xmx512m", "-Xms32m", "-XX:G1PeriodicGCInterval=60000", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
-            "-XX:ReservedCodeCacheSize=96m", "-XX:+UseStringDeduplication", "-Dsun.awt.noerasebackground=true",
-        )
+        // memory: the heap starts small and, when the app idles, G1 gives back what it doesn't use (a light
+        // concurrent check every two minutes). Tighter settings (a capped JIT code cache, a heap kept small with
+        // MaxHeapFreeRatio, string deduplication) made playback stutter, so they are left at the JVM's defaults
+        jvmArgs += listOf("-Xmx512m", "-Xms64m", "-XX:G1PeriodicGCInterval=120000", "-Dsun.awt.noerasebackground=true")
         nativeDistributions {
             // only the formats of the system it is built on (Compose refuses e.g. AppImage on macOS)
             val os = System.getProperty("os.name")
