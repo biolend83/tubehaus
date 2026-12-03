@@ -38,6 +38,9 @@ jobs:
       - name: DASH capability tests
         run: node tests/test_dash_capabilities.mjs
 
+      - name: Watched state tests
+        run: node tests/test_watched.mjs
+
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py
 

@@ -1831,6 +1831,36 @@ def _yt_meta(v):
     return out if re.fullmatch(r"[\w-]{11}", out["id"]) else None
 
 
+def _yt_del_hist(d, vid):
+    d["hist"] = [x for x in d["hist"] if x["id"] != vid]
+    d["pos"].pop(vid, None)
+
+
+def _yt_merge_meta(old, meta, vid, now):
+    h = dict(old or {})
+    for k, v in (meta or {}).items():
+        if k in ("title", "author", "authorId"):
+            if v or not h.get(k):
+                h[k] = v
+        elif k in ("len", "published", "views"):
+            if (v or 0) > 0 or not h.get(k):
+                h[k] = v
+        elif k == "live":
+            if v:
+                h["live"] = True
+        else:
+            h[k] = v
+    h["id"] = vid
+    h["at"] = now
+    return h
+
+
+def _yt_trim_pos(d):
+    if len(d["pos"]) > 5000:
+        for k in sorted(d["pos"], key=lambda k: d["pos"][k][2])[:len(d["pos"]) - 5000]:
+            del d["pos"][k]
+
+
 def _pl_summary(pl):
     items = pl.get("items", [])
     return {"title": pl.get("title", ""), "count": len(items), "first": items[0]["id"] if items else None,
@@ -1910,9 +1940,7 @@ def ytlib_post(path, b):
                 return 400, {"error": "bad id"}
             t, ln = int(b.get("t") or 0), int(b.get("len") or 0)
             d["pos"][vid] = [t, ln, now]
-            if len(d["pos"]) > 5000:
-                for k in sorted(d["pos"], key=lambda k: d["pos"][k][2])[:len(d["pos"]) - 5000]:
-                    del d["pos"][k]
+            _yt_trim_pos(d)
             meta = _yt_meta(b.get("meta")) if b.get("meta") else None
             old = next((h for h in d["hist"] if h["id"] == vid), None)
             if meta or old:
@@ -2005,9 +2033,7 @@ def ytlib_post(path, b):
             if b.get("all"):
                 d["hist"], d["pos"] = [], {}
             else:
-                vid = str(b.get("id", ""))
-                d["hist"] = [x for x in d["hist"] if x["id"] != vid]
-                d["pos"].pop(vid, None)
+                _yt_del_hist(d, str(b.get("id", "")))
         elif path.endswith("/yt/pos/del"):          # resume points only (Home's "Resume playback"): the history stays
             if b.get("all"):
                 d["pos"] = {}
@@ -2017,6 +2043,35 @@ def ytlib_post(path, b):
                     return 400, {"error": "bad ids"}
                 for vid in ids:
                     d["pos"].pop(str(vid), None)
+        elif path.endswith("/yt/watched"):
+            vid = str(b.get("id") or "")
+            if not re.fullmatch(r"[\w-]{11}", vid):
+                return 400, {"error": "bad id"}
+            on = b.get("watched")
+            if not isinstance(on, bool):
+                return 400, {"error": "bad watched"}
+            if on:
+                raw_meta = b.get("meta")
+                meta = _yt_meta({**raw_meta, "id": vid}) if isinstance(raw_meta, dict) else None
+                old_hist = next((h for h in d["hist"] if h["id"] == vid), None)
+                old_pos = d["pos"].get(vid)
+                old_pos_len = int(old_pos[1] or 0) if isinstance(old_pos, list) and len(old_pos) >= 2 else 0
+                ln = (meta["len"] if meta and meta["len"] > 0
+                      else int(old_hist.get("len") or 0) if old_hist and int(old_hist.get("len") or 0) > 0
+                      else old_pos_len if old_pos_len > 1
+                      else 0)
+                pos_len = ln if ln > 0 else 1
+                d["pos"][vid] = [pos_len, pos_len, now]
+                _yt_trim_pos(d)
+                base_meta = meta or {"id": vid, "title": "", "author": "", "authorId": "", "len": ln, "published": 0, "views": 0}
+                h = _yt_merge_meta(old_hist, base_meta, vid, now)
+                if ln > 0 and not h.get("len"):
+                    h["len"] = ln
+                d["hist"] = ([h] + [x for x in d["hist"] if x["id"] != vid])[:3000]
+                res.update(watched=True, pos=[pos_len, pos_len])
+            else:
+                _yt_del_hist(d, vid)
+                res.update(watched=False, pos=None)
         else:
             return 404, {"error": "not found"}
         jsave(_ytlib_file(), d)

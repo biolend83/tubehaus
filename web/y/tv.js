@@ -3,7 +3,7 @@
 // On the watch page the player fills the screen: left/right = 10 s, OK = play/pause, down = into the control bar.
 import { $t } from "./i18n.js";
 import { $, $$, settings, toast, icon } from "./util.js";
-import { player, state, prefetch, closePopup } from "./core.js";
+import { player, state, prefetch, closePopup, known, videoMenu } from "./core.js";
 
 const UA = navigator.userAgent;
 export function isTV() {
@@ -84,13 +84,22 @@ function focusEl(el) {
 // close the top layer first; with nothing left to close go back. On the first screen return "exit" (the TV app quits)
 function back() {
   if ($("#modal")?.classList.contains("show")) { $("#modal").className = ""; $("#modal").innerHTML = ""; return "ok"; }
-  if ($("#popup")?.classList.contains("show")) { closePopup(); return "ok"; }
+  if ($("#popup")?.classList.contains("show")) { closePopup(true); return "ok"; }
   if (player.root.querySelector(".ytp-menu.show")) { player.closeMenu(); (player.root.querySelector(".b-set") || player.root).focus(); player.showCtl(true); return "ok"; }
   if (inBar()) { player.root.focus(); player.autoHide(); return "ok"; }
   if (document.body.classList.contains("guide-open")) { document.body.classList.remove("guide-open"); return "ok"; }
   if (document.fullscreenElement) { document.exitFullscreen(); return "ok"; }
   if (history.state?.k && history.state.k !== "first") { history.back(); return "ok"; }
   return "exit";
+}
+function openCardMenu(el) {
+  const card = el?.closest?.(".card[data-vid]");
+  if (!card) return false;
+  const v = known.get(card.dataset.vid);
+  if (!v) return false;
+  const ctx = card.closest("[data-ctx]")?.dataset || {};
+  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
+  return true;
 }
 // the TubeHaus TV app (Android) calls this when the remote's Back is pressed
 window.__tvBack = back;
@@ -161,8 +170,24 @@ export function initTV() {
   // back to the lists stops the video (no small corner player on a TV)
   if (settings.miniplayer) settings.miniplayer = false;
 
+  let holdTimer = 0, holdEl = null, holdOpened = false;
+  const clearHold = () => { clearTimeout(holdTimer); holdTimer = 0; holdEl = null; holdOpened = false; };
+  addEventListener("blur", (e) => { if (e.target === window || !holdOpened) clearHold(); }, true);
+
+  addEventListener("keyup", (e) => {
+    const k = e.key;
+    if (k !== "Enter" && k !== "Accept" && k !== "Select") return;
+    if (!holdEl && !holdOpened) return;
+    const t = holdEl, opened = holdOpened;
+    clearHold();
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!opened && t && document.activeElement === t && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show")) t.click();
+  }, true);
+
   addEventListener("keydown", (e) => {
     const k = e.key;
+    const isConfirm = k === "Enter" || k === "Accept" || k === "Select";
+    if (!isConfirm) clearHold();
     const typing = e.target.closest?.("input,textarea,select");
     // Back button (remotes deliver Back differently per browser; Samsung Tizen sends key code 10009, LG webOS 461)
     if (k === "GoBack" || k === "BrowserBack" || k === "XF86Back" || k === "Escape" || (k === "Backspace" && !typing) || e.keyCode === 10009 || e.keyCode === 461) {
@@ -186,8 +211,14 @@ export function initTV() {
       if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); e.target.blur(); move(arrows[k]); }
       return;
     }
-    // the remote's menu (≡) button = settings menu
-    if ((k === "ContextMenu" || k === "Menu") && player.info) { e.preventDefault(); e.stopImmediatePropagation(); player.showCtl(true); player.openMenu("main"); return; }
+    // the remote's menu (≡) button: card overflow menu when a card is focused, else player settings menu
+    if (k === "ContextMenu" || k === "Menu" || e.keyCode === 457) {
+      if (!$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show") && !document.body.classList.contains("tvfull") && openCardMenu(document.activeElement)) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        return;
+      }
+      if (player.info) { e.preventDefault(); e.stopImmediatePropagation(); player.showCtl(true); player.openMenu("main"); return; }
+    }
     // on the (full-page) video, if focus slipped out of the player, bring it back
     if (state.route === "watch" && document.body.classList.contains("tvfull") && player.info && !player.root.contains(document.activeElement)
         && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show")) {
@@ -218,7 +249,30 @@ export function initTV() {
       if (!move(arrows[k]) && k === "ArrowUp") { scrollTo({ top: 0, behavior: "smooth" }); }
       return;
     }
-    if (k === "Enter" && document.activeElement?.matches?.("[data-tvfocus]")) { e.preventDefault(); document.activeElement.click(); }
+    if (isConfirm && holdOpened) {
+      if (e.repeat) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        return;
+      }
+      clearHold();
+    }
+    const t = document.activeElement;
+    if (isConfirm && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show") && !document.body.classList.contains("tvfull") && t?.matches?.(".card[data-vid] .th")) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!e.repeat) {
+        clearHold();
+        holdEl = t;
+        holdTimer = setTimeout(() => {
+          holdTimer = 0;
+          if (document.activeElement === t) {
+            holdOpened = true;
+            if (!openCardMenu(t)) holdOpened = false;
+          }
+        }, 450);
+      }
+      return;
+    }
+    if (isConfirm && !e.repeat && t?.matches?.("[data-tvfocus]")) { e.preventDefault(); t.click(); }
   }, true);
 
   // first focus after a page change: watch page = the player, elsewhere = the first video
