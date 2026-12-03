@@ -2,6 +2,8 @@ package app.tubehaus.engine
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,7 +37,7 @@ object Net {
 
     /** the certificates trusted, besides the system's, for the server at [server] (its address as in the settings) */
     fun setCustomCerts(pems: List<String>, server: String) {
-        val host = runCatching { java.net.URI(server.trim()).host?.trim('[', ']')?.lowercase() }.getOrNull()
+        val host = server.toHttpUrlOrNull()?.host
         val cf = CertificateFactory.getInstance("X.509")
         val certs = pems.flatMap { pem ->
             runCatching { cf.generateCertificates(ByteArrayInputStream(pem.toByteArray(Charsets.UTF_8))).filterIsInstance<X509Certificate>() }.getOrDefault(emptyList())
@@ -49,11 +51,16 @@ object Net {
         }.getOrNull()
     }
 
+    // DNS subjectAltNames spell wildcards in ASCII. Literal peers and names use the transport's IDN and IPv6 spelling.
+    private fun tlsHost(name: String): String? = if (name.startsWith("*.")) name.lowercase() else {
+        runCatching { HttpUrl.Builder().scheme("https").host(name).build().host }.getOrNull()
+    }
+
     /** whether [leaf] is a certificate for [c]'s host (its names), and the connection ([peer]) goes there when known */
     private fun forServer(c: Custom, leaf: X509Certificate?, peer: String?): Boolean {
         if (leaf == null) return false
-        if (peer != null && !peer.equals(c.host, true)) return false
-        val names = runCatching { leaf.subjectAlternativeNames?.mapNotNull { (it.getOrNull(1) as? String)?.lowercase() } }.getOrNull().orEmpty()
+        if (peer != null && tlsHost(peer) != c.host) return false
+        val names = runCatching { leaf.subjectAlternativeNames?.mapNotNull { (it.getOrNull(1) as? String)?.let(::tlsHost) } }.getOrNull().orEmpty()
         return names.any { n -> n == c.host || (n.startsWith("*.") && c.host.endsWith(n.substring(1)) && c.host.count { it == '.' } == n.count { it == '.' }) }
     }
 
@@ -95,6 +102,12 @@ object Net {
         init(null, arrayOf(trustManager), null)
     }.socketFactory
 
+    private fun serverAuth(url: HttpUrl): String? =
+        ServerVideo.authFor(url.toString()) { it.toHttpUrlOrNull()?.toString() }
+
+    /** The desktop player uses the same origin and path checks as the HTTP client. */
+    fun serverAuth(url: String): String? = url.toHttpUrlOrNull()?.let(::serverAuth)
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -103,8 +116,9 @@ object Net {
         // the connected TubeHaus server's login, on requests to the server only (its streams, captions)
         .addInterceptor { chain ->
             val req = chain.request()
-            val auth = ServerVideo.authFor(req.url.toString())
-            chain.proceed(if (auth != null && req.header("Authorization") == null) req.newBuilder().header("Authorization", auth).build() else req)
+            if (req.header("Authorization") != null) return@addInterceptor chain.proceed(req)
+            val auth = serverAuth(req.url)
+            chain.proceed(if (auth != null) req.newBuilder().header("Authorization", auth).build() else req)
         }
         // subtitles arrive cleaned (Vtt): the player never sees YouTube's repeated lines
         .addInterceptor { chain ->

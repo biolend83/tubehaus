@@ -114,12 +114,13 @@ class MainActivity : ComponentActivity() {
         if (uris.isEmpty()) return@registerForActivityResult done(emptyList())
         // read away from the screen's thread: a big file froze the app (#110)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val files = uris.mapNotNull { uri ->
-                runCatching {
-                    val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: ""
-                    name to readText(uri)
-                }.getOrNull()
+            val files = uris.map { uri ->
+                val name = runCatching {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull() ?: ""
+                // a file that can't be read still comes back (empty), so the import says it found nothing instead of nothing at all (#110)
+                name to (runCatching { readText(uri) }.onFailure { android.util.Log.w("TubeHaus", "import: $name", it) }.getOrNull() ?: "")
             }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(files) }
         }
@@ -134,10 +135,18 @@ class MainActivity : ComponentActivity() {
         val buf = CharArray(1 shl 20)
         fun piece(): String? { val got = r.read(buf); return if (got <= 0) null else String(buf, 0, got) }
         val first = piece() ?: return@use ""
-        if ("content-cell" in first && "watch?v=" in first) {
-            var pending: String? = first
-            app.tubehaus.data.Transfer.takeoutHtmlCells { pending?.also { pending = null } ?: piece() }
-        } else first + r.readText()
+        // any Takeout activity page or watch history CSV is read in pieces, never whole
+        when {
+            "content-cell" in first -> {
+                var pending: String? = first
+                app.tubehaus.data.Transfer.takeoutHtmlCells { pending?.also { pending = null } ?: piece() }
+            }
+            app.tubehaus.data.Transfer.looksLikeHistoryCsv(first) -> {
+                var pending: String? = first
+                app.tubehaus.data.Transfer.takeoutHistoryCsvCells { pending?.also { pending = null } ?: piece() }
+            }
+            else -> first + r.readText()
+        }
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -327,7 +336,11 @@ class MainActivity : ComponentActivity() {
     /** a video on screen and playing; a song from the Music tab is only sound and keeps playing behind
      *  other apps (a black picture-in-picture window for it was no use), unless its video is shown */
     private fun watchingVideo() = state.playback.video != null && state.casting.link == null && state.player.state.value.playing &&
-        (!state.playback.music || state.playback.withVideo)
+        (!state.playback.music || state.playback.withVideo) && pipOnLeave()
+
+    /** a TV goes small on leaving only with Background play on: off, a TV's own menus (Philips' picture settings,
+     *  which count as leaving) put the video in a corner and its settings couldn't be changed for TubeHaus (#207) */
+    private fun pipOnLeave() = !state.platform.tv || state.store.settings.value.backgroundPlay
 
     @androidx.annotation.RequiresApi(26)
     private fun pipParams(): PictureInPictureParams {
@@ -338,7 +351,7 @@ class MainActivity : ComponentActivity() {
 
     /** the player's picture-in-picture button */
     fun startPip() {
-        if (Build.VERSION.SDK_INT >= 26) runCatching { enterPictureInPictureMode(pipParams()) }
+        if (Build.VERSION.SDK_INT >= 26) runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
     }
 
     override fun onUserLeaveHint() {

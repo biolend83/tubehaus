@@ -47,6 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -102,16 +107,23 @@ internal fun TvCard(
     Column(
         modifier.zIndex(if (focused) 1f else 0f)
             .graphicsLayer { scaleX = grow; scaleY = grow; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.3f) }
+            .onKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { menu.value = true; true } else false
+            }
             .combinedClickable(src, indication = null, onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) },
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .let { if (focused) it.border(3.dp, Color.White, RoundedCornerShape(12.dp)) else it },
         ) {
-            if (app.store.settings.value.hideThumbs) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (app.store.settings.value.hideThumbs) {
+                val (_, watched) = rememberWatchUi(app, v.id)
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (watched) WatchedBadge(tv = true)
+                }
             } else Thumb(v, app, Modifier.fillMaxSize(), rounded = 12)
-            // the ⋮ menu, opened by holding OK; it has no button of its own on a TV
+            // the ⋮ menu, opened by holding OK or pressing Menu; it has no button of its own on a TV
             Box(Modifier.align(Alignment.BottomEnd).size(0.dp)) { VideoMenu(v, app, openState = menu) }
         }
         Text(
@@ -257,23 +269,23 @@ fun TvHome(app: AppState) {
     LaunchedEffect(lib.subs.size) {
         if (lib.subs.isNotEmpty() && !settings.subsFeedOff) runCatching { subsFeed = app.feed.all(false) }
     }
-    val cont = remember(lib.hist, lib.pos) {
-        lib.hist.asSequence().map { it.video() }.filter { v ->
-            val p = lib.pos[v.id]
-            p != null && p.size > 1 && p[1] > 0 && p[0] > 15 && p[0] < p[1] - 30
-        }.take(20).toList()
-    }
+    // Continue watching: only the last video you opened, and only if it was left in the middle, as on the other
+    // screens (Components.kt resumeVideo; Settings → Home page switches it off)
+    val cont = listOfNotNull(resumeVideo(app))
+    // the parts of Home switched off in Settings → Home page: the TV has the subscriptions' row and the topics'
+    val off = settings.homeHidden.toSet()
     val rec = TvHomeCache.rec
-    val subs = subsFeed.filter { (!it.short || !noShorts) && it.channelId in lib.subs }.take(24)
+    val subs = if ("subs" in off) emptyList() else subsFeed.filter { (!it.short || !noShorts) && it.channelId in lib.subs }.take(24)
+    val topics = if ("picked" in off) emptyList() else TvHomeCache.topics.toList()
 
     val shelves = buildList<Triple<String, List<Video>, (() -> Unit)?>> {
         if (cont.isNotEmpty()) add(Triple(tr("Continue watching"), cont, { app.go(Screen.History) }))
         val all = { app.go(Screen.Recommended) }
         if (rec.isNotEmpty()) add(Triple(tr("Recommended for you"), rec.take(16), all))
         if (subs.isNotEmpty()) add(Triple(tr("Latest from your subscriptions"), subs, { app.go(Screen.Subs) }))
-        for ((k, l) in TvHomeCache.topics.take(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
+        for ((k, l) in topics.take(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
         if (rec.size > 16) add(Triple(tr("More to watch"), rec.drop(16).take(16), all))
-        for ((k, l) in TvHomeCache.topics.drop(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
+        for ((k, l) in topics.drop(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
         if (rec.size > 32) add(Triple(tr("More to watch"), rec.drop(32), all))
     }
     var hero by remember { mutableStateOf<Video?>(null) }

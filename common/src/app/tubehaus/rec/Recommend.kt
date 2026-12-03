@@ -301,6 +301,9 @@ object Profiles {
 }
 
 /** New uploads of every subscription, from their RSS feeds (fast, no API quota, no account). */
+private const val LIVE_ASK_MAX = 20
+private const val LIVE_PER_CHANNEL = 3
+
 class Feed(private val store: Store) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
     @Volatile var updated = 0L
@@ -321,11 +324,56 @@ class Feed(private val store: Store) {
         val lists = coroutineScope {
             subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900) } } }.awaitAll()
         }
+        lives(subs.keys.toList(), gate)
         updated = now()
-        lists.flatten().map { v ->
+        withLive(lists.flatten().sortedByDescending { it.publishedAt }, subs.keys).map { v ->
             // the feed has no avatar; the subscription remembers one
             if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
-        }.sortedByDescending { it.publishedAt }
+        }
+    }
+
+    // ---- live now (#237): RSS lists a channel's 15 newest uploads, so a stream that began hours or days ago
+    // (a 24/7 radio, a news channel's live desk) isn't in it, and one that is shows as a plain upload. The
+    // channel's Live tab says what is live right now: read each refresh for channels that streamed lately, once a
+    // day for the others, at most LIVE_ASK_MAX a refresh, the longest unread first (as the TubeHaus server does).
+    private class LiveNow(val at: Long, val recent: Boolean, val live: List<Video>, val seen: Map<String, Long>)
+    private val live = Sys.concurrentMap<String, LiveNow>()
+    private val liveTried = Sys.concurrentMap<String, Long>()
+
+    private fun liveDue(cid: String, t: Long): Boolean {
+        val s = live[cid] ?: return true
+        return t - s.at > if (s.recent || s.live.isNotEmpty()) 840 else 86400
+    }
+
+    private suspend fun lives(cids: List<String>, gate: Semaphore) {
+        val t = now()
+        val due = cids.filter { liveDue(it, t) }.sortedBy { liveTried[it] ?: 0L }.take(LIVE_ASK_MAX)
+        coroutineScope { due.map { cid -> async { gate.withPermit { readLive(cid) } } }.awaitAll() }
+    }
+
+    private suspend fun readLive(cid: String) {
+        val t = now()
+        liveTried[cid] = t
+        val page = try { YouTube.channel(cid, YouTube.Tab.LIVE) } catch (e: Exception) { return }
+        val vs = page.items.items.filterIsInstance<Video>()
+        val old = live[cid]?.seen.orEmpty()
+        val on = vs.filter { it.live }.sortedByDescending { it.views }
+        // a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
+        val seen = on.associate { it.id to (old[it.id] ?: t) }
+        val recent = on.isNotEmpty() || vs.any { v -> (YouTube.ago(v.publishedText) ?: Long.MAX_VALUE) < 30 * 86400 }
+        live[cid] = LiveNow(t, recent, on.take(LIVE_PER_CHANNEL).map { v ->
+            v.copy(channelId = cid, author = v.author.ifEmpty { page.name }, publishedAt = seen[v.id] ?: t, live = true)
+        }, seen)
+    }
+
+    /** the feed with what is live now on top, the channel whose stream went live last first; an upload the feed
+     *  already lists is moved up instead of shown twice, or marked live where it is */
+    private fun withLive(items: List<Video>, cids: Collection<String>): List<Video> {
+        val states = cids.mapNotNull { live[it] }
+        val top = states.filter { it.live.isNotEmpty() }.sortedByDescending { s -> s.seen.values.maxOrNull() ?: 0L }.flatMap { it.live }
+        val ids = top.mapTo(HashSet()) { it.id }
+        val on = states.flatMapTo(HashSet()) { it.seen.keys }
+        return top + items.filter { it.id !in ids }.map { if (it.id in on && !it.live) it.copy(live = true) else it }
     }
 
     fun cached(): List<Video> = cache.values.flatMap { it.second }.sortedByDescending { it.publishedAt }
