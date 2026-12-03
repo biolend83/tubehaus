@@ -31,6 +31,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -174,10 +175,27 @@ fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: 
             .drawBehind { if (shade > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), ink.copy(alpha = shade)) }
             .combinedClickable(touch, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
     }
+    // a remote's OK held down: the menu opens when it is let go, not while it is held. Opened while held,
+    // the key's repeats and its release went to the menu that had just taken the focus and closed it (#243)
+    val downAt = remember { longArrayOf(0L) }
+    val long = androidx.compose.runtime.rememberUpdatedState(onLongClick)
+    val click = androidx.compose.runtime.rememberUpdatedState(onClick)
     return tvFocus(shape)
         .let { m ->
-            if (onLongClick != null) m.onKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { onLongClick(); true } else false
+            if (onLongClick != null) m.onPreviewKeyEvent { e ->
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                when {
+                    e.type == KeyEventType.KeyDown && e.key == Key.Menu -> { long.value?.invoke(); true }
+                    ok && e.type == KeyEventType.KeyDown -> { if (downAt[0] == 0L) downAt[0] = Sys.nowMs(); true }
+                    ok && e.type == KeyEventType.KeyUp -> {
+                        // a release whose press was elsewhere (it opened this page) does nothing here
+                        val at = downAt[0]
+                        downAt[0] = 0L
+                        if (at != 0L) { if (Sys.nowMs() - at >= 450) long.value?.invoke() else click.value() }
+                        true
+                    }
+                    else -> false
+                }
             } else m
         }
         .combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
