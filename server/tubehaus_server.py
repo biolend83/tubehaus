@@ -561,8 +561,10 @@ def hls_master(vid, h=0):
         if name in names:
             continue
         names.add(name)
-        out.append('#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="%s"%s,DEFAULT=%s,AUTOSELECT=YES%s,URI="%s/%s.m3u8"' % (
-            name.replace('"', "'"), lang, "YES" if a is audio else "NO",
+        # only the original may be picked on its own: with AUTOSELECT on a dub, Safari starts in the dub of
+        # the device's language instead (#233); the dubs stay in the list for the audio menu
+        out.append('#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="%s"%s,DEFAULT=%s,AUTOSELECT=%s%s,URI="%s/%s.m3u8"' % (
+            name.replace('"', "'"), lang, "YES" if a is audio else "NO", "YES" if a is audio else "NO",
             ',CHARACTERISTICS="public.accessibility.describes-video"' if t["kind"] == "descriptive" else "", vid, ref))
     for f in sorted(video, key=lambda f: int(f.get("bitrate") or 0)):
         bw = int(f.get("bitrate") or 0) + int(audio.get("bitrate") or 0)
