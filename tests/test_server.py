@@ -1114,6 +1114,56 @@ class FeedLive(unittest.TestCase):
         t.join(5)
         self.assertEqual(ts.feed_live[self.CID]["live"], [])     # the ended stream doesn't come back
 
+    def test_unsubscribing_during_a_new_subscriptions_rss_read_keeps_it_out(self):
+        for code in (200, 404):
+            with self.subTest(code=code):
+                started = []
+
+                class Caught:                                      # the subscription's feed worker, run below by hand
+                    def __init__(self, target, args=(), **k):
+                        started.append((target, args))
+
+                    def start(self):
+                        pass
+
+                def rss_read(cid):                                 # while the RSS is read, the person unsubscribes
+                    ts.ytlib_post("/api/p/yt/sub", {"id": cid, "on": False})
+                old = ts.threading.Thread, ts.yt_feed_one
+                ts.threading.Thread = Caught
+                try:
+                    ts.ytlib_post("/api/p/yt/sub", {"id": self.CID, "name": "Chan", "on": True})
+                finally:
+                    ts.threading.Thread = old[0]
+                self.assertEqual(len(started), 1)
+                self.fake([{"videoId": "live0000001", "liveNow": True}], code=code)
+                ts.yt_feed_one = rss_read
+                try:
+                    started[0][0](*started[0][1])
+                finally:
+                    ts.yt_feed_one = old[1]
+                self.assertEqual(self.calls, [self.CID])           # the tab was read, and the answer thrown away
+                self.assertNotIn(self.CID, ts.feed_live)
+                self.assertNotIn(self.CID, ts._yt_load()["subs"])
+                self.calls.clear()
+
+    def test_an_older_404_finishing_last_is_dropped(self):
+        import threading as th
+        go, started = th.Event(), th.Event()
+
+        def slow(path, qs, *a, **k):                               # the first read: no such tab, but slow
+            started.set()
+            go.wait(5)
+            return 404, {"error": "nope"}
+        ts.eng_api_now = slow
+        t = th.Thread(target=ts.yt_feed_live, args=(self.CID,))
+        t.start()
+        started.wait(5)
+        self.fake([{"videoId": "live0000001", "liveNow": True}])   # a later read finds it live
+        ts.yt_feed_live(self.CID)
+        go.set()
+        t.join(5)
+        self.assertEqual([e["id"] for e in ts.feed_live[self.CID]["live"]], ["live0000001"])
+
     def test_a_read_finishing_after_unsubscribe_is_dropped(self):
         def api(path, qs, *a, **k):
             ts.live_forget(self.CID)                             # unsubscribed while the tab was being read
