@@ -1924,7 +1924,7 @@ def ytlib_post(path, b):
                 return 400, {"error": "bad channel"}
             if b.get("on"):
                 d["subs"][cid] = {"name": str(b.get("name") or cid)[:200], "thumb": str(b.get("thumb") or "")[:500], "at": now}
-                threading.Thread(target=lambda: (yt_feed_one(cid), yt_feed_live(cid, now=True)), daemon=True).start()
+                threading.Thread(target=lambda: (yt_feed_one(cid), yt_feed_live(cid)), daemon=True).start()
             else:
                 d["subs"].pop(cid, None)
                 yt_feed["items"].pop(cid, None)
@@ -5779,12 +5779,14 @@ _FEED_ASK = {"left": 0}       # videos asked one by one for their length, per re
 # The channel's Live tab says what is live right now. It is read every refresh for channels that streamed
 # lately, and once a day for the others (one may start streaming); at most LIVE_ASK_MAX per refresh, the
 # longest unread first, so a big subscription list costs a few dozen pages per 15 minutes, not hundreds.
-feed_live = {}                # cid -> {"at": last read, "recent": streamed in the last LIVE_RECENT, "live": [entries], "ids": all live}
+feed_live = {}                # cid -> {"at": last read, "recent": streamed in the last LIVE_RECENT,
+                              #         "live": the entries shown on top, "seen": {id: first seen live} of all live now}
+feed_live_lk = threading.Lock()
+live_busy = set()             # Live tabs being read now (public mode: two visitors may share channels)
 LIVE_RECENT = 30 * 86400
 LIVE_OTHER_EVERY = 86400
 LIVE_ASK_MAX = 40
 LIVE_PER_CHANNEL = 3          # on top: a channel's most watched streams (Lofi Girl has a dozen radios on at once)
-_LIVE_ASK = {"left": 0}
 
 
 def live_due(cid, now=None):
@@ -5796,7 +5798,7 @@ def live_due(cid, now=None):
 
 
 def live_parse(cid, videos, now=None):
-    """(the streams live now as feed entries, whether the channel streamed lately) from its Live tab"""
+    """(the streams live now as feed entries, most watched first; whether the channel streamed lately) from its Live tab"""
     now = now or time.time()
     live, recent = [], False
     for v in videos or []:
@@ -5813,37 +5815,54 @@ def live_parse(cid, videos, now=None):
 
 
 @ch_unkept
-def yt_feed_live(cid, now=False):
-    """reads the channel's Live tab when it is due (now: a channel just subscribed to, outside the budget)"""
-    if CH_GONE.get(cid, 0) > time.time() or not (now or live_due(cid)):
-        return
-    if not now:
-        if _LIVE_ASK["left"] <= 0:
-            return
-        _LIVE_ASK["left"] -= 1
-    old = feed_live.get(cid) or {}
+def yt_feed_live(cid):
+    """reads the channel's Live tab now. Asked fresh (not from the API cache, which may answer with the
+    previous state while it refreshes). A channel without one is asked again tomorrow; any other failure
+    keeps what was known, and the tab is asked again in the next refresh"""
     try:
-        d = json.loads(_inv(f"/api/v1/channels/{cid}/streams", 20))
+        code, d = eng_api_now(f"/api/v1/channels/{cid}/streams", {})
     except Exception as ex:
-        # a channel with no Live tab answers with an error: nothing live, asked again tomorrow
-        feed_live[cid] = {"at": time.time(), "recent": False, "live": [], "ids": []}
-        log("ytfeed", f"{cid} live tab FAIL {repr(ex)[:100]}")
+        code, d = 0, {"error": repr(ex)}
+    if code != 200:
+        log("ytfeed", f"{cid} live tab FAIL {code} {str((d or {}).get('error'))[:100]}")
+        if code == 404:
+            with feed_live_lk:
+                feed_live[cid] = {"at": time.time(), "recent": False, "live": [], "seen": {}}
         return
     live, recent = live_parse(cid, d.get("videos"))
-    # a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
-    seen = {e["id"]: e["published"] for e in old.get("live") or []}
-    for e in live:
-        e["published"] = seen.get(e["id"], e["published"])
-    feed_live[cid] = {"at": time.time(), "recent": recent, "live": live[:LIVE_PER_CHANNEL], "ids": [e["id"] for e in live]}
+    with feed_live_lk:
+        # a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
+        old = (feed_live.get(cid) or {}).get("seen") or {}
+        seen = {e["id"]: old.get(e["id"], e["published"]) for e in live}
+        for e in live:
+            e["published"] = seen[e["id"]]
+        feed_live[cid] = {"at": time.time(), "recent": recent, "live": live[:LIVE_PER_CHANNEL], "seen": seen}
+
+
+def yt_feed_lives(cids, ex):
+    """reads the Live tabs due among cids with the executor ex: the longest unread first, at most LIVE_ASK_MAX
+    (the rest stay due for the next refresh)"""
+    now = time.time()
+    with feed_live_lk:
+        due = [c for c in dict.fromkeys(cids) if c not in live_busy and CH_GONE.get(c, 0) <= now and live_due(c, now)]
+        due = sorted(due, key=lambda c: (feed_live.get(c) or {}).get("at", 0))[:LIVE_ASK_MAX]
+        live_busy.update(due)
+    try:
+        list(ex.map(yt_feed_live, due))
+    finally:
+        with feed_live_lk:
+            live_busy.difference_update(due)
 
 
 def with_live(items, cids):
-    """the feed with what is live now on top (newest first, then the most watched); an upload the RSS
-    already listed is moved up instead of shown twice, or marked live where it is (past a channel's first few)"""
-    live = sorted((e for c in cids for e in (feed_live.get(c) or {}).get("live") or []),
-                  key=lambda e: (-e["published"], -(e["views"] or 0)))
+    """the feed with what is live now on top: the channel whose stream went live last first, each channel's
+    streams most watched first. An upload the RSS already listed is moved up instead of shown twice, or
+    marked live where it is (past a channel's first few)"""
+    groups = [s["live"] for s in (feed_live.get(c) for c in dict.fromkeys(cids)) if s and s["live"]]
+    groups.sort(key=lambda g: -max(e["published"] for e in g))
+    live = [e for g in groups for e in g]
     top = {e["id"] for e in live}
-    on = {i for c in cids for i in (feed_live.get(c) or {}).get("ids") or []}
+    on = {i for c in cids for i in (feed_live.get(c) or {}).get("seen") or {}}
     return live + [dict(e, live=True) if e["id"] in on else e for e in items if e["id"] not in top]
 
 
@@ -5938,8 +5957,7 @@ def yt_feed_refresh():
         _FEED_ASK["left"] = 300
         with ThreadPoolExecutor(6) as ex:
             list(ex.map(yt_feed_one, subs))
-            _LIVE_ASK["left"] = LIVE_ASK_MAX
-            list(ex.map(yt_feed_live, sorted(subs, key=lambda c: (feed_live.get(c) or {}).get("at", 0))))
+            yt_feed_lives(subs, ex)
         yt_feed["updated"] = time.time()
         feed_save(subs)          # before the thumbnails: slow, and they may fail
         log("ytfeed", f"refreshed {len(subs)} channels", t0, every=0)
@@ -7581,13 +7599,13 @@ def feed_for(chs):
         try:
             with ThreadPoolExecutor(6) as ex:
                 list(ex.map(yt_feed_one, stale))
-                _LIVE_ASK["left"] = LIVE_ASK_MAX
-                list(ex.map(yt_feed_live, stale))
             for c in stale:
                 yt_feed_at[c] = time.time()
         finally:
             with load_lk:
                 feed_busy.difference_update(stale)
+    with ThreadPoolExecutor(6) as ex:     # by when each was last read, not with the RSS batch: each gets its turn
+        yt_feed_lives(chs, ex)
     if len(yt_feed_at) > 5000:
         for c in sorted(yt_feed_at, key=yt_feed_at.get)[:1000]:
             yt_feed_at.pop(c, None)

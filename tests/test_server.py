@@ -992,23 +992,23 @@ class FeedLive(unittest.TestCase):
     CID = "UC" + "l" * 22
 
     def setUp(self):
-        self.old_inv = ts._inv
+        self.old_api = ts.eng_api_now
         self.calls = []
         ts.feed_live.clear()
-        ts._LIVE_ASK["left"] = 10
 
     def tearDown(self):
-        ts._inv = self.old_inv
+        ts.eng_api_now = self.old_api
         ts.feed_live.clear()
 
-    def fake(self, videos=None, error=None):
-        def inv(path, *a, **k):
-            self.calls.append(path)
-            self.assertEqual(path, "/api/v1/channels/%s/streams" % self.CID)
-            if error:
-                raise error
-            return json.dumps({"videos": videos or []}).encode()
-        ts._inv = inv
+    def fake(self, videos=None, code=200, raises=None):
+        def api(path, qs, *a, **k):
+            cid = path.split("/")[4]
+            self.calls.append(cid)
+            self.assertEqual(path, "/api/v1/channels/%s/streams" % cid)
+            if raises:
+                raise raises
+            return (code, {"videos": videos or []} if code == 200 else {"error": "nope"})
+        ts.eng_api_now = api
 
     def test_live_now_is_on_top_and_an_rss_copy_is_not_shown_twice(self):
         now = time.time()
@@ -1034,14 +1034,26 @@ class FeedLive(unittest.TestCase):
         self.assertTrue(got[-1]["live"])                  # live, but past the first few: marked where it is
         self.assertNotIn("live", rss[0])                  # the stored feed itself is not changed
 
-    def test_first_seen_time_is_kept(self):
-        self.fake([{"videoId": "live0000001", "liveNow": True}])
+    def test_first_seen_time_is_kept_for_every_live_stream(self):
+        streams = [{"videoId": "radio%07d" % i, "liveNow": True, "viewCount": i * 100} for i in range(1, 6)]
+        self.fake(streams)
         ts.yt_feed_live(self.CID)
-        first = ts.feed_live[self.CID]["live"][0]["published"]
-        ts.feed_live[self.CID]["live"][0]["published"] = first - 500
-        ts.feed_live[self.CID]["at"] = 0
+        st = ts.feed_live[self.CID]
+        self.assertEqual(len(st["seen"]), 5)              # also the two not shown on top
+        st["seen"] = {k: 1000 for k in st["seen"]}
+        streams[0]["viewCount"] = 99999                   # radio0000001 climbs into the top three
         ts.yt_feed_live(self.CID)
-        self.assertEqual(ts.feed_live[self.CID]["live"][0]["published"], first - 500)
+        top = ts.feed_live[self.CID]["live"]
+        self.assertEqual(top[0]["id"], "radio0000001")
+        self.assertEqual({e["published"] for e in top}, {1000})
+
+    def test_channels_ordered_by_newest_live_and_streams_by_viewers_within(self):
+        ts.feed_live["UC" + "a" * 22] = {"at": 0, "recent": True, "seen": {}, "live": [
+            {"id": "a_big000001", "published": 100, "views": 900}, {"id": "a_new000001", "published": 500, "views": 10}]}
+        ts.feed_live["UC" + "b" * 22] = {"at": 0, "recent": True, "seen": {}, "live": [
+            {"id": "b_one000001", "published": 300, "views": 50}]}
+        got = ts.with_live([], ["UC" + "b" * 22, "UC" + "a" * 22])
+        self.assertEqual([e["id"] for e in got], ["a_big000001", "a_new000001", "b_one000001"])
 
     def test_how_often_the_live_tab_is_read(self):
         self.fake([{"videoId": "past0000001", "published": int(time.time()) - 400 * 86400}])
@@ -1054,16 +1066,31 @@ class FeedLive(unittest.TestCase):
         self.assertTrue(ts.live_due(self.CID, time.time() + 900))
         self.assertTrue(ts.live_due("UC" + "z" * 22))           # never read
 
-    def test_budget_and_errors(self):
-        ts._LIVE_ASK["left"] = 0
+    def test_at_most_a_few_per_refresh_longest_unread_first(self):
+        from concurrent.futures import ThreadPoolExecutor
+        cids = ["UC%022d" % i for i in range(ts.LIVE_ASK_MAX + 5)]
+        for i, c in enumerate(cids):                             # all due, the last ones read longest ago
+            ts.feed_live[c] = {"at": 10_000 - i, "recent": True, "live": [], "seen": {}}
+        self.fake([])
+        with ThreadPoolExecutor(4) as ex:
+            ts.yt_feed_lives(cids, ex)
+        self.assertEqual(sorted(self.calls), sorted(cids[5:]))
+        self.calls.clear()
+        with ThreadPoolExecutor(4) as ex:                        # next refresh: the ones left out get their turn
+            ts.yt_feed_lives(cids, ex)
+        self.assertEqual(sorted(self.calls), sorted(cids[:5]))
+
+    def test_only_a_missing_live_tab_waits_a_day(self):
         self.fake([{"videoId": "live0000001", "liveNow": True}])
         ts.yt_feed_live(self.CID)
-        self.assertEqual(self.calls, [])                          # over this refresh's budget: next one
-        ts.yt_feed_live(self.CID, now=True)                       # just subscribed: read at once
-        self.assertEqual(len(ts.feed_live[self.CID]["live"]), 1)
-        ts.feed_live.clear()
-        ts._LIVE_ASK["left"] = 1
-        self.fake(error=ts.EngError("This channel has no Live tab", 404))
+        known = dict(ts.feed_live[self.CID])
+        self.fake(code=502)                                      # YouTube had a bad moment: keep what was known
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.feed_live[self.CID], known)
+        self.fake(raises=OSError("timed out"))
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.feed_live[self.CID], known)
+        self.fake(code=404)                                      # no such tab: nothing live, asked again tomorrow
         ts.yt_feed_live(self.CID)
         self.assertEqual(ts.feed_live[self.CID]["live"], [])
         self.assertFalse(ts.live_due(self.CID))
