@@ -87,8 +87,21 @@ fun HomeFeed(
     items: List<Item>, app: AppState, loading: Boolean, onEnd: suspend () -> Unit,
     hero: Boolean, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null,
 ) {
-    if (LocalLook.current == 3 && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
+    // a computer: YouTube's website's home, a grid of videos with Shorts in one row across it
+    if (app.desk && !app.discover) DeskFeed(app, items, loading, onEnd, header, refresh)
+    else if (LocalLook.current == 3 && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
     else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
+}
+
+@Composable
+private fun DeskFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
+    val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
+    val videos = remember(items) { items.filter { it !is Video || !it.short } }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val cols = ((maxWidth - 48.dp) / 320.dp).toInt().coerceAtLeast(1)
+        ItemGrid(videos, app, loading = loading, onEnd = onEnd, header = header, refresh = refresh,
+            shelf = if (shorts) ({ DeskShorts(app, 0.dp) }) else null, shelfAt = cols * 2)
+    }
 }
 
 /** the colours of a picture, blurred, behind the top of a page; it fades to the page's background below */

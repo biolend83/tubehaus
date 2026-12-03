@@ -351,7 +351,8 @@ fun LibraryScreen(app: AppState) {
     val busy = app.offline.progress.keys.count { it !in songs }
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
     // a phone: YouTube's "You" page (history and playlists as rows of pictures, then a plain list)
-    if (LocalCompact.current && app.platform.touch) {
+    // a computer: the same page, as YouTube's website has it too (larger pictures)
+    if ((LocalCompact.current && app.platform.touch) || app.desk) {
         YouPage(app, lib, videos(saved.items.keys.count { it !in songs }) + if (busy > 0) " (+$busy)" else "") { newPl = true }
         if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
         return
@@ -432,7 +433,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.watch(v) }) {
+                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.watch(v) }) {
                         if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
                         Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -450,7 +451,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lists, key = { it.first }) { (id, title, items) ->
-                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
                         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                             // the stack behind, as YouTube draws a playlist
                             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
@@ -473,7 +474,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
                     }
                 }
                 item(key = "new") {
-                    Column(Modifier.width(160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { newPlaylist() }) {
+                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { newPlaylist() }) {
                         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                             .background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                             Icon(Sym.Add.outline, null, Modifier.size(32.dp))

@@ -126,6 +126,8 @@ fun WatchScreen(app: AppState) {
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
+        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it
+        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -155,14 +157,39 @@ fun WatchScreen(app: AppState) {
                             modifier = Modifier.padding(top = 10.dp))
                     }
                 } else {
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp)) {
-                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(20.dp))) { PlayerBox(app) } }
+                    // a computer, as YouTube's website: the comments under the video and its details, up next beside
+                    val sorts = pb.details?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
+                    var sorted by remember(token) { mutableStateOf(token) }
+                    val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app) } }
                         under(app, v, flush = true)
+                        if (cp != null && token != null) {
+                            item("chead") {
+                                Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val n = pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty().takeIf { !set.calm }.orEmpty()
+                                    Text(if (n.isEmpty()) tr("Comments") else tr("Comments") + " " + n, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(20.dp))
+                                    sorts.forEachIndexed { i, (title, t) ->
+                                        val on = if (sorted == token) i == 0 else sorted == t
+                                        Chip(on, onClick = { sorted = if (i == 0) token else t }, label = title)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                }
+                            }
+                            if (cp.items.isEmpty() && cp.loading) items(4) { BoneComment() }
+                            if (cp.items.isEmpty() && cp.started && !cp.loading) item { Empty(tr("No comments")) }
+                            items(cp.items, key = { "c" + it.id }) { CommentView(app, it) }
+                            if (cp.next != null) item("cmore") {
+                                LaunchedEffect(cp.items.size) { cp.loadMore() }
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                            }
+                        }
                     }
                 }
                 val tabs = buildList {
                     if (hasRelated) add("next" to tr("Up next"))
-                    if (token != null) add("comments" to tr("Comments"))
+                    if (token != null && !deskComments) add("comments" to tr("Comments"))
                     if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it

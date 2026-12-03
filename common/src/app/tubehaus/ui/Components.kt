@@ -780,10 +780,10 @@ fun ItemGrid(
     val bigThumb = when { maxWidth > 900.dp -> 360.dp; maxWidth > 640.dp -> 246.dp; else -> 168.dp }
     LazyVerticalGrid(
         columns = if (big) GridCells.Fixed(1) else if (rows) GridCells.Adaptive(560.dp) else if (tv) GridCells.Fixed(4)
-            else if (look == 3) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
+            else if (look == 3 && !app.desk) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
         state = state,
         modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(if (LocalCompact.current || look == 3) 0.dp else if (tv) 22.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (app.desk && !rows) 16.dp else if (LocalCompact.current || look == 3) 0.dp else if (tv) 22.dp else 20.dp),
         contentPadding = PaddingValues(horizontal = if (LocalCompact.current) 0.dp else if (tv) TV_EDGE else 24.dp, vertical = if (tv) 16.dp else 8.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
@@ -796,7 +796,8 @@ fun ItemGrid(
                         // TV: the big-screen card, which grows in a white frame when chosen
                         else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
                         else if (hero && i == 0) HeroCard(it, app)
-                        else if (look == 3) BigCard(it, app)
+                        // a computer: YouTube's website's card (no box), whatever the design
+                        else if (look == 3 && !app.desk) BigCard(it, app)
                         else VideoCard(it, app)
                     is Channel -> ChannelRow(it, app)
                     is Playlist -> PlaylistRow(it, app)
