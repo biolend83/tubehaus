@@ -1057,6 +1057,8 @@ class FeedLive(unittest.TestCase):
             {"id": "b_one000001", "published": 300, "views": 50}]}
         got = ts.with_live([], ["UC" + "b" * 22, "UC" + "a" * 22])
         self.assertEqual([e["id"] for e in got], ["a_big000001", "a_new000001", "b_one000001"])
+        got = ts.with_live([{"id": "a_off000001", "published": 9}], ["UC" + "a" * 22])
+        self.assertTrue(got[-1]["live"])                         # live but not on top: marked where it is
 
     def test_how_often_the_live_tab_is_read(self):
         self.fake([{"videoId": "past0000001", "published": int(time.time()) - 400 * 86400}])
@@ -1611,6 +1613,26 @@ class HouseholdAccounts(unittest.TestCase):
         self.assertIn("hh_ben", ts._lib_owners())
         self.assertIsNone(ts._lib_owners()[0])                      # and the shared one
         self.assertNotIn("bbbbbbbbbbb", ts._yt_load(None)["pos"])   # nothing went into the shared library
+
+    def test_a_channel_stays_in_the_feed_while_another_account_follows_it(self):
+        cid = "UC" + "h" * 22
+        old = ts.yt_feed_one, ts.yt_feed_live
+        ts.yt_feed_one = ts.yt_feed_live = lambda *a, **k: None   # no network here
+        try:
+            for u in ("hh_cara", "hh_dan"):
+                self.as_user(u)
+                ts.ytlib_post("/api/p/yt/sub", {"id": cid, "name": "Shared", "on": True})
+            ts.yt_feed["items"][cid] = [{"id": "vid00000001", "published": 1}]
+            ts.feed_live[cid] = {"at": time.time(), "recent": True, "live": [], "seen": {}}
+            ts.ytlib_post("/api/p/yt/sub", {"id": cid, "on": False})      # dan leaves, cara still follows
+            self.assertIn(cid, ts.yt_feed["items"])
+            self.assertIn(cid, ts.feed_live)
+            self.as_user("hh_cara")
+            ts.ytlib_post("/api/p/yt/sub", {"id": cid, "on": False})      # the last one leaves
+            self.assertNotIn(cid, ts.yt_feed["items"])
+            self.assertNotIn(cid, ts.feed_live)
+        finally:
+            ts.yt_feed_one, ts.yt_feed_live = old
 
     def test_account_folders_stay_inside_users(self):
         for bad in ("../etc", "a/b", "..", "AB", "x", "", None, "a"*25):

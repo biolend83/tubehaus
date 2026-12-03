@@ -1928,8 +1928,11 @@ def ytlib_post(path, b):
                 threading.Thread(target=lambda: (yt_feed_one(cid), yt_feed_live(cid, gen)), daemon=True).start()
             else:
                 d["subs"].pop(cid, None)
-                yt_feed["items"].pop(cid, None)
-                live_forget(cid)
+                # the feed is shared: what is known of the channel goes only with its last subscriber
+                mine = _ytlib_file()
+                if not any(cid in _yt_load(u)["subs"] for u in _lib_owners() if _ytlib_file(u) != mine):
+                    yt_feed["items"].pop(cid, None)
+                    live_forget(cid)
         elif path.endswith("/yt/groups"):         # the whole set of subscription groups, as the page has it now
             d["groups"] = _yt_groups(b.get("groups"))
             res["groups"] = d["groups"]
@@ -5894,11 +5897,12 @@ def with_live(items, cids):
     """the feed with what is live now on top: the channel whose stream went live last first, each channel's
     streams most watched first. An upload the RSS already listed is moved up instead of shown twice, or
     marked live where it is (past a channel's first few)"""
-    states = [s for s in (feed_live.get(c) for c in dict.fromkeys(cids)) if s and s["live"]]
-    states.sort(key=lambda s: -max(s["seen"].values()))     # all its streams, also those not on top
+    with feed_live_lk:                                       # one look at each channel: a read may replace it meanwhile
+        snap = [s for s in (feed_live.get(c) for c in dict.fromkeys(cids)) if s]
+    states = sorted((s for s in snap if s["live"]), key=lambda s: -max(s["seen"].values()))   # all its streams
     live = [e for s in states for e in s["live"]]
     top = {e["id"] for e in live}
-    on = {i for c in cids for i in (feed_live.get(c) or {}).get("seen") or {}}
+    on = {i for s in snap for i in s["seen"]}
     return live + [dict(e, live=True) if e["id"] in on else e for e in items if e["id"] not in top]
 
 
