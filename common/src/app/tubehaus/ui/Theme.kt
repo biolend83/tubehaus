@@ -31,7 +31,7 @@ val Teal = Color(0xFF2DD4BF)
 val accent: Color
     @Composable @ReadOnlyComposable get() = when {
         LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF3EA6FF) else Color(0xFF065FD4)
-        LocalLook.current != 0 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFB7A9FF) else Color(0xFF6750A4)
+        LocalLook.current == 4 -> YouTubeRed
         MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal
         else -> Color(0xFF0D9488)
     }
@@ -40,28 +40,14 @@ val accent: Color
 val accentSoft: Color
     @Composable @ReadOnlyComposable get() = when {
         LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
-        LocalLook.current != 0 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFB7A9FF).copy(alpha = 0.2f) else Color(0xFF6750A4).copy(alpha = 0.14f)
+        LocalLook.current == 4 -> YouTubeRed.copy(alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.2f else 0.12f)
         MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal.copy(alpha = 0.18f)
         else -> Color(0xFF14B8A6).copy(alpha = 0.16f)
     }
 
-/** Settings → Design: 0 classic, 1 cards, 2 glass, 3 TubeHaus 1.5 */
+/** Settings → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (1 and 2 were the big cards and glass looks, now shown as 3) */
 val LocalLook = androidx.compose.runtime.compositionLocalOf { 0 }
 
-// the cards look: violet-tinted greys; the glass look: lavender behind the see-through cards. The
-// containers stay opaque (menus, sheets and dialogs are drawn with them); only the cards are see-through
-private val cardsDark by lazy { dark.copy(
-    background = Color(0xFF141218), surface = Color(0xFF141218), surfaceContainerLowest = Color(0xFF141218),
-    surfaceContainerLow = Color(0xFF1B1922), surfaceContainer = Color(0xFF211E29), surfaceContainerHigh = Color(0xFF2B2734),
-    surfaceContainerHighest = Color(0xFF35303F), surfaceVariant = Color(0xFF2A2633), onSurfaceVariant = Color(0xFFB9B2C8),
-    outline = Color(0xFF332E3D), outlineVariant = Color(0xFF332E3D), secondaryContainer = Color(0x33A99BFF),
-) }
-private val cardsLight by lazy { light.copy(
-    background = Color(0xFFFDFBFF), surface = Color(0xFFFDFBFF), surfaceContainerLowest = Color(0xFFFDFBFF),
-    surfaceContainerLow = Color(0xFFF7F3FC), surfaceContainer = Color(0xFFF1ECF8), surfaceContainerHigh = Color.White,
-    surfaceContainerHighest = Color(0xFFE4DEEE), surfaceVariant = Color(0xFFECE6F4), onSurfaceVariant = Color(0xFF5E5869),
-    outline = Color(0xFFE4DEEE), outlineVariant = Color(0xFFE4DEEE), secondaryContainer = Color(0x296750A4),
-) }
 // TubeHaus 1.5: YouTube's own greys, a near-black night (dark) or plain white (light), with YouTube's
 // blue for "you are here" (it was a blue-tinted night with periwinkle, which looked unlike YouTube)
 private val auroraDark by lazy { dark.copy(
@@ -78,15 +64,13 @@ private val auroraLight by lazy { light.copy(
     outline = Color(0xFFE5E5E5), outlineVariant = Color(0xFFE5E5E5), secondaryContainer = Color(0x29065FD4),
     secondary = Color(0xFF065FD4),
 ) }
-private val glassDark by lazy { cardsDark.copy(
-    background = Color(0xFF121118), surface = Color(0xFF121118), surfaceContainerLowest = Color(0xFF121118),
-    surfaceContainerLow = Color(0xFF19171F), surfaceContainer = Color(0xFF1E1C25),
-) }
-private val glassLight by lazy { cardsLight.copy(
-    background = Color(0xFFE9E6F2), surface = Color(0xFFE9E6F2), surfaceContainerLowest = Color(0xFFE9E6F2),
-    surfaceContainerLow = Color(0xFFF1EFF7), surfaceContainer = Color(0xFFF5F3FA), surfaceVariant = Color(0xFFDFDBEA),
-    outline = Color(0xFFD9D4E6), outlineVariant = Color(0xFFD9D4E6),
-) }
+
+/** the YouTube look's red: the colour of YouTube's logo, its progress bar and Subscribe */
+private val YouTubeRed = Color(0xFFFF0033)
+
+// the YouTube look: YouTube's own greys (as TubeHaus 1.5), with its red where that one has blue
+private val youtubeDark by lazy { auroraDark.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.2f)) }
+private val youtubeLight by lazy { auroraLight.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.12f)) }
 
 // surfaceVariant: chips, pills, picture placeholders (--chip); surfaceContainer: the boxes that hold
 // rows, settings and descriptions (--box); surfaceContainerHigh: what sits on a box, such as the circle
@@ -178,9 +162,8 @@ fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: F
         // following the system, its dark side can be the black one (#78)
         mode == 0 && darkOn && night == 3 -> black
         mode == 4 -> wallpaper?.invoke(darkOn) ?: if (darkOn) dark else light
-        look == 1 -> if (darkOn) cardsDark else cardsLight
-        look == 2 -> if (darkOn) glassDark else glassLight
         look == 3 -> if (darkOn) auroraDark else auroraLight
+        look == 4 -> if (darkOn) youtubeDark else youtubeLight
         darkOn -> dark
         else -> light
     }

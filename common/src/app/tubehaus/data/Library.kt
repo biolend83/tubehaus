@@ -76,6 +76,12 @@ data class Taste(
     val ownHist: Boolean = false,
 )
 
+/** the picture's look: each -100..100, 0 as the video is; sharpness 0..100 */
+@Serializable
+data class PictureFx(val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val gamma: Int = 0, val sharpness: Int = 0) {
+    val plain get() = this == PictureFx()
+}
+
 @Serializable
 data class Settings(
     /** interface language, "" until chosen (then English is used) */
@@ -107,6 +113,8 @@ data class Settings(
     val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
     val backgroundPlay: Boolean = true,
+    /** Android: swiped away from recent apps while playing, the video goes on in the background; off, it stops and the app closes */
+    val playAfterSwipe: Boolean = false,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
     val calm: Boolean = false,
     val dark: Int = 0,            // 0 follow system, 1 light, 2 dark
@@ -123,6 +131,8 @@ data class Settings(
     val discordAsked: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
+    /** a Short opened on a channel goes on with that channel's Shorts (off: the usual mix) */
+    val shortsSameChannel: Boolean = true,
     val hideComments: Boolean = false,
     val homeOff: Boolean = false,
     /** watched videos drawn faded in Subscriptions */
@@ -135,14 +145,25 @@ data class Settings(
     val leaveVideo: Int = 0,
     /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
     val closeToTray: Boolean = false,
-    /** Home opens with the video you left in the middle, and the Continue watching row (ui/Components.kt ResumeCard) */
+    /** Home opens with the video you left in the middle, if the last one was (ui/Components.kt ResumeCard) */
     val continueHome: Boolean = true,
+    /** Settings → Home page: the parts of Home switched off (ui/Home2.kt HOME_PARTS: "shorts", "interests", "subs"...) */
+    val homeHidden: List<String> = emptyList(),
     /** the video whose Continue card was closed with ×: not offered again */
     val resumeHidden: String = "",
     /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
     val uploadAlerts: Boolean = true,
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
+    /** the computer: the window stays over the other windows, not only in picture in picture */
+    val onTop: Boolean = false,
+    /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
+    val btnSpeed: Boolean = false,
+    val btnShot: Boolean = false,
+    val btnPicture: Boolean = false,
+    val btnBoost: Boolean = false,
+    /** the picture's look, the Picture button's sliders (kept until set back) */
+    val picture: PictureFx = PictureFx(),
     /** videos watched for a while, counted up to the one-time GitHub star note */
     val watchedCount: Int = 0,
     /** the GitHub star note was shown (once, ever) */
@@ -181,6 +202,8 @@ data class Settings(
     val serverPass: String = "",
     /** a sign-in from the server's page in the browser (single sign-on), used instead of a password */
     val serverToken: String = "",
+    /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
+    val serverPlayback: Boolean = true,
     /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */
@@ -252,7 +275,7 @@ data class Settings(
     /** the bedtime reminder: from this hour (-1 off) to [bedEnd], local time */
     val bedStart: Int = -1,
     val bedEnd: Int = 6,
-    /** Settings → Display → Design: 0 classic, 1 cards, 2 glass (ui/Theme.kt, Components.kt) */
+    /** Settings → Display → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (Classic's layout, YouTube's red); 1 and 2 were the big cards and glass looks, shown as 3 (ui/Theme.kt, Components.kt) */
     val look: Int = 3,
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
      *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */

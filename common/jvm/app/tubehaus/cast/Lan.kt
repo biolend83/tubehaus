@@ -94,6 +94,57 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
         thread(isDaemon = true) { runCatching { packet(InetAddress.getByName(to.host), to.port, body) } }
     }
 
+    override fun openDoor(token: String, mine: ByteArray, got: (ByteArray?) -> Unit): Int {
+        val server = runCatching { java.net.ServerSocket(0).apply { soTimeout = 60_000 } }.getOrNull() ?: return -1
+        thread(isDaemon = true, name = "tubehaus-near-sync") {
+            var theirs: ByteArray? = null
+            try {
+                // the first that knows the token; anyone else is turned away
+                val deadline = System.currentTimeMillis() + 60_000
+                while (theirs == null && System.currentTimeMillis() < deadline) {
+                    val c = try { server.accept() } catch (_: Exception) { break }
+                    c.use { s ->
+                        s.soTimeout = 30_000
+                        val inp = java.io.DataInputStream(s.getInputStream().buffered())
+                        val out = java.io.DataOutputStream(s.getOutputStream().buffered())
+                        if (runCatching { inp.readUTF() }.getOrNull() != token) return@use
+                        val b = readBlob(inp) ?: return@use
+                        writeBlob(out, mine)
+                        theirs = b
+                    }
+                }
+            } finally {
+                runCatching { server.close() }
+                got(theirs)
+            }
+        }
+        return server.localPort
+    }
+
+    override fun knock(host: String, port: Int, token: String, mine: ByteArray): ByteArray? = runCatching {
+        java.net.Socket().use { s ->
+            s.connect(InetSocketAddress(host, port), 8_000)
+            s.soTimeout = 30_000
+            val out = java.io.DataOutputStream(s.getOutputStream().buffered())
+            out.writeUTF(token)
+            writeBlob(out, mine)
+            readBlob(java.io.DataInputStream(s.getInputStream().buffered()))
+        }
+    }.getOrNull()
+
+    /** gzipped, after its length; at most 64 MB */
+    private fun writeBlob(out: java.io.DataOutputStream, b: ByteArray) {
+        val z = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(b) } }.toByteArray()
+        out.writeInt(z.size); out.write(z); out.flush()
+    }
+
+    private fun readBlob(inp: java.io.DataInputStream): ByteArray? {
+        val n = inp.readInt()
+        if (n !in 1..64_000_000) return null
+        val z = ByteArray(n).also { inp.readFully(it) }
+        return java.util.zip.GZIPInputStream(z.inputStream()).use { it.readBytes() }
+    }
+
     private fun hello(to: InetAddress, port: Int) {
         val n = now
         val body = me + ("t" to "hi") + (if (n == null) emptyMap() else mapOf(

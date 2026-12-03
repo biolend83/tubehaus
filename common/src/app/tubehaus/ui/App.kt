@@ -141,6 +141,7 @@ fun App(app: AppState) {
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
+    PlayerExtrasEffects(app)
     setSingletonImageLoaderFactory { ctx ->
         ImageLoader.Builder(ctx)
             .components { Sys.imageNetwork(this) }
@@ -151,7 +152,7 @@ fun App(app: AppState) {
             .build()
     }
     key(lang, settings.tvMode) {
-        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else settings.look, night = settings.nightTheme) {
+        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
             val bg = MaterialTheme.colorScheme.background
             LaunchedEffect(bg) { app.platform.titleBar(bg) }
             val tv = app.platform.tv
@@ -305,7 +306,8 @@ private fun Shell(app: AppState) {
     val cur = if (sheet && now is Screen.Watch) app.stack.lastOrNull { it !is Screen.Watch } ?: Screen.Home else now
     var barPx by remember { mutableStateOf(0) }
     // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
-    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && cur !is Screen.Search && cur !is Screen.NowPlaying
+    // a computer keeps it on the search page too: its search box is the one in the bar, as on YouTube's website
+    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
     val floating = !app.platform.touch && !app.platform.tv
     // dragged with the mouse: how far from that corner it was moved, kept inside the window
@@ -327,8 +329,19 @@ private fun Shell(app: AppState) {
     // a computer: the menu button sits left of the logo in the top bar, as on YouTube's website
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
     // the side menu down the left; the tabs under the top bar start where it ends, not over it
-    val railShown = !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
+    val railShown = if (deskBar) cur !is Screen.Watch else !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
+    // a computer, as YouTube's website: the guide with names beside the icons when the window has room, the slim
+    // menu when it was folded (the menu button switches them); on the video page none, the menu button opens it over the page
+    var guideOver by remember { mutableStateOf(false) }
+    LaunchedEffect(now, app.stack.size) { guideOver = false }
+    var shellWidth by remember { mutableStateOf(androidx.compose.ui.unit.Dp.Infinity) }
+    val guideFits = shellWidth >= GUIDE_MIN_WIDTH
+    val guideShown = deskBar && railShown && !railCollapsed && guideFits
+    val deskMenu = {
+        if (cur is Screen.Watch || !guideFits) guideOver = !guideOver
+        else app.store.settings.update { it.copy(railCollapsed = !it.railCollapsed) }
+    }
     val navScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -342,9 +355,10 @@ private fun Shell(app: AppState) {
         // Shorts has its own player; a video playing in the background stops
         if (now is Screen.Shorts) app.playback.close()
     }
-    Box(Modifier.fillMaxSize()) {
+    val dens = LocalDensity.current
+    Box(Modifier.fillMaxSize().onSizeChanged { shellWidth = with(dens) { it.width.toDp() } }) {
     Scaffold(
-        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size, tabs = !railShown) } },
+        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size, tabs = !railShown) } },
         bottomBar = {
             Column {
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
@@ -373,7 +387,8 @@ private fun Shell(app: AppState) {
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
-            if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+            if (guideShown) DeskGuide(app, cur, root, tabs(app, phone = false))
+            else if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 NavigationRail(
                     // with pages added it can be taller than the window: it scrolls
                     Modifier.verticalScroll(rememberScrollState()),
@@ -418,7 +433,7 @@ private fun Shell(app: AppState) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
               // the side menu's pages: their tabs at the top of the page, beside the menu, not across the top bar
               // (where the menu's column had an empty strip beside them)
-              if (railShown && showTop && cur.underHome() && (if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) == 1) TopTabs(app)
+              if (railShown && showTop && cur.underHome() && cur != Screen.Subs && (if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) == 1) TopTabs(app, rail = true)
               // with no top bar on the watch page (a TV): the folded menu's button sits in a slim row above the video
               if (railCollapsed && cur is Screen.Watch && !app.platform.touch && !showTop) {
                   IconButton(onClick = unfold, modifier = Modifier.padding(start = 4.dp).size(36.dp)) { Icon(Sym.Menu.fill, tr("Menu")) }
@@ -524,6 +539,7 @@ private fun Shell(app: AppState) {
         }
     }
     if (sheet && cur !is Screen.Shorts) WatchSheet(app, expanded = now is Screen.Watch, barPx = barPx)
+    if (guideOver && deskBar) GuideOverlay(app, cur, root, tabs(app, phone = false)) { guideOver = false }
     }
 }
 
@@ -814,19 +830,8 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
             // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
-                val c = MaterialTheme.colorScheme
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Row(
-                        Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 24.dp).height(40.dp)
-                            .clip(RoundedCornerShape(20.dp)).border(1.dp, c.outlineVariant, RoundedCornerShape(20.dp))
-                            .clickable { app.go(Screen.Search()) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(tr("Search"), Modifier.weight(1f).padding(start = 18.dp), color = c.onSurfaceVariant, maxLines = 1)
-                        Box(Modifier.fillMaxHeight().width(64.dp).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                            Icon(Sym.Search.outline, tr("Search"), Modifier.size(22.dp))
-                        }
-                    }
+                    DeskSearchBox(app, Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 24.dp))
                 }
             } else {
                 Spacer(Modifier.weight(1f))
@@ -835,7 +840,9 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             }
             // a computer: the bell beside the search box, as on YouTube's website
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv && app.bellShown()) NotifBell(app)
-            if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
+            // the person using it, with a quick switch to someone else (a TV asks who's watching instead)
+            if (!app.platform.tv && !LocalCompact.current) PersonButton(app)
+            if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed && !app.desk)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
         // with the side menu they sit beside it instead, over the page (Shell); a phone's Subscriptions is a bottom tab of its own
@@ -1018,8 +1025,11 @@ private fun MiniPlayer(app: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(RoundedCornerShape(8.dp)))
-            else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(100.dp).aspectRatio(16f / 9f))
-            else Spacer(Modifier.width(4.dp))
+            // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
+            else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
+                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
+                if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
+            }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))

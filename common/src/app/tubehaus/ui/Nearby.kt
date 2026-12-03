@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tubehaus.data.Transfer
 import app.tubehaus.engine.Video
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -60,6 +61,13 @@ interface Nearby {
     /** what this device plays now, sent with its next hello */
     fun announce(now: NearNow?)
     fun send(to: NearDevice, msg: Map<String, String>)
+    /**
+     * Library sync (#242): a one-time door on this device for one other device that knows [token]. It hands over
+     * [mine] and gets theirs, given to [got] (null: nobody came within a minute). The port, or -1 when it can't open.
+     */
+    fun openDoor(token: String, mine: ByteArray, got: (ByteArray?) -> Unit): Int = -1
+    /** the other side of [openDoor]: hands [mine] to [host]:[port] and returns what it hands back (null: it failed) */
+    fun knock(host: String, port: Int, token: String, mine: ByteArray): ByteArray? = null
 }
 
 class NearbyHub(private val app: AppState) {
@@ -69,6 +77,8 @@ class NearbyHub(private val app: AppState) {
     /** a device not allowed yet asked for something: the question shown, and what it asked */
     var asking by mutableStateOf<Pair<String, String>?>(null)
     private var pending: Map<String, String>? = null
+    /** what the device asking wants is a library sync, not the player */
+    val askingSync get() = pending?.get("c") == "libsync"
     private val none = MutableStateFlow<List<NearDevice>>(emptyList())
     val devices: StateFlow<List<NearDevice>> get() = net?.devices ?: none
 
@@ -118,7 +128,7 @@ class NearbyHub(private val app: AppState) {
             asking = fromId to fromName
             return
         }
-        obey(msg)
+        obey(msg, fromId)
     }
 
     fun answer(allow: Boolean) {
@@ -128,12 +138,18 @@ class NearbyHub(private val app: AppState) {
         pending = null
         if (!allow) return
         app.store.settings.update { it.copy(nearAllowed = (it.nearAllowed + id).distinct()) }
-        msg?.let(::obey)
+        msg?.let { obey(it, id) }
     }
 
-    private fun obey(m: Map<String, String>) {
+    private fun obey(m: Map<String, String>, from: String) {
         val p = app.player
         when (m["c"]) {
+            "libsync" -> {
+                val d = devices.value.firstOrNull { it.id == from } ?: return
+                val port = m["port"]?.toIntOrNull() ?: return
+                val token = m["token"] ?: return
+                app.scope.launch { syncWith(d) { mine -> net?.knock(d.host, port, token, mine) } }
+            }
             "open" -> {
                 val id = m["v"] ?: return
                 if (!app.kidsAllow(m["ch"] ?: "")) return
@@ -159,6 +175,53 @@ class NearbyHub(private val app: AppState) {
         app.toast(tr("Sent to {d}").replace("{d}", to.name))
     }
 
+    /** a library sync running (one at a time) */
+    var syncing by mutableStateOf(false)
+        private set
+
+    /**
+     * Library sync with [d] (#242): both devices end up with everything either had (subscriptions, history and
+     * where each video was left, playlists, likes, Watch later, groups). Nothing is removed on either side. It
+     * goes straight from one device to the other over the Wi-Fi, no server; [d] asks before it lets this one in.
+     */
+    fun syncLibrary(d: NearDevice) {
+        val n = net ?: return
+        if (syncing) return
+        val token = (1..24).map { "0123456789abcdefghijklmnopqrstuvwxyz"[Random.nextInt(36)] }.joinToString("")
+        syncing = true
+        app.scope.launch {
+            val mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Transfer.exportFile(app.store.lib.value, "tubehaus").second }
+            // (opening a socket isn't for Android's main thread)
+            val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { n.openDoor(token, mine) { theirs -> app.scope.launch { finish(d, theirs) } } }
+            if (port < 0) { syncing = false; app.toast(tr("Couldn't sync the library")); return@launch }
+            send(d, "libsync", mapOf("port" to "$port", "token" to token))
+            app.toast(tr("Syncing with {d}. Allow it there if it asks").replace("{d}", d.name))
+        }
+    }
+
+    /** the answering side: hands over this library and takes theirs */
+    private suspend fun syncWith(d: NearDevice, knock: (ByteArray) -> ByteArray?) {
+        if (syncing) return
+        syncing = true
+        val theirs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            knock(Transfer.exportFile(app.store.lib.value, "tubehaus").second)
+        }
+        finish(d, theirs)
+    }
+
+    private suspend fun finish(d: NearDevice, theirs: ByteArray?) {
+        try {
+            if (theirs == null) { app.toast(tr("Couldn't sync the library")); return }
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                Transfer.merge(app.store, Transfer.parse(theirs.decodeToString()))
+            }
+            app.toast(tr("Synced with {d}: {s} subscriptions, {h} watched videos, {p} playlists added")
+                .replace("{d}", d.name).replace("{s}", "${r.subs}").replace("{h}", "${r.hist}").replace("{p}", "${r.playlists}"))
+        } catch (e: Exception) {
+            app.toast(tr("Couldn't sync the library"))
+        } finally { syncing = false }
+    }
+
     /** carries on here with what [d] plays, and pauses it there */
     fun takeOver(d: NearDevice) {
         val now = d.now ?: return
@@ -178,7 +241,8 @@ fun NearbyAsk(app: AppState) {
         onDismissRequest = { app.near.answer(false) },
         icon = { Icon(Sym.Cast.outline, null) },
         title = { Text(tr("Allow {d}?").replace("{d}", ask.second)) },
-        text = { Text(tr("This device on your Wi-Fi wants to play videos and control the player here. Allow it from now on?")) },
+        text = { Text(if (app.near.askingSync) tr("This device on your Wi-Fi wants to sync its library with this one: both get everything either has. Allow it from now on?")
+            else tr("This device on your Wi-Fi wants to play videos and control the player here. Allow it from now on?")) },
         confirmButton = { TextButton(onClick = { app.near.answer(true) }) { Text(tr("Allow")) } },
         dismissButton = { TextButton(onClick = { app.near.answer(false) }) { Text(tr("Don't allow")) } },
     )
@@ -289,3 +353,32 @@ fun SendToDialog(app: AppState, v: Video, close: () -> Unit) {
     )
 }
 
+
+/** Settings → Sync library: the other devices on this Wi-Fi, one tap to sync with one (#242) */
+@Composable
+fun SyncLibraryDialog(app: AppState, close: () -> Unit) {
+    val list by app.near.devices.collectAsState()
+    AlertDialog(
+        onDismissRequest = close,
+        icon = { Icon(Sym.Cast.outline, null) },
+        title = { Text(tr("Sync library")) },
+        text = {
+            Column {
+                Text(tr("Both devices get everything either has: subscriptions, history, playlists, likes and Watch later. Nothing is removed. It goes straight between the two over this Wi-Fi, without a server."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                if (list.isEmpty()) Text(tr("No other TubeHaus found on this Wi-Fi. Open TubeHaus there and turn on Nearby devices in its settings."))
+                for (d in list) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvClickable(RoundedCornerShape(12.dp)) {
+                        app.near.syncLibrary(d); close()
+                    }.padding(vertical = 10.dp, horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(kindIcon(d.kind).outline, null)
+                    Spacer(Modifier.width(12.dp))
+                    Text(d.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text(tr("Close")) } },
+    )
+}

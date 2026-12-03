@@ -126,7 +126,8 @@ fun SearchScreen(app: AppState, initial: String) {
 
     val bottom = prefs.searchAtBottom && app.platform.touch
     Column(Modifier.fillMaxSize()) {
-        if (!bottom) SearchBox()
+        // a computer types into the top bar's box (DeskSearchBox); this page shows what it found
+        if (!bottom && !app.desk) SearchBox()
         // the suggestions or the results; with the box at the bottom it sits under them
         Column(Modifier.weight(1f).fillMaxWidth()) {
         // recent searches: all of them in an empty box, the ones that match above the suggestions while typing
@@ -187,14 +188,15 @@ fun SearchScreen(app: AppState, initial: String) {
         val gridState = remember(pager) {
             if (pager === memo?.pager) androidx.compose.foundation.lazy.grid.LazyGridState(memo.index, memo.offset) else androidx.compose.foundation.lazy.grid.LazyGridState()
         }
-        // kept when the page goes (a result opened), for Back
+        // kept as it scrolls, not only when the page goes: when opening a result rebuilds this page in the same frame
+        // (a phone's watch sheet coming up), the new page reads the memo before the old one is gone, and the
+        // results loaded again from the top (KK, Discord)
         val keep by androidx.compose.runtime.rememberUpdatedState(Triple(query, filter, refine))
-        androidx.compose.runtime.DisposableEffect(pager) {
-            onDispose {
-                val (q, f, r) = keep
-                app.lastSearch = SearchMemo(q, f, r, pager, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
-            }
+        fun memo() { val (q, f, r) = keep; app.lastSearch = SearchMemo(q, f, r, pager, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) }
+        LaunchedEffect(pager) {
+            androidx.compose.runtime.snapshotFlow { Triple(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, keep) }.collect { memo() }
         }
+        androidx.compose.runtime.DisposableEffect(pager) { onDispose { memo() } }
         // channels hidden with "Don't recommend this channel" stay out of the results too
         val hidden = app.store.taste.state.collectAsState().value.hiddenChannels.toSet()
         val loaded = pager.items.filter {

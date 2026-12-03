@@ -80,9 +80,16 @@ object Mux {
         return b
     }
 
-    private class Track(val f: RandomAccessFile, val trak: ByteArray, val trex: ByteArray, val scale: Long, val frags: List<Pair<Box, Box>>)
+    /** one sample: where it is in its file, its size, length in the track's ticks, key frame, composition offset */
+    private class Sample(val off: Long, val size: Int, val dur: Long, val sync: Boolean, val cto: Int)
+    /** one run of samples lying together in the source file: copied as one chunk */
+    private class Run(val t: Track, val samples: List<Sample>, val time: Double) {
+        val from get() = samples.first().off
+        val len get() = samples.sumOf { it.size.toLong() }
+    }
+    private class Track(val f: RandomAccessFile, val trak: ByteArray, val scale: Long, val video: Boolean, val runs: List<Run>)
 
-    private fun track(f: RandomAccessFile, id: Int): Pair<Track, ByteArray> {
+    private fun track(f: RandomAccessFile): Pair<Track, ByteArray> {
         val top = boxes(f, 0, f.length())
         val moovBox = top.first { it.type == "moov" }
         val moov = f.bytes(moovBox.at, moovBox.size.toInt())
@@ -91,56 +98,194 @@ object Mux {
         val trak = moov.copyOfRange(trakR.second, trakR.third)
         val mvhdR = mk.first { it.first == "mvhd" }
         val mvhd = moov.copyOfRange(mvhdR.second, mvhdR.third)
-        val mvexR = mk.first { it.first == "mvex" }
-        val trexR = kids(moov, mvexR.second + 8, mvexR.third).first { it.first == "trex" }
-        val trex = moov.copyOfRange(trexR.second, trexR.third)
-        // tkhd and trex take the new track number
-        for ((t, s, _) in kids(trak, 8, trak.size)) if (t == "tkhd") put32(trak, s + 12 + if (trak[s + 8].toInt() == 1) 16 else 8, id.toLong())
-        put32(trex, 12, id.toLong())
+        // the defaults the fragments fall back on
+        var dDur = 0L; var dSize = 0L; var dFlags = 0L
+        mk.firstOrNull { it.first == "mvex" }?.let { mvex ->
+            kids(moov, mvex.second + 8, mvex.third).firstOrNull { it.first == "trex" }?.let { (_, s, _) ->
+                dDur = u32(moov, s + 20); dSize = u32(moov, s + 24); dFlags = u32(moov, s + 28)
+            }
+        }
         var scale = 1000L
-        for ((t, s, e) in kids(trak, 8, trak.size)) if (t == "mdia") for ((t2, s2, _) in kids(trak, s + 8, e)) if (t2 == "mdhd")
-            scale = u32(trak, s2 + 12 + if (trak[s2 + 8].toInt() == 1) 16 else 8)
-        val frags = ArrayList<Pair<Box, Box>>()
+        var video = false
+        for ((t, s, e) in kids(trak, 8, trak.size)) if (t == "mdia") for ((t2, s2, _) in kids(trak, s + 8, e)) {
+            if (t2 == "mdhd") scale = u32(trak, s2 + 12 + if (trak[s2 + 8].toInt() == 1) 16 else 8)
+            if (t2 == "hdlr") video = String(trak, s2 + 16, 4, Charsets.ISO_8859_1) == "vide"
+        }
+        val runs = ArrayList<Run>()
+        val track = Track(f, trak, scale.coerceAtLeast(1), video, runs)
         var moof: Box? = null
         for (b in top) when (b.type) {
             "moof" -> moof = b
-            "mdat" -> moof?.let { frags += it to b; moof = null }
-        }
-        return Track(f, trak, trex, scale, frags) to mvhd
-    }
-
-    private fun mp4(video: File, audio: File, o: OutputStream) {
-        RandomAccessFile(video, "r").use { vf -> RandomAccessFile(audio, "r").use { af ->
-            val (v, mvhd) = track(vf, 1)
-            val (a, _) = track(af, 2)
-            put32(mvhd, mvhd.size - 4, 3) // next_track_ID
-            val ftyp = boxes(vf, 0, vf.length()).first { it.type == "ftyp" }
-            o.write(vf.bytes(ftyp.at, ftyp.size.toInt()))
-            o.write(box("moov", mvhd, v.trak, a.trak, box("mvex", v.trex, a.trex)))
-            // each fragment with its start in seconds, both tracks in time order
-            class Frag(val t: Track, val moof: Box, val mdat: Box, val time: Double)
-            fun times(t: Track) = t.frags.map { (moof, mdat) ->
-                val m = t.f.bytes(moof.at, moof.size.toInt())
-                var time = 0L
-                for ((k, s, e) in kids(m, 8, m.size)) if (k == "traf") for ((k2, s2, _) in kids(m, s + 8, e)) if (k2 == "tfdt")
-                    time = if (m[s2 + 8].toInt() == 1) u64(m, s2 + 12) else u32(m, s2 + 12)
-                Frag(t, moof, mdat, time.toDouble() / t.scale)
-            }
-            var seq = 1L
-            for (fr in (times(v) + times(a)).sortedBy { it.time }) {
-                val m = fr.t.f.bytes(fr.moof.at, fr.moof.size.toInt())
-                val id = if (fr.t === v) 1L else 2L
-                for ((k, s, e) in kids(m, 8, m.size)) {
-                    if (k == "mfhd") put32(m, s + 12, seq++)
-                    if (k == "traf") for ((k2, s2, _) in kids(m, s + 8, e)) if (k2 == "tfhd") {
-                        // offsets from the file's start would point into the old file
-                        if (m[s2 + 11].toInt() and 1 != 0) error("base-data-offset")
-                        put32(m, s2 + 12, id)
+            "mdat" -> moof?.let { mf ->
+                moof = null
+                val m = f.bytes(mf.at, mf.size.toInt())
+                for ((k, s, e) in kids(m, 8, m.size)) if (k == "traf") {
+                    var base = mf.at
+                    var tDur = dDur; var tSize = dSize; var tFlags = dFlags
+                    var time = 0L
+                    var next = -1L
+                    for ((k2, s2, _) in kids(m, s + 8, e)) when (k2) {
+                        "tfhd" -> {
+                            val fl = u32(m, s2 + 8) and 0xffffff
+                            var q = s2 + 16
+                            if ((fl and 0x1L) != 0L) { base = u64(m, q); q += 8 }
+                            if ((fl and 0x2L) != 0L) q += 4
+                            if ((fl and 0x8L) != 0L) { tDur = u32(m, q); q += 4 }
+                            if ((fl and 0x10L) != 0L) { tSize = u32(m, q); q += 4 }
+                            if ((fl and 0x20L) != 0L) { tFlags = u32(m, q) }
+                        }
+                        "tfdt" -> time = if (m[s2 + 8].toInt() == 1) u64(m, s2 + 12) else u32(m, s2 + 12)
+                        "trun" -> {
+                            val v1 = m[s2 + 8].toInt() == 1
+                            val fl = u32(m, s2 + 8) and 0xffffff
+                            val n = u32(m, s2 + 12).toInt()
+                            var q = s2 + 16
+                            var at = if ((fl and 0x1L) != 0L) base + u32(m, q).toInt().also { q += 4 } else if (next >= 0) next else b.at + b.head
+                            var first = -1L
+                            if ((fl and 0x4L) != 0L) { first = u32(m, q); q += 4 }
+                            val list = ArrayList<Sample>(n)
+                            for (i in 0 until n) {
+                                val dur = if ((fl and 0x100L) != 0L) u32(m, q).also { q += 4 } else tDur
+                                val size = if ((fl and 0x200L) != 0L) u32(m, q).also { q += 4 } else tSize
+                                val sf = if ((fl and 0x400L) != 0L) u32(m, q).also { q += 4 } else if (i == 0 && first >= 0) first else tFlags
+                                val cto = if ((fl and 0x800L) != 0L) u32(m, q).let { if (v1) it.toInt() else it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }.also { q += 4 } else 0
+                                list += Sample(at, size.toInt(), dur, !video || (sf and 0x10000L) == 0L, cto)
+                                at += size
+                            }
+                            next = at
+                            if (list.isNotEmpty()) runs += Run(track, list, time.toDouble() / track.scale)
+                            time += list.sumOf { it.dur }
+                        }
                     }
                 }
-                o.write(m)
-                copy(fr.t.f, fr.mdat.at, fr.mdat.size, o)
             }
+        }
+        return track to mvhd
+    }
+
+    private fun i32(v: Long) = ByteArray(4).also { put32(it, 0, v) }
+    private fun i64(v: Long) = i32(v ushr 32) + i32(v and 0xffffffffL)
+    private fun full(type: String, version: Int, flags: Int, body: ByteArray) =
+        box(type, byteArrayOf(version.toByte(), (flags shr 16).toByte(), (flags shr 8).toByte(), flags.toByte()), body)
+
+    /** a box's header fields read as version 0 or 1: (creation, modification, after the times, rest) */
+    private fun times(b: ByteArray): Triple<Long, Long, Int> =
+        if (b[8].toInt() == 1) Triple(u64(b, 12), u64(b, 20), 28) else Triple(u32(b, 12), u32(b, 16), 20)
+
+    /** the track's table of samples, and its trak with them (its chunks at [offsets]) */
+    private fun trak(t: Track, id: Int, movieScale: Long, offsets: List<Long>): ByteArray {
+        val samples = t.runs.flatMap { it.samples }
+        val total = samples.sumOf { it.dur }
+        val parts = ArrayList<ByteArray>()
+        for ((k, s, e) in kids(t.trak, 8, t.trak.size)) {
+            val b = t.trak.copyOfRange(s, e)
+            when (k) {
+                "tkhd" -> {
+                    val (c, m, p) = times(b)
+                    val rest = b.copyOfRange(p + 4 + 4 + if (b[8].toInt() == 1) 8 else 4, b.size)
+                    parts += full("tkhd", 1, 3, i64(c) + i64(m) + i32(id.toLong()) + i32(0) + i64(total * movieScale / t.scale) + rest)
+                }
+                // the edit that skips the picture's first composition delay, with the length it now has
+                // (a fragmented file leaves it open or at 0)
+                "edts" -> kids(b, 8, b.size).firstOrNull { it.first == "elst" }?.let { (_, es, _) ->
+                    if (b[es + 8].toInt() != 0 || u32(b, es + 12) != 1L) return@let
+                    val skip = u32(b, es + 20).toInt().toLong()
+                    put32(b, es + 16, ((total - maxOf(0L, skip)) * movieScale / t.scale).coerceIn(0L, 0xffffffffL))
+                    parts += b
+                }
+                "mdia" -> parts += mdia(b, t, total, samples, offsets)
+                else -> parts += b
+            }
+        }
+        return box("trak", *parts.toTypedArray())
+    }
+
+    private fun mdia(b: ByteArray, t: Track, total: Long, samples: List<Sample>, offsets: List<Long>): ByteArray {
+        val parts = ArrayList<ByteArray>()
+        for ((k, s, e) in kids(b, 8, b.size)) {
+            val x = b.copyOfRange(s, e)
+            when (k) {
+                "mdhd" -> {
+                    val (c, m, p) = times(x)
+                    val rest = x.copyOfRange(p + 4 + if (x[8].toInt() == 1) 8 else 4, x.size)
+                    parts += full("mdhd", 1, 0, i64(c) + i64(m) + i32(t.scale) + i64(total) + rest)
+                }
+                "minf" -> {
+                    val mp = ArrayList<ByteArray>()
+                    for ((k2, s2, e2) in kids(x, 8, x.size)) {
+                        if (k2 != "stbl") { mp += x.copyOfRange(s2, e2); continue }
+                        val stsd = kids(x, s2 + 8, e2).first { it.first == "stsd" }.let { x.copyOfRange(it.second, it.third) }
+                        mp += stbl(stsd, t, samples, offsets)
+                    }
+                    parts += box("minf", *mp.toTypedArray())
+                }
+                else -> parts += x
+            }
+        }
+        return box("mdia", *parts.toTypedArray())
+    }
+
+    private fun stbl(stsd: ByteArray, t: Track, samples: List<Sample>, offsets: List<Long>): ByteArray {
+        val o = java.io.ByteArrayOutputStream()
+        fun table(entries: List<LongArray>): ByteArray {
+            o.reset(); o.write(i32(entries.size.toLong()))
+            for (e in entries) for (v in e) o.write(i32(v))
+            return o.toByteArray()
+        }
+        // run-length lists: (count, value)
+        fun runs(values: List<Long>): List<LongArray> {
+            val l = ArrayList<LongArray>()
+            for (v in values) if (l.isNotEmpty() && l.last()[1] == v) l.last()[0]++ else l += longArrayOf(1, v)
+            return l
+        }
+        val parts = ArrayList<ByteArray>()
+        parts += stsd
+        parts += full("stts", 0, 0, table(runs(samples.map { it.dur })))
+        if (samples.any { it.cto != 0 }) {
+            val neg = samples.any { it.cto < 0 }
+            parts += full("ctts", if (neg) 1 else 0, 0, table(runs(samples.map { it.cto.toLong() and 0xffffffffL })))
+        }
+        if (t.video && !samples.all { it.sync })
+            parts += full("stss", 0, 0, table(samples.withIndex().filter { it.value.sync }.map { longArrayOf(it.index + 1L) }))
+        // samples per chunk, run-length by first chunk
+        val stsc = ArrayList<LongArray>()
+        t.runs.forEachIndexed { i, r -> if (stsc.isEmpty() || stsc.last()[1] != r.samples.size.toLong()) stsc += longArrayOf(i + 1L, r.samples.size.toLong(), 1) }
+        parts += full("stsc", 0, 0, table(stsc))
+        o.reset(); o.write(i32(0)); o.write(i32(samples.size.toLong())); for (x in samples) o.write(i32(x.size.toLong()))
+        parts += full("stsz", 0, 0, o.toByteArray())
+        o.reset(); o.write(i32(offsets.size.toLong())); for (x in offsets) o.write(i64(x))
+        parts += full("co64", 0, 0, o.toByteArray())
+        return box("stbl", *parts.toTypedArray())
+    }
+
+    /**
+     * An ordinary MP4 (not fragmented): the index of every sample at the front, then the picture and the sound
+     * laid out in time order. Gallery apps, VLC and phones' own players open it at once and jump in it; the
+     * fragmented one YouTube sends played badly there (slow start, picture or sound gone for a while).
+     */
+    private fun mp4(video: File, audio: File, o: OutputStream) {
+        RandomAccessFile(video, "r").use { vf -> RandomAccessFile(audio, "r").use { af ->
+            val (v, mvhd) = track(vf)
+            val (a, _) = track(af)
+            if (v.runs.isEmpty() || a.runs.isEmpty()) error("no samples")
+            val (c, m, p) = times(mvhd)
+            val movieScale = u32(mvhd, p)
+            val mvRest = mvhd.copyOfRange(p + 4 + if (mvhd[8].toInt() == 1) 8 else 4, mvhd.size)
+            put32(mvRest, mvRest.size - 4, 3) // next_track_ID
+            fun dur(t: Track) = t.runs.sumOf { r -> r.samples.sumOf { it.dur } } * movieScale / t.scale
+            val mv = full("mvhd", 1, 0, i64(c) + i64(m) + i32(movieScale) + i64(maxOf(dur(v), dur(a))) + mvRest)
+            val ftyp = box("ftyp", "isom".toByteArray(), i32(512), "isomiso2avc1mp41".toByteArray())
+            val order = (v.runs + a.runs).sortedBy { it.time }
+            fun moov(offs: Map<Run, Long>) = box("moov", mv, trak(v, 1, movieScale, v.runs.map { offs[it] ?: 0L }), trak(a, 2, movieScale, a.runs.map { offs[it] ?: 0L }))
+            // the index's size doesn't depend on the offsets in it (64-bit each): measure it, then place the data
+            val head = ftyp.size + moov(emptyMap()).size + 16L
+            val offs = HashMap<Run, Long>()
+            var at = head
+            for (r in order) { offs[r] = at; at += r.len }
+            o.write(ftyp)
+            o.write(moov(offs))
+            o.write(i32(1)); o.write("mdat".toByteArray()); o.write(i64(at - head + 16))
+            for (r in order) copy(r.t.f, r.from, r.len, o)
         } }
     }
 

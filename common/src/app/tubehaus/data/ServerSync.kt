@@ -3,8 +3,10 @@ package app.tubehaus.data
 import app.tubehaus.engine.HttpError
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
+import app.tubehaus.engine.Video
 import app.tubehaus.engine.at
 import app.tubehaus.engine.bool
+import app.tubehaus.engine.long
 import app.tubehaus.engine.str
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -14,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -40,19 +43,12 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private val mutex = Mutex()
     private val kick = Channel<Unit>(Channel.CONFLATED)
 
-    val connected get() = store.settings.value.server.isNotEmpty()
+    val connected get() = normalize(store.settings.value.server) != null
 
     init {
         store.onQueued = { kick.trySend(Unit) }
-        // with a server connected, videos play through it (ServerVideo)
-        store.settings.value.let {
-            ServerVideo.set(it.server, it.serverUser, it.serverPass, it.serverToken)
-            Net.setCustomCerts(it.serverCerts, it.server)
-        }
-        scope.launch { store.settings.state.collect {
-            ServerVideo.set(it.server, it.serverUser, it.serverPass, it.serverToken)
-            Net.setCustomCerts(it.serverCerts, it.server)
-        } }
+        useSettings(store.settings.value)
+        scope.launch { store.settings.state.collect(::useSettings) }
         scope.launch {
             while (true) {
                 // a change: send it a little later, so a burst (a playing video saves its position
@@ -61,6 +57,19 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 if (connected) runCatching { sync(pull = !changed) }
             }
         }
+    }
+
+    private fun savedBase(s: Settings): String? {
+        val base = normalize(s.server)
+        if (base == null && s.server.isNotEmpty()) problem.value = "address"
+        return base
+    }
+
+    private fun useSettings(s: Settings) {
+        val base = savedBase(s).orEmpty()
+        ServerVideo.set(base, s.serverUser, s.serverPass, s.serverToken)
+        ServerVideo.playVia = s.serverPlayback
+        Net.setCustomCerts(s.serverCerts, base)
     }
 
     /** now, in the background: when the app comes to the front, after an import, "Sync now" */
@@ -82,7 +91,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** sends the changes that are waiting, then (if [pull]) takes the server's library */
     suspend fun sync(pull: Boolean = true) = mutex.withLock {
-        val base = store.settings.value.server.ifEmpty { return@withLock }
+        val base = savedBase(store.settings.value) ?: return@withLock
         try {
             flush(base)
             if (pull) pull(base)
@@ -114,6 +123,104 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * Marks [v] as [watched] or not watched.
+     * On a connected server (main profile), waits for server confirmation via `POST /api/p/yt/watched`
+     * (falling back to `/api/p/yt/pos` or `/api/p/yt/hist/del` only on 404 from an older server) before
+     * updating local state and clearing queued watch ops for [v.id], preventing false success or sync
+     * resurrection. Returns null on success, or an error code on failure.
+     */
+    suspend fun setWatched(v: Video, watched: Boolean): String? {
+        if (!Watched.isValidVideoId(v.id)) return "badId"
+        if (!connected || store.settings.value.profile.isNotEmpty()) {
+            store.applyWatchedLocal(v, watched)
+            return null
+        }
+        return mutex.withLock {
+            val base = savedBase(store.settings.value)
+            if (base == null || store.settings.value.profile.isNotEmpty()) {
+                store.applyWatchedLocal(v, watched)
+                return@withLock null
+            }
+            val curLib = store.lib.value
+            val oldHist = curLib.hist.firstOrNull { it.id == v.id }
+            val oldPos = curLib.pos[v.id]
+            val (resolvedLen, posLen) = Watched.resolveLength(v.meta(), oldHist, oldPos)
+            val mergedMeta = Watched.mergeHistoryMeta(oldHist, v.meta(), v.id, 0L)
+                .let { if (resolvedLen > 0 && it.len <= 0) it.copy(len = resolvedLen) else it }
+            val metaJson by lazy { storeJson.encodeToJsonElement(Meta.serializer(), mergedMeta) }
+            val body = buildJsonObject {
+                put("id", v.id)
+                put("watched", watched)
+                if (watched) put("meta", metaJson)
+            }
+            try {
+                val answer = Net.post("$base/api/p/yt/watched", body.toString(), headers())
+                val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+                if (obj == null || obj["watched"] != JsonPrimitive(watched)) {
+                    problem.value = "notTubeHaus"
+                    return@withLock "notTubeHaus"
+                }
+                val serverPos = if (watched) {
+                    val arr = obj["pos"] as? JsonArray
+                    val t = arr?.getOrNull(0)?.long
+                    val len = arr?.getOrNull(1)?.long
+                    if (t != null && len != null && len > 0L) t to len else null
+                } else null
+                store.dropQueuedWatchOps(v.id)
+                store.applyWatchedLocal(v, watched, serverPos)
+                problem.value = ""
+                null
+            } catch (e: HttpError) {
+                if (e.code != 404) {
+                    val r = reason(e)
+                    problem.value = r
+                    return@withLock r
+                }
+                setWatchedLegacy(base, v, watched, posLen, metaJson)
+            } catch (e: Exception) {
+                val r = reason(e)
+                problem.value = r
+                r
+            }
+        }
+    }
+
+    private suspend fun setWatchedLegacy(
+        base: String,
+        v: Video,
+        watched: Boolean,
+        posLen: Long,
+        metaJson: kotlinx.serialization.json.JsonElement,
+    ): String? {
+        val (endpoint, payload) = if (watched) {
+            "/api/p/yt/pos" to buildJsonObject {
+                put("id", v.id)
+                put("t", posLen)
+                put("len", posLen)
+                put("meta", metaJson)
+            }
+        } else {
+            "/api/p/yt/hist/del" to buildJsonObject { put("id", v.id) }
+        }
+        return try {
+            val answer = Net.post("$base$endpoint", payload.toString(), headers())
+            val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+            if (obj == null || obj["ok"] != JsonPrimitive(true)) {
+                problem.value = "notTubeHaus"
+                return "notTubeHaus"
+            }
+            store.dropQueuedWatchOps(v.id)
+            store.applyWatchedLocal(v, watched, if (watched) posLen to posLen else null)
+            problem.value = ""
+            null
+        } catch (e: Exception) {
+            val r = reason(e)
+            problem.value = r
+            r
+        }
+    }
+
     private suspend fun pull(base: String) {
         val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
         val lib = storeJson.decodeFromString(Library.serializer(), text)
@@ -121,8 +228,11 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         // the groups stay: the server doesn't keep them
         // another profile than the main one keeps its own history: the server's is the main profile's
         val own = store.settings.value.profile.isNotEmpty()
-        if (store.queue.value.isEmpty()) store.lib.update { cur ->
-            lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos)
+        if (store.queue.value.isEmpty()) {
+            store.lib.update { cur ->
+                lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos)
+            }
+            store.lib.flushNow()
         }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
@@ -165,7 +275,10 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         if (!connected) return
         scope.launch {
             runCatching {
-                mutex.withLock { pushAll(store.settings.value.server, store.settings.value) }
+                mutex.withLock {
+                    val s = store.settings.value
+                    savedBase(s)?.let { pushAll(it, s) }
+                }
                 sync()
             }
         }
@@ -251,7 +364,9 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** another person on this device: their server (or none), nothing of the last one's sync state */
     fun personChanged() {
-        problem.value = if (store.settings.value.server.isEmpty()) null else ""
+        val s = store.settings.value
+        problem.value = if (s.server.isEmpty()) null else ""
+        useSettings(s)
         syncedAt.value = 0
     }
 
@@ -277,12 +392,41 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
 
     companion object {
+        private val addressPattern = Regex("""https?://(?:\[([0-9a-fA-F:.]+)\]|[^/\[\]?#:]+)(?::([0-9]+))?(?:[/?#].*)?""")
+        private val hextet = Regex("[0-9a-fA-F]{1,4}")
+        private val octet = Regex("0|[1-9][0-9]{0,2}")
+
+        // A full IPv6 address occupies eight 16-bit groups. A single :: fills one or more groups.
+        private fun validIpv6(literal: String): Boolean {
+            val sides = literal.split("::")
+            if (sides.size > 2) return false
+            val groups = sides.filter { it.isNotEmpty() }.flatMap { it.split(':') }
+            var count = groups.size
+            for ((i, group) in groups.withIndex()) {
+                if (hextet.matches(group)) continue
+                // An IPv4 tail occupies the last two groups, even in a compressed address.
+                if (i != groups.lastIndex || !literal.endsWith(group)) return false
+                val bytes = group.split('.')
+                if (bytes.size != 4 || bytes.any { !octet.matches(it) || it.toInt() > 255 }) return false
+                count++
+            }
+            return if (sides.size == 2) count < 8 else count == 8
+        }
+
         /** "tube.example.com" or "https://tube.example.com/" → "https://tube.example.com"; null when it isn't an address */
         fun normalize(raw: String): String? {
-            var u = raw.trim().trimEnd('/')
-            if (u.isEmpty() || ' ' in u) return null
-            if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
-            return u.takeIf { Regex("^https?://[^/?#:]+(:[0-9]+)?([/?#].*)?$").matches(it) }
+            val address = raw.trim().trimEnd('/')
+            if (address.isEmpty() || ' ' in address) return null
+            val scheme = address.substringBefore("://", missingDelimiterValue = "").lowercase()
+            val u = when (scheme) {
+                "http", "https" -> scheme + address.substring(scheme.length)
+                else -> "https://$address"
+            }
+            val match = addressPattern.matchEntire(u) ?: return null
+            val literal = match.groups[1]?.value
+            val port = match.groups[2]?.value
+            if (port != null && (port.toIntOrNull() ?: 0) !in 1..65535) return null
+            return u.takeIf { literal == null || validIpv6(literal) }
         }
     }
 }

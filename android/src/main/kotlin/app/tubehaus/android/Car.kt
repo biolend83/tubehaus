@@ -17,11 +17,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.L
+import app.tubehaus.ui.toggleSongLike
 import app.tubehaus.ui.tr
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -53,6 +57,7 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         const val PL = "pl:"
         /** the most a list shows (and a queue takes) */
         const val MAX = 100
+        val LIKE = SessionCommand("app.tubehaus.LIKE", Bundle.EMPTY)
     }
 
     private val app get() = ctx.tube.state
@@ -61,8 +66,38 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
     val shown = ConcurrentHashMap<String, List<Video>>()
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (isCar(session, controller)) ctx.tube.platform.androidPlayer.audioOnly(true)
-        return super.onConnect(session, controller)
+        // the heart in the notification and on the lock screen
+        val r = super.onConnect(session, controller)
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(r.availableSessionCommands.buildUpon().add(LIKE).build())
+            .setAvailablePlayerCommands(r.availablePlayerCommands)
+            .setMediaButtonPreferences(listOf(likeButton()))
+            .build()
     }
+
+    override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+        if (customCommand.customAction != LIKE.customAction) return super.onCustomCommand(session, controller, customCommand, args)
+        toggleLike()
+        session.setMediaButtonPreferences(listOf(likeButton()))
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
+
+    /** what plays now is liked: a song among the favourite songs, a video among the liked videos */
+    fun liked(): Boolean {
+        val id = app.playback.song?.id ?: app.playback.video?.id ?: return false
+        return app.store.lib.value.likes.any { it.id == id }
+    }
+
+    private fun toggleLike() {
+        val song = app.playback.song
+        if (song != null) { toggleSongLike(app, song); return }
+        val v = app.playback.video ?: return
+        app.store.setInList("likes", v, !liked())
+    }
+
+    fun likeButton(): CommandButton =
+        CommandButton.Builder(if (liked()) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+            .setDisplayName(tr("Like")).setSessionCommand(LIKE).build()
 
     // whether a car is still there is read from the controllers connected now, not counted: a count could stay
     // above zero when a car went without saying so, and the picture stayed off until the app was closed (#129)

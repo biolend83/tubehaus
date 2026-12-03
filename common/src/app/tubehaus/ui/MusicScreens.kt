@@ -137,6 +137,11 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onRemove != null) IconButton(onClick = onRemove) { Icon(Sym.Close.outline, tr("Remove")) }
+        // the heart on every song, without playing it first
+        val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == s.id }
+        IconButton(onClick = { toggleSongLike(app, s) }) {
+            Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else c.onSurfaceVariant)
+        }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Sym.MoreVert.fill, tr("More")) }
             DropdownMenu(menu, { menu = false }) {
@@ -564,6 +569,17 @@ fun AlbumScreen(app: AppState, id: String, title: String) {
                         Text(listOf(p.subtitle, p.info).filter { it.isNotEmpty() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         PlayButtons(enabled = p.songs.isNotEmpty(), play = { app.playback.playSongs(p.songs, 0) }, shuffle = { app.playback.playSongs(p.songs, (p.songs.indices).random(), shuffled = true) })
+                        if (p.songs.isNotEmpty()) {
+                            val likes = app.store.lib.state.collectAsState().value.likes
+                            val all = p.songs.all { s -> likes.any { it.id == s.id } }
+                            TextButton(onClick = {
+                                for (s in p.songs) if (all || likes.none { it.id == s.id }) toggleSongLike(app, s)
+                                app.toast(tr(if (all) "Removed from favorites" else "Added to favorites"))
+                            }) {
+                                Icon(if (all) Sym.Favorite.fill else Sym.Favorite.outline, null, Modifier.size(18.dp), tint = if (all) Red else LocalContentColor.current)
+                                Text(tr(if (all) "Remove all from favorites" else "Add all to favorites"), Modifier.padding(start = 8.dp))
+                            }
+                        }
                     }
                 }
                 itemsIndexed(p.songs, key = { i, s -> "$i" + s.id }) { i, s ->
