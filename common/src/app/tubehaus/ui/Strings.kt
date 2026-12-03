@@ -47,6 +47,7 @@ fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
     "Add a topic" to "주제 추가",
+    "Copy video URL" to "동영상 URL 복사", "Copy video URL at current time" to "현재 시간에 동영상 URL 복사",
     "Sync library" to "라이브러리 동기화",
     "With another device on this Wi-Fi: both get everything either has, without a server" to "같은 Wi-Fi의 다른 기기와: 서버 없이 양쪽이 서로의 모든 것을 받아요",
     "Both devices get everything either has: subscriptions, history, playlists, likes and Watch later. Nothing is removed. It goes straight between the two over this Wi-Fi, without a server." to "두 기기가 서로 가진 것을 모두 받아요: 구독, 시청 기록, 재생목록, 좋아요, 나중에 볼 동영상. 지워지는 건 없어요. 서버 없이 이 Wi-Fi로 두 기기 사이에서 바로 주고받아요.",

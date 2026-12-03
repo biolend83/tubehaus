@@ -120,6 +120,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 
 /**
  * The video with its controls, drawn in Compose on both platforms.
@@ -164,6 +166,8 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         app.playback.setSpeed(x); app.toast(if (x == 1f) tr("Normal") else "${x}x")
     }
     if (shift) when (key) {
+        // Shift + / (that is ?): the list of keys
+        Key.Slash -> { if (app.platform.touch || app.platform.tv) return false; app.playback.keysHelp = true; return true }
         // YouTube's: Shift+N the next video, Shift+P the one before, < and > the speed
         Key.N -> { if (app.playback.next != null || app.playback.music) app.playback.skipNext() else return false; return true }
         Key.P -> { app.playback.previous(); return true }
@@ -247,6 +251,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val playingNow by rememberUpdatedState(st.playing)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val settingsNow by rememberUpdatedState(settings)
+    // the mouse's right button on the video: where its menu opens (null: closed)
+    var menuAt by remember { mutableStateOf<Offset?>(null) }
 
     // the mouse resting over the bottom bar keeps the controls up, as on YouTube; they hide once it leaves
     var overBar by remember { mutableStateOf(false) }
@@ -398,6 +404,21 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     }
                 } else it }
                 .let { if (tv) it.onKeyEvent { e -> e.type == KeyEventType.KeyDown && remote(e.key) }.focusRequester(videoFocus).focusable() else it }
+                // the mouse's right button: a menu of what can be done with this video, as on YouTube's website.
+                // Seen first (Initial) and taken, so the click doesn't also play or pause
+                .pointerInput(touch, tv) {
+                    if (touch || tv) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                                e.changes.forEach { it.consume() }
+                                menuAt = e.changes.firstOrNull()?.position
+                                shown = true; poke++
+                            } else if (menuAt != null && e.type == PointerEventType.Release) e.changes.forEach { it.consume() }
+                        }
+                    }
+                }
                 // swiped sideways: the whole width is a minute and a half (less in a short video), a tick
                 // every five seconds; it jumps there when the finger lifts
                 .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true) {
@@ -614,6 +635,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             else MouseOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, settings, { settings = it; poke++ }, playFocus.takeIf { tv }) { inBar = it }
         }
         SponsorPill(app, lifted = shown || st.ended || !st.playing)
+        if (!touch && !tv) VideoMenu(app, menuAt, { menuAt = null; poke++ }, { app.playback.keysHelp = true })
+        if (app.playback.keysHelp && fullscreen == app.fullscreen) KeysDialog { app.playback.keysHelp = false }
         if (zoomNote > 0) {
             var showNote by remember { mutableStateOf(false) }
             LaunchedEffect(zoomNote) { showNote = true; delay(1100); showNote = false }
@@ -1636,4 +1659,77 @@ fun autoLabel(app: AppState): String {
     val set = app.store.settings.value
     val cap = if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight
     return if (cap > 0) tr("Auto") + " · " + tr("up to {q}").replace("{q}", "${cap}p") else tr("Auto")
+}
+
+// ---------------------------------------------------------------------- the mouse's right button
+
+/** the video's right-click menu (desktop): loop, links, a screenshot, a small window, the keyboard */
+@Composable
+private fun VideoMenu(app: AppState, at: Offset?, close: () -> Unit, keys: () -> Unit) {
+    val pb = app.playback
+    val player = app.player
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var last by remember { mutableStateOf(Offset.Zero) }
+    if (at != null) last = at
+    val id = pb.video?.id
+    fun copy(url: String, note: String) {
+        clip.setText(androidx.compose.ui.text.AnnotatedString(url))
+        app.toast(tr(note))
+        close()
+    }
+    Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(last.x.toInt(), last.y.toInt()) }.size(1.dp)) {
+        DropdownMenu(at != null, onDismissRequest = close, offset = androidx.compose.ui.unit.DpOffset.Zero) {
+            @Composable
+            fun row(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, check: Boolean? = null, key: String = "", go: () -> Unit) =
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { Icon(icon, null, modifier = Modifier.size(20.dp)) },
+                    trailingIcon = when {
+                        check == true -> { { Icon(Sym.Check.outline, null, modifier = Modifier.size(18.dp)) } }
+                        key.isNotEmpty() -> { { Text(key, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                        else -> null
+                    },
+                    onClick = go,
+                )
+            if (!pb.music) row(Sym.Replay.outline, tr("Loop video"), check = pb.loop) { pb.loopVideo(!pb.loop); close() }
+            if (id != null && !id.startsWith("local:")) {
+                row(Sym.Link.outline, tr("Copy video URL")) { copy("https://www.youtube.com/watch?v=$id", "Link copied") }
+                if (pb.video?.live != true) {
+                    val sec = player.state.value.positionMs / 1000
+                    row(Sym.Link.outline, tr("Copy video URL at current time")) { copy("https://www.youtube.com/watch?v=$id&t=${sec}s", "Link copied") }
+                }
+            }
+            if (player.canScreenshot && !pb.music) row(Sym.PhotoCamera.outline, tr("Screenshot")) { close(); scope.launch { takeScreenshot(app) } }
+            if (app.platform.canPip && !app.platform.inPip && app.casting.link == null) row(Sym.Pip.outline, tr("Picture in picture")) { close(); app.platform.startPip() }
+            androidx.compose.material3.HorizontalDivider()
+            row(Sym.Tune.outline, tr("Keyboard shortcuts"), key = "?") { close(); keys() }
+        }
+    }
+}
+
+/** the player's keys, as YouTube's website lists them (Shift + / or the right-click menu) */
+@Composable
+internal fun KeysDialog(close: () -> Unit) {
+    // the same words as Settings → Keyboard shortcuts
+    val keys = listOf(
+        "Space / K" to "Play / pause", "J / L" to "Back / forward 10 s", "← / →" to "Back / forward 5 s",
+        "↑ / ↓" to "Volume", "M" to "Mute", "F" to "Full screen", "T" to "Theater mode", "C" to "Captions",
+        ", / ." to "Slower / faster", "N / P" to "Next / previous video", "0–9" to "Jump to 0–90%", "F11" to "Full screen window",
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        confirmButton = { androidx.compose.material3.TextButton(onClick = close) { Text(tr("Close")) } },
+        title = { Text(tr("Keyboard shortcuts")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                for ((k, what) in keys) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(k, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(110.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp, vertical = 3.dp))
+                    Text(tr(what), modifier = Modifier.padding(start = 14.dp))
+                }
+            }
+        },
+    )
 }

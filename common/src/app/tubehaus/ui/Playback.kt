@@ -110,6 +110,8 @@ class Playback(private val app: AppState) {
 
     /** the sound panel (ui/Sound.kt) is open */
     var soundOpen by mutableStateOf(false)
+    /** the player's keyboard shortcuts on screen (desktop: Shift + /, or the video's right-click menu) */
+    var keysHelp by mutableStateOf(false)
 
     /** "Loop video": this one plays again from the start; off again for the next video */
     var loop by mutableStateOf(false)

@@ -104,6 +104,17 @@ private fun SpeedButton(app: AppState, st: PlayerState) {
     )
 }
 
+/** the video's picture saved with the pictures and copied (the Screenshot button, the video's right-click menu) */
+internal suspend fun takeScreenshot(app: AppState) {
+    val title = (app.playback.video?.title ?: "TubeHaus").replace(Regex("""[\\/:*?"<>|]"""), "").trim().take(60).ifEmpty { "TubeHaus" }
+    val at = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss").format(java.util.Date())
+    // the player writes it in the cache; the platform keeps it with the pictures and copies it
+    val tmp = (app.platform.cacheDir / "screenshot.png").toString()
+    val kept = if (app.player.screenshot(tmp)) app.platform.saveScreenshot(tmp, "$title $at") else null
+    if (kept != null) app.toast(tr("Screenshot saved and copied"), tr(app.platform.screenshotOpen)) { app.platform.openScreenshot(kept) }
+    else app.toast(tr("Couldn't take a screenshot"))
+}
+
 @Composable
 private fun ShotButton(app: AppState, iconSize: Int) {
     val scope = rememberCoroutineScope()
@@ -111,16 +122,7 @@ private fun ShotButton(app: AppState, iconSize: Int) {
     IconButton(onClick = {
         if (busy) return@IconButton
         busy = true
-        scope.launch {
-            val title = (app.playback.video?.title ?: "TubeHaus").replace(Regex("""[\\/:*?"<>|]"""), "").trim().take(60).ifEmpty { "TubeHaus" }
-            val at = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss").format(java.util.Date())
-            // the player writes it in the cache; the platform keeps it with the pictures and copies it
-            val tmp = (app.platform.cacheDir / "screenshot.png").toString()
-            val kept = if (app.player.screenshot(tmp)) app.platform.saveScreenshot(tmp, "$title $at") else null
-            if (kept != null) app.toast(tr("Screenshot saved and copied"), tr(app.platform.screenshotOpen)) { app.platform.openScreenshot(kept) }
-            else app.toast(tr("Couldn't take a screenshot"))
-            busy = false
-        }
+        scope.launch { takeScreenshot(app); busy = false }
     }) { Icon(Sym.PhotoCamera.outline, tr("Screenshot"), tint = Color.White, modifier = Modifier.size(iconSize.dp)) }
 }
 
