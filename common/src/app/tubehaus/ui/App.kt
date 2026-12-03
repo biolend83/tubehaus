@@ -1025,8 +1025,11 @@ private fun MiniPlayer(app: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(RoundedCornerShape(8.dp)))
-            else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(100.dp).aspectRatio(16f / 9f))
-            else Spacer(Modifier.width(4.dp))
+            // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
+            else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
+                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
+                if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
+            }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
