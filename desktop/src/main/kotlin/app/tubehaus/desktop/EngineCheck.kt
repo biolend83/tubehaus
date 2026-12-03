@@ -260,9 +260,10 @@ fun main() = runBlocking {
             appendLine("Timestamp,Title,URL,Channel")
             repeat(100_000) { i -> appendLine("\"Dec 1, 2026\",Video $i,https://www.youtube.com/watch?v=dQw4w9WgXcQ,Channel") }
         }
+        // (a CSV like this is a Takeout watch history since #220: it must come in as that, not as songs)
         val none = Transfer.parse(big)
-        require(none.format == null) { "unexpected format=${none.format}" }
-        "songs=1, non-song 100k skipped"
+        require(none.format != "takeout-music") { "read as songs" }
+        "songs=1, non-song 100k: ${none.format} ${none.hist.size}"
     }
     check("import takeout html in pieces") {
         // cells cut across the pieces anywhere: every one still found, in order (#110)
