@@ -1,6 +1,7 @@
 // Shared helpers: DOM, number/time formats (local style), server API, settings, icons
 import { $t, $tMsg, fmtShort, fmtAgo, LANG, LOCALE } from "./i18n.js";
 import * as L from "./locallib.js";
+import { safeHref } from "./safe-href.js";
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -332,7 +333,7 @@ export function safeHtml(html) {
         if (tag === "a") {
           let h = c.getAttribute("href") || "";
           h = h.replace(/^https?:\/\/(www\.|m\.)?youtube\.com(?=\/)/, "").replace(/^https?:\/\/youtu\.be\/([\w-]{11})\??/, "/watch?v=$1&");
-          if (/^javascript:/i.test(h)) h = "#";
+          h = safeHref(h);
           c.setAttribute("href", h);
           if (/^https?:/.test(h)) { c.setAttribute("target", "_blank"); c.setAttribute("rel", "noopener noreferrer"); }
           else if (h.startsWith("/")) c.setAttribute("data-nav", "");

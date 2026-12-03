@@ -41,6 +41,9 @@ jobs:
       - name: Watched state tests
         run: node tests/test_watched.mjs
 
+      - name: Link filter tests
+        run: node tests/test_safe_href.mjs
+
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py
 
