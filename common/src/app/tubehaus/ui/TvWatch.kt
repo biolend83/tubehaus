@@ -217,6 +217,18 @@ fun TvWatch(app: AppState) {
         nextOpen = false; reveal()
     }
 
+    // Android 13 and later hand the remote's Back to the app's back callback, not to the keys below: the same
+    // order there, so Back closes the panel, then the controls, before it leaves the video (#223)
+    BackHook(app, settings || comments || nextOpen || scrub != null || (shown && pb.error == null && !st.ended)) {
+        when {
+            settings && setPage.value != "" -> setPage.value = ""
+            settings -> { settings = false; want = 2 }
+            comments -> comments = false
+            nextOpen -> { nextOpen = false; want = 1 }
+            scrub != null -> scrub = null
+            else -> shown = false
+        }
+    }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .onPreviewKeyEvent { e ->
@@ -227,7 +239,7 @@ fun TvWatch(app: AppState) {
                         e.type == KeyEventType.KeyDown && comments -> { comments = false; eatBack = true; true }
                         e.type == KeyEventType.KeyDown && nextOpen -> { nextOpen = false; want = 1; eatBack = true; true }
                         e.type == KeyEventType.KeyDown && scrub != null -> { scrub = null; eatBack = true; true }
-                        e.type == KeyEventType.KeyDown && shown && pb.error == null && !st.ended && st.playing -> { shown = false; eatBack = true; true }
+                        e.type == KeyEventType.KeyDown && shown && pb.error == null && !st.ended -> { shown = false; eatBack = true; true }
                         e.type == KeyEventType.KeyUp && eatBack -> { eatBack = false; true }
                         else -> false
                     }
