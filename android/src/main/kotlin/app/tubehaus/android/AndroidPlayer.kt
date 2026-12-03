@@ -202,7 +202,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var car = false
     /** the app is on the phone's screen (or in picture-in-picture): the picture is wanted, car or not (#129) */
     private var onScreen = true
-    private val noPicture get() = car && !onScreen
+    /** behind other apps or with the screen off no picture is loaded or decoded: decoding one nobody sees took
+     *  the CPU the sound needed, and Bluetooth sound stuttered in the background (discussion #98) */
+    private val noPicture get() = !onScreen
     /** the view on screen, for [frame] */
     private var view: PlayerView? = null
     private var zoomed = false
@@ -526,7 +528,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     fun onScreen(shown: Boolean) {
         if (onScreen == shown) return
         onScreen = shown
-        if (car) pictureTracks()
+        pictureTracks()
     }
 
     private fun pictureTracks() {
