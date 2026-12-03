@@ -644,6 +644,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         st.value = PlayerState()
     }
 
+    /** the one view the picture is drawn in: the biggest shown (the newest when none is laid out yet) */
+    private fun claim() {
+        val shown = views.filter { it.isShown && it.width > 0 && it.height > 0 }
+        val owner = shown.maxByOrNull { it.width.toLong() * it.height } ?: views.lastOrNull() ?: return
+        for (v in views) if (v !== owner && v.player != null) v.player = null
+        if (owner.player !== exo) owner.player = exo
+        if (view !== owner) { view = owner; captions = owner.overlayFrameLayout?.let { o -> (0 until o.childCount).map { o.getChildAt(it) }.filterIsInstance<SubtitleView>().firstOrNull() } ?: captions }
+    }
+
     @Composable
     override fun View(modifier: Modifier) {
         val s by state.collectAsState()
@@ -662,6 +671,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)   // the thumbnail shows until the first frame
                     resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     player = exo
+                    // several views at once (the music screen's and one under it, a mini player sliding away): the
+                    // picture goes to one surface only, so the biggest one on screen gets it, else that one stood still
+                    addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claim() }
                     subtitleView?.visibility = View.GONE
                     val subs = SubtitleView(c).apply {
                         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -675,13 +687,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             update = { v ->
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
                 v.useController = false
-                if (v.player !== exo) v.player = exo
+                claim()
                 v.keepScreenOn = s.playing
             },
             onRelease = { v ->
                 v.player = null
                 views -= v
                 if (view === v) { view = null; captions = null }
+                claim()
             },
             modifier = modifier,
         )
