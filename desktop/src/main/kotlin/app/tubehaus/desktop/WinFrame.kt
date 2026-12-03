@@ -106,13 +106,30 @@ object WinFrame {
             val info = Memory(40).apply { clear(); setInt(0, 40) }
             u.GetMonitorInfoW(m, info)
             val l = info.getInt(4); val t = info.getInt(8); val rr = info.getInt(12); val b = info.getInt(16)
-            u.SetWindowPos(h, null, l, t, rr - l, b - t, SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
+            // one pixel taller than the monitor: a window drawn with OpenGL that covers the monitor exactly is taken
+            // over by Windows as an exclusive full-screen one, and each switch into and out of that flashed black and
+            // showed frames of the old size (the flicker in full screen). The extra row is off the screen
+            u.SetWindowPos(h, null, l, t, rr - l, b - t + 1, SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
+            relayout(f)
         } else {
             val r = savedRect ?: return true
             savedRect = null
             u.SetWindowLongPtrW(h, GWL_STYLE, savedStyle)
             u.SetWindowPos(h, null, r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
+            relayout(f)
         }
         return true
+    }
+
+    /**
+     * The title bar came off (or back) behind Java's back: Java still laid the page out for the old borders,
+     * so for a moment the page was drawn at the old size and place inside the new window. Laid out again now.
+     */
+    private fun relayout(f: Frame) {
+        javax.swing.SwingUtilities.invokeLater {
+            f.invalidate()
+            f.validate()
+            f.repaint()
+        }
     }
 }

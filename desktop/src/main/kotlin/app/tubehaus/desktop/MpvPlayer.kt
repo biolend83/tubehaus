@@ -706,9 +706,18 @@ class MpvPlayer : VideoPlayer {
         Canvas(modifier.onSizeChanged { view = it; redraw = true; wake.release() }) {
             frames.intValue          // repaint on every new frame
             val img = front ?: return@Canvas
+            // a frame drawn for another size (the window just went full screen, or back): mpv drew it with its own black
+            // bars for the old shape, so it is scaled evenly and centred, never stretched to the new shape, until the next
+            // frame comes at this size. Stretched, the picture warped and jumped while the window changed.
+            val s = min(size.width / img.width, size.height / img.height)
+            val w = img.width * s
+            val h = img.height * s
+            val x = (size.width - w) / 2
+            val y = (size.height - h) / 2
+            if (w < size.width - 1 || h < size.height - 1) drawRect(Color.Black)
             drawIntoCanvas { c ->
                 c.nativeCanvas.drawImageRect(
-                    img, Rect.makeWH(img.width.toFloat(), img.height.toFloat()), Rect.makeWH(size.width, size.height), sampling, null, true,
+                    img, Rect.makeWH(img.width.toFloat(), img.height.toFloat()), Rect.makeXYWH(x, y, w, h), sampling, null, true,
                 )
             }
         }
