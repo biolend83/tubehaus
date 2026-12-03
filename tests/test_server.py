@@ -1616,12 +1616,25 @@ class HouseholdAccounts(unittest.TestCase):
 
     def test_a_channel_stays_in_the_feed_while_another_account_follows_it(self):
         cid = "UC" + "h" * 22
-        old = ts.yt_feed_one, ts.yt_feed_live
+        started = []
+
+        class Caught:                                              # the subscription's feed worker, run below by hand
+            def __init__(self, target, args=(), **k):
+                started.append((target, args))
+
+            def start(self):
+                pass
+        old = ts.yt_feed_one, ts.yt_feed_live, ts.threading.Thread
         ts.yt_feed_one = ts.yt_feed_live = lambda *a, **k: None   # no network here
+        ts.threading.Thread = Caught
         try:
             for u in ("hh_cara", "hh_dan"):
                 self.as_user(u)
                 ts.ytlib_post("/api/p/yt/sub", {"id": cid, "name": "Shared", "on": True})
+            ts.threading.Thread = old[2]
+            self.assertEqual(len(started), 2)
+            for target, args in started:                           # while the stubs are in place
+                target(*args)
             ts.yt_feed["items"][cid] = [{"id": "vid00000001", "published": 1}]
             ts.feed_live[cid] = {"at": time.time(), "recent": True, "live": [], "seen": {}}
             ts.ytlib_post("/api/p/yt/sub", {"id": cid, "on": False})      # dan leaves, cara still follows
@@ -1632,7 +1645,7 @@ class HouseholdAccounts(unittest.TestCase):
             self.assertNotIn(cid, ts.yt_feed["items"])
             self.assertNotIn(cid, ts.feed_live)
         finally:
-            ts.yt_feed_one, ts.yt_feed_live = old
+            ts.yt_feed_one, ts.yt_feed_live, ts.threading.Thread = old
 
     def test_account_folders_stay_inside_users(self):
         for bad in ("../etc", "a/b", "..", "AB", "x", "", None, "a"*25):
