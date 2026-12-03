@@ -310,6 +310,7 @@ private var startInTray = false
 
 fun main(args: Array<String>) {
     startInTray = isWindows && Autostart.FLAG in args
+    LinkHandler.link.value = LinkHandler.fromArgs(args)
     Thread.setDefaultUncaughtExceptionHandler { t, e -> crashed("thread " + t.name, e) }
     try {
         startApp()
@@ -322,6 +323,8 @@ fun main(args: Array<String>) {
 private fun startApp() {
     // Windows: a window that grows is not painted white first (the flash while it opened maximized)
     System.setProperty("sun.awt.noerasebackground", "true")
+    // Linux: the desktop's scale (200% on a HiDPI screen), before the window system starts (#195)
+    LinuxScale.apply()
     // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
     // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
     if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
@@ -340,6 +343,7 @@ private fun startApp() {
     val platform = DesktopPlatform()
     // TubeHaus already open (in the tray too): its window comes forward, and this start ends here
     if (!SingleInstance.claim(File(platform.dataDir.toString()))) kotlin.system.exitProcess(0)
+    LinkHandler.register()
     // what nothing else plays: SABR in a small JavaScript engine of the app's own (QuickJS, no browser), its formats
     // kept in the cache while they play. TUBEHAUS_SABR=browser: the way before, a hidden Edge or Chrome page.
     app.tubehaus.engine.Sabr.dir = File(platform.cacheDir.toString(), "sabr").apply { deleteRecursively() }
@@ -395,6 +399,9 @@ private fun startApp() {
         androidx.compose.runtime.LaunchedEffect(onTop) { platform.setOnTop(onTop) }
         // TubeHaus opened again: this window shows, out of the tray or the taskbar, in front of the others
         val wake = SingleInstance.wakes.collectAsState().value
+        // a YouTube link TubeHaus was opened with (tubehaus://, the command line): it opens here (#187)
+        val link = LinkHandler.link.collectAsState().value
+        androidx.compose.runtime.LaunchedEffect(link) { if (link != null) { LinkHandler.link.value = null; state.openLink(link) } }
         androidx.compose.runtime.LaunchedEffect(wake) {
             if (wake == 0) return@LaunchedEffect
             shown = true

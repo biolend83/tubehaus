@@ -29,7 +29,9 @@ object SingleInstance {
             val asked = runCatching {
                 Socket(InetAddress.getLoopbackAddress(), portFile.readText().trim().toInt()).use { s ->
                     s.soTimeout = 2_000
-                    s.getOutputStream().write("show\n".toByteArray())
+                    // a link it was started with (tubehaus://, #187) opens in the one already open
+                    val link = LinkHandler.link.value
+                    s.getOutputStream().write((if (link != null) "open $link\n" else "show\n").toByteArray())
                     s.getInputStream().read() >= 0
                 }
             }.getOrDefault(false)
@@ -43,7 +45,9 @@ object SingleInstance {
                 while (true) runCatching {
                     server.accept().use { c ->
                         c.soTimeout = 2_000
-                        if (c.getInputStream().bufferedReader().readLine() == "show") {
+                        val line = c.getInputStream().bufferedReader().readLine() ?: ""
+                        if (line == "show" || line.startsWith("open ")) {
+                            if (line.startsWith("open ")) LinkHandler.clean(line.substring(5))?.let { LinkHandler.link.value = it }
                             wakes.value++
                             c.getOutputStream().write('k'.code)
                         }
