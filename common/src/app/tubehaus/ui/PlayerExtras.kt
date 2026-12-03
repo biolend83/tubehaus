@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Sys
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -107,7 +108,9 @@ private fun SpeedButton(app: AppState, st: PlayerState) {
 /** the video's picture saved with the pictures and copied (the Screenshot button, the video's right-click menu) */
 internal suspend fun takeScreenshot(app: AppState) {
     val title = (app.playback.video?.title ?: "TubeHaus").replace(Regex("""[\\/:*?"<>|]"""), "").trim().take(60).ifEmpty { "TubeHaus" }
-    val at = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss").format(java.util.Date())
+    // the local date and time; common code has no date formatter (Kotlin/Native)
+    val sec = Sys.nowMs() / 1000
+    val at = Sys.today() + " " + listOf(Sys.hour().toLong(), sec % 3600 / 60, sec % 60).joinToString(".") { it.toString().padStart(2, '0') }
     // the player writes it in the cache; the platform keeps it with the pictures and copies it
     val tmp = (app.platform.cacheDir / "screenshot.png").toString()
     val kept = if (app.player.screenshot(tmp)) app.platform.saveScreenshot(tmp, "$title $at") else null
