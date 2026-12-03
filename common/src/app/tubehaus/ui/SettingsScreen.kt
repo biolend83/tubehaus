@@ -605,9 +605,9 @@ private fun SettingsRows(
         r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
         r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
-        r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b) } } }
+        r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b, dimWatched = it.dimWatched && !b) } } }
         r.row("focus", tr("Turn off the home feed")) { Toggle(tr("Turn off the home feed"), tr("Home becomes a search page"), s.homeOff) { b -> set { it.copy(homeOff = b) } } }
-        r.row("focus", tr("Fade watched videos")) { Toggle(tr("Fade watched videos"), tr("In Subscriptions, videos you've watched are drawn faded"), s.dimWatched) { b -> set { it.copy(dimWatched = b) } } }
+        r.row("focus", tr("Fade watched videos")) { Toggle(tr("Fade watched videos"), tr("In Subscriptions, videos you've watched are drawn faded"), s.dimWatched) { b -> set { it.copy(dimWatched = b, hideWatched = it.hideWatched && !b) } } }
         r.row("focus", tr("Group feeds: last 30 days")) { Toggle(tr("Group feeds: last 30 days"), tr("A subscription group shows the last 30 days instead of 7"), s.groupDays >= 30) { b -> set { it.copy(groupDays = if (b) 30 else 7) } } }
         // a phone or tablet: by the bell, as there is no System section (no tray)
         if (app.platform.notifiesUploads) r.row("focus", tr("New video notifications") + " notification upload subscriptions alert") {
@@ -1196,6 +1196,7 @@ fun LearnedScreen(app: AppState) {
     var naming by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
+    var addingTopic by remember { mutableStateOf(false) }
     Narrow {
         LazyColumn(Modifier.fillMaxSize()) {
             item { SectionTitle(tr("Profiles")) }
@@ -1261,6 +1262,8 @@ fun LearnedScreen(app: AppState) {
                 }
             }
             item { SectionTitle(tr("Topics")) }
+            // an interest of your own: it counts as strongly liked from the start
+            item { TextButton(onClick = { addingTopic = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Add a topic")) } }
             val kw = t.kw.entries.sortedByDescending { it.value }
             if (kw.isEmpty()) item { Empty(tr("Nothing yet")) }
             items(kw.take(150), key = { "k" + it.key }) { (k, score) ->
@@ -1278,6 +1281,10 @@ fun LearnedScreen(app: AppState) {
                 }
             }
         }
+    }
+    if (addingTopic) NameDialog(tr("Add a topic"), "", { addingTopic = false }) { name ->
+        val w = name.trim()
+        if (w.isNotEmpty()) { Learn.pickTopics(app.store, listOf(w)); app.rec.clearCache(); clearHome() }
     }
     if (naming) NameDialog(tr("New profile"), "", { naming = false }) { name ->
         if (name in names) app.toast(tr("That name is already used"))
