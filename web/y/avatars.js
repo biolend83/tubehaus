@@ -6,6 +6,9 @@ import { api, pickThumb, icon } from "./util.js";
 const KEY = "th-chav";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { }
+// only picture addresses come back out of storage (a value someone put there by hand never becomes a link)
+const okUrl = (u) => typeof u === "string" && /^(https:\/\/[\w.-]+\/|\/(?![/\\]))[^\s"'<>]*$/.test(u);
+for (const k of Object.keys(saved)) if (!/^UC[\w-]{22}$/.test(k) || !okUrl(saved[k])) delete saved[k];
 const asking = new Map();     // channel id -> Promise<url or "">
 let running = 0;
 const waiting = [];
