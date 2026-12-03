@@ -197,6 +197,98 @@ function timeOf(t, n) {
   const ms = lo[1] + (hi[1] - lo[1]) * ((n - lo[0]) / Math.max(1, hi[0] - lo[0]));
   return Math.max(0, Math.floor(ms - 2000));
 }
+// The file's own index (MP4 sidx, WebM Cues) sits in the header SABR sends first: every piece's byte and time, so a
+// far seek asks SABR for the right time at once (the bitrate guess was often minutes off on long 4K files: several
+// fetches that started late, ~30 s or more before the picture moved)
+function u32(b, i) { return ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]; }
+function u64(b, i) { return u32(b, i) * 4294967296 + u32(b, i + 4); }
+function sidxPoints(b) {
+  for (let i = 0; i + 8 <= b.length;) {
+    let size = u32(b, i), hdr = 8;
+    if (size === 1) { size = u64(b, i + 8); hdr = 16; }
+    if (size < hdr) return null;
+    if (b[i + 4] === 0x73 && b[i + 5] === 0x69 && b[i + 6] === 0x64 && b[i + 7] === 0x78) {   // "sidx"
+      let j = i + hdr;
+      const v = b[j]; j += 8;                              // version, flags, reference id
+      const scale = u32(b, j); j += 4;
+      let t = v === 0 ? u32(b, j) : u64(b, j); j += v === 0 ? 4 : 8;
+      let at = i + size + (v === 0 ? u32(b, j) : u64(b, j)); j += v === 0 ? 4 : 8;
+      const n = (b[j + 2] << 8) | b[j + 3]; j += 4;
+      if (!scale || j + n * 12 > b.length) return null;
+      const out = [];
+      for (let k = 0; k < n; k++, j += 12) {
+        out.push([at, Math.round(t * 1000 / scale)]);
+        at += u32(b, j) & 0x7fffffff; t += u32(b, j + 4);
+      }
+      out.push([at, Math.round(t * 1000 / scale)]);
+      return out;
+    }
+    i += size;
+  }
+  return null;
+}
+function ebml(b, i, id) {
+  // an element at i: [id, start of data, size (-1: unknown)], or null
+  if (i >= b.length) return null;
+  let len = 1, m = 0x80;
+  while (len <= 4 && !(b[i] & m)) { len++; m >>= 1; }
+  if (len > 4 || i + len > b.length) return null;
+  let v = 0; for (let k = 0; k < len; k++) v = v * 256 + b[i + k];
+  const j = i + len;
+  let sl = 1; m = 0x80;
+  while (sl <= 8 && !(b[j] & m)) { sl++; m >>= 1; }
+  if (sl > 8 || j + sl > b.length) return null;
+  let size = b[j] & (m - 1), all = size === m - 1;
+  for (let k = 1; k < sl; k++) { size = size * 256 + b[j + k]; if (b[j + k] !== 255) all = false; }
+  return [v, j + sl, all ? -1 : size];
+}
+function uint(b, i, n) { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + b[i + k]; return v; }
+function cuesPoints(b) {
+  let e = ebml(b, 0);
+  if (!e || e[0] !== 0x1A45DFA3) return null;
+  e = ebml(b, e[1] + e[2]);
+  if (!e || e[0] !== 0x18538067) return null;                       // Segment
+  const seg = e[1], end = e[2] < 0 ? b.length : Math.min(b.length, seg + e[2]);
+  let scale = 1e6, cues = null;
+  for (let i = seg; i < end;) {
+    const c = ebml(b, i);
+    if (!c || c[2] < 0) break;
+    if (c[0] === 0x1F43B675) break;                                  // the first Cluster: the header is over
+    if (c[0] === 0x1549A966) {                                       // Info: TimecodeScale
+      for (let k = c[1]; k < c[1] + c[2];) { const x = ebml(b, k); if (!x || x[2] < 0) break; if (x[0] === 0x2AD7B1) scale = uint(b, x[1], x[2]); k = x[1] + x[2]; }
+    }
+    if (c[0] === 0x1C53BB6B) cues = c;                               // Cues
+    i = c[1] + c[2];
+  }
+  if (!cues || cues[1] + cues[2] > b.length) return null;
+  const out = [];
+  for (let i = cues[1]; i < cues[1] + cues[2];) {
+    const p = ebml(b, i); if (!p || p[2] < 0) break;
+    if (p[0] === 0xBB) {
+      let time = -1, pos = -1;
+      for (let k = p[1]; k < p[1] + p[2];) {
+        const x = ebml(b, k); if (!x || x[2] < 0) break;
+        if (x[0] === 0xB3) time = uint(b, x[1], x[2]);
+        if (x[0] === 0xB7) for (let q = x[1]; q < x[1] + x[2];) { const y = ebml(b, q); if (!y || y[2] < 0) break; if (y[0] === 0xF1) pos = uint(b, y[1], y[2]); q = y[1] + y[2]; }
+        k = x[1] + x[2];
+      }
+      if (time >= 0 && pos >= 0) out.push([seg + pos, Math.round(time * scale / 1e6)]);
+    }
+    i = p[1] + p[2];
+  }
+  return out.length ? out : null;
+}
+export function indexPoints(b) {
+  try { return sidxPoints(b) || cuesPoints(b) || null; } catch { return null; }
+}
+function learnIndex(t, b) {
+  if (t.indexed) return;
+  const pts = indexPoints(b);
+  if (!pts) return;
+  t.indexed = true;
+  t.points.push(...pts);
+  log("format", t.vid, t.key, "index:", pts.length, "pieces");
+}
 // YouTube may ask a SABR conversation to reload its streaming data (after a far seek, or an address that has aged):
 // without a handler the fetch failed ("no handler was found"), and six of those gave the format up (#218)
 async function reloaded(vid) {
@@ -272,7 +364,7 @@ async function fetchFrom(t, n, back, run) {
       const b = value instanceof Uint8Array ? value : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
       const at = h?.isInitializationSegment ? 0 : +(h?.segmentByteRangeStart ?? -1);
       if (at < 0) continue;
-      if (h.isInitializationSegment) t.headEnd = Math.max(t.headEnd, b.length);
+      if (h.isInitializationSegment) { t.headEnd = Math.max(t.headEnd, b.length); learnIndex(t, b); }
       else {
         if (h.startMs != null) t.points.push([at, +h.startMs]);
         if (media++ === 0 && at > n) {
