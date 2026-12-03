@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.6.0 — 2026-12-03
+
+### Added
+- **Mark as watched / Mark as not watched** on the web (#232); the server keeps up to 20000 videos in watch history
+- **Subscriptions:** what is live now comes first, from each channel's Live tab (#237); **subscription groups** with a tab each (#171)
+- **The server's name in the header logo**, and its version at the bottom of Settings (#239)
+- **Single sign-on** can be linked to an account that is already signed in (#182), and sends its own User-Agent (#183)
+- **Ukrainian** interface (#216), a **Vietnamese** README (#235), and more natural Turkish (#169)
+
+### Fixed
+- **SABR playback** (#218): one fetch at a time per format, a pause before trying again after failures, streaming data reloaded on request with the newest request leading, and a far seek starts at the right piece from the file's own index instead of guessing
+- **Home and topic chips** are ordered by relevance, not views, so they follow the region (#204)
+- **Resume bars** come back on cards whose position batch failed (#221)
+- **Safari** no longer starts in a dubbed audio track: only the original audio is auto-selected in the server's HLS list (#233)
+- **After a bot check on every client** the server stops pre-loading for a while instead of retrying in a storm (#184)
+- **Security:** links in descriptions and comments allow only http(s), mailto, paths and anchors; the server settings password stays in page memory, not sessionStorage; saved channel pictures must be picture URLs; the image relay passes known picture types only; saved files stay in their folder; single sign-on finishes only in the browser that started it and admin token tries are limited; SABR errors no longer show internal error text
+
 ## v2.2.0 — 2026-11-30
 
 ### Added
