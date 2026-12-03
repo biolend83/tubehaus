@@ -416,6 +416,15 @@ private fun startApp() {
                 f.isAlwaysOnTop = top
             }
         }
+        // in the background (tray, or minimized and not playing): the cached pictures are let go and the
+        // memory nobody uses goes back to Windows; back in front, what's needed loads again
+        val playingNow = state.player.state.collectAsState().value.playing
+        androidx.compose.runtime.LaunchedEffect(shown, ws.isMinimized, playingNow) {
+            if (shown && !ws.isMinimized) return@LaunchedEffect
+            if (shown && playingNow) return@LaunchedEffect
+            kotlinx.coroutines.delay(5_000)
+            Background.trim()
+        }
         AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
             // to the tray while something plays, or always when Settings says so
             if (isWindows && (state.store.settings.value.closeToTray || state.player.state.value.playing)) shown = false else quit()
