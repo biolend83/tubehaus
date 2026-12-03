@@ -47,6 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -102,16 +107,23 @@ internal fun TvCard(
     Column(
         modifier.zIndex(if (focused) 1f else 0f)
             .graphicsLayer { scaleX = grow; scaleY = grow; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.3f) }
+            .onKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { menu.value = true; true } else false
+            }
             .combinedClickable(src, indication = null, onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) },
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .let { if (focused) it.border(3.dp, Color.White, RoundedCornerShape(12.dp)) else it },
         ) {
-            if (app.store.settings.value.hideThumbs) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (app.store.settings.value.hideThumbs) {
+                val (_, watched) = rememberWatchUi(app, v.id)
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (watched) WatchedBadge(tv = true)
+                }
             } else Thumb(v, app, Modifier.fillMaxSize(), rounded = 12)
-            // the ⋮ menu, opened by holding OK; it has no button of its own on a TV
+            // the ⋮ menu, opened by holding OK or pressing Menu; it has no button of its own on a TV
             Box(Modifier.align(Alignment.BottomEnd).size(0.dp)) { VideoMenu(v, app, openState = menu) }
         }
         Text(

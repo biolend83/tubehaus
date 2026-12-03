@@ -164,7 +164,10 @@ fun HistoryScreen(app: AppState) {
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
                 }
                 items(ms, key = { "v:" + it.id }) { m ->
-                    VideoRow(m.video(), app, big = phone, extra = listOf(tr("Remove from history") to { app.store.removeFromHistory(m.id) }))
+                    VideoRow(m.video(), app, big = phone, extra = listOf(tr("Remove from history") to {
+                        app.store.removeFromHistory(m.id)
+                        app.playback.onWatchedChanged(m.id, false)
+                    }))
                 }
             }
             // the switch itself, at the bottom as YouTube keeps "Manage all history"

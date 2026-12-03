@@ -118,6 +118,31 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** the library shared with a TubeHaus server, when one is connected in Settings */
     val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope) }
+    private val watchedBusy = HashSet<String>()
+
+    fun setWatched(v: Video, watched: Boolean) {
+        if (!app.tubehaus.data.Watched.isValidVideoId(v.id)) return
+        if (!watchedBusy.add(v.id)) return
+        val knownLen = app.tubehaus.rec.Lengths.of(v).takeIf { it > 0 }
+            ?: playback.video?.takeIf { it.id == v.id && it.lengthSec > 0 }?.lengthSec
+            ?: playback.stream?.takeIf { it.id == v.id && it.lengthSec > 0 }?.lengthSec
+            ?: (if (playback.video?.id == v.id) (player.state.value.durationMs / 1000).toInt().takeIf { it > 0 } else null)
+            ?: 0
+        val target = if (v.lengthSec > 0 || knownLen <= 0) v else v.copy(lengthSec = knownLen)
+        scope.launch {
+            try {
+                val err = sync.setWatched(target, watched)
+                if (err == null) {
+                    playback.onWatchedChanged(v.id, watched)
+                    toast(tr(if (watched) "Marked as watched" else "Marked as not watched"))
+                } else {
+                    toast(serverProblem(err))
+                }
+            } finally {
+                watchedBusy.remove(v.id)
+            }
+        }
+    }
 
     /** a newer version to offer, found by [checkForUpdates] */
     var update by mutableStateOf<Remote.Release?>(null)

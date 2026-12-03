@@ -22,6 +22,7 @@ kotlin {
     }
     // the shared code (engine, library, screens) is compiled into this module as plain sources
     sourceSets["main"].kotlin.srcDirs("src/main/kotlin", "../common/src", "../common/jvm")
+    sourceSets["test"].kotlin.srcDirs("src/test/kotlin", "../common/test")
 }
 
 // Pretendard, the type face of the web app 1.0 (one copy for every platform: common/fonts)
@@ -43,6 +44,7 @@ dependencies {
     implementation("com.squareup.okio:okio:3.10.2")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
     implementation("net.java.dev.jna:jna:5.17.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 compose.desktop {

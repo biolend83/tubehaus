@@ -214,8 +214,21 @@ class Playback(private val app: AppState) {
     private var prefetched = false      // the next video was asked for ahead (Streams)
     private var learned = false
     private var endHandled = false
+    private var watchedLocked = false
+    private var unwatchedAtSec: Long? = null
     private val player get() = app.player
     private val store get() = app.store
+
+    fun onWatchedChanged(videoId: String, watched: Boolean) {
+        if (video?.id != videoId) return
+        if (watched) {
+            watchedLocked = true
+            unwatchedAtSec = null
+        } else {
+            watchedLocked = false
+            unwatchedAtSec = player.state.value.positionMs / 1000
+        }
+    }
 
     init {
         app.scope.launch {
@@ -239,7 +252,11 @@ class Playback(private val app: AppState) {
                 countTime(v, s.playing, now)
                 if (s.playing && now - lastSave > 5000) {
                     lastSave = now
-                    store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), s.positionMs / 1000, s.durationMs / 1000)
+                    val posSec = s.positionMs / 1000
+                    if (shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
+                        unwatchedAtSec = null
+                        store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), posSec, s.durationMs / 1000)
+                    }
                 }
                 // playing again after an end (replayed, sought back, the player reopened it): the next end counts
                 // too; before, a video that had "ended" once never went on to the next one again (#186)
@@ -282,6 +299,8 @@ class Playback(private val app: AppState) {
         prefetched = false
         learned = false
         endHandled = false
+        watchedLocked = false
+        unwatchedAtSec = null
         loop = false
         segments = emptyList(); skippable = null; justSkipped = null; skipped.clear(); lastSponsorPos = -1L
         job?.cancel()
@@ -445,7 +464,10 @@ class Playback(private val app: AppState) {
         val v = video ?: return
         // what is kept at the end must never stand in the way of what plays next (#186)
         runCatching { learnNow() }
-        runCatching { store.savePosition(v, v.lengthSec.toLong(), v.lengthSec.toLong()) }
+        if (!watchedLocked) {
+            unwatchedAtSec = null
+            runCatching { store.savePosition(v, v.lengthSec.toLong(), v.lengthSec.toLong()) }
+        }
         if (sleepAt == END || sleepAt == CHAPTER) { sleepAt = 0L; app.toast(tr("Sleep timer: paused")); return }
         if (music) {
             app.scope.launch {
@@ -488,7 +510,10 @@ class Playback(private val app: AppState) {
     private fun finishCurrent() {
         val v = video ?: return
         val s = player.state.value
-        if (s.videoId == v.id && s.positionMs > 0) store.savePosition(v, s.positionMs / 1000, s.durationMs / 1000)
+        val posSec = s.positionMs / 1000
+        if (s.videoId == v.id && s.positionMs > 0 && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
+            store.savePosition(v, posSec, s.durationMs / 1000)
+        }
         if (watchedMs > 0) learnNow()
         if (watchedMs >= 60_000) app.starNote()
     }
@@ -500,7 +525,7 @@ class Playback(private val app: AppState) {
         job?.cancel()
         player.stop()
         video = null; stream = null; details = null; error = null; errorAge = false; queue = emptyList(); ownQueue = false
-        round = emptyList(); loopList = false
+        round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
     }
@@ -729,6 +754,20 @@ fun SongMeta.song() = Song(id, title, artist, artistId, album, albumId, len, art
 
 /** how long a suggested next video is counted down on the player before it starts */
 const val UP_NEXT_MS = 5000L
+
+internal fun shouldSavePlaybackPosition(
+    watchedLocked: Boolean,
+    unwatchedAtSec: Long?,
+    posSec: Long,
+    closing: Boolean,
+): Boolean {
+    if (watchedLocked) return false
+    if (unwatchedAtSec != null) {
+        if (closing) return false
+        if (kotlin.math.abs(posSec - unwatchedAtSec) < 3L) return false
+    }
+    return true
+}
 
 /** the quality cap [q] (1080 for 1080p; 0: none) as a frame height for [s]: a quality names a picture's short
  *  side, so a vertical one (a Short at 1080p is 1080x1920) may be as tall as its shape makes it */

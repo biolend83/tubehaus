@@ -114,6 +114,7 @@ data class People(
 )
 
 private fun now() = Sys.nowMs() / 1000
+private val WATCH_QUEUE_PATHS = setOf("/yt/pos", "/yt/watched", "/yt/hist/del")
 
 /** A change the TubeHaus server (ServerSync) hasn't taken yet: its endpoint and body; a newer one with the same [key] replaces it. */
 @Serializable
@@ -343,14 +344,15 @@ class Store(dir: Path) {
     }
 
     // ---------------------------------------------------------- history and resume points
+    fun isWatched(id: String): Boolean = Watched.isWatched(lib.value, id)
+
     fun savePosition(v: Video, seconds: Long, length: Long) {
         if (settings.value.historyOff) return
+        val t = now()
         lib.update { l ->
-            val pos = (l.pos + (v.id to listOf(seconds, length, now()))).let { p ->
-                if (p.size > 5000) p.entries.sortedByDescending { it.value.getOrNull(2) ?: 0 }.take(5000).associate { it.key to it.value } else p
-            }
+            val pos = Watched.trimPos(l.pos + (v.id to listOf(seconds, length, t)))
             val old = l.hist.firstOrNull { it.id == v.id }
-            val m = v.meta(now()).let { if (old != null && it.title.isEmpty()) old.copy(at = now()) else it }
+            val m = Watched.mergeHistoryMeta(old, v.meta(t), v.id, t)
             l.copy(pos = pos, hist = (listOf(m) + l.hist.filter { it.id != v.id }).take(3000))
         }
         // a server keeps one history, the main profile's; another profile's stays on this device
@@ -358,6 +360,23 @@ class Store(dir: Path) {
             put("id", v.id); put("t", seconds); put("len", length)
             put("meta", storeJson.encodeToJsonElement(Meta.serializer(), v.meta()))
         }
+    }
+
+    fun applyWatchedLocal(v: Video, watched: Boolean, serverPos: Pair<Long, Long>? = null) {
+        lib.update { l -> Watched.applyWatched(l, v, watched, now(), serverPos) }
+        lib.flushNow()
+    }
+
+    fun dropQueuedWatchOps(videoId: String) {
+        var changed = false
+        queue.update { q ->
+            val filtered = q.filterNot { op ->
+                op.path in WATCH_QUEUE_PATHS && op.body["id"].str == videoId
+            }
+            changed = filtered.size != q.size
+            filtered
+        }
+        if (changed) queue.flushNow()
     }
 
     fun position(id: String): Long? = lib.value.pos[id]?.let { p ->
