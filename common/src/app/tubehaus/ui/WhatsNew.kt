@@ -22,6 +22,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
 import app.tubehaus.engine.Remote
 
 /**
@@ -30,6 +35,9 @@ import app.tubehaus.engine.Remote
  */
 @Composable
 fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
+    // a TV remote starts on Close: nothing in the box had the focus, so the remote couldn't reach it (#213, as #167)
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
     AlertDialog(
         onDismissRequest = { app.whatsNew = null },
         title = { Text(tr("What's new")) },
@@ -45,7 +53,7 @@ fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { app.whatsNew = null }) { Text(tr("Close")) } },
+        confirmButton = { TextButton(modifier = Modifier.focusRequester(first), onClick = { app.whatsNew = null }) { Text(tr("Close")) } },
         dismissButton = {
             TextButton(onClick = { app.platform.openExternal("https://github.com/biolend83/tubehaus/releases"); app.whatsNew = null }) { Text(tr("All releases")) }
         },

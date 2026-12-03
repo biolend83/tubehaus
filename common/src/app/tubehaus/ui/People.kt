@@ -1,6 +1,20 @@
 // The people on one device: adding someone, and the PIN asked before switching to a person who set one
 package app.tubehaus.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,4 +147,40 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
     )
+}
+
+/** the person using the app, a round letter at the right of the top bar: a click lists everyone to switch to */
+@Composable
+fun PersonButton(app: AppState) {
+    val p = app.store.people.state.collectAsState().value
+    var open by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val names = p.names.ifEmpty { listOf("") }
+    val me = names.firstOrNull { Store.personId(it) == p.current } ?: ""
+    val c = MaterialTheme.colorScheme
+    Box {
+        Box(
+            Modifier.padding(horizontal = 6.dp).size(32.dp).clip(CircleShape).background(c.primary).clickable { open = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(personLabel(app, me).take(1).uppercase(), color = c.onPrimary, fontWeight = FontWeight.SemiBold)
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            for (e in names) {
+                val id = Store.personId(e)
+                DropdownMenuItem(
+                    text = { Text(personLabel(app, e), fontWeight = if (id == p.current) FontWeight.SemiBold else null) },
+                    leadingIcon = { Icon(if (id == p.current) Sym.Check.fill else Sym.Person.outline, null) },
+                    onClick = { open = false; if (id != p.current) picking = id },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text(tr("Add a person")) }, leadingIcon = { Icon(Sym.Add.fill, null) }, onClick = { open = false; adding = true })
+            DropdownMenuItem(text = { Text(tr("People on this device")) }, leadingIcon = { Icon(Sym.Settings.outline, null) },
+                onClick = { open = false; app.go(Screen.Settings) })
+        }
+    }
+    if (adding) AddPersonDialog(app) { adding = false }
+    PersonSwitch(app, picking, cancel = { picking = null }) { picking = null }
 }

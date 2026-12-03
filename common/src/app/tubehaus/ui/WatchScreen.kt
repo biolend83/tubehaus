@@ -93,6 +93,8 @@ import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun WatchScreen(app: AppState) {
@@ -124,6 +126,10 @@ fun WatchScreen(app: AppState) {
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
+        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it
+        // the iPad lays it out the same way: details and comments under the video, up next beside it
+        val pc = app.platform.name == "ios"
+        val deskComments = (!tablet || pc) && !app.platform.tv && token != null && hasRelated
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -131,7 +137,9 @@ fun WatchScreen(app: AppState) {
         }
         if (wide) {
             // theater mode (the desktop, T): the video across the window on black, all the rest under it (#119)
-            val theater = set.theater && !tablet
+            // followed as state (only this one setting), so the button and T switch it at once
+            val theaterOn by remember { app.store.settings.state.map { it.theater }.distinctUntilChanged() }.collectAsState(set.theater)
+            val theater = theaterOn && !tablet
             val tallest = maxHeight * 0.78f
             Column(Modifier.fillMaxSize()) {
             // the video fits the height first, narrower with black at the sides in a wide window: at the full
@@ -141,9 +149,6 @@ fun WatchScreen(app: AppState) {
                 PlayerBox(app, size = Modifier.aspectRatio(16f / 9f, matchHeightConstraintsFirst = true))
             }
             // tablets and the desktop: the video and its details on the left; up next or the comments on the right
-            // the iPad lays it out like YouTube on a computer: the details and the comments scroll under
-            // the video, and the panel beside it has only what's next
-            val pc = app.platform.name == "ios"
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 if (tablet && !pc) {
                     // tablets: the video as large as the screen allows, with only its title under it;
@@ -154,20 +159,39 @@ fun WatchScreen(app: AppState) {
                             modifier = Modifier.padding(top = 10.dp))
                     }
                 } else {
-                    var pcSorted by remember(token) { mutableStateOf(token) }
-                    val pager = if (pc && token != null) (pcSorted ?: token).let { t -> rememberPager(t, { YouTube.comments(t) }, { YouTube.comments(it) }) } else null
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(if (pc) 12.dp else 16.dp)) {
-                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(20.dp))) { PlayerBox(app, sideGestures = pc) } }
+                    // a computer, as YouTube's website: the comments under the video and its details, up next beside
+                    val sorts = pb.details?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
+                    var sorted by remember(token) { mutableStateOf(token) }
+                    val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app, sideGestures = pc) } }
                         under(app, v, flush = true)
-                        if (pager != null) {
-                            item { SectionTitle(tr("Comments")) }
-                            comments(app, pager, commentSorts(token!!, app.playback.details), token, pcSorted ?: token) { pcSorted = it }
+                        if (cp != null && token != null) {
+                            item("chead") {
+                                Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val n = pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty().takeIf { !set.calm }.orEmpty()
+                                    Text(if (n.isEmpty()) tr("Comments") else tr("Comments") + " " + n, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(20.dp))
+                                    sorts.forEachIndexed { i, (title, t) ->
+                                        val on = if (sorted == token) i == 0 else sorted == t
+                                        Chip(on, onClick = { sorted = if (i == 0) token else t }, label = title)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                }
+                            }
+                            if (cp.items.isEmpty() && cp.loading) items(4) { BoneComment() }
+                            if (cp.items.isEmpty() && cp.started && !cp.loading) item { Empty(tr("No comments")) }
+                            items(cp.items, key = { "c" + it.id }) { CommentView(app, it) }
+                            if (cp.next != null) item("cmore") {
+                                LaunchedEffect(cp.items.size) { cp.loadMore() }
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                            }
                         }
                     }
                 }
                 val tabs = buildList {
                     if (hasRelated) add("next" to tr("Up next"))
-                    if (token != null && !pc) add("comments" to tr("Comments"))
+                    if (token != null && !deskComments) add("comments" to tr("Comments"))
                     if (tablet && !pc && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it
@@ -638,13 +662,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     }
                 }
             }
-            // how many of the votes are likes: a thin line along the bottom of the pill, as YouTube once had
-            val vt = votes?.takeIf { showVotes && it.likes + it.dislikes > 0 }
-            if (vt != null) Box(Modifier.matchParentSize().padding(start = 16.dp, end = 16.dp, bottom = 4.dp), contentAlignment = Alignment.BottomStart) {
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))) {
-                    Box(Modifier.fillMaxWidth(vt.likes.toFloat() / (vt.likes + vt.dislikes)).height(2.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)))
-                }
-            }
           }
         }
         if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
@@ -658,7 +675,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
         }
         if (has("download") && !v.live && app.platform.canDownload) item { DownloadChip(app, v) }
         if (!pb.stream?.captions.isNullOrEmpty() && !app.platform.tv) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
-        if (pb.next != null && has("next")) item { Chip(Sym.SkipNext.outline, tr("Next")) { pb.skipNext() } }
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
 }
@@ -701,7 +717,7 @@ private fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false,
 
 /** The comments with a title and a close button: under the video on a phone, beside it in full screen. */
 @Composable
-fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.details, handle: Modifier = Modifier, onClose: () -> Unit) {
+fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.details, handle: Modifier = Modifier, list: androidx.compose.foundation.lazy.LazyListState? = null, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // a phone: a small grip on top, as YouTube's sheet; the header drags the panel down
         if (handle != Modifier) Box(Modifier.fillMaxWidth().then(handle).padding(top = 8.dp), contentAlignment = Alignment.Center) {
@@ -716,41 +732,35 @@ fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.de
             IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
         }
         HorizontalDivider()
-        Comments(app, token, info)
+        Comments(app, token, info, list)
     }
 }
 
 /** A scrolling list of comments that loads the next page by itself when you reach the end. */
 @Composable
-private fun Comments(app: AppState, token: String, info: Details? = app.playback.details) {
+private fun Comments(app: AppState, token: String, info: Details? = app.playback.details, list: androidx.compose.foundation.lazy.LazyListState? = null) {
+    // "Top" and "Newest", as YouTube offers them; each is its own list
+    val sorts = info?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
     var sorted by remember(token) { mutableStateOf(token) }
     val pager = rememberPager(sorted, { YouTube.comments(sorted) }, { YouTube.comments(it) })
-    LazyColumn(Modifier.fillMaxSize()) { comments(app, pager, commentSorts(token, info), token, sorted) { sorted = it } }
-}
-
-/** "Top" and "Newest", as YouTube offers them for this video's comments; each is its own list */
-private fun commentSorts(token: String, info: Details?) = info?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
-
-/** the comments as items of a list, loading the next page when the end comes into view */
-private fun LazyListScope.comments(
-    app: AppState, pager: Pager<Comment>,
-    sorts: List<Pair<String, String>> = emptyList(), token: String = "", sorted: String = "", sort: (String) -> Unit = {},
-) {
-    if (sorts.size > 1) item("sorts") {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            sorts.forEachIndexed { i, (title, t) ->
-                val on = if (sorted == token) i == 0 else sorted == t
-                Chip(on, onClick = { sort(if (i == 0) token else t) }, label = title)
+    // a TV hands in the list's state: its remote scrolls it with up and down (TvWatch)
+    LazyColumn(Modifier.fillMaxSize(), state = list ?: androidx.compose.foundation.lazy.rememberLazyListState()) {
+        if (sorts.size > 1) item("sorts") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                sorts.forEachIndexed { i, (title, t) ->
+                    val on = if (sorted == token) i == 0 else sorted == t
+                    Chip(on, onClick = { sorted = if (i == 0) token else t }, label = title)
+                }
             }
         }
-    }
-    if (pager.items.isEmpty() && pager.loading) items(6) { BoneComment() }
-    if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
-    items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
-    if (pager.next != null) item("more") {
-        // reaching the end asks for the next page
-        LaunchedEffect(pager.items.size) { pager.loadMore() }
-        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+        if (pager.items.isEmpty() && pager.loading) items(6) { BoneComment() }
+        if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
+        items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
+        if (pager.next != null) item("more") {
+            // reaching the end asks for the next page
+            LaunchedEffect(pager.items.size) { pager.loadMore() }
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+        }
     }
 }
 
@@ -822,7 +832,7 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
     if (app.store.settings.value.hideRelated) return
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
     val hidden = app.store.taste.value.hiddenChannels.toSet()
-    items(d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }) {
+    items(d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
         when (it) {
             is Video -> if (big) VideoCard(it, app) else VideoRow(it, app, thumbWidth = thumb)
             is Playlist -> PlaylistRow(it, app)
@@ -964,7 +974,10 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
         val w = constraints.maxWidth.toFloat()
         val miniH = with(d) { MINI_H.toPx() }
         val miniW = miniH * 16f / 9f
-        val videoH = w * 9f / 16f
+        // a 4:3 video fills the phone's width with a taller box, as YouTube's app (#222); wide and upright ones keep 16:9
+        val frame = pb.stream?.video?.firstOrNull { it.width > 0 && it.height > 0 }
+        val ratio = frame?.let { s -> (s.width.toFloat() / s.height).takeIf { it >= 1f }?.coerceIn(4f / 3f, 16f / 9f) } ?: (16f / 9f)
+        val videoH = w / ratio
         val side = with(d) { MINI_SIDE.toPx() }
         val radius = with(d) { MINI_R.toPx() }
         val miniTop = constraints.maxHeight - maxOf(barPx, nav) - miniH - with(d) { MINI_GAP.toPx() }

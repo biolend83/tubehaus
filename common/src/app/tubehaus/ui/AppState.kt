@@ -118,6 +118,31 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** the library shared with a TubeHaus server, when one is connected in Settings */
     val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope) }
+    private val watchedBusy = HashSet<String>()
+
+    fun setWatched(v: Video, watched: Boolean) {
+        if (!app.tubehaus.data.Watched.isValidVideoId(v.id)) return
+        if (!watchedBusy.add(v.id)) return
+        val knownLen = app.tubehaus.rec.Lengths.of(v).takeIf { it > 0 }
+            ?: playback.video?.takeIf { it.id == v.id && it.lengthSec > 0 }?.lengthSec
+            ?: playback.stream?.takeIf { it.id == v.id && it.lengthSec > 0 }?.lengthSec
+            ?: (if (playback.video?.id == v.id) (player.state.value.durationMs / 1000).toInt().takeIf { it > 0 } else null)
+            ?: 0
+        val target = if (v.lengthSec > 0 || knownLen <= 0) v else v.copy(lengthSec = knownLen)
+        scope.launch {
+            try {
+                val err = sync.setWatched(target, watched)
+                if (err == null) {
+                    playback.onWatchedChanged(v.id, watched)
+                    toast(tr(if (watched) "Marked as watched" else "Marked as not watched"))
+                } else {
+                    toast(serverProblem(err))
+                }
+            } finally {
+                watchedBusy.remove(v.id)
+            }
+        }
+    }
 
     /** a newer version to offer, found by [checkForUpdates] */
     var update by mutableStateOf<Remote.Release?>(null)
@@ -324,6 +349,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
     var shortFirst: Video? = null
+    /** the Shorts of the channel page last open (its Shorts tab), and the ones the Shorts player plays after [shortFirst] */
+    var channelShorts: List<Video> = emptyList()
+    var shortsNext: List<Video> = emptyList()
 
     fun watch(v: Video, queue: List<Video> = emptyList()) {
         // a middle click: in a window of its own
@@ -332,6 +360,11 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         if (v.short && !noShorts) {
             playback.close()
             shortFirst = v
+            // opened on a channel: that channel's next Shorts come first
+            shortsNext = if (current is Screen.Channel && store.settings.value.shortsSameChannel) {
+                val src = if (channelShorts.any { it.id == v.id }) channelShorts.dropWhile { it.id != v.id }.drop(1) else queue
+                src.filter { it.short && it.id != v.id }.take(60)
+            } else emptyList()
             // on top of where it was tapped, so Back returns there (the Shorts tab itself starts over)
             ahead.clear(); lastMove = 1
             if (current != Screen.Shorts) stack.add(Screen.Shorts)

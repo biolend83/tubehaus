@@ -105,6 +105,13 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override val hasVolume: Boolean get() = p.hasVolume
     override fun setVolume(v: Float) = p.setVolume(v)
     override fun setMuted(on: Boolean) = p.setMuted(on)
+    // the computer's extra buttons work on this device's player only (gone while casting)
+    override val canScreenshot: Boolean get() = local.canScreenshot
+    override val canBoost: Boolean get() = local.canBoost
+    override val canPicture: Boolean get() = local.canPicture
+    override fun setBoost(x: Float) = local.setBoost(x)
+    override fun setPicture(fx: app.tubehaus.data.PictureFx) = local.setPicture(fx)
+    override suspend fun screenshot(path: String) = local.screenshot(path)
 
     @Composable
     override fun View(modifier: Modifier) {

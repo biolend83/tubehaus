@@ -163,10 +163,7 @@ fun HomeScreen(app: AppState) {
                 if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                else {
-                    ResumeCard(app)
-                    if (LocalLook.current == 1) Column { ContinueRow(app) }
-                }
+                else ResumeCard(app)
                 NearbyBanner(app)
             },
         )

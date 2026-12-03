@@ -84,19 +84,21 @@ fun TopicScreen(app: AppState, key: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopTabs(app: AppState) {
+fun TopTabs(app: AppState, rail: Boolean = false) {
     val root = app.stack.firstOrNull() ?: Screen.Home
     val discover = !app.store.settings.value.homeOff
     // on Home itself one row for everything, as YouTube's: All and Discover (the feed),
     // then the other pages, then where the feed comes from (region, taste profile)
     val onHome = root == Screen.Home && discover && !app.store.settings.value.kids
     val screens = buildList<Pair<Screen, String>> {
-        if (!onHome) add(Screen.Home to tr("Home"))
-        if (!LocalCompact.current) add(Screen.Subs to tr("Subscriptions"))
+        // beside the side menu, Home and Subscriptions are in the menu already: not twice (#225)
+        if (!onHome && !rail) add(Screen.Home to tr("Home"))
+        if (!LocalCompact.current && !rail) add(Screen.Subs to tr("Subscriptions"))
         if (discover) for (k in TOP_TOPICS) add(Screen.Topic(k) to tr(k))
     }
     var more by remember { mutableStateOf(false) }
-    val open = screens.indexOfFirst { it.first == root }.let { if (onHome) -1 else it.coerceAtLeast(0) }
+    val open = screens.indexOfFirst { it.first == root }.let { if (onHome || (rail && it < 0)) -1 else it.coerceAtLeast(0) }
+    if (screens.isEmpty() && !onHome && !discover) return
     // pills in a row that scrolls sideways, the open one filled (the web 1.0's tabs)
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
