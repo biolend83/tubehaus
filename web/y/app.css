@@ -1649,6 +1649,8 @@ label.sx-row { cursor: pointer; }
 .sx-rows > .sx-note + .sx-tiles { border-top: 0; }
 .sx-about { margin: 6px 0 12px; color: var(--fg2); font-size: 13px; line-height: 1.6; }
 .sx-about a { color: var(--acc, var(--blue)); font-weight: 600; }
+.sx-ver { align-self: flex-end; margin: -8px 4px 8px; color: var(--fg3); font-size: 12px; text-decoration: none; }
+.sx-ver:hover { color: var(--fg2); text-decoration: underline; }
 .sx-acct .pill { flex: none; }
 /* a wide choice (five themes) goes under its title instead of squeezing it */
 .sx-row.wide { flex-wrap: wrap; }

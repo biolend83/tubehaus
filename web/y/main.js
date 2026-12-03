@@ -20,6 +20,8 @@ document.title = $t("튜브하우스");
 modeReady.then(() => {
   if (document.title === $t("튜브하우스")) document.title = siteName();
   for (const a of document.querySelectorAll(".logo[aria-label]")) a.setAttribute("aria-label", siteName());
+  // the header logo shows the instance's name too (HT_NAME, or the name set in Server settings)
+  for (const s of document.querySelectorAll(".logo > span")) s.textContent = siteName();
   if (SERVER_VERSION && !document.querySelector("#guide .g-ver")) {
     const v = document.createElement("div");
     v.className = "g-ver";
