@@ -986,6 +986,89 @@ class FeedFallback(unittest.TestCase):
         self.assertEqual(ts.RSS_DOWN["until"], 0)
 
 
+class FeedLive(unittest.TestCase):
+    """What is live now comes from the channel's Live tab: RSS lists only the newest uploads, so a stream that
+    began hours or days ago was missing from Subscriptions, and one that was listed looked like an upload (#237)."""
+    CID = "UC" + "l" * 22
+
+    def setUp(self):
+        self.old_inv = ts._inv
+        self.calls = []
+        ts.feed_live.clear()
+        ts._LIVE_ASK["left"] = 10
+
+    def tearDown(self):
+        ts._inv = self.old_inv
+        ts.feed_live.clear()
+
+    def fake(self, videos=None, error=None):
+        def inv(path, *a, **k):
+            self.calls.append(path)
+            self.assertEqual(path, "/api/v1/channels/%s/streams" % self.CID)
+            if error:
+                raise error
+            return json.dumps({"videos": videos or []}).encode()
+        ts._inv = inv
+
+    def test_live_now_is_on_top_and_an_rss_copy_is_not_shown_twice(self):
+        now = time.time()
+        self.fake([{"videoId": "live0000001", "title": "24/7 radio", "author": "Chan", "liveNow": True, "viewCount": 347},
+                   {"videoId": "past0000001", "title": "Old stream", "published": int(now) - 3600}])
+        ts.yt_feed_live(self.CID)
+        st = ts.feed_live[self.CID]
+        self.assertTrue(st["recent"])
+        self.assertEqual([(e["id"], e["live"], e["views"]) for e in st["live"]], [("live0000001", True, 347)])
+        rss = [{"id": "up000000001", "published": int(now) - 60}, {"id": "live0000001", "published": int(now) - 7200},
+               {"id": "up000000002", "published": int(now) - 9000}]
+        got = ts.with_live(rss, [self.CID])
+        self.assertEqual([e["id"] for e in got], ["live0000001", "up000000001", "up000000002"])
+        self.assertTrue(got[0]["live"])
+        self.assertEqual(ts.with_live(rss, []), rss)      # not subscribed: not added
+
+    def test_a_channel_with_many_streams_shows_its_most_watched_on_top(self):
+        self.fake([{"videoId": "radio%07d" % i, "liveNow": True, "viewCount": i * 100} for i in range(1, 6)])
+        ts.yt_feed_live(self.CID)
+        rss = [{"id": "radio0000001", "published": 1}]
+        got = ts.with_live(rss, [self.CID])
+        self.assertEqual([e["id"] for e in got], ["radio0000005", "radio0000004", "radio0000003", "radio0000001"])
+        self.assertTrue(got[-1]["live"])                  # live, but past the first few: marked where it is
+        self.assertNotIn("live", rss[0])                  # the stored feed itself is not changed
+
+    def test_first_seen_time_is_kept(self):
+        self.fake([{"videoId": "live0000001", "liveNow": True}])
+        ts.yt_feed_live(self.CID)
+        first = ts.feed_live[self.CID]["live"][0]["published"]
+        ts.feed_live[self.CID]["live"][0]["published"] = first - 500
+        ts.feed_live[self.CID]["at"] = 0
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.feed_live[self.CID]["live"][0]["published"], first - 500)
+
+    def test_how_often_the_live_tab_is_read(self):
+        self.fake([{"videoId": "past0000001", "published": int(time.time()) - 400 * 86400}])
+        ts.yt_feed_live(self.CID)
+        self.assertFalse(ts.feed_live[self.CID]["recent"])       # streamed long ago: once a day
+        self.assertFalse(ts.live_due(self.CID))
+        self.assertFalse(ts.live_due(self.CID, time.time() + 3600))
+        self.assertTrue(ts.live_due(self.CID, time.time() + 86401))
+        ts.feed_live[self.CID]["recent"] = True                  # streams lately: every refresh
+        self.assertTrue(ts.live_due(self.CID, time.time() + 900))
+        self.assertTrue(ts.live_due("UC" + "z" * 22))           # never read
+
+    def test_budget_and_errors(self):
+        ts._LIVE_ASK["left"] = 0
+        self.fake([{"videoId": "live0000001", "liveNow": True}])
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(self.calls, [])                          # over this refresh's budget: next one
+        ts.yt_feed_live(self.CID, now=True)                       # just subscribed: read at once
+        self.assertEqual(len(ts.feed_live[self.CID]["live"]), 1)
+        ts.feed_live.clear()
+        ts._LIVE_ASK["left"] = 1
+        self.fake(error=ts.EngError("This channel has no Live tab", 404))
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.feed_live[self.CID]["live"], [])
+        self.assertFalse(ts.live_due(self.CID))
+
+
 class Engine(unittest.TestCase):
     """The built-in YouTube engine's own reading of YouTube's texts and answers (no network)."""
 
