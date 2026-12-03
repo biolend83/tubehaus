@@ -1928,7 +1928,7 @@ def ytlib_post(path, b):
             else:
                 d["subs"].pop(cid, None)
                 yt_feed["items"].pop(cid, None)
-                feed_live.pop(cid, None)
+                live_forget(cid)
         elif path.endswith("/yt/groups"):         # the whole set of subscription groups, as the page has it now
             d["groups"] = _yt_groups(b.get("groups"))
             res["groups"] = d["groups"]
@@ -5783,10 +5783,20 @@ feed_live = {}                # cid -> {"at": last read, "recent": streamed in t
                               #         "live": the entries shown on top, "seen": {id: first seen live} of all live now}
 feed_live_lk = threading.Lock()
 live_busy = set()             # Live tabs being read now (public mode: two visitors may share channels)
+live_tried = {}               # cid -> last attempt, read or failed: the order in which due tabs get their turn
+live_gen = {}                 # cid -> bumped when the channel is dropped: a read still running then is thrown away
 LIVE_RECENT = 30 * 86400
 LIVE_OTHER_EVERY = 86400
 LIVE_ASK_MAX = 40
 LIVE_PER_CHANNEL = 3          # on top: a channel's most watched streams (Lofi Girl has a dozen radios on at once)
+
+
+def live_forget(cid):
+    """the channel was unsubscribed or evicted: its live state goes, and so does any read still running"""
+    with feed_live_lk:
+        live_gen[cid] = live_gen.get(cid, 0) + 1
+        feed_live.pop(cid, None)
+        live_tried.pop(cid, None)
 
 
 def live_due(cid, now=None):
@@ -5819,6 +5829,8 @@ def yt_feed_live(cid):
     """reads the channel's Live tab now. Asked fresh (not from the API cache, which may answer with the
     previous state while it refreshes). A channel without one is asked again tomorrow; any other failure
     keeps what was known, and the tab is asked again in the next refresh"""
+    with feed_live_lk:
+        gen = live_gen.get(cid, 0)
     try:
         code, d = eng_api_now(f"/api/v1/channels/{cid}/streams", {})
     except Exception as ex:
@@ -5827,10 +5839,13 @@ def yt_feed_live(cid):
         log("ytfeed", f"{cid} live tab FAIL {code} {str((d or {}).get('error'))[:100]}")
         if code == 404:
             with feed_live_lk:
-                feed_live[cid] = {"at": time.time(), "recent": False, "live": [], "seen": {}}
+                if live_gen.get(cid, 0) == gen:
+                    feed_live[cid] = {"at": time.time(), "recent": False, "live": [], "seen": {}}
         return
     live, recent = live_parse(cid, d.get("videos"))
     with feed_live_lk:
+        if live_gen.get(cid, 0) != gen:          # unsubscribed meanwhile
+            return
         # a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
         old = (feed_live.get(cid) or {}).get("seen") or {}
         seen = {e["id"]: old.get(e["id"], e["published"]) for e in live}
@@ -5840,13 +5855,15 @@ def yt_feed_live(cid):
 
 
 def yt_feed_lives(cids, ex):
-    """reads the Live tabs due among cids with the executor ex: the longest unread first, at most LIVE_ASK_MAX
-    (the rest stay due for the next refresh)"""
+    """reads the Live tabs due among cids with the executor ex: the longest untried first, at most LIVE_ASK_MAX
+    (the rest stay due for the next refresh; a tab that failed waits behind them, not in front)"""
     now = time.time()
     with feed_live_lk:
         due = [c for c in dict.fromkeys(cids) if c not in live_busy and CH_GONE.get(c, 0) <= now and live_due(c, now)]
-        due = sorted(due, key=lambda c: (feed_live.get(c) or {}).get("at", 0))[:LIVE_ASK_MAX]
+        due = sorted(due, key=lambda c: live_tried.get(c, 0))[:LIVE_ASK_MAX]
         live_busy.update(due)
+        for c in due:
+            live_tried[c] = now
     try:
         list(ex.map(yt_feed_live, due))
     finally:
@@ -5858,9 +5875,9 @@ def with_live(items, cids):
     """the feed with what is live now on top: the channel whose stream went live last first, each channel's
     streams most watched first. An upload the RSS already listed is moved up instead of shown twice, or
     marked live where it is (past a channel's first few)"""
-    groups = [s["live"] for s in (feed_live.get(c) for c in dict.fromkeys(cids)) if s and s["live"]]
-    groups.sort(key=lambda g: -max(e["published"] for e in g))
-    live = [e for g in groups for e in g]
+    states = [s for s in (feed_live.get(c) for c in dict.fromkeys(cids)) if s and s["live"]]
+    states.sort(key=lambda s: -max(s["seen"].values()))     # all its streams, also those not on top
+    live = [e for s in states for e in s["live"]]
     top = {e["id"] for e in live}
     on = {i for c in cids for i in (feed_live.get(c) or {}).get("seen") or {}}
     return live + [dict(e, live=True) if e["id"] in on else e for e in items if e["id"] not in top]
@@ -7610,7 +7627,7 @@ def feed_for(chs):
         for c in sorted(yt_feed_at, key=yt_feed_at.get)[:1000]:
             yt_feed_at.pop(c, None)
             yt_feed["items"].pop(c, None)
-            feed_live.pop(c, None)
+            live_forget(c)
     items = sorted((e for c in chs for e in yt_feed["items"].get(c, [])), key=lambda e: -e["published"])
     return {"items": with_live(items, chs)[:400], "updated": now, "updating": any(c not in yt_feed_at for c in chs)}
 

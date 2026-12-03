@@ -995,10 +995,12 @@ class FeedLive(unittest.TestCase):
         self.old_api = ts.eng_api_now
         self.calls = []
         ts.feed_live.clear()
+        ts.live_tried.clear()
 
     def tearDown(self):
         ts.eng_api_now = self.old_api
         ts.feed_live.clear()
+        ts.live_tried.clear()
 
     def fake(self, videos=None, code=200, raises=None):
         def api(path, qs, *a, **k):
@@ -1048,9 +1050,10 @@ class FeedLive(unittest.TestCase):
         self.assertEqual({e["published"] for e in top}, {1000})
 
     def test_channels_ordered_by_newest_live_and_streams_by_viewers_within(self):
-        ts.feed_live["UC" + "a" * 22] = {"at": 0, "recent": True, "seen": {}, "live": [
-            {"id": "a_big000001", "published": 100, "views": 900}, {"id": "a_new000001", "published": 500, "views": 10}]}
-        ts.feed_live["UC" + "b" * 22] = {"at": 0, "recent": True, "seen": {}, "live": [
+        ts.feed_live["UC" + "a" * 22] = {"at": 0, "recent": True, "live": [
+            {"id": "a_big000001", "published": 100, "views": 900}, {"id": "a_new000001", "published": 100, "views": 10}],
+            "seen": {"a_big000001": 100, "a_new000001": 100, "a_off000001": 500}}   # its newest isn't on top
+        ts.feed_live["UC" + "b" * 22] = {"at": 0, "recent": True, "seen": {"b_one000001": 300}, "live": [
             {"id": "b_one000001", "published": 300, "views": 50}]}
         got = ts.with_live([], ["UC" + "b" * 22, "UC" + "a" * 22])
         self.assertEqual([e["id"] for e in got], ["a_big000001", "a_new000001", "b_one000001"])
@@ -1069,8 +1072,9 @@ class FeedLive(unittest.TestCase):
     def test_at_most_a_few_per_refresh_longest_unread_first(self):
         from concurrent.futures import ThreadPoolExecutor
         cids = ["UC%022d" % i for i in range(ts.LIVE_ASK_MAX + 5)]
-        for i, c in enumerate(cids):                             # all due, the last ones read longest ago
-            ts.feed_live[c] = {"at": 10_000 - i, "recent": True, "live": [], "seen": {}}
+        for i, c in enumerate(cids):                             # all due, the last ones tried longest ago
+            ts.feed_live[c] = {"at": 0, "recent": True, "live": [], "seen": {}}
+            ts.live_tried[c] = 10_000 - i
         self.fake([])
         with ThreadPoolExecutor(4) as ex:
             ts.yt_feed_lives(cids, ex)
@@ -1078,7 +1082,28 @@ class FeedLive(unittest.TestCase):
         self.calls.clear()
         with ThreadPoolExecutor(4) as ex:                        # next refresh: the ones left out get their turn
             ts.yt_feed_lives(cids, ex)
-        self.assertEqual(sorted(self.calls), sorted(cids[:5]))
+        self.assertEqual(sorted(self.calls[:5]), sorted(cids[:5]))
+        self.calls.clear()
+        self.fake(code=502)                                      # never read, failing: they don't hold the others back
+        bad = ["UC%022d" % (900 + i) for i in range(ts.LIVE_ASK_MAX)]
+        with ThreadPoolExecutor(4) as ex:
+            ts.yt_feed_lives(bad, ex)
+        self.calls.clear()
+        with ThreadPoolExecutor(4) as ex:
+            ts.yt_feed_lives(bad + ["UC" + "n" * 22], ex)
+        self.assertIn("UC" + "n" * 22, self.calls)               # the new channel gets its turn at once
+        self.assertEqual(len(self.calls), ts.LIVE_ASK_MAX)
+
+    def test_a_read_finishing_after_unsubscribe_is_dropped(self):
+        def api(path, qs, *a, **k):
+            ts.live_forget(self.CID)                             # unsubscribed while the tab was being read
+            return 200, {"videos": [{"videoId": "live0000001", "liveNow": True}]}
+        ts.eng_api_now = api
+        ts.yt_feed_live(self.CID)
+        self.assertNotIn(self.CID, ts.feed_live)
+        self.fake([{"videoId": "live0000001", "liveNow": True}])
+        ts.yt_feed_live(self.CID)                                # subscribed again: read as usual
+        self.assertIn(self.CID, ts.feed_live)
 
     def test_only_a_missing_live_tab_waits_a_day(self):
         self.fake([{"videoId": "live0000001", "liveNow": True}])
