@@ -932,33 +932,71 @@ private fun MouseOverlay(
                 if (player.hasVolume) Volume(app, st)
                 Spacer(Modifier.width(8.dp))
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }
-                Spacer(Modifier.weight(1f))
-                if (st.speed != 1f && !app.store.settings.value.btnSpeed) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp))
+                // the right-hand buttons: when the window is too narrow, the leftmost ones go into a ⋮ menu first
+                val right = mutableListOf<@Composable () -> Unit>()
+                if (st.speed != 1f && !app.store.settings.value.btnSpeed) right += { Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp)) }
                 // the computer's own: speed, screenshot, picture, volume boost (each one switched on in Settings)
-                PlayerExtras(app, st)
-                CastButton(app, iconSize = 26)
+                right += playerExtraButtons(app, st)
+                right += { CastButton(app, iconSize = 26) }
                 // as on YouTube's website: Autoplay just left of captions
-                AutoplaySwitch(app)
-                CaptionsButton(app, st) {}
+                right += { AutoplaySwitch(app) }
+                right += { CaptionsButton(app, st) {} }
                 // the computer: picture in picture, the window made small over the others (not while full screen)
                 if (app.platform.canPip && !fullscreen && app.casting.link == null)
-                    Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() }
-                Box {
+                    right += { Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() } }
+                right += { Box {
                     Bar(Sym.Settings.fill, tr("Settings")) { setSettings(!settings) }
                     DropdownMenu(settings, { setSettings(false) }) {
                         Column(Modifier.width(260.dp)) { SettingsPages(app) { setSettings(false) } }
                     }
-                }
+                } }
                 // theater mode (T): the video across the window, the rest under it; only on the video's own page
-                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) {
+                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) right += {
                     val theater = app.store.settings.state.collectAsState().value.theater
                     Bar(if (theater) Sym.WidthNormal.fill else Sym.WidthWide.fill, tr(if (theater) "Default view" else "Theater mode")) {
                         app.store.settings.update { it.copy(theater = !it.theater) }
                     }
                 }
-                FullscreenButton(app, fullscreen)
+                right += { FullscreenButton(app, fullscreen) }
+                OverflowRow(right, Modifier.weight(1f))
             }
+        }
+    }
+}
+
+/**
+ * Buttons right-aligned in the space left; what doesn't fit goes, leftmost first, into a ⋮ menu
+ * (the buttons themselves, in a dark strip, so each keeps its own wheel, menus and state).
+ */
+@Composable
+private fun OverflowRow(items: List<@Composable () -> Unit>, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.ui.layout.SubcomposeLayout(modifier) { c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val ps = items.mapIndexed { i, it -> subcompose(i) { it() }.map { m -> m.measure(loose) } }
+        val ws = ps.map { l -> l.sumOf { it.width } }
+        var first = 0
+        var more: List<androidx.compose.ui.layout.Placeable> = emptyList()
+        if (ws.sum() > c.maxWidth) {
+            val moreW = subcompose("probe") { Bar(Sym.MoreVert.fill, "") {} }.sumOf { it.measure(loose).width }
+            while (first < items.size && ws.drop(first).sum() + moreW > c.maxWidth) first++
+            val hidden = items.take(first)
+            more = subcompose("more") {
+                Box {
+                    Bar(Sym.MoreVert.fill, tr("More")) { open = !open }
+                    DropdownMenu(open, { open = false }, containerColor = Color(0xF0202020)) {
+                        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { hidden.forEach { it() } }
+                    }
+                }
+            }.map { it.measure(loose) }
+        } else if (open) open = false
+        val shown = more + ps.drop(first).flatten()
+        val h = (shown.maxOfOrNull { it.height } ?: 0).coerceAtMost(c.maxHeight)
+        val w = if (c.hasBoundedWidth) c.maxWidth else shown.sumOf { it.width }
+        layout(w, h) {
+            var x = w - shown.sumOf { it.width }
+            shown.forEach { it.placeRelative(x, (h - it.height) / 2); x += it.width }
         }
     }
 }
