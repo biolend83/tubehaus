@@ -830,7 +830,7 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
     if (app.store.settings.value.hideRelated) return
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
     val hidden = app.store.taste.value.hiddenChannels.toSet()
-    items(d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }) {
+    items(d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
         when (it) {
             is Video -> if (big) VideoCard(it, app) else VideoRow(it, app, thumbWidth = thumb)
             is Playlist -> PlaylistRow(it, app)

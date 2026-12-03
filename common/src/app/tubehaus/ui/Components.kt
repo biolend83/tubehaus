@@ -822,10 +822,10 @@ fun ItemGrid(
                 }
             }
         }
-        itemsIndexed(list.take(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i, it) }
+        itemsIndexed(list.take(cut), key = { _, it -> it.id }, contentType = { _, it -> kindOf(it) }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i, it) }
         if (shelf != null && list.isNotEmpty()) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
-        itemsIndexed(list.drop(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i + cut, it) }
-        if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Busy() }
+        itemsIndexed(list.drop(cut), key = { _, it -> it.id }, contentType = { _, it -> kindOf(it) }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i + cut, it) }
+        if (loading) item(span = { GridItemSpan(maxLineSpan) }, contentType = "busy") { Busy() }
     }
     }
     }
@@ -1222,6 +1222,9 @@ fun Narrow(content: @Composable () -> Unit) {
 
 
 // ---------------------------------------------------------------------- the looks (Settings → Design)
+
+/** the kind of card an item becomes: lists reuse a scrolled-away card only for one of the same kind, which keeps scrolling smooth */
+fun kindOf(it: Item): Int = when (it) { is Video -> if (it.short) 1 else 0; is Channel -> 2; else -> 3 }
 
 /** Design 3 (TubeHaus 1.5): an opaque rounded box with the channel's picture; a plain card on a phone */
 @Composable

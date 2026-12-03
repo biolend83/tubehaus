@@ -214,7 +214,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
             if ((app.platform.touch || app.platform.tv) && "greeting" !in off) item(key = "hello") { Greeting(app, edge) }
             if ("interests" !in off) item(key = "words") { Words(app, edge) }
             for ((n, s) in shelves.withIndex()) {
-                item(key = "shelf:" + s.key) {
+                item(key = "shelf:" + s.key, contentType = "shelf") {
                     Column(Modifier.arrive("shelf:" + s.key, n, seen)) { ShelfRow(app, labels[s.key] ?: "", s.videos, edge) }
                 }
                 // the Shorts after the first row
@@ -223,7 +223,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
             if (shelves.isEmpty() && "shorts" !in off) item(key = "shorts") { ShortsShelf(app, edge) }
             if (rest.isNotEmpty()) item(key = "more") { Heading(tr("More for you"), edge) }
             val rows = rest.chunked(cols)
-            items(rows.size, key = { "row:" + rows[it].first().id }) { r ->
+            items(rows.size, key = { "row:" + rows[it].first().id }, contentType = { "row" }) { r ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = if (phone) 0.dp else edge - 5.dp).arrive("row:" + rows[r].first().id, r, seen)) {
                     for (v in rows[r]) Box(Modifier.weight(1f)) { BigCard(v, app) }
                     repeat(cols - rows[r].size) { Spacer(Modifier.weight(1f)) }
@@ -258,7 +258,7 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
             item(key = "head") { header() }
             for ((i, v) in videos.withIndex()) {
                 if (i == 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
-                item(key = v.id) { VideoCard(v, app, videos) }
+                item(key = v.id, contentType = 0) { VideoCard(v, app, videos) }
             }
             if (videos.size <= 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
             if (loading) item(key = "busy") { Busy() }
