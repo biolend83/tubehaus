@@ -704,6 +704,6 @@ Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => log("listening o
     return new Response("not found", { status: 404 });
   } catch (e) {
     log("error", url.pathname, String(e?.message || e).slice(0, 200));
-    return new Response(String(e?.message || e), { status: e?.code || 500 });
+    return new Response(e?.code ? String(e.message || "error").slice(0, 200) : "internal error", { status: e?.code || 500 });   // our own errors say why; anything else stays in the log
   }
 });

@@ -5114,6 +5114,9 @@ def _img_cache_put(url, now, ctype, body):
             _IMG_CACHE_BYTES -= len(ev[2])
 
 
+_IMG_TYPES = {t: t for t in ("image/jpeg", "image/webp", "image/png", "image/gif", "image/avif", "text/plain")}
+
+
 def eng_img(path):
     """/vi/<id>/<name>.jpg, /vi_webp/..., /ggpht/..., /sb/<i, i9...>/... -> (status, content type, bytes, from YouTube's picture servers"""
     m = re.fullmatch(r"/(vi|vi_webp)/([\w-]{11})/(\w+)\.(jpg|webp)", path.split("?")[0])
@@ -8518,8 +8521,7 @@ class H(BaseHTTPRequestHandler):
     def image(self):
         # /vi/<id>/<name>.jpg, /ggpht/..., /sb/i/...: pictures from YouTube's servers, so the viewer's browser talks only to this one
         code, ctype, body = eng_img(self.path)
-        if not re.fullmatch(r"[\w.+-]+/[\w.+-]+", ctype or ""):    # YouTube's own type, but never anything that could break the header
-            ctype = "application/octet-stream"
+        ctype = _IMG_TYPES.get((ctype or "").split(";")[0].strip().lower(), "application/octet-stream")   # a known picture type, never YouTube's header text
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "public, max-age=86400" if code == 200 else "public, max-age=300")
