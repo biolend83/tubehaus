@@ -3,6 +3,7 @@ package app.tubehaus.ui
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.sp
@@ -138,6 +139,7 @@ fun SubsScreen(app: AppState) {
         .sortedWith(compareByDescending<Map.Entry<String, app.tubehaus.data.Sub>> { latest[it.key] ?: 0L }.thenByDescending { it.value.at }).toList()
     val kinds = SUB_KINDS.filter { it != "Shorts" || !app.noShorts }
     val today = Sys.today()
+    val compact = LocalCompact.current
     ItemGrid(
         feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) &&
             words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
@@ -152,10 +154,12 @@ fun SubsScreen(app: AppState) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp),
                     ) else Spacer(Modifier.weight(1f))
+                    // a wide screen: a small search beside the buttons, not a second big one under the app's own (#225)
+                    if (!compact) SearchField(query, { query = it }, tr("Search this feed"), Modifier.widthIn(max = 300.dp).padding(end = 8.dp))
                     PillButton(tr("Manage"), Sym.Settings.outline, height = 36.dp) { app.go(Screen.ManageSubs) }
                     PillButton(tr("Refresh"), Sym.Replay.outline, height = 36.dp, modifier = Modifier.padding(start = 8.dp)) { scope.launch { load(true) } }
                 }
-                SearchField(query, { query = it }, tr("Search this feed"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                if (compact) SearchField(query, { query = it }, tr("Search this feed"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(strip, key = { it.key }) { (cid, s) ->
