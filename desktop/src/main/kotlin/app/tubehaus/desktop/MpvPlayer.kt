@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -22,7 +23,6 @@ import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Dash
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Net
-import app.tubehaus.engine.ServerVideo
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.PlayOptions
@@ -131,6 +131,9 @@ class MpvPlayer : VideoPlayer {
     private val frames = mutableIntStateOf(0)
     @Volatile private var view = IntSize.Zero
     @Volatile private var views = 0
+    /** each view's size: mpv draws for the biggest (a small floating player beside the big one made the picture blurry) */
+    private val sizes = java.util.concurrent.ConcurrentHashMap<Any, IntSize>()
+    private fun sized() { view = sizes.values.maxByOrNull { it.width.toLong() * it.height } ?: IntSize.Zero; redraw = true; wake.release() }
     @Volatile private var closing = false
     /** the view changed size: draw the current frame again even when paused */
     @Volatile private var redraw = false
@@ -146,6 +149,7 @@ class MpvPlayer : VideoPlayer {
             o("vo", "libmpv")
             if (o("hwdec", "auto-copy-safe") < 0) o("hwdec", "auto-copy")   // GPU decoding, frames copied back for us
             o("idle", "yes"); o("keep-open", "no"); o("ytdl", "no")
+            o("volume-max", "200")   // the Boost button: up to twice the slider
             o("input-default-bindings", "no"); o("input-vo-keyboard", "no"); o("osc", "no")
             // read ahead (5 minutes, up to 150 MB, mpv's own limit) and keep the last 50 MB for seeking back.
             // It was 500 + 100 MB: all of it sits in memory, and the app took 1.5 GB on a long video (#87)
@@ -518,7 +522,7 @@ class MpvPlayer : VideoPlayer {
         set("pause", if (opts.autoplay) "no" else "yes")
         set("force-media-title", opts.title.ifEmpty { s.title })
         // a live stream from the connected server is opened by mpv itself and needs the server's login
-        set("http-header-fields", ServerVideo.authFor(url)?.let { "Authorization: $it" } ?: "")
+        set("http-header-fields", Net.serverAuth(url)?.let { "Authorization: $it" } ?: "")
         // live: two segments behind the edge (FFmpeg starts three back)
         cmd("set", "demuxer-lavf-o", if (s.live) "live_start_index=-2" else "")
         cmd("loadfile", url, "replace")
@@ -542,7 +546,7 @@ class MpvPlayer : VideoPlayer {
         holdSince = System.currentTimeMillis()
         holdFrames = true
         clearPicture()
-        set("volume", (o.volume * 100).roundToInt().toString())
+        set("volume", (o.volume * 100 * boost).roundToInt().toString())
         open(o.startMs)
     }
 
@@ -637,8 +641,43 @@ class MpvPlayer : VideoPlayer {
     override val hasVolume get() = true
     override fun setVolume(v: Float) {
         val x = v.coerceIn(0f, 1f)
-        set("volume", (x * 100).roundToInt().toString())
+        set("volume", (x * 100 * boost).roundToInt().toString())
         st.update { it.copy(volume = x) }
+    }
+
+    override val canScreenshot get() = true
+    override val canBoost get() = true
+    override val canPicture get() = true
+    /** the Boost button: the slider's volume times this (mpv goes up to 200 %, volume-max) */
+    @Volatile private var boost = 1f
+    override fun setBoost(x: Float) {
+        boost = x.coerceIn(1f, 2f)
+        set("volume", (st.value.volume * 100 * boost).roundToInt().toString())
+    }
+
+    /** the Picture button: FFmpeg's eq (brightness, contrast, saturation, gamma) and unsharp, as a video filter
+     *  (this mpv draws in software for the app, where its own brightness/contrast properties don't apply) */
+    private var vfNow = ""
+    override fun setPicture(fx: app.tubehaus.data.PictureFx) {
+        val f = mutableListOf<String>()
+        if (fx.brightness != 0 || fx.contrast != 0 || fx.saturation != 0 || fx.gamma != 0) {
+            val l = java.util.Locale.ROOT
+            f += "eq=brightness=%.3f:contrast=%.3f:saturation=%.3f:gamma=%.3f".format(l,
+                fx.brightness / 100.0 * 0.3, 1 + fx.contrast / 100.0 * 0.6, 1 + fx.saturation / 100.0, Math.pow(2.0, fx.gamma / 100.0))
+        }
+        if (fx.sharpness > 0) f += "unsharp=5:5:%.2f".format(java.util.Locale.ROOT, fx.sharpness / 100.0 * 1.5)
+        val vf = if (f.isEmpty()) "" else "lavfi=[" + f.joinToString(",") + "]"
+        if (vf == vfNow) return
+        vfNow = vf
+        set("vf", vf)
+    }
+
+    /** mpv's screenshot of the video alone (no captions), at its own size */
+    override suspend fun screenshot(path: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val p = mpv() ?: return@withContext false
+        if (stream == null) return@withContext false
+        java.io.File(path).parentFile?.mkdirs()
+        lib!!.mpv_command(p, arrayOf("screenshot-to-file", path, "video", null)) >= 0 && java.io.File(path).length() > 0
     }
 
     override fun setMuted(on: Boolean) {
@@ -662,18 +701,28 @@ class MpvPlayer : VideoPlayer {
             }
             return
         }
+        val me = remember { Any() }
         DisposableEffect(Unit) {
             views++
             redraw = true
-            onDispose { views-- }
+            onDispose { views--; sizes.remove(me); sized() }
         }
         // transparent until the first frame, so a thumbnail underneath shows through
-        Canvas(modifier.onSizeChanged { view = it; redraw = true; wake.release() }) {
+        Canvas(modifier.onSizeChanged { sizes[me] = it; sized() }) {
             frames.intValue          // repaint on every new frame
             val img = front ?: return@Canvas
+            // a frame drawn for another size (the window just went full screen, or back): mpv drew it with its own black
+            // bars for the old shape, so it is scaled evenly and centred, never stretched to the new shape, until the next
+            // frame comes at this size. Stretched, the picture warped and jumped while the window changed.
+            val s = min(size.width / img.width, size.height / img.height)
+            val w = img.width * s
+            val h = img.height * s
+            val x = (size.width - w) / 2
+            val y = (size.height - h) / 2
+            if (w < size.width - 1 || h < size.height - 1) drawRect(Color.Black)
             drawIntoCanvas { c ->
                 c.nativeCanvas.drawImageRect(
-                    img, Rect.makeWH(img.width.toFloat(), img.height.toFloat()), Rect.makeWH(size.width, size.height), sampling, null, true,
+                    img, Rect.makeWH(img.width.toFloat(), img.height.toFloat()), Rect.makeXYWH(x, y, w, h), sampling, null, true,
                 )
             }
         }

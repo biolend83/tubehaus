@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- new video notifications (UploadAlerts) carry on after the phone restarts -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Google Cast: finding TVs on the Wi-Fi (multicast DNS) and keeping the Wi-Fi awake while one plays from the phone -->
@@ -93,6 +95,12 @@
 
         <!-- Android Auto: the app is a media app there -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+
+        <!-- new video notifications: Android's job scheduler runs it about every 15 minutes (UploadAlerts) -->
+        <service
+            android:name=".UploadAlertJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- while a video plays on a TV, which fetches it from the phone -->
         <service

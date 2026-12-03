@@ -125,7 +125,43 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val sounds = java.util.concurrent.CopyOnWriteArrayList<SoundProcessor>()
     @Volatile private var soundFx = app.tubehaus.ui.SoundFx()
     override val canSound get() = true
-    override fun setSound(fx: app.tubehaus.ui.SoundFx) { soundFx = fx; for (p in sounds) p.fx = fx }
+    override fun setSound(fx: app.tubehaus.ui.SoundFx) { heard = fx; soundFx = boosted(fx); for (p in sounds) p.fx = soundFx }
+    /** the sound settings as asked, before the Volume boost is added */
+    @Volatile private var heard = app.tubehaus.ui.SoundFx()
+    /** the Volume boost button: decibels added to the sound's gain (SoundProcessor clips what goes over) */
+    @Volatile private var boostDb = 0f
+    private fun boosted(fx: app.tubehaus.ui.SoundFx) = if (boostDb == 0f) fx else fx.copy(gainDb = fx.gainDb + boostDb)
+
+    // the extra buttons on the video (PlayerExtras.kt): Screenshot (Android 10+, saved with MediaStore) and Volume boost
+    override val canScreenshot get() = !tv && Build.VERSION.SDK_INT >= 29
+    override val canBoost get() = !tv
+    override fun setBoost(x: Float) {
+        boostDb = if (x <= 1f) 0f else (20 * kotlin.math.log10(x.toDouble())).toFloat()
+        setSound(heard)
+    }
+
+    /** the frame showing now, copied off the video surface at the video's own size (as many pixels as it shows) */
+    override suspend fun screenshot(path: String): Boolean {
+        val surface = view?.videoSurfaceView ?: return false
+        val vs = exo.videoSize
+        val w = if (vs.width > 0) vs.width else surface.width
+        val h = if (vs.height > 0) vs.height else surface.height
+        if (w <= 0 || h <= 0) return false
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val ok = runCatching {
+            when (surface) {
+                is SurfaceView -> surface.holder.surface.isValid && suspendCancellableCoroutine { c ->
+                    PixelCopy.request(surface, bmp, { r -> c.resume(r == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+                }
+                is TextureView -> surface.getBitmap(bmp) != null
+                else -> false
+            }
+        }.getOrDefault(false)
+        if (!ok) return false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { java.io.File(path).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
+        }
+    }
 
     val exo: ExoPlayer = ExoPlayer.Builder(ctx, object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
@@ -166,7 +202,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var car = false
     /** the app is on the phone's screen (or in picture-in-picture): the picture is wanted, car or not (#129) */
     private var onScreen = true
-    private val noPicture get() = car && !onScreen
+    /** behind other apps or with the screen off no picture is loaded or decoded: decoding one nobody sees took
+     *  the CPU the sound needed, and Bluetooth sound stuttered in the background (discussion #98) */
+    private val noPicture get() = !onScreen
     /** the view on screen, for [frame] */
     private var view: PlayerView? = null
     private var zoomed = false
@@ -490,7 +528,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     fun onScreen(shown: Boolean) {
         if (onScreen == shown) return
         onScreen = shown
-        if (car) pictureTracks()
+        pictureTracks()
     }
 
     private fun pictureTracks() {
@@ -606,6 +644,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         st.value = PlayerState()
     }
 
+    /** the one view the picture is drawn in: the biggest shown (the newest when none is laid out yet) */
+    private fun claim() {
+        val shown = views.filter { it.isShown && it.width > 0 && it.height > 0 }
+        val owner = shown.maxByOrNull { it.width.toLong() * it.height } ?: views.lastOrNull() ?: return
+        for (v in views) if (v !== owner && v.player != null) v.player = null
+        if (owner.player !== exo) owner.player = exo
+        if (view !== owner) { view = owner; captions = owner.overlayFrameLayout?.let { o -> (0 until o.childCount).map { o.getChildAt(it) }.filterIsInstance<SubtitleView>().firstOrNull() } ?: captions }
+    }
+
     @Composable
     override fun View(modifier: Modifier) {
         val s by state.collectAsState()
@@ -624,6 +671,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)   // the thumbnail shows until the first frame
                     resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     player = exo
+                    // several views at once (the music screen's and one under it, a mini player sliding away): the
+                    // picture goes to one surface only, so the biggest one on screen gets it, else that one stood still
+                    addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claim() }
                     subtitleView?.visibility = View.GONE
                     val subs = SubtitleView(c).apply {
                         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -637,13 +687,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             update = { v ->
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
                 v.useController = false
-                if (v.player !== exo) v.player = exo
+                claim()
                 v.keepScreenOn = s.playing
             },
             onRelease = { v ->
                 v.player = null
                 views -= v
                 if (view === v) { view = null; captions = null }
+                claim()
             },
             modifier = modifier,
         )

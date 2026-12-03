@@ -14,6 +14,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -103,6 +105,11 @@ fun TvWatch(app: AppState) {
     var shown by remember { mutableStateOf(true) }
     var poke by remember { mutableIntStateOf(0) }
     var settings by remember { mutableStateOf(false) }
+    // the comments, in a panel from the right as the settings (#214)
+    var comments by remember { mutableStateOf(false) }
+    val commentsList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val commentsFocus = remember { FocusRequester() }
+    val commentsButton = remember { FocusRequester() }
     var nextOpen by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var scrubPoke by remember { mutableIntStateOf(0) }
@@ -137,13 +144,17 @@ fun TvWatch(app: AppState) {
         }
     }
     // the controls fade away after a while of playing untouched
-    LaunchedEffect(shown, poke, st.playing, settings, scrub, nextOpen) {
-        if (shown && st.playing && !settings && scrub == null && !nextOpen) {
+    LaunchedEffect(shown, poke, st.playing, settings, scrub, nextOpen, comments) {
+        if (shown && st.playing && !settings && !comments && scrub == null && !nextOpen) {
             delay(5000)
             shown = false
         }
     }
-    LaunchedEffect(shown) { if (!shown) { nextOpen = false; settings = false; runCatching { rootFocus.requestFocus() } } }
+    LaunchedEffect(shown) { if (!shown) { nextOpen = false; settings = false; comments = false; runCatching { rootFocus.requestFocus() } } }
+    LaunchedEffect(comments) {
+        if (comments) for (i in 0 until 20) { delay(60); if (runCatching { commentsFocus.requestFocus() }.isSuccess) break }
+        else runCatching { commentsButton.requestFocus() }
+    }
     LaunchedEffect(want, shown) {
         if (want != 0 && shown) {
             val r = when (want) { 2 -> settingsFocus; 3 -> nextFocus; else -> seekFocus }
@@ -206,6 +217,18 @@ fun TvWatch(app: AppState) {
         nextOpen = false; reveal()
     }
 
+    // Android 13 and later hand the remote's Back to the app's back callback, not to the keys below: the same
+    // order there, so Back closes the panel, then the controls, before it leaves the video (#223)
+    BackHook(app, settings || comments || nextOpen || scrub != null || (shown && pb.error == null && !st.ended)) {
+        when {
+            settings && setPage.value != "" -> setPage.value = ""
+            settings -> { settings = false; want = 2 }
+            comments -> comments = false
+            nextOpen -> { nextOpen = false; want = 1 }
+            scrub != null -> scrub = null
+            else -> shown = false
+        }
+    }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .onPreviewKeyEvent { e ->
@@ -213,9 +236,10 @@ fun TvWatch(app: AppState) {
                     when {
                         e.type == KeyEventType.KeyDown && settings && setPage.value != "" -> { setPage.value = ""; eatBack = true; true }
                         e.type == KeyEventType.KeyDown && settings -> { settings = false; want = 2; eatBack = true; true }
+                        e.type == KeyEventType.KeyDown && comments -> { comments = false; eatBack = true; true }
                         e.type == KeyEventType.KeyDown && nextOpen -> { nextOpen = false; want = 1; eatBack = true; true }
                         e.type == KeyEventType.KeyDown && scrub != null -> { scrub = null; eatBack = true; true }
-                        e.type == KeyEventType.KeyDown && shown && pb.error == null && !st.ended && st.playing -> { shown = false; eatBack = true; true }
+                        e.type == KeyEventType.KeyDown && shown && pb.error == null && !st.ended -> { shown = false; eatBack = true; true }
                         e.type == KeyEventType.KeyUp && eatBack -> { eatBack = false; true }
                         else -> false
                     }
@@ -327,6 +351,8 @@ fun TvWatch(app: AppState) {
                             app.store.setInList("wl", v, !saved)
                         }
                     }
+                    val token = pb.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
+                    if (token != null) TvRoundButton(Sym.Comment.outline, tr("Comments"), Modifier.focusRequester(commentsButton), on = comments) { settings = false; comments = !comments }
                     TvRoundButton(Sym.Settings.fill, tr("Settings"), Modifier.focusRequester(settingsFocus).onFocusChanged { settingsFocused = it.isFocused }, on = settings) { settings = !settings }
                     Spacer(Modifier.weight(1f))
                     // the channel: its page, and subscribing
@@ -368,6 +394,32 @@ fun TvWatch(app: AppState) {
                 Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     TvPill(tr("Try again"), false, Modifier.focusRequester(retryFocus)) { pb.retry() }
                     TvPill(tr("Back"), false) { app.back() }
+                }
+            }
+        }
+
+        // the comments: up and down scroll them, back closes the panel
+        val token = pb.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
+        AnimatedVisibility(
+            comments && token != null, Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            enter = slideInHorizontally(tween(Motion.MEDIUM)) { it } + fadeIn(),
+            exit = slideOutHorizontally(tween(Motion.SHORT)) { it } + fadeOut(),
+        ) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Surface(
+                Modifier.width(520.dp).fillMaxHeight().focusRequester(commentsFocus)
+                    .onKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        val by = when (e.key) { Key.DirectionDown -> 320f; Key.DirectionUp -> -320f; else -> return@onKeyEvent e.key == Key.DirectionLeft || e.key == Key.DirectionRight }
+                        scope.launch { commentsList.animateScrollBy(by) }
+                        poke++
+                        true
+                    }
+                    .focusable(),
+                color = Color(0xF21C1C1C), contentColor = Color.White,
+            ) {
+                androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
+                    Box(Modifier.padding(top = 16.dp)) { CommentsPanel(app, token ?: "", list = commentsList) { comments = false } }
                 }
             }
         }

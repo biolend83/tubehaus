@@ -20,10 +20,11 @@ import kotlin.random.Random
 // Import and export, so your data is never stuck in the app. The same formats the TubeHaus
 // server reads and writes: a full TubeHaus backup, Invidious' export, the CSV Google Takeout
 // uses for subscriptions and OPML; on import also NewPipe, FreeTube (profiles, playlists, history)
-// and Takeout's history (JSON or HTML) and playlists (one CSV per playlist).
+// and Takeout's history (JSON, HTML or CSV) and playlists (one CSV per playlist).
 
 private val UCID = Regex("UC[\\w-]{22}")
 private val VID = Regex("[\\w-]{11}")
+private val WATCH_URL = Regex("""^https?://(?:(?:www|music|m)\.)?youtube\.com/watch\?(?:[^&\s]*&)*v=([\w-]{11})(?:[&#].*)?$""")
 
 data class Imported(
     val format: String?,
@@ -92,7 +93,7 @@ object Transfer {
         }
     }
 
-    private fun csv(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+    private fun csv(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
     private fun xml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     private fun meta(e: JsonElement?): Meta? {
@@ -147,6 +148,8 @@ object Transfer {
     fun takeoutHtmlCells(next: () -> String?): String {
         val cell = Regex("""<div class="content-cell[^"]*body-1">([\s\S]*?)</div>""")
         val start = "<div class=\"content-cell"
+        val video = Regex("""<a href="https://(?:www|music)\.youtube\.com/watch\?v=[\w-]{11}[^"]*">[\s\S]*?</a>""")
+        val channel = Regex("""<a href="https://www\.youtube\.com/channel/UC[\w-]{22}">[\s\S]*?</a>""")
         val out = StringBuilder("<html><body>\n")
         var n = 0
         var carry = ""
@@ -156,7 +159,12 @@ object Transfer {
             var end = 0
             for (m in cell.findAll(buf)) {
                 end = m.range.last + 1
-                if ("watch?v=" in m.value) { out.append(m.value).append('\n'); if (++n >= 20000) break }
+                // only the two links [takeoutHtml] reads are kept, so 20,000 of them stay small (#110)
+                val v = video.find(m.value) ?: continue
+                out.append("<div class=\"content-cell body-1\">").append(v.value)
+                channel.find(m.value)?.let { out.append(' ').append(it.value) }
+                out.append("</div>\n")
+                if (++n >= 20000) break
             }
             // what follows the last whole cell: the start of the next one, carried over to the next piece
             val rest = buf.substring(end)
@@ -166,7 +174,162 @@ object Transfer {
                 else -> rest.takeLast(64)
             }
         }
+        // nothing named a video (search history, say): an empty text, so the import says it found nothing
+        if (n == 0) return ""
         return out.append("</body></html>").toString()
+    }
+
+    /** Whether [first] looks like a Google Takeout watch history CSV rather than JSON, HTML or playlist CSV. */
+    fun looksLikeHistoryCsv(first: String): Boolean {
+        val s = first.trimStart('\uFEFF').trimStart()
+        if (s.isEmpty() || s[0] == '{' || s[0] == '[' || s[0] == '<') return false
+        return "youtube.com/watch?" in s
+    }
+
+    /** Reads RFC 4180 CSV records across arbitrary text chunks ([next] returns null at EOF) until [onRecord] returns false. */
+    private fun forEachCsvRecord(next: () -> String?, onRecord: (List<String>) -> Boolean) {
+        val row = ArrayList<String>()
+        val cell = StringBuilder()
+        var inQuotes = false
+        var sawQuote = false
+        var skipLf = false
+        var first = true
+        fun pushChar(c: Char) { if (cell.length < 65536) cell.append(c) }
+        fun flushRow(): Boolean {
+            row += cell.toString().trim()
+            cell.clear()
+            val r = if (row.size == 1 && row[0].isEmpty()) null else row.toList()
+            row.clear()
+            return r == null || onRecord(r)
+        }
+        while (true) {
+            val piece = next() ?: break
+            if (piece.isEmpty()) continue
+            var i = 0
+            if (first) {
+                first = false
+                if (piece[0] == '\uFEFF') i = 1
+            }
+            while (i < piece.length) {
+                val c = piece[i++]
+                if (skipLf) {
+                    skipLf = false
+                    if (c == '\n') continue
+                }
+                if (sawQuote) {
+                    sawQuote = false
+                    if (c == '"') { pushChar('"'); continue }
+                    inQuotes = false
+                }
+                if (inQuotes) {
+                    if (c == '"') sawQuote = true else pushChar(c)
+                } else when (c) {
+                    '"' -> if (cell.isEmpty()) inQuotes = true else pushChar(c)
+                    ',' -> { row += cell.toString().trim(); cell.clear() }
+                    '\r' -> { skipLf = true; if (!flushRow()) return }
+                    '\n' -> if (!flushRow()) return
+                    else -> pushChar(c)
+                }
+            }
+        }
+        if (row.isNotEmpty() || cell.isNotEmpty()) flushRow()
+    }
+
+    /**
+     * Streams a Takeout watch history CSV across chunks, detects the watch-URL and channel-URL columns from
+     * a 200-row sample regardless of header language, and passes up to 20,000 video entries to [onEntry].
+     */
+    private fun scanHistoryCsv(
+        next: () -> String?,
+        onEntry: (id: String, title: String, url: String, channel: String, channelUrl: String) -> Unit,
+    ) {
+        var head: List<String>? = null
+        val sample = ArrayList<List<String>>(200)
+        var urlCol = -1
+        var titleCol: Int? = null
+        var chCol: Int? = null
+        var chUrlCol: Int? = null
+        var detected = false
+        var n = 0
+
+        fun detect(): Boolean {
+            val h = head ?: return false
+            if (sample.isEmpty()) return false
+            val width = maxOf(h.size, sample.maxOf { it.size })
+            // pick the rightmost column with the most watch URLs so deleted-video rows (title == URL) still leave titleCol = urlCol - 1
+            var bestWatch = 0
+            for (c in width - 1 downTo 0) {
+                if (WATCH_URL.matches(h.getOrNull(c).orEmpty())) continue
+                val count = sample.count { r -> WATCH_URL.matches(r.getOrNull(c).orEmpty()) }
+                if (count > bestWatch) { bestWatch = count; urlCol = c }
+            }
+            if (urlCol < 0) return false
+            var bestCh = 0
+            for (c in 0 until width) {
+                if (c == urlCol || UCID.containsMatchIn(h.getOrNull(c).orEmpty())) continue
+                val count = sample.count { r -> UCID.containsMatchIn(r.getOrNull(c).orEmpty()) }
+                if (count > bestCh) { bestCh = count; chUrlCol = c }
+            }
+            titleCol = if (urlCol > 0 && urlCol - 1 != chUrlCol) urlCol - 1 else null
+            chCol = chUrlCol?.let { cu -> if (cu > 0 && cu - 1 != urlCol && cu - 1 != titleCol) cu - 1 else null }
+            return true
+        }
+
+        fun emit(row: List<String>): Boolean {
+            if (n >= 20000) return false
+            val rawUrl = row.getOrNull(urlCol) ?: return true
+            val id = WATCH_URL.matchEntire(rawUrl)?.groupValues?.get(1) ?: return true
+            fun clean(col: Int?) = col?.let { row.getOrNull(it) }.orEmpty().replace('\r', ' ').replace('\n', ' ').trim().take(300)
+            val cid = chUrlCol?.let { row.getOrNull(it) }?.let { UCID.find(it)?.value } ?: ""
+            val chUrl = if (cid.isNotEmpty()) "https://www.youtube.com/channel/$cid" else ""
+            onEntry(id, clean(titleCol), "https://www.youtube.com/watch?v=$id", clean(chCol), chUrl)
+            n++
+            return n < 20000
+        }
+
+        forEachCsvRecord(next) { row ->
+            if (!detected) {
+                if (head == null) { head = row; return@forEachCsvRecord true }
+                sample += row
+                if (sample.size < 200) return@forEachCsvRecord true
+                detected = true
+                if (!detect()) return@forEachCsvRecord false
+                for (s in sample) if (!emit(s)) return@forEachCsvRecord false
+                sample.clear()
+                return@forEachCsvRecord n < 20000
+            }
+            emit(row)
+        }
+        if (!detected && detect()) {
+            for (s in sample) if (!emit(s)) break
+        }
+    }
+
+    /**
+     * Takeout's YouTube watch history CSV can be tens of MB with multi-line quoted Activity cells, too large
+     * to parse whole on a phone (#110): read piece by piece, keep only the newest 20,000 video rows in a
+     * compact 4-column CSV [parse] reads as usual. Returns empty when no watched videos are present.
+     */
+    fun takeoutHistoryCsvCells(next: () -> String?): String {
+        val out = StringBuilder("Video title,Video URL,Channel,Channel URL\n")
+        var n = 0
+        scanHistoryCsv(next) { _, title, url, channel, channelUrl ->
+            out.append(csv(title)).append(',').append(url).append(',').append(csv(channel)).append(',').append(channelUrl).append('\n')
+            n++
+        }
+        return if (n == 0) "" else out.toString()
+    }
+
+    /** Takeout's watch history CSV: one row per watched video, newest first. Dates are localized, so order is kept. */
+    private fun takeoutHistoryCsv(text: String): List<Meta> {
+        val t = Sys.nowMs() / 1000
+        var i = 0
+        var pending: String? = text
+        val out = ArrayList<Meta>()
+        scanHistoryCsv({ pending?.also { pending = null } }) { id, title, _, channel, channelUrl ->
+            out += Meta(id, title, channel, UCID.find(channelUrl)?.value ?: "", at = t - i++)
+        }
+        return out
     }
 
     /** one CSV line's cells, with quoted cells (commas and "" inside) as Takeout writes them */
@@ -196,11 +359,13 @@ object Transfer {
      * (Song Title, Album Title, Artist Name 1...). Null when the file isn't that.
      */
     private fun takeoutSongs(text: String, sure: Boolean = false): List<SongMeta>? {
-        val lines = text.lines().filter { it.isNotBlank() }
-        if (lines.size < 2) return null
-        val head = csvCells(lines[0]).map { it.lowercase() }
-        val rows = lines.drop(1).map(::csvCells)
-        val sample = rows.take(50)
+        val iter = text.lineSequence().filter { it.isNotBlank() }.iterator()
+        if (!iter.hasNext()) return null
+        val head = csvCells(iter.next()).map { it.lowercase() }
+        // only parse enough rows to recognise the columns before walking the whole file
+        val sample = ArrayList<List<String>>(50)
+        while (iter.hasNext() && sample.size < 50) sample += csvCells(iter.next())
+        if (sample.isEmpty()) return null
         val date = Regex("""^\d{4}-\d{2}-\d{2}|^\d{10,13}$""")
         // the IDs: the column where (nearly) every row is one, the header isn't
         val id = (0 until head.size).firstOrNull { c ->
@@ -220,11 +385,20 @@ object Transfer {
         val t = title ?: rest.removeFirstOrNull()
         val al = album ?: rest.removeFirstOrNull()
         val ar = artist ?: rest.removeFirstOrNull()
-        return rows.mapNotNull { c ->
-            val v = c.getOrNull(id)?.takeIf { VID.matches(it) } ?: return@mapNotNull null
+        val seen = HashSet<String>()
+        val out = ArrayList<SongMeta>()
+        fun addRow(c: List<String>) {
+            val v = c.getOrNull(id)?.takeIf { VID.matches(it) } ?: return
+            if (!seen.add(v)) return
             fun at(i: Int?) = i?.let { c.getOrNull(it) }.orEmpty().take(300)
-            SongMeta(v, at(t), at(ar), album = at(al))
-        }.distinctBy { it.id }.take(20000).takeIf { it.isNotEmpty() }
+            out += SongMeta(v, at(t), at(ar), album = at(al))
+        }
+        for (c in sample) {
+            addRow(c)
+            if (out.size >= 20000) break
+        }
+        while (iter.hasNext() && out.size < 20000) addRow(csvCells(iter.next()))
+        return out.takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -244,7 +418,7 @@ object Transfer {
         return when (kind) {
             "subs" -> {
                 val subs = LinkedHashMap<String, Sub>()
-                for (line in text.lines()) {
+                for (line in text.lineSequence()) {
                     val cells = csvCells(line)
                     val cid = cells.firstOrNull { UCID.matches(it) } ?: UCID.find(line)?.value ?: continue
                     val title = cells.firstOrNull { it.isNotEmpty() && !UCID.containsMatchIn(it) && "://" !in it } ?: ""
@@ -261,7 +435,7 @@ object Transfer {
                     "later" -> Imported("takeout-later", wl = items)
                     else -> {
                         // the playlist's name: the older files' Title row, else the file's name without Takeout's "-videos"
-                        val rows = text.lines().map(::csvCells)
+                        val rows = text.lineSequence().take(2).map(::csvCells).toList()
                         var title = rows.first().indexOfFirst { it.equals("Title", true) }.takeIf { it >= 0 }?.let { rows.getOrNull(1)?.getOrNull(it) } ?: ""
                         if (title.isEmpty()) {
                             val base = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
@@ -277,13 +451,13 @@ object Transfer {
     /** the videos of a Takeout playlist CSV (liked videos and Watch later are ones too): the column of video IDs, and the time added when there is one */
     private fun takeoutVideos(text: String): List<Meta> {
         val date = Regex("""^\d{4}-\d{2}-\d{2}""")
-        return text.lines().mapNotNull { l ->
+        return text.lineSequence().mapNotNull { l ->
             val c = csvCells(l)
             val id = c.firstOrNull { VID.matches(it) } ?: return@mapNotNull null
             val when_ = c.firstOrNull { date.containsMatchIn(it) }
             val at = when_?.let { Sys.isoSeconds(it) ?: Sys.isoSeconds(it.replace(" UTC", "Z").replace(' ', 'T')) } ?: 0
             Meta(id, at = at)
-        }.distinctBy { it.id }.take(5000)
+        }.distinctBy { it.id }.take(5000).toList()
     }
 
     // column names in Takeout's languages (lowercase, a part is enough)
@@ -301,16 +475,20 @@ object Transfer {
      * the older files' header (a Title column) or else the file name.
      */
     private fun takeoutPlaylist(text: String, name: String): Pair<String, List<Meta>>? {
-        val rows = text.lines().map { l -> l.split(',').map { it.trim().trim('"') } }
         val date = Regex("""^\d{4}-\d{2}-\d{2}""")
-        val items = rows.mapNotNull { r ->
-            val id = r.getOrNull(0)?.takeIf { VID.matches(it) } ?: return@mapNotNull null
-            val when_ = r.getOrNull(1)?.takeIf { date.containsMatchIn(it) } ?: return@mapNotNull null
+        var row0: List<String>? = null
+        var row1: List<String>? = null
+        val items = ArrayList<Meta>()
+        for (l in text.lineSequence()) {
+            val r = l.split(',').map { it.trim().trim('"') }
+            if (row0 == null) row0 = r else if (row1 == null) row1 = r
+            val id = r.getOrNull(0)?.takeIf { VID.matches(it) } ?: continue
+            val when_ = r.getOrNull(1)?.takeIf { date.containsMatchIn(it) } ?: continue
             val at = Sys.isoSeconds(when_) ?: Sys.isoSeconds(when_.replace(" UTC", "Z").replace(' ', 'T')) ?: 0
-            Meta(id, at = at)
+            items += Meta(id, at = at)
         }
         if (items.isEmpty()) return null
-        var title = rows.first().indexOfFirst { it.equals("Title", true) }.takeIf { it >= 0 }?.let { rows.getOrNull(1)?.getOrNull(it) } ?: ""
+        var title = row0?.indexOfFirst { it.equals("Title", true) }?.takeIf { it >= 0 }?.let { row1?.getOrNull(it) } ?: ""
         if (title.isEmpty()) {
             val base = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
             title = TAKEOUT_SUFFIXES.firstOrNull { base.endsWith(it, true) }?.let { base.dropLast(it.length) } ?: base
@@ -392,7 +570,7 @@ object Transfer {
                 else -> sub(s.str)
             }
             val t = Sys.nowMs() / 1000
-            val hist = data["watch_history"].arr.mapNotNull { it.str?.takeIf { s -> VID.matches(s) } }.take(3000)
+            val hist = data["watch_history"].arr.mapNotNull { it.str?.takeIf { s -> VID.matches(s) } }.take(Watched.MAX_HIST)
                 .mapIndexed { i, id -> Meta(id, at = t - i) }
             val pls = data["playlists"].arr.mapNotNull { p ->
                 val ids = p.at("videos").arr.mapNotNull { it.str?.takeIf { s -> VID.matches(s) } }
@@ -429,6 +607,10 @@ object Transfer {
             }
             return Imported(if (subs.isEmpty()) null else "opml", subs)
         }
+        if (data == null && "youtube.com/watch?" in text) {
+            val hist = takeoutHistoryCsv(text)
+            if (hist.isNotEmpty()) return Imported("takeout-history", hist = hist)
+        }
         if (data == null) takeoutSongs(text)?.let { return Imported("takeout-music", songs = it) }
         if (data == null && !UCID.containsMatchIn(text)) takeoutPlaylist(text, name)?.let { (title, items) ->
             return when (title.lowercase()) {
@@ -438,7 +620,7 @@ object Transfer {
             }
         }
         if (UCID.containsMatchIn(text)) {
-            for (line in text.lines()) {
+            for (line in text.lineSequence()) {
                 val cells = line.split(',').map { it.trim().trim('"') }
                 val cid = cells.firstOrNull { UCID.matches(it) } ?: UCID.find(line)?.value ?: continue
                 val name = cells.getOrNull(2)?.takeIf { !UCID.matches(it) } ?: ""
@@ -477,7 +659,7 @@ object Transfer {
             val have = l.hist.map { it.id }.toSet()
             val newHist = p.hist.filter { it.id !in have }.distinctBy { it.id }.map { if (it.at == 0L) it.copy(at = t) else it }
             n = n.copy(hist = newHist.size)
-            val hist = (l.hist + newHist).sortedByDescending { it.at }.take(3000)
+            val hist = (l.hist + newHist).sortedByDescending { it.at }.take(Watched.MAX_HIST)
             fun add(a: List<Meta>, b: List<Meta>) = (a + b.filter { m -> a.none { it.id == m.id } }).take(5000)
             val pos = l.pos.toMutableMap()
             p.pos.forEach { (k, v) -> if ((pos[k]?.getOrNull(2) ?: -1) < v[2]) pos[k] = v }

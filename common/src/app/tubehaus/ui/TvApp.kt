@@ -147,10 +147,16 @@ fun TvApp(app: AppState) {
     // (picked on the menu: the cursor leaves the menu for the page, even while the page is still empty)
     LaunchedEffect(cur, enter) {
         if (watching) return@LaunchedEffect
+        // Opening a category removes the focused card. Enter its rows even if focus fell back to the rail.
+        val settingsCategory = cur is Screen.SettingsPage
         for (i in 0 until 40) {
             delay(if (i == 0) 60 else 150)
-            if (enterPending && anyFocus && !inRail) { enterPending = false; break }
-            if (!anyFocus || (enterPending && inRail)) runCatching { content.requestFocus() }
+            val enterContent = enterPending || settingsCategory
+            if (enterContent && anyFocus && !inRail) break
+            if (enterContent || !anyFocus) {
+                val moved = runCatching { content.requestFocus() }.getOrDefault(false)
+                if (settingsCategory && moved) break
+            }
         }
         enterPending = false
     }

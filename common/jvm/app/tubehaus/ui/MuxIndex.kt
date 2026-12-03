@@ -91,6 +91,8 @@ object MuxIndex {
     private fun mp4(f: RandomAccessFile, o: OutputStream): Boolean {
         val top = boxes(f, 0, f.length())
         if (top.any { it.type == "sidx" }) return false
+        // an ordinary MP4 (Mux writes those now) carries its index in the moov
+        if (top.none { it.type == "moof" }) return false
         val moovBox = top.firstOrNull { it.type == "moov" } ?: error("no moov")
         val moov = f.bytes(moovBox.at, moovBox.size.toInt())
         val tracks = HashMap<Long, TrackInfo>()

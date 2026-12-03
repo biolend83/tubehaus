@@ -94,14 +94,14 @@ fun countOf(s: String?): Long {
     // a unit must end its word (a space, digit or punctuation after it; not \p{L}, which Kotlin/Native's
     // Regex doesn't have, #67): "12 mil" (es), "1,2 Mio." (de), "1.6 লাখ" (bn), but not the M of "12 members".
     // Two letters mean another number in one language: B is a thousand in Turkish (bin), M a billion in Indonesian (miliar)
-    val m = Regex("""(\d(?:[\d.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))*)[\s\u00a0\u202f]*(?:(mil[\s\u00a0\u202f]*M|mil|mi|bi|Mrd|Mio|Tsd|Md|Mn|Mr|rb|jt|тыс|млрд|млн|[KMB])(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|(हज़ार|हज़ार|लाख|करोड़|करोड़|क॰|হাজার|হাটি|লাখ|লাটি|কোটি|হা|লা|কো)(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|([천만억千万萬億亿]+))?""", RegexOption.IGNORE_CASE).find(s) ?: return 0
+    val m = Regex("""(\d(?:[\d.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))*)[\s\u00a0\u202f]*(?:(mil[\s\u00a0\u202f]*M|mil|mi|bi|Mrd|Mio|Tsd|Md|Mn|Mr|rb|jt|тыс|тис|млрд|млн|[KMB])(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|(हज़ार|हज़ार|लाख|करोड़|करोड़|क॰|হাজার|হাটি|লাখ|লাটি|কোটি|হা|লা|কো)(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|([천만억千万萬億亿]+))?""", RegexOption.IGNORE_CASE).find(s) ?: return 0
     val raw = m.groupValues[1].replace(Regex("[ \u00a0\u202f]"), "").trimEnd('.', ',')
     var mult = when (m.groupValues[2].lowercase().replace(Regex("[\\s\u00a0\u202f]"), "")) {
         "b" -> if (InnerTube.hl.startsWith("tr")) 1e3 else 1e9
         "m" -> if (InnerTube.hl.startsWith("id")) 1e9 else 1e6
         "milm", "mrd", "md", "mr", "bi", "млрд" -> 1e9
         "mio", "mn", "mi", "jt", "млн" -> 1e6
-        "mil", "tsd", "k", "rb", "тыс" -> 1e3
+        "mil", "tsd", "k", "rb", "тыс", "тис" -> 1e3
         else -> 1.0
     }
     mult *= when (m.groupValues[3]) {
