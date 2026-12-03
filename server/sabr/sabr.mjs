@@ -197,6 +197,15 @@ function timeOf(t, n) {
   const ms = lo[1] + (hi[1] - lo[1]) * ((n - lo[0]) / Math.max(1, hi[0] - lo[0]));
   return Math.max(0, Math.floor(ms - 2000));
 }
+// YouTube may ask a SABR conversation to reload its streaming data (after a far seek, or an address that has aged):
+// without a handler the fetch failed ("no handler was found"), and six of those gave the format up (#218)
+async function reloaded(vid) {
+  sessions.delete(vid);
+  const s = await prepare(vid);
+  if (s.failed) throw new Error("video not playable over SABR");
+  log("video", vid, "streaming data reloaded");
+  return { serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer };
+}
 async function fetchFrom(t, n, back, run) {
   // a SABR fetch starting at the piece holding byte n (back: seconds earlier, after a start that came too late).
   // run is already t.run while the session, the minter and the token are made, so players waiting meanwhile
@@ -213,7 +222,7 @@ async function fetchFrom(t, n, back, run) {
     videoId: t.vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
     clientInfo: { clientName: 1, clientVersion: s.ver, osName: "Windows", osVersion: "10.0" },
     poToken: await m.m.mintAsWebsafeString(t.vid),
-    callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(t.vid) },
+    callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(t.vid), onReloadPlayerResponse: () => reloaded(t.vid) },
     fetchFunction: (u, o = {}) => fetch(u, { ...o, headers: { ...(o.headers || {}), "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" } }),
   });
   if (run.replaced || t.run !== run || t.dead) { stream.abort().catch(() => {}); return run; }   // taken over while it was being made
@@ -248,7 +257,14 @@ async function fetchFrom(t, n, back, run) {
   try {
     for (;;) {
       // far enough ahead of what the players asked for: wait until one reads on (SABR waits with us)
-      while (run.head > t.want + AHEAD && t.run === run && !t.dead) await new Promise((r) => { t.wantWaiters.push(r); setTimeout(r, 10e3); });
+      // the newest request's fetch follows the players' mark; one for an older request reads AHEAD past its own
+      // start, and says when it is only waiting (a request for another place may have it then) (#218)
+      const mark = () => (run.rq >= t.wantRq ? Math.max(t.want, run.from) : run.from);
+      while (run.head > mark() + AHEAD && t.run === run && !t.dead) {
+        run.waiting = true;
+        await new Promise((r) => { t.wantWaiters.push(r); setTimeout(r, 10e3); });
+      }
+      run.waiting = false;
       if (t.run !== run || t.dead) break;
       const { done, value } = await rd.read();
       if (done) break;
@@ -283,18 +299,33 @@ async function fetchFrom(t, n, back, run) {
   }
   return run;
 }
-function ensure(t, n) {
+const FAIL_MS = 120e3;   // a format that failed is tried again after two minutes, not only once it is swept
+function failed(t) {
+  if (t.failed && Date.now() - t.failedAt > FAIL_MS) { t.failed = false; t.fails = 0; t.retryAt = 0; }
+  return t.failed;
+}
+let reqSeq = 0;   // each player request's number: a later one is a newer wish
+let takenOver = 0;
+setInterval(() => { if (takenOver > 50) log("fetches taken over in the last minute:", takenOver); takenOver = 0; }, 60e3);
+function ensure(t, n, rq = 0) {
   // byte n is wanted: a fetch that will bring it, unless one is on its way
-  if (onDisk(t, n) || t.failed || t.dead) return;
+  if (onDisk(t, n) || failed(t) || t.dead) return;
   // after a failed fetch the next one waits a moment (1, 2, 4… up to 30 s), so a format that keeps failing
   // can't start fetch after fetch while every player waiting on it wakes up (#218)
   if (Date.now() < t.retryAt) return;
   const r = t.run;
   // (a fetch started a little earlier than its byte is still on its way there while it catches up)
-  if (r && r.from <= n && n - Math.max(r.head, r.from) < NEAR) return;
-  if (r) { r.replaced = true; t.run = null; }   // that fetch ends at its next piece; this one takes over
+  if (r && r.from <= n && n - Math.max(r.head, r.from) < NEAR) {
+    // that fetch serves this request too: it reads on for the newer one
+    if (rq > r.rq) { r.rq = rq; const w = t.wantWaiters; t.wantWaiters = []; for (const f of w) f(); }
+    return;
+  }
+  // only a request at least as new as the fetch's own may take it over (unless the fetch is only waiting): two
+  // requests far apart, a player's old place and its new one, otherwise took the fetch from each other for ever (#218)
+  if (r && r.rq > rq && !r.waiting) return;
+  if (r) { r.replaced = true; t.run = null; takenOver++; }   // that fetch ends at its next piece; this one takes over
   const tries = (back = 0, left = 4) => {
-    const run = { stream: null, from: n, head: n, startMs: 0, bad: false, over: false };
+    const run = { stream: null, from: n, head: n, startMs: 0, bad: false, over: false, rq, waiting: false };
     t.run = run;
     return fetchFrom(t, n, back, run).then(() => {
       // taken over by a newer fetch: that one counts, this one says nothing about the format (#218)
@@ -303,14 +334,16 @@ function ensure(t, n) {
       if (run.bad) t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
       if (run.over && left > 0) return tries(back ? back * 3 : 20, left - 1);
       if (run.bad && t.fails < 6 && !onDisk(t, n)) return new Promise((ok) => setTimeout(ok, t.retryAt - Date.now())).then(() => t.dead || tries(back, left));
-      if (t.fails >= 6) { t.failed = true; log("format", t.vid, t.key, "FAIL: tokens turned down"); wake(t); }
+      if (t.fails >= 6) { t.failed = true; t.failedAt = Date.now(); log("format", t.vid, t.key, "FAIL: tokens turned down"); wake(t); }
     }).catch((e) => {
       if (t.run === run) t.run = null;
       t.fails++;
       t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
-      log("format", t.vid, t.key, "fetch FAIL", String(e?.message || e).slice(0, 160));
-      if (t.fails >= 6) t.failed = true;
-      if (t.fails === 2) sessions.delete(t.vid);   // a fresh watch page answer for the next try
+      const msg = String(e?.message || e);
+      log("format", t.vid, t.key, "fetch FAIL", msg.slice(0, 160));
+      if (t.fails >= 6) { t.failed = true; t.failedAt = Date.now(); }
+      // a fresh watch page answer for the next try (at once when YouTube refused the address)
+      if (t.fails === 2 || / 40[13]\b/.test(msg)) sessions.delete(t.vid);
       // the players waiting are told once the pause is over (or now, when the format has failed)
       setTimeout(() => wake(t), t.failed ? 0 : t.retryAt - Date.now());
     });
@@ -322,20 +355,28 @@ function track(vid, f) {
   let t = tracks.get(id);
   if (t) { t.used = Date.now(); return t; }
   t = { id, vid, key, f, length: +f.contentLength || 0, ranges: [], points: [], headEnd: 0, run: null, want: 0, wantWaiters: [], waiters: [],
-    fails: 0, retryAt: 0, done: false, failed: false, dead: false, used: Date.now(), path: `${DIR}/${vid}-${key.replace(/[^\w]/g, "_").slice(0, 60)}` };
+    fails: 0, retryAt: 0, failedAt: 0, wantRq: 0, done: false, failed: false, dead: false, used: Date.now(), path: `${DIR}/${vid}-${key.replace(/[^\w]/g, "_").slice(0, 60)}` };
   tracks.set(id, t);
   return t;
 }
-function want(t, n) {
+function want(t, n, rq = Infinity) {
+  // only the newest request moves the mark: an older one (often given up, at a place the player has left) set it far
+  // off, and the fetch then read on without limit (106 MB for a 1 MB request) (#218)
+  if (rq < t.wantRq) return;
+  if (rq !== Infinity) t.wantRq = rq;
   t.want = n;
   const w = t.wantWaiters; t.wantWaiters = []; for (const f of w) f();
 }
-async function until(t, n) {
-  // wait for byte n to be on disk; a minute and a half with no piece arriving is a failure
+async function until(t, n, rq = 0) {
+  // wait for byte n to be on disk; a minute and a half with no piece arriving is a failure, and so is a minute and a
+  // half in all: pieces for other places kept the quiet time from running out, so waits whose players had gone (a
+  // closed connection doesn't abort the request in deno) lived on and kept starting fetches (#218)
   let quiet = Date.now();
+  const deadline = Date.now() + 90e3;
   while (!onDisk(t, n)) {
-    if (t.failed || t.dead) throw new Error("format failed");
-    ensure(t, n);
+    if (failed(t) || t.dead) throw new Error("format failed");
+    if (Date.now() > deadline) throw new Error("stalled");
+    ensure(t, n, rq);
     const before = JSON.stringify(t.ranges);
     await new Promise((r) => { t.waiters.push(r); setTimeout(r, 15e3); });
     if (JSON.stringify(t.ranges) !== before) quiet = Date.now();
@@ -398,15 +439,16 @@ async function serveTrack(req, url) {
   if (length && start >= length) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${length}` } });
   const mime = (f.mimeType || "application/octet-stream").split(";")[0];
   let pos = start, fh = null;
-  want(t, start);
-  try { await until(t, start); } catch (e) { return new Response(String(e.message), { status: 502 }); }
+  const rq = ++reqSeq;
+  want(t, start, rq);
+  try { await until(t, start, rq); } catch (e) { return new Response(String(e.message), { status: 502 }); }
   const body = new ReadableStream({
     async pull(c) {
       try {
         if (pos > end) { c.close(); fh?.close(); return; }
         t.used = Date.now();
-        want(t, pos);
-        await until(t, pos);
+        want(t, pos, rq);
+        await until(t, pos, rq);
         fh ??= await Deno.open(t.path, { read: true });
         const n = Math.min(end + 1, onDisk(t, pos)) - pos;
         const buf = new Uint8Array(Math.min(n, 256 * 1024));
@@ -521,7 +563,7 @@ async function liveRun(L) {
       videoId: L.vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
       clientInfo: { clientName: 1, clientVersion: s.ver, osName: "Windows", osVersion: "10.0" },
       poToken: await m.m.mintAsWebsafeString(L.vid),
-      callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(L.vid) },
+      callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(L.vid), onReloadPlayerResponse: () => reloaded(L.vid) },
       fetchFunction: async (u, o = {}) => {
         // at the live edge the library asks again at once: at most one request a second
         const gap = 1000 - (Date.now() - L.last);
