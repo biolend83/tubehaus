@@ -986,6 +986,219 @@ class FeedFallback(unittest.TestCase):
         self.assertEqual(ts.RSS_DOWN["until"], 0)
 
 
+class FeedLive(unittest.TestCase):
+    """What is live now comes from the channel's Live tab: RSS lists only the newest uploads, so a stream that
+    began hours or days ago was missing from Subscriptions, and one that was listed looked like an upload (#237)."""
+    CID = "UC" + "l" * 22
+
+    def setUp(self):
+        self.old_api = ts.eng_api_now
+        self.calls = []
+        ts.feed_live.clear()
+        ts.live_tried.clear()
+
+    def tearDown(self):
+        ts.eng_api_now = self.old_api
+        ts.feed_live.clear()
+        ts.live_tried.clear()
+
+    def fake(self, videos=None, code=200, raises=None):
+        def api(path, qs, *a, **k):
+            cid = path.split("/")[4]
+            self.calls.append(cid)
+            self.assertEqual(path, "/api/v1/channels/%s/streams" % cid)
+            if raises:
+                raise raises
+            return (code, {"videos": videos or []} if code == 200 else {"error": "nope"})
+        ts.eng_api_now = api
+
+    def test_live_now_is_on_top_and_an_rss_copy_is_not_shown_twice(self):
+        now = time.time()
+        self.fake([{"videoId": "live0000001", "title": "24/7 radio", "author": "Chan", "liveNow": True, "viewCount": 347},
+                   {"videoId": "past0000001", "title": "Old stream", "published": int(now) - 3600}])
+        ts.yt_feed_live(self.CID)
+        st = ts.feed_live[self.CID]
+        self.assertTrue(st["recent"])
+        self.assertEqual([(e["id"], e["live"], e["views"]) for e in st["live"]], [("live0000001", True, 347)])
+        rss = [{"id": "up000000001", "published": int(now) - 60}, {"id": "live0000001", "published": int(now) - 7200},
+               {"id": "up000000002", "published": int(now) - 9000}]
+        got = ts.with_live(rss, [self.CID])
+        self.assertEqual([e["id"] for e in got], ["live0000001", "up000000001", "up000000002"])
+        self.assertTrue(got[0]["live"])
+        self.assertEqual(ts.with_live(rss, []), rss)      # not subscribed: not added
+
+    def test_a_channel_with_many_streams_shows_its_most_watched_on_top(self):
+        self.fake([{"videoId": "radio%07d" % i, "liveNow": True, "viewCount": i * 100} for i in range(1, 6)])
+        ts.yt_feed_live(self.CID)
+        rss = [{"id": "radio0000001", "published": 1}]
+        got = ts.with_live(rss, [self.CID])
+        self.assertEqual([e["id"] for e in got], ["radio0000005", "radio0000004", "radio0000003", "radio0000001"])
+        self.assertTrue(got[-1]["live"])                  # live, but past the first few: marked where it is
+        self.assertNotIn("live", rss[0])                  # the stored feed itself is not changed
+
+    def test_first_seen_time_is_kept_for_every_live_stream(self):
+        streams = [{"videoId": "radio%07d" % i, "liveNow": True, "viewCount": i * 100} for i in range(1, 6)]
+        self.fake(streams)
+        ts.yt_feed_live(self.CID)
+        st = ts.feed_live[self.CID]
+        self.assertEqual(len(st["seen"]), 5)              # also the two not shown on top
+        st["seen"] = {k: 1000 for k in st["seen"]}
+        streams[0]["viewCount"] = 99999                   # radio0000001 climbs into the top three
+        ts.yt_feed_live(self.CID)
+        top = ts.feed_live[self.CID]["live"]
+        self.assertEqual(top[0]["id"], "radio0000001")
+        self.assertEqual({e["published"] for e in top}, {1000})
+
+    def test_channels_ordered_by_newest_live_and_streams_by_viewers_within(self):
+        ts.feed_live["UC" + "a" * 22] = {"at": 0, "recent": True, "live": [
+            {"id": "a_big000001", "published": 100, "views": 900}, {"id": "a_new000001", "published": 100, "views": 10}],
+            "seen": {"a_big000001": 100, "a_new000001": 100, "a_off000001": 500}}   # its newest isn't on top
+        ts.feed_live["UC" + "b" * 22] = {"at": 0, "recent": True, "seen": {"b_one000001": 300}, "live": [
+            {"id": "b_one000001", "published": 300, "views": 50}]}
+        got = ts.with_live([], ["UC" + "b" * 22, "UC" + "a" * 22])
+        self.assertEqual([e["id"] for e in got], ["a_big000001", "a_new000001", "b_one000001"])
+        got = ts.with_live([{"id": "a_off000001", "published": 9}], ["UC" + "a" * 22])
+        self.assertTrue(got[-1]["live"])                         # live but not on top: marked where it is
+
+    def test_how_often_the_live_tab_is_read(self):
+        self.fake([{"videoId": "past0000001", "published": int(time.time()) - 400 * 86400}])
+        ts.yt_feed_live(self.CID)
+        self.assertFalse(ts.feed_live[self.CID]["recent"])       # streamed long ago: once a day
+        self.assertFalse(ts.live_due(self.CID))
+        self.assertFalse(ts.live_due(self.CID, time.time() + 3600))
+        self.assertTrue(ts.live_due(self.CID, time.time() + 86401))
+        ts.feed_live[self.CID]["recent"] = True                  # streams lately: every refresh
+        self.assertTrue(ts.live_due(self.CID, time.time() + 900))
+        self.assertTrue(ts.live_due("UC" + "z" * 22))           # never read
+
+    def test_at_most_a_few_per_refresh_longest_unread_first(self):
+        from concurrent.futures import ThreadPoolExecutor
+        cids = ["UC%022d" % i for i in range(ts.LIVE_ASK_MAX + 5)]
+        for i, c in enumerate(cids):                             # all due, the last ones tried longest ago
+            ts.feed_live[c] = {"at": 0, "recent": True, "live": [], "seen": {}}
+            ts.live_tried[c] = 10_000 - i
+        self.fake([])
+        with ThreadPoolExecutor(4) as ex:
+            ts.yt_feed_lives(cids, ex)
+        self.assertEqual(sorted(self.calls), sorted(cids[5:]))
+        self.calls.clear()
+        with ThreadPoolExecutor(4) as ex:                        # next refresh: the ones left out get their turn
+            ts.yt_feed_lives(cids, ex)
+        self.assertEqual(sorted(self.calls[:5]), sorted(cids[:5]))
+        self.calls.clear()
+        self.fake(code=502)                                      # never read, failing: they don't hold the others back
+        bad = ["UC%022d" % (900 + i) for i in range(ts.LIVE_ASK_MAX)]
+        with ThreadPoolExecutor(4) as ex:
+            ts.yt_feed_lives(bad, ex)
+        self.calls.clear()
+        with ThreadPoolExecutor(4) as ex:
+            ts.yt_feed_lives(bad + ["UC" + "n" * 22], ex)
+        self.assertIn("UC" + "n" * 22, self.calls)               # the new channel gets its turn at once
+        self.assertEqual(len(self.calls), ts.LIVE_ASK_MAX)
+
+    def test_an_older_read_finishing_last_is_dropped(self):
+        import threading as th
+        go, started = th.Event(), th.Event()
+
+        def slow(path, qs, *a, **k):                             # the first read sees the stream live, but is slow
+            started.set()
+            go.wait(5)
+            return 200, {"videos": [{"videoId": "live0000001", "liveNow": True}]}
+        ts.eng_api_now = slow
+        t = th.Thread(target=ts.yt_feed_live, args=(self.CID,))
+        t.start()
+        started.wait(5)
+        self.fake([])                                            # a later read: the stream has ended
+        ts.yt_feed_live(self.CID)
+        go.set()
+        t.join(5)
+        self.assertEqual(ts.feed_live[self.CID]["live"], [])     # the ended stream doesn't come back
+
+    def test_unsubscribing_during_a_new_subscriptions_rss_read_keeps_it_out(self):
+        for code in (200, 404):
+            with self.subTest(code=code):
+                started = []
+
+                class Caught:                                      # the subscription's feed worker, run below by hand
+                    def __init__(self, target, args=(), **k):
+                        started.append((target, args))
+
+                    def start(self):
+                        pass
+
+                def rss_read(cid):                                 # while the RSS is read, the person unsubscribes
+                    ts.ytlib_post("/api/p/yt/sub", {"id": cid, "on": False})
+                old = ts.threading.Thread, ts.yt_feed_one
+                ts.threading.Thread = Caught
+                try:
+                    ts.ytlib_post("/api/p/yt/sub", {"id": self.CID, "name": "Chan", "on": True})
+                finally:
+                    ts.threading.Thread = old[0]
+                self.assertEqual(len(started), 1)
+                self.fake([{"videoId": "live0000001", "liveNow": True}], code=code)
+                ts.yt_feed_one = rss_read
+                try:
+                    started[0][0](*started[0][1])
+                finally:
+                    ts.yt_feed_one = old[1]
+                self.assertEqual(self.calls, [self.CID])           # the tab was read, and the answer thrown away
+                self.assertNotIn(self.CID, ts.feed_live)
+                self.assertNotIn(self.CID, ts._yt_load()["subs"])
+                self.calls.clear()
+
+    def test_an_older_404_finishing_last_is_dropped(self):
+        import threading as th
+        go, started = th.Event(), th.Event()
+
+        def slow(path, qs, *a, **k):                               # the first read: no such tab, but slow
+            started.set()
+            go.wait(5)
+            return 404, {"error": "nope"}
+        ts.eng_api_now = slow
+        t = th.Thread(target=ts.yt_feed_live, args=(self.CID,))
+        t.start()
+        started.wait(5)
+        self.fake([{"videoId": "live0000001", "liveNow": True}])   # a later read finds it live
+        ts.yt_feed_live(self.CID)
+        go.set()
+        t.join(5)
+        self.assertEqual([e["id"] for e in ts.feed_live[self.CID]["live"]], ["live0000001"])
+
+    def test_a_read_finishing_after_unsubscribe_is_dropped(self):
+        def api(path, qs, *a, **k):
+            ts.live_forget(self.CID)                             # unsubscribed while the tab was being read
+            return 200, {"videos": [{"videoId": "live0000001", "liveNow": True}]}
+        ts.eng_api_now = api
+        ts.yt_feed_live(self.CID)
+        self.assertNotIn(self.CID, ts.feed_live)
+        self.fake([{"videoId": "live0000001", "liveNow": True}])
+        planned = ts.live_gens([self.CID])                       # a refresh read the subscription list...
+        ts.live_forget(self.CID)                                 # ...then the channel was unsubscribed
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(2) as ex:
+            ts.yt_feed_lives([self.CID], ex, planned)
+        self.assertNotIn(self.CID, ts.feed_live)
+        ts.yt_feed_live(self.CID, planned[self.CID])             # also a new subscription's worker, after its RSS
+        self.assertNotIn(self.CID, ts.feed_live)
+        ts.yt_feed_live(self.CID)                                # subscribed again: read as usual
+        self.assertIn(self.CID, ts.feed_live)
+
+    def test_only_a_missing_live_tab_waits_a_day(self):
+        self.fake([{"videoId": "live0000001", "liveNow": True}])
+        ts.yt_feed_live(self.CID)
+        known = dict(ts.feed_live[self.CID])
+        self.fake(code=502)                                      # YouTube had a bad moment: keep what was known
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.feed_live[self.CID], known)
+        self.fake(raises=OSError("timed out"))
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.feed_live[self.CID], known)
+        self.fake(code=404)                                      # no such tab: nothing live, asked again tomorrow
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.feed_live[self.CID]["live"], [])
+        self.assertFalse(ts.live_due(self.CID))
+
+
 class Engine(unittest.TestCase):
     """The built-in YouTube engine's own reading of YouTube's texts and answers (no network)."""
 
@@ -1450,6 +1663,39 @@ class HouseholdAccounts(unittest.TestCase):
         self.assertIn("hh_ben", ts._lib_owners())
         self.assertIsNone(ts._lib_owners()[0])                      # and the shared one
         self.assertNotIn("bbbbbbbbbbb", ts._yt_load(None)["pos"])   # nothing went into the shared library
+
+    def test_a_channel_stays_in_the_feed_while_another_account_follows_it(self):
+        cid = "UC" + "h" * 22
+        started = []
+
+        class Caught:                                              # the subscription's feed worker, run below by hand
+            def __init__(self, target, args=(), **k):
+                started.append((target, args))
+
+            def start(self):
+                pass
+        old = ts.yt_feed_one, ts.yt_feed_live, ts.threading.Thread
+        ts.yt_feed_one = ts.yt_feed_live = lambda *a, **k: None   # no network here
+        ts.threading.Thread = Caught
+        try:
+            for u in ("hh_cara", "hh_dan"):
+                self.as_user(u)
+                ts.ytlib_post("/api/p/yt/sub", {"id": cid, "name": "Shared", "on": True})
+            ts.threading.Thread = old[2]
+            self.assertEqual(len(started), 2)
+            for target, args in started:                           # while the stubs are in place
+                target(*args)
+            ts.yt_feed["items"][cid] = [{"id": "vid00000001", "published": 1}]
+            ts.feed_live[cid] = {"at": time.time(), "recent": True, "live": [], "seen": {}}
+            ts.ytlib_post("/api/p/yt/sub", {"id": cid, "on": False})      # dan leaves, cara still follows
+            self.assertIn(cid, ts.yt_feed["items"])
+            self.assertIn(cid, ts.feed_live)
+            self.as_user("hh_cara")
+            ts.ytlib_post("/api/p/yt/sub", {"id": cid, "on": False})      # the last one leaves
+            self.assertNotIn(cid, ts.yt_feed["items"])
+            self.assertNotIn(cid, ts.feed_live)
+        finally:
+            ts.yt_feed_one, ts.yt_feed_live, ts.threading.Thread = old
 
     def test_account_folders_stay_inside_users(self):
         for bad in ("../etc", "a/b", "..", "AB", "x", "", None, "a"*25):
