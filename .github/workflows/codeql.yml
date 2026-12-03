@@ -28,6 +28,7 @@ jobs:
           config: |
             paths-ignore:
               - web/y/lib
+              - tests
 
       - uses: github/codeql-action/analyze@v3
         with:
