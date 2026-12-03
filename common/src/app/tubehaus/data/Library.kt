@@ -131,6 +131,8 @@ data class Settings(
     val discordAsked: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
+    /** a Short opened on a channel goes on with that channel's Shorts (off: the usual mix) */
+    val shortsSameChannel: Boolean = true,
     val hideComments: Boolean = false,
     val homeOff: Boolean = false,
     /** watched videos drawn faded in Subscriptions */

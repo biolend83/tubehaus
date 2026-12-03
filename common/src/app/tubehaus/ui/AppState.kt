@@ -361,7 +361,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             playback.close()
             shortFirst = v
             // opened on a channel: that channel's next Shorts come first
-            shortsNext = if (current is Screen.Channel) {
+            shortsNext = if (current is Screen.Channel && store.settings.value.shortsSameChannel) {
                 val src = if (channelShorts.any { it.id == v.id }) channelShorts.dropWhile { it.id != v.id }.drop(1) else queue
                 src.filter { it.short && it.id != v.id }.take(60)
             } else emptyList()
