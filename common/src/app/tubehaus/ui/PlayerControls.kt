@@ -1303,6 +1303,8 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(if (pb.fillScreen) "On" else "Off")) { pb.fillScreen = !pb.fillScreen; dismiss() }
             if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
+            // the sound alone: the picture isn't loaded at all (#240)
+            if (!pb.music && pb.stream?.audio?.isNotEmpty() == true) SheetRow(Sym.Music.outline, tr("Audio only"), tr(if (pb.soundOnly) "On" else "Off")) { pb.setAudioOnly(!pb.soundOnly); dismiss() }
             SheetRow(Sym.SwapVert.outline, tr("A-B repeat"), when {
                 pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)
                 pb.abA >= 0 -> "A " + durationMs(pb.abA)

@@ -91,6 +91,8 @@ class Playback(private val app: AppState) {
     private var radio = false
     /** "Watch video" in music: this song with its picture */
     var withVideo by mutableStateOf(false)
+    /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
+    var soundOnly by mutableStateOf(false)
         private set
 
     /** A-B repeat: the part between [abA] and [abB] (ms) plays over and over; -1 when not set */
@@ -416,7 +418,7 @@ class Playback(private val app: AppState) {
                 maxHeight = cap,
                 autoplay = autoplay,
                 speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
-                audioOnly = music && set.musicAudioOnly && !withVideo,
+                audioOnly = (music && set.musicAudioOnly && !withVideo) || (!music && soundOnly),
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
                 audioQuality = set.audioQuality,
                 captions = choice?.first?.takeIf { set.captions || s.client == "offline" },
@@ -686,6 +688,13 @@ class Playback(private val app: AppState) {
             val add = more.filter { it.id !in have }
             if (add.isNotEmpty() && music) songs = songs + add
         }
+    }
+
+    /** a video: the sound alone, or the picture back, from where it is */
+    fun setAudioOnly(on: Boolean) {
+        if (music || soundOnly == on) return
+        soundOnly = on
+        replay(player.state.value.positionMs, autoplay = player.state.value.playing || player.state.value.buffering)
     }
 
     /** music: the same song with its picture ("Watch video"), from where it is */
