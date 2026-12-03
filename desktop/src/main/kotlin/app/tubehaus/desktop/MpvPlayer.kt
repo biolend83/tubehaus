@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -130,6 +131,9 @@ class MpvPlayer : VideoPlayer {
     private val frames = mutableIntStateOf(0)
     @Volatile private var view = IntSize.Zero
     @Volatile private var views = 0
+    /** each view's size: mpv draws for the biggest (a small floating player beside the big one made the picture blurry) */
+    private val sizes = java.util.concurrent.ConcurrentHashMap<Any, IntSize>()
+    private fun sized() { view = sizes.values.maxByOrNull { it.width.toLong() * it.height } ?: IntSize.Zero; redraw = true; wake.release() }
     @Volatile private var closing = false
     /** the view changed size: draw the current frame again even when paused */
     @Volatile private var redraw = false
@@ -697,13 +701,14 @@ class MpvPlayer : VideoPlayer {
             }
             return
         }
+        val me = remember { Any() }
         DisposableEffect(Unit) {
             views++
             redraw = true
-            onDispose { views-- }
+            onDispose { views--; sizes.remove(me); sized() }
         }
         // transparent until the first frame, so a thumbnail underneath shows through
-        Canvas(modifier.onSizeChanged { view = it; redraw = true; wake.release() }) {
+        Canvas(modifier.onSizeChanged { sizes[me] = it; sized() }) {
             frames.intValue          // repaint on every new frame
             val img = front ?: return@Canvas
             // a frame drawn for another size (the window just went full screen, or back): mpv drew it with its own black
