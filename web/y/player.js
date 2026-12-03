@@ -846,10 +846,12 @@ export class Player {
       // near the peak YouTube says "Most replayed" where the chapter name would be
       const hot = this.heat && this.heat.peak != null && Math.abs(t - this.heat.peak) <= Math.max(2, (this.range()[1] || 0) * 0.012);
       this.q(".ytp-tipchap").textContent = hot ? $t("가장 많이 다시 본 장면") : ch ? ch.title : "";
-      // the SponsorBlock part under the pointer, named next to its timeline colour (the highlight is a 4px mark, so it counts
-      // within 4px). Marks are painted in this.segments order, so where they overlap the last match is the one on top
+      // the SponsorBlock part under the pointer, named next to its timeline colour. Marks are painted in this.segments order,
+      // so where they overlap the last one covering the pointer is the one on top. The highlight is painted 4px wide from its
+      // start; only where no other mark is under the pointer does it also count up to 4px to its left, as it's hard to hit
       const near = (4 / (b.width || 1)) * ((this.range()[1] - this.range()[0]) || 0);
-      const sb = this.live ? null : this.segments.filter((x) => x.cat === HIGHLIGHT ? Math.abs(t - x.start) <= near : t >= x.start && t < x.end).pop();
+      const sb = this.live ? null : this.segments.filter((x) => x.cat === HIGHLIGHT ? t >= x.start && t <= x.start + near : t >= x.start && t < x.end).pop()
+        || this.segments.find((x) => x.cat === HIGHLIGHT && t >= x.start - near && t < x.start);
       const sbEl = this.q(".ytp-tipsb");
       if (sb) {
         const [name, col] = sb.cat === HIGHLIGHT ? [$t("하이라이트"), HIGHLIGHT_COLOR] : SB_CATS[sb.cat] || [sb.cat, "#0f0"];
