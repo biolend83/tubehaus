@@ -59,6 +59,7 @@ def env_fixed(key):
 
 
 BIND = (env("HT_BIND", "127.0.0.1"), int(env("HT_PORT", "3010")))
+HIST_MAX = 20000                                          # videos the watch history keeps
 STATE = env("HT_STATE", "./state")                       # library, subtitle cache
 CONFIG = os.path.join(STATE, "config.json")
 
@@ -1947,7 +1948,7 @@ def ytlib_post(path, b):
                 h = dict(old or {}, **(meta or {}))
                 h["at"], h["id"] = now, vid
                 d["hist"] = [h] + [x for x in d["hist"] if x["id"] != vid]
-                d["hist"] = d["hist"][:3000]
+                d["hist"] = d["hist"][:HIST_MAX]
         elif path.endswith("/yt/sub"):
             cid = str(b.get("id", ""))
             if not re.fullmatch(r"UC[\w-]{22}", cid):
@@ -2067,7 +2068,7 @@ def ytlib_post(path, b):
                 h = _yt_merge_meta(old_hist, base_meta, vid, now)
                 if ln > 0 and not h.get("len"):
                     h["len"] = ln
-                d["hist"] = ([h] + [x for x in d["hist"] if x["id"] != vid])[:3000]
+                d["hist"] = ([h] + [x for x in d["hist"] if x["id"] != vid])[:HIST_MAX]
                 res.update(watched=True, pos=[pos_len, pos_len])
             else:
                 _yt_del_hist(d, vid)
@@ -2337,7 +2338,7 @@ def ytlib_parse_import(text, name=""):
                 sub(str(cid))
         hist = [x for x in data.get("watch_history") or [] if isinstance(x, str) and VID.fullmatch(x)]
         now = int(time.time())
-        out["hist"] = [dict(_yt_meta({"id": v}), at=now - i) for i, v in enumerate(hist[:3000])]
+        out["hist"] = [dict(_yt_meta({"id": v}), at=now - i) for i, v in enumerate(hist[:HIST_MAX])]
         for p in data.get("playlists") or []:
             if isinstance(p, dict):
                 ids = [v for v in p.get("videos") or [] if isinstance(v, str) and VID.fullmatch(v)]
@@ -2428,7 +2429,7 @@ def ytlib_import(b):
         new_hist = [dict(h, at=h.get("at") or now) for h in p["hist"] if h["id"] not in have]
         if new_hist:
             d["hist"] = sorted(d["hist"] + list({h["id"]: h for h in new_hist}.values()),
-                               key=lambda h: -(h.get("at") or 0))[:3000]
+                               key=lambda h: -(h.get("at") or 0))[:HIST_MAX]
             n["hist"] = len(new_hist)
         for lst in ("wl", "likes"):
             ids = {x["id"] for x in d[lst]}
