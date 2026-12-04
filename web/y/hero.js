@@ -1,7 +1,7 @@
 // The 2.0 home's top, as in the apps: a greeting for the time of day, then the videos left half-watched.
 import { el, esc, fmtTime, thumb, lib, icon, settings } from "./util.js";
 import { $t } from "./i18n.js";
-import { dropPos } from "./core.js";
+import { dropPos, confirmDialog } from "./core.js";
 
 function greeting() {
   const h = new Date().getHours();
@@ -43,7 +43,7 @@ export async function continueRow(before) {
     if (!row.querySelector(".h2-ci")) row.remove();
   });
   row.querySelector(".h2-cont-clear").onclick = async () => {
-    if (!confirm($t("모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)"))) return;
+    if (!(await confirmDialog($t("모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)"), $t("지우기")))) return;
     try { await forget({ all: true }); } catch { return; }
     dropPos();
     row.remove();

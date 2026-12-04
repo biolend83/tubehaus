@@ -1,6 +1,6 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel } from "./core.js";
+import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
 import { bgFallback } from "./avatars.js";
@@ -496,7 +496,7 @@ export async function playlist(page, m, alive) {
     navigate(`/watch?v=${p.videos[i].id}${ctxParam(p.videos[i], i)}`);
   });
   $(".del", page)?.addEventListener("click", async () => {
-    if (!confirm(`${$t("\"{0}\" 재생목록을 삭제할까요?", p.title)}`)) return;
+    if (!(await confirmDialog($t("\"{0}\" 재생목록을 삭제할까요?", p.title), $t("삭제")))) return;
     await lib("pl/del", { method: "POST", body: { id } });
     delete state.lib.playlists[id];
     toast($t("재생목록을 삭제했어요"));
@@ -569,7 +569,7 @@ export async function channelsMgr(page) {
       <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a><span class="chrow-b"><button class="pill ghost grp-pick" data-c="${esc(id)}">${$t("그룹")}${groupCount(id)}</button>${subBtn(id, s.name, s.thumb)}</span></div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
     page.querySelectorAll(".grp-pick").forEach((b) => (b.onclick = () => groupPicker(b.dataset.c, draw)));
     page.querySelectorAll(".grp-del").forEach((b) => (b.onclick = async () => {
-      if (!confirm($t("“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.", b.dataset.g))) return;
+      if (!(await confirmDialog($t("“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.", b.dataset.g), $t("지우기")))) return;
       await saveGroups((state.lib.groups || []).filter((g) => g.name !== b.dataset.g));
       draw();
     }));
@@ -732,14 +732,14 @@ export async function history(page, m, alive) {
   await restart();
   $(".hs", page).onsubmit = (e) => { e.preventDefault(); q = $(".hs input", page).value.trim(); restart(); };
   $(".clear", page).onclick = async () => {
-    if (!confirm($t("모든 기기의 시청 기록을 지울까요? (이어보기 위치도 지워져요)"))) return;
+    if (!(await confirmDialog($t("모든 기기의 시청 기록을 지울까요? (이어보기 위치도 지워져요)"), $t("지우기")))) return;
     await lib("hist/del", { method: "POST", body: { all: true } });
     clearWatchedCache();
     toast($t("시청 기록을 지웠어요"));
     restart();
   };
   $(".shreset", page).onclick = async () => {
-    if (!confirm($t("Shorts 추천을 처음부터 다시 배울까요?"))) return;
+    if (!(await confirmDialog($t("Shorts 추천을 처음부터 다시 배울까요?"), $t("{0} Shorts 추천 초기화", "").trim()))) return;
     await lib("shorts/reset", { method: "POST", body: {} });
     toast($t("Shorts 추천을 초기화했어요"));
   };
@@ -790,7 +790,7 @@ export async function saved(page, m, alive) {
       <div class="keptm"><small>${x.height ? x.height + "p · " : ""}${gb(+x.size || 0)}</small><button class="pill ghost kdel" data-id="${esc(x.id)}">${icon("trash")}${$t("삭제")}</button></div></div>`).join("")}</div>`
       : empty("download", $t("아직 없어요"), `<p class="sub">${$t("동영상의 오프라인 저장에서 '서버에 보관'을 고르면 여기에 남아요")}</p>`)}`;
   page.querySelectorAll(".kdel").forEach((b) => (b.onclick = async () => {
-    if (!confirm($t("서버에서 이 동영상 파일을 지울까요?"))) return;
+    if (!(await confirmDialog($t("서버에서 이 동영상 파일을 지울까요?"), $t("삭제")))) return;
     b.disabled = true;
     try {
       await api("/api/p/yt/saved/del", { method: "POST", body: { id: b.dataset.id } });

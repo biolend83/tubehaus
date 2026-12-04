@@ -506,6 +506,21 @@ export function dialog(html, { cls = "", onClose } = {}) {
   return { box: m.firstElementChild, close };
 }
 
+/** a yes/no question in the app's own dialog instead of the browser's confirm(), styled like YouTube's
+    "Unsubscribe from …?": the question, then Cancel and the action (in blue) on the right. Resolves true only
+    for the action; Cancel, Escape and a click outside resolve false */
+export function confirmDialog(text, action) {
+  return new Promise((resolve) => {
+    let yes = false;
+    const { box, close } = dialog(`<p class="ask-q">${esc(text)}</p>
+      <div class="ask-b"><button class="ask-no" data-close>${esc($t("취소"))}</button><button class="ask-yes">${esc(action)}</button></div>`,
+    { cls: "ask", onClose: () => resolve(yes) });
+    const ok = box.querySelector(".ask-yes");
+    ok.onclick = () => { yes = true; close(); };
+    ok.focus();   // Enter answers, as with confirm()
+  });
+}
+
 export function shareDialog(v) {
   const t = player.info?.videoId === v.id ? Math.floor(player.video.currentTime) : 0;
   const base = `${location.origin}/watch?v=${v.id}`;
