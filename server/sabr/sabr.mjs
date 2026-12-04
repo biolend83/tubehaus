@@ -286,6 +286,7 @@ function learnIndex(t, b) {
   const pts = indexPoints(b);
   if (!pts) return;
   t.indexed = true;
+  t.segStarts = pts.map((p) => p[0]);
   t.points.push(...pts);
   log("format", t.vid, t.key, "index:", pts.length, "pieces");
 }
@@ -322,9 +323,12 @@ async function fetchFrom(t, n, back, run) {
   // YouTube's first word on the token: 1 = taken; anything else = turned down (a new minter for the next fetch)
   let first = true;
   stream.on("streamProtectionStatusUpdate", (p) => {
-    if (first) { first = false; if (p.status === 1) m.good = true; }
-    if (p.status !== 1 && !m.good) { run.bad = true; turnedDown(m); stream.abort().catch(() => {}); }
+    // 1 = taken; 2 = pending: YouTube still sends about the first minute of the video, so the stream stays
+    // (dropping it at once made a new minter and a new fetch over and over, #218); 3 = turned down
+    if (p.status === 1) { run.pending = false; if (first) m.good = true; }
+    else if (p.status === 2) run.pending = true;
     else if (p.status === 3) { run.bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
+    first = false;
   });
   stream.on("error", () => {});
   // each piece's header (its place in the file) in the order the pieces reach the stream
@@ -358,16 +362,24 @@ async function fetchFrom(t, n, back, run) {
       }
       run.waiting = false;
       if (t.run !== run || t.dead) break;
-      const { done, value } = await rd.read();
+      // past that first minute a pending stream just goes quiet, and a new session or token doesn't move it on:
+      // the format is given up at once (for FAIL_MS) so the player hears it now, not after a minute and a half
+      const next = rd.read();
+      const got = run.pending ? await Promise.race([next, new Promise((r) => setTimeout(() => r(null), PENDING_MS))]) : await next;
+      if (!got) { next.catch(() => {}); run.pending = "stuck"; log("format", t.vid, t.key, "token pending, no media past", run.head); break; }
+      const { done, value } = got;
       if (done) break;
       const h = heads.shift();
       const b = value instanceof Uint8Array ? value : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-      const at = h?.isInitializationSegment ? 0 : +(h?.segmentByteRangeStart ?? -1);
+      let at = h?.isInitializationSegment ? 0 : +(h?.segmentByteRangeStart ?? -1);
+      // some videos' pieces come without their place in the file: the file's own index has it, by piece number
+      if (h && !h.isInitializationSegment && !(at > 0) && h.segmentNum > 0 && t.segStarts) at = t.segStarts[h.segmentNum - 1] ?? -1;
       if (at < 0) continue;
       if (h.isInitializationSegment) { t.headEnd = Math.max(t.headEnd, b.length); learnIndex(t, b); }
       else {
         if (h.startMs != null) t.points.push([at, +h.startMs]);
-        if (media++ === 0 && at > n) {
+        // (a wanted byte inside the header is met by the first piece right after it)
+        if (media++ === 0 && at > Math.max(n, t.headEnd)) {
           // started after the byte wanted (the time was guessed late): again, earlier
           run.over = true;
           break;
@@ -391,6 +403,7 @@ async function fetchFrom(t, n, back, run) {
   }
   return run;
 }
+const PENDING_MS = 8e3;   // see fetchFrom: a pending token's stream that has gone quiet
 const FAIL_MS = 120e3;   // a format that failed is tried again after two minutes, not only once it is swept
 function failed(t) {
   if (t.failed && Date.now() - t.failedAt > FAIL_MS) { t.failed = false; t.fails = 0; t.retryAt = 0; }
@@ -422,6 +435,7 @@ function ensure(t, n, rq = 0) {
     return fetchFrom(t, n, back, run).then(() => {
       // taken over by a newer fetch: that one counts, this one says nothing about the format (#218)
       if (run.replaced || t.dead) return;
+      if (run.pending === "stuck" && !onDisk(t, n)) { t.fails = 6; t.failed = true; t.failedAt = Date.now(); wake(t); return; }
       t.fails = run.bad ? t.fails + 1 : 0;
       if (run.bad) t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
       if (run.over && left > 0) return tries(back ? back * 3 : 20, left - 1);
@@ -667,8 +681,10 @@ async function liveRun(L) {
     if (Deno.env.get("HT_SABR_DEBUG")) stream.logger.setLogLevels(99);
     let first = true, bad = false;
     stream.on("streamProtectionStatusUpdate", (p) => {
-      if (first) { first = false; if (p.status === 1) m.good = true; }
-      if ((p.status !== 1 && !m.good) || p.status === 3) { bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
+      if (p.status === 1) { if (first) m.good = true; }
+      else if (p.status === 2) { if (first && !m.good) turnedDown(m); }
+      else if (p.status === 3) { bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
+      first = false;
     });
     stream.on("error", () => {});
     // each piece's header, in the order the pieces reach each track's stream
