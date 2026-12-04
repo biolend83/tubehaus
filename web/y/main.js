@@ -30,6 +30,11 @@ modeReady.then(() => {
     img.src = LOGO;
     ic.replaceWith(img);
   }
+  // and as the tab's icon (the home-screen icon stays: iOS wants a square PNG there)
+  if (LOGO) for (const l of document.querySelectorAll('link[rel="icon"]')) {
+    l.removeAttribute("type");   // the picture may be a PNG or anything else, not the house's SVG
+    l.href = LOGO;
+  }
   if (SERVER_VERSION && !document.querySelector("#guide .g-ver")) {
     const v = document.createElement("div");
     v.className = "g-ver";
