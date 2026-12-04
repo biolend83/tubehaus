@@ -405,10 +405,14 @@ private fun startApp() {
             val max = ws.placement == WindowPlacement.Maximized
             val sz = ws.size
             state.store.settings.update { it.copy(winMax = max, winW = if (max || ws.placement == WindowPlacement.Fullscreen) it.winW else sz.width.value.toInt(), winH = if (max || ws.placement == WindowPlacement.Fullscreen) it.winH else sz.height.value.toInt()) }
-            for (x in extras) { x.state.playback.close(); x.platform.mpv.shutdown() }
+            for (x in extras) x.state.playback.close()
             state.playback.close()
             state.store.flush()
-            platform.mpv.shutdown()
+            // mpv lets go of its threads and the video drivers off the window's thread, a few seconds at most:
+            // on Linux it could hold the window for 20 s and then crash while the window still drew (#212)
+            val players = extras.map { it.platform.mpv } + platform.mpv
+            Thread { for (m in players) runCatching { m.shutdown() } }.apply { isDaemon = true; start() }.join(4000)
+            Thread { Thread.sleep(6000); Runtime.getRuntime().halt(0) }.apply { isDaemon = true; start() }
             exitApplication()
         }
         // Settings → System → Always on top
