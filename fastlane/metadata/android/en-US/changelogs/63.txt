@@ -5,4 +5,4 @@
 - Mark as watched; hearts on songs; live now on top
 - Downloads are plain MP4; Takeout CSV history import
 - Ukrainian and Vietnamese; YouTube look
-- Fixes: #110, #207, #213, #222, #223, #226, #243, #244, #246-#250, #252, #254-#256, #260
+- Fixes: #110, #207, #213, #222, #223, #226, #243, #244, #246-#250, #252, #254-#256, #260, #261
