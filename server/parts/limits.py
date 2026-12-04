@@ -1,0 +1,208 @@
+# TubeHaus server, part "limits": loaded by tubehaus_server.py into its one namespace, in order
+# ---------- usage counts (public instances only) ----------
+# How many people visit and watch, per hour, so the operator can see how the instance is used.
+# Only numbers are kept: no addresses, accounts or videos. People are told apart within an hour
+# by a hash with a key that exists only in memory, so the counts can't be tied to anyone later.
+STATS = f"{STATE}/stats.json"
+STATS_DAYS = 60
+stats_lk = threading.Lock()
+stats = {}                                    # "2026-10-24T11" (UTC) -> {"visitors": 3, "plays": 5, ...}
+stats_seen = {"hour": "", "visitors": set(), "watchers": set()}
+STATS_KEY = secrets.token_bytes(16)
+
+
+def stat(kind, ip=""):
+    """Count one event: visitors and watchers once per person an hour; plays, signups and logins each time."""
+    if not PUBLIC_MODE:
+        return
+    hour = time.strftime("%Y-%m-%dT%H", time.gmtime())
+    with stats_lk:
+        if stats_seen["hour"] != hour:
+            stats_seen.update(hour=hour, visitors=set(), watchers=set())
+        if kind in ("visitors", "watchers"):
+            h = hmac.new(STATS_KEY, ip.encode(), "sha256").digest()[:8]
+            if h in stats_seen[kind]:
+                return
+            stats_seen[kind].add(h)
+        row = stats.setdefault(hour, {})
+        row[kind] = row.get(kind, 0) + 1
+
+
+def stats_loop():
+    """Keeps the counts on disk every five minutes, the last STATS_DAYS days of them."""
+    if not PUBLIC_MODE:
+        return
+    with stats_lk:
+        for h, row in jload(STATS, {}).items():
+            if isinstance(row, dict):
+                stats.setdefault(h, {}).update({k: v for k, v in row.items() if k not in stats.get(h, {})})
+    while True:
+        time.sleep(300)
+        cut = time.strftime("%Y-%m-%dT%H", time.gmtime(time.time() - STATS_DAYS * 86400))
+        with stats_lk:
+            for h in [h for h in stats if h < cut]:
+                del stats[h]
+            snap = {h: dict(r) for h, r in sorted(stats.items())}
+        try:
+            jsave(STATS, snap)
+        except Exception as ex:
+            log("stats", "save FAIL %s" % repr(ex)[:80])
+
+
+admin_fails = {}                              # ip -> times of wrong admin keys (last 10 minutes)
+
+
+def admin_stats():
+    """Everything the usage page shows: live numbers, the hourly counts and sign-ups per day."""
+    now = time.time()
+    with stats_lk:
+        hours = {h: dict(r) for h, r in stats.items()}
+    with load_lk:
+        watching = len([1 for t in viewers.values() if now - t < 180])
+    users = jload(USERS, {}) if ACCOUNTS else {}
+    by_day = {}
+    for u in users.values():
+        c = u.get("created") if isinstance(u, dict) else None
+        if c:
+            d = time.strftime("%Y-%m-%d", time.gmtime(c))
+            by_day[d] = by_day.get(d, 0) + 1
+    return {"now": int(now), "watching": watching, "max_viewers": MAX_VIEWERS or None,
+            "accounts": len(users), "signups_by_day": by_day, "hours": hours}
+
+
+def health():
+    now = time.time()
+    return {"ok": True, "warp_proxy": bool(YT_PROXY), "warp_rotate": WARP_ROTATE,
+            "warp_rotations_30min": len([t for t in rot_hist if now - t < 1800]),
+            "live_captions": bool(LIVECC_ENGINES), "live_caption_engines": list(LIVECC_ENGINES), "public": PUBLIC_MODE,
+            "max_height": MAX_HEIGHT or None, "viewers": len([1 for t in list(viewers.values()) if now - t < 180]),
+            "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "logo": LOGO or None, "links": LINKS, "defaults": CLIENT_DEFAULTS or None,
+            "sso": OIDC_NAME if OIDC else None, "app_sign_in": ACCOUNTS, "guests": GUESTS, "keep_on_server": not PUBLIC_MODE, "version": VERSION,
+            "setup": setup["needed"]}
+
+
+viewers, rate, load_lk = {}, {}, threading.Lock()   # ip -> last seen / (tokens, time)
+
+
+def viewer_admit(ip):
+    """False when the server already has MAX_VIEWERS people watching and this is someone new."""
+    if not MAX_VIEWERS:
+        return True
+    now = time.time()
+    with load_lk:
+        for k in [k for k, t in viewers.items() if now - t > 180]:
+            del viewers[k]
+        if ip not in viewers and len(viewers) >= MAX_VIEWERS:
+            stat("turned_away")
+            return False
+        viewers[ip] = now
+    stat("watchers", ip)
+    return True
+
+
+def rate_ok(ip):
+    """Token bucket per IP: RATE_PER_MIN requests a minute, bursts up to the same number."""
+    if not RATE_PER_MIN:
+        return True
+    now = time.time()
+    with load_lk:
+        tokens, last = rate.get(ip, (RATE_PER_MIN, now))
+        tokens = min(RATE_PER_MIN, tokens + (now - last) * RATE_PER_MIN / 60)
+        if len(rate) > 20000:
+            # a full bucket after a quiet minute is the same as no entry, so only those go
+            for k in [k for k, (_, t) in rate.items() if now - t > 60]:
+                del rate[k]
+            if len(rate) > 20000:
+                rate.clear()
+        if tokens < 1:
+            rate[ip] = (tokens, now)
+            return False
+        rate[ip] = (tokens - 1, now)
+        return True
+
+
+def public_blocked(method, path):
+    """On a public instance (and for guests) only the stateless parts of /api/p/yt/ stay open."""
+    if not (PUBLIC_MODE or guest()):
+        return False
+    if "/api/p/yt/" not in path and not path.endswith("/latest_version"):
+        return False
+    allowed = {("GET", "/yt/feed"), ("GET", "/yt/shorts/next"), ("GET", "/yt/topic"), ("GET", "/yt/heat"), ("GET", "/yt/dathumb"), ("POST", "/yt/import"), ("POST", "/yt/export")}
+    return not any(method == m and path.endswith(suffix) for m, suffix in allowed)
+
+
+yt_feed_at = {}              # cid -> last RSS fetch (public mode: feeds for any visitor's channels)
+feed_busy = set()
+
+
+def feed_for(chs):
+    """Public mode: the visitor sends their channel list, the server only fetches the feeds."""
+    from concurrent.futures import ThreadPoolExecutor
+    chs = list(dict.fromkeys(c for c in chs if UCID.fullmatch(c)))[:300]
+    now = time.time()
+    gens = live_gens(chs)
+    with load_lk:      # a channel another visitor is already fetching isn't fetched twice
+        stale = [c for c in chs if now - yt_feed_at.get(c, 0) > 900 and c not in feed_busy][:60]
+        feed_busy.update(stale)
+    if stale:
+        try:
+            with ThreadPoolExecutor(6) as ex:
+                list(ex.map(yt_feed_one, stale))
+            for c in stale:
+                yt_feed_at[c] = time.time()
+        finally:
+            with load_lk:
+                feed_busy.difference_update(stale)
+    with ThreadPoolExecutor(6) as ex:     # by when each was last read, not with the RSS batch: each gets its turn
+        yt_feed_lives(chs, ex, gens)
+    if len(yt_feed_at) > 5000:
+        for c in sorted(yt_feed_at, key=yt_feed_at.get)[:1000]:
+            yt_feed_at.pop(c, None)
+            yt_feed["items"].pop(c, None)
+            live_forget(c)
+    items = sorted((e for c in chs for e in yt_feed["items"].get(c, [])), key=lambda e: -e["published"])
+    return {"items": with_live(items, chs)[:400], "updated": now, "updating": any(c not in yt_feed_at for c in chs)}
+
+
+# The personal parts (library, history, downloads, casting, sign-in, usage) answer only pages of
+# TubeHaus' own address: another web site open in the same browser can neither read nor change
+# them. The playback parts below stay open to every origin, like Invidious' API, because players
+# on other origins (Invidious' own page for live streams) load them.
+# Requests are routed by how their path ends or what it contains, so a path is open only when it is
+# nothing but one open part: no second part (/api/p/sub/x/api/p/yt/hist, /api/p/auth/x/yt/lib)
+# hides a personal one behind it, and a personal part without /api/p/ in front is still personal.
+_MARKS = ("/api/p/", "/yt/", "/cast/", "/server/", "/admin/", "/auth/", "/stat/")
+_OPEN = re.compile(r"/api/p/(health|plog|yt/dathumb|yt/music/img|auth/check|live|hls|dash|sub)(?=/|$)")
+_OPEN_EXACT = ("health", "plog", "yt/dathumb", "yt/music/img", "auth/check")
+
+
+def _only(p, part):
+    """p is /api/p/<part>... and nothing else that is routed (in front of it or after it)"""
+    i = p.find("/api/p/")
+    if i < 0 or not p.startswith(part, i) or any(m in p[:i] for m in _MARKS):
+        return False
+    return not any(m in p[i + len(part) - 1:] for m in _MARKS)     # (part ends in "/": kept, so /yt/ right after it counts)
+
+
+def personal(path):
+    p = path.split("?")[0]
+    i = p.find("/api/p/")
+    if i < 0:
+        return any(m in p for m in _MARKS)
+    m = _OPEN.match(p, i)
+    if not m or any(x in p[:i] for x in _MARKS):
+        return True
+    rest = p[m.end():]
+    if m.group(1) in _OPEN_EXACT:
+        return rest != ""
+    return any(x in rest for x in _MARKS)
+
+
+def _private_peer(ip):
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    a = getattr(a, "ipv4_mapped", None) or a
+    return not a.is_global          # this machine, a home or Docker network, Tailscale's 100.64/10, ...

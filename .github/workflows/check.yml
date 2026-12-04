@@ -45,7 +45,7 @@ jobs:
         run: node tests/test_safe_href.mjs
 
       - name: Python syntax
-        run: python3 -m py_compile server/tubehaus_server.py
+        run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py
 
       - name: Server unit tests
         run: python3 -m unittest discover -s tests -v

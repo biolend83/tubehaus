@@ -1,0 +1,377 @@
+# TubeHaus server, part "library": loaded by tubehaus_server.py into its one namespace, in order
+# ---------- library: subscriptions / history / resume points / playlists ----------
+# Without accounts every device shares this one file (put TubeHaus behind a login). With
+# accounts on a household server (HT_ACCOUNTS=1, not public), everyone who signs in has a library
+# of their own in STATE/users/<name>/: subscriptions, history, playlists, Shorts and the TVs
+# they can cast to. The subscription feed is gathered from YouTube RSS every 15 min.
+YTLIB = f"{STATE}/ytlib.json"
+yt_lock = threading.Lock()
+yt_feed = {"items": {}, "updated": 0, "running": False}   # cid -> [entries]
+_req = threading.local()          # .user: the account signed in on the request this thread answers
+_ME = object()                    # "whoever this request belongs to"
+
+
+def guest():
+    """this request comes from someone watching without an account on a server that lets them (HT_GUESTS)"""
+    return GUESTS and not getattr(_req, "user", None)
+
+
+def _uid():
+    """The account whose library this request uses; None = the one shared library."""
+    return getattr(_req, "user", None) if ACCOUNTS and not PUBLIC_MODE else None
+
+
+def _udir(u):
+    """STATE/users/<name>, only for a valid account name and only ever inside STATE/users."""
+    if not (u and re.fullmatch(r"[a-z0-9_]{3,24}", u)):
+        return None
+    base = os.path.abspath(os.path.join(STATE, "users"))
+    d = os.path.normpath(os.path.join(base, u))
+    return d if d.startswith(base + os.sep) else None
+
+
+def _ytlib_file(u=_ME):
+    d = _udir(_uid() if u is _ME else u)
+    return f"{d}/ytlib.json" if d else YTLIB
+
+
+def _shorts_file(u=_ME):
+    d = _udir(_uid() if u is _ME else u)
+    return f"{d}/shorts.json" if d else SHORTS
+
+
+def _lib_owners():
+    """Every library on this server: None (the shared one) and each account's."""
+    owners = [None]
+    if ACCOUNTS and not PUBLIC_MODE:
+        try:
+            owners += sorted(n for n in os.listdir(f"{STATE}/users") if _udir(n))
+        except OSError:
+            pass
+    return owners
+
+
+def _yt_load(u=_ME):
+    d = jload(_ytlib_file(u), {})
+    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", []), ("blocked", {})):
+        d.setdefault(k, v)
+    return d
+
+
+def _yt_groups(raw):
+    """Subscription groups as the apps keep them (#171): [{name, channels}], names unique, at most 100,
+    channels only real channel IDs"""
+    out, seen = [], set()
+    for g in raw if isinstance(raw, list) else []:
+        if not isinstance(g, dict):
+            continue
+        name = str(g.get("name") or "").strip()[:100]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        chans = g.get("channels") if isinstance(g.get("channels"), list) else []
+        out.append({"name": name, "channels": list(dict.fromkeys(c for c in chans if isinstance(c, str) and re.fullmatch(r"UC[\w-]{22}", c)))[:5000]})
+        if len(out) >= 100:
+            break
+    return out
+
+
+def _yt_meta(v):
+    v = v or {}
+    out = {"id": str(v.get("id", ""))[:11]}
+    for k in ("title", "author", "authorId"):
+        out[k] = str(v.get(k) or "")[:300]
+    for k in ("len", "published", "views"):
+        try:
+            out[k] = int(v.get(k) or 0)
+        except Exception:
+            out[k] = 0
+    if v.get("live"):
+        out["live"] = True
+    return out if re.fullmatch(r"[\w-]{11}", out["id"]) else None
+
+
+def _yt_del_hist(d, vid):
+    d["hist"] = [x for x in d["hist"] if x["id"] != vid]
+    d["pos"].pop(vid, None)
+
+
+def _yt_merge_meta(old, meta, vid, now):
+    h = dict(old or {})
+    for k, v in (meta or {}).items():
+        if k in ("title", "author", "authorId"):
+            if v or not h.get(k):
+                h[k] = v
+        elif k in ("len", "published", "views"):
+            if (v or 0) > 0 or not h.get(k):
+                h[k] = v
+        elif k == "live":
+            if v:
+                h["live"] = True
+        else:
+            h[k] = v
+    h["id"] = vid
+    h["at"] = now
+    return h
+
+
+def _yt_trim_pos(d):
+    if len(d["pos"]) > 5000:
+        for k in sorted(d["pos"], key=lambda k: d["pos"][k][2])[:len(d["pos"]) - 5000]:
+            del d["pos"][k]
+
+
+def _pl_summary(pl):
+    items = pl.get("items", [])
+    return {"title": pl.get("title", ""), "count": len(items), "first": items[0]["id"] if items else None,
+            "updated": pl.get("updated", 0), "ids": [x["id"] for x in items]}
+
+
+# The music tab's memory (songs played, liked songs, albums and artists opened, searches), kept with
+# the library so the web and the apps share it. Newest first, each list capped.
+MUSIC_LISTS = {"recent": 200, "likes": 500, "opened": 40, "searches": 30}
+
+
+def _music_item(k, x):
+    if not isinstance(x, dict):
+        return None
+    i = str(x.get("id") or "")[:200].strip()
+    if not i or (k in ("recent", "likes") and not re.fullmatch(r"[\w-]{11}", i)):
+        return None
+    out = {"id": i}
+    if k == "searches":
+        return out
+    keys = ("title", "sub", "art", "kind") if k == "opened" else ("title", "artist", "artistId", "album", "albumId", "art")
+    for f in keys:
+        out[f] = str(x.get(f) or "")[:500]
+    if k != "opened":
+        try:
+            out["len"] = int(x.get("len") or 0)
+        except Exception:
+            out["len"] = 0
+    return out
+
+
+def music_state_post(d, b):
+    """{k, item} puts an item first in list k; {k, drop: id} takes it out; {lists: {k: [...]}} merges whole
+    lists (a device's first sync): what the server has stays first, the device's are added after"""
+    m = d.setdefault("music", {})
+    if isinstance(b.get("lists"), dict):
+        for k, cap in MUSIC_LISTS.items():
+            have = m.get(k, [])
+            ids = {x["id"] for x in have}
+            add = [y for y in (_music_item(k, x) for x in (b["lists"].get(k) or [])[:cap]) if y and y["id"] not in ids]
+            m[k] = (have + add)[:cap]
+        return True
+    k = b.get("k")
+    if k not in MUSIC_LISTS:
+        return False
+    l = m.get(k, [])
+    if b.get("drop") is not None:
+        m[k] = [x for x in l if x["id"] != str(b["drop"])]
+        return True
+    it = _music_item(k, b.get("item"))
+    if not it:
+        return False
+    m[k] = ([it] + [x for x in l if x["id"] != it["id"]])[:MUSIC_LISTS[k]]
+    return True
+
+
+def ytlib_get():
+    with yt_lock:
+        d = _yt_load()
+    return {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
+            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"],
+            "blocked": d["blocked"]}
+
+
+def ytlib_post(path, b):
+    now = int(time.time())
+    with yt_lock:
+        d = _yt_load()
+        res = {"ok": True}
+        if path.endswith("/yt/mstate"):
+            if not music_state_post(d, b):
+                return 400, {"error": "bad music item"}
+            jsave(_ytlib_file(), d)
+            return 200, {k: d["music"].get(k, []) for k in MUSIC_LISTS}
+        if path.endswith("/yt/pos"):
+            vid = str(b.get("id", ""))
+            if not re.fullmatch(r"[\w-]{11}", vid):
+                return 400, {"error": "bad id"}
+            t, ln = int(b.get("t") or 0), int(b.get("len") or 0)
+            d["pos"][vid] = [t, ln, now]
+            _yt_trim_pos(d)
+            meta = _yt_meta(b.get("meta")) if b.get("meta") else None
+            old = next((h for h in d["hist"] if h["id"] == vid), None)
+            if meta or old:
+                h = dict(old or {}, **(meta or {}))
+                h["at"], h["id"] = now, vid
+                d["hist"] = [h] + [x for x in d["hist"] if x["id"] != vid]
+                d["hist"] = d["hist"][:HIST_MAX]
+        elif path.endswith("/yt/sub"):
+            cid = str(b.get("id", ""))
+            if not re.fullmatch(r"UC[\w-]{22}", cid):
+                return 400, {"error": "bad channel"}
+            if b.get("on"):
+                d["subs"][cid] = {"name": str(b.get("name") or cid)[:200], "thumb": str(b.get("thumb") or "")[:500], "at": now}
+                gen = live_gens([cid])[cid]
+                threading.Thread(target=lambda: (yt_feed_one(cid), yt_feed_live(cid, gen)), daemon=True).start()
+            else:
+                d["subs"].pop(cid, None)
+                # the feed is shared: what is known of the channel goes only with its last subscriber
+                mine = _ytlib_file()
+                if not any(cid in _yt_load(u)["subs"] for u in _lib_owners() if _ytlib_file(u) != mine):
+                    yt_feed["items"].pop(cid, None)
+                    live_forget(cid)
+        elif path.endswith("/yt/groups"):         # the whole set of subscription groups, as the page has it now
+            d["groups"] = _yt_groups(b.get("groups"))
+            res["groups"] = d["groups"]
+        elif path.endswith("/yt/subs/import"):
+            added = 0
+            for x in (b.get("list") or [])[:2000]:
+                cid = str(x.get("id", ""))
+                if re.fullmatch(r"UC[\w-]{22}", cid) and cid not in d["subs"]:
+                    d["subs"][cid] = {"name": str(x.get("name") or cid)[:200], "thumb": str(x.get("thumb") or "")[:500], "at": now}
+                    added += 1
+            res["added"] = added
+            if added:
+                threading.Thread(target=yt_feed_refresh, daemon=True).start()
+        elif path.endswith("/yt/list"):
+            lst, on, meta = str(b.get("list", "")), bool(b.get("on")), _yt_meta(b.get("video"))
+            if not meta:
+                return 400, {"error": "bad video"}
+            if lst in ("wl", "likes"):
+                d[lst] = [x for x in d[lst] if x["id"] != meta["id"]]
+                if on:
+                    d[lst].insert(0, meta)
+                d[lst] = d[lst][:5000]
+            elif lst == "dislikes":
+                d["dislikes"] = [x for x in d["dislikes"] if x != meta["id"]] + ([meta["id"]] if on else [])
+            elif lst in d["playlists"]:
+                pl = d["playlists"][lst]
+                pl["items"] = [x for x in pl["items"] if x["id"] != meta["id"]]
+                if on:
+                    pl["items"].append(meta)
+                pl["updated"] = now
+                res["playlist"] = _pl_summary(pl)
+            else:
+                return 404, {"error": "Playlist not found"}
+        elif path.endswith("/yt/pl/new"):
+            title = str(b.get("title") or "").strip()[:150]
+            if not title:
+                return 400, {"error": "Please enter a name"}
+            # the apps make the ID themselves (so a playlist made offline keeps it); the web lets the server choose
+            pid = str(b.get("id") or "")
+            if not re.fullmatch(r"HP[0-9a-f]{16}", pid) or pid in d["playlists"]:
+                pid = "HP" + secrets.token_hex(8)
+            meta = _yt_meta(b.get("video")) if b.get("video") else None
+            d["playlists"][pid] = {"title": title, "items": [meta] if meta else [], "updated": now}
+            res.update(id=pid, playlist=_pl_summary(d["playlists"][pid]))
+        elif path.endswith("/yt/pl/del"):
+            d["playlists"].pop(str(b.get("id")), None)
+        elif path.endswith("/yt/pl/move"):          # the apps reorder a playlist one video at a time
+            pl = d["playlists"].get(str(b.get("id")))
+            if not pl:
+                return 404, {"error": "Playlist not found"}
+            try:
+                i, j = int(b.get("from")), int(b.get("to"))
+            except (TypeError, ValueError):
+                return 400, {"error": "bad position"}
+            if not (0 <= i < len(pl["items"]) and 0 <= j < len(pl["items"])):
+                return 400, {"error": "bad position"}
+            pl["items"].insert(j, pl["items"].pop(i))
+            pl["updated"] = now
+            res["playlist"] = _pl_summary(pl)
+        elif path.endswith("/yt/pl/rename"):
+            pl = d["playlists"].get(str(b.get("id")))
+            if not pl:
+                return 404, {"error": "Playlist not found"}
+            pl["title"] = str(b.get("title") or pl["title"]).strip()[:150]
+            pl["updated"] = now
+            res["playlist"] = _pl_summary(pl)
+        elif path.endswith("/yt/hist/del"):
+            if b.get("all"):
+                d["hist"], d["pos"] = [], {}
+            else:
+                _yt_del_hist(d, str(b.get("id", "")))
+        elif path.endswith("/yt/block"):            # channels hidden on every device (#253): id -> name
+            cid = str(b.get("id") or "")
+            if not re.fullmatch(r"UC[\w-]{22}", cid):
+                return 400, {"error": "bad channel"}
+            if b.get("on", True):
+                if cid not in d["blocked"] and len(d["blocked"]) >= 5000:
+                    return 400, {"error": "too many"}
+                d["blocked"][cid] = str(b.get("name") or cid)[:200]
+            else:
+                d["blocked"].pop(cid, None)
+            res["blocked"] = d["blocked"]
+        elif path.endswith("/yt/pos/del"):          # resume points only (Home's "Resume playback"): the history stays
+            if b.get("all"):
+                d["pos"] = {}
+            else:
+                ids = b.get("ids")
+                if not isinstance(ids, list):
+                    return 400, {"error": "bad ids"}
+                for vid in ids:
+                    d["pos"].pop(str(vid), None)
+        elif path.endswith("/yt/watched"):
+            vid = str(b.get("id") or "")
+            if not re.fullmatch(r"[\w-]{11}", vid):
+                return 400, {"error": "bad id"}
+            on = b.get("watched")
+            if not isinstance(on, bool):
+                return 400, {"error": "bad watched"}
+            if on:
+                raw_meta = b.get("meta")
+                meta = _yt_meta({**raw_meta, "id": vid}) if isinstance(raw_meta, dict) else None
+                old_hist = next((h for h in d["hist"] if h["id"] == vid), None)
+                old_pos = d["pos"].get(vid)
+                old_pos_len = int(old_pos[1] or 0) if isinstance(old_pos, list) and len(old_pos) >= 2 else 0
+                ln = (meta["len"] if meta and meta["len"] > 0
+                      else int(old_hist.get("len") or 0) if old_hist and int(old_hist.get("len") or 0) > 0
+                      else old_pos_len if old_pos_len > 1
+                      else 0)
+                pos_len = ln if ln > 0 else 1
+                d["pos"][vid] = [pos_len, pos_len, now]
+                _yt_trim_pos(d)
+                base_meta = meta or {"id": vid, "title": "", "author": "", "authorId": "", "len": ln, "published": 0, "views": 0}
+                h = _yt_merge_meta(old_hist, base_meta, vid, now)
+                if ln > 0 and not h.get("len"):
+                    h["len"] = ln
+                d["hist"] = ([h] + [x for x in d["hist"] if x["id"] != vid])[:HIST_MAX]
+                res.update(watched=True, pos=[pos_len, pos_len])
+            else:
+                _yt_del_hist(d, vid)
+                res.update(watched=False, pos=None)
+        else:
+            return 404, {"error": "not found"}
+        jsave(_ytlib_file(), d)
+    return 200, res
+
+
+def ytlib_query(path, qs):
+    with yt_lock:
+        d = _yt_load()
+    if path.endswith("/yt/mstate"):
+        m = d.get("music") or {}
+        return {k: m.get(k, []) for k in MUSIC_LISTS}
+    if path.endswith("/yt/pos"):
+        ids = [i for i in qs.get("ids", "").split(",") if re.fullmatch(r"[\w-]{11}", i)][:200]
+        return {i: d["pos"][i][:2] for i in ids if i in d["pos"]}
+    if path.endswith("/yt/hist"):
+        n, o, q = min(int(qs.get("n") or 40), 200), int(qs.get("o") or 0), (qs.get("q") or "").strip().lower()
+        h = [x for x in d["hist"] if not q or q in (x.get("title", "") + " " + x.get("author", "")).lower()]
+        return {"items": h[o:o + n], "total": len(h)}
+    if path.endswith("/yt/pl"):
+        pl = d["playlists"].get(qs.get("id", ""))
+        return pl or {"error": "Playlist not found"}
+    if path.endswith("/yt/feed"):
+        subs = d["subs"]
+        if time.time() - yt_feed["updated"] > 900 and not yt_feed["running"]:
+            threading.Thread(target=yt_feed_refresh, daemon=True).start()
+        items = [e for cid, es in list(yt_feed["items"].items()) if cid in subs for e in es]
+        items.sort(key=lambda e: e["published"], reverse=True)
+        return {"items": with_live(items, subs)[:400], "updated": yt_feed["updated"],
+                "updating": yt_feed["running"] or bool(subs and not yt_feed["items"])}
+    return {"error": "not found"}

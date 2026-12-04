@@ -1,0 +1,378 @@
+# TubeHaus server, part "server_settings": loaded by tubehaus_server.py into its one namespace, in order
+# ---------- first start and the server settings page (/y/server.html) ----------
+# A new server (no config.json, nothing set in .env, no library or accounts yet) asks how it will be used
+# before anything else: alone, a family with accounts, anyone (public) or no sign-in at all. Whoever opens
+# it first types the setup code from the server's log, so a stranger who finds the address can't take it.
+setup = {"needed": False, "code": ""}
+SETUP_CODE_FILE = os.path.join(STATE, "setup-code.txt")
+SETTING_INTS = {"HT_MAX_ACCOUNTS": (1, 100000), "HT_SAVED_MAX_GB": (0, 1000000), "HT_MAX_HEIGHT": (0, 4320),
+                "HT_MAX_VIEWERS": (0, 1000000), "HT_RATE_PER_MIN": (0, 1000000)}
+SETTING_BOOLS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_GUESTS", "HT_OIDC_ONLY")
+SETTING_SECRETS = ("HT_OIDC_CLIENT_SECRET",)
+
+
+def _installed_before():
+    if any((os.environ.get(k) or "").strip() for k in SETTING_KEYS + ("TUBEHAUS_AUTH",)):
+        return True
+    return any(os.path.exists(x) for x in (USERS, YTLIB, SHORTS))
+
+
+def setup_init():
+    """at start: a new server makes its setup code and says it in the log"""
+    if os.path.exists(CONFIG) or _installed_before():
+        setup.update(needed=False, code="")
+        return
+    code = "".join(secrets.choice("0123456789") for _ in range(6))
+    setup.update(needed=True, code=code)
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        fd = os.open(SETUP_CODE_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(code + "\n")
+    except OSError:
+        pass
+    print("=" * 60 + "\n  TubeHaus setup code: %s\n  Open TubeHaus in a browser and type it to set the server up.\n" % code
+          + "=" * 60, flush=True)
+
+
+def _cfg_save(d):
+    global _CFG
+    os.makedirs(STATE, exist_ok=True)
+    tmp = CONFIG + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, CONFIG)
+    _CFG = d
+
+
+def apply_settings():
+    """config.json read again: every setting takes effect for the next request"""
+    global _CFG
+    _CFG = _cfg_read()
+    _read_settings()
+    _read_oidc()
+
+
+def settings_owner():
+    """with accounts, the account that runs the server: the one set up first (or the one config.json names)"""
+    users = jload(USERS, {})
+    o = _CFG.get("owner")
+    if o in users:
+        return o
+    return min(users, key=lambda u: (int(users[u].get("created") or 0), u)) if users else None
+
+
+def _admin_hash(pw, salt_hex):
+    return _pw_hash(pw, bytes.fromhex(salt_hex))
+
+
+def settings_access(user, password, ip):
+    """who may open the settings page: "ok", or why not ("sign-in", "owner", "password", "wrong", "busy")"""
+    if setup["needed"]:
+        return "setup"
+    if ACCOUNTS:
+        if not user:
+            return "sign-in"
+        return "ok" if user == settings_owner() else "owner"
+    h, salt = _CFG.get("admin_hash"), _CFG.get("admin_salt")
+    if h and salt:
+        if not password:
+            return "password"
+        if _too_many("admin:" + ip, 10, 600):
+            return "busy"
+        return "ok" if hmac.compare_digest(_admin_hash(password, salt), h) else "wrong"
+    if PUBLIC_MODE:
+        if password and _too_many("admin:" + ip, 10, 600):
+            return "busy"
+        if ADMIN_TOKEN and password and hmac.compare_digest(password, ADMIN_TOKEN):
+            return "ok"
+        return "password"
+    return "ok"           # no sign-in at all: whoever can open the server runs it, as before
+
+
+def settings_view():
+    vals = {}
+    for k in SETTING_KEYS:
+        v = env(k, "")
+        vals[k] = "" if k in SETTING_SECRETS else v
+    return {"values": vals, "secrets": {k: bool(env(k, "")) for k in SETTING_SECRETS},
+            "fixed": [k for k in SETTING_KEYS if env_fixed(k)], "owner": settings_owner() if ACCOUNTS else None,
+            "admin_password": bool(_CFG.get("admin_hash")), "accounts": len(jload(USERS, {})), "version": VERSION}
+
+
+def _setting_value(k, v):
+    """a value from the page checked and in the form config.json keeps; ValueError with what's wrong"""
+    v = "" if v is None else v
+    if k in SETTING_BOOLS:
+        return "1" if v in (True, "1", 1, "true") else "0"
+    if k in SETTING_INTS:
+        lo, hi = SETTING_INTS[k]
+        s2 = str(v).strip()
+        if s2 == "":
+            return ""
+        if not s2.isdigit() or not lo <= int(s2) <= hi:
+            raise ValueError("That number is out of range: %d-%d" % (lo, hi))
+        return s2
+    if k == "HT_NAME":
+        if isinstance(v, dict):
+            v = json.dumps(_names(v, 40) or {}, ensure_ascii=False)
+        return str(v).strip()[:600]
+    if k == "HT_LINKS":
+        if isinstance(v, list):
+            v = json.dumps(v, ensure_ascii=False)
+        v = str(v).strip()
+        if v and not _links(v) and v != "[]":
+            raise ValueError("The menu links aren't readable")
+        return v[:6000]
+    if k == "HT_CLIENT_DEFAULTS":
+        if isinstance(v, str):
+            v = v.strip()
+        if v in ("", {}, None):
+            return ""
+        d = _client_defaults(v)
+        if not d:
+            raise ValueError("The default settings aren't readable")
+        return json.dumps(d, ensure_ascii=False)[:20000]
+    if k == "HT_LOGO":
+        v = str(v).strip()
+        if v and not _logo(v):
+            raise ValueError("The logo is a picture's address, https://... or /path")
+        return v[:500]
+    if k in ("HT_SUB_LANG", "HT_WHISPER_LANG"):
+        v = str(v).strip()
+        if v and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?|auto", v):
+            raise ValueError("A language is a code like en or ko")
+        return v
+    if k == "HT_OIDC_ISSUER":
+        v = str(v).strip().rstrip("/")
+        if v and not re.fullmatch(r"https://[^\s]+|http://(localhost|127\.0\.0\.1)(:\d+)?(/[^\s]*)?", v):
+            raise ValueError("The provider's address starts with https://")
+        return v[:500]
+    return str(v).strip()[:500]
+
+
+def _make_account(user, pw):
+    """an account made by the server's owner (setup, settings): the checks of a sign-up, not its limits"""
+    user = str(user or "").strip().lower()
+    pw = str(pw or "")
+    if not USERNAME.fullmatch(user):
+        raise ValueError("Use 3-24 letters, numbers or _ for the user name")
+    if len(pw) < 8 or len(pw) > 200:
+        raise ValueError("The password needs at least 8 characters")
+    if pw.lower() == user or pw in ("password", "12345678", "123456789", "qwertyui", "11111111"):
+        raise ValueError("Please choose a less guessable password")
+    salt = secrets.token_bytes(16)
+    h = _pw_hash(pw, salt)
+    with auth_lk:
+        users = jload(USERS, {})
+        if user in users:
+            raise ValueError("That user name is taken")
+        first = not users
+        users[user] = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time())}
+        jsave(USERS, users)
+        os.chmod(USERS, 0o600)
+    if first:
+        _take_shared_library(user)
+    return user
+
+
+def settings_save(b):
+    """the settings page saved: config.json written, everything applied at once"""
+    vals = b.get("values") if isinstance(b.get("values"), dict) else {}
+    d = dict(_CFG)
+    try:
+        for k, v in vals.items():
+            if k not in SETTING_KEYS or env_fixed(k):
+                continue
+            if k in SETTING_SECRETS and (v is None or v == ""):
+                continue           # left empty: the one saved before stays
+            d[k] = _setting_value(k, v)
+        if "admin_password" in b:
+            pw = str(b.get("admin_password") or "")
+            if pw and len(pw) < 8:
+                raise ValueError("The password needs at least 8 characters")
+            if pw:
+                d["admin_salt"] = secrets.token_hex(16)
+                d["admin_hash"] = _admin_hash(pw, d["admin_salt"])
+            else:
+                d.pop("admin_salt", None)
+                d.pop("admin_hash", None)
+        accounts_on = (os.environ.get("TUBEHAUS_AUTH") or "").strip() == "accounts" or (
+            not env_fixed("HT_ACCOUNTS") and d.get("HT_ACCOUNTS") == "1")
+        made = None
+        # accounts turned on with none there yet: the owner's account comes with it (else a stranger could be first)
+        if accounts_on and not jload(USERS, {}):
+            o = b.get("owner") if isinstance(b.get("owner"), dict) else {}
+            if not o.get("username"):
+                raise ValueError("Make your own account first")
+            made = _make_account(o.get("username"), o.get("password"))
+            d["owner"] = made
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    _cfg_save(d)
+    apply_settings()
+    log("settings", "saved: " + ",".join(sorted(k for k in vals if k in SETTING_KEYS))[:200], every=0)
+    out = settings_view()
+    if made:
+        out["cookie"] = session_make(made, 1)
+    return 200, out
+
+
+SETUP_MODES = {
+    "solo": {"HT_ACCOUNTS": "1", "HT_MAX_ACCOUNTS": "1", "HT_GUESTS": "0", "HT_PUBLIC_MODE": "0"},
+    "family": {"HT_ACCOUNTS": "1", "HT_GUESTS": "0", "HT_PUBLIC_MODE": "0"},
+    "public": {"HT_ACCOUNTS": "0", "HT_GUESTS": "0", "HT_PUBLIC_MODE": "1"},
+    "open": {"HT_ACCOUNTS": "0", "HT_GUESTS": "0", "HT_PUBLIC_MODE": "0"},
+}
+
+
+def setup_finish(b, ip):
+    """the first-start page: the code, how the server will be used, the owner's account or the settings password"""
+    if not setup["needed"]:
+        return 409, {"error": "This server is already set up"}
+    if _too_many("setup:" + ip, 10, 600) or _too_many("setup", 60, 600):
+        return 429, {"error": "Too many attempts. Please wait a few minutes"}
+    if not hmac.compare_digest(re.sub(r"\D", "", str(b.get("code") or "")), setup["code"]):
+        return 403, {"error": "That isn't the setup code. It's in the server's log"}
+    mode = str(b.get("mode") or "")
+    if mode not in SETUP_MODES:
+        return 400, {"error": "Bad request"}
+    d = dict(SETUP_MODES[mode])
+    try:
+        if mode == "family":
+            d["HT_MAX_ACCOUNTS"] = _setting_value("HT_MAX_ACCOUNTS", b.get("max_accounts") or "10")
+            d["HT_GUESTS"] = _setting_value("HT_GUESTS", b.get("guests"))
+        if b.get("name"):
+            d["HT_NAME"] = _setting_value("HT_NAME", b.get("name"))
+        pw = str(b.get("admin_password") or "")
+        if mode == "public" and len(pw) < 8:
+            raise ValueError("The password needs at least 8 characters")
+        if mode in ("public", "open") and pw:
+            if len(pw) < 8:
+                raise ValueError("The password needs at least 8 characters")
+            d["admin_salt"] = secrets.token_hex(16)
+            d["admin_hash"] = _admin_hash(pw, d["admin_salt"])
+        made = None
+        if mode in ("solo", "family"):
+            made = _make_account(b.get("username"), b.get("password"))
+            d["owner"] = made
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    d["setup"] = {"mode": mode, "at": int(time.time())}
+    _cfg_save(d)
+    setup.update(needed=False, code="")
+    try:
+        os.remove(SETUP_CODE_FILE)
+    except OSError:
+        pass
+    apply_settings()
+    log("settings", "set up as " + mode, every=0)
+    out = {"ok": True, "mode": mode}
+    if made:
+        out["cookie"] = session_make(made, 1)
+    return 200, out
+
+
+def auth_signup(b, ip):
+    user = str(b.get("username", "")).strip().lower()
+    pw = str(b.get("password", ""))
+    if b.get("website"):                      # honeypot field real people never fill in
+        return 400, {"error": "Could not create the account"}
+    if not USERNAME.fullmatch(user):
+        return 400, {"error": "Use 3-24 letters, numbers or _ for the user name"}
+    if len(pw) < 8 or len(pw) > 200:
+        return 400, {"error": "The password needs at least 8 characters"}
+    if pw.lower() == user or pw in ("password", "12345678", "123456789", "qwertyui", "11111111"):
+        return 400, {"error": "Please choose a less guessable password"}
+    if _too_many("signup:" + ip, 3, 3600):
+        return 429, {"error": "Too many new accounts from your network. Please try again later"}
+    salt = secrets.token_bytes(16)
+    h = _pw_hash(pw, salt)
+    with auth_lk:
+        users = jload(USERS, {})
+        if user in users:
+            return 409, {"error": "That user name is taken"}
+        if len(users) >= MAX_ACCOUNTS:
+            return 403, {"error": "This server is not taking new accounts right now"}
+        first = not users
+        users[user] = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time())}
+        jsave(USERS, users)
+        os.chmod(USERS, 0o600)
+    if first:
+        _take_shared_library(user)
+    log("auth", "new account", every=0)
+    stat("signups")
+    return 200, {"ok": True, "user": user, "cookie": session_make(user, 1)}
+
+
+def auth_password(b, user, ip):
+    """A new password for the signed-in account; every other device is signed out."""
+    if not user:
+        return 401, {"error": "Please sign in"}
+    old, new = str(b.get("old", "")), str(b.get("new", ""))
+    if _too_many("pw:" + user, 5, 600) or _too_many("pwip:" + ip, 10, 600):
+        return 429, {"error": "Too many attempts. Please wait a few minutes"}
+    if len(new) < 8 or len(new) > 200:
+        return 400, {"error": "The password needs at least 8 characters"}
+    if new.lower() == user or new in ("password", "12345678", "123456789", "qwertyui", "11111111"):
+        return 400, {"error": "Please choose a less guessable password"}
+    u = jload(USERS, {}).get(user)
+    if not u or not hmac.compare_digest(_pw_hash(old, bytes.fromhex(u["salt"])), u["hash"]):
+        return 403, {"error": "The current password is wrong"}
+    salt = secrets.token_bytes(16)
+    h = _pw_hash(new, salt)
+    with auth_lk:
+        users = jload(USERS, {})
+        if user not in users:
+            return 401, {"error": "Please sign in"}
+        gen = int(users[user].get("gen", 1)) + 1
+        users[user].update(salt=salt.hex(), hash=h, gen=gen)
+        jsave(USERS, users)
+        os.chmod(USERS, 0o600)
+    log("auth", "password changed", every=0)
+    return 200, {"ok": True}
+
+
+def auth_login(b, ip):
+    user = str(b.get("username", "")).strip().lower()
+    pw = str(b.get("password", ""))
+    if _too_many("login:" + ip, 10, 600) or _too_many("user:" + user, 10, 600):
+        return 429, {"error": "Too many attempts. Please wait a few minutes"}
+    u = jload(USERS, {}).get(user) if USERNAME.fullmatch(user) else None
+    # same work whether or not the user exists, so timing doesn't reveal names
+    salt = bytes.fromhex(u["salt"]) if u else b"\0" * 16
+    ok = hmac.compare_digest(_pw_hash(pw, salt), u["hash"]) if u else (_pw_hash(pw, salt) and False)
+    if not ok:
+        return 401, {"error": "Wrong user name or password"}
+    stat("logins")
+    return 200, {"ok": True, "user": user, "cookie": session_make(user, u.get("gen", 1))}
+
+
+basic_ok = {}      # sha256(user:password:gen) -> until when: the hash is slow, the apps send it with every request
+
+
+def basic_account(user, pw, ip):
+    """the account a name and password from an app belong to, or None (same limits as the sign-in page)"""
+    user = user.strip().lower()
+    u = jload(USERS, {}).get(user) if USERNAME.fullmatch(user) else None
+    key = hashlib.sha256(f"{user}:{pw}:{u.get('gen', 1) if u else ''}".encode()).hexdigest()
+    now = time.time()
+    with auth_lk:
+        if u and basic_ok.get(key, 0) > now:
+            return user
+    if _too_many("login:" + ip, 10, 600) or _too_many("user:" + user, 10, 600):
+        return None
+    salt = bytes.fromhex(u["salt"]) if u else b"\0" * 16
+    ok = hmac.compare_digest(_pw_hash(pw, salt), u["hash"]) if u else (_pw_hash(pw, salt) and False)
+    if not ok:
+        return None
+    with auth_lk:
+        if len(basic_ok) > 1000:
+            basic_ok.clear()
+        basic_ok[key] = now + 600
+        # a right password isn't a try against the limit
+        for k in ("login:" + ip, "user:" + user):
+            if auth_tries.get(k):
+                auth_tries[k].pop()
+    return user

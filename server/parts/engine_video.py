@@ -1,0 +1,234 @@
+# TubeHaus server, part "engine_video": loaded by tubehaus_server.py into its one namespace, in order
+# ---- a video: streams, details, related videos ----
+# YouTube's "Sign in to confirm you're not a bot" for every client, even after a new address (#184): a burst of
+# lookups right then (pre-loading, the app trying again) is what keeps the address flagged. So for a while after:
+# no pre-loading, one pass through the clients instead of three, and a video just refused is answered from memory.
+BOT_WALL = {"until": 0.0, "n": 0}
+BOT_REFUSED = {}          # video id -> (when, the refusal)
+
+
+def bot_walled():
+    return time.time() < BOT_WALL["until"]
+
+
+def eng_player(vid):
+    """the first player answer with streams: each client in turn; all walled -> a new identity, then a new WARP address"""
+    now = time.time()
+    hit = BOT_REFUSED.get(vid)
+    if hit and now - hit[0] < 90:
+        return hit[1], None
+    d, client = _eng_player(vid, 1 if bot_walled() else 3)
+    if client:
+        BOT_WALL.update(until=0.0, n=0)
+        BOT_REFUSED.pop(vid, None)
+    elif yt_blocked(d):
+        wait = min(1800, 60 * 2 ** min(BOT_WALL["n"], 5))
+        BOT_WALL.update(until=time.time() + wait, n=BOT_WALL["n"] + 1)
+        if len(BOT_REFUSED) > 500:
+            BOT_REFUSED.clear()
+        BOT_REFUSED[vid] = (time.time(), d)
+        log("player", "YouTube asks for a sign-in on every client: no pre-loading for %d s" % wait, every=60)
+    return d, client
+
+
+def _eng_player(vid, tries):
+    t0, first = time.time(), None
+    for attempt in range(tries):
+        walled = True
+        for client, cid, ua in ENG_PLAYERS:
+            try:
+                d = it_call("player", {"videoId": vid, "contentCheckOk": True, "racyCheckOk": True}, client, cid, ua, timeout=20)
+            except EngError as e:
+                if e.code == 404:
+                    raise
+                first = first or {"playabilityStatus": {"status": "ERROR", "reason": str(e)}}
+                walled = False
+                continue
+            ps, sd = d.get("playabilityStatus") or {}, d.get("streamingData") or {}
+            if ps.get("status") == "OK" and (any(f.get("url") for f in sd.get("adaptiveFormats") or []) or sd.get("hlsManifestUrl")):
+                return d, client["clientName"]
+            if not yt_blocked(d):
+                walled = False
+                if first is None or yt_blocked(first) or (first.get("playabilityStatus") or {}).get("status") == "OK":
+                    first = d
+            elif first is None:
+                first = d
+        if not walled:
+            break
+        if attempt == 0 and eng_reroll():
+            continue
+        if attempt < 2 and warp_rotate("player LOGIN_REQUIRED", t0):
+            continue
+        break
+    return first or {}, None
+
+
+# ---- SABR: what YouTube's own web player gets ----
+# When no client above gives plain stream addresses (or with HT_SABR=first), the helper server/sabr/sabr.mjs
+# reads the watch page, makes a web proof-of-origin token (BotGuard in JSDOM, no account) and speaks SABR;
+# each format is then a file on this server, /companion/sabr?v=&itag=, with byte ranges like any other.
+SABR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sabr")
+_sabr = {"proc": None, "ok": False, "fails": 0}
+
+
+def _deno():
+    import shutil
+    for c in (env("HT_DENO", ""), "deno", "/usr/local/bin/deno", "/root/.deno/bin/deno", os.path.expanduser("~/.deno/bin/deno")):
+        if c and shutil.which(c):
+            return shutil.which(c)
+    return None
+
+
+def sabr_loop():
+    """keeps the SABR helper running (deno with the npm packages it names, cached under STATE/deno)"""
+    import subprocess
+    rt = _deno()
+    if SABR == "0" or not rt:
+        log("sabr", "off" if SABR == "0" else "no deno: SABR off", every=0)
+        return
+    e = dict(os.environ, HT_SABR_PORT=str(SABR_PORT), HT_SABR_DIR=os.path.join(STATE, "sabr"),
+             DENO_DIR=env("DENO_DIR", os.path.join(STATE, "deno")), DENO_NO_UPDATE_CHECK="1", NO_COLOR="1")
+    if YT_PROXY:
+        px = YT_PROXY if "://" in YT_PROXY else "http://" + YT_PROXY
+        e.update(HTTPS_PROXY=px, HTTP_PROXY=px, NO_PROXY="127.0.0.1,localhost")
+    while True:
+        t0 = time.time()
+        try:
+            proc = subprocess.Popen([rt, "run", "--allow-all", "--quiet", "--no-lock", os.path.join(SABR_DIR, "sabr.mjs")], env=e,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            _sabr["proc"] = proc
+            for line in proc.stdout:
+                line = line.rstrip()
+                if line.startswith("[sabr]"):
+                    _sabr["ok"] = True
+                    log("sabr", line[7:][:200], every=0)
+                elif line and "libEGL" not in line and "TU:" not in line:
+                    log("sabr", "| " + line[:200], every=60)
+            proc.wait()
+        except Exception as ex:
+            log("sabr", "start FAIL " + repr(ex)[:120], every=0)
+        _sabr["ok"] = False
+        # a helper that keeps dying: wait longer before the next start (up to 10 minutes)
+        _sabr["fails"] = 0 if time.time() - t0 > 600 else _sabr["fails"] + 1
+        time.sleep(min(600, 5 * 2 ** min(_sabr["fails"], 7)))
+
+
+def sabr_live_first(vid):
+    """HT_SABR_LIVE=first: live streams over SABR before the usual HLS (for trying it)"""
+    return SABR != "0" and env("HT_SABR_LIVE", "") == "first"
+
+
+def sabr_get(path, rng=None, timeout=60):
+    h = {"Range": rng} if rng else {}
+    return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (SABR_PORT, path), headers=h), timeout=timeout)
+
+
+def warp_sorry():
+    """True when YouTube's watch page answers with Google's "sorry" check"""
+    try:
+        with YT.open(urllib.request.Request("https://www.youtube.com/watch?v=jNQXAC9IVRw", headers={"User-Agent": BROWSER_UA}), timeout=10) as r:
+            return "google.com/sorry" in r.geturl()
+    except urllib.error.HTTPError as ex:
+        return "google.com/sorry" in (ex.geturl() or "") or ex.code == 429
+    except Exception:
+        return False
+
+
+_AGE_RE = re.compile(r"\bage\b", re.I)
+
+
+def age_gated(reason):
+    """YouTube's age gate ("Sign in to confirm your age", "age-restricted"), not just any reason with "age" in a
+    word ("page", "message", "usage")"""
+    return bool(_AGE_RE.search(reason or ""))
+
+
+# videos whose plain (VISIONOS, ...) streams YouTube cut off part way (a 403 past the start of the file): SABR for
+# them for a while, whatever HT_SABR says. The stream addresses' id= is how a 403 is traced back to its video.
+SABR_PREFER_TTL = 6 * 3600
+_sabr_prefer = {}      # video id -> until
+_gv_ids = {}           # googlevideo id= -> (video id, client, ts)
+_gv_lk = threading.Lock()
+
+
+def gv_remember(vid, client, formats):
+    with _gv_lk:
+        now = time.time()
+        for f in formats:
+            gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query).get("id") or [""])[0]
+            if gid:
+                _gv_ids[gid] = (vid, client, now)
+        if len(_gv_ids) > 4000:
+            for k in sorted(_gv_ids, key=lambda k: _gv_ids[k][2])[:1000]:
+                del _gv_ids[k]
+
+
+def sabr_preferred(vid):
+    with _gv_lk:
+        until = _sabr_prefer.get(vid)
+        if until and until < time.time():
+            del _sabr_prefer[vid]
+            until = None
+    return bool(until)
+
+
+def gv_cut_off(url, rng):
+    """a plain stream answered 403 past its start: SABR for that video from now on (for a while), and its cached
+    answer dropped, so the player's reload (it reopens once at the same time on a 403) gets SABR addresses"""
+    m = re.match(r"bytes=(\d+)", rng or "")
+    if SABR == "0" or not m or int(m.group(1)) == 0:
+        return None          # the whole stream refused: an expired or wrong-address URL, which a reload fixes as it is
+    gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("id") or [""])[0]
+    with _gv_lk:
+        hit = _gv_ids.get(gid)
+        if not hit or hit[1] == "WEB_SABR":
+            return None
+        vid = hit[0]
+        fresh = vid not in _sabr_prefer
+        _sabr_prefer[vid] = time.time() + SABR_PREFER_TTL
+        if len(_sabr_prefer) > 2000:
+            for k in sorted(_sabr_prefer, key=_sabr_prefer.get)[:500]:
+                del _sabr_prefer[k]
+    with vid_lk:
+        for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
+            vid_cache.pop(k, None)
+    with hls_lk:
+        for k in [k for k in hls_cache if k[0] == vid]:
+            hls_cache.pop(k, None)
+    with eng_futs_lk:
+        for k in [k for k in eng_futs if k[0] == vid]:
+            eng_futs.pop(k, None)
+    if fresh:
+        log("engine", "video %s: %s stream cut off at %s, SABR from now on" % (vid, hit[1], m.group(1)), every=0)
+    return vid
+
+
+def eng_sabr(vid, hl="", gl="", retry=False):
+    """the watch page's player answer with its formats at /companion/sabr, or None"""
+    if SABR == "0":
+        return None
+    if not _sabr["ok"]:
+        # the helper is still starting (a minute after a restart, while deno fetches its packages): wait a little
+        # for it when SABR is all this video gets
+        for _ in range(30 if SABR == "only" or sabr_preferred(vid) else 0):
+            time.sleep(0.5)
+            if _sabr["ok"]:
+                break
+        else:
+            log("engine", "video %s SABR not ready yet" % vid, every=60)
+            return None
+    t0 = time.time()
+    try:
+        with sabr_get("/prepare?" + urllib.parse.urlencode({"v": vid, "hl": hl or "en", "gl": gl or "US"}), timeout=40) as r:
+            d = json.loads(r.read())
+    except Exception as ex:
+        log("engine", "video %s SABR FAIL %s" % (vid, repr(ex)[:120]), t0, every=0)
+        # Google's "sorry" check in place of the watch page: the address is flagged
+        if isinstance(ex, urllib.error.HTTPError) and ex.code == 502 and not retry and warp_sorry() and warp_rotate("watch page sorry", t0):
+            return eng_sabr(vid, hl, gl, retry=True)
+        return None
+    ps = d.get("playabilityStatus") or {}
+    if ps.get("status") != "OK" or not (d.get("streamingData") or {}).get("adaptiveFormats"):
+        log("engine", "video %s SABR %s: %s" % (vid, ps.get("status") or "no formats", (ps.get("reason") or "")[:80]), t0, every=0)
+        return None
+    return d

@@ -1,0 +1,386 @@
+# TubeHaus server, part "import_export": loaded by tubehaus_server.py into its one namespace, in order
+# ---------- import / export: your data is never stuck here ----------
+# Export: a full TubeHaus backup (re-importable), Invidious' export format, the CSV Google
+# Takeout uses for subscriptions, or OPML for any feed reader.
+# Import: any of those, plus NewPipe and FreeTube exports and Google Takeout's watch-history.json.
+UCID = re.compile(r"UC[\w-]{22}")
+VID = re.compile(r"[\w-]{11}")
+
+
+def ytlib_export(fmt, d=None):
+    given = d is not None
+    if d is None:
+        with yt_lock:
+            d = _yt_load()
+    else:   # public mode: the visitor's own library, sent from their browser
+        d = {k: d.get(k) or ({} if k in ("subs", "pos", "playlists") else []) for k in
+             ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists", "groups")}
+        d["groups"] = _yt_groups(d["groups"])
+    day = time.strftime("%Y-%m-%d")
+    if fmt == "invidious":
+        body = {"subscriptions": list(d["subs"]), "watch_history": [h["id"] for h in d["hist"]], "preferences": {},
+                "playlists": [{"title": p.get("title", ""), "description": "", "privacy": "Private",
+                               "videos": [x["id"] for x in p.get("items", [])]} for p in d["playlists"].values()]}
+        return f"invidious-export-{day}.json", "application/json", json.dumps(body, ensure_ascii=False, indent=1).encode()
+    if fmt == "csv":
+        import csv
+        import io
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\n")
+        w.writerow(["Channel Id", "Channel Url", "Channel Title"])
+        for cid, s in d["subs"].items():
+            w.writerow([cid, f"http://www.youtube.com/channel/{cid}", s.get("name", "")])
+        return f"subscriptions-{day}.csv", "text/csv; charset=utf-8", buf.getvalue().encode()
+    if fmt == "opml":
+        from xml.sax.saxutils import quoteattr
+        rows = "".join(f'\n      <outline text={quoteattr(s.get("name") or cid)} title={quoteattr(s.get("name") or cid)} type="rss" '
+                       f'xmlUrl="https://www.youtube.com/feeds/videos.xml?channel_id={cid}"/>' for cid, s in d["subs"].items())
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<opml version="1.1">\n  <head><title>TubeHaus subscriptions</title></head>\n'
+               '  <body>\n    <outline text="YouTube" title="YouTube">' + rows + '\n    </outline>\n  </body>\n</opml>\n')
+        return f"subscriptions-{day}.opml", "text/x-opml; charset=utf-8", xml.encode()
+    body = {"format": "tubehaus-backup", "version": 1, "exported": int(time.time()), **d,
+            "shorts": {} if given else jload(_shorts_file(), {})}
+    return f"tubehaus-backup-{day}.json", "application/json", json.dumps(body, ensure_ascii=False).encode()
+
+
+def _yt_parse_ts(s):
+    try:
+        return int(datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp())
+    except Exception:
+        return 0
+
+
+_TAKEOUT_SUFFIXES = ("-videos", "-video", "-동영상", "-vidéos", "-vídeos", "-videó", "-動画", "-视频", "-影片", "-видео", "-filmy")
+_TAKEOUT_LIKED = {"liked videos", "좋아요 표시한 동영상", "vidéos j'aime", "videos que me gustan", "mag ich-videos", "高く評価した動画"}
+_TAKEOUT_LATER = {"watch later", "나중에 볼 동영상", "à regarder plus tard", "ver más tarde", "später ansehen", "後で見る"}
+
+
+def _freetube_meta(v, at_ms):
+    """A FreeTube playlist item or history entry; FreeTube keeps times in milliseconds."""
+    def sec(t):
+        try:
+            t = int(t or 0)
+        except Exception:
+            return 0
+        return t // 1000 if t > 100_000_000_000 else t
+    if not isinstance(v, dict):
+        return None
+    m = _yt_meta({"id": v.get("videoId"), "title": v.get("title"), "author": v.get("author"),
+                  "authorId": v.get("authorId") if UCID.fullmatch(str(v.get("authorId") or "")) else "",
+                  "len": v.get("lengthSeconds"), "published": sec(v.get("published")), "views": v.get("viewCount")})
+    if m:
+        m["at"] = sec(at_ms)
+    return m
+
+
+def _takeout_cells(text):
+    """the insides of Takeout's <div class="content-cell ... body-1"> cells, found with str.find: a
+    regular expression here took quadratic time on a file of opening tags that never close"""
+    pos = 0
+    while True:
+        i = text.find('<div class="content-cell', pos)
+        if i < 0:
+            return
+        j = text.find('">', i)
+        k = text.find("</div>", j) if j >= 0 else -1
+        if k < 0:
+            return
+        pos = k + 6
+        head = text[i + 12:j]                  # content-cell mdl-cell ... body-1
+        if head.endswith("body-1") and '"' not in head and k - j < 20000:
+            yield text[j + 2:k]
+
+
+def _takeout_html(text):
+    """Takeout's watch-history.html: one cell per video, newest first (its dates are in the
+    account's language, so only the order is kept)."""
+    import html
+    now, out = int(time.time()), []
+    for cell in _takeout_cells(text):
+        v = re.search(r'href="https://(?:www|music)\.youtube\.com/watch\?v=([\w-]{11})[^"]*">(.*?)</a>', cell, re.S)
+        if not v:
+            continue
+        ch = re.search(r'href="https://www\.youtube\.com/channel/(UC[\w-]{22})">(.*?)</a>', cell, re.S)
+        m = _yt_meta({"id": v.group(1), "title": html.unescape(v.group(2)).strip(),
+                      "author": html.unescape(ch.group(2)).strip() if ch else "", "authorId": ch.group(1) if ch else ""})
+        if m:
+            m["at"] = now - len(out)
+            out.append(m)
+        if len(out) >= 20000:
+            break
+    return out
+
+
+def _takeout_playlist(text, name):
+    """One Takeout playlist CSV (video ID, time added). The title is the older files' Title
+    column, else the file name without Takeout's "-videos"."""
+    import csv
+    import io
+    rows = list(csv.reader(io.StringIO(text)))
+    items = []
+    for r in rows:
+        if len(r) > 1 and VID.fullmatch(r[0].strip()) and re.match(r"\d{4}-\d{2}-\d{2}", r[1].strip()):
+            m = _yt_meta({"id": r[0].strip()})
+            when = r[1].strip()
+            m["at"] = _yt_parse_ts(when) or _yt_parse_ts(when.replace(" UTC", "+00:00").replace(" ", "T", 1))
+            items.append(m)
+    if not items:
+        return None
+    title = ""
+    head = [c.strip().lower() for c in rows[0]] if rows else []
+    if "title" in head and len(rows) > 1 and len(rows[1]) > head.index("title"):
+        title = rows[1][head.index("title")].strip()
+    if not title:
+        base = re.sub(r"\.[^.]*$", "", re.split(r"[\\/]", str(name or ""))[-1])
+        title = next((base[:-len(s)] for s in _TAKEOUT_SUFFIXES if base.lower().endswith(s)), base)
+    return title.strip()[:150], items
+
+
+def ytlib_parse_import(text, name=""):
+    """Turn an export file from TubeHaus, Invidious, NewPipe, FreeTube (profiles, playlists,
+    history), Google Takeout (CSV subscriptions, watch-history.json or .html, playlist CSVs) or
+    any OPML into one shape. [name], the file's name, only names a Takeout playlist. Pure, so it
+    can be tested."""
+    out = {"format": None, "subs": {}, "hist": [], "playlists": [], "wl": [], "likes": [], "dislikes": [],
+           "pos": {}, "shorts": None, "groups": []}
+    text = text.lstrip("﻿").strip()
+
+    def sub(cid, name="", thumb=""):
+        if cid and UCID.fullmatch(cid) and cid not in out["subs"]:
+            out["subs"][cid] = {"name": str(name or cid)[:200], "thumb": str(thumb or "")[:500]}
+
+    def meta(v):
+        return _yt_meta(v) if isinstance(v, dict) else (_yt_meta({"id": v}) if isinstance(v, str) else None)
+
+    data = None
+    try:
+        data = json.loads(text)
+    except Exception:
+        pass
+    # FreeTube's .db exports: one JSON object per line, each a profile (its subscriptions), a
+    # playlist or a watched video; playlists exported before 0.20 are one JSON array
+    rows = None
+    if data is None and text.startswith("{"):
+        rows = []
+        for line in text.splitlines():
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                pass
+    elif isinstance(data, dict) and ("playlistName" in data or "timeWatched" in data):
+        rows = [data]
+    elif isinstance(data, list) and data and isinstance(data[0], dict) and "playlistName" in data[0]:
+        rows = data
+    if rows:
+        for r in rows:
+            if not isinstance(r, dict) or r.get("$deleted"):
+                continue
+            for s in r.get("subscriptions") or []:
+                if isinstance(s, dict):
+                    sub(s.get("id"), s.get("name"), s.get("thumbnail"))
+            if isinstance(r.get("playlistName"), str):
+                items = [m for m in (_freetube_meta(v, (v or {}).get("timeAdded") if isinstance(v, dict) else 0)
+                                     for v in r.get("videos") or []) if m]
+                out["playlists"].append({"title": r["playlistName"][:150], "items": items})
+            elif "timeWatched" in r:
+                m = _freetube_meta(r, r.get("timeWatched"))
+                if m:
+                    out["hist"].append(m)
+        if out["subs"] or out["playlists"] or out["hist"]:
+            out["format"] = "freetube"
+            seen = set()
+            out["hist"] = [h for h in sorted(out["hist"], key=lambda h: -h["at"])
+                           if not (h["id"] in seen or seen.add(h["id"]))][:20000]
+            return out
+    if isinstance(data, dict) and data.get("format") == "tubehaus-backup":
+        out["format"] = "tubehaus"
+        for cid, s in (data.get("subs") or {}).items():
+            sub(cid, (s or {}).get("name"), (s or {}).get("thumb"))
+        for x in data.get("hist") or []:
+            h = meta(x)
+            if h:
+                if isinstance(x, dict) and str(x.get("at", "")).isdigit():
+                    h["at"] = int(x["at"])
+                out["hist"].append(h)
+        out["wl"] = [m for m in (meta(x) for x in data.get("wl") or []) if m]
+        out["likes"] = [m for m in (meta(x) for x in data.get("likes") or []) if m]
+        out["dislikes"] = [x for x in data.get("dislikes") or [] if isinstance(x, str) and VID.fullmatch(x)]
+        for pid, p in (data.get("playlists") or {}).items():
+            out["playlists"].append({"id": pid, "title": str(p.get("title", ""))[:150],
+                                     "items": [m for m in (meta(x) for x in p.get("items") or []) if m]})
+        out["pos"] = {k: v for k, v in (data.get("pos") or {}).items()
+                      if VID.fullmatch(k) and isinstance(v, list) and len(v) == 3}
+        out["shorts"] = data.get("shorts") if isinstance(data.get("shorts"), dict) else None
+        out["groups"] = _yt_groups(data.get("groups"))
+        return out
+    if isinstance(data, dict) and isinstance(data.get("subscriptions"), list):
+        subs = data["subscriptions"]
+        if subs and isinstance(subs[0], dict) and "url" in subs[0]:
+            out["format"] = "newpipe"
+            for s in subs:
+                m = UCID.search(str(s.get("url", "")))
+                if m and str(s.get("service_id", 0)) == "0":
+                    sub(m.group(0), s.get("name"))
+        elif subs and isinstance(subs[0], dict):
+            out["format"] = "freetube"
+            for s in subs:
+                sub(s.get("id"), s.get("name"), s.get("thumbnail"))
+        else:
+            out["format"] = "invidious"
+            for cid in subs:
+                sub(str(cid))
+        hist = [x for x in data.get("watch_history") or [] if isinstance(x, str) and VID.fullmatch(x)]
+        now = int(time.time())
+        out["hist"] = [dict(_yt_meta({"id": v}), at=now - i) for i, v in enumerate(hist[:HIST_MAX])]
+        for p in data.get("playlists") or []:
+            if isinstance(p, dict):
+                ids = [v for v in p.get("videos") or [] if isinstance(v, str) and VID.fullmatch(v)]
+                out["playlists"].append({"title": str(p.get("title") or "Imported")[:150],
+                                         "items": [_yt_meta({"id": v}) for v in ids]})
+        return out
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        if "titleUrl" in data[0] or "header" in data[0]:
+            # Google Takeout watch-history.json
+            out["format"] = "takeout-history"
+            for x in data[:20000]:
+                m = re.search(r"[?&]v=([\w-]{11})", str(x.get("titleUrl", "")))
+                if not m:
+                    continue
+                ch = (x.get("subtitles") or [{}])[0]
+                cm = UCID.search(str(ch.get("url", "")))
+                title = re.sub(r"^Watched ", "", str(x.get("title", "")))
+                h = _yt_meta({"id": m.group(1), "title": title, "author": ch.get("name", ""),
+                              "authorId": cm.group(0) if cm else ""})
+                if h:
+                    h["at"] = _yt_parse_ts(x.get("time"))
+                    out["hist"].append(h)
+            return out
+        out["format"] = "invidious-subscriptions"
+        for s in data:
+            sub(s.get("authorId") or s.get("id"), s.get("author") or s.get("name"))
+        return out
+    if data is None and "content-cell" in text and "youtube.com/watch?v=" in text:
+        hist = _takeout_html(text)
+        if hist:
+            out["format"] = "takeout-history"
+            out["hist"] = hist
+            return out
+    if data is None and not UCID.search(text):
+        pl = _takeout_playlist(text, name)
+        if pl:
+            out["format"] = "takeout-playlist"
+            title, items = pl
+            if title.lower() in _TAKEOUT_LIKED:
+                out["likes"] = items
+            elif title.lower() in _TAKEOUT_LATER:
+                out["wl"] = items
+            else:
+                out["playlists"].append({"title": title, "items": items})
+            return out
+    if "<opml" in text[:500].lower() or "<outline" in text:
+        out["format"] = "opml"
+        for tag in re.findall(r"<outline\b[^>]*>", text):
+            m = UCID.search(tag)
+            name = re.search(r"""\b(?:title|text)=(?:"([^"]*)"|'([^']*)')""", tag)
+            if m:
+                import html
+                sub(m.group(0), html.unescape(name.group(1) or name.group(2) or "") if name else "")
+        return out
+    if UCID.search(text):
+        import csv
+        import io
+        out["format"] = "csv"
+        for row in csv.reader(io.StringIO(text)):
+            cid = next((c.strip() for c in row if UCID.fullmatch(c.strip())), None)
+            if not cid:
+                m = UCID.search(",".join(row))
+                cid = m.group(0) if m else None
+            name = row[2].strip() if len(row) > 2 and not UCID.fullmatch(row[2].strip()) else ""
+            sub(cid, name)
+        return out
+    return out
+
+
+def ytlib_import(b):
+    text = str(b.get("text") or "")
+    if len(text) > 40_000_000:
+        return 413, {"error": "This file is too big"}
+    p = ytlib_parse_import(text, str(b.get("name") or ""))
+    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"])):
+        return 400, {"error": "Couldn't find anything to import in this file"}
+    if PUBLIC_MODE or guest() or b.get("dry"):
+        return 200, dict(p, dry=True)       # the browser merges it into its own library
+    now = int(time.time())
+    n = {"format": p["format"], "subs": 0, "hist": 0, "playlists": 0, "videos": 0}
+    with yt_lock:
+        d = _yt_load()
+        for cid, s in p["subs"].items():
+            if cid not in d["subs"]:
+                d["subs"][cid] = dict(s, at=now)
+                n["subs"] += 1
+        have = {h["id"] for h in d["hist"]}
+        new_hist = [dict(h, at=h.get("at") or now) for h in p["hist"] if h["id"] not in have]
+        if new_hist:
+            d["hist"] = sorted(d["hist"] + list({h["id"]: h for h in new_hist}.values()),
+                               key=lambda h: -(h.get("at") or 0))[:HIST_MAX]
+            n["hist"] = len(new_hist)
+        for lst in ("wl", "likes"):
+            ids = {x["id"] for x in d[lst]}
+            d[lst] = (d[lst] + [m for m in p[lst] if m["id"] not in ids])[:5000]
+        d["dislikes"] = list(dict.fromkeys(d["dislikes"] + p["dislikes"]))
+        for k, v in p["pos"].items():
+            if k not in d["pos"] or d["pos"][k][2] < v[2]:
+                d["pos"][k] = v
+        # groups: new ones added, the channels of one with the same name joined to it
+        have_g = {g["name"]: g for g in d["groups"]}
+        for g in p.get("groups") or []:
+            if g["name"] in have_g:
+                have_g[g["name"]]["channels"] = list(dict.fromkeys(have_g[g["name"]]["channels"] + g["channels"]))
+            else:
+                d["groups"].append(g)
+        d["groups"] = _yt_groups(d["groups"])
+        titles = {(pl.get("title"), tuple(x["id"] for x in pl.get("items", []))) for pl in d["playlists"].values()}
+        for pl in p["playlists"]:
+            if (pl["title"], tuple(x["id"] for x in pl["items"])) in titles or not pl["items"]:
+                continue
+            pid = pl.get("id") if re.fullmatch(r"HP[0-9a-f]{16}", str(pl.get("id"))) and pl.get("id") not in d["playlists"] \
+                else "HP" + secrets.token_hex(8)
+            d["playlists"][pid] = {"title": pl["title"] or "Imported", "items": pl["items"][:5000], "updated": now}
+            n["playlists"] += 1
+        jsave(_ytlib_file(), d)
+    if p["shorts"] and not jload(_shorts_file(), {}).get("ch"):
+        with sh_lock:
+            jsave(_shorts_file(), p["shorts"])
+    untitled = list({x["id"] for x in p["hist"] + p["wl"] + p["likes"] + [i for pl in p["playlists"] for i in pl["items"]]
+                     if not x.get("title")})
+    n["videos"] = len(untitled)
+    threading.Thread(target=_yt_import_fill, args=(bool(n["subs"]), untitled[:500], _uid()), daemon=True).start()
+    log("import", f"{p['format']}: {n}", every=0)
+    return 200, n
+
+
+def _yt_import_fill(new_subs, ids, owner=None):
+    """After an import: fetch the new channels' feeds, names and pictures, and the titles of
+    videos that came as bare IDs (Invidious exports only list video IDs)."""
+    if new_subs:
+        yt_feed_refresh()
+    got = {}
+    for vid in ids:
+        try:
+            v = json.loads(_inv(f"/api/v1/videos/{vid}?fields=title,author,authorId,lengthSeconds,viewCount,published", 20))
+            m = _yt_meta({"id": vid, "title": v.get("title"), "author": v.get("author"), "authorId": v.get("authorId"),
+                          "len": v.get("lengthSeconds"), "views": v.get("viewCount"), "published": v.get("published")})
+            if m:
+                got[vid] = m
+        except Exception:
+            pass
+    if not got:
+        return
+    with yt_lock:
+        d = _yt_load(owner)
+        for lst in [d["hist"], d["wl"], d["likes"]] + [pl["items"] for pl in d["playlists"].values()]:
+            for i, x in enumerate(lst):
+                if x["id"] in got and not x.get("title"):
+                    lst[i] = dict(x, **{k: v for k, v in got[x["id"]].items() if v})
+        jsave(_ytlib_file(owner), d)
+    log("import", f"filled {len(got)}/{len(ids)} video titles", every=0)

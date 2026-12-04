@@ -1074,8 +1074,9 @@ Good to know:
 
 ### The server: `server/tubehaus_server.py`
 
-One file, split into sections that each start with a `# ---------- ... ----------` comment.
-Search for the comment to jump there:
+`tubehaus_server.py` is the starting point; the program itself is in `server/parts/`, one file per subject
+(`engine_video.py`, `library.py`, `handler.py`, ...). They run in order in one namespace, as one program.
+Each section starts with a `# ---------- ... ----------` comment; search for it to jump there:
 
 | Section | What it does |
 |---|---|

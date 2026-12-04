@@ -108,4 +108,4 @@ jobs:
             /opt/venv/bin/yt-dlp --version
             ffmpeg -version | head -1
             warp-cli --version
-            python3 -m py_compile /app/server/tubehaus_server.py && echo "server ok"'
+            python3 -m py_compile /app/server/tubehaus_server.py /app/server/parts/*.py && echo "server ok"'

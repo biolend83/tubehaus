@@ -1,0 +1,200 @@
+# TubeHaus server, part "tv_party": loaded by tubehaus_server.py into its one namespace, in order
+# ---------- "send to TV": open screens long-poll for commands, a phone posts them ----------
+cast_cond = threading.Condition()
+cast_devs = {}     # device id -> {"name", "tv", "seen"}
+cast_q = []        # [{"seq", "to", "cmd", "from", "at"}]
+cast_state = {"seq": 0}
+CAST_TYPES = ("play", "toggle", "seek", "stop")
+
+
+def _cast_id(v):
+    v = str(v or "")
+    return v if re.fullmatch(r"[\w-]{8,64}", v) else None
+
+
+def cast_devices():
+    now = time.time()
+    with cast_cond:
+        return {"devices": [{"id": k, "name": d["name"], "tv": d["tv"]}
+                            for k, d in cast_devs.items() if now - d["seen"] < 75 and d.get("u") == _uid()]}   # only your own screens
+
+
+def cast_send(b):
+    to = _cast_id(b.get("to"))
+    cmd = b.get("cmd") if isinstance(b.get("cmd"), dict) else {}
+    typ = cmd.get("type")
+    if not to or typ not in CAST_TYPES:
+        return 400, {"error": "Bad request"}
+    clean = {"type": typ}
+    if typ == "play":
+        if not re.fullmatch(r"[\w-]{11}", str(cmd.get("id", ""))):
+            return 400, {"error": "Invalid video ID"}
+        clean["id"] = cmd["id"]
+        clean["t"] = max(0, int(cmd.get("t") or 0))
+        if cmd.get("list") and re.fullmatch(r"[\w-]{2,64}", str(cmd["list"])):
+            clean["list"] = cmd["list"]
+    if typ == "seek":
+        clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
+    with cast_cond:
+        if to not in cast_devs or time.time() - cast_devs[to]["seen"] > 75 or cast_devs[to].get("u") != _uid():
+            return 404, {"error": "That device is off"}
+        cast_state["seq"] += 1
+        cast_q.append({"seq": cast_state["seq"], "to": to, "cmd": clean,
+                       "from": str(b.get("from") or "")[:40], "at": time.time()})
+        del cast_q[:-50]
+        cast_cond.notify_all()
+    log("cast", f"{typ} -> {cast_devs[to]['name']}", every=0)
+    return 200, {"ok": True}
+
+
+def cast_wait(qs):
+    """Long poll (up to 25 s) from a receiving screen; while it waits it is listed as online."""
+    did = _cast_id(qs.get("id"))
+    if not did:
+        return {"error": "bad id"}
+    name = str(qs.get("name") or "Device")[:40]
+    tv = qs.get("tv") == "1"
+    try:
+        since = int(qs.get("since", "-1"))
+    except ValueError:
+        since = -1
+    deadline = time.time() + 25
+    with cast_cond:
+        if did in cast_devs and cast_devs[did].get("u") != _uid() and time.time() - cast_devs[did]["seen"] < 75:   # someone else's screen, still on
+            return {"error": "bad id"}
+        cast_devs[did] = {"name": name, "tv": tv, "seen": time.time(), "u": _uid()}
+        if since < 0:   # first connection: do not replay old commands
+            return {"seq": cast_state["seq"], "cmds": []}
+        while True:
+            mine = [c for c in cast_q if c["seq"] > since and c["to"] == did and time.time() - c["at"] < 60]
+            left = deadline - time.time()
+            if mine or left <= 0:
+                cast_devs[did]["seen"] = time.time()
+                return {"seq": cast_state["seq"], "cmds": [{"cmd": c["cmd"], "from": c["from"]} for c in mine]}
+            cast_cond.wait(left)
+            cast_devs[did]["seen"] = time.time()
+
+
+# ---------- watch together: a room that keeps everyone's player on the same video and moment ----------
+# One person opens a room and gets a six-letter code (and a link); others join with it. Whoever plays,
+# pauses, seeks or picks another video moves everyone. A short chat sits beside it. Rooms live in memory
+# only and close 30 minutes after the last member left; nothing about them is written anywhere.
+party_cond = threading.Condition()
+parties = {}       # code -> {"seq", "state": {"v", "t", "playing", "at", "by"}, "members": {mid: {"name", "seen"}}, "chat": [...]}
+PARTY_CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+PARTY_REACTS = ("❤️", "😂", "😮", "👏", "🔥")
+
+
+def _party_gc():
+    now = time.time()
+    for code in [c for c, r in parties.items() if not any(now - m["seen"] < 1800 for m in r["members"].values())]:
+        del parties[code]
+
+
+def _party_name(v):
+    return re.sub(r"[\x00-\x1f<>]", "", str(v or "")).strip()[:30] or "Guest"
+
+
+def _party_state(b, old=None):
+    v = str(b.get("v") or (old or {}).get("v") or "")
+    if not re.fullmatch(r"[\w-]{11}", v):
+        return None
+    try:
+        t = max(0.0, min(float(b.get("t") or 0), 86400.0))
+    except (TypeError, ValueError):
+        t = 0.0
+    return {"v": v, "t": t, "playing": bool(b.get("playing")), "at": time.time()}
+
+
+def _party_view(r, mid):
+    now = time.time()
+    return {"seq": r["seq"], "state": r["state"], "me": mid, "now": now,
+            "members": [m["name"] for k, m in r["members"].items() if now - m["seen"] < 60],
+            "chat": r["chat"][-50:],
+            "reacts": [x for x in r.get("reacts", []) if now - x["at"] < 10]}
+
+
+def party_create(b):
+    st = _party_state(b)
+    if not st:
+        return 400, {"error": "Invalid video ID"}
+    with party_cond:
+        _party_gc()
+        if len(parties) >= 200:
+            return 503, {"error": "Too many rooms are open. Please try again later"}
+        code = "".join(secrets.choice(PARTY_CODE) for _ in range(6))
+        while code in parties:
+            code = "".join(secrets.choice(PARTY_CODE) for _ in range(6))
+        mid = secrets.token_hex(8)
+        st["by"] = _party_name(b.get("name"))
+        parties[code] = {"seq": 1, "state": st, "members": {mid: {"name": st["by"], "seen": time.time()}}, "chat": []}
+        log("party", f"open {code}", every=0)
+        return 200, {"code": code, **_party_view(parties[code], mid)}
+
+
+def party_join(b):
+    code = str(b.get("code") or "").upper().strip()
+    with party_cond:
+        r = parties.get(code)
+        if not r:
+            return 404, {"error": "That room is closed"}
+        if len(r["members"]) >= 20 and b.get("me") not in r["members"]:
+            return 403, {"error": "That room is full"}
+        mid = b.get("me") if b.get("me") in r["members"] else secrets.token_hex(8)
+        r["members"][mid] = {"name": _party_name(b.get("name")), "seen": time.time()}
+        r["seq"] += 1
+        party_cond.notify_all()
+        return 200, {"code": code, **_party_view(r, mid)}
+
+
+def party_update(b):
+    """A member played, paused, seeked, picked a video, said something or left."""
+    code = str(b.get("code") or "").upper().strip()
+    mid = str(b.get("me") or "")
+    with party_cond:
+        r = parties.get(code)
+        if not r or mid not in r["members"]:
+            return 404, {"error": "That room is closed"}
+        m = r["members"][mid]
+        m["seen"] = time.time()
+        if b.get("leave"):
+            del r["members"][mid]
+        elif b.get("say"):
+            text = re.sub(r"[\x00-\x1f]", " ", str(b["say"])).strip()[:300]
+            if text:
+                r["chat"].append({"name": m["name"], "text": text, "at": time.time()})
+                del r["chat"][:-50]
+        elif b.get("react") in PARTY_REACTS:
+            r.setdefault("reacts", []).append({"e": b["react"], "from": mid, "at": time.time()})
+            del r["reacts"][:-20]
+        else:
+            st = _party_state(b, r["state"])
+            if not st:
+                return 400, {"error": "Invalid video ID"}
+            st["by"] = m["name"]
+            st["from"] = mid
+            r["state"] = st
+        r["seq"] += 1
+        party_cond.notify_all()
+        return 200, {"ok": True, "seq": r["seq"]}
+
+
+def party_wait(qs):
+    """Long poll (up to 25 s): what changed in the room after `since`; while waiting the member counts as here."""
+    code = str(qs.get("code") or "").upper().strip()
+    mid = str(qs.get("me") or "")
+    try:
+        since = int(qs.get("since", "0"))
+    except ValueError:
+        since = 0
+    deadline = time.time() + 25
+    with party_cond:
+        while True:
+            r = parties.get(code)
+            if not r or mid not in r["members"]:
+                return 404, {"error": "That room is closed"}
+            r["members"][mid]["seen"] = time.time()
+            left = deadline - time.time()
+            if r["seq"] > since or left <= 0:
+                return 200, _party_view(r, mid)
+            party_cond.wait(left)

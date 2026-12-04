@@ -1,0 +1,210 @@
+# TubeHaus server, part "engine": loaded by tubehaus_server.py into its one namespace, in order
+# ---------- Music: albums and artists from YouTube Music, songs from YouTube, lyrics from LRCLIB ----------
+# The lookups the apps make (engine/Music.kt), for the web page's Music tab. No account and no Premium:
+# where YouTube keeps Music's songs and charts for Premium (Korea among other countries, November 2026),
+# its albums and artists still answer, and so do YouTube's own radio mixes of a song ("RDAMVM" + id),
+# which are mostly the songs' audio tracks. So: albums and artists from music.youtube.com, songs from
+# YouTube's search, the radio from YouTube's watch page. Everything goes through YT_PROXY.
+MUSIC_CLIENT = {"clientName": "WEB_REMIX", "clientVersion": "1.20261104.00.00"}
+M_ARTISTS = "EgWKAQIgAWoQEBAQBRAJEAoQBBAVEA4QEQ=="
+M_ALBUMS = "EgWKAQIYAWoQEBAQBRAJEAoQBBAVEA4QEQ=="
+YT_ONLY_VIDEOS = "EgIQAQ=="
+MUSIC_TTL = 6 * 3600
+music_cache = {}          # (kind, args) -> (time, answer)
+music_lock = threading.Lock()
+LYRICS_UA = "TubeHaus (https://github.com/biolend83/tubehaus)"
+# pictures a music page may show; they come through here so the viewer's browser only talks to this server
+MUSIC_IMG_HOSTS = ("lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com")
+
+
+def yt_call(endpoint, body, music=False, hl="en", region="US", timeout=15):
+    client = dict(MUSIC_CLIENT if music else WEB_CLIENT, hl=hl, gl=region)
+    host = "music.youtube.com" if music else "www.youtube.com"
+    headers = {"Content-Type": "application/json", "User-Agent": BROWSER_UA}
+    if music:
+        headers.update({"Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"})
+    data = json.dumps({"context": {"client": client}, **body}).encode()
+    req = urllib.request.Request(f"https://{host}/youtubei/v1/{endpoint}?prettyPrint=false", data=data, headers=headers)
+    return json.loads(YT.open(req, timeout=timeout).read())
+
+
+def _first(o, key):
+    a = _all(o, key)
+    return a[0] if a else None
+
+
+# ---------- the built-in YouTube engine (in place of Invidious and invidious-companion) ----------
+# TubeHaus used to stand on Invidious (lists, video pages) and its companion (streams). This
+# section asks YouTube itself, the way the apps do (common/src/app/tubehaus/engine in the app
+# branch), and answers with Invidious' JSON, so the web page, the apps' server mode and the
+# rest of this file keep working unchanged:
+#   * lists (search, channels, playlists, comments, related videos) from the WEB client;
+#   * streams from VISIONOS (plain URLs to the end, no PO token), ANDROID_VR as a fallback;
+#   * the exact upload time, category and like count from WEB's own player answer (which has
+#     no streams any more, but still the page's details);
+#   * every stream, caption and picture through this server (and WARP): a stream only plays
+#     from the address it was given to, and the viewer's browser never talks to Google.
+# Every request carries a visitor identity, as a browser's cookie would; YouTube's bot wall is
+# tied to it, so when every player client is walled the identity is replaced once (at most twice
+# in six hours), then the WARP address.
+import gzip, math, random
+from concurrent.futures import ThreadPoolExecutor
+
+ENG_HL = env("HT_HL", "")                   # YouTube's language for texts ("3 days ago"); "" = the viewer's browser
+ENG_REGION = env("HT_REGION", "US")         # the default region of searches and topic pages
+ENG_POOL = ThreadPoolExecutor(16, thread_name_prefix="eng")
+HLS_WARM_POOL = ThreadPoolExecutor(4, thread_name_prefix="hls-warm")
+ENG_VISITOR = f"{STATE}/visitor.json"
+VIS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+IOS_PRODUCER_UA = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+VR_UA = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+# (context.client, X-YouTube-Client-Name, User-Agent), in the order they are tried. When YouTube
+# stops answering one, its version here is the first thing to update (the app's clients.json has
+# the same list and an automatic repair, android-app .github/workflows/engine-check.yml).
+ENG_PLAYERS = [
+    ({"clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
+      "osName": "visionOS", "osVersion": "26.5.23O471"}, 101, VIS_UA),
+    # YouTube Studio's iPhone app: plain URLs to the end, H.264/AAC up to 1080p (added in yt-dlp 2026-11)
+    ({"clientName": "IOS_PRODUCER", "clientVersion": "0.147.945", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+      "osName": "iPhone", "osVersion": "18.3.2.22D82"}, 92, IOS_PRODUCER_UA),
+    ({"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
+      "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}, 28, VR_UA),
+]
+ENG_WEB = dict(WEB_CLIENT, clientVersion="2.20260708.00.00")
+_vis = {"v": None}
+_vis_lk = threading.Lock()
+_vis_rerolls = []
+VID_RE = re.compile(r"[\w-]{11}")
+UC_RE = re.compile(r"UC[\w-]{22}")
+
+
+class EngError(Exception):
+    """YouTube refused or failed: code is the HTTP status to answer with"""
+    def __init__(self, msg, code=500):
+        super().__init__(msg)
+        self.code = code
+
+
+def _eng_fetch_visitor():
+    try:
+        d = it_call("visitor_id", {}, visitor=False)
+        v = (d.get("responseContext") or {}).get("visitorData")
+        if v:
+            jsave(ENG_VISITOR, {"visitorData": v, "at": int(time.time())})
+        return v
+    except Exception as ex:
+        log("engine", "visitor FAIL %s" % repr(ex)[:100])
+        return None
+
+
+def eng_visitor():
+    """the visitor identity in use: the saved one while it is under a week old, else a new one"""
+    v = _vis["v"]
+    if v:
+        return v
+    with _vis_lk:
+        if _vis["v"]:
+            return _vis["v"]
+        saved = jload(ENG_VISITOR, {})
+        v = saved.get("visitorData") if 0 <= time.time() - (saved.get("at") or 0) < 7 * 86400 else None
+        _vis["v"] = v or _eng_fetch_visitor()
+        return _vis["v"]
+
+
+def eng_reroll():
+    """a new visitor identity for a walled one; at most twice in six hours, so a walled network can't loop"""
+    with _vis_lk:
+        now = time.time()
+        _vis_rerolls[:] = [t for t in _vis_rerolls if now - t < 6 * 3600]
+        if len(_vis_rerolls) >= 2:
+            return False
+        v = _eng_fetch_visitor()
+        if not v:
+            return False
+        _vis_rerolls.append(now)
+        _vis["v"] = v
+        log("engine", "new visitor identity", every=0)
+        return True
+
+
+_it_idle = queue.LifoQueue()      # open connections to www.youtube.com, reused: a new one costs a TLS handshake through WARP
+
+
+def _it_conn(timeout):
+    try:
+        c = _it_idle.get_nowait()
+        c.timeout = timeout
+        if c.sock:
+            c.sock.settimeout(timeout)
+        return c, True
+    except queue.Empty:
+        pass
+    if YT_PROXY:
+        host, _, port = YT_PROXY.rpartition(":")
+        c = http.client.HTTPSConnection(host, int(port), timeout=timeout)
+        c.set_tunnel("www.youtube.com", 443)
+    else:
+        c = http.client.HTTPSConnection("www.youtube.com", 443, timeout=timeout)
+    return c, False
+
+
+def _it_post(path, data, headers, timeout):
+    """POST to www.youtube.com on a kept-open connection, the answer gzip'd (about a tenth of the bytes);
+    returns (status, body)"""
+    for attempt in range(2):
+        c, reused = _it_conn(timeout)
+        try:
+            c.request("POST", path, body=data, headers=dict(headers, **{"Accept-Encoding": "gzip"}))
+            r = c.getresponse()
+            body, status, enc = r.read(), r.status, (r.getheader("Content-Encoding") or "").lower()
+        except (http.client.HTTPException, OSError):
+            c.close()
+            if reused and attempt == 0:      # YouTube closed it while it sat idle: once more on a new one
+                continue
+            raise
+        if r.will_close or _it_idle.qsize() >= 8:
+            c.close()
+        else:
+            _it_idle.put(c)
+        return status, gzip.decompress(body) if enc == "gzip" else body
+    raise OSError("no connection")
+
+
+def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US", timeout=15, visitor=True):
+    """one InnerTube request (YouTube's own JSON API) through YT_PROXY; 429/503 wait 1-2 s, then 3-6 s"""
+    client = client or ENG_WEB
+    v = eng_visitor() if visitor else None
+    ctx = dict(client, hl=hl or "en", gl=gl or "US", userAgent=ua)
+    if v:
+        ctx["visitorData"] = v
+    headers = {"Content-Type": "application/json", "User-Agent": ua, "X-YouTube-Client-Name": str(cid),
+               "X-YouTube-Client-Version": client["clientVersion"], "Origin": "https://www.youtube.com",
+               "Referer": "https://www.youtube.com/", "Accept-Language": hl or "en"}
+    if v:
+        headers["X-Goog-Visitor-Id"] = v
+    data = json.dumps({"context": {"client": ctx}, **{k: x for k, x in body.items() if x is not None}}).encode()
+    path = "/youtubei/v1/%s?prettyPrint=false" % endpoint
+    for attempt in range(3):
+        try:
+            status, raw = _it_post(path, data, headers, timeout)
+        except (http.client.HTTPException, OSError) as e:
+            if rot_lock.locked():
+                # WARP is changing its address (a few seconds without a proxy): wait for it, not an error
+                with rot_lock:
+                    pass
+                continue
+            if attempt < 1:
+                continue
+            raise EngError("No connection to YouTube (%s)" % repr(e)[:80], 502)
+        if status in (429, 503) and attempt < 2:
+            time.sleep(random.uniform(1, 2) if attempt == 0 else random.uniform(3, 6))
+            continue
+        if status in (400, 404):
+            raise EngError("YouTube didn't find that", 404)
+        if status >= 300:
+            raise EngError("YouTube answered %d" % status, 502)
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise EngError("YouTube sent something that isn't JSON", 502)
+    raise EngError("YouTube is busy", 502)
