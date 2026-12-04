@@ -3895,6 +3895,34 @@ def eng_tv(vid):
     return d
 
 
+def eng_age_ytdlp(vid):
+    """an age-restricted video: yt-dlp's embedded-player client still gets the file with picture and sound together
+    (360p) without signing in (#262). A player answer of that shape, or None (no yt-dlp, or it got nothing)"""
+    import shutil
+    yt = shutil.which(YTDLP) or (YTDLP if os.path.exists(YTDLP) else "")
+    if not yt:
+        return None
+    out = subprocess.run([yt] + (["--proxy", "http://" + YT_PROXY] if YT_PROXY else []) + [
+        "--extractor-args", "youtube:player_client=web_embedded", "--no-warnings", "-j", "https://www.youtube.com/watch?v=" + vid],
+        capture_output=True, text=True, timeout=120, env={**os.environ, "PATH": os.environ.get("PATH", "") + ":/usr/local/bin"})
+    try:
+        info = json.loads(out.stdout)
+    except ValueError:
+        return None
+    fs = [f for f in info.get("formats") or [] if (f.get("protocol") or "").startswith("http") and str(f.get("format_id", "")).isdigit()
+          and f.get("vcodec") not in (None, "none") and f.get("acodec") not in (None, "none") and f.get("url")]
+    if not fs:
+        return None
+    sd = {"formats": [{"itag": int(f["format_id"]), "url": f["url"], "quality": "medium", "qualityLabel": "%sp" % (f.get("height") or 360),
+                       "mimeType": 'video/%s; codecs="%s, %s"' % (f.get("ext") or "mp4", f.get("vcodec"), f.get("acodec")),
+                       "width": f.get("width"), "height": f.get("height"), "fps": f.get("fps") or 30, "bitrate": int((f.get("tbr") or 0) * 1000),
+                       "contentLength": str(f.get("filesize") or ""), "audioQuality": "AUDIO_QUALITY_LOW"} for f in fs]}
+    vd = {"videoId": vid, "title": info.get("title") or "", "author": info.get("channel") or info.get("uploader") or "",
+          "channelId": info.get("channel_id") or "", "lengthSeconds": str(int(info.get("duration") or 0)),
+          "viewCount": str(info.get("view_count") or 0), "shortDescription": info.get("description") or "", "keywords": info.get("tags") or []}
+    return {"playabilityStatus": {"status": "OK"}, "streamingData": sd, "videoDetails": vd}
+
+
 def eng_loudness(*answers):
     """how many dB louder than YouTube's target (-14 LKFS) the video is (negative: quieter), from the first
     player answer that says; None when none does. Players turn a loud one down by this much (loudness matching)."""
@@ -4042,6 +4070,17 @@ def eng_video(vid, hl="", gl="", fast=False):
             d, client = tv, "TVHTML5"
             if not d.get("videoDetails") and web.get("videoDetails"):
                 d["videoDetails"] = web["videoDetails"]
+    # age-restricted: what the embedded player gets (yt-dlp's web_embedded client), one 360p file
+    if not client and age_gated(reason):
+        try:
+            age = eng_age_ytdlp(vid)
+        except Exception as ex:
+            age = None
+            log("engine", "video %s AGE FAIL %s" % (vid, repr(ex)[:120]), t0, every=0)
+        if age:
+            d, client = age, "WEB_EMBEDDED"
+            if web.get("videoDetails"):
+                d["videoDetails"] = {**d["videoDetails"], **{k: v for k, v in web["videoDetails"].items() if v}}
     try:
         nx = {} if fast and not fn.done() else fn.result()
     except Exception:
