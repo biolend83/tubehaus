@@ -166,6 +166,8 @@
       <form id="f" novalidate>
         <label class="f" for="HT_NAME">${$t("서버 이름 (비우면 TubeHaus)")}${fx("HT_NAME")}</label>
         <input id="HT_NAME" maxlength="600" value="${esc(V.HT_NAME)}"${dis("HT_NAME")}>
+        <label class="f" for="HT_LOGO">${$t("로고 그림 주소 (비우면 집 모양)")}${fx("HT_LOGO")}</label>
+        <input id="HT_LOGO" maxlength="500" placeholder="https://…/logo.png" value="${esc(V.HT_LOGO)}"${dis("HT_LOGO")}>
 
         <h2>${$t("누가 쓰나요")}</h2>
         <label class="chk"><input id="HT_ACCOUNTS" type="checkbox"${on("HT_ACCOUNTS")}${dis("HT_ACCOUNTS")}><span>${$t("계정으로 로그인")}${fx("HT_ACCOUNTS")}<small>${$t("한 사람에 계정 하나씩, 구독과 기록이 따로예요.")}</small></span></label>

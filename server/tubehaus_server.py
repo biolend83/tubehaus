@@ -38,7 +38,7 @@ except (ImportError, OSError, AttributeError):
 # The settings a server's owner changes on its settings page (/y/server.html), kept in STATE/config.json.
 # A value in the environment (.env, docker-compose.yml) wins over the page's and shows there as fixed.
 SETTING_KEYS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_MAX_ACCOUNTS", "HT_GUESTS", "HT_SAVED_MAX_GB", "HT_MAX_HEIGHT",
-                "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LINKS", "HT_SUB_LANG", "HT_WHISPER_LANG",
+                "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LOGO", "HT_LINKS", "HT_SUB_LANG", "HT_WHISPER_LANG",
                 "HT_OIDC_ISSUER", "HT_OIDC_CLIENT_ID", "HT_OIDC_CLIENT_SECRET", "HT_OIDC_NAME", "HT_OIDC_ONLY")
 _CFG = {}
 
@@ -162,10 +162,15 @@ def _links(raw):
     return out[:12]
 
 
+def _logo(v):
+    v = str(v or "").strip()
+    return v[:500] if re.match(r"(?i)^(https?://\S+|/(?!/)\S*)$", v) else ""
+
+
 def _read_settings():
     """the settings (environment, else the settings page's config.json, else the default)"""
     global SUB_LANG, WHISPER_LANG, SAVED_MAX_GB, PUBLIC_MODE, MAX_VIEWERS, RATE_PER_MIN, MAX_HEIGHT, ACCOUNTS, \
-        MAX_ACCOUNTS, GUESTS, NAME, LINKS
+        MAX_ACCOUNTS, GUESTS, NAME, LOGO, LINKS
     SUB_LANG = env("HT_SUB_LANG", "en")         # default target of translated subtitles (the app asks for its own language)
     WHISPER_LANG = env("HT_WHISPER_LANG", "auto")
     # videos kept on the server (#126): saved once, they play from here on every device; at most HT_SAVED_MAX_GB
@@ -189,6 +194,8 @@ def _read_settings():
     GUESTS = ACCOUNTS and env("HT_GUESTS", "0") == "1" and not PUBLIC_MODE
     # The instance's own name in the page title and menu (empty = TubeHaus, in the visitor's language)
     NAME = _name(env("HT_NAME", ""))
+    # the instance's own logo in the header instead of the house: an image address (https://... or /path)
+    LOGO = _logo(env("HT_LOGO", ""))
     LINKS = _links(env("HT_LINKS", ""))
 
 
@@ -7176,6 +7183,11 @@ def _setting_value(k, v):
         if v and not _links(v) and v != "[]":
             raise ValueError("The menu links aren't readable")
         return v[:6000]
+    if k == "HT_LOGO":
+        v = str(v).strip()
+        if v and not _logo(v):
+            raise ValueError("The logo is a picture's address, https://... or /path")
+        return v[:500]
     if k in ("HT_SUB_LANG", "HT_WHISPER_LANG"):
         v = str(v).strip()
         if v and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?|auto", v):
@@ -7653,7 +7665,7 @@ def health():
             "warp_rotations_30min": len([t for t in rot_hist if now - t < 1800]),
             "live_captions": bool(LIVECC_ENGINES), "live_caption_engines": list(LIVECC_ENGINES), "public": PUBLIC_MODE,
             "max_height": MAX_HEIGHT or None, "viewers": len([1 for t in list(viewers.values()) if now - t < 180]),
-            "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "links": LINKS,
+            "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "logo": LOGO or None, "links": LINKS,
             "sso": OIDC_NAME if OIDC else None, "app_sign_in": ACCOUNTS, "guests": GUESTS, "keep_on_server": not PUBLIC_MODE, "version": VERSION,
             "setup": setup["needed"]}
 

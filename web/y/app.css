@@ -40,6 +40,7 @@ img { display: block; }
 .m-start { display: flex; align-items: center; gap: 16px; flex: none; }
 .logo { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 2px; }
 .logo-ic { width: 29px; height: 20px; }
+.logo-ic.logo-own { width: auto; max-width: 96px; height: 24px; object-fit: contain; }
 .logo span { font-size: 20px; font-weight: 700; letter-spacing: -1px; }
 .logo sup { font-size: 10px; color: var(--fg2); margin: -14px 0 0 2px; }
 .m-center { flex: 0 1 728px; display: flex; align-items: center; gap: 8px; margin: 0 40px; }

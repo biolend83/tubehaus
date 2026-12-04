@@ -63,6 +63,7 @@ export default {
  "손님의 구독과 기록은 그 브라우저에만 남아요": "Misafirlerin abonelikleri ve geçmişi yalnızca kendi tarayıcılarında tutulur",
  "설정 비밀번호": "Ayar şifresi",
  "서버 이름 (비우면 TubeHaus)": "Sunucu adı (boş: TubeHaus)",
+ "로고 그림 주소 (비우면 집 모양)": "Logo resminin adresi (boş: ev)",
  "시작하기": "Başla",
  "이 서버의 설정을 바꿀 때 물어봐요 (8자 이상)": "Bu sunucunun ayarları değiştirilirken sorulur (en az 8 karakter)",
  "비워 두면 이 서버를 열 수 있는 사람은 누구나 설정을 바꿀 수 있어요": "Boş bırakılırsa bu sunucuyu açabilen herkes ayarları değiştirebilir",

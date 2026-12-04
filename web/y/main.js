@@ -1,5 +1,5 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
-import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, SERVER_VERSION, GUEST, toGate } from "./util.js";
+import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, GUEST, toGate } from "./util.js";
 import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
@@ -22,6 +22,14 @@ modeReady.then(() => {
   for (const a of document.querySelectorAll(".logo[aria-label]")) a.setAttribute("aria-label", siteName());
   // the header logo shows the instance's name too (HT_NAME, or the name set in Server settings)
   for (const s of document.querySelectorAll(".logo > span")) s.textContent = siteName();
+  // and its own picture (HT_LOGO) in place of the house
+  if (LOGO) for (const ic of document.querySelectorAll(".logo > .logo-ic")) {
+    const img = document.createElement("img");
+    img.className = "logo-ic logo-own";
+    img.alt = "";
+    img.src = LOGO;
+    ic.replaceWith(img);
+  }
   if (SERVER_VERSION && !document.querySelector("#guide .g-ver")) {
     const v = document.createElement("div");
     v.className = "g-ver";

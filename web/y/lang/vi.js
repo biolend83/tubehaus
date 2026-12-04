@@ -63,6 +63,7 @@ export default {
  "손님의 구독과 기록은 그 브라우저에만 남아요": "Kênh đăng ký và lịch sử của khách chỉ lưu trong trình duyệt của họ",
  "설정 비밀번호": "Mật khẩu cài đặt",
  "서버 이름 (비우면 TubeHaus)": "Tên máy chủ (để trống: TubeHaus)",
+ "로고 그림 주소 (비우면 집 모양)": "Địa chỉ ảnh logo (trống: hình ngôi nhà)",
  "시작하기": "Bắt đầu",
  "이 서버의 설정을 바꿀 때 물어봐요 (8자 이상)": "Sẽ hỏi khi đổi cài đặt của máy chủ này (từ 8 ký tự)",
  "비워 두면 이 서버를 열 수 있는 사람은 누구나 설정을 바꿀 수 있어요": "Để trống thì ai mở được máy chủ này cũng đổi được cài đặt",

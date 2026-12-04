@@ -179,6 +179,7 @@ export let SERVER_MAX_H = Infinity;     // the operator's quality cap (HT_MAX_HE
 // the instance's own name (HT_NAME) and extra menu links (HT_LINKS)
 let NAME = "";
 export let LINKS = [];
+export let LOGO = "";   // HT_LOGO: the instance's own picture in place of the house
 // the server's live-caption engines (health), e.g. ["whisper", "sensevoice"]: one track each on a live stream
 export let LIVE_CC_ENGINES = [];
 // the server's release (health), shown at the end of the menu so a self-hoster can tell what runs
@@ -196,6 +197,7 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     SERVER_MAX_H = +h.max_height || Infinity;
     NAME = typeof h.name === "string" || (h.name && typeof h.name === "object") ? h.name : "";
     LINKS = Array.isArray(h.links) ? h.links : [];
+    LOGO = typeof h.logo === "string" ? h.logo : "";
     SERVER_VERSION = typeof h.version === "string" ? h.version : "";
     KEEP = !!h.keep_on_server;
     LIVE_CC_ENGINES = Array.isArray(h.live_caption_engines) ? h.live_caption_engines : h.live_captions ? ["whisper"] : [];

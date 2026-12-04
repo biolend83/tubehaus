@@ -1010,6 +1010,7 @@ Running one? [Add it here](https://github.com/biolend83/tubehaus/issues/new?temp
 | `HT_OIDC_NAME`, `HT_OIDC_ONLY`, `HT_OIDC_SCOPES` | `SSO`, `0`, `openid profile email` | the button's name ("Continue with …"), `1` = no passwords at all, the scopes asked for |
 | `HT_PUBLIC_PROXIES` | `0` | proxies with public addresses in front of your own (they can't be told from visitors); see [Security](#security) |
 | `HT_MAX_BODY_MB` | `64` | largest request body (YouTube history imports) |
+| `HT_LOGO` (`TUBEHAUS_LOGO`) | empty | a picture's address (`https://…` or `/path`) shown in the header in place of the house; also on the server's settings page |
 | `HT_NAME`, `HT_LINKS` (`TUBEHAUS_NAME`, `TUBEHAUS_LINKS`) | empty | your instance's own name, and extra side-menu links as JSON `[{"name": "…", "url": "https://…"}]` (or `/path`; a `.apk` link downloads). Any name can be one per language, `{"ko": "홈튜브", "en": "HomeTube"}`: visitors see theirs, else English |
 
 </details>

@@ -63,6 +63,7 @@ export default {
  "손님의 구독과 기록은 그 브라우저에만 남아요": "Abos und Verlauf von Gästen bleiben nur in ihrem Browser",
  "설정 비밀번호": "Einstellungs-Passwort",
  "서버 이름 (비우면 TubeHaus)": "Servername (leer: TubeHaus)",
+ "로고 그림 주소 (비우면 집 모양)": "Adresse des Logo-Bilds (leer: das Haus)",
  "시작하기": "Los geht's",
  "이 서버의 설정을 바꿀 때 물어봐요 (8자 이상)": "Wird beim Ändern der Server-Einstellungen abgefragt (mind. 8 Zeichen)",
  "비워 두면 이 서버를 열 수 있는 사람은 누구나 설정을 바꿀 수 있어요": "Leer gelassen kann jeder, der diesen Server öffnen kann, die Einstellungen ändern",

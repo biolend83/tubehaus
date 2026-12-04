@@ -55,6 +55,7 @@ services:
       HT_MAX_HEIGHT: ${TUBEHAUS_MAX_HEIGHT:-}
       HT_RATE_PER_MIN: ${TUBEHAUS_RATE_PER_MIN:-}
       HT_NAME: ${TUBEHAUS_NAME:-}
+      HT_LOGO: ${TUBEHAUS_LOGO:-}
       HT_LINKS: ${TUBEHAUS_LINKS:-}
     volumes:
       - tubehaus-data:/data
