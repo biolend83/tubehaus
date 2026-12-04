@@ -14,10 +14,11 @@
 //                              plays (from the pieces seen, else the bitrate), so a jump far ahead does not
 //                              wait for everything before it.
 //
-// The token: YouTube's own BotGuard challenge from its home page, run in JSDOM, its integrity token from
-// YouTube's /api/jnn, minted for the video id. No account, no cookies (as googlevideo's downloader example
-// does it). About half the minters JSDOM gives are turned down; YouTube says so in its first answer
-// (protection status 2 instead of 1), so a turned-down one is replaced at once and a good one kept.
+// The token: YouTube's own BotGuard challenge from its home page, minted for the video id. No account, no
+// cookies. With Chrome or Chromium on the machine (HT_SABR_CHROME, or found in the usual places) it runs in a
+// headless browser as YouTube's page runs it, and its tokens are trusted at once. Without one it runs in JSDOM
+// with its integrity token from YouTube's /api/jnn (as googlevideo's downloader example does it): such tokens
+// play for a visitor YouTube already trusts, but for a new one YouTube stops after about 70 seconds.
 //
 // The npm libraries (jsdom, bgutils-js, googlevideo: MIT) are bundled in vendor.mjs, so nothing is
 // downloaded when this runs (see build-vendor.mjs). yt-dlp's EJS solver (server/ejs, Unlicense) solves n.
@@ -69,11 +70,87 @@ async function makeMinter() {
   const m = await WebPoMinter.create({ integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken }, webPoSignalOutput);
   return { m, at: Date.now(), ttl: (estimatedTtlSecs || 3600) * 1000, good: false };
 }
+// A browser's BotGuard, when Chrome or Chromium is on the machine. JSDOM's tokens are only "pending" for a new
+// visitor (protection status 2), and YouTube then stops after about 70 seconds of the video. In a real browser,
+// as YouTube's own page does it: BotGuard's answer bound to the home page's challenge, sent to att/log, which
+// hands back the integrity token. Headless, with the browser's ordinary user agent ("HeadlessChrome" is refused).
+const CHROME = Deno.env.get("HT_SABR_CHROME") ?? ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/google-chrome",
+  "C:/Program Files/Google/Chrome/Application/chrome.exe"].find((p) => { try { return Deno.statSync(p).isFile; } catch { return false; } });
+const CHROME_PID = DIR + "-chrome.pid";
+let chrome = null;   // {proc, ws, call}
+const SETUP = `(async () => {
+  const html = await (await fetch("/", { credentials: "omit" })).text();
+  const i = html.indexOf("ytcfg.set({"), cfg = i < 0 ? {} : JSON.parse(html.slice(i + 10, html.indexOf("});", i) + 1));
+  window.yt = { config_: cfg };
+  const a0 = html.indexOf("window.ytAtN({"); if (a0 < 0) throw new Error("no BotGuard challenge");
+  let R = (0, eval)("(" + html.slice(a0 + 13, html.indexOf("',})", a0) + 3) + ")").R; if (typeof R === "string") R = JSON.parse(R);
+  const ch = R.bgChallenge, challenge = R.challenge;
+  if (!window[ch.globalName]) await new Promise((ok, no) => { const el = document.createElement("script");
+    el.src = "https:" + ch.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue; el.onload = ok; el.onerror = () => no(new Error("BotGuard script")); document.head.appendChild(el); });
+  const snap = await new Promise((ok) => window[ch.globalName].a(ch.program, (s) => ok(s), true, undefined, () => {}, [[], []]));
+  const out = [];
+  const resp = await new Promise((ok) => snap(ok, [{ e: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", c: challenge }, undefined, out, undefined]));
+  const vd = cfg.VISITOR_DATA || "", ver = cfg.INNERTUBE_CLIENT_VERSION || "2.20261202.10.00";
+  const j = await (await fetch("/youtubei/v1/att/log?prettyPrint=false", { method: "POST", credentials: "omit",
+    headers: { "Content-Type": "application/json", "X-Goog-Visitor-Id": vd, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver },
+    body: JSON.stringify({ context: { client: { hl: "en", gl: "US", visitorData: vd, clientName: "WEB", clientVersion: ver, platform: "DESKTOP" } },
+      challenge, engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", webResponse: resp, returnIntegrityToken: true }) })).json();
+  const t = j.integrityToken; if (!t || !t.integrityToken) throw new Error("no integrity token");
+  const it = Uint8Array.from(atob(t.integrityToken.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const m = await out[0](it); if (typeof m !== "function") throw new Error("no minter");
+  window.__thMint = async (id) => { const b = await m(new TextEncoder().encode(id)); let s = ""; for (const x of b) s += String.fromCharCode(x);
+    return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, ""); };
+  return t.estimatedTtlSecs || 3600;
+})()`;
+async function startChrome() {
+  // one left by a helper that did not end cleanly holds the profile: ended, if it is still that browser
+  try { const old = +(await Deno.readTextFile(CHROME_PID));
+    if (old && (await Deno.readTextFile(`/proc/${old}/cmdline`)).includes(DIR + "-chrome")) Deno.kill(old, "SIGKILL"); } catch { /* none left */ }
+  const l = Deno.listen({ hostname: "127.0.0.1", port: 0 }); const port = l.addr.port; l.close();
+  const proc = new Deno.Command(CHROME, { args: ["--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + DIR + "-chrome",
+    "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-extensions", "--disable-sync", "--disable-gpu",
+    ...(Deno.uid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], stdin: "null", stdout: "null", stderr: "null" }).spawn();
+  await Deno.writeTextFile(CHROME_PID, String(proc.pid)).catch(() => {});
+  let url = null;
+  for (let i = 0; i < 100 && !url; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    try { url = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page")?.webSocketDebuggerUrl; } catch { /* not up yet */ }
+  }
+  if (!url) { try { proc.kill("SIGKILL"); } catch { /* gone */ } throw new Error("browser did not start"); }
+  const ws = new WebSocket(url); let id = 0; const wait = new Map();
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("browser socket")); });
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } };
+  const c = { proc, ws };
+  ws.onclose = () => { if (chrome === c) chrome = null; try { proc.kill("SIGKILL"); } catch { /* gone */ } };
+  c.call = (method, params = {}, ms = 30e3) => new Promise((ok, no) => { const n = ++id; wait.set(n, ok); ws.send(JSON.stringify({ id: n, method, params }));
+    setTimeout(() => { if (wait.delete(n)) no(new Error(method + " timed out")); }, ms); });
+  c.ev = async (expr, ms) => { const r = await c.call("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }, ms);
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
+  const ua = String(await c.ev("navigator.userAgent")).replace("HeadlessChrome", "Chrome");
+  await c.call("Emulation.setUserAgentOverride", { userAgent: ua });
+  return c;
+}
+async function browserMinter() {
+  if (!chrome) chrome = await startChrome();
+  const c = chrome;
+  try {
+    await c.call("Page.navigate", { url: "https://www.youtube.com/robots.txt" });
+    for (let i = 0; i < 100; i++) { await new Promise((r) => setTimeout(r, 100)); if (await c.ev("location.href === 'https://www.youtube.com/robots.txt' && document.readyState === 'complete'").catch(() => false)) break; }
+    const ttl = await c.ev(SETUP, 60e3);
+    const mintStr = (id) => c.ev("window.__thMint(" + JSON.stringify(id) + ")");
+    const m = { mintAsWebsafeString: mintStr, mint: async (id) => Uint8Array.from(atob((await mintStr(id)).replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)) };
+    return { m, at: Date.now(), ttl: ttl * 1000, good: false, browser: true };
+  } catch (e) { try { c.ws.close(); } catch { /* closed */ } if (chrome === c) chrome = null; throw e; }
+}
+globalThis.addEventListener("unload", () => { try { chrome?.proc.kill("SIGKILL"); } catch { /* gone */ } });
+for (const s of ["SIGTERM", "SIGINT"]) try { Deno.addSignalListener(s, () => { try { chrome?.proc.kill("SIGKILL"); } catch { /* gone */ } Deno.exit(0); }); } catch { /* not on this system */ }
+
 async function getMinter() {
   if (minter && Date.now() - minter.at < minter.ttl * 0.8) return minter;
   if (!minting) {
     const t = Date.now();
-    minting = makeMinter().then((m) => { minter = m; log("token minter ready", Date.now() - t, "ms"); return m; })
+    const make = CHROME ? () => browserMinter().catch((e) => { log("browser token failed, JSDOM instead:", String(e?.message || e)); return makeMinter(); }) : makeMinter;
+    minting = make().then((m) => { minter = m; log("token minter ready", m.browser ? "(browser)" : "(JSDOM)", Date.now() - t, "ms"); return m; })
       .finally(() => { minting = null; });
   }
   return minting;
