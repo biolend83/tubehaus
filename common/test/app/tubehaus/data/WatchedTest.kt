@@ -224,7 +224,7 @@ class WatchedTest {
             assertEquals("Отмечено как непросмотренное", tr("Marked as not watched"))
 
             val keys = listOf("Mark as watched", "Mark as not watched", "Marked as watched", "Marked as not watched", "Watched")
-            for (lang in listOf("ko", "es", "ja", "de", "zh", "pt", "fr", "ru", "hi", "id", "tr", "bn", "uk")) {
+            for (lang in listOf("ko", "es", "ja", "de", "zh", "pt", "fr", "ru", "hi", "id", "tr", "bn", "uk", "pl")) {
                 L.lang = lang
                 for (key in keys) {
                     val localized = tr(key)
