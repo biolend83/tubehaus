@@ -1,9 +1,6 @@
 package app.tubehaus.ui
 
-import app.tubehaus.engine.Net
 import app.tubehaus.data.Store
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
 import androidx.compose.ui.draw.alpha
@@ -21,23 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +36,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import app.tubehaus.data.Settings
 import app.tubehaus.data.Transfer
-import app.tubehaus.rec.Learn
-import app.tubehaus.rec.Profiles
-import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListScope
@@ -64,27 +48,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.border
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 
@@ -869,19 +848,6 @@ private fun SettingsRows(
     }
 }
 
-/** a grey explanation under a setting */
-@Composable
-private fun Note(text: String) {
-    if (LocalPlatform.current.tv) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        return
-    }
-    // the web's .sx-note: a lighter box inside the card
-    Text(text, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 12.dp))
-}
-
 /**
  * Everyone who uses the app on this device, each with their own library, recommendations, settings
  * and TubeHaus server login. A tap switches; "Add a person" starts someone with an empty library.
@@ -928,407 +894,4 @@ private fun PeopleItems(app: AppState) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
     }
-}
-
-/** Not connected: one line that opens [ServerDialog]. Connected: where, how the last sync went, sync now, disconnect. */
-@Composable
-private fun ServerItems(app: AppState, open: () -> Unit) {
-    val s by app.store.settings.state.collectAsState()
-    val problem by app.sync.problem.collectAsState()
-    val at by app.sync.syncedAt.collectAsState()
-    if (s.server.isEmpty()) {
-        SItem(tr("Connect to a TubeHaus server"),
-            tr("Share subscriptions, history and playlists with TubeHaus on your own server and your other devices"), open)
-        return
-    }
-    Column {
-        val status = when {
-            !problem.isNullOrEmpty() -> serverProblem(problem!!)
-            at > 0 -> tr("Synced at {t}").replace("{t}", Sys.shortTime(at))
-            else -> tr("Syncing…")
-        }
-        SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")), status, open)
-        Toggle(tr("Play videos through the server"), tr("Off: videos come straight from YouTube to this device, and the server keeps only your library in sync"), s.serverPlayback) { b ->
-            app.store.settings.update { it.copy(serverPlayback = b) }
-        }
-        SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
-            app.sync.refreshSoon()
-        }
-        SItem(tr("Disconnect"), tr("This device keeps its copy of the library")) { app.sync.disconnect() }
-    }
-}
-
-internal fun serverProblem(code: String) = when (code) {
-    "address" -> tr("That doesn't look like a web address")
-    "login" -> tr("The user name or password is wrong")
-    "public" -> tr("This is a public instance: it keeps libraries in each browser, so there is nothing to sync")
-    "notTubeHaus" -> tr("No TubeHaus server answered there")
-    "noBrowserSignIn" -> tr("This server has no accounts, or is older than 1.6.5: use the user name and password")
-    "expired" -> tr("Nobody pressed Allow in time. Try again")
-    "cert" -> tr("The server's certificate isn't trusted. Add its CA certificate with Add certificate")
-    "badId" -> tr("Something went wrong")
-    else -> tr("Couldn't reach the server") + (code.substringAfter("network: ", "").takeIf { it.isNotEmpty() }?.let { "\n($it)" } ?: "")
-}
-
-@Composable
-private fun ServerDialog(app: AppState, close: () -> Unit) {
-    val s = app.store.settings.value
-    var address by remember { mutableStateOf(s.server) }
-    var user by remember { mutableStateOf(s.serverUser) }
-    var pass by remember { mutableStateOf(s.serverPass) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var browser by remember { mutableStateOf<Pair<String, String>?>(null) }      // the page and its code, while waiting
-    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) close() },
-        title = { Text(tr("TubeHaus server")) },
-        text = {
-            // scrolls: on a TV the browser sign-in (single sign-on, nothing to type with the remote) is further down (#185)
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(tr("The address of your TubeHaus server (the web version). Your subscriptions, history and playlists from here are added to it, and from then on both stay the same."),
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
-                    placeholder = { Text("tube.example.com") })
-                Text(tr("If the server asks for a login:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("User name")) })
-                PasswordField(app, pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 4.dp))
-                if (Net.customCerts) {
-                val live = app.store.settings.state.collectAsState().value
-                Text(tr("Custom certificates (internal / local SSL):"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                Text(tr("{n} certificate(s) trusted for this server").replace("{n}", live.serverCerts.size.toString()),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp))
-                Row(Modifier.padding(top = 4.dp)) {
-                    TextButton(onClick = {
-                        app.platform.openTextFile { text ->
-                            if (text != null && text.isNotBlank()) {
-                                app.store.settings.update { it.copy(serverCerts = it.serverCerts + text) }
-                                app.toast(tr("Certificate added"))
-                            }
-                        }
-                    }) { Text(tr("Add certificate")) }
-                    if (live.serverCerts.isNotEmpty()) TextButton(onClick = {
-                        app.store.settings.update { it.copy(serverCerts = emptyList()) }
-                        app.toast(tr("Certificates cleared"))
-                    }) { Text(tr("Clear")) }
-                }
-                }
-                Text(tr("Or, for single sign-on (Authentik, ...) or to type nothing here:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                val b = browser
-                if (b == null) {
-                    TextButton(enabled = !busy && address.isNotBlank(), onClick = {
-                        busy = true; error = null
-                        job = app.scope.launch {
-                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app")) { url, code ->
-                                browser = url to code
-                                app.platform.openExternal(url)
-                            }
-                            busy = false; browser = null
-                            if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
-                        }
-                    }) { Text(tr("Sign in with the browser")) }
-                } else {
-                    Text(tr("Sign in on the page that opened and press Allow. On a TV, open this on your phone:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(b.first, style = MaterialTheme.typography.bodySmall, color = Blue, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    Text(tr("Code") + ": " + b.second, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-                }
-                error?.let { Text(serverProblem(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = !busy && address.isNotBlank(), onClick = {
-                busy = true; error = null
-                app.scope.launch {
-                    val e = app.sync.connect(address, user, pass)
-                    busy = false
-                    if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
-                }
-            }) { Text(if (busy) tr("Connecting…") else tr("Connect")) }
-        },
-        dismissButton = { TextButton(enabled = !busy || browser != null, onClick = { job?.cancel(); close() }) { Text(tr("Cancel")) } },
-    )
-}
-
-/**
- * A password box that takes keys as typed: on the desktop the input method is off while it has
- * the focus (with a Korean one on, a letter only arrived with the next key), and phones show
- * their password keyboard, without suggestions.
- */
-@Composable
-private fun PasswordField(app: AppState, value: String, onChange: (String) -> Unit, modifier: Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(focused) {
-        // after the text field has started its own input, which turns the input method back on
-        if (focused) { delay(80); app.platform.plainKeys(true) } else app.platform.plainKeys(false)
-    }
-    DisposableEffect(Unit) { onDispose { app.platform.plainKeys(false) } }
-    OutlinedTextField(value, onChange, modifier.onFocusChanged { focused = it.isFocused }, singleLine = true,
-        placeholder = { Text(tr("Password")) }, visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
-}
-
-@Composable
-private fun Group(t: String) {
-    if (LocalPlatform.current.tv) Text(t, style = MaterialTheme.typography.titleSmall, color = Blue, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
-    else SectionLabel(t)
-}
-
-/** a setting's name in bold and what it does in grey under it (the web's .sx-tx) */
-@Composable
-private fun Words(title: String, sub: String, modifier: Modifier) {
-    Column(modifier) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        if (sub.isNotEmpty()) Text(sub, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
-    }
-}
-
-@Composable
-private fun SItem(title: String, sub: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-        Words(title, sub, Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
-private fun Toggle(title: String, sub: String, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) {
-    val tv = LocalPlatform.current.tv
-    Row(Modifier.fillMaxWidth().heightIn(min = if (tv) 0.dp else 60.dp).toggleable(on, enabled = enabled, role = Role.Switch) { set(it) }
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Words(title, sub, Modifier.weight(1f).padding(end = 12.dp))
-        // a TV: an "off" switch has to read as a switch on dark and black themes (it nearly vanished);
-        // elsewhere the web's switch, teal when on, a white knob on a grey track when off
-        Switch(on, null, enabled = enabled, colors = if (tv) SwitchDefaults.colors(
-            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-        ) else SwitchDefaults.colors(
-            checkedThumbColor = Color.White, checkedTrackColor = accent, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
-            uncheckedBorderColor = Color.Transparent,
-        ))
-    }
-}
-
-@Composable
-internal fun Choice(title: String, value: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val menu: @Composable () -> Unit = {
-        DropdownMenu(open, { open = false }) {
-            for ((k, label) in options) DropdownMenuItem(text = { Text(label) }, onClick = { open = false; pick(k) })
-        }
-    }
-    if (LocalPlatform.current.tv) {
-        Box { SItem(title, value) { open = true }; menu() }
-        return
-    }
-    // the web's .sx-sel: the name on the left, the value in a box on the right with a small arrow
-    val c = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val phone = LocalCompact.current || maxWidth < 560.dp
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable { open = true }.padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(end = 12.dp))
-        Box {
-            val box = RoundedCornerShape(12.dp)
-            Row(
-                Modifier.height(40.dp).widthIn(min = if (phone) 0.dp else 180.dp, max = if (phone) 170.dp else 260.dp).clip(box)
-                    .background(c.surfaceContainerHigh).border(1.dp, c.outline, box).padding(start = 14.dp, end = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = !phone))
-                Icon(Sym.KeyboardArrowDown.outline, null, Modifier.padding(start = 6.dp).size(18.dp), tint = c.onSurfaceVariant)
-            }
-            menu()
-        }
-    }
-    }
-}
-
-/**
- * A choice of a few, as the web's .sx-seg: the options side by side in a grey groove, the chosen
- * one raised. A phone stacks it under the name, each option sharing the width. A TV: [Choice].
- */
-@Composable
-private fun Seg(title: String, sel: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
-    if (LocalPlatform.current.tv) { Choice(title, options.firstOrNull { it.first == sel }?.second ?: options[0].second, options, pick); return }
-    val c = MaterialTheme.colorScheme
-    val dark = c.background.luminance() < 0.5f
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    // stacked under the name when there is little room (a phone, a narrow window)
-    val phone = LocalCompact.current || maxWidth < 560.dp
-    val groove: @Composable (Modifier) -> Unit = { m ->
-        Row(m.height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(c.onSurface.copy(alpha = 0.07f)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            for ((k, label) in options) {
-                val on = k == sel
-                val seg = RoundedCornerShape(10.dp)
-                val bg by animateColorAsState(if (!on) Color.Transparent else if (dark) Color.White.copy(alpha = 0.13f) else c.surfaceContainerHigh, tween(Motion.SHORT))
-                Box(
-                    (if (phone) Modifier.weight(1f) else Modifier).fillMaxHeight().heightIn(min = 34.dp)
-                        .then(if (on && !dark) Modifier.shadow(2.dp, seg) else Modifier)
-                        .tvClickable(seg, sink = 0.96f) { pick(k) }.clip(seg).background(bg)
-                        .padding(horizontal = if (phone) 4.dp else 14.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, fontSize = if (phone) 12.sp else 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (on) c.onSurface else c.onSurfaceVariant)
-                }
-            }
-        }
-    }
-    if (phone) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        groove(Modifier.padding(top = 10.dp).fillMaxWidth())
-    } else Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(end = 12.dp))
-        groove(Modifier)
-    }
-    }
-}
-
-/** Everything the recommenders learned, and a way to change or wipe it. */
-@Composable
-fun LearnedScreen(app: AppState) {
-    val t by app.store.taste.state.collectAsState()
-    val st by app.store.settings.state.collectAsState()
-    val parked by app.store.profiles.state.collectAsState()
-    val names = remember(st.profile, parked) { Profiles.names(app.store) }
-    var confirm by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf<String?>(null) }
-    var addingTopic by remember { mutableStateOf(false) }
-    Narrow {
-        LazyColumn(Modifier.fillMaxSize()) {
-            item { SectionTitle(tr("Profiles")) }
-            item {
-                Text(
-                    tr("Separate tastes, such as one for documentaries and one for music. What you watch teaches only the profile in use; switch it from Home."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            items(names, key = { "p:" + it }) { n ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(profileLabel(n), Modifier.weight(1f), maxLines = 1)
-                    if (n == st.profile) Text(tr("In use"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp))
-                    else TextButton(onClick = { Profiles.switch(app.store, n); app.rec.clearCache(); clearHome() }) { Text(tr("Use")) }
-                    Box {
-                        var menu by remember { mutableStateOf(false) }
-                        TextButton(onClick = { menu = true }) {
-                            androidx.compose.material3.Icon(Sym.MoreVert.fill, tr("More"), Modifier.size(18.dp))
-                        }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(tr("Export")) }, onClick = {
-                                menu = false
-                                val (file, bytes) = Profiles.export(app.store, n)
-                                app.platform.saveFile(file, "application/json", bytes) { ok -> if (ok) app.toast(tr("Saved")) }
-                            })
-                            if (n.isNotEmpty()) {
-                                DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; renaming = n })
-                                DropdownMenuItem(text = { Text(tr("Delete")) }, onClick = { menu = false; deleting = n })
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Row(Modifier.padding(horizontal = 8.dp)) {
-                    TextButton(onClick = { naming = true }) { Text(tr("New profile")) }
-                    TextButton(onClick = {
-                        app.platform.openTextFile { text ->
-                            if (text != null && importProfile(app, text) == null) app.toast(tr("This file isn't a TubeHaus profile"))
-                        }
-                    }) { Text(tr("Import a profile")) }
-                }
-            }
-            if (names.size > 1) item { SectionTitle(tr("Profile: {p}").replace("{p}", profileLabel(st.profile))) }
-            item {
-                Column(Modifier.padding(16.dp)) {
-                    Text(tr("What TubeHaus learned about you"), style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        tr("Worked out on this device from what you watch, how much of it, and what you like, skip or hide. Old tastes fade by themselves. Nothing here is sent anywhere."),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
-                    )
-                    TextButton(onClick = { confirm = true }) { Text(tr("Start over")) }
-                }
-            }
-            item { SectionTitle(tr("Channels")) }
-            val ch = t.ch.entries.sortedByDescending { it.value }
-            if (ch.isEmpty()) item { Empty(tr("Nothing yet")) }
-            items(ch.take(100), key = { "c" + it.key }) { (cid, score) ->
-                Score(t.names[cid] ?: cid, score, onClick = { app.go(Screen.Channel(cid, t.names[cid] ?: "")) }) {
-                    app.store.taste.update { x -> x.copy(ch = x.ch - cid) }
-                }
-            }
-            item { SectionTitle(tr("Topics")) }
-            // an interest of your own: it counts as strongly liked from the start
-            item { TextButton(onClick = { addingTopic = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Add a topic")) } }
-            val kw = t.kw.entries.sortedByDescending { it.value }
-            if (kw.isEmpty()) item { Empty(tr("Nothing yet")) }
-            items(kw.take(150), key = { "k" + it.key }) { (k, score) ->
-                Score(k, score, onClick = null) { app.store.taste.update { x -> x.copy(kw = x.kw - k) } }
-            }
-            if (t.hiddenChannels.isNotEmpty()) {
-                item { SectionTitle(tr("Channels you hid")) }
-                items(t.hiddenChannels, key = { "h$it" }) { cid ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t.names[cid] ?: cid, Modifier.weight(1f))
-                        TextButton(onClick = {
-                            app.store.taste.update { x -> x.copy(hiddenChannels = x.hiddenChannels - cid, ch = x.ch - cid) }
-                        }) { Text(tr("Show again")) }
-                    }
-                }
-            }
-        }
-    }
-    if (addingTopic) NameDialog(tr("Add a topic"), "", { addingTopic = false }) { name ->
-        val w = name.trim()
-        if (w.isNotEmpty()) { Learn.pickTopics(app.store, listOf(w)); app.rec.clearCache(); clearHome() }
-    }
-    if (naming) NameDialog(tr("New profile"), "", { naming = false }) { name ->
-        if (name in names) app.toast(tr("That name is already used"))
-        else { Profiles.switch(app.store, name); app.rec.clearCache(); clearHome() }
-    }
-    renaming?.let { old ->
-        NameDialog(tr("Rename"), old, { renaming = null }) { name ->
-            if (name != old && !Profiles.rename(app.store, old, name)) app.toast(tr("That name is already used"))
-        }
-    }
-    deleting?.let { n ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(tr("Delete the profile “{p}”?").replace("{p}", n)) },
-            text = { Text(tr("What it learned is forgotten. Your library stays.")) },
-            confirmButton = { TextButton(onClick = { Profiles.delete(app.store, n); app.rec.clearCache(); clearHome(); deleting = null }) { Text(tr("Delete")) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr("Cancel")) } },
-        )
-    }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text(tr("Forget everything TubeHaus learned?")) },
-        text = { Text(tr("Your subscriptions, history and playlists stay.")) },
-        confirmButton = { TextButton(onClick = { Learn.reset(app.store); app.rec.clearCache(); confirm = false }) { Text(tr("Start over")) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
-    )
-}
-
-@Composable
-private fun Score(label: String, score: Double, onClick: (() -> Unit)?, remove: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), maxLines = 1)
-        Box(Modifier.width(100.dp).height(6.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            Box(Modifier.fillMaxWidth((abs(score) / 10).toFloat().coerceIn(0.02f, 1f)).height(6.dp).background(if (score >= 0) Blue else Red))
-        }
-        TextButton(onClick = remove) { Text(tr("Forget")) }
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 }
