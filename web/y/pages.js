@@ -129,7 +129,7 @@ export async function topicShelves(box, key, alive) {
 }
 
 // a song rather than a video: a "- Topic" or VEVO channel, or a title that says it is one
-const MUSIC_TITLE = /official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm\/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio\]|뮤직\s*비디오|가사|歌詞|リリック/i;
+const MUSIC_TITLE = /official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm\/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio\]|뮤직\s*비디오|[[(]가사|歌詞|リリック/i;
 const isMusic = (v) => / - Topic$/.test(v.author) || /vevo/i.test(v.author) || /vevo/i.test(v.authorId) || MUSIC_TITLE.test(v.title);
 
 async function homeMix() {
