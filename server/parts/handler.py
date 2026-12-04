@@ -797,7 +797,7 @@ class H(BaseHTTPRequestHandler):
                     d = json.loads(body)
             except Exception as ex:
                 log("videos", "parse FAIL %d %s" % (code, repr(ex)[:100]), t0)
-            hl = urllib.parse.parse_qs(urllib.parse.urlsplit(key).query).get("hl", [""])[0]
+            hl = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(key).query)).get("hl", "")   # as vid_fetch reads it: the last one
             if VID_PREFETCH and not bot_walled() and isinstance(d, dict) and d.get("recommendedVideos"):
                 threading.Thread(target=vid_bg, args=(None, d, hl), name="vid-warm", daemon=True).start()
             m = re.match(r"/api/v1/videos/([\w-]{11})", key)
