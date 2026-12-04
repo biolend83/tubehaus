@@ -222,7 +222,10 @@ YT = urllib.request.build_opener(urllib.request.ProxyHandler(
     {"http": "http://" + YT_PROXY, "https": "http://" + YT_PROXY} if YT_PROXY else {}), _GoogleOnly())
 # YouTube's pictures, straight (not through YT_PROXY), with the same rule for redirects
 PIC = urllib.request.build_opener(_GoogleOnly())
-LIVE_ORIGIN = PUBLIC
+# inside live playlists the addresses start at the root: players resolve them against the address they asked,
+# so live still plays when HT_PUBLIC_URL doesn't match the address people open (it was absolute, and a server
+# reached by another name or left at the default http://localhost:8080 loaded forever)
+LIVE_ORIGIN = ""
 LIVE_BASE = LIVE_ORIGIN + "/api/p/live/s/"   # + base64url(segment url) + ".ts"; proxies re-decode %-escapes
 
 # ---------- /api/v1/videos cache ----------
@@ -338,7 +341,7 @@ def vid_fetch(key):
         d = None
     if isinstance(d, dict) and d.get("videoId"):
         if d.get("liveNow") and not d.get("hlsUrl"):
-            d["hlsUrl"] = "%s/api/p/live/%s.m3u8" % (LIVE_ORIGIN, d["videoId"])
+            d["hlsUrl"] = "%s/api/p/live/%s.m3u8" % (PUBLIC, d["videoId"])
             body = json.dumps(d, ensure_ascii=False).encode()
             log("videos", "hlsUrl injected %s %d" % (d["videoId"], code), t0, every=0)
         exact = exact_published(d)
@@ -8741,7 +8744,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as ex:
             log("live", "SABR %s FAIL %s" % (part, repr(ex)[:80]), t0, every=0)
             return self.send(502, {"error": "No live SABR stream"})
-        if vid is not None:                            # the master, asked at /api/p/live/<id>.m3u8: absolute addresses
+        if vid is not None:                            # the master, asked at /api/p/live/<id>.m3u8: addresses from the root
             b = re.sub(rb"(?m)^(media\.m3u8\?)", ("%s/api/p/live/sabr/" % LIVE_ORIGIN).encode() + rb"\1", b)
             b = b.replace(b'URI="media.m3u8?', ('URI="%s/api/p/live/sabr/media.m3u8?' % LIVE_ORIGIN).encode())
         self.send_response(200)
