@@ -186,8 +186,8 @@ Tiêu đề và hình thu nhỏ của [DeArrow](https://dearrow.ajay.app) do con
 </td>
 <td valign="top">
 
-**🌍 16 ngôn ngữ**<br>
-한국어 · English · 日本語 · 简体中文 · Español · Português · Français · Deutsch · Русский · हिन्दी · Bahasa Indonesia · Türkçe · বাংলা · Tiếng Việt · Polski · Українська. Lượt xem và ngày tháng tuân theo phong cách riêng của từng ngôn ngữ.
+**🌍 17 ngôn ngữ**<br>
+한국어 · English · 日本語 · 简体中文 · Español · Português · Français · Deutsch · Русский · हिन्दी · Bahasa Indonesia · Türkçe · বাংলা · Tiếng Việt · Polski · Українська · Italiano. Lượt xem và ngày tháng tuân theo phong cách riêng của từng ngôn ngữ.
 
 </td>
 </tr>

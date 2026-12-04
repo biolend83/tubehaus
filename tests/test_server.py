@@ -1462,7 +1462,8 @@ class Engine(unittest.TestCase):
         for text, n in (("1.2M views", 1200000), ("조회수 79만회", 790000), ("1,234 views", 1234), ("12万回視聴", 120000),
                         ("No views", 0), ("조회수 1.5억회", 150000000), ("1,5 mil visualizações", 1500),
                         ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
-                        ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000)):
+                        ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000),
+                        ("12.616 visualizzazioni", 12616), ("7,5K visualizzazioni", 7500), ("1,1\xa0Mln di visualizzazioni", 1100000)):
             self.assertEqual(ts.eng_count(text), n, text)
         self.assertIsNone(ts.eng_count(""))
 
@@ -1471,7 +1472,10 @@ class Engine(unittest.TestCase):
         for text, sec in (("3 days ago", 3 * 86400), ("3일 전", 3 * 86400), ("Streamed 2 weeks ago", 14 * 86400),
                           ("5분 전", 300), ("1年前", 365 * 86400), ("hace 2 horas", 7200),
                           ("2 дні тому", 2 * 86400), ("17 год тому", 17 * 3600), ("1 год назад", 365 * 86400),
-                          ("3 тижні тому", 21 * 86400), ("1 міс. тому", 30 * 86400), ("2 р. тому", 2 * 365 * 86400)):
+                          ("3 тижні тому", 21 * 86400), ("1 міс. тому", 30 * 86400), ("2 р. тому", 2 * 365 * 86400),
+                          ("20 ore fa", 20 * 3600), ("1 ora fa", 3600), ("1 giorno fa", 86400), ("Trasmesso in streaming 2 giorni fa", 2 * 86400),
+                          ("2 settimane fa", 14 * 86400), ("3 mesi fa", 90 * 86400), ("1 anno fa", 365 * 86400),
+                          ("2 h fa", 7200), ("1 g fa", 86400), ("2 gg fa", 2 * 86400)):
             self.assertEqual(now - ts.eng_ago(text, now), sec, text)
         self.assertEqual(ts.eng_ago("214M views"), 0)
 
