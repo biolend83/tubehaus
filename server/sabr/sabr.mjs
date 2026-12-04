@@ -15,14 +15,13 @@
 //                              wait for everything before it.
 //
 // The token: YouTube's own BotGuard challenge from its home page, minted for the video id. No account, no
-// cookies. With Chrome or Chromium on the machine (HT_SABR_CHROME, or found in the usual places) it runs in a
-// headless browser as YouTube's page runs it, and its tokens are trusted at once. Without one it runs in JSDOM
-// with its integrity token from YouTube's /api/jnn (as googlevideo's downloader example does it): such tokens
-// play for a visitor YouTube already trusts, but for a new one YouTube stops after about 70 seconds.
+// cookies. It runs as YouTube's page runs it (bound to the challenge, integrity token from att/log): in JSDOM
+// or with Chrome or Chromium on the machine (HT_SABR_CHROME, or found in the usual places) in a headless browser.
 //
 // The npm libraries (jsdom, bgutils-js, googlevideo: MIT) are bundled in vendor.mjs, so nothing is
 // downloaded when this runs (see build-vendor.mjs). yt-dlp's EJS solver (server/ejs, Unlicense) solves n.
-import { JSDOM, WebPoMinter, USER_AGENT, parseLooseJSON, SabrStream, buildSabrFormat } from "./vendor.mjs";
+import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor.mjs";
+import { makeJsdomMinter } from "./botguard.mjs";
 import vm from "node:vm";
 
 const PORT = +(Deno.env.get("HT_SABR_PORT") || 3033);
@@ -40,56 +39,12 @@ for await (const e of Deno.readDir(DIR)) await Deno.remove(DIR + "/" + e.name).c
 
 // ---------------------------------------------------------------- the token
 // One minter (BotGuard) for many tokens, made again before its integrity token runs out or when YouTube
-// turned its token down. `good` once YouTube took one of its tokens.
-// Without a browser, BotGuard runs in JSDOM the way YouTube's page runs it: its answer bound to the home
-// page's challenge and sent to att/log. YouTube judges each answer afresh, and now and then it gives a
-// longer integrity token (92 characters, not 84 or 88) whose tokens a new visitor is refused with after
-// about 70 seconds; then it is asked again.
+// turned its token down or kept it waiting. `good` once YouTube took one of its tokens.
+// Without a browser, BotGuard runs in JSDOM (botguard.mjs).
 let minter = null, minting = null;
-async function jsdomBotGuard() {
-  const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>',
-    { url: "https://www.youtube.com/robots.txt", referrer: "https://www.youtube.com/", userAgent: UA, pretendToBeVisual: true });
-  const html = await (await fetch("https://www.youtube.com", { headers: { accept: "*/*", "accept-language": "en-US,en;q=0.9", "user-agent": UA } })).text();
-  const i = html.indexOf("ytcfg.set({");
-  if (i < 0) throw new Error("no ytcfg on YouTube's home page");
-  const cfg = JSON.parse(html.slice(i + 10, html.indexOf("});", i) + 1));
-  dom.window.yt = { config_: cfg };
-  // BotGuard draws on a canvas; JSDOM has none, so a 2D context that draws nothing
-  const ctx2d = { fillRect() {}, clearRect() {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {},
-    createImageData: () => [], setTransform() {}, drawImage() {}, save() {}, fillText() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
-    closePath() {}, stroke() {}, translate() {}, scale() {}, rotate() {}, arc() {}, fill() {}, measureText: () => ({ width: 0 }), transform() {}, rect() {}, clip() {} };
-  dom.window.HTMLCanvasElement.prototype.getContext = (id) => (id === "2d" ? ctx2d : null);
-  Object.assign(globalThis, { yt: dom.window.yt, window: dom.window, document: dom.window.document, location: dom.window.location, origin: dom.window.origin });
-  Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
-  const at = html.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
-  if (!at) throw new Error("no BotGuard challenge on YouTube's home page");
-  let R = parseLooseJSON(at[1]).R; if (typeof R === "string") R = JSON.parse(R);
-  const ch = R.bgChallenge, challenge = String(R.challenge).split(String.fromCharCode(92) + "u0026").join("&");
-  const js = await (await fetch("https:" + ch.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue)).text();
-  new Function(js)();
-  const snap = await new Promise((ok) => globalThis[ch.globalName].a(ch.program, (f) => ok(f), true, undefined, () => {}, [[], []]));
-  const out = [];
-  const resp = await new Promise((ok) => snap(ok, [{ e: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", c: challenge }, undefined, out, undefined]));
-  const vd = cfg.VISITOR_DATA || "", ver = cfg.INNERTUBE_CLIENT_VERSION || "2.20261202.10.00";
-  const j = await (await fetch("https://www.youtube.com/youtubei/v1/att/log?prettyPrint=false", { method: "POST",
-    headers: { "Content-Type": "application/json", "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/",
-      "X-Goog-Visitor-Id": vd, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver },
-    body: JSON.stringify({ context: { client: { hl: "en", gl: "US", visitorData: vd, userAgent: UA, clientName: "WEB", clientVersion: ver, platform: "DESKTOP" } },
-      challenge, engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", webResponse: resp, returnIntegrityToken: true }) })).json();
-  const t = j.integrityToken;
-  if (!t || !t.integrityToken) throw new Error("no integrity token from att/log");
-  return { t, out };
-}
 async function makeMinter() {
-  let got;
-  for (let n = 1; n <= 6; n++) {
-    got = await jsdomBotGuard();
-    if (got.t.integrityToken.length < 90) break;
-    log("integrity token not trusted (" + got.t.integrityToken.length + "), asking again");
-  }
-  const { t, out } = got;
-  const m = await WebPoMinter.create({ integrityToken: t.integrityToken, estimatedTtlSecs: t.estimatedTtlSecs, mintRefreshThreshold: t.mintRefreshThreshold }, out);
-  return { m, at: Date.now(), ttl: (t.estimatedTtlSecs || 3600) * 1000, good: false };
+  const { m, ttl, trusted } = await makeJsdomMinter(UA, log);
+  return { m, at: Date.now(), ttl: trusted ? ttl : Math.min(ttl, 150e3), good: false };   // untrusted: tried again soon
 }
 // A browser's BotGuard, when Chrome or Chromium is on the machine: the same steps in YouTube's own page.
 // Headless, with the browser's ordinary user agent ("HeadlessChrome" is refused).
@@ -421,8 +376,10 @@ async function fetchFrom(t, n, back, run) {
   stream.on("streamProtectionStatusUpdate", (p) => {
     // 1 = taken; 2 = pending: YouTube still sends about the first minute of the video, so the stream stays
     // (dropping it at once made a new minter and a new fetch over and over, #218); 3 = turned down
-    if (p.status === 1) { run.pending = false; if (first) m.good = true; }
-    else if (p.status === 2) run.pending = true;
+    // A minter whose first token is kept waiting is not used again: a new one is made at once, for the fetch
+    // that follows when this one goes quiet
+    if (p.status === 1) { run.pending = false; t.stuck = 0; if (first) m.good = true; }
+    else if (p.status === 2) { run.pending = true; if (first && !m.good) { turnedDown(m); getMinter().catch(() => {}); } }
     else if (p.status === 3) { run.bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
     first = false;
   });
@@ -458,8 +415,8 @@ async function fetchFrom(t, n, back, run) {
       }
       run.waiting = false;
       if (t.run !== run || t.dead) break;
-      // past that first minute a pending stream just goes quiet, and a new session or token doesn't move it on:
-      // the format is given up at once (for FAIL_MS) so the player hears it now, not after a minute and a half
+      // past that first minute a pending stream just goes quiet: the fetch ends here, and ensure tries again
+      // with a new minter a few times, then gives the format up (for FAIL_MS) so the player hears it now
       const next = rd.read();
       const got = run.pending ? await Promise.race([next, new Promise((r) => setTimeout(() => r(null), PENDING_MS))]) : await next;
       if (!got) { next.catch(() => {}); run.pending = "stuck"; log("format", t.vid, t.key, "token pending, no media past", run.head); break; }
@@ -531,6 +488,8 @@ function ensure(t, n, rq = 0) {
     return fetchFrom(t, n, back, run).then(() => {
       // taken over by a newer fetch: that one counts, this one says nothing about the format (#218)
       if (run.replaced || t.dead) return;
+      // stuck past the first minute: again with the new minter (a few times), then given up
+      if (run.pending === "stuck" && !onDisk(t, n) && (t.stuck = (t.stuck || 0) + 1) <= 4) return t.dead || tries(back, left);
       if (run.pending === "stuck" && !onDisk(t, n)) { t.fails = 6; t.failed = true; t.failedAt = Date.now(); wake(t); return; }
       t.fails = run.bad ? t.fails + 1 : 0;
       if (run.bad) t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
