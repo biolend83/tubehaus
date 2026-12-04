@@ -283,8 +283,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         return true
     }
 
+    /** the tab open on a channel's page, kept while that page is in the stack: back from a short or a
+     *  video opened from its Shorts or Videos tab lands on the same tab */
+    val channelTabs = mutableMapOf<String, String?>()
+
     fun go(s: Screen) {
         ahead.clear()
+        // a channel opened anew starts on its first tab
+        if (s is Screen.Channel) channelTabs.remove(s.id)
         if (s in TABS) {
             if (stack.size == 1 && stack[0] == s) { reselect++; return }
             lastMove = 0

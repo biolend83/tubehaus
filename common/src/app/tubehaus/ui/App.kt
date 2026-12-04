@@ -329,15 +329,17 @@ private fun Shell(app: AppState) {
     // a computer: the menu button sits left of the logo in the top bar, as on YouTube's website
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
     // the side menu down the left; the tabs under the top bar start where it ends, not over it
-    val railShown = if (deskBar) cur !is Screen.Watch else !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
+    // a computer: never hidden; the slim menu at least, on the video page too
+    val railShown = if (deskBar) true else !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
     // a computer, as YouTube's website: the guide with names beside the icons when the window has room, the slim
-    // menu when it was folded (the menu button switches them); on the video page none, the menu button opens it over the page
+    // menu when it was folded (the menu button switches them); on the video page and in a narrow window the slim one, the
+    // menu button opens the long one over the page
     var guideOver by remember { mutableStateOf(false) }
     LaunchedEffect(now, app.stack.size) { guideOver = false }
     var shellWidth by remember { mutableStateOf(androidx.compose.ui.unit.Dp.Infinity) }
     val guideFits = shellWidth >= GUIDE_MIN_WIDTH
-    val guideShown = deskBar && railShown && !railCollapsed && guideFits
+    val guideShown = deskBar && railShown && !railCollapsed && guideFits && cur !is Screen.Watch
     val deskMenu = {
         if (cur is Screen.Watch || !guideFits) guideOver = !guideOver
         else app.store.settings.update { it.copy(railCollapsed = !it.railCollapsed) }
@@ -394,7 +396,8 @@ private fun Shell(app: AppState) {
                     Modifier.verticalScroll(rememberScrollState()),
                     containerColor = MaterialTheme.colorScheme.background,
                     header = {
-                        if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
+                        if (deskBar && !showTop) IconButton(onClick = deskMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
+                        else if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
                             Icon(Sym.MenuOpen.fill, tr("Fold the menu"))
                         }
                         // the desktop goes back with the mouse's side buttons and Alt+arrows, no buttons here
@@ -824,7 +827,9 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
-            if (depth > 1) {
+            // a computer: only on a video opened from search results (back to them); elsewhere the mouse's side
+            // buttons, Alt+arrows and the side menu go back
+            if (depth > 1 && (!app.desk || page is Screen.Watch && app.stack.getOrNull(app.stack.size - 2) is Screen.Search)) {
                 IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             }
             if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })

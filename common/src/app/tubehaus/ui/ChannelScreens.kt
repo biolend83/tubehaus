@@ -89,7 +89,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     if (!app.kidsAllow(id)) { KidsBlocked(app); return }
     var head by remember { mutableStateOf<ChannelPage?>(null) }
     // the open tab's params; null is the channel's first tab (Home)
-    var tab by remember { mutableStateOf<String?>(null) }
+    var tab by remember { mutableStateOf(app.channelTabs[id]) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
@@ -104,6 +104,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     // the first tab is always asked for as null, so the page that fills the header is the Home one
     fun pick(t: ChannelTab) {
         tab = if (t == head?.tabs?.firstOrNull()) null else t.params
+        app.channelTabs[id] = tab
         query = null; searching = false
     }
     suspend fun load(): ChannelPage {
@@ -136,7 +137,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         }
     }
     when (kind) {
-        "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p } }
+        "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p; app.channelTabs[id] = p } }
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
             val scope = rememberCoroutineScope()
@@ -175,7 +176,14 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
                 .fillMaxWidth().aspectRatio(6.2f).clip(RoundedCornerShape(if (phone) 18.dp else 24.dp)))
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(h?.avatar ?: "", 72)
+            // a tap on the picture shows it big (Discord: "Channel refresh")
+            var big by remember { mutableStateOf(false) }
+            Avatar(h?.avatar ?: "", 72, Modifier.clickable(enabled = !h?.avatar.isNullOrEmpty()) { big = true })
+            if (big && h != null) androidx.compose.ui.window.Dialog(onDismissRequest = { big = false }) {
+                // YouTube's picture addresses carry their size (=s176-...): the biggest one asked for
+                Img(h.avatar.replace(Regex("=s[0-9]+"), "=s900"),
+                    Modifier.fillMaxWidth(0.9f).aspectRatio(1f).clip(androidx.compose.foundation.shape.CircleShape).clickable { big = false })
+            }
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(h?.name ?: name, fontSize = if (LocalCompact.current) 24.sp else 30.sp, lineHeight = if (LocalCompact.current) 30.sp else 36.sp,
                     fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
