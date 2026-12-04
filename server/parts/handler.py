@@ -368,6 +368,8 @@ class H(BaseHTTPRequestHandler):
         if "/yt/cast/" in p:
             if p.endswith("/cast/devices"):
                 return self.send(200, cast_devices())
+            if p.endswith("/cast/state"):
+                return self.send(*screen_state_get(self.qs()))
             if p.endswith("/cast/wait"):
                 d = cast_wait(self.qs())
                 return self.send(400 if d.get("error") else 200, d)
@@ -607,6 +609,8 @@ class H(BaseHTTPRequestHandler):
             return
         if p.endswith("/yt/cast/send"):
             return self.send(*cast_send(body))
+        if p.endswith("/yt/cast/state"):
+            return self.send(*screen_state_post(body))
         if p.endswith("/yt/party/create"):
             return self.send(*party_create(body))
         if p.endswith("/yt/party/join"):
