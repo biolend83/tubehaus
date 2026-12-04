@@ -156,8 +156,10 @@ class DesktopPlatform : Platform {
         done(d.files.mapNotNull { f -> runCatching { f.name to f.readText() }.getOrNull() })
     }
 
-    // how the window was before full screen (maximized, most of the time): it goes back to that, not to a small window (#133)
-    private var beforeFull: WindowPlacement? = null
+    // how the window was before full screen (maximized, most of the time): it goes back to that, not to a small window (#133).
+    // Its size and place too: on Linux some window managers leave a window that left full screen as big as the screen
+    // and without its title bar (#260)
+    private var beforeFull: Triple<WindowPlacement, DpSize, WindowPosition>? = null
 
     // picture in picture: the window itself becomes a small one at the bottom right, over every other window,
     // with only the video in it (libmpv draws into this window, so the video can't move to another one).
@@ -205,6 +207,7 @@ class DesktopPlatform : Platform {
         val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
         // the small window is the one thing allowed below the window's smallest size
         frame?.minimumSize = java.awt.Dimension(PIP_W, PIP_H)
+        if (w.placement == WindowPlacement.Fullscreen && beforeFull != null) beforePip = beforeFull!!.also { beforeFull = null }
         w.placement = WindowPlacement.Floating
         val last = lastPip?.takeIf { (_, at) ->
             // still on a screen (a monitor may have been unplugged since)
@@ -228,9 +231,12 @@ class DesktopPlatform : Platform {
         frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
         window?.let { w ->
             w.placement = WindowPlacement.Floating
-            w.size = size
-            w.position = position
-            w.placement = placement
+            // a moment later, once the window manager has let go of the small window (Linux: #260)
+            java.awt.EventQueue.invokeLater {
+                w.size = size
+                w.position = position
+                if (placement != WindowPlacement.Floating) w.placement = placement
+            }
         }
         return true
     }
@@ -242,11 +248,22 @@ class DesktopPlatform : Platform {
         if (f != null && WinFrame.fullscreen(f, on)) return
         val w = window ?: return
         if (on) {
-            if (w.placement != WindowPlacement.Fullscreen) beforeFull = w.placement
+            if (w.placement != WindowPlacement.Fullscreen) beforeFull = Triple(w.placement, w.size, w.position)
             w.placement = WindowPlacement.Fullscreen
-        } else {
-            w.placement = beforeFull ?: WindowPlacement.Floating
-            beforeFull = null
+        } else leaveFullscreen()
+    }
+
+    /** the window as it was before full screen (the app's or the window manager's own) */
+    fun leaveFullscreen() {
+        val w = window ?: return
+        val (placement, size, position) = beforeFull ?: Triple(WindowPlacement.Floating, DpSize(1280.dp, 800.dp), WindowPosition.PlatformDefault)
+        beforeFull = null
+        w.placement = WindowPlacement.Floating
+        // a moment later, once the window manager has the window back: its size and place again, then maximized if it was
+        java.awt.EventQueue.invokeLater {
+            w.size = size
+            if (position is WindowPosition.Absolute) w.position = position
+            if (placement == WindowPlacement.Maximized) w.placement = placement
         }
     }
 
@@ -425,7 +442,7 @@ private fun startApp() {
             kotlinx.coroutines.delay(5_000)
             Background.trim()
         }
-        AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
+        AppWindow(state, platform, ws, "TubeHaus", visible = shown, onQuit = quit) {
             // to the tray while something plays, or always when Settings says so
             if (isWindows && (state.store.settings.value.closeToTray || state.player.state.value.playing)) shown = false else quit()
         }
@@ -433,7 +450,7 @@ private fun startApp() {
         for (x in extras) androidx.compose.runtime.key(x) {
             val xs = rememberWindowState(size = DpSize(1100.dp, 720.dp))
             x.platform.window = xs
-            AppWindow(x.state, x.platform, xs, x.video.title.ifEmpty { "TubeHaus" }) {
+            AppWindow(x.state, x.platform, xs, x.video.title.ifEmpty { "TubeHaus" }, onQuit = quit) {
                 x.state.playback.close()
                 x.platform.mpv.shutdown()
                 extras.remove(x)
@@ -448,7 +465,7 @@ private class Extra(val platform: DesktopPlatform, val state: AppState, val vide
 
 /** one window of the app: [state]'s pages, the keys and the mouse's side buttons */
 @androidx.compose.runtime.Composable
-private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onClose: () -> Unit) {
+private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onQuit: () -> Unit, onClose: () -> Unit) {
         Window(
             // the close button of picture in picture only closes it: the window comes back as it was
             onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
@@ -458,11 +475,13 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
             icon = androidx.compose.ui.res.painterResource("icon.png"),
             onPreviewKeyEvent = { e ->
                 if (e.type != KeyEventType.KeyDown) false
+                // Ctrl+Q (Cmd+Q on a Mac) quits TubeHaus, every window (#260)
+                else if (e.key == Key.Q && (if (isMac) e.isMetaPressed else e.isCtrlPressed)) { onQuit(); true }
                 else when (e.key) {
                     // Esc leaves the window's own full screen too (macOS's green button) before it goes back
                     // the TV layout (TUBEHAUS_TV) takes Esc as the remote's Back, and the arrows itself
                     Key.Escape -> if (platform.tv) false else if (!state.fullscreen && ws.placement == WindowPlacement.Fullscreen) {
-                        ws.placement = WindowPlacement.Floating; true
+                        platform.leaveFullscreen(); true
                     } else state.back()
                     Key.F11 -> { state.setFull(!state.fullscreen); true }
                     Key.F5 -> { state.reload.value++; true }

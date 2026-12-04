@@ -896,8 +896,9 @@ private fun MouseOverlay(
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // picture in picture has no back arrow: the window's close button, Esc or a double click leave it
-                if (!app.platform.inPip) IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
+                // picture in picture: a button back to the whole window (also the window's close button, Esc or a double click; #260)
+                if (app.platform.inPip) IconButton(onClick = { app.setFull(false) }) { Icon(Sym.FullscreenExit.fill, tr("Exit full screen"), tint = Color.White) }
+                else IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
                 Text(
                     app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
