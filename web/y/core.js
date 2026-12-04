@@ -808,6 +808,47 @@ export async function render() {
 let _restore = false;
 export const markRestore = () => (_restore = true);
 
+// the thin bar along the very top while a page loads again in place, as on YouTube. It lies over the page, so
+// nothing moves down. Returns done(), which fills it and fades it out
+let barT = 0;
+export function topBar() {
+  let b = $("#topbar");
+  if (!b) { b = el(`<div id="topbar" aria-hidden="true"></div>`); document.body.append(b); }
+  clearTimeout(barT);
+  b.className = "";
+  void b.offsetWidth;   // start again from empty
+  b.className = "run";
+  return () => { b.className = "done"; barT = setTimeout(() => { b.className = ""; }, 600); };
+}
+
+/** the current page made again, in place: the old page stays on screen (under the top bar) while the new one is
+    built out of sight, then replaces it at once. A page that fills parts in after it returns can return
+    { settled } (a promise) to be waited for, up to 8s, so those parts don't push the page down afterwards */
+let refreshing = false;
+export async function refresh() {
+  const page = $("#page");
+  const r = routes.find(([re]) => re.test(location.pathname));
+  if (!r || !page || refreshing) return;
+  refreshing = true;
+  const seq = ++renderSeq, alive = () => seq === renderSeq;
+  const done = topBar();
+  const old = pageCleanup.splice(0);   // the old page's, run when it goes
+  // in the page's flow (same width, same styles) but with no height and hidden
+  const next = el(`<div style="height:0;overflow:hidden;visibility:hidden" aria-hidden="true"></div>`);
+  page.append(next);
+  try {
+    const res = await r[1](next, location.pathname.match(r[0]), alive);
+    if (res?.settled && alive()) await Promise.race([res.settled, new Promise((ok) => setTimeout(ok, 8000))]);
+  } catch (e) { if (alive()) console.error(e); }
+  refreshing = false;
+  done();
+  if (!alive()) { next.remove(); for (const f of old) try { f(); } catch { } return; }   // left the page meanwhile
+  for (const f of old) try { f(); } catch { }
+  page.classList.remove("enter");   // no "rise in": the new page simply takes the old one's place
+  page.replaceChildren(...next.childNodes);
+  dispatchEvent(new CustomEvent("routed"));
+}
+
 // ---------------------------------------------------------------- prefetch / moving thumbnails
 // When a finger touches a card or the mouse rests on it, fetch the video info early -> it opens instantly.
 // Hovering flips through storyboard frames (like YouTube's moving previews).

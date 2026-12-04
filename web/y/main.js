@@ -143,7 +143,11 @@ document.addEventListener("click", (e) => {
   if (u.origin !== location.origin) return;
   if (!routes.some(([re]) => re.test(u.pathname))) return;   // leave Invidious' own pages (/login etc.) alone
   e.preventDefault();
-  if (u.pathname + u.search === location.pathname + location.search && state.route !== "watch") { scrollTo({ top: 0, behavior: "smooth" }); return; }
+  if (u.pathname + u.search === location.pathname + location.search && state.route !== "watch") {
+    scrollTo({ top: 0, behavior: "smooth" });
+    if (a.classList.contains("logo") && state.route === "home") P.refreshHome();   // the logo on Home loads it again
+    return;
+  }
   navigate(u.pathname + u.search + u.hash);
 });
 addEventListener("popstate", () => { markRestore(); render(); });
