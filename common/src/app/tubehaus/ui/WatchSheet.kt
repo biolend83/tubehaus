@@ -2,6 +2,7 @@ package app.tubehaus.ui
 
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.LaunchedEffect
@@ -52,9 +53,9 @@ import kotlinx.coroutines.launch
 
 private val MINI_H = 60.dp
 /** the mini player floats: this far in from the sides and up from the tabs, its corners this round */
-private val MINI_SIDE = 8.dp
-private val MINI_GAP = 6.dp
-private val MINI_R = 14.dp
+private val MINI_SIDE = BAR_SIDE
+private val MINI_GAP = 4.dp
+private val MINI_R = 20.dp
 
 /**
  * Phones: the video page as a sheet over the app, as in YouTube's app. The page under it
@@ -184,6 +185,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                     shape = RoundedCornerShape(MINI_R); clip = true
                 }
                 .background(c.surfaceContainerHigh)
+                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(MINI_R))
                 .drag().clickable(enabled = mini) { app.go(Screen.Watch(v.id)) },
         ) {
             val st by app.player.state.collectAsState()
@@ -244,13 +246,15 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
     val front = app.current is Screen.Watch
     LaunchedEffect(front) { if (!front) { commentsOpen = false; transcriptOpen = false; descOpen = false } }
     BackHook(app, front && (commentsOpen || transcriptOpen || descOpen)) { commentsOpen = false; transcriptOpen = false; descOpen = false }
+    // rows with a small picture fit three or four videos on a screen; big cards with the YouTube look or when asked
+    val cards = set.relatedCards || LocalLook.current == 4
     Box(Modifier.fillMaxSize().riseIn(v.id)) {
         // the last rows clear of the navigation bar, which the page runs under
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues()) {
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
             if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
-            related(app, big = true)
+            related(app, big = cards, thumb = 160.dp, heading = !cards)
         }
         androidx.compose.animation.AnimatedVisibility(
             commentsOpen && token != null,
