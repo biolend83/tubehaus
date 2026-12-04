@@ -69,6 +69,21 @@ fun https(u: String?): String = when {
     else -> u
 }
 
+private val SERVER_PICTURE = Regex("^(?:https?://[^/]+)?/(ggpht|vi|vi_webp|sb)/(.+)$")
+
+/**
+ * A picture address the app can open: subscriptions brought over from the TubeHaus web, Invidious or
+ * FreeTube keep that server's own paths (/ggpht/..., /vi/...), which only that server answers.
+ * Files on the device (absolute paths) are left as they are.
+ */
+fun imageUrl(u: String): String {
+    if (u.startsWith("//")) return "https:$u"
+    if (u.contains("ytimg.com/") || u.contains("ggpht.com/") || u.contains("googleusercontent.com/")) return u
+    val m = SERVER_PICTURE.find(u) ?: return u
+    val rest = m.groupValues[2]
+    return if (m.groupValues[1] == "ggpht") "https://yt3.ggpht.com/$rest" else "https://i.ytimg.com/${m.groupValues[1]}/$rest"
+}
+
 /** The largest image in a {thumbnails:[...]} or {sources:[...]} list. */
 fun bestImage(e: JsonElement?): String {
     val list = e?.findFirst("thumbnails")?.arr?.takeIf { it.isNotEmpty() } ?: e?.findFirst("sources")?.arr ?: return ""
@@ -119,7 +134,7 @@ private fun lockup(v: JsonElement): Item? {
     if (type == "LOCKUP_CONTENT_TYPE_VIDEO" || (type.isEmpty() && ID.matches(id))) {
         // channel pages show [views, date]; everywhere else [channel] then [views, date]
         val (author, stats) = when {
-            rows == null || rows.isEmpty() -> "" to emptyList()
+            rows.isEmpty() -> "" to emptyList()
             rows.size == 1 -> "" to rows[0]
             else -> rows[0].first() to rows[1]
         }

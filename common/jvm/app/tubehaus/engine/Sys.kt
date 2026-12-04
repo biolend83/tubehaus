@@ -29,11 +29,11 @@ object Sys {
     fun shortTime(ms: Long): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ms))
 
     /** "KR" → "South Korea" (or "대한민국" when [lang] is "ko") */
-    fun countryName(code: String, lang: String): String = Locale("", code).getDisplayCountry(Locale(lang)).ifEmpty { code }
+    fun countryName(code: String, lang: String): String = Locale.forLanguageTag("und-$code").getDisplayCountry(Locale.forLanguageTag(lang)).ifEmpty { code }
 
     /** "en-US" → "English (United States)" (or "영어(미국)" when [lang] is "ko") */
     fun languageName(code: String, lang: String): String =
-        Locale.forLanguageTag(code).getDisplayName(Locale(lang)).ifEmpty { code }
+        Locale.forLanguageTag(code).getDisplayName(Locale.forLanguageTag(lang)).ifEmpty { code }
 
     fun deviceLanguage(): String = Locale.getDefault().language
     fun deviceRegion(): String = Locale.getDefault().country

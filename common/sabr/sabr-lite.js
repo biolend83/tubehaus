@@ -226835,9 +226835,17 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
       window.yt = window.yt || {};
       window.yt.config_ = Object.assign(window.yt.config_ || {}, JSON.parse(cfg));
     }
-    const at2 = html.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
-    if (!at2) throw new Error("no BotGuard challenge on YouTube's home page");
-    const ch = parseLooseJSON(at2[1]).R.bgChallenge;
+    const a0 = html.indexOf("window.ytAtN({");
+    if (a0 < 0) throw new Error("no BotGuard challenge on YouTube's home page");
+    const a1 = html.indexOf("',})", a0);
+    let R3;
+    try {
+      R3 = (0, eval)("(" + html.slice(a0 + 13, a1 + 3) + ")").R;
+    } catch (e2) {
+      R3 = parseLooseJSON(html.slice(a0).match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/)[1]).R;
+    }
+    if (typeof R3 === "string") R3 = JSON.parse(R3);
+    const ch = R3.bgChallenge, challenge = String(R3.challenge || "").split("\\u0026").join("&");
     if (globalThis.__thQjs) {
       if (!globalThis[ch.globalName]) (0, eval)(await (await fetch("https:" + ch.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue)).text());
     } else if (!window[ch.globalName]) await new Promise((ok, no) => {
@@ -226847,16 +226855,48 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
       el.onerror = () => no(new Error("BotGuard script not loaded"));
       document.head.appendChild(el);
     });
-    const bg = await BotGuardClient.create({ program: ch.program, globalName: ch.globalName, globalObject: globalThis.__thQjs ? globalThis : window });
-    const webPoSignalOutput = [];
-    const resp = await bg.snapshot({ webPoSignalOutput });
-    const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = await (await fetch(
+    const newBg = () => BotGuardClient.create({ program: ch.program, globalName: ch.globalName, globalObject: globalThis.__thQjs ? globalThis : window });
+    let bg = await newBg(), webPoSignalOutput = [];
+    let it2 = null, size = 99;
+    if (challenge) {
+      const c3 = cfg ? JSON.parse(cfg) : {};
+      const visitorData = c3.VISITOR_DATA || c3.INNERTUBE_CONTEXT?.client?.visitorData || "", ver = c3.INNERTUBE_CLIENT_VERSION || "2.20261202.10.00";
+      for (let n2 = 0; n2 < (globalThis.__thQjs ? 30 : 3) && size > 65; n2++) try {
+        const b2 = n2 ? await newBg() : bg, out = [];
+        const resp = await b2.snapshot({ contentBinding: { e: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", c: challenge }, webPoSignalOutput: out });
+        const body = {
+          context: { client: { hl: "en", gl: "US", visitorData, clientName: "WEB", clientVersion: ver, platform: "DESKTOP", originalUrl: "https://www.youtube.com/" } },
+          challenge,
+          engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION",
+          webResponse: resp,
+          returnIntegrityToken: true
+        };
+        const j3 = await (await fetch("/youtubei/v1/att/log?prettyPrint=false", {
+          method: "POST",
+          credentials: "omit",
+          body: JSON.stringify(body),
+          headers: { "Content-Type": "application/json", "X-Goog-Visitor-Id": visitorData, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver }
+        })).json();
+        const t2 = j3.integrityToken;
+        if (!t2?.integrityToken) continue;
+        const sz = atob(t2.integrityToken.replace(/-/g, "+").replace(/_/g, "/")).length;
+        if (sz < size) {
+          size = sz;
+          bg = b2;
+          webPoSignalOutput = out;
+          it2 = [t2.integrityToken, t2.estimatedTtlSecs, t2.mintRefreshThreshold, void 0];
+        }
+      } catch (e2) {
+      }
+    }
+    if (!it2) webPoSignalOutput.length = 0;
+    const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = it2 || await (await fetch(
       buildURL("GenerateIT", true),
-      { method: "POST", headers: getHeaders(), body: JSON.stringify(["O43z0dpjhgX20SCx4KAo", resp]), credentials: "omit" }
+      { method: "POST", headers: getHeaders(), body: JSON.stringify(["O43z0dpjhgX20SCx4KAo", await bg.snapshot({ webPoSignalOutput })]), credentials: "omit" }
     )).json();
     if (!integrityToken) throw new Error("no integrity token");
     const m2 = await WebPoMinter.create({ integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken }, webPoSignalOutput);
-    return { m: m2, at: Date.now(), ttl: (estimatedTtlSecs || 3600) * 1e3, good: false };
+    return { m: m2, at: Date.now(), ttl: size <= 65 ? (estimatedTtlSecs || 3600) * 1e3 : 15e4, good: false };
   }
   async function getMinter() {
     if (minter && Date.now() - minter.at < minter.ttl * 0.8) return minter;
