@@ -509,12 +509,16 @@ export function dialog(html, { cls = "", onClose } = {}) {
 /** a yes/no question in the app's own dialog instead of the browser's confirm(), styled like YouTube's
     "Unsubscribe from …?": the question, then Cancel and the action (in blue) on the right. Resolves true only
     for the action; Cancel, Escape and a click outside resolve false */
+let askN = 0;
 export function confirmDialog(text, action) {
   return new Promise((resolve) => {
     let yes = false;
-    const { box, close } = dialog(`<p class="ask-q">${esc(text)}</p>
+    const back = document.activeElement, id = "ask-q" + ++askN;
+    const { box, close } = dialog(`<p class="ask-q" id="${id}">${esc(text)}</p>
       <div class="ask-b"><button class="ask-no" data-close>${esc($t("취소"))}</button><button class="ask-yes">${esc(action)}</button></div>`,
-    { cls: "ask", onClose: () => resolve(yes) });
+    { cls: "ask", onClose: () => { if (back?.isConnected) back.focus?.(); resolve(yes); } });   // focus back where it was
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-labelledby", id);   // the question names the dialog
     const ok = box.querySelector(".ask-yes");
     ok.onclick = () => { yes = true; close(); };
     ok.focus();   // Enter answers, as with confirm()
