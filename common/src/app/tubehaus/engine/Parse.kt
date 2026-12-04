@@ -134,7 +134,7 @@ private fun lockup(v: JsonElement): Item? {
     if (type == "LOCKUP_CONTENT_TYPE_VIDEO" || (type.isEmpty() && ID.matches(id))) {
         // channel pages show [views, date]; everywhere else [channel] then [views, date]
         val (author, stats) = when {
-            rows == null || rows.isEmpty() -> "" to emptyList()
+            rows.isEmpty() -> "" to emptyList()
             rows.size == 1 -> "" to rows[0]
             else -> rows[0].first() to rows[1]
         }
