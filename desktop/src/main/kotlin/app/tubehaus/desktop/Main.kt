@@ -520,6 +520,7 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true } else false
             },
         ) {
+            MacMenuBar(state, platform, ws, onQuit, onClose)
             if (platform.frame !== window) {
                 platform.frame = window
                 if (platform.keepOnTop) window.isAlwaysOnTop = true
