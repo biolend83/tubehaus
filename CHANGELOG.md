@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.6.1 — 2026-12-04
+
+### Fixed
+- **SABR playback for new visitors** no longer stops after about 70 seconds: the server's token is made the way YouTube's own page makes it and is made again until YouTube trusts it, without a browser, on every server (x86 and ARM, Docker included)
+- **The first video after a restart** starts at once: the token is ready when the server starts and is renewed in the background before it runs out
+- A headless Chrome or Chromium on the server, if there is one, is used for the token instead
+
 ## v2.6.0 — 2026-12-03
 
 ### Added

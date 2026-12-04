@@ -120,14 +120,17 @@ globalThis.addEventListener("unload", () => { try { chrome?.proc.kill("SIGKILL")
 for (const s of ["SIGTERM", "SIGINT"]) try { Deno.addSignalListener(s, () => { try { chrome?.proc.kill("SIGKILL"); } catch { /* gone */ } Deno.exit(0); }); } catch { /* not on this system */ }
 
 async function getMinter() {
-  if (minter && Date.now() - minter.at < minter.ttl * 0.8) return minter;
+  // ready before anyone waits: made at start, and again in the background once most of its time is gone
+  const age = minter ? Date.now() - minter.at : Infinity;
+  if (age < minter?.ttl * 0.8 && (age < minter.ttl * 0.5 || minting)) return minter;
   if (!minting) {
     const t = Date.now();
     const make = CHROME ? () => browserMinter().catch((e) => { log("browser token failed, JSDOM instead:", String(e?.message || e)); return makeMinter(); }) : makeMinter;
-    minting = make().then((m) => { minter = m; log("token minter ready", m.browser ? "(browser)" : "(JSDOM)", Date.now() - t, "ms"); return m; })
+    minting = make().then((m) => { if (!(m.ttl <= 150e3 && minter && Date.now() - minter.at < minter.ttl * 0.8)) minter = m; log("token minter ready", m.browser ? "(browser)" : "(JSDOM)", Date.now() - t, "ms"); return m; })
       .finally(() => { minting = null; });
+    minting.catch(() => {});
   }
-  return minting;
+  return age < minter?.ttl * 0.8 ? minter : minting;
 }
 function turnedDown(m) { if (minter === m) minter = null; }
 
@@ -850,7 +853,7 @@ async function serveLive(url) {
 }
 setInterval(() => { for (const [k, L] of lives) if (!L.running && Date.now() - L.used > 5 * LIVE_IDLE_MS) lives.delete(k); }, 60e3);
 
-Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => log("listening on 127.0.0.1:" + PORT) }, async (req) => {
+Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => { log("listening on 127.0.0.1:" + PORT); setTimeout(() => getMinter().catch((e) => log("token minter:", String(e?.message || e))), 2000); } }, async (req) => {
   const url = new URL(req.url);
   try {
     if (url.pathname === "/health") return Response.json({ ok: true, tracks: tracks.size, sessions: sessions.size, minter: !!minter, good: !!minter?.good });
