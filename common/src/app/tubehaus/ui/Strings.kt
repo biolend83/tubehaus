@@ -13137,6 +13137,8 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Big cards under the video" to "Duże karty pod filmem",
+    "What comes next as big pictures, not a list" to "Następne filmy jako duże obrazy zamiast listy",
     "View" to "Widok",
     "Go" to "Przejdź",
     "Window" to "Okno",
