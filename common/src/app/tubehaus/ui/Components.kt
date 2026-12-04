@@ -414,6 +414,11 @@ private fun videoMenuEntries(v: Video, app: AppState, extra: List<Pair<String, (
         add(MenuEntry(tr("Play next"), Sym.SkipNext.outline) { pb.queueNext(v); app.toast(tr("Plays next")) })
         add(MenuEntry(tr("Add to queue"), Sym.QueueMusic.outline) { pb.queueAdd(v); app.toast(tr("Added to the queue")) })
     }
+    // a computer: the video in a window of its own, as a middle click on the card does (#252)
+    if (app.platform.canStayOnTop && !v.short) add(MenuEntry(tr("Open in new window"), Sym.GridView.outline) {
+        NewWindow.next = true
+        try { app.watch(v) } finally { NewWindow.next = false }
+    })
     add(MenuEntry(watchedMenuLabel(watched), if (watched) Sym.Replay.outline else Sym.Check.outline) { app.setWatched(v, !watched) })
     add(MenuEntry(tr(if (inWl) "Remove from Watch later" else "Save to Watch later"), Sym.WatchLater.outline) { app.store.setInList("wl", v, !inWl) })
     add(MenuEntry(tr("Save to playlist"), Sym.LibraryAdd.outline, pickList))
