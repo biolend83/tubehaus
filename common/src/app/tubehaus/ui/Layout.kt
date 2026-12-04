@@ -56,7 +56,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 // ---------------------------------------------------------------- rounded, tonal pieces
-// The quieter look of music apps such as Flow: soft grey boxes with big round corners instead of
+// The quieter look of music apps: soft grey boxes with big round corners instead of
 // lines and outlines, pill-shaped buttons, icons in circles.
 
 private val PillShape = RoundedCornerShape(50)

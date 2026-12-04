@@ -70,6 +70,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -553,18 +555,28 @@ private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
  * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
  * of Home's top tabs here. A tab with pages of its own (Music) opens up into them, see [subTabs].
  */
+/** the phone's floating tab bar: its distance from the screen's sides and its roundness (the mini player keeps the same sides) */
+internal val BAR_SIDE = 12.dp
+internal val BAR_R = 31.dp
+
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
     val c = MaterialTheme.colorScheme
     val sub = subTabs(app, root)
     // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
     val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
-    // Android: flat along the bottom, a shade lighter than the page, roomy, the open tab in a grey pill.
-    // iPhone: Apple's tab bar as YouTube's iOS app has it, a hairline on top, smaller labels, no pill
+    // a capsule floating over the bottom edge (Android and iPhone alike), a shade lighter than the page with a
+    // hairline round it; the mini player above it has the same sides and colour, so the two read as one
     val apple = app.platform.name == "ios"
-    Column(Modifier.fillMaxWidth().background(if (apple) c.background.copy(alpha = 0.96f) else c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
-        if (apple) HorizontalDivider(thickness = 0.5.dp, color = c.outlineVariant.copy(alpha = 0.6f))
-        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(if (apple) 50.dp else 60.dp)) {
+    val shape = RoundedCornerShape(BAR_R)
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(start = BAR_SIDE, end = BAR_SIDE, top = 4.dp, bottom = 8.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(if (apple) 58.dp else 62.dp)
+                .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(shape).background(c.surfaceContainerHigh.copy(alpha = 0.97f))
+                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), shape)
+                .padding(horizontal = 4.dp),
+        ) {
             // opening up slides the pages in from the right over the tabs; the back button slides them out again
             androidx.compose.animation.AnimatedContent(
                 targetState = sub != null,
@@ -619,7 +631,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
     val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
     val ink = c.onSurface
     val apple = LocalPlatform.current.name == "ios"
-    val pill by animateFloatAsState(if (sel && !apple) 1f else 0f,
+    val pill by animateFloatAsState(if (sel) 1f else 0f,
         if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
     Column(
         Modifier.weight(1f).fillMaxHeight()

@@ -103,7 +103,7 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
 }
 
 /** big: phones show related videos as full-width cards, wide screens as rows with larger pictures */
-internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.dp) {
+internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.dp, heading: Boolean = false) {
     val pb = app.playback
     val queue = pb.queue
     if (queue.isNotEmpty()) {
@@ -168,6 +168,8 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
         }
     }
     if (app.store.settings.value.hideRelated) return
+    // a phone's list under the video starts with its name, so it reads apart from the video's own details
+    if (heading && queue.isEmpty()) item(key = "upnext") { SectionTitle(tr("Up next")) }
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
     val hidden = app.store.taste.value.hiddenChannels.toSet()
     items(d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
