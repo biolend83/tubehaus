@@ -26,9 +26,14 @@ async function makeMinter() {
   // BotGuard's program reads the page's config (EVENT_ID): YouTube's home page config, as on YouTube's own pages
   const cfg = html.match(/ytcfg\.set\(({.+?})\);/s)?.[1];
   if (cfg) { window.yt = window.yt || {}; window.yt.config_ = Object.assign(window.yt.config_ || {}, JSON.parse(cfg)); }
-  const at = html.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
-  if (!at) throw new Error("no BotGuard challenge on YouTube's home page");
-  const ch = parseLooseJSON(at[1]).R.bgChallenge;
+  // the challenge as the page hands it to its own script: {'R': '<JSON>', 'T': '…',} (escaped for a JS string)
+  const a0 = html.indexOf("window.ytAtN({");
+  if (a0 < 0) throw new Error("no BotGuard challenge on YouTube's home page");
+  const a1 = html.indexOf("',})", a0);
+  let R;
+  try { R = (0, eval)("(" + html.slice(a0 + 13, a1 + 3) + ")").R; } catch (e) { R = parseLooseJSON(html.slice(a0).match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/)[1]).R; }
+  if (typeof R === "string") R = JSON.parse(R);
+  const ch = R.bgChallenge, challenge = String(R.challenge || "").split("\\u0026").join("&");
   // the interpreter as a <script> (as YouTube's page loads it: a fetch of it is refused, it has no CORS headers)
   if (globalThis.__thQjs) { if (!globalThis[ch.globalName]) (0, eval)(await (await fetch("https:" + ch.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue)).text()); }
   else if (!window[ch.globalName]) await new Promise((ok, no) => {
@@ -37,14 +42,37 @@ async function makeMinter() {
     el.onload = ok; el.onerror = () => no(new Error("BotGuard script not loaded"));
     document.head.appendChild(el);
   });
-  const bg = await BotGuardClient.create({ program: ch.program, globalName: ch.globalName, globalObject: globalThis.__thQjs ? globalThis : window });
-  const webPoSignalOutput = [];
-  const resp = await bg.snapshot({ webPoSignalOutput });
-  const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = await (await fetch(buildURL("GenerateIT", true),
-    { method: "POST", headers: getHeaders(), body: JSON.stringify(["O43z0dpjhgX20SCx4KAo", resp]), credentials: "omit" })).json();
+  const newBg = () => BotGuardClient.create({ program: ch.program, globalName: ch.globalName, globalObject: globalThis.__thQjs ? globalThis : window });
+  let bg = await newBg(), webPoSignalOutput = [];
+  // As YouTube's own page: BotGuard's answer is bound to this challenge and goes to att/log, which hands back the
+  // integrity token. YouTube's verdict shows in its size: 64 or 65 bytes when trusted; 66 or more when a new
+  // visitor is kept waiting ("pending": YouTube stops sending after about 70 seconds of the video). A real browser
+  // is trusted at once; without one (QuickJS) an untrusted answer is made again, up to 30 times, the smallest kept.
+  // One from GenerateIT (or an unbound answer) is always pending.
+  let it = null, size = 99;
+  if (challenge) {
+    const c = cfg ? JSON.parse(cfg) : {};
+    const visitorData = c.VISITOR_DATA || c.INNERTUBE_CONTEXT?.client?.visitorData || "", ver = c.INNERTUBE_CLIENT_VERSION || "2.20261202.10.00";
+    for (let n = 0; n < (globalThis.__thQjs ? 30 : 3) && size > 65; n++) try {
+      const b = n ? await newBg() : bg, out = [];
+      const resp = await b.snapshot({ contentBinding: { e: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", c: challenge }, webPoSignalOutput: out });
+      const body = { context: { client: { hl: "en", gl: "US", visitorData, clientName: "WEB", clientVersion: ver, platform: "DESKTOP", originalUrl: "https://www.youtube.com/" } },
+        challenge, engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", webResponse: resp, returnIntegrityToken: true };
+      const j = await (await fetch("/youtubei/v1/att/log?prettyPrint=false", { method: "POST", credentials: "omit", body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json", "X-Goog-Visitor-Id": visitorData, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver } })).json();
+      const t = j.integrityToken;
+      if (!t?.integrityToken) continue;
+      const sz = atob(t.integrityToken.replace(/-/g, "+").replace(/_/g, "/")).length;
+      if (sz < size) { size = sz; bg = b; webPoSignalOutput = out; it = [t.integrityToken, t.estimatedTtlSecs, t.mintRefreshThreshold, undefined]; }
+    } catch (e) { /* the next try, or the older way below */ }
+  }
+  if (!it) webPoSignalOutput.length = 0;
+  const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = it || await (await fetch(buildURL("GenerateIT", true),
+    { method: "POST", headers: getHeaders(), body: JSON.stringify(["O43z0dpjhgX20SCx4KAo", await bg.snapshot({ webPoSignalOutput })]), credentials: "omit" })).json();
   if (!integrityToken) throw new Error("no integrity token");
   const m = await WebPoMinter.create({ integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken }, webPoSignalOutput);
-  return { m, at: Date.now(), ttl: (estimatedTtlSecs || 3600) * 1000, good: false };
+  // an untrusted one is made again before long
+  return { m, at: Date.now(), ttl: size <= 65 ? (estimatedTtlSecs || 3600) * 1000 : 150e3, good: false };
 }
 async function getMinter() {
   if (minter && Date.now() - minter.at < minter.ttl * 0.8) return minter;

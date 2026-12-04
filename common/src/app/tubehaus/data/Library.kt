@@ -196,6 +196,8 @@ data class Settings(
     val recentSearches: List<String> = emptyList(),
     val hideShorts: Boolean = false,
     val hideRelated: Boolean = false,
+    /** phones: what comes next under the video as big cards (as YouTube's app), not rows with a small picture */
+    val relatedCards: Boolean = false,
     /** a TubeHaus server the library syncs with ("" = none, see ServerSync), and its login if it has one */
     val server: String = "",
     val serverUser: String = "",

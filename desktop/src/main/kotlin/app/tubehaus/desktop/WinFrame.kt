@@ -30,6 +30,12 @@ object WinFrame {
         fun DwmSetWindowAttribute(hwnd: Pointer, attribute: Int, value: IntByReference, size: Int): Int
     }
 
+    @Suppress("FunctionName")
+    private interface Ole32 : Library {
+        fun CoInitializeEx(reserved: Pointer?, flags: Int): Int
+        fun CoCreateInstance(clsid: Memory, outer: Pointer?, context: Int, iid: Memory, out: com.sun.jna.ptr.PointerByReference): Int
+    }
+
     private val windows = System.getProperty("os.name").startsWith("Windows")
     private val user32 by lazy { runCatching { Native.load("user32", User32::class.java) }.getOrNull() }
     private val dwm by lazy { runCatching { Native.load("dwmapi", Dwm::class.java) }.getOrNull() }
@@ -110,15 +116,41 @@ object WinFrame {
             // over by Windows as an exclusive full-screen one, and each switch into and out of that flashed black and
             // showed frames of the old size (the flicker in full screen). The extra row is off the screen
             u.SetWindowPos(h, null, l, t, rr - l, b - t + 1, SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
+            // the taskbar went on showing over it: being a pixel bigger than the monitor, Windows didn't take the
+            // window for a full-screen one. Told so outright, the taskbar steps back while it is in front
+            markFullscreen(h, true)
             relayout(f)
         } else {
             val r = savedRect ?: return true
             savedRect = null
+            markFullscreen(h, false)
             u.SetWindowLongPtrW(h, GWL_STYLE, savedStyle)
             u.SetWindowPos(h, null, r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
             relayout(f)
         }
         return true
+    }
+
+    /** ITaskbarList2::MarkFullscreenWindow: the taskbar hides while [h] is in front (or shows again) */
+    private fun markFullscreen(h: Pointer, on: Boolean) {
+        runCatching {
+            val ole = Native.load("ole32", Ole32::class.java)
+            ole.CoInitializeEx(null, 2)          // COINIT_APARTMENTTHREADED; already done on this thread is fine
+            val out = com.sun.jna.ptr.PointerByReference()
+            val clsid = guid(0x56FDF344, 0xFD6D, 0x11D0, longArrayOf(0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90))
+            val iid = guid(0x602D4995, 0xB13A, 0x429B, longArrayOf(0xA6, 0x6E, 0x19, 0x35, 0xE4, 0x4F, 0x43, 0x17))
+            if (ole.CoCreateInstance(clsid, null, 1 /* CLSCTX_INPROC_SERVER */, iid, out) != 0) return
+            val tb = out.value
+            fun fn(i: Int) = com.sun.jna.Function.getFunction(tb.getPointer(0).getPointer(i.toLong() * Native.POINTER_SIZE))
+            fn(3).invokeInt(arrayOf(tb))                                   // HrInit
+            fn(8).invokeInt(arrayOf(tb, h, if (on) 1 else 0))              // MarkFullscreenWindow
+            fn(2).invokeInt(arrayOf(tb))                                   // Release
+        }
+    }
+
+    private fun guid(a: Long, b: Int, c: Int, d: LongArray) = Memory(16).apply {
+        setInt(0, a.toInt()); setShort(4, b.toShort()); setShort(6, c.toShort())
+        d.forEachIndexed { i, x -> setByte(8L + i, x.toByte()) }
     }
 
     /**

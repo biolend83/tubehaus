@@ -199,7 +199,7 @@ private fun AppState.notifItems(all: List<Video>): List<Video> {
     val subs = store.lib.value.subs
     val muted = store.settings.value.bellMuted.toSet()
     val from = nowSec() - NOTIF_DAYS * 86400
-    return all.filter { it.channelId in subs && it.channelId !in muted && it.publishedAt > from && it.id !in store.taste.value.hiddenVideos }.distinctBy { it.id }.take(150)
+    return all.filter { it.channelId in subs && it.channelId !in muted && it.publishedAt > from && !(noShorts && it.short) && it.id !in store.taste.value.hiddenVideos }.distinctBy { it.id }.take(150)
 }
 
 /** the bell shows at all: there are channels, their feed is on, it isn't switched off, and it isn't a TV */

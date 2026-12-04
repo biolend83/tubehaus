@@ -130,6 +130,16 @@ class MpvPlayer : VideoPlayer {
     /** bumped for every new frame: the Canvas reads it, so Compose repaints (only repaints) */
     private val frames = mutableIntStateOf(0)
     @Volatile private var view = IntSize.Zero
+    private var lastDrawn = 0L
+    /**
+     * Pictures a second, at most: the screen's refresh rate, but no more than 60. Each picture is a full-size image
+     * the GPU takes in; on a 144 Hz screen at 3x that was ~150 a second, and every few seconds the graphics driver
+     * held the window up for ~300 ms (the freezes at fast speeds). Videos are 60 fps at most, so nothing is lost.
+     */
+    private val screenHz: Int = runCatching {
+        java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.maxOf { it.displayMode.refreshRate }
+    }.getOrDefault(60).let { if (it in 30..500) minOf(it, 60) else 60 }
+    private val frameGap: Long = 1000L / screenHz
     @Volatile private var views = 0
     /** each view's size: mpv draws for the biggest (a small floating player beside the big one made the picture blurry) */
     private val sizes = java.util.concurrent.ConcurrentHashMap<Any, IntSize>()
@@ -147,6 +157,9 @@ class MpvPlayer : VideoPlayer {
             val p = l.mpv_create() ?: run { LibMpv.wontStart = true; return null }
             fun o(k: String, v: String) = l.mpv_set_option_string(p, k, v)
             o("vo", "libmpv")
+            o("framedrop", "decoder+vo")     // behind (fast speeds): frames are skipped, not shown late
+            // mpv doesn't see the screen here: told its refresh rate, it spaces the frames it keeps evenly
+            o("display-fps-override", screenHz.toString())
             if (o("hwdec", "auto-copy-safe") < 0) o("hwdec", "auto-copy")   // GPU decoding, frames copied back for us
             o("idle", "yes"); o("keep-open", "no"); o("ytdl", "no")
             o("volume-max", "200")   // the Boost button: up to twice the slider
@@ -182,6 +195,10 @@ class MpvPlayer : VideoPlayer {
     private fun renderLoop(l: LibMpv) {
         while (!closing) {
             wake.tryAcquire(250, TimeUnit.MILLISECONDS)
+            // at most one picture per frameGap (see screenHz): at 3x a video brings ~150 frames a second. A frame
+            // that comes sooner waits for the slot and the newest one is drawn; mpv drops the ones in between
+            val wait = frameGap - (System.nanoTime() - lastDrawn) / 1_000_000
+            if (wait > 0) Thread.sleep(wait)
             synchronized(renderLock) {
                 val ctx = render ?: return
                 val fresh = l.mpv_render_context_update(ctx) and LibMpv.RENDER_UPDATE_FRAME != 0L
@@ -202,6 +219,7 @@ class MpvPlayer : VideoPlayer {
                     LibMpv.RENDER_PARAM_SW_STRIDE to stride,
                     LibMpv.RENDER_PARAM_SW_POINTER to t.addr,
                 )
+                lastDrawn = System.nanoTime()
                 if (l.mpv_render_context_render(ctx, p) >= 0) {
                     t.bitmap.notifyPixelsChanged()
                     show(Image.makeFromBitmap(t.bitmap))      // a copy: mpv can draw the next one meanwhile
