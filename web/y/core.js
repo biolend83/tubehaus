@@ -497,6 +497,7 @@ export function videoMenu(anchor, v, ctx = {}) {
 // ---------------------------------------------------------------- dialogs
 export function dialog(html, { cls = "", onClose } = {}) {
   const m = $("#modal");
+  m.dismiss?.();   // one dialog at a time: the open one closes first (its onClose runs, a confirmation answers false)
   m.innerHTML = `<div class="dlg ${cls}" role="dialog">${html}</div>`;
   m.className = "show";
   const close = () => { m.className = ""; m.innerHTML = ""; m.dismiss = null; onClose?.(); removeEventListener("keydown", esc_); };
