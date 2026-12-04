@@ -26,9 +26,14 @@ async function makeMinter() {
   // BotGuard's program reads the page's config (EVENT_ID): YouTube's home page config, as on YouTube's own pages
   const cfg = html.match(/ytcfg\.set\(({.+?})\);/s)?.[1];
   if (cfg) { window.yt = window.yt || {}; window.yt.config_ = Object.assign(window.yt.config_ || {}, JSON.parse(cfg)); }
-  const at = html.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
-  if (!at) throw new Error("no BotGuard challenge on YouTube's home page");
-  const ch = parseLooseJSON(at[1]).R.bgChallenge;
+  // the challenge as the page hands it to its own script: {'R': '<JSON>', 'T': '…',} (escaped for a JS string)
+  const a0 = html.indexOf("window.ytAtN({");
+  if (a0 < 0) throw new Error("no BotGuard challenge on YouTube's home page");
+  const a1 = html.indexOf("',})", a0);
+  let R;
+  try { R = (0, eval)("(" + html.slice(a0 + 13, a1 + 3) + ")").R; } catch (e) { R = parseLooseJSON(html.slice(a0).match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/)[1]).R; }
+  if (typeof R === "string") R = JSON.parse(R);
+  const ch = R.bgChallenge, challenge = String(R.challenge || "").split("\\u0026").join("&");
   // the interpreter as a <script> (as YouTube's page loads it: a fetch of it is refused, it has no CORS headers)
   if (globalThis.__thQjs) { if (!globalThis[ch.globalName]) (0, eval)(await (await fetch("https:" + ch.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue)).text()); }
   else if (!window[ch.globalName]) await new Promise((ok, no) => {
@@ -39,9 +44,24 @@ async function makeMinter() {
   });
   const bg = await BotGuardClient.create({ program: ch.program, globalName: ch.globalName, globalObject: globalThis.__thQjs ? globalThis : window });
   const webPoSignalOutput = [];
-  const resp = await bg.snapshot({ webPoSignalOutput });
-  const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = await (await fetch(buildURL("GenerateIT", true),
-    { method: "POST", headers: getHeaders(), body: JSON.stringify(["O43z0dpjhgX20SCx4KAo", resp]), credentials: "omit" })).json();
+  // As YouTube's own page: BotGuard's answer is bound to this challenge and goes to att/log, which hands back the
+  // integrity token. A token made so is trusted at once; one from GenerateIT (or an unbound answer) is "pending"
+  // for a new visitor, and YouTube stops sending after about 70 seconds of the video.
+  let it = null;
+  if (challenge) try {
+    const resp = await bg.snapshot({ contentBinding: { e: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", c: challenge }, webPoSignalOutput });
+    const c = cfg ? JSON.parse(cfg) : {};
+    const visitorData = c.VISITOR_DATA || c.INNERTUBE_CONTEXT?.client?.visitorData || "", ver = c.INNERTUBE_CLIENT_VERSION || "2.20261202.10.00";
+    const body = { context: { client: { hl: "en", gl: "US", visitorData, clientName: "WEB", clientVersion: ver, platform: "DESKTOP", originalUrl: "https://www.youtube.com/" } },
+      challenge, engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", webResponse: resp, returnIntegrityToken: true };
+    const j = await (await fetch("/youtubei/v1/att/log?prettyPrint=false", { method: "POST", credentials: "omit", body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", "X-Goog-Visitor-Id": visitorData, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver } })).json();
+    const t = j.integrityToken;
+    if (t?.integrityToken) it = [t.integrityToken, t.estimatedTtlSecs, t.mintRefreshThreshold, undefined];
+  } catch (e) { /* the older way below */ }
+  if (!it) webPoSignalOutput.length = 0;
+  const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = it || await (await fetch(buildURL("GenerateIT", true),
+    { method: "POST", headers: getHeaders(), body: JSON.stringify(["O43z0dpjhgX20SCx4KAo", await bg.snapshot({ webPoSignalOutput })]), credentials: "omit" })).json();
   if (!integrityToken) throw new Error("no integrity token");
   const m = await WebPoMinter.create({ integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken }, webPoSignalOutput);
   return { m, at: Date.now(), ttl: (estimatedTtlSecs || 3600) * 1000, good: false };
