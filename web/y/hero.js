@@ -1,5 +1,5 @@
 // The 2.0 home's top, as in the apps: a greeting for the time of day, then the videos left half-watched.
-import { el, esc, fmtTime, thumb, lib, icon } from "./util.js";
+import { el, esc, fmtTime, thumb, lib, icon, settings } from "./util.js";
 import { $t } from "./i18n.js";
 import { dropPos } from "./core.js";
 
@@ -12,7 +12,7 @@ function greeting() {
 export function hero(before) {
   if (!before) return [];
   before.before(el(`<section class="h2"><div class="h2-hello"><h1>${greeting()}</h1><p>${$t("오늘 고른 영상이에요")}</p></div></section>`));
-  continueRow(before);
+  if (settings.homeContinue !== false) continueRow(before);
   return [];
 }
 

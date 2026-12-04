@@ -98,6 +98,11 @@ const DEFAULTS = {
   hideMusic: false,       // no Music tab
   hideShorts: false,      // no Shorts tab, shelf or Shorts in lists (#143)
   hideLogo: false,        // no logo in the top bar and the side menu
+  homeShorts: true,       // Home: the Shorts row (#259)
+  homeContinue: true,     // Home: "Continue watching" under the greeting
+  homeRelated: true,      // Home: videos like the ones you watched
+  homeTrending: true,     // Home: trending videos
+  homeMusic: true,        // Home: music videos (off = songs, music channels and VEVO left out)
   soundNorm: true,        // loudness matching: loud videos and songs turned down to YouTube's level
   soundVideo: false,      // the equalizer and effects for videos too (not only music)
   fx: null,               // the equalizer and effects (sound.js)

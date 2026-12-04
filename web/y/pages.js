@@ -88,7 +88,7 @@ export async function home(page, m, alive) {
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
-  if (chip === "all" && !settings.calm && !settings.hideShorts) shortsShelf($(".shorts-shelf", page));
+  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) shortsShelf($(".shorts-shelf", page));
 }
 
 export async function topicShelves(box, key, alive) {
@@ -128,8 +128,13 @@ export async function topicShelves(box, key, alive) {
   return true;
 }
 
+// a song rather than a video: a "- Topic" or VEVO channel, or a title that says it is one
+const MUSIC_TITLE = /official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm\/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio\]|뮤직\s*비디오|가사|歌詞|リリック/i;
+const isMusic = (v) => / - Topic$/.test(v.author) || /vevo/i.test(v.author) || /vevo/i.test(v.authorId) || MUSIC_TITLE.test(v.title);
+
 async function homeMix() {
-  const trendP = api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 }).catch(() => []);
+  const S = settings, wantRel = S.homeRelated !== false, wantTrend = S.homeTrending !== false;
+  const trendP = wantTrend ? api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 }).catch(() => []) : Promise.resolve([]);
   const [feed, hist] = await Promise.allSettled([
     lib("feed", { ttl: 120000 }),
     lib("hist?n=6", { ttl: 30000 }),
@@ -143,7 +148,7 @@ async function homeMix() {
   // items are ready, cap the wait so cold YouTube lookups never block first paint (they still warm the cache)
   const cap = (p, fb) => (hasUnwatched ? Promise.race([p, new Promise((r) => setTimeout(() => r(fb), 250))]) : p);
   const [relRes, trendVal] = await Promise.all([
-    Promise.allSettled(histItems.slice(0, 2).map((h) => cap(api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }), null))),
+    Promise.allSettled(histItems.slice(0, wantRel ? 2 : 0).map((h) => cap(api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }), null))),
     cap(trendP, []),
   ]);
   const rel = relRes.filter((r) => r.status === "fulfilled" && r.value).map((r) => norm(r.value.recommendedVideos || []));
@@ -153,6 +158,13 @@ async function homeMix() {
     norm(trendVal || []),
     feedItems.filter((v) => Date.now() / 1000 - v.published >= 7 * 86400),
   ].map((p) => p.filter((v) => !watched.has(v.id)));
+  if (S.homeMusic === false) {
+    // a channel whose recent uploads are mostly songs is a music channel: its other videos go too
+    const by = new Map();
+    for (const v of feedItems) { const c = by.get(v.authorId) || [0, 0]; c[0]++; if (isMusic(v)) c[1]++; by.set(v.authorId, c); }
+    const musicCh = new Set([...by].filter(([, [n, m]]) => n >= 3 && m / n >= 0.6).map(([id]) => id));
+    pools.forEach((p, k) => { pools[k] = p.filter((v) => !isMusic(v) && !musicCh.has(v.authorId)); });
+  }
   const out = [], seen = new Set();
   let added = true;
   while (added) {
@@ -857,6 +869,12 @@ export function settingsPage(page) {
       ${tog("hideShorts", $t("쇼츠 숨기기"), $t("쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요"))}
       ${tog("hideLogo", $t("로고 숨기기"))}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
+    ["home", "home", $t("홈 화면"), `
+      ${tog("homeShorts", $t("쇼츠 줄"), $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
+      ${tog("homeContinue", $t("이어서 보기"), $t("인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)"))}
+      ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
+      ${tog("homeTrending", $t("인기 영상"))}
+      ${tog("homeMusic", $t("음악"), $t("끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요"))}`],
     ["play", "play", $t("재생"), `
       ${tog("calm", $t("차분 모드"), $t("홈은 구독 채널의 새 영상만, 쇼츠·인기·추천 영상은 숨기고, 자동재생은 끄고, 댓글은 눌러야 보여요"))}
       ${tog("autoplay", $t("자동재생"), $t("영상이 끝나면 다음 영상을 재생해요"))}
