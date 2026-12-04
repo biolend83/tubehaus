@@ -44,6 +44,7 @@ fun compact(n: Long): String = when (L.lang) {
     "fr" -> compactWith(n, " Md", " M", " k")
     "ru" -> compactWith(n, " млрд", " млн", " тыс.")
     "uk" -> compactWith(n, " млрд", " млн", " тис.")
+    "pl" -> compactWith(n, " mld", " mln", " tys.")
     "id" -> compactWith(n, " M", " jt", " rb")
     "tr" -> compactWith(n, " Mr", " Mn", " B")
     "hi" -> compactIndic(n, " क॰", " लाख", " हज़ार")
