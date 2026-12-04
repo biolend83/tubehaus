@@ -339,7 +339,7 @@ export default {
  "배경 불투명도 {0}%": "Krycie tła {0}%",
  "버퍼 상태": "Stan bufora",
  "보낼 때 목록에 이렇게 보여요": "Tak będzie widoczne na liście urządzeń",
- "보던 곳부터 재생 (모든 기기 공유)": "Kontynuuj od przerwanego miejsca (wspólne dla urządzeń)",
+ "보던 곳부터 재생 (모든 기기 공유)": "Kontynuuj od miejsca, w którym przerwano odtwarzanie (wspólne dla urządzeń)",
  "복사": "Kopiuj",
  "볼륨": "Głośność",
  "볼륨 5% 올리기 / 내리기": "Głośność w górę / w dół o 5%",
