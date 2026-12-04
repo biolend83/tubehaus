@@ -13109,6 +13109,10 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "View" to "Widok",
+    "Go" to "Przejdź",
+    "Window" to "Okno",
+    "Close window" to "Zamknij okno",
     "Add a topic" to "Dodaj temat",
     "Copy video URL" to "Kopiuj URL filmu",
     "Copy video URL at current time" to "Kopiuj URL filmu z bieżącym czasem",
