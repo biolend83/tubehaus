@@ -499,7 +499,8 @@ export function dialog(html, { cls = "", onClose } = {}) {
   const m = $("#modal");
   m.innerHTML = `<div class="dlg ${cls}" role="dialog">${html}</div>`;
   m.className = "show";
-  const close = () => { m.className = ""; m.innerHTML = ""; onClose?.(); removeEventListener("keydown", esc_); };
+  const close = () => { m.className = ""; m.innerHTML = ""; m.dismiss = null; onClose?.(); removeEventListener("keydown", esc_); };
+  m.dismiss = close;   // for closing it from elsewhere (TV Back) the same way
   const esc_ = (e) => { if (e.key === "Escape") close(); };
   addEventListener("keydown", esc_);
   m.onclick = (e) => { if (e.target === m || e.target.closest("[data-close]")) close(); };
@@ -514,9 +515,17 @@ export function confirmDialog(text, action) {
   return new Promise((resolve) => {
     let yes = false;
     const back = document.activeElement, id = "ask-q" + ++askN;
+    // Tab and Shift+Tab stay on the two buttons, as with confirm(): the page behind can't be reached until it's answered
+    const trap = (e) => {
+      if (e.key !== "Tab") return;
+      const bs = [...box.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
+      e.preventDefault();
+      bs[(i < 0 ? 0 : i + (e.shiftKey ? bs.length - 1 : 1)) % bs.length].focus();
+    };
     const { box, close } = dialog(`<p class="ask-q" id="${id}">${esc(text)}</p>
       <div class="ask-b"><button class="ask-no" data-close>${esc($t("취소"))}</button><button class="ask-yes">${esc(action)}</button></div>`,
-    { cls: "ask", onClose: () => { if (back?.isConnected) back.focus?.(); resolve(yes); } });   // focus back where it was
+    { cls: "ask", onClose: () => { removeEventListener("keydown", trap, true); if (back?.isConnected) back.focus?.(); resolve(yes); } });   // focus back where it was
+    addEventListener("keydown", trap, true);
     box.setAttribute("aria-modal", "true");
     box.setAttribute("aria-labelledby", id);   // the question names the dialog
     const ok = box.querySelector(".ask-yes");

@@ -83,7 +83,7 @@ function focusEl(el) {
 
 // close the top layer first; with nothing left to close go back. On the first screen return "exit" (the TV app quits)
 function back() {
-  if ($("#modal")?.classList.contains("show")) { $("#modal").className = ""; $("#modal").innerHTML = ""; return "ok"; }
+  if ($("#modal")?.classList.contains("show")) { const m = $("#modal"); if (m.dismiss) m.dismiss(); else { m.className = ""; m.innerHTML = ""; } return "ok"; }
   if ($("#popup")?.classList.contains("show")) { closePopup(true); return "ok"; }
   if (player.root.querySelector(".ytp-menu.show")) { player.closeMenu(); (player.root.querySelector(".b-set") || player.root).focus(); player.showCtl(true); return "ok"; }
   if (inBar()) { player.root.focus(); player.autoHide(); return "ok"; }
