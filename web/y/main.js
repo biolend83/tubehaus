@@ -36,7 +36,6 @@ modeReady.then(() => {
     l.href = LOGO;
   }
   if (SERVER_VERSION && !document.querySelector("#guide .g-ver")) {
-    // links to that release's notes, like the version at the bottom of Settings
     const v = document.createElement("a");
     v.className = "g-ver";
     v.href = releaseUrl(SERVER_VERSION);
