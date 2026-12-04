@@ -913,6 +913,7 @@ export function settingsPage(page) {
         ${tile("unblock", "replay", $t("숨긴 채널 {0}개 되돌리기", Object.keys(state.blockedCh).length))}
         ${tile("keys", "keyboard", $t("단축키"))}
         <a class="sx-tile sx-server" href="/y/server.html" hidden><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
+        <button class="sx-tile sx-defaults" hidden><span class="sx-ic">${icon("tune")}</span><b>${$t("이 설정을 새 기기의 기본값으로")}</b></button>
       </div><input type="file" class="simpfile" hidden multiple accept=".json,.csv,.opml,.xml,.db,.txt,.html">`],
     ["about", "info", $t("면책 조항"), `
       <p class="sx-about">${esc($t("TubeHaus는 개인이 만든 무료 오픈소스 소프트웨어이고, 유튜브나 구글과 관계가 없어요. 영상을 저장하거나 배포하지 않고, 어떤 보증도 하지 않아요. 내려받은 영상은 본인이 보는 용도로만 쓰세요. 공유하거나 다시 올리는 건 그렇게 한 사람의 책임이에요. 사는 곳의 법과 연결하는 서비스의 약관에 맞게 써 주세요."))}
@@ -925,6 +926,19 @@ export function settingsPage(page) {
   // the server's settings page, for its owner (known once the server has answered)
   modeReady.then(() => {
     const t = $(".sx-server", page); if (t) t.hidden = !SERVER_SETTINGS;
+    // the owner: these settings are what a browser opening this server for the first time starts with (#245)
+    const dft = $(".sx-defaults", page);
+    if (dft && SERVER_SETTINGS && !PUBLIC) {
+      dft.hidden = false;
+      dft.onclick = async () => {
+        const own = ["tv", "nativeIphone", "speed", "fx"];
+        const vals = Object.fromEntries(Object.entries({ ...settings }).filter(([k, v]) => !own.includes(k) && (v === null || typeof v !== "object")));
+        try {
+          await api("/api/p/server/settings", { method: "POST", body: { values: { HT_CLIENT_DEFAULTS: vals } } });
+          toast($t("처음 여는 기기는 이 설정으로 시작해요"));
+        } catch (e) { toast(e.status === 403 ? $t("서버 설정 페이지에서 비밀번호를 넣은 뒤 다시 해 보세요") : e.message); }
+      };
+    }
     // the server's version at the bottom, linking to that release's notes
     if (!SERVER_VERSION) return;
     const tag = /^\d+\.\d+\.\d+$/.test(SERVER_VERSION) ? "tag/v" + SERVER_VERSION : "";

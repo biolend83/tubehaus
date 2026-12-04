@@ -45,6 +45,20 @@ class BotDetection(unittest.TestCase):
         self.assertFalse(ts.yt_blocked(body=b"<html>ok</html>"))
 
 
+class ClientDefaults(unittest.TestCase):
+    def test_only_plain_values_under_short_names_are_kept(self):
+        d = ts._client_defaults('{"theme": "dark", "autoplay": false, "speed": 1.5, "x-y": 1, "o": {"a": 1}, "s": "%s"}' % ("a" * 300))
+        self.assertEqual(d, {"theme": "dark", "autoplay": False, "speed": 1.5})
+        self.assertEqual(ts._client_defaults("not json"), {})
+        self.assertEqual(ts._client_defaults("[1]"), {})
+
+    def test_setting_value(self):
+        self.assertEqual(ts._setting_value("HT_CLIENT_DEFAULTS", "  "), "")
+        self.assertEqual(json.loads(ts._setting_value("HT_CLIENT_DEFAULTS", {"theme": "dark"})), {"theme": "dark"})
+        with self.assertRaises(ValueError):
+            ts._setting_value("HT_CLIENT_DEFAULTS", "{nope")
+
+
 class AgeGateAndSabrFallback(unittest.TestCase):
     def test_age_gate_matches_the_word_only(self):
         self.assertTrue(ts.age_gated("Sign in to confirm your age"))

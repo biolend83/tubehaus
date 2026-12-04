@@ -109,6 +109,9 @@ const DEFAULTS = {
 };
 let SET = {};
 try { SET = JSON.parse(localStorage.getItem("yt.settings") || "{}"); } catch { }
+// nothing set in this browser yet: the server's defaults for new devices apply once they arrive (#245)
+let FIRST = true;
+try { FIRST = localStorage.getItem("yt.settings") == null; } catch { }
 export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
   set(o, k, v) {
     o[k] = v;
@@ -203,6 +206,9 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     NAME = typeof h.name === "string" || (h.name && typeof h.name === "object") ? h.name : "";
     LINKS = Array.isArray(h.links) ? h.links : [];
     LOGO = typeof h.logo === "string" ? h.logo : "";
+    if (FIRST && h.defaults && typeof h.defaults === "object") {
+      for (const [k, v] of Object.entries(h.defaults)) if (k in DEFAULTS && settings[k] !== v) settings[k] = v;
+    }
     SERVER_VERSION = typeof h.version === "string" ? h.version : "";
     KEEP = !!h.keep_on_server;
     LIVE_CC_ENGINES = Array.isArray(h.live_caption_engines) ? h.live_caption_engines : h.live_captions ? ["whisper"] : [];

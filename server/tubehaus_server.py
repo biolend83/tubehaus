@@ -38,7 +38,7 @@ except (ImportError, OSError, AttributeError):
 # The settings a server's owner changes on its settings page (/y/server.html), kept in STATE/config.json.
 # A value in the environment (.env, docker-compose.yml) wins over the page's and shows there as fixed.
 SETTING_KEYS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_MAX_ACCOUNTS", "HT_GUESTS", "HT_SAVED_MAX_GB", "HT_MAX_HEIGHT",
-                "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LOGO", "HT_LINKS", "HT_SUB_LANG", "HT_WHISPER_LANG",
+                "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LOGO", "HT_LINKS", "HT_CLIENT_DEFAULTS", "HT_SUB_LANG", "HT_WHISPER_LANG",
                 "HT_OIDC_ISSUER", "HT_OIDC_CLIENT_ID", "HT_OIDC_CLIENT_SECRET", "HT_OIDC_NAME", "HT_OIDC_ONLY")
 _CFG = {}
 
@@ -167,10 +167,28 @@ def _logo(v):
     return v[:500] if re.match(r"(?i)^(https?://\S+|/(?!/)\S*)$", v) else ""
 
 
+def _client_defaults(v):
+    """the settings a browser opening this server for the first time starts with (#245): {"theme": "dark", ...},
+    only plain values under short names"""
+    try:
+        d = json.loads(v) if isinstance(v, str) else v
+    except ValueError:
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    for k, x in list(d.items())[:150]:
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,39}", str(k)):
+            continue
+        if x is None or isinstance(x, (bool, int, float)) or isinstance(x, str) and len(x) <= 200:
+            out[k] = x
+    return out
+
+
 def _read_settings():
     """the settings (environment, else the settings page's config.json, else the default)"""
     global SUB_LANG, WHISPER_LANG, SAVED_MAX_GB, PUBLIC_MODE, MAX_VIEWERS, RATE_PER_MIN, MAX_HEIGHT, ACCOUNTS, \
-        MAX_ACCOUNTS, GUESTS, NAME, LOGO, LINKS
+        MAX_ACCOUNTS, GUESTS, NAME, LOGO, LINKS, CLIENT_DEFAULTS
     SUB_LANG = env("HT_SUB_LANG", "en")         # default target of translated subtitles (the app asks for its own language)
     WHISPER_LANG = env("HT_WHISPER_LANG", "auto")
     # videos kept on the server (#126): saved once, they play from here on every device; at most HT_SAVED_MAX_GB
@@ -196,6 +214,7 @@ def _read_settings():
     NAME = _name(env("HT_NAME", ""))
     # the instance's own logo in the header instead of the house: an image address (https://... or /path)
     LOGO = _logo(env("HT_LOGO", ""))
+    CLIENT_DEFAULTS = _client_defaults(env("HT_CLIENT_DEFAULTS", ""))
     LINKS = _links(env("HT_LINKS", ""))
 
 
@@ -7234,6 +7253,15 @@ def _setting_value(k, v):
         if v and not _links(v) and v != "[]":
             raise ValueError("The menu links aren't readable")
         return v[:6000]
+    if k == "HT_CLIENT_DEFAULTS":
+        if isinstance(v, str):
+            v = v.strip()
+        if v in ("", {}, None):
+            return ""
+        d = _client_defaults(v)
+        if not d:
+            raise ValueError("The default settings aren't readable")
+        return json.dumps(d, ensure_ascii=False)[:20000]
     if k == "HT_LOGO":
         v = str(v).strip()
         if v and not _logo(v):
@@ -7716,7 +7744,7 @@ def health():
             "warp_rotations_30min": len([t for t in rot_hist if now - t < 1800]),
             "live_captions": bool(LIVECC_ENGINES), "live_caption_engines": list(LIVECC_ENGINES), "public": PUBLIC_MODE,
             "max_height": MAX_HEIGHT or None, "viewers": len([1 for t in list(viewers.values()) if now - t < 180]),
-            "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "logo": LOGO or None, "links": LINKS,
+            "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "logo": LOGO or None, "links": LINKS, "defaults": CLIENT_DEFAULTS or None,
             "sso": OIDC_NAME if OIDC else None, "app_sign_in": ACCOUNTS, "guests": GUESTS, "keep_on_server": not PUBLIC_MODE, "version": VERSION,
             "setup": setup["needed"]}
 

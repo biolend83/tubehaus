@@ -168,6 +168,8 @@
         <input id="HT_NAME" maxlength="600" value="${esc(V.HT_NAME)}"${dis("HT_NAME")}>
         <label class="f" for="HT_LOGO">${$t("로고 그림 주소 (비우면 집 모양)")}${fx("HT_LOGO")}</label>
         <input id="HT_LOGO" maxlength="500" placeholder="https://…/logo.png" value="${esc(V.HT_LOGO)}"${dis("HT_LOGO")}>
+        <label class="f" for="HT_CLIENT_DEFAULTS">${$t("새 기기 기본 설정 (비우면 없음)")}${fx("HT_CLIENT_DEFAULTS")}</label>
+        <textarea id="HT_CLIENT_DEFAULTS" maxlength="20000" spellcheck="false" style="height:84px;padding:8px 12px;font-family:monospace;font-size:12px" placeholder="{&quot;theme&quot;:&quot;dark&quot;}"${dis("HT_CLIENT_DEFAULTS")}>${esc(V.HT_CLIENT_DEFAULTS)}</textarea>
 
         <h2>${$t("누가 쓰나요")}</h2>
         <label class="chk"><input id="HT_ACCOUNTS" type="checkbox"${on("HT_ACCOUNTS")}${dis("HT_ACCOUNTS")}><span>${$t("계정으로 로그인")}${fx("HT_ACCOUNTS")}<small>${$t("한 사람에 계정 하나씩, 구독과 기록이 따로예요.")}</small></span></label>
