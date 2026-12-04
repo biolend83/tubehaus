@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
 PackageIdentifier: biolend83.TubeHaus
-PackageVersion: 2.5.0
+PackageVersion: 2.6.0
 MinimumOSVersion: 10.0.17763.0
 InstallerType: wix
 UpgradeBehavior: install
-ReleaseDate: 2026-12-01
+ReleaseDate: 2026-12-04
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0.msi
-  InstallerSha256: F9073076A38ACD888308D6E02CC5509E6F3948D4F9017D8BA56A43ACDF8CE56B
+  InstallerUrl: https://github.com/biolend83/tubehaus/releases/download/app-v2.6.0/TubeHaus-2.6.0.msi
+  InstallerSha256: B676ED46B163A31191EDCA43B0F5C141AE70527A3730631552BCB2D39E4D6B48
 ManifestType: installer
 ManifestVersion: 1.9.0
