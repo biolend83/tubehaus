@@ -129,8 +129,10 @@ def vid_fetch(key):
     return code, body
 
 
-def vid_bg(key, prefetch_from=None):
-    """Refresh one path (optional), then warm the videos it recommends."""
+def vid_bg(key, prefetch_from=None, hl=""):
+    """Refresh one path (optional), then warm the videos it recommends, in YouTube's language hl (the web app's
+    /api/v1/videos/<id>?hl=.. paths, so its next click finds them)."""
+    hl = hl if re.fullmatch(r"[a-zA-Z]{2,3}(-[A-Za-z0-9]{2,4})?", hl or "") else ""
     if key:
         try:
             vid_fetch(key)
@@ -150,7 +152,7 @@ def vid_bg(key, prefetch_from=None):
                 break
             if not vid or not re.fullmatch(r"[\w-]{11}", vid):
                 continue
-            k = "/api/v1/videos/" + vid
+            k = "/api/v1/videos/" + vid + ("?hl=" + hl if hl else "")
             with vid_lk:
                 hot = k in vid_cache
             if hot:

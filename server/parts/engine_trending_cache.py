@@ -123,7 +123,7 @@ def _api_refresh(key, path, qs, hl, gl):
                 # the first results are the likely clicks: their videos are fetched now, as related videos already are
                 ids = [x.get("videoId") for x in obj if isinstance(x, dict) and x.get("type") == "video"][:VID_PREFETCH]
                 if ids:
-                    threading.Thread(target=vid_bg, args=(None, {"recommendedVideos": [{"videoId": v} for v in ids]}),
+                    threading.Thread(target=vid_bg, args=(None, {"recommendedVideos": [{"videoId": v} for v in ids]}, qs.get("hl", "")),
                                      name="vid-warm", daemon=True).start()
         return code, obj
     finally:

@@ -142,6 +142,12 @@ export function toGate(back = location.href) {
 const inflight = new Map();
 const cache = new Map();
 export async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false } = {}) {
+  // YouTube answers in the interface language: asked in English (the server's default), it translates titles and
+  // texts written in other languages into English. First in the query, so a trailing "?fast=1" stays the last part
+  if (path.startsWith("/api/v1/") && !/[?&]hl=/.test(path)) {
+    const i = path.indexOf("?");
+    path = i < 0 ? `${path}?hl=${LANG}` : `${path.slice(0, i)}?hl=${LANG}&${path.slice(i + 1)}`;
+  }
   const key = method + path;
   if (method === "GET" && ttl) {
     const c = cache.get(key);

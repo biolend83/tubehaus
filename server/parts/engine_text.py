@@ -24,13 +24,13 @@ def eng_count(text):
     return int(re.sub(r"\D", "", num) or 0)
 
 
-_AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye", 1),
-              (r"minute|min|분|分|minuto|минут|хв|menit|dakika", 60),
-              (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat", 3600),
-              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün", 86400),
-              (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta", 7 * 86400),
-              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay", 30 * 86400),
-              (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl", 365 * 86400)]
+_AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye|सेकंड|সেকেন্ড|giây|sekund", 1),
+              (r"minute|min|분|分|minuto|минут|хв|menit|dakika|मिनट|মিনিট|phút", 60),
+              (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat|घंट|ঘণ্টা|giờ|godz", 3600),
+              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün|दिन|দিন|ngày|dzie|dni", 86400),
+              (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|सप्ताह|हफ़्त|সপ্তাহ|tuần|tydz|tygod", 7 * 86400),
+              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi", 30 * 86400),
+              (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl|वर्ष|साल|বছর|năm|rok|lat", 365 * 86400)]
 
 
 def eng_ago(text, now=None):
