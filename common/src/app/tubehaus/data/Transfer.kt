@@ -504,7 +504,7 @@ object Transfer {
         val text = raw.trimStart('﻿').trim()
         val subs = LinkedHashMap<String, Sub>()
         fun sub(cid: String?, name: String? = "", thumb: String? = "") {
-            if (cid != null && UCID.matches(cid) && cid !in subs) subs[cid] = Sub((name ?: "").ifEmpty { cid }.take(200), (thumb ?: "").take(500))
+            if (cid != null && UCID.matches(cid) && cid !in subs) subs[cid] = Sub((name ?: "").ifEmpty { cid }.take(200), app.tubehaus.engine.imageUrl(thumb ?: "").take(500))
         }
         val data = runCatching { storeJson.parseToJsonElement(text) }.getOrNull()
         // FreeTube's .db exports: one JSON object per line, each a profile (its subscriptions), a

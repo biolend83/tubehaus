@@ -235,7 +235,7 @@ fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
     // and the next video's page showed the previous video's picture for a second or two
     androidx.compose.runtime.key(url) {
         AsyncImage(
-            model = url.ifEmpty { null },
+            model = app.tubehaus.engine.imageUrl(url).ifEmpty { null },
             contentDescription = null,
             modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
