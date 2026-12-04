@@ -85,13 +85,19 @@ object WinFrame {
     fun titleBar(f: Frame, r: Int, g: Int, b: Int) {
         val dark = (r * 299 + g * 587 + b * 114) / 1000 < 128
         if (isMacOs) {
-            (f as? javax.swing.JFrame)?.rootPane?.putClientProperty("apple.awt.windowAppearance", if (dark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua")
+            // the title bar see-through over the window's own colour, which is the app's: one surface, as Safari's
+            (f as? javax.swing.JFrame)?.rootPane?.apply {
+                putClientProperty("apple.awt.windowAppearance", if (dark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua")
+                putClientProperty("apple.awt.transparentTitleBar", true)
+            }
+            f.background = java.awt.Color(r, g, b)
             return
         }
         val h = hwnd(f) ?: return
         val d = dwm ?: return
         d.DwmSetWindowAttribute(h, 20, IntByReference(if (dark) 1 else 0), 4)              // DWMWA_USE_IMMERSIVE_DARK_MODE
         d.DwmSetWindowAttribute(h, 35, IntByReference((b shl 16) or (g shl 8) or r), 4)     // DWMWA_CAPTION_COLOR (Windows 11), 0x00BBGGRR
+        d.DwmSetWindowAttribute(h, 34, IntByReference((b shl 16) or (g shl 8) or r), 4)     // DWMWA_BORDER_COLOR (Windows 11): no light edge round a dark app
     }
 
     private val isMacOs = System.getProperty("os.name").startsWith("Mac")
