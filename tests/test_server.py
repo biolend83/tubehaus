@@ -172,6 +172,15 @@ class Library(unittest.TestCase):
         self.assertEqual(ts.ytlib_post("/api/p/yt/sub", {"id": "not-a-channel", "on": True})[0], 400)
         self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": "bad,also bad"}), {})
 
+    def test_blocked_channels_are_kept_for_every_device(self):
+        cid = "UC" + "x" * 22
+        self.assertEqual(ts.ytlib_post("/api/p/yt/block", {"id": "nope", "on": True})[0], 400)
+        code, r = ts.ytlib_post("/api/p/yt/block", {"id": cid, "name": "Loud", "on": True})
+        self.assertEqual(code, 200)
+        self.assertEqual(ts.ytlib_get()["blocked"], {cid: "Loud"})
+        ts.ytlib_post("/api/p/yt/block", {"id": cid, "on": False})
+        self.assertEqual(ts.ytlib_get()["blocked"], {})
+
     def test_app_playlists_keep_their_id_and_reorder(self):
         pid = "HP" + "1" * 16
         code, r = ts.ytlib_post("/api/p/yt/pl/new", {"title": "Mix", "id": pid, "video": {"id": "aaaaaaaaaaa"}})

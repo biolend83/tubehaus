@@ -21,12 +21,24 @@ export function blockChannel(id, name, on = true) {
   if (on) state.blockedCh[id] = name || id;
   else delete state.blockedCh[id];
   local.set("blockedCh", state.blockedCh);
+  // a server that keeps the library keeps the list too, so the channel is hidden on every device (#253)
+  if (state.lib.blocked) lib("block", { method: "POST", body: { id, name, on }, quiet: true }).catch(() => {});
+}
+// the server's list wins; what this browser had blocked before it kept one goes up once
+function syncBlocked(server) {
+  if (!server) return;
+  const up = local.get("blockedUp", false) ? [] : Object.entries(state.blockedCh).filter(([k]) => !server[k]);
+  for (const [id, name] of up) lib("block", { method: "POST", body: { id, name, on: true }, quiet: true }).catch(() => {});
+  state.blockedCh = { ...server, ...Object.fromEntries(up) };
+  local.set("blockedCh", state.blockedCh);
+  local.set("blockedUp", true);
 }
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
 export function loadLib() {
   state.libReady = lib("lib").then((d) => {
     if (d) state.lib = { groups: [], ...d };
+    syncBlocked(d && d.blocked);
     renderGuideSubs();
     return state.lib;
   }).catch(() => state.lib);

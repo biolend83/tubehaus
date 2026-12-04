@@ -1804,7 +1804,7 @@ def _lib_owners():
 
 def _yt_load(u=_ME):
     d = jload(_ytlib_file(u), {})
-    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", [])):
+    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", []), ("blocked", {})):
         d.setdefault(k, v)
     return d
 
@@ -1932,7 +1932,8 @@ def ytlib_get():
     with yt_lock:
         d = _yt_load()
     return {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
-            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"]}
+            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"],
+            "blocked": d["blocked"]}
 
 
 def ytlib_post(path, b):
@@ -2045,6 +2046,17 @@ def ytlib_post(path, b):
                 d["hist"], d["pos"] = [], {}
             else:
                 _yt_del_hist(d, str(b.get("id", "")))
+        elif path.endswith("/yt/block"):            # channels hidden on every device (#253): id -> name
+            cid = str(b.get("id") or "")
+            if not re.fullmatch(r"UC[\w-]{22}", cid):
+                return 400, {"error": "bad channel"}
+            if b.get("on", True):
+                if cid not in d["blocked"] and len(d["blocked"]) >= 5000:
+                    return 400, {"error": "too many"}
+                d["blocked"][cid] = str(b.get("name") or cid)[:200]
+            else:
+                d["blocked"].pop(cid, None)
+            res["blocked"] = d["blocked"]
         elif path.endswith("/yt/pos/del"):          # resume points only (Home's "Resume playback"): the history stays
             if b.get("all"):
                 d["pos"] = {}
