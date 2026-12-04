@@ -9,7 +9,7 @@ ARG WHISPER_VERSION=v1.9.4
 RUN mkdir -p /out && if [ "$WITH_WHISPER" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates curl && \
       git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp /src && \
-      cmake -S /src -B /src/build -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON && \
+      cmake -S /src -B /src/build -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF && \
       cmake --build /src/build -j"$(nproc)" --config Release --target whisper-cli && \
       cp /src/build/bin/whisper-cli /out/ && \
       curl -fL -o /out/ggml-base-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin; \
