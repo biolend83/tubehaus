@@ -1655,7 +1655,7 @@ tới nay; một ngôn ngữ khác là một map mới cạnh `KO` và một m�
 
 ### Bản dịch
 
-Văn bản giao diện sống trong `web/y/lang/<code>.js`, khóa theo văn bản tiếng Hàn gốc. TubeHaus có 16 ngôn ngữ, nên
+Văn bản giao diện sống trong `web/y/lang/<code>.js`, khóa theo văn bản tiếng Hàn gốc. TubeHaus có 17 ngôn ngữ, nên
 mọi ngôn ngữ có thể được giữ đầy đủ với mỗi bản phát hành. Các sửa chữa cho các bản dịch hiện có
 rất được chào đón; vài cái được hỗ trợ bằng máy. Chỉ sửa các giá trị và giữ các khóa và các
 placeholder `{0}` nguyên trạng.
@@ -1747,7 +1747,7 @@ hoặc viết cho người duy trì qua GitHub. Báo cáo được giữ bí m�
 - **Câu hỏi và giúp cài đặt:** [Discussions](https://github.com/biolend83/tubehaus/discussions) (vui lòng kèm output `--doctor`)
 - **Lỗi và yêu cầu tính năng:** [Issues](https://github.com/biolend83/tubehaus/issues/new/choose)
 - **Đóng góp:** xem [Đóng góp](#đóng-góp). Bắt đầu với một [`good first issue`](https://github.com/biolend83/tubehaus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22); [Lộ trình](#lộ-trình) cho thấy những gì được lên kế hoạch và [TubeHaus được xây dựng như thế nào](#tubehaus-được-xây-dựng-như-thế-nào) vẽ bản đồ code
-- **Bản dịch:** văn bản giao diện sống trong `web/y/lang/<code>.js` (khóa là văn bản tiếng Hàn gốc). 16 ngôn ngữ đã đầy đủ; các sửa chữa rất được chào đón
+- **Bản dịch:** văn bản giao diện sống trong `web/y/lang/<code>.js` (khóa là văn bản tiếng Hàn gốc). 17 ngôn ngữ đã đầy đủ; các sửa chữa rất được chào đón
 - **Vấn đề bảo mật:** báo cáo chúng một cách riêng tư, xem [Bảo mật](#bảo-mật)
 - **Những gì đã thay đổi:** [CHANGELOG.md](CHANGELOG.md) và [Releases](https://github.com/biolend83/tubehaus/releases)
 

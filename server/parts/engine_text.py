@@ -27,8 +27,8 @@ def eng_count(text):
 _AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye", 1),
               (r"minute|min|분|分|minuto|минут|хв|menit|dakika", 60),
               (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat|or[ae]$|h$", 3600),
-              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün|giorn|gg?$", 86400),
-              (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|sett", 7 * 86400),
+              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün|giorn[oi]|gg?$", 86400),
+              (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|settiman|sett$", 7 * 86400),
               (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay", 30 * 86400),
               (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl", 365 * 86400)]
 

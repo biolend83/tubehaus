@@ -92,7 +92,7 @@ def _comment_page(d):
              "authorIsChannelOwner": bool(author.get("isCreator")), "isSponsor": bool(author.get("sponsorBadgeUrl")),
              "likeCount": eng_count(tb.get("likeCountNotliked") or "") or 0, "isPinned": bool(vm.get("pinnedText")),
              "commentId": cid, "content": content, "contentHtml": html_escape(content).replace("\n", "<br>"),
-             "isEdited": bool(re.search(r"\((edited|수정됨|modificato)\)", pub_text)), "published": eng_ago(pub_text),
+             "isEdited": "(edited)" in pub_text or "수정됨" in pub_text or "(modificato)" in pub_text, "published": eng_ago(pub_text),
              "publishedText": re.sub(r"\s*\((edited|수정됨|modificato)\)", "", pub_text)}
         if tb.get("creatorThumbnailUrl") or tb.get("heartActiveTooltip"):
             c["creatorHeart"] = {"creatorThumbnail": _https(tb.get("creatorThumbnailUrl")), "creatorName": ""}
