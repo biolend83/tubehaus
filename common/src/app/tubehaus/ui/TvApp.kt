@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -113,9 +114,13 @@ private fun tvTabs(app: AppState): List<TvTab> {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TvApp(app: AppState) {
-    // a TV is shared: who is watching is asked first, each time the app opens
+    // a TV is shared: who is watching is asked first, each time the app opens; with one person and no PIN there is
+    // nothing to ask (#261): Settings > People on this device adds someone, and the question comes back then
     val people by app.store.people.state.collectAsState()
-    if (!app.whoAsked) { WhoIsWatching(app, people); return }
+    if (!app.whoAsked) {
+        if (people.names.size > 1 || people.pins.isNotEmpty()) { WhoIsWatching(app, people); return }
+        SideEffect { app.whoAsked = true }      // asked once per opening: someone added now isn't asked about until the next
+    }
     val cur = app.current
     val root = app.stack.firstOrNull()
     val rail = remember { FocusRequester() }
