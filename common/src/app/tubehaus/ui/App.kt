@@ -122,7 +122,7 @@ fun App(app: AppState) {
     L.lang = lang
     Sym.apple = app.platform.name == "ios"
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
-    InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
+    InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     PlayerExtrasEffects(app)
     setSingletonImageLoaderFactory { ctx ->

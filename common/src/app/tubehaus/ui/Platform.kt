@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Stream
 import kotlinx.coroutines.flow.StateFlow
+import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Sys
 import okio.Path
 
@@ -102,7 +103,7 @@ interface Platform {
     fun metered(): Boolean = false
     /** the device language, e.g. "ko" */
     fun deviceLanguage(): String = Sys.deviceLanguage()
-    fun deviceRegion(): String = Sys.deviceRegion().ifEmpty { "US" }
+    fun deviceRegion(): String = InnerTube.region(Sys.deviceRegion())
     /** Android 12+: colours taken from the wallpaper (Material You); null where there are none */
     fun wallpaperColors(dark: Boolean): androidx.compose.material3.ColorScheme? = null
     /** the app's type face, Pretendard (built in, as on the web 1.0); null: the system's */

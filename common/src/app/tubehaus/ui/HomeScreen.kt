@@ -217,7 +217,7 @@ fun ProfilePicker(app: AppState, changed: () -> Unit) {
 fun RegionPicker(app: AppState, changed: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
     var open by remember { mutableStateOf(false) }
-    val now = s.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
+    val now = InnerTube.region(s.region.ifEmpty { app.platform.deviceRegion() })
     Box {
         // a short chip: the globe and the two letters (the full name is in the menu)
         Chip(false, onClick = { open = true }, label = now, icon = Sym.Public.outline)
