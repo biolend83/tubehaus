@@ -500,12 +500,21 @@ export function dialog(html, { cls = "", onClose } = {}) {
   m.dismiss?.();   // one dialog at a time: the open one closes first (its onClose runs, a confirmation answers false)
   m.innerHTML = `<div class="dlg ${cls}" role="dialog">${html}</div>`;
   m.className = "show";
-  const close = () => { m.className = ""; m.innerHTML = ""; m.dismiss = null; onClose?.(); removeEventListener("keydown", esc_); };
+  const box = m.firstElementChild;
+  let open = true;
+  // once only, and it clears #modal only while this dialog is the one in it (a late close of an old one leaves a newer one alone)
+  const close = () => {
+    if (!open) return;
+    open = false;
+    removeEventListener("keydown", esc_);
+    if (m.firstElementChild === box) { m.className = ""; m.innerHTML = ""; m.dismiss = null; }
+    onClose?.();
+  };
   m.dismiss = close;   // for closing it from elsewhere (TV Back) the same way
   const esc_ = (e) => { if (e.key === "Escape") close(); };
   addEventListener("keydown", esc_);
   m.onclick = (e) => { if (e.target === m || e.target.closest("[data-close]")) close(); };
-  return { box: m.firstElementChild, close };
+  return { box, close };
 }
 
 /** a yes/no question in the app's own dialog instead of the browser's confirm(), styled like YouTube's
