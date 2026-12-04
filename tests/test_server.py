@@ -592,6 +592,11 @@ class ImportExport(unittest.TestCase):
         self.assertEqual(p["playlists"][0]["items"][0]["at"], 1704164645)
         self.assertEqual(len(self.parse(new, "좋아요 표시한 동영상-동영상.csv")["likes"]), 1)
         self.assertEqual(len(self.parse(new, "Watch later-videos.csv")["wl"]), 1)
+        # an Italian account's Takeout: Italian columns, " - video" in the file name, "Watch later" left in English
+        it = "ID video,Timestamp della creazione del video della playlist\ndQw4w9WgXcQ,2024-01-02T03:04:05+00:00\n"
+        self.assertEqual(len(self.parse(it, "Watch later - video.csv")["wl"]), 1)
+        self.assertEqual(self.parse(it, "Big nomi - video.csv")["playlists"][0]["title"], "Big nomi")
+        self.assertEqual(self.parse(it, "Live - Roma.csv")["playlists"][0]["title"], "Live - Roma")
         old = ("Playlist Id,Channel Id,Time Created,Time Updated,Title,Description,Visibility\n"
                "PLabc,UCx,2020-01-01 00:00:00 UTC,2020-01-01 00:00:00 UTC,Road trip,,Private\n\n"
                "Video Id,Time Added\ndQw4w9WgXcQ,2020-07-15 12:34:56 UTC\n")
@@ -616,6 +621,9 @@ class ImportExport(unittest.TestCase):
         h = p["hist"][0]
         self.assertEqual((h["id"], h["title"], h["author"], h["authorId"]), ("jNQXAC9IVRw", "Me at the zoo", "jawed", self.A))
         self.assertGreater(h["at"], 1700000000)
+        p = self.parse(json.dumps([{"header": "YouTube", "title": "Hai guardato Me at the zoo",
+                                    "titleUrl": "https://www.youtube.com/watch?v=jNQXAC9IVRw", "time": "2024-05-01T10:00:00.000Z"}]))
+        self.assertEqual(p["hist"][0]["title"], "Me at the zoo")
 
     def test_garbage_is_rejected(self):
         self.assertEqual(ts.ytlib_import({"text": "hello world"})[0], 400)
