@@ -18,6 +18,9 @@ import kotlinx.serialization.json.put
 import okhttp3.Request
 import java.io.File
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+private val PrettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
+
 /**
  * `./gradlew :desktop:engineRepair` - when YouTube stops answering the clients in clients.json,
  * this finds the ones that still give whole, ready-to-play streams and writes a new list.
@@ -135,7 +138,7 @@ fun main(): Unit = runBlocking<Unit> {
         root["_comment"]?.let { put("_comment", it) }
         put("players", buildJsonArray { picked.forEach { add(toJson(it.client)) } })
     }
-    file.writeText(Json { prettyPrint = true; prettyPrintIndent = "  " }.encodeToString(JsonObject.serializer(), out) + "\n")
+    file.writeText(PrettyJson.encodeToString(JsonObject.serializer(), out) + "\n")
     val was = current.joinToString(", ") { "`${it.name} ${it.version}`" }
     val next = picked.joinToString(", ") { "`${it.client.name} ${it.client.version}`" }
     finish("rewritten", "clients.json rewritten.\n\n- was: $was\n- now: $next\n\nInstalled apps read this file once a day, so merging this reaches them without a new release. " +

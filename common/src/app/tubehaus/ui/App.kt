@@ -1,8 +1,6 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.YouTube
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.luminance
 import app.tubehaus.engine.Sys
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -37,29 +35,20 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
@@ -69,15 +58,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,7 +70,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,7 +90,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -115,7 +100,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -123,7 +107,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.InnerTube
-import app.tubehaus.engine.Net
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
@@ -275,7 +258,7 @@ internal fun railExtra(key: String): Tab? = when (key) {
  * Subscriptions moved to the tabs at the top (TopTabs); the side menu of tablets, desktops and TVs keeps all four.
  */
 @Composable
-private fun tabs(app: AppState, phone: Boolean): List<Tab> {
+internal fun tabs(app: AppState, phone: Boolean): List<Tab> {
     return listOfNotNull(
         if (app.store.settings.value.homeOff && !phone) null else Tab(Screen.Home, tr("Home"), Sym.Home.fill, Sym.Home.outline),
         if (app.noShorts) null else Tab(Screen.Shorts, tr("Shorts"), Sym.Bolt.fill, Sym.Bolt.outline),
@@ -286,7 +269,7 @@ private fun tabs(app: AppState, phone: Boolean): List<Tab> {
 }
 
 @Composable
-private fun Shell(app: AppState) {
+internal fun Shell(app: AppState) {
     val now = app.current
     val compact = LocalCompact.current
     val root = app.stack.firstOrNull()
@@ -329,15 +312,17 @@ private fun Shell(app: AppState) {
     // a computer: the menu button sits left of the logo in the top bar, as on YouTube's website
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
     // the side menu down the left; the tabs under the top bar start where it ends, not over it
-    val railShown = if (deskBar) cur !is Screen.Watch else !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
+    // a computer: never hidden; the slim menu at least, on the video page too
+    val railShown = if (deskBar) true else !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
     // a computer, as YouTube's website: the guide with names beside the icons when the window has room, the slim
-    // menu when it was folded (the menu button switches them); on the video page none, the menu button opens it over the page
+    // menu when it was folded (the menu button switches them); on the video page and in a narrow window the slim one, the
+    // menu button opens the long one over the page
     var guideOver by remember { mutableStateOf(false) }
     LaunchedEffect(now, app.stack.size) { guideOver = false }
     var shellWidth by remember { mutableStateOf(androidx.compose.ui.unit.Dp.Infinity) }
     val guideFits = shellWidth >= GUIDE_MIN_WIDTH
-    val guideShown = deskBar && railShown && !railCollapsed && guideFits
+    val guideShown = deskBar && railShown && !railCollapsed && guideFits && cur !is Screen.Watch
     val deskMenu = {
         if (cur is Screen.Watch || !guideFits) guideOver = !guideOver
         else app.store.settings.update { it.copy(railCollapsed = !it.railCollapsed) }
@@ -394,7 +379,8 @@ private fun Shell(app: AppState) {
                     Modifier.verticalScroll(rememberScrollState()),
                     containerColor = MaterialTheme.colorScheme.background,
                     header = {
-                        if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
+                        if (deskBar && !showTop) IconButton(onClick = deskMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
+                        else if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
                             Icon(Sym.MenuOpen.fill, tr("Fold the menu"))
                         }
                         // the desktop goes back with the mouse's side buttons and Alt+arrows, no buttons here
@@ -569,18 +555,28 @@ private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
  * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
  * of Home's top tabs here. A tab with pages of its own (Music) opens up into them, see [subTabs].
  */
+/** the phone's floating tab bar: its distance from the screen's sides and its roundness (the mini player keeps the same sides) */
+internal val BAR_SIDE = 12.dp
+internal val BAR_R = 31.dp
+
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
     val c = MaterialTheme.colorScheme
     val sub = subTabs(app, root)
     // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
     val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
-    // Android: flat along the bottom, a shade lighter than the page, roomy, the open tab in a grey pill.
-    // iPhone: Apple's tab bar as YouTube's iOS app has it, a hairline on top, smaller labels, no pill
+    // a capsule floating over the bottom edge (Android and iPhone alike), a shade lighter than the page with a
+    // hairline round it; the mini player above it has the same sides and colour, so the two read as one
     val apple = app.platform.name == "ios"
-    Column(Modifier.fillMaxWidth().background(if (apple) c.background.copy(alpha = 0.96f) else c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
-        if (apple) HorizontalDivider(thickness = 0.5.dp, color = c.outlineVariant.copy(alpha = 0.6f))
-        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(if (apple) 50.dp else 60.dp)) {
+    val shape = RoundedCornerShape(BAR_R)
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(start = BAR_SIDE, end = BAR_SIDE, top = 4.dp, bottom = 8.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(if (apple) 58.dp else 62.dp)
+                .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(shape).background(c.surfaceContainerHigh.copy(alpha = 0.97f))
+                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), shape)
+                .padding(horizontal = 4.dp),
+        ) {
             // opening up slides the pages in from the right over the tabs; the back button slides them out again
             androidx.compose.animation.AnimatedContent(
                 targetState = sub != null,
@@ -635,7 +631,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
     val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
     val ink = c.onSurface
     val apple = LocalPlatform.current.name == "ios"
-    val pill by animateFloatAsState(if (sel && !apple) 1f else 0f,
+    val pill by animateFloatAsState(if (sel) 1f else 0f,
         if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
     Column(
         Modifier.weight(1f).fillMaxHeight()
@@ -702,359 +698,3 @@ private fun FullscreenWatch(app: AppState) {
 
 /** true when full screen can show the comments beside the video (a wide screen, a video with comments) */
 val LocalSideComments = compositionLocalOf { false }
-
-/** The TubeHaus mark (web/y/icon.svg): a teal house with an arched door and a play triangle in it */
-@Composable
-fun HouseMark(modifier: Modifier = Modifier) {
-    val house = remember { PathParser().parsePathString("M72 244 256 82l184 162h-42v184H114V244z").toPath() }
-    val door = remember { PathParser().parsePathString("M204 428V312a52 52 0 0 1 104 0v116z").toPath() }
-    val play = remember { PathParser().parsePathString("m226 286 58 26-58 26z").toPath() }
-    Canvas(modifier) {
-        // the house spans x 72..440, y 82..428 of the 512 grid
-        val s = minOf(size.width / 368f, size.height / 346f)
-        withTransform({
-            translate((size.width - 368f * s) / 2f, (size.height - 346f * s) / 2f)
-            scale(s, s, pivot = Offset.Zero)
-            translate(-72f, -82f)
-        }) {
-            drawPath(house, Color(0xFF2DD4BF))
-            drawPath(door, Color(0xFF14283F))
-            drawPath(play, Color.White)
-        }
-    }
-}
-
-/** shown once per start of the app (not again when the language or the TV look rebuilds the page) */
-private var introDone = false
-
-/**
- * The opening, like a film studio's: the house drops in big in the middle with a glow behind it, then
- * moves aside as the name slides out from behind it letter by letter, holds a beat, and the whole mark
- * rushes toward you and fades into the page (already loading underneath). About a second and a half.
- */
-@Composable
-private fun OpeningIntro(app: AppState) {
-    if (introDone) return
-    val word = "TubeHaus"
-    val mark = remember { Animatable(0f) }
-    val slide = remember { Animatable(0f) }
-    val letters = remember { List(word.length) { Animatable(0f) } }
-    val glow = remember { Animatable(0f) }
-    val zoom = remember { Animatable(0f) }
-    var gone by remember { mutableStateOf(false) }
-    var wordW by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
-        if (app.platform.weak) {
-            // a small TV stick: everything at once and a short fade
-            mark.snapTo(1f); slide.snapTo(1f); letters.forEach { it.snapTo(1f) }
-            delay(400); zoom.animateTo(1f, tween(250))
-        } else {
-            launch { glow.animateTo(1f, tween(700, easing = Motion.out)) }
-            mark.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f))
-            // the house steps aside while the letters come out from behind it, one after another
-            launch { slide.animateTo(1f, tween(520, easing = Motion.emphasizedIn)) }
-            letters.forEachIndexed { i, a ->
-                launch { delay(i * 45L); a.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 420f)) }
-            }
-            delay(word.length * 45L + 520)
-            zoom.animateTo(1f, tween(480, easing = androidx.compose.animation.core.CubicBezierEasing(0.55f, 0f, 0.9f, 0.4f)))
-        }
-        introDone = true
-        gone = true
-    }
-    if (gone) return
-    val c = MaterialTheme.colorScheme
-    val accent = Color(0xFF2FD3B8)
-    Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - zoom.value * 1.25f).coerceIn(0f, 1f) }.background(c.background)
-            // nothing under it takes a tap while it shows
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
-        contentAlignment = Alignment.Center,
-    ) {
-        // the soft light behind the mark, swelling as it lands
-        Box(Modifier.size(320.dp).graphicsLayer { val k = 0.5f + 0.7f * glow.value + 2.5f * zoom.value; scaleX = k; scaleY = k; alpha = glow.value * 0.55f }
-            .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent))))
-        Row(
-            Modifier.graphicsLayer {
-                // centred on the house alone at first, on the whole name once it is out; then the rush forward
-                translationX = (1f - slide.value) * wordW / 2
-                val k = 1f + 5f * zoom.value * zoom.value
-                scaleX = k; scaleY = k
-            },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HouseMark(Modifier.zIndex(1f).size(width = 64.dp, height = 54.dp).graphicsLayer {
-                val k = 2.2f - 1.2f * mark.value; scaleX = k; scaleY = k; alpha = mark.value.coerceIn(0f, 1f)
-            })
-            Row(Modifier.padding(start = 12.dp).onSizeChanged { wordW = it.width.toFloat() }) {
-                word.forEachIndexed { i, ch ->
-                    val a = letters[i]
-                    Text(ch.toString(), Modifier.graphicsLayer {
-                        alpha = a.value.coerceIn(0f, 1f)
-                        // each letter slides out from the house's side
-                        translationX = -(i + 1) * 18.dp.toPx() * (1f - a.value)
-                    }, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, letterSpacing = (-1.4).sp, color = c.onBackground)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun Logo(modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        // the computer: the house on its dark rounded square, as the app's icon in the taskbar and on the .exe
-        val p = LocalPlatform.current
-        if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
-            HouseMark(Modifier.fillMaxSize().padding(4.dp))
-        }
-        else HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("TubeHaus", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp)
-    }
-}
-
-@Composable
-// page, depth: the page shown and how deep it is, without the watch sheet over it (so the bar under
-// the sheet is already what it will be when the video folds away)
-private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = app.current, depth: Int = app.stack.size, tabs: Boolean = true) {
-    // the settings read as state, so the bar is drawn again when one changes: the logo and the bell switched in
-    // Settings show at once (a plain read of them waited for something else to redraw the bar)
-    val set = app.store.settings.state.collectAsState().value
-    Column {
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
-            if (depth > 1) {
-                IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
-            }
-            if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
-            // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
-            if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    DeskSearchBox(app, Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 24.dp))
-                }
-            } else {
-                Spacer(Modifier.weight(1f))
-                if (app.bellShown()) NotifBell(app)
-                IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
-            }
-            // a computer: the bell beside the search box, as on YouTube's website
-            if (!LocalCompact.current && !app.platform.touch && !app.platform.tv && app.bellShown()) NotifBell(app)
-            // the person using it, with a quick switch to someone else (a TV asks who's watching instead)
-            if (!app.platform.tv && !LocalCompact.current) PersonButton(app)
-            if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed && !app.desk)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
-        }
-        // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
-        // with the side menu they sit beside it instead, over the page (Shell); a phone's Subscriptions is a bottom tab of its own
-        if (tabs && depth == 1 && page.underHome() && !(LocalCompact.current && page == Screen.Subs)) TopTabs(app)
-    }
-}
-
-/** A newer version is out: get it now, later, or never for this one. */
-@Composable
-private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
-    // the download in the app (Android): null before it starts, then 0..1
-    var got by remember { mutableStateOf<Float?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    // a TV remote starts on "Update now": nothing in the box had the focus, so the remote couldn't reach it (#167)
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
-    AlertDialog(
-        onDismissRequest = { if (got == null) app.update = null },
-        title = { Text(tr("TubeHaus {v} is out").replace("{v}", r.version)) },
-        text = {
-            Column {
-                Text(tr("You have {v}.").replace("{v}", VERSION) + " " + tr(r.download?.let { "Download it and install it over this one; your library stays." } ?: "Pick the file for your system on the release page."))
-                if (r.notes.isNotEmpty()) {
-                    Text(tr("What's new"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-                    // focusable: a TV remote can reach the notes and scroll them
-                    Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).focusable()) { NoteLines(r.notes) }
-                }
-                got?.let { p ->
-                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
-                    Text(if (p >= 1f) tr("Opening the installer...") else "${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                }
-                if (failed) Text(tr("The download failed. Opening the release page instead."), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = got == null, modifier = Modifier.focusRequester(first), onClick = {
-                val url = r.download
-                val inApp = url != null && app.platform.installUpdate(url, { got = it }) { ok ->
-                    if (ok) app.update = null else { failed = true; app.platform.openExternal(r.page); app.update = null }
-                }
-                if (inApp) got = 0f else { app.platform.openExternal(url ?: r.page); app.update = null }
-            }) { Text(tr(if (r.download != null && (app.platform.name == "android" || r.download.endsWith(".msi"))) "Update now" else "Download")) }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { app.store.settings.update { it.copy(skipVersion = r.version) }; app.update = null }) { Text(tr("Skip this version")) }
-                TextButton(onClick = { app.update = null }) { Text(tr("Later")) }
-            }
-        },
-    )
-}
-
-/** The bar above the tabs while a video plays and you look at something else. */
-/** The desktop's mini player: the playing video, small, over the page; a click goes back to it. */
-@Composable
-private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
-    val v = app.playback.video ?: return
-    val st by app.player.state.collectAsState()
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    Surface(
-        // drag it anywhere by the picture or the title; a click (no drag) still opens the video
-        Modifier.width(360.dp).onSizeChanged { size = it }
-            .pointerInput(Unit) { detectDragGestures { change, d -> change.consume(); move(d, size) } },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp,
-    ) {
-        Column {
-            val song = app.playback.song
-            val open = { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable { open() }) {
-                if (song != null && !app.playback.withVideo) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    SongCover(song, Modifier.fillMaxHeight(), round = 0)
-                }
-                else if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
-                else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-                if (st.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
-                    Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(3.dp).background(Red))
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 8.dp).clickable { open() }) {
-                    Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                if (song != null) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
-                IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                    Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
-                }
-                if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
-                IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
-            }
-        }
-    }
-}
-
-/** the TubeHaus Discord server (Settings → About has it too) */
-const val DISCORD = "https://discord.gg/GX88xUZMgm"
-
-/** Once ever: an invitation to the Discord server */
-@Composable
-private fun DiscordDialog(app: AppState) {
-    val done = { app.discord = false; app.store.settings.update { it.copy(discordAsked = true) } }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
-    AlertDialog(
-        onDismissRequest = done,
-        icon = { Icon(Sym.Comment.outline, null) },
-        title = { Text(tr("Join us on Discord")) },
-        text = { Text(tr("TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app.")) },
-        confirmButton = { TextButton(onClick = { done(); app.platform.openExternal(DISCORD) }) { Text(tr("Join")) } },
-        dismissButton = { TextButton(onClick = done, modifier = Modifier.focusRequester(first)) { Text(tr("No thanks")) } },
-    )
-}
-
-/** Settings → Wellbeing: time for a break, or today's amount reached */
-@Composable
-private fun ReminderDialog(app: AppState, msg: String) {
-    AlertDialog(
-        onDismissRequest = { app.reminder = null },
-        icon = { Icon(Sym.Wellbeing.outline, null) },
-        title = { Text(tr("Wellbeing")) },
-        text = { Text(msg) },
-        confirmButton = { TextButton(onClick = { app.reminder = null }) { Text(tr("OK")) } },
-        dismissButton = { TextButton(onClick = { app.reminder = null; app.go(Screen.Stats) }) { Text(tr("Watch time")) } },
-    )
-}
-
-@Composable
-private fun MiniPlayer(app: AppState) {
-    val v = app.playback.video ?: return
-    val song = app.playback.song
-    val st by app.player.state.collectAsState()
-    val tone = rememberCoverTone(song)
-    // as YouTube's: swipe it up to open it, sideways to close it (a song too); it follows the finger and
-    // fades as it goes, and let go early it slides back
-    val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val slide = remember(v.id) { Animatable(0f) }
-    var wide by remember { mutableStateOf(1f) }
-    Column(Modifier.fillMaxWidth().onSizeChanged { wide = it.width.toFloat().coerceAtLeast(1f) }
-        .graphicsLayer { translationX = slide.value; alpha = 1f - (kotlin.math.abs(slide.value) / wide).coerceIn(0f, 1f) * 0.9f }
-        .pointerInput(v.id) {
-            var up = 0f
-            detectDragGestures(
-                onDragStart = { up = 0f },
-                onDrag = { change, d ->
-                    change.consume()
-                    up += d.y
-                    scope.launch { slide.snapTo(slide.value + d.x) }
-                },
-                onDragCancel = { scope.launch { slide.animateTo(0f, tween(Motion.SHORT)) } },
-                onDragEnd = {
-                    scope.launch {
-                        when {
-                            kotlin.math.abs(slide.value) > wide * 0.35f -> {
-                                val dir = if (slide.value > 0) 1f else -1f
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
-                                slide.animateTo(dir * wide, tween(Motion.SHORT, easing = Motion.emphasizedOut))
-                                // a song as a video: sideways closes it (the next one is in the bar's player)
-                                app.playback.close()
-                            }
-                            up < -40.dp.toPx() && kotlin.math.abs(slide.value) < 48.dp.toPx() -> {
-                                slide.snapTo(0f)
-                                if (app.playback.song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id))
-                            }
-                            else -> slide.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 600f))
-                        }
-                    }
-                },
-            )
-        }
-        // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
-        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
-        .shadow(6.dp, RoundedCornerShape(14.dp))
-        .clip(RoundedCornerShape(14.dp))
-        .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
-      CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
-        Row(
-            Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(RoundedCornerShape(8.dp)))
-            // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
-            else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
-                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-                if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
-                else Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            if (song != null) {
-                val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == song.id }
-                IconButton(onClick = { toggleSongLike(app, song) }) {
-                    Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
-                }
-            }
-            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
-            }
-            if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
-        }
-        // a song: a thin white line along the bottom inside the card; a video: the red one across it
-        if (st.durationMs > 0) {
-            val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
-            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
-            } else Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
-                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Red))
-            }
-        }
-      }
-    }
-}

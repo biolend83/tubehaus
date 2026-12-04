@@ -1,0 +1,172 @@
+package app.tubehaus.ui
+
+import app.tubehaus.engine.Net
+import app.tubehaus.engine.Sys
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+
+/** Not connected: one line that opens [ServerDialog]. Connected: where, how the last sync went, sync now, disconnect. */
+@Composable
+internal fun ServerItems(app: AppState, open: () -> Unit) {
+    val s by app.store.settings.state.collectAsState()
+    val problem by app.sync.problem.collectAsState()
+    val at by app.sync.syncedAt.collectAsState()
+    if (s.server.isEmpty()) {
+        SItem(tr("Connect to a TubeHaus server"),
+            tr("Share subscriptions, history and playlists with TubeHaus on your own server and your other devices"), open)
+        return
+    }
+    Column {
+        val status = when {
+            !problem.isNullOrEmpty() -> serverProblem(problem!!)
+            at > 0 -> tr("Synced at {t}").replace("{t}", Sys.shortTime(at))
+            else -> tr("Syncing…")
+        }
+        SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")), status, open)
+        Toggle(tr("Play videos through the server"), tr("Off: videos come straight from YouTube to this device, and the server keeps only your library in sync"), s.serverPlayback) { b ->
+            app.store.settings.update { it.copy(serverPlayback = b) }
+        }
+        SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
+            app.sync.refreshSoon()
+        }
+        SItem(tr("Disconnect"), tr("This device keeps its copy of the library")) { app.sync.disconnect() }
+    }
+}
+
+internal fun serverProblem(code: String) = when (code) {
+    "address" -> tr("That doesn't look like a web address")
+    "login" -> tr("The user name or password is wrong")
+    "public" -> tr("This is a public instance: it keeps libraries in each browser, so there is nothing to sync")
+    "notTubeHaus" -> tr("No TubeHaus server answered there")
+    "noBrowserSignIn" -> tr("This server has no accounts, or is older than 1.6.5: use the user name and password")
+    "expired" -> tr("Nobody pressed Allow in time. Try again")
+    "cert" -> tr("The server's certificate isn't trusted. Add its CA certificate with Add certificate")
+    "badId" -> tr("Something went wrong")
+    else -> tr("Couldn't reach the server") + (code.substringAfter("network: ", "").takeIf { it.isNotEmpty() }?.let { "\n($it)" } ?: "")
+}
+
+@Composable
+internal fun ServerDialog(app: AppState, close: () -> Unit) {
+    val s = app.store.settings.value
+    var address by remember { mutableStateOf(s.server) }
+    var user by remember { mutableStateOf(s.serverUser) }
+    var pass by remember { mutableStateOf(s.serverPass) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var browser by remember { mutableStateOf<Pair<String, String>?>(null) }      // the page and its code, while waiting
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) close() },
+        title = { Text(tr("TubeHaus server")) },
+        text = {
+            // scrolls: on a TV the browser sign-in (single sign-on, nothing to type with the remote) is further down (#185)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(tr("The address of your TubeHaus server (the web version). Your subscriptions, history and playlists from here are added to it, and from then on both stay the same."),
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                    placeholder = { Text("tube.example.com") })
+                Text(tr("If the server asks for a login:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("User name")) })
+                PasswordField(app, pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                if (Net.customCerts) {
+                val live = app.store.settings.state.collectAsState().value
+                Text(tr("Custom certificates (internal / local SSL):"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                Text(tr("{n} certificate(s) trusted for this server").replace("{n}", live.serverCerts.size.toString()),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp))
+                Row(Modifier.padding(top = 4.dp)) {
+                    TextButton(onClick = {
+                        app.platform.openTextFile { text ->
+                            if (text != null && text.isNotBlank()) {
+                                app.store.settings.update { it.copy(serverCerts = it.serverCerts + text) }
+                                app.toast(tr("Certificate added"))
+                            }
+                        }
+                    }) { Text(tr("Add certificate")) }
+                    if (live.serverCerts.isNotEmpty()) TextButton(onClick = {
+                        app.store.settings.update { it.copy(serverCerts = emptyList()) }
+                        app.toast(tr("Certificates cleared"))
+                    }) { Text(tr("Clear")) }
+                }
+                }
+                Text(tr("Or, for single sign-on (Authentik, ...) or to type nothing here:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                val b = browser
+                if (b == null) {
+                    TextButton(enabled = !busy && address.isNotBlank(), onClick = {
+                        busy = true; error = null
+                        job = app.scope.launch {
+                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app")) { url, code ->
+                                browser = url to code
+                                app.platform.openExternal(url)
+                            }
+                            busy = false; browser = null
+                            if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
+                        }
+                    }) { Text(tr("Sign in with the browser")) }
+                } else {
+                    Text(tr("Sign in on the page that opened and press Allow. On a TV, open this on your phone:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(b.first, style = MaterialTheme.typography.bodySmall, color = Blue, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Text(tr("Code") + ": " + b.second, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+                }
+                error?.let { Text(serverProblem(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && address.isNotBlank(), onClick = {
+                busy = true; error = null
+                app.scope.launch {
+                    val e = app.sync.connect(address, user, pass)
+                    busy = false
+                    if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
+                }
+            }) { Text(if (busy) tr("Connecting…") else tr("Connect")) }
+        },
+        dismissButton = { TextButton(enabled = !busy || browser != null, onClick = { job?.cancel(); close() }) { Text(tr("Cancel")) } },
+    )
+}
+
+/**
+ * A password box that takes keys as typed: on the desktop the input method is off while it has
+ * the focus (with a Korean one on, a letter only arrived with the next key), and phones show
+ * their password keyboard, without suggestions.
+ */
+@Composable
+private fun PasswordField(app: AppState, value: String, onChange: (String) -> Unit, modifier: Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) {
+        // after the text field has started its own input, which turns the input method back on
+        if (focused) { delay(80); app.platform.plainKeys(true) } else app.platform.plainKeys(false)
+    }
+    DisposableEffect(Unit) { onDispose { app.platform.plainKeys(false) } }
+    OutlinedTextField(value, onChange, modifier.onFocusChanged { focused = it.isFocused }, singleLine = true,
+        placeholder = { Text(tr("Password")) }, visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
+}
