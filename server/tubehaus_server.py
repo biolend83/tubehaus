@@ -4050,7 +4050,21 @@ def eng_video(vid, hl="", gl="", fast=False):
         likes = eng_count(_txt(_first(lb, "accessibilityText")) or _txt(_first(lb, "title")) or "") or 0
     subs_text = _txt(owner.get("subscriberCountText"))
     caps = []
-    for t in _dig(d, "captions", "playerCaptionsTracklistRenderer", "captionTracks") or []:
+    cap_tracks = _dig(d, "captions", "playerCaptionsTracklistRenderer", "captionTracks") or []
+    if not cap_tracks and client == "IOS_PRODUCER":
+        web_tracks = _dig(web, "captions", "playerCaptionsTracklistRenderer", "captionTracks") or []
+        if web_tracks or not web:
+            vr = next((p for p in ENG_PLAYERS if p[0]["clientName"] == "ANDROID_VR"), None)
+            if vr:
+                try:
+                    vr_d = it_call("player", {"videoId": vid, "contentCheckOk": True, "racyCheckOk": True},
+                                   vr[0], vr[1], vr[2], timeout=20)
+                    cap_tracks = _dig(vr_d, "captions", "playerCaptionsTracklistRenderer", "captionTracks") or []
+                except Exception as ex:
+                    log("engine", "captions %s ANDROID_VR FAIL %s" % (vid, repr(ex)[:100]), t0, every=0)
+            if not cap_tracks:
+                cap_tracks = web_tracks
+    for t in cap_tracks:
         if not isinstance(t, dict) or not t.get("baseUrl"):
             continue
         lang = t.get("languageCode") or ""
@@ -4116,7 +4130,13 @@ def eng_caption(vid, label="", lang="", tlang=""):
         next((c for c in tracks if lang and c["language_code"].split("-")[0] == lang.split("-")[0]), None)
     if not t:
         raise EngError("No such caption track", 404)
-    u = t["baseUrl"] + "&fmt=vtt" + ("&tlang=" + urllib.parse.quote(tlang) if tlang else "")
+    sp = urllib.parse.urlsplit(t["baseUrl"])
+    qs = [(k, v) for k, v in urllib.parse.parse_qsl(sp.query, keep_blank_values=True)
+          if k != "fmt" and not (tlang and k == "tlang")]
+    qs.append(("fmt", "vtt"))
+    if tlang:
+        qs.append(("tlang", tlang))
+    u = urllib.parse.urlunsplit(sp._replace(query=urllib.parse.urlencode(qs)))
     if re.search(r"[?&]exp=[^&]*xpe", u) and _sabr["ok"]:
         # a web caption address that wants a token (a video only SABR plays): the SABR helper fetches it with one
         try:

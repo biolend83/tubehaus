@@ -2748,5 +2748,94 @@ class ImgProxyTest(unittest.TestCase):
                 else:
                     os.environ[k] = v
 
+class CaptionsExtractionTest(unittest.TestCase):
+    def setUp(self):
+        self._it_call = ts.it_call
+        self._eng_player = ts.eng_player
+        self._eng_futs = dict(ts.eng_futs)
+        self._eng_caps = dict(ts.eng_caps)
+        self._sabr_ok = ts._sabr["ok"]
+        self._yt = ts.YT
+        ts.eng_futs.clear()
+        ts.eng_caps.clear()
+        ts._sabr["ok"] = False
+
+    def tearDown(self):
+        ts.it_call = self._it_call
+        ts.eng_player = self._eng_player
+        ts.eng_futs.clear()
+        ts.eng_futs.update(self._eng_futs)
+        ts.eng_caps.clear()
+        ts.eng_caps.update(self._eng_caps)
+        ts._sabr["ok"] = self._sabr_ok
+        ts.YT = self._yt
+
+    def test_ios_producer_fetches_caption_tracks_from_android_vr(self):
+        vid = "YeBP6qAIUa4"
+        calls = []
+
+        def fake_player(_vid):
+            return ({
+                "playabilityStatus": {"status": "OK"},
+                "videoDetails": {"title": "Sample"},
+                "streamingData": {"adaptiveFormats": []},
+            }, "IOS_PRODUCER")
+
+        def fake_it_call(endpoint, body, client=None, cid=None, ua=None, hl=None, gl=None, timeout=None):
+            name = client["clientName"] if isinstance(client, dict) else "WEB"
+            calls.append((endpoint, name))
+            if endpoint == "player" and name == "WEB":
+                return {
+                    "playabilityStatus": {"status": "OK"},
+                    "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
+                        {"baseUrl": "https://www.youtube.com/api/timedtext?v=YeBP6qAIUa4&exp=xpe", "languageCode": "en", "name": {"simpleText": "English"}}
+                    ]}},
+                }
+            if endpoint == "player" and name == "ANDROID_VR":
+                return {
+                    "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
+                        {"baseUrl": "https://www.youtube.com/api/timedtext?v=YeBP6qAIUa4&lang=en&fmt=srv3", "languageCode": "en", "name": {"simpleText": "English"}}
+                    ]}},
+                }
+            return {}
+
+        ts.eng_player = fake_player
+        ts.it_call = fake_it_call
+
+        out = ts.eng_video(vid)
+        self.assertIn(("player", "ANDROID_VR"), calls)
+        self.assertEqual(len(out["captions"]), 1)
+        self.assertEqual(out["captions"][0]["label"], "English")
+        self.assertIn("fmt=srv3", ts.eng_caps[vid][1][0]["baseUrl"])
+
+    def test_eng_caption_replaces_existing_fmt_param(self):
+        vid = "YeBP6qAIUa5"
+        fetched = []
+
+        class Resp:
+            def read(self):
+                return b"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHi\n"
+
+        class FakeYT:
+            def open(self, req, timeout=None):
+                fetched.append(req.full_url)
+                return Resp()
+
+        ts.YT = FakeYT()
+        ts.eng_caps[vid] = (time.time(), [{
+            "label": "English",
+            "language_code": "en",
+            "kind": "",
+            "baseUrl": "https://www.youtube.com/api/timedtext?v=YeBP6qAIUa5&lang=en&fmt=srv3",
+        }])
+
+        data = ts.eng_caption(vid, label="English", tlang="es")
+        self.assertIn(b"WEBVTT", data)
+        self.assertEqual(len(fetched), 1)
+        qs = ts.urllib.parse.parse_qs(ts.urllib.parse.urlsplit(fetched[0]).query)
+        self.assertEqual(qs["fmt"], ["vtt"])
+        self.assertEqual(qs["tlang"], ["es"])
+
+
 if __name__ == "__main__":
     unittest.main()
