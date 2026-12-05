@@ -144,7 +144,7 @@ fun ChannelRow(c: Channel, app: AppState) {
 @Composable
 fun PlaylistRow(p: Playlist, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title)) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title, p.seed)) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // with thumbnails off the box stays (it carries the video count) but is left plain
         Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {

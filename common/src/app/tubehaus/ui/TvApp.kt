@@ -205,7 +205,7 @@ fun TvApp(app: AppState) {
                         Screen.Notifications -> TvPage(tr("Notifications")) { NotificationsScreen(app) }
                         Screen.Perks -> TvPage(null) { PerksScreen(app) }
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
-                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title)
+                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title, cur.seed)
                         is Screen.Local -> TvPage(null) { LocalListScreen(app, cur.key) }
                         Screen.Downloads -> TvPage(tr("Downloads")) { DownloadsScreen(app) }
                         is Screen.Topic -> TopicScreen(app, cur.key)
