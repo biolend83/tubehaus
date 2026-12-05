@@ -86,7 +86,7 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
 
   const WAITING = $t("허용을 기다리는 중…"), LOST = $t("연결이 끊겼어요. 다시 연결하는 중…");
   let run = 0, timer = 0, code = "", deadline = 0, interval = 3, extra = 0, fails = 0, renewed = 0, last = 0, due = false, closed = false;
-  let starting = false;
+  let starting = false, again = false;            // starting: "new" or "same" while a start is pending
   const say = (text, cls) => { status.textContent = text || ""; status.className = "cvst" + (cls ? " " + cls : ""); };
   const isOff = () => box.classList.contains("off");
   const pace = () => (document.hidden ? 10000 : (interval + extra) * 1000);
@@ -123,9 +123,13 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
 
   // note: what to say when this brought another code than the one on the screen
   async function start(fresh, note) {
-    // one at a time: the cookie keeps the last answer's code, the screen might show the other one's
-    if (starting) return;
-    starting = true;
+    // one at a time: the cookie keeps the last answer's code, the screen might show the other one's. A press for a new
+    // code meanwhile runs once that one is back (not kept when it asks for a new code itself: a double press)
+    if (starting) {
+      if (fresh && starting !== "new") again = true;
+      return;
+    }
+    starting = fresh ? "new" : "same";
     const n = ++run, was = code;
     clearTimeout(timer);
     let r = null, d = {};
@@ -134,7 +138,10 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
       d = await r.json().catch(() => ({}));
     } catch { }
     starting = false;
+    const queued = again;
+    again = false;
     if (n !== run || closed) return;
+    if (queued) return start(true);                // its code, not the one this brought
     if (!r || !r.ok || !d.code) return end(r && d.error ? $tMsg(d.error) : $t("코드를 받지 못했어요. 다시 해 보세요"), "bad");
     interval = d.interval || 3;
     extra = fails = 0;

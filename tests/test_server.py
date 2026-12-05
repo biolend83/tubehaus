@@ -4157,7 +4157,7 @@ class CodeSignIn(unittest.TestCase):
         self.assertNotIn(secret, json.dumps(ts.sign_codes))                 # only its hash is kept
         for part in ("HttpOnly", "SameSite=Strict", "Path=/api/p/auth/code;"):
             self.assertIn(part, line)
-        self.assertEqual(int(re.search(r"Max-Age=(\d+)", line)[1]), 630)    # 10 minutes and the 30 s an Allow is kept
+        self.assertEqual(int(re.search(r"Max-Age=(\d+)", line)[1]), 660)    # 10 min and twice the 30 s an Allow is kept
         self.assertNotIn("Secure", line)                                    # an http page would throw it away
         st, d, sets, _ = self.start({}, headers={"X-Forwarded-Proto": "https"})
         self.assertIn("Secure", sets[0])
@@ -4310,6 +4310,28 @@ class CodeSignIn(unittest.TestCase):
             if now[0] >= t0 + max_age:
                 tv.pop(ts.CODE_COOKIE)
             self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "alice"})
+
+    def test_a_lost_ok_after_a_late_allow_keeps_its_full_window(self):
+        # allowed in the code's last second, first ok at the end of that window and lost: asking again still gets it for
+        # CODE_KEEP after that ok (th_code too), and no longer however often it asks
+        from unittest import mock
+        now = [time.time()]
+        with mock.patch.object(ts.time, "time", lambda: now[0]):
+            tv = {}
+            t0 = now[0]
+            st, d, sets, _ = self.start(tv)
+            max_age = int(re.search(r"Max-Age=(\d+)", sets[0])[1])
+            sent = lambda jar: dict(jar) if now[0] < t0 + max_age else {}  # a browser drops th_code at its Max-Age
+            now[0] = t0 + ts.CODE_TTL
+            self.assertEqual(self.decide("allow", d["code"])[0], 200)
+            now[0] = t0 + ts.CODE_TTL + ts.CODE_KEEP                        # the last moment to collect it
+            keep = dict(tv)                                                 # the answer to this poll never arrives
+            self.assertEqual(self.poll(sent(tv))[1], {"state": "ok", "user": "alice"})
+            for later in (ts.CODE_KEEP // 2, ts.CODE_KEEP - 1):
+                now[0] = t0 + ts.CODE_TTL + ts.CODE_KEEP + later
+                self.assertEqual(self.poll(sent(keep))[1], {"state": "ok", "user": "alice"}, later)
+            now[0] = t0 + ts.CODE_TTL + 2 * ts.CODE_KEEP + 1
+            self.assertEqual(self.poll(dict(keep))[:2], (404, {"error": "expired"}))
 
     def test_the_first_decision_stands(self):
         tv = {}

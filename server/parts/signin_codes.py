@@ -10,8 +10,8 @@ import ipaddress
 CODE_COOKIE = "th_code"
 CODE_PATH = "/api/p/auth/code"
 CODE_TTL, CODE_MAX, CODE_INTERVAL, CODE_GAP = 600, 2000, 3, 1.0
-CODE_KEEP = 30          # seconds an Allow can still be collected: allowed at the very end, or its answer got lost
-sign_codes = {}         # code -> {"secret": its SHA-256, "exp", "t0", "ip", "dev", "state", "user", "gen", "last"}
+CODE_KEEP = 30          # seconds an Allow can still be collected: allowed at the very end, and after its first ok
+sign_codes = {}         # code -> {"secret": its SHA-256, "exp", "t0", "ip", "dev", "state", "user", "gen", "last", "took"}
 code_lock = threading.Lock()
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")      # Tailscale / Headscale addresses: a home network too
 CODE_BUSY = "Too many people are signing in right now. Please try again in a few minutes"
@@ -137,9 +137,11 @@ def code_start(cookie, new, ip, ua):
         while code in sign_codes or code in app_pairs:
             code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
         sign_codes[code] = {"secret": hashlib.sha256(secret.encode()).hexdigest(), "exp": now + CODE_TTL, "t0": now,
-                            "ip": ip, "dev": _device_of(ua), "state": "waiting", "user": None, "gen": None, "last": 0.0}
-    # the cookie outlives the code by CODE_KEEP: an Allow in its last seconds is still collected with it
-    return 200, {"code": code, "expires_in": CODE_TTL, "interval": CODE_INTERVAL}, (f"{code}.{secret}", CODE_TTL + CODE_KEEP)
+                            "ip": ip, "dev": _device_of(ua), "state": "waiting", "user": None, "gen": None, "last": 0.0,
+                            "took": False}
+    # the cookie outlives the code by twice CODE_KEEP: an Allow in its last second is collected with it, and asked for
+    # again if that answer got lost
+    return 200, {"code": code, "expires_in": CODE_TTL, "interval": CODE_INTERVAL}, (f"{code}.{secret}", CODE_TTL + 2 * CODE_KEEP)
 
 
 def code_poll(cookie):
@@ -158,10 +160,11 @@ def code_poll(cookie):
             return 200, {"state": "waiting", "code": code, "expires_in": round(v["exp"] - now)}, None
         if v["state"] == "denied":
             del sign_codes[code]             # told once
-        else:
-            # allowed: asking again with the secret gets it again for a short while, in case this answer is lost on the
-            # way. The answer clears th_code, so once it arrives nothing can ask with it
-            v["exp"] = min(v["exp"], now + CODE_KEEP)
+        elif not v["took"]:
+            # allowed: asking again with the secret gets it again for CODE_KEEP after this first ok, in case this
+            # answer is lost on the way; asking more never stretches that. The answer clears th_code, so once it
+            # arrives nothing can ask with it
+            v.update(exp=now + CODE_KEEP, took=True)
         user, gen = v["user"], v["gen"]
     if v["state"] == "denied":
         return 200, {"state": "denied"}, ("", 0)
