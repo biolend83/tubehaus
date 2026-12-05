@@ -1718,8 +1718,9 @@ sign up with a user name and password before they can use it at all.
   one (only "works", "used up", "expired" or "unknown", never the note; 30 questions per address every
   10 minutes). Sending the form with a wrong code counts as one of the 3 sign-ups per address an hour,
   and unknown, expired and used-up codes all get the same answer there. The invite is checked before the
-  user name, so nobody without one can find out which names exist, and it's used up together with
-  writing the account, so a single-use code makes one account. In the link the code is after `#`, which
+  user name, so nobody without one can find out which names exist, and a use of it is reserved before
+  the account is written (it counts from then on), so a single-use code makes one account even when a
+  write fails half way. In the link the code is after `#`, which
   browsers don't send, so it stays out of proxy logs; only the start of a single sign-on (`/api/p/auth/oidc?…&invite=…`) carries it, and TubeHaus logs no addresses.
 - **The visitor's address can't be made up.** `X-Forwarded-For` is only believed from a reverse
   proxy on the same machine or a private network, and it's read from the end, so a visitor can't

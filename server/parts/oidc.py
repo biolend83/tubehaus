@@ -144,22 +144,19 @@ def oidc_finish(q, bound=""):
             return link, users[link].get("gen", 1), pend[1]
         first = not users
         if not user:
-            # as for a sign-up with a password: the invite first, used up once the account is written
-            ikey = None
+            # as for a sign-up with a password: the invite first, a use of it reserved before the account is written
+            inv = None
             if INVITE_ONLY and not first:
-                ikey = _invite_ok_locked(invite, time.time())
-                if not ikey:
+                inv = _invite_ok_locked(invite, time.time(), users)
+                if not inv:
                     raise InviteError("an invite is needed for a new account", pend[1])
             if len(users) >= MAX_ACCOUNTS:
                 raise ValueError("no new accounts are taken")
             user = _oidc_username(claims, sub, users)
             # no password: this account signs in only through the provider
-            users[user] = {"salt": "", "hash": "", "gen": 1, "created": int(time.time()), "oidc": key}
-            jsave(USERS, users)
-            os.chmod(USERS, 0o600)
-            # used up only now; when invites.json can't be written, the account goes again and the sign-in fails
-            if ikey and not _invite_use_or_undo_locked(ikey, users, user):
-                raise ValueError("the invite couldn't be marked used")
+            rec = {"salt": "", "hash": "", "gen": 1, "created": int(time.time()), "oidc": key}
+            if not _account_write_locked(users, user, rec, inv):
+                raise ValueError("the new account couldn't be made")
             made = True
         gen = users[user].get("gen", 1)
     if made:

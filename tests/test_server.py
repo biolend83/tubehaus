@@ -1372,44 +1372,276 @@ class Invites(unittest.TestCase):
         self.assertEqual(len(self.listed()), 1)
         self.assertEqual(self.sso("boss-at-idp")[0], "boss")
 
-    def unwritable_invites(self):
-        """invites.json can't be written (a full disk) while the returned context is entered; what is logged is kept"""
+    # ---- a write that fails half way (a full disk): a use of the invite is reserved before the account is written
+    def faults(self, invites=(), users=False):
+        """while the returned context is entered: the invites.json writes numbered in `invites` (from 1) fail, and with
+        users=True every users.json write; what is logged is kept"""
         import contextlib
         from unittest import mock
+        real_save, real_jsave, n = ts._invites_save_locked, ts.jsave, [0]
 
-        def fail(d):
-            raise OSError("No space left on device")
-        self.logged = []
+        def save(d):
+            n[0] += 1
+            if n[0] in invites:
+                raise OSError("No space left on device")
+            real_save(d)
+
+        def jsave(p, v):
+            if users and p == ts.USERS:
+                raise OSError("No space left on device")
+            real_jsave(p, v)
         stack = contextlib.ExitStack()
-        stack.enter_context(mock.patch.object(ts, "_invites_save_locked", fail))
+        stack.enter_context(mock.patch.object(ts, "_invites_save_locked", save))
+        stack.enter_context(mock.patch.object(ts, "jsave", jsave))
         stack.enter_context(mock.patch.object(ts, "log", lambda tag, msg, *a, **k: self.logged.append(msg)))
         return stack
 
-    def test_an_invite_that_cant_be_marked_used_makes_no_account(self):
-        self.sign("boss")
-        code = self.make()
-        with self.unwritable_invites():
-            self.assertEqual(self.sign("kid_one", code), (500, {"error": "Could not create the account"}))
-        self.assertEqual(sorted(ts.jload(ts.USERS, {})), ["boss"])          # the new account went again
-        self.assertEqual(os.stat(ts.USERS).st_mode & 0o777, 0o600)
-        self.assertEqual(self.states(), [("ok", 0, 1)])                     # and the invite still works
-        self.assertTrue(self.logged)
-        self.assertFalse([m for m in self.logged if "kid_one" in m or code[-4:] in m])   # no names or codes
-        self.assertEqual(self.sign("kid_one", code)[0], 200)
-        self.assertEqual(self.states(), [("used", 1, 1)])
+    def new(self, mode, name, code):
+        """a new account by password or single sign-on: "ok", "failed" or "invite" (the invite was refused)"""
+        if mode == "password":
+            r = self.sign(name, code)
+            if r[0] == 200:
+                return "ok"
+            if r == (403, {"error": self.BAD}):
+                return "invite"
+            self.assertEqual(r, (500, {"error": "Could not create the account"}))
+            return "failed"
+        try:
+            self.assertEqual(self.sso(name, invite=code)[0], "sso_" + name)
+            return "ok"
+        except ts.InviteError:
+            return "invite"
+        except ValueError as ex:
+            self.logged.append(str(ex))                               # it goes to the log
+            return "failed"
 
-    def test_sso_with_an_invite_that_cant_be_marked_used_makes_no_account(self):
+    def accounts(self, mode, *names):
+        return sorted(["boss"] + [n if mode == "password" else "sso_" + n for n in names])
+
+    MODES = ("password", "sso")
+
+    def fresh(self, uses=1):
+        """a fresh start for each kind of sign-up: the owner's account and one invite (its code returned)"""
+        for f in (ts.USERS, ts.INVITES):
+            if os.path.exists(f):
+                os.remove(f)
+        ts.auth_tries.clear()
+        ts.oidc_pending.clear()
+        self.logged = []
         self.sign("boss")
-        code = self.make()
-        with self.unwritable_invites():
-            with self.assertRaises(ValueError) as e:
-                self.sso("second", invite=code)
-        self.assertNotIsInstance(e.exception, ts.InviteError)              # a failed sign-in, not a missing invite
-        self.assertEqual(sorted(ts.jload(ts.USERS, {})), ["boss"])
-        self.assertEqual(self.states(), [("ok", 0, 1)])
-        self.assertFalse([m for m in self.logged + [str(e.exception)] if "sso_second" in m or code[-4:] in m])
-        self.assertEqual(self.sso("second", invite=code)[0], "sso_second")
-        self.assertEqual(self.states(), [("used", 1, 1)])
+        return self.make(uses=uses)
+
+    def restart(self):
+        """the server started again: nothing kept in memory, all from the files"""
+        ts.auth_tries.clear()
+        ts.oidc_pending.clear()
+
+    def pending(self):
+        return [p["user"] for v in ts.jload(ts.INVITES, {}).values() for p in v.get("pending", [])]
+
+    def no_secrets_logged(self, code, *names):
+        self.assertTrue(self.logged)
+        self.assertFalse([m for m in self.logged if code[-4:] in m or code.replace("-", "") in m
+                          or any(n in m for n in names)])
+
+    def test_an_invite_that_cant_be_reserved_makes_no_account(self):
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                code = self.fresh()
+                with self.faults(invites={1}):
+                    self.assertEqual(self.new(mode, "kid_one", code), "failed")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode))
+                self.assertEqual(self.states(), [("ok", 0, 1)])
+                self.no_secrets_logged(code, "kid_one")
+                self.assertEqual(self.new(mode, "kid_two", code), "ok")
+                self.assertEqual(self.states(), [("used", 1, 1)])
+                self.assertEqual(self.new(mode, "kid_three", code), "invite")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_two"))
+
+    def test_an_account_that_cant_be_written_gives_its_reservation_back(self):
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                code = self.fresh()
+                with self.faults(users=True):
+                    self.assertEqual(self.new(mode, "kid_one", code), "failed")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode))
+                self.assertEqual(self.pending(), [])
+                self.assertEqual(self.states(), [("ok", 0, 1)])
+                self.assertEqual(os.stat(ts.INVITES).st_mode & 0o777, 0o600)
+                self.no_secrets_logged(code, "kid_one")
+                self.assertEqual(self.new(mode, "kid_two", code), "ok")
+                self.assertEqual(self.new(mode, "kid_three", code), "invite")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_two"))
+                self.assertEqual(self.states(), [("used", 1, 1)])
+
+    def test_an_account_whose_use_cant_be_saved_stands_and_its_reservation_counts(self):
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                code = self.fresh()
+                with self.faults(invites={2}):
+                    self.assertEqual(self.new(mode, "kid_one", code), "ok") # the account is there: a success
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_one"))
+                self.assertEqual(self.pending(), ["kid_one" if mode == "password" else "sso_kid_one"])
+                self.no_secrets_logged(code, "kid_one")
+                # after a restart the first read turns the reservation into a use
+                self.restart()
+                self.assertEqual(self.states(), [("used", 1, 1)])
+                self.assertEqual(self.pending(), [])
+                self.assertEqual([v["used"] for v in ts.jload(ts.INVITES, {}).values()], [1])
+                self.assertEqual(ts.invite_check(code), {"state": "used"})
+                self.assertEqual(self.new(mode, "kid_two", code), "invite")  # still one account only
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_one"))
+
+    def test_a_reservation_left_without_an_account_counts_until_it_is_dropped(self):
+        from unittest import mock
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                code = self.fresh()
+                with self.faults(invites={2}, users=True):                   # nor can the reservation be dropped
+                    self.assertEqual(self.new(mode, "kid_one", code), "failed")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode))
+                self.assertEqual(len(self.pending()), 1)
+                self.no_secrets_logged(code, "kid_one")
+                self.restart()
+                # it counts as a use: in the owner's list, for the sign-up page and for a sign-up with another name
+                self.assertEqual(self.states(), [("used", 1, 1)])
+                self.assertEqual(ts.invite_check(code), {"state": "used"})
+                self.assertEqual(self.new(mode, "kid_two", code), "invite")
+                self.assertEqual(len(self.pending()), 1)
+                later = time.time() + ts.INVITE_PENDING_SECS + 1
+                with mock.patch.object(ts.time, "time", lambda: later):
+                    # dropped after 10 minutes; a read never fails over it, even when it can't be saved
+                    with self.faults(invites=range(1, 100)):
+                        self.assertEqual(self.states(), [("ok", 0, 1)])
+                        self.assertEqual(ts.invite_check(code), {"state": "ok", "uses_left": 1})
+                    self.assertEqual(len(self.pending()), 1)
+                    self.assertEqual(self.states(), [("ok", 0, 1)])             # now saved
+                    self.assertEqual(self.pending(), [])
+                    self.assertEqual(self.new(mode, "kid_two", code), "ok")
+                    self.assertEqual(self.new(mode, "kid_three", code), "invite")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_two"))
+                self.assertEqual(self.states(), [("used", 1, 1)])
+
+    def test_reservations_count_against_an_invite_for_several(self):
+        from unittest import mock
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                code = self.fresh(uses=2)
+                with self.faults(invites={2}, users=True):
+                    self.assertEqual(self.new(mode, "kid_one", code), "failed")
+                self.assertEqual(self.states(), [("ok", 1, 2)])
+                self.assertEqual(ts.invite_check(code), {"state": "ok", "uses_left": 1})
+                with self.faults(invites={2}):
+                    self.assertEqual(self.new(mode, "kid_two", code), "ok")
+                self.assertEqual(len(self.pending()), 2)
+                self.assertEqual(self.new(mode, "kid_three", code), "invite")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_two"))
+                self.assertEqual(self.states(), [("used", 2, 2)])
+                self.assertEqual(self.pending(), ["kid_one" if mode == "password" else "sso_kid_one"])
+                later = time.time() + ts.INVITE_PENDING_SECS + 1
+                with mock.patch.object(ts.time, "time", lambda: later):
+                    self.restart()
+                    self.assertEqual(self.states(), [("ok", 1, 2)])
+                    self.assertEqual(self.new(mode, "kid_three", code), "ok")
+                    self.assertEqual(self.new(mode, "kid_four", code), "invite")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_two", "kid_three"))
+                self.assertEqual(self.states(), [("used", 2, 2)])
+                self.no_secrets_logged(code, "kid_one", "kid_two")
+
+    class Crash(BaseException):
+        """the server stopped right there (killed, power gone)"""
+
+    def test_a_crash_between_two_writes_neither_loses_nor_frees_a_use(self):
+        from unittest import mock
+        for mode in self.MODES:
+            for at in ("account", "use"):
+                with self.subTest(mode=mode, at=at):
+                    code = self.fresh()
+                    real_save, real_jsave = ts._invites_save_locked, ts.jsave
+
+                    def save(d, n=[0]):
+                        n[0] += 1
+                        if at == "use" and n[0] == 2:
+                            raise self.Crash()
+                        real_save(d)
+
+                    def jsave(p, v):
+                        if at == "account" and p == ts.USERS:
+                            raise self.Crash()
+                        real_jsave(p, v)
+                    with mock.patch.object(ts, "_invites_save_locked", save), mock.patch.object(ts, "jsave", jsave):
+                        with self.assertRaises(self.Crash):
+                            self.new(mode, "kid_one", code)
+                    self.restart()
+                    made = ["kid_one"] if at == "use" else []
+                    self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, *made))
+                    self.assertEqual(self.states(), [("used", 1, 1)])
+                    self.assertEqual(self.new(mode, "kid_two", code), "invite")
+                    later = time.time() + ts.INVITE_PENDING_SECS + 1
+                    with mock.patch.object(ts.time, "time", lambda: later):
+                        # a reservation without its account is dropped, one with it stays a use
+                        self.assertEqual(self.states(), [("used", 1, 1)] if made else [("ok", 0, 1)])
+                        self.assertEqual(self.pending(), [])
+                        self.assertEqual(self.new(mode, "kid_two", code), "invite" if made else "ok")
+                    self.assertEqual(len(ts.jload(ts.USERS, {})), 2)
+
+    def test_unreadable_users_drop_no_reservation(self):
+        from unittest import mock
+        code = self.fresh()
+        with self.faults(invites={2}):
+            self.assertEqual(self.new("password", "kid_one", code), "ok")
+        self.assertEqual(self.pending(), ["kid_one"])
+        real_jload, later = ts.jload, time.time() + ts.INVITE_PENDING_SECS + 1
+
+        def jload(p, d):
+            return d if p == ts.USERS else real_jload(p, d)      # users.json can't be read just now
+        with mock.patch.object(ts.time, "time", lambda: later):
+            with mock.patch.object(ts, "jload", jload):
+                self.assertEqual(self.states(), [("used", 1, 1)])
+            self.assertEqual(self.pending(), ["kid_one"])         # still there, so still a use
+            self.assertEqual(self.states(), [("used", 1, 1)])     # and with users.json back, a use for good
+            self.assertEqual(self.pending(), [])
+            self.assertEqual(self.new("password", "kid_two", code), "invite")
+
+    def test_reservations_from_an_edited_or_older_file(self):
+        from unittest import mock
+        code, now = self.fresh(uses=5), int(time.time())
+        raw = ts.jload(ts.INVITES, {})
+        (k, v), = raw.items()
+        v["pending"] = ["kid", None, {"user": 7}, {"t": now}, {"user": "boss", "t": "soon"},
+                        {"user": "ghost", "t": now + 10 * ts.INVITE_PENDING_SECS},       # a clock set back since
+                        {"user": "fresh", "t": now - 5}, {"user": "odd", "t": 1e999}]
+        old = {"id": "z", "label": "", "hint": "ABCD", "created": now, "expires": 0, "max": 1, "used": 0}
+        raw.update(old=dict(old), junk={"used": 1e999, "max": 1e999, "pending": "x"},
+                   junk2={"id": "x", "used": 0, "max": 1, "expires": 0, "pending": {"user": "boss"}},
+                   junk3={"id": "y", "used": 1, "max": 1, "done": 1e999, "created": 1})
+        self.put(raw)
+        # only boss (an account) becomes a use, only the fresh one stays reserved; nothing raises
+        self.assertEqual(ts.invite_check(code), {"state": "ok", "uses_left": 3})
+        rows = self.listed()
+        self.assertEqual(rows[v["id"]]["used"], 2)
+        self.assertEqual(rows["x"]["used"], 0)                          # a "pending" that isn't a list: ignored
+        self.assertNotIn("y", rows)                                     # ended at no readable time: gone
+        d = ts.jload(ts.INVITES, {})
+        self.assertEqual((d[k]["used"], d[k]["pending"]), (1, [{"user": "fresh", "t": now - 5}]))
+        self.assertNotIn("pending", d["junk2"])
+        self.assertNotIn("junk", d)
+        self.assertEqual(d["old"], old)                                 # one from the build before: as it was
+        self.assertEqual(self.new("password", "kid_one", code), "ok")
+        with mock.patch.object(ts.time, "time", lambda: now + ts.INVITE_PENDING_SECS + 1):
+            self.assertEqual(ts.invite_check(code), {"state": "ok", "uses_left": 3})
+        self.assertNotIn("pending", ts.jload(ts.INVITES, {})[k])
+
+    def test_a_name_taken_after_a_failed_sign_up_never_frees_a_use(self):
+        a = self.fresh()
+        b = self.make()
+        with self.faults(invites={2}, users=True):
+            self.assertEqual(self.new("password", "kid_one", a), "failed")
+        self.assertEqual(self.new("password", "kid_one", b), "ok")     # the same name, through another invite
+        # the leftover on the first invite now counts as its use: one too many at worst, never one too few
+        self.assertEqual(sorted(s for s, _, _ in self.states()), ["used", "used"])
+        self.assertEqual(self.pending(), [])
+        self.assertEqual(self.new("password", "kid_two", a), "invite")
 
     def http(self, method, path, body=None, user=None, headers=None):
         import http.client

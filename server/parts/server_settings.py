@@ -299,27 +299,25 @@ def auth_signup(b, ip):
     with auth_lk:
         users = jload(USERS, {})
         first = not users
-        ikey = None
+        inv = None
         # the invite first, so nobody without one learns which names are taken or whether the server is full;
         # unknown, expired and used up all get the same answer
         if INVITE_ONLY and not first:
-            ikey = _invite_ok_locked(b.get("invite"), time.time())
-            if not ikey:
+            inv = _invite_ok_locked(b.get("invite"), time.time(), users)
+            if not inv:
                 return 403, {"error": "That invite doesn't work. It may have expired or been used up"
                              if invite_norm(b.get("invite")) else "You need an invite to make an account here"}
         if user in users:
             return 409, {"error": "That user name is taken"}
         if len(users) >= MAX_ACCOUNTS:
             return 403, {"error": "This server is not taking new accounts right now"}
-        users[user] = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time())}
-        jsave(USERS, users)
-        os.chmod(USERS, 0o600)
-        # used up only now that the account is there; when invites.json can't be written, the account goes again
-        if ikey and not _invite_use_or_undo_locked(ikey, users, user):
+        # with an invite: a use of it reserved first, so no failed write leaves it open for another account
+        rec = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time())}
+        if not _account_write_locked(users, user, rec, inv):
             return 500, {"error": "Could not create the account"}
     if first:
         _take_shared_library(user)
-    log("auth", "new account (invite)" if ikey else "new account", every=0)
+    log("auth", "new account (invite)" if inv else "new account", every=0)
     stat("signups")
     return 200, {"ok": True, "user": user, "cookie": session_make(user, 1)}
 
