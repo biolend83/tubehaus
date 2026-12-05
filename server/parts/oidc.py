@@ -129,7 +129,10 @@ def oidc_finish(q, bound=""):
     link = pend[3] if len(pend) > 3 else None
     invite = pend[4] if len(pend) > 4 else ""
     with auth_lk:
-        users = jload(USERS, {})
+        try:
+            users = _users_strict()          # one that can't be read mustn't make a new account over all the others
+        except OSError:
+            raise ValueError("the accounts can't be read just now")
         user = next((u for u, v in users.items() if v.get("oidc") == key), None)
         if link:
             # the signed-in account takes the provider's account (an account made by it before keeps its library)

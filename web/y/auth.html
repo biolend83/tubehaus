@@ -197,6 +197,15 @@
     expired: ["bad", $t("이 초대는 기한이 지났어요. 초대한 사람에게 새 초대를 부탁하세요")],
     unknown: ["bad", $t("이 초대 코드는 없어요. 철자를 확인하거나 새 초대를 부탁하세요")],
   };
+  // no invite needed (any more): the field goes, and an answer still on its way no longer counts
+  const ungate = () => {
+    clearTimeout(timer);
+    timer = 0;
+    seq++;
+    gate = false;
+    $("iv").hidden = true;
+    show(["", ""]);
+  };
   const checkInvite = async (first) => {
     clearTimeout(timer);
     timer = 0;
@@ -213,11 +222,7 @@
       if (r.ok) st = (await r.json()).state;
     } catch { }
     if (n !== seq) return;               // asked again meanwhile: that answer counts
-    if (st === "off") {                  // no invite needed after all (the server has no account yet)
-      gate = false;
-      $("iv").hidden = true;
-      return show(["", ""]);
-    }
+    if (st === "off") return ungate();   // no invite needed after all (the server has no account yet)
     // no answer (or too many questions): nothing said and nothing held back, the sign-up will tell
     const ans = !code ? NEED : STATES[st] || ["", ""];
     if (st) known.set(code, ans);
@@ -233,13 +238,29 @@
     timer = setTimeout(checkInvite, 400);    // after a short pause (a part of a code is said wrong without asking)
   });
   $("i").addEventListener("blur", () => checkInvite());
+  // invites turned off while this page stayed open: an empty or cut-short code asks nothing above, so whether
+  // they are still needed comes from /api/p/auth/me (not the invite check, which has a limit), when the page is
+  // looked at again and when the account is about to be made
+  let asking = null;
+  const stillNeeded = () => {
+    if (!gate || asking) return;
+    asking = fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json())
+      .then((d) => { if (gate && d.invite_only === false) ungate(); })
+      .catch(() => { }).finally(() => { asking = null; });
+  };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) stillNeeded(); });
+  window.addEventListener("focus", stillNeeded);
   // Enter while the button is off (no form is sent then): say why now instead of after the pause
-  $("f").addEventListener("keydown", (e) => { if (e.key === "Enter" && blocked && timer) checkInvite(); });
+  $("f").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !blocked) return;
+    if (timer) checkInvite();
+    stillNeeded();
+  });
   // the sign-up's answers when the invite is missing or doesn't work (auth_signup)
   const INVITE_REFUSED = ["You need an invite to make an account here", "That invite doesn't work. It may have expired or been used up"];
   $("f").onsubmit = async (e) => {
     e.preventDefault();
-    if (blocked) return;
+    if (blocked) return stillNeeded();
     $("go").disabled = true;
     $("err").textContent = "";
     let refused = false;

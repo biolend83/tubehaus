@@ -102,7 +102,7 @@ def settings_view():
     return {"values": vals, "secrets": {k: bool(env(k, "")) for k in SETTING_SECRETS},
             "fixed": [k for k in SETTING_KEYS if env_fixed(k)], "owner": settings_owner() if ACCOUNTS else None,
             "admin_password": bool(_CFG.get("admin_hash")), "accounts": len(jload(USERS, {})), "version": VERSION,
-            "invites": invites_list() if ACCOUNTS else None}
+            **(invites_view() if ACCOUNTS else {"invites": None, "invites_rev": None})}
 
 
 def _setting_value(k, v):
@@ -169,7 +169,11 @@ def _make_account(user, pw):
     salt = secrets.token_bytes(16)
     h = _pw_hash(pw, salt)
     with auth_lk:
-        users = jload(USERS, {})
+        try:
+            users = _users_strict()
+        except OSError:
+            log("auth", "account not made: users.json can't be read", every=0)
+            raise ValueError("Could not create the account")
         if user in users:
             raise ValueError("That user name is taken")
         first = not users
@@ -297,7 +301,11 @@ def auth_signup(b, ip):
     salt = secrets.token_bytes(16)
     h = _pw_hash(pw, salt)
     with auth_lk:
-        users = jload(USERS, {})
+        try:
+            users = _users_strict()          # one that can't be read isn't "no accounts yet": nothing written
+        except OSError:
+            log("auth", "new account not made: users.json can't be read", every=0)
+            return 500, {"error": "Could not create the account"}
         first = not users
         inv = None
         # the invite first, so nobody without one learns which names are taken or whether the server is full;

@@ -1028,6 +1028,12 @@ class Invites(unittest.TestCase):
         """the list as (state, used, max), in its order"""
         return [(r["state"], r["used"], r["max"]) for r in ts.invites_list()]
 
+    def stored(self):
+        """invites.json as written, its revision left out"""
+        d = ts.jload(ts.INVITES, {})
+        d.pop("rev", None)
+        return d
+
     def put(self, raw):
         """invites.json changed by hand (opened for writing, so it keeps its mode)"""
         with open(ts.INVITES, "w", encoding="utf-8") as fh:
@@ -1054,7 +1060,7 @@ class Invites(unittest.TestCase):
         self.assertEqual(self.sign("kid_one", "  "), (403, {"error": self.NEED}))
         self.assertEqual(self.sign("kid_one", "AAAA-BBBB-CCCC-DDDD"), (403, {"error": self.BAD}))
         old = self.make(hours=24)
-        raw = ts.jload(ts.INVITES, {})
+        raw = self.stored()
         for v in raw.values():
             v["expires"] = int(time.time()) - 1
         self.put(raw)
@@ -1161,6 +1167,7 @@ class Invites(unittest.TestCase):
         code = self.make(label="Mum")
         with open(ts.INVITES, encoding="utf-8") as fh:
             stored = json.load(fh)
+        self.assertIsInstance(stored.pop("rev"), int)
         plain = code.replace("-", "")
         (key,) = stored
         self.assertEqual(key, hashlib.sha256(plain.encode()).hexdigest())  # still looked up by its hash
@@ -1193,7 +1200,7 @@ class Invites(unittest.TestCase):
         gone = self.make(hours=24, label="expired")
         live = self.make(uses=2, label="open")
         self.assertEqual(self.sign("kid_one", used)[0], 200)
-        raw = ts.jload(ts.INVITES, {})
+        raw = self.stored()
         for v in raw.values():
             if v["label"] == "expired":
                 v["expires"] = int(time.time()) - 60
@@ -1207,7 +1214,7 @@ class Invites(unittest.TestCase):
             st, d = ts.invite_revoke({"id": r["id"]})
             self.assertEqual(st, 200)
         self.assertEqual([(r["label"], r["code"]) for r in ts.invites_list()], [("open", live)])
-        self.assertEqual(len(ts.jload(ts.INVITES, {})), 1)
+        self.assertEqual(len(self.stored()), 1)
         self.assertEqual(self.sign("kid_two", live)[0], 200)
 
     def test_ended_invites_are_pruned_and_the_store_stays_bounded(self):
@@ -1224,7 +1231,7 @@ class Invites(unittest.TestCase):
                "broken": {"id": "x"}, "junk": "text"}
         self.put(raw)
         self.assertEqual(sorted(r["id"] for r in ts.invites_list()), ["e1", "u1"])   # 30 days after they ended: gone
-        self.assertEqual(sorted(ts.jload(ts.INVITES, {})), ["new-expired", "new-used"])
+        self.assertEqual(sorted(self.stored()), ["new-expired", "new-used"])
         # at most 500 kept: the oldest ended ones go first, open ones never
         raw = {"end%d" % i: ended(i, now - 600 + i, "used") for i in range(600)}
         raw.update({"open%d" % i: {"id": "o%d" % i, "label": "", "hint": "AAAA", "created": now - 5, "expires": 0, "max": 1, "used": 0}
@@ -1234,7 +1241,7 @@ class Invites(unittest.TestCase):
         self.assertEqual(len(rows), ts.INVITE_MAX_KEPT)
         self.assertEqual(sum(r["state"] == "ok" for r in rows), 150)
         self.assertEqual(min(int(r["id"][1:]) for r in rows if r["state"] != "ok"), 250)   # the newest 350 ended ones
-        self.assertEqual(len(ts.jload(ts.INVITES, {})), ts.INVITE_MAX_KEPT)
+        self.assertEqual(len(self.stored()), ts.INVITE_MAX_KEPT)
         # ended ones don't count towards the open limit
         code = self.make()
         self.assertEqual(len(ts.invites_list()), ts.INVITE_MAX_KEPT)
@@ -1262,7 +1269,7 @@ class Invites(unittest.TestCase):
         # at most 200 open ones
         raw = {"k%d" % i: {"id": "i%d" % i, "label": "", "hint": "AAAA", "created": 1, "expires": 0, "max": 1, "used": 0}
                for i in range(198)}
-        raw.update(ts.jload(ts.INVITES, {}))
+        raw.update(self.stored())
         raw.update({"d%d" % i: {"id": "d%d" % i, "label": "", "hint": "AAAA", "created": 1, "expires": 0, "max": 1, "used": 1,
                                 "done": int(now)} for i in range(5)})                # used up: not open
         self.put(raw)
@@ -1443,9 +1450,10 @@ class Invites(unittest.TestCase):
         """the server started again: nothing kept in memory, all from the files"""
         ts.auth_tries.clear()
         ts.oidc_pending.clear()
+        ts.invites_at["rev"] = 0
 
     def pending(self):
-        return [p["user"] for v in ts.jload(ts.INVITES, {}).values() for p in v.get("pending", [])]
+        return [p["user"] for v in self.stored().values() for p in v.get("pending", [])]
 
     def no_secrets_logged(self, code, *names):
         self.assertTrue(self.logged)
@@ -1495,7 +1503,7 @@ class Invites(unittest.TestCase):
                 self.restart()
                 self.assertEqual(self.states(), [("used", 1, 1)])
                 self.assertEqual(self.pending(), [])
-                self.assertEqual([v["used"] for v in ts.jload(ts.INVITES, {}).values()], [1])
+                self.assertEqual([v["used"] for v in self.stored().values()], [1])
                 self.assertEqual(ts.invite_check(code), {"state": "used"})
                 self.assertEqual(self.new(mode, "kid_two", code), "invite")  # still one account only
                 self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_one"))
@@ -1593,28 +1601,74 @@ class Invites(unittest.TestCase):
                         self.assertEqual(self.new(mode, "kid_two", code), "invite" if made else "ok")
                     self.assertEqual(len(ts.jload(ts.USERS, {})), 2)
 
+    def break_users(self, how='{"boss": {"salt": "'):
+        """users.json made unreadable (cut short, by default); returns what it held"""
+        with open(ts.USERS, "rb") as fh:
+            good = fh.read()
+        with open(ts.USERS, "wb") as fh:
+            fh.write(how if isinstance(how, bytes) else how.encode())
+        return good
+
     def test_unreadable_users_drop_no_reservation(self):
         from unittest import mock
         code = self.fresh()
         with self.faults(invites={2}):
             self.assertEqual(self.new("password", "kid_one", code), "ok")
         self.assertEqual(self.pending(), ["kid_one"])
-        real_jload, later = ts.jload, time.time() + ts.INVITE_PENDING_SECS + 1
-
-        def jload(p, d):
-            return d if p == ts.USERS else real_jload(p, d)      # users.json can't be read just now
+        later = time.time() + ts.INVITE_PENDING_SECS + 1
         with mock.patch.object(ts.time, "time", lambda: later):
-            with mock.patch.object(ts, "jload", jload):
-                self.assertEqual(self.states(), [("used", 1, 1)])
+            good = self.break_users()                            # users.json can't be read just now
+            self.assertEqual(self.states(), [("used", 1, 1)])
+            self.assertEqual(ts.invite_check(code), {"state": "used"})   # not "off", as with no accounts at all
             self.assertEqual(self.pending(), ["kid_one"])         # still there, so still a use
+            with open(ts.USERS, "wb") as fh:
+                fh.write(good)
             self.assertEqual(self.states(), [("used", 1, 1)])     # and with users.json back, a use for good
             self.assertEqual(self.pending(), [])
             self.assertEqual(self.new("password", "kid_two", code), "invite")
 
+    def test_a_missing_users_json_is_no_accounts(self):
+        from unittest import mock
+        code = self.fresh()
+        with self.faults(invites={2}, users=True):
+            self.assertEqual(self.new("password", "kid_one", code), "failed")
+        os.remove(ts.USERS)
+        # no accounts at all: the reservation has none, and is dropped in time like any other
+        later = time.time() + ts.INVITE_PENDING_SECS + 1
+        with mock.patch.object(ts.time, "time", lambda: later):
+            self.assertEqual(self.states(), [("ok", 0, 1)])
+        self.assertEqual(self.pending(), [])
+
+    def test_an_unreadable_users_json_stops_a_sign_up_and_writes_nothing(self):
+        for mode in self.MODES:
+            for how in ('{"boss": {"salt": "', "[]", b"\xff\xfe{}"):
+                with self.subTest(mode=mode, how=how):
+                    code = self.fresh()
+                    good = self.break_users(how)
+                    files = {}
+                    for f in (ts.USERS, ts.INVITES):
+                        with open(f, "rb") as fh:
+                            files[f] = fh.read()
+                    # not taken for "no accounts yet": no first account without an invite, none over the others
+                    self.assertEqual(self.new(mode, "kid_one", ""), "failed")
+                    self.assertEqual(self.new(mode, "kid_one", code), "failed")
+                    for f, was in files.items():
+                        with open(f, "rb") as fh:
+                            self.assertEqual(fh.read(), was, f)
+                    with self.assertRaises(ValueError):
+                        ts._make_account("kid_two", "a fine password")      # the owner's way, from settings
+                    with open(ts.USERS, "rb") as fh:
+                        self.assertEqual(fh.read(), files[ts.USERS])
+                    with open(ts.USERS, "wb") as fh:
+                        fh.write(good)
+                    self.assertEqual(self.states(), [("ok", 0, 1)])
+                    self.assertEqual(self.new(mode, "kid_one", code), "ok")
+                    self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_one"))
+
     def test_reservations_from_an_edited_or_older_file(self):
         from unittest import mock
         code, now = self.fresh(uses=5), int(time.time())
-        raw = ts.jload(ts.INVITES, {})
+        raw = self.stored()
         (k, v), = raw.items()
         v["pending"] = ["kid", None, {"user": 7}, {"t": now}, {"user": "boss", "t": "soon"},
                         {"user": "ghost", "t": now + 10 * ts.INVITE_PENDING_SECS},       # a clock set back since
@@ -1630,7 +1684,7 @@ class Invites(unittest.TestCase):
         self.assertEqual(rows[v["id"]]["used"], 2)
         self.assertEqual(rows["x"]["used"], 0)                          # a "pending" that isn't a list: ignored
         self.assertNotIn("y", rows)                                     # ended at no readable time: gone
-        d = ts.jload(ts.INVITES, {})
+        d = self.stored()
         self.assertEqual((d[k]["used"], d[k]["pending"]), (1, [{"user": "fresh", "t": now - 5}]))
         self.assertNotIn("pending", d["junk2"])
         self.assertNotIn("junk", d)
@@ -1638,18 +1692,145 @@ class Invites(unittest.TestCase):
         self.assertEqual(self.new("password", "kid_one", code), "ok")
         with mock.patch.object(ts.time, "time", lambda: now + ts.INVITE_PENDING_SECS + 1):
             self.assertEqual(ts.invite_check(code), {"state": "ok", "uses_left": 3})
-        self.assertNotIn("pending", ts.jload(ts.INVITES, {})[k])
+        self.assertNotIn("pending", self.stored()[k])
 
-    def test_a_name_taken_after_a_failed_sign_up_never_frees_a_use(self):
-        a = self.fresh()
-        b = self.make()
-        with self.faults(invites={2}, users=True):
-            self.assertEqual(self.new("password", "kid_one", a), "failed")
-        self.assertEqual(self.new("password", "kid_one", b), "ok")     # the same name, through another invite
-        # the leftover on the first invite now counts as its use: one too many at worst, never one too few
-        self.assertEqual(sorted(s for s, _, _ in self.states()), ["used", "used"])
+    def test_a_name_taken_after_a_failed_sign_up_charges_only_its_own_invite(self):
+        from unittest import mock
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                a = self.fresh()
+                b = self.make()
+                by_hint = lambda: {r["hint"]: (r["state"], r["used"]) for r in ts.invites_list()}
+                with self.faults(invites={2}, users=True):
+                    self.assertEqual(self.new(mode, "kid_one", a), "failed")
+                self.assertEqual(self.new(mode, "kid_one", b), "ok")     # the same name, through another invite
+                # the leftover on a isn't this account's (another sign-up): it counts until it's dropped, b is used
+                self.assertEqual(by_hint(), {a[-4:]: ("used", 1), b[-4:]: ("used", 1)})
+                self.assertEqual(len(self.pending()), 1)
+                later = time.time() + ts.INVITE_PENDING_SECS + 1
+                with mock.patch.object(ts.time, "time", lambda: later):
+                    self.assertEqual(by_hint(), {a[-4:]: ("ok", 0), b[-4:]: ("used", 1)})
+                    self.assertEqual(self.pending(), [])
+                    self.assertEqual(self.new(mode, "kid_two", a), "ok")
+                self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode, "kid_one", "kid_two"))
+                # a reservation from the build before (no id) doesn't take an account that has one either
+                name = "kid_one" if mode == "password" else "sso_kid_one"
+                c = self.make()
+                raw = self.stored()
+                (k,) = [k for k, v in raw.items() if v["hint"] == c[-4:]]
+                raw[k]["pending"] = [{"user": name, "t": int(time.time())}]
+                self.put(raw)
+                self.assertEqual(by_hint()[c[-4:]], ("used", 1))
+                with mock.patch.object(ts.time, "time", lambda: later):
+                    self.assertEqual(by_hint()[c[-4:]], ("ok", 0))
+
+    def test_a_reservation_never_gets_an_invite_pruned(self):
+        import hashlib
+        self.sign("boss")
+        plain, old = "ABCDEFGHJKMNPQRS", int(time.time()) - 31 * 86400
+        # a sign-up a month ago whose account and cleanup both failed: the invite reads used up since then
+        held = {"id": "h1", "label": "", "hint": plain[-4:], "code": plain, "created": old - 60, "expires": 0, "max": 1,
+                "used": 0, "pending": [{"user": "ghost", "t": old, "signup": "s1"}], "done": old}
+        self.put({hashlib.sha256(plain.encode()).hexdigest(): held})
+        good = self.break_users()          # nothing can be settled just now: it stays, and still counts
+        self.assertEqual(self.states(), [("used", 1, 1)])
+        self.assertEqual(len(self.stored()), 1)
+        with open(ts.USERS, "wb") as fh:
+            fh.write(good)
+        self.assertEqual(self.states(), [("ok", 0, 1)])              # the reservation dropped first, then pruned
+        self.assertEqual(self.sign("kid_one", plain)[0], 200)
+
+    def test_invites_json_is_synced_before_and_after_its_rename(self):
+        import errno
+        import stat
+        from unittest import mock
+        if os.name != "posix":
+            self.skipTest("folders are synced on POSIX only")
+        self.sign("boss")
+        seen, real_fsync, real_replace = [], os.fsync, os.replace
+
+        def fsync(fd):
+            seen.append("folder" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file")
+            real_fsync(fd)
+
+        def replace(a, b):
+            seen.append({ts.INVITES: "invites", ts.USERS: "account"}.get(b, b))
+            real_replace(a, b)
+        with mock.patch.object(ts.os, "fsync", fsync), mock.patch.object(ts.os, "replace", replace):
+            code = self.make()
+            self.assertEqual(seen, ["file", "invites", "folder"])
+            del seen[:]
+            self.assertEqual(self.sign("kid_one", code)[0], 200)
+        # the reservation is on the disk before the account is written; then the use
+        self.assertEqual(seen, ["file", "invites", "folder", "account", "file", "invites", "folder"])
+
+        def refused(fd, err):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(err, os.strerror(err))
+            real_fsync(fd)
+        with mock.patch.object(ts.os, "fsync", lambda fd: refused(fd, errno.EINVAL)):
+            self.make()                    # a file system that can't sync a folder: left to it
+        with mock.patch.object(ts.os, "fsync", lambda fd: refused(fd, errno.EIO)):
+            with self.assertRaises(OSError):
+                ts.invite_create({"uses": 1})
+
+    def test_invites_used_up_only_by_a_reservation_still_count_as_open(self):
+        from unittest import mock
+        self.sign("boss")
+        now = int(time.time())
+        raw = {"k%d" % i: {"id": "i%d" % i, "label": "", "hint": "AAAA", "created": 1, "expires": 0, "max": 1,
+                           "used": 0} for i in range(ts.INVITE_MAX_OPEN - 1)}
+        raw["held"] = {"id": "h", "label": "", "hint": "AAAA", "created": 1, "expires": 0, "max": 1, "used": 0,
+                       "pending": [{"user": "ghost", "t": now, "signup": "s1"}]}
+        self.put(raw)
+        full = (400, {"error": "There are too many open invites. Revoke some first"})
+        self.assertEqual(ts.invite_create({}), full)           # it works again once its reservation is dropped
+        self.assertEqual(ts.invite_revoke({"id": "i0"})[0], 200)
+        self.make()
+        self.assertEqual(ts.invite_create({}), full)
+        with mock.patch.object(ts.time, "time", lambda: now + ts.INVITE_PENDING_SECS + 1):
+            self.assertEqual(sum(r["state"] == "ok" for r in ts.invites_list()), ts.INVITE_MAX_OPEN)
+
+    def test_every_change_of_the_invites_gets_a_new_revision(self):
+        self.sign("boss")
+        rev = lambda: ts.invites_view()["invites_rev"]
+        r0 = rev()
+        st, made = ts.invite_create({"uses": 1})
+        self.assertGreater(made["invites_rev"], r0)
+        self.assertEqual(rev(), made["invites_rev"])               # a read alone changes nothing
+        self.assertEqual(ts.settings_view()["invites_rev"], made["invites_rev"])
+        # a revoke sent first but done after a create answers with the newer list: the page draws by revision,
+        # not by the order the answers come back or the requests were sent in
+        st, other = ts.invite_create({"uses": 1})
+        self.assertIn(made["id"], [r["id"] for r in other["invites"]])
+        st, gone = ts.invite_revoke({"id": made["id"]})
+        self.assertGreater(gone["invites_rev"], other["invites_rev"])
+        self.assertNotIn(made["id"], [r["id"] for r in gone["invites"]])
+        self.assertEqual(ts.jload(ts.INVITES, {})["rev"], gone["invites_rev"])
+        self.restart()
+        self.assertEqual(rev(), gone["invites_rev"])                 # kept in the file
+        # a sign-up, and a read that settles a reservation, change it too
+        r1, self.logged = rev(), []
+        with self.faults(invites={2}):
+            self.assertEqual(self.sign("kid_one", other["code"])[0], 200)
+        r2 = ts.jload(ts.INVITES, {})["rev"]                          # its reservation, not yet settled
+        self.assertGreater(r2, r1)
+        self.assertGreater(rev(), r2)                                 # settled by this read
         self.assertEqual(self.pending(), [])
-        self.assertEqual(self.new("password", "kid_two", a), "invite")
+        # a file without one (an older build), or with nonsense in it, or none at all: never back
+        for bad in (None, "x", -5, True):
+            raw = self.stored() if bad is None else dict(self.stored(), rev=bad)
+            before = rev()
+            self.put(raw)
+            self.restart()
+            self.assertEqual(ts.invite_create({"uses": 1})[0], 200)
+            self.assertGreater(rev(), before)
+        before = rev()
+        os.remove(ts.INVITES)
+        self.restart()
+        self.assertEqual(ts.invite_create({"uses": 1})[0], 200)
+        self.assertEqual(len(self.stored()), 1)
+        self.assertGreater(rev(), before)
 
     def http(self, method, path, body=None, user=None, headers=None):
         import http.client
@@ -1697,8 +1878,10 @@ class Invites(unittest.TestCase):
         st, d, _ = self.http("POST", "/api/p/server/invites", {"uses": 2, "hours": 24, "label": "Gran"}, user="boss")
         self.assertEqual(st, 200, d)
         self.assertEqual([r["label"] for r in d["invites"]], ["Gran"])
+        made = d["invites_rev"]
         st, d, _ = self.http("POST", "/api/p/server/invites/revoke", {"id": d["id"]}, user="boss")
         self.assertEqual((st, d["invites"]), (200, []))
+        self.assertGreater(d["invites_rev"], made)
         st, d, _ = self.http("GET", "/api/p/auth/me")
         self.assertTrue(d["invite_only"])
         ts.ACCOUNTS = ts.INVITE_ONLY = False               # a server without sign-in has no accounts to invite to
@@ -1710,7 +1893,7 @@ class Invites(unittest.TestCase):
         used = self.make(uses=1, label="Secret note")
         gone = self.make(hours=24, label="Secret note")
         self.assertEqual(self.sign("kid_one", used)[0], 200)
-        raw = ts.jload(ts.INVITES, {})
+        raw = self.stored()
         for v in raw.values():
             if v["hint"] == gone[-4:]:
                 v["expires"] = int(time.time()) - 1
