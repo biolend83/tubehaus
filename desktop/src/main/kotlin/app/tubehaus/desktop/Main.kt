@@ -338,6 +338,8 @@ fun main(args: Array<String>) {
 }
 
 private fun startApp() {
+    // Linux: fontconfig without bitmap-only fonts, before anything starts it: Skia crashed when one was the fallback (see LinuxFonts)
+    LinuxFonts.apply(File(linuxCache, "TubeHaus"))
     // Windows: a window that grows is not painted white first (the flash while it opened maximized)
     System.setProperty("sun.awt.noerasebackground", "true")
     // Linux: the desktop's scale (200% on a HiDPI screen), before the window system starts (#195)
