@@ -51,7 +51,7 @@
     <p class="sub" id="esub"></p>
     <form id="ef" novalidate>
       <label for="c" class="sr" id="lc"></label>
-      <input id="c" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH">
+      <input id="c" aria-describedby="eerr" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH">
       <button id="go"></button>
       <div class="err" id="eerr" role="alert"></div>
     </form>
@@ -94,7 +94,7 @@
   // the code from the QR code's link; out of the address bar (and this page's history entry) once the page could
   // ask who is signed in, so that a reload after a failed first request still has it
   let code = norm(new URLSearchParams(location.search).get("c"));
-  let user = "";
+  let user = "", account = "";                          // signed in here; the account the confirmation showed
   const signIn = () => location.replace("/login?r=" + encodeURIComponent("/activate" + (code ? "?c=" + code : "")));
   const view = (id) => {
     for (const s of ["enter", "confirm", "done"]) $(s).hidden = s !== id;
@@ -104,7 +104,8 @@
   };
   const ask = async (what) => {
     const r = await fetch("/api/p/auth/code/" + what, { method: "POST", credentials: "same-origin", cache: "no-store",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      // Allow says which account it means: the server refuses it when this browser has been signed in to another since
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(what === "allow" ? { code, user: account } : { code }) });
     return [r.status, await r.json().catch(() => ({}))];
   };
   const WRONG = $tMsg("This code is wrong or has expired");
@@ -153,6 +154,8 @@
     view("enter");
     $("c").value = shown(code);
     $("eerr").textContent = msg || "";
+    if (msg) $("c").setAttribute("aria-invalid", "true");
+    else $("c").removeAttribute("aria-invalid");
     $("c").focus();
   };
   // ABCD-EFGH as it is typed, whatever the case and spacing
@@ -160,6 +163,7 @@
     const v = shown(norm($("c").value));
     if ($("c").value !== v) $("c").value = v;
     $("eerr").textContent = "";
+    $("c").removeAttribute("aria-invalid");
   });
   $("ef").onsubmit = (e) => {
     e.preventDefault();
@@ -184,6 +188,7 @@
       return enter($t("다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요"));
     }
     view("confirm");
+    account = d.user;
     fill($("ch"), $t("그 기기를 {0} 계정으로 로그인할까요?", "\u0001"), strong(d.user));
     const facts = [];
     if (d.kind === "app") facts.push($t("앱이 정한 이름: {0}", d.app_name));
@@ -219,8 +224,10 @@
     let st = 0, d = {};
     try { [st, d] = await ask(what); } catch { }
     if (st === 401) return signIn();
-    if (st === 200 && what === "allow") return done($t("완료! 기기가 {0} 계정으로 로그인했어요. 이 페이지를 닫아도 돼요", user));
+    if (st === 200 && what === "allow") return done($t("완료! 기기가 {0} 계정으로 로그인했어요. 이 페이지를 닫아도 돼요", account));
     if (st === 200) return done($t("거부했어요. 아무도 로그인하지 않았어요"), d.kind === "app" ? $t("앱에는 \"만료됨\"으로 표시돼요") : "");
+    // signed in to another account in another tab meanwhile: ask again, now for that one
+    if (st === 409 && d.user && d.user !== account) return location.replace("/activate?c=" + code);
     if (st === 404 || st === 409) return enter($tMsg(d.error));
     $("cerr").textContent = d.error ? $tMsg(d.error) : $t("문제가 생겼어요");
     busy = false;

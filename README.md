@@ -1746,12 +1746,12 @@ sign up with a user name and password before they can use it at all.
   same network (never its address, and no hint when everyone arrives through one proxy address); the first Allow or
   Deny stands, and a password change before the device collects the session cancels it. Limits: 20 new codes per
   address every 10 minutes, at most 2000 waiting at once (then new ones are refused, the waiting ones stay), and
-  20 wrong codes per account and 40 per address every 10 minutes on the confirm page (right ones don't count).
-  Codes, accounts and addresses aren't logged. Signing an app in through the browser follows the same rules: the
-  first Allow stands, a full list of waiting codes refuses new ones instead of clearing them, and after 120 polls
-  for wrong codes per address in 10 minutes further wrong ones get "too many" (a code that exists is always
-  answered). One limit stays: the apps ask for their session with the code alone, so after Allow whoever asks
-  first with an app's code gets it. Allow an app's code only when nobody else can have seen it.
+  20 wrong codes per account every 10 minutes on the confirm page; after 40 from one address, accounts there that
+  typed a wrong one too are stopped as well (right ones never count, so nobody else is held back). Codes, accounts
+  and addresses aren't logged. Signing an app in through the browser follows the same rules: the first Allow
+  stands, and a full list of waiting codes refuses new ones instead of clearing them. One limit stays: the apps ask
+  for their session with the code alone, so after Allow whoever asks first with an app's code gets it. Allow an
+  app's code only when nobody else can have seen it.
 - **The visitor's address can't be made up.** `X-Forwarded-For` is only believed from a reverse
   proxy on the same machine or a private network, and it's read from the end, so a visitor can't
   get around the limits by writing a different address in it. In a manual setup with a proxy that has

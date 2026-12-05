@@ -4123,9 +4123,23 @@ class CodeSignIn(unittest.TestCase):
     def code_of(self, jar):
         return (jar.get(ts.CODE_COOKIE) or ".").split(".")[0]
 
-    def decide(self, what, code, user="alice", ip="192.168.1.30", **kw):
-        return self.http("POST", "/api/p/auth/code/" + what, {"code": code}, jar=self.phone(user) if user else {},
+    def decide(self, what, code, user="alice", ip="192.168.1.30", shown=None, **kw):
+        """shown: the account the confirm page showed, which Allow sends along (by default the one signed in)"""
+        body = {"code": code, "user": shown or user} if what == "allow" else {"code": code}
+        return self.http("POST", "/api/p/auth/code/" + what, body, jar=self.phone(user) if user else {},
                          headers={"X-Forwarded-For": ip, **kw.get("headers", {})})[:2]
+
+    def add_users(self, *names):
+        users = ts.jload(ts.USERS, {})
+        users.update({u: {"salt": "00", "hash": "x", "gen": 1, "created": 1} for u in names})
+        ts.jsave(ts.USERS, users)
+
+    def bump_gen(self, user="alice"):
+        """a password change: every session of the account ends"""
+        users = ts.jload(ts.USERS, {})
+        users[user]["gen"] = users[user].get("gen", 1) + 1
+        ts.jsave(ts.USERS, users)
+        return users[user]["gen"]
 
     def test_start_gives_a_code_and_keeps_the_secret_in_a_strict_cookie(self):
         tv = {}
@@ -4143,7 +4157,7 @@ class CodeSignIn(unittest.TestCase):
         self.assertNotIn(secret, json.dumps(ts.sign_codes))                 # only its hash is kept
         for part in ("HttpOnly", "SameSite=Strict", "Path=/api/p/auth/code;"):
             self.assertIn(part, line)
-        self.assertLessEqual(int(re.search(r"Max-Age=(\d+)", line)[1]), 600)
+        self.assertEqual(int(re.search(r"Max-Age=(\d+)", line)[1]), 630)    # 10 minutes and the 30 s an Allow is kept
         self.assertNotIn("Secure", line)                                    # an http page would throw it away
         st, d, sets, _ = self.start({}, headers={"X-Forwarded-Proto": "https"})
         self.assertIn("Secure", sets[0])
@@ -4161,7 +4175,9 @@ class CodeSignIn(unittest.TestCase):
         self.assertNotEqual(second, first)
         self.assertNotIn(first, ts.sign_codes)                              # the old one is gone
         self.assertEqual(self.code_of(tv), second)
-        self.assertEqual(self.poll(tv)[1], {"state": "waiting", "code": second, "expires_in": 600})
+        d = self.poll(tv)[1]
+        self.assertEqual((d["state"], d["code"], set(d)), ("waiting", second, {"state", "code", "expires_in"}))
+        self.assertGreater(d["expires_in"], 590)
 
     def test_a_reload_after_allow_or_deny_keeps_the_answer(self):
         for what, state in (("allow", "ok"), ("deny", "denied")):
@@ -4184,9 +4200,21 @@ class CodeSignIn(unittest.TestCase):
         wrong = "A" * 43 if secret != "A" * 43 else "B" * 43
         for jar in ({}, {ts.CODE_COOKIE: "garbage"}, {ts.CODE_COOKIE: code + "." + wrong}, {ts.CODE_COOKIE: code}):
             st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=dict(jar))
-            self.assertEqual((st, d), (404, {"error": "expired"}), jar)
-            self.assertIn("Max-Age=0", sets[0])
+            self.assertEqual((st, d, sets), (404, {"error": "expired"}, []), jar)   # (it may answer another tab)
         self.assertEqual(self.poll(tv)[1]["state"], "waiting")              # the right one still waits
+
+    def test_a_stale_poll_keeps_the_newer_cookie(self):
+        tv = {}
+        self.start(tv)
+        stale = dict(tv)                    # a poll one tab sent just before another tab asked for a new code
+        second = self.start(tv, {"new": True})[1]["code"]
+        st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=stale)
+        self.assertEqual((st, d, sets), (404, {"error": "expired"}, []))  # clearing would take the new code's cookie
+        self.assertEqual(self.code_of(tv), second)
+        st, d, sets, _ = self.start(tv)                                     # that tab then asks which code to show
+        self.assertEqual((st, d["code"], sets), (200, second, []))
+        self.assertEqual(self.decide("allow", second)[0], 200)
+        self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "alice"})
 
     def test_the_apps_code_only_poll_never_hands_out_a_web_code(self):
         tv = {}
@@ -4216,6 +4244,7 @@ class CodeSignIn(unittest.TestCase):
         code = self.start(tv)[1]["code"]
         self.assertEqual(self.poll(tv)[1]["state"], "waiting")
         self.assertEqual(self.decide("allow", code), (200, {"ok": True, "kind": "browser"}))
+        original = tv[ts.CODE_COOKIE]
         st, d, sets, _ = self.poll(tv)
         self.assertEqual((st, d), (200, {"state": "ok", "user": "alice"}))  # no token in the answer
         session = [s for s in sets if s.startswith(ts.COOKIE + "=")]
@@ -4226,8 +4255,61 @@ class CodeSignIn(unittest.TestCase):
         self.assertEqual(ts.session_user(session[0].split(";")[0].split("=", 1)[1]), "alice")
         self.assertIn("Max-Age=0", gone[0])
         self.assertEqual(ts.session_user(tv[ts.COOKIE]), "alice")
-        self.assertEqual(self.http("POST", "/api/p/auth/code/poll", {}, jar={ts.CODE_COOKIE: code + ".x" * 1})[0], 404)
-        self.assertEqual(self.decide("look", code)[0], 404)                  # used: gone
+        self.assertEqual(self.decide("look", code)[0], 409)                  # used
+        ts.sign_codes[code]["exp"] = time.time() - 1                        # (kept a moment for a lost answer)
+        st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar={ts.CODE_COOKIE: original})
+        self.assertEqual((st, d), (404, {"error": "expired"}))              # the real cookie can't collect it again
+        self.assertFalse(any(s.startswith(ts.COOKIE + "=") for s in sets))
+        self.assertEqual(self.decide("look", code)[0], 404)                  # gone
+
+    def test_a_lost_ok_answer_can_be_collected_again(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("allow", code)[0], 200)
+        keep = dict(tv)                                                     # the answer to this poll never arrives
+        self.assertEqual(self.poll(tv)[1]["state"], "ok")
+        ts.sign_codes.get(code, {})["last"] = 0.0
+        st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=dict(keep))
+        self.assertEqual((st, d), (200, {"state": "ok", "user": "alice"}))
+        session = [s.split(";")[0].split("=", 1)[1] for s in sets if s.startswith(ts.COOKIE + "=")]
+        self.assertEqual(ts.session_user(session[0]), "alice")
+        self.assertEqual(self.decide("allow", code, user="bob")[0], 409)     # nobody else can decide it meanwhile
+        self.assertLessEqual(ts.sign_codes[code]["exp"], time.time() + ts.CODE_KEEP)
+        ts.sign_codes[code]["last"] = 0.0
+        self.bump_gen()                                                     # a password change still cancels it
+        st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=dict(keep))
+        self.assertEqual((st, d), (404, {"error": "expired"}))
+        self.assertFalse(any(s.startswith(ts.COOKIE + "=") for s in sets))
+        self.assertNotIn(code, ts.sign_codes)
+
+    def test_an_allow_in_the_last_seconds_is_still_collected(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        app = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        ts.sign_codes[code]["exp"] = ts.app_pairs[app]["exp"] = time.time() + 5
+        self.assertEqual(self.decide("allow", code)[0], 200)
+        self.assertEqual(self.decide("allow", app)[0], 200)
+        ts.sign_codes[code]["exp"] -= 10                                     # the device asks 10 s later
+        ts.app_pairs[app]["exp"] -= 10
+        self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "alice"})
+        st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + app)
+        self.assertEqual((st, d.get("user")), (200, "alice"))
+
+    def test_the_code_cookie_lasts_as_long_as_an_allow_can_be_collected(self):
+        # a browser drops th_code at its Max-Age: an Allow in the code's last second must still find it on the device
+        from unittest import mock
+        now = [time.time()]
+        with mock.patch.object(ts.time, "time", lambda: now[0]):
+            tv = {}
+            t0 = now[0]
+            st, d, sets, _ = self.start(tv)
+            max_age = int(re.search(r"Max-Age=(\d+)", sets[0])[1])
+            now[0] = t0 + ts.CODE_TTL - 1
+            self.assertEqual(self.decide("allow", d["code"])[0], 200)
+            now[0] = t0 + ts.CODE_TTL + 10                                  # a hidden tab asks every 10 s
+            if now[0] >= t0 + max_age:
+                tv.pop(ts.CODE_COOKIE)
+            self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "alice"})
 
     def test_the_first_decision_stands(self):
         tv = {}
@@ -4262,10 +4344,12 @@ class CodeSignIn(unittest.TestCase):
         self.assertNotIn(code, ts.sign_codes)
 
     def test_polling_too_fast_is_slowed_down(self):
+        from unittest import mock
         tv = {}
         self.start(tv)
-        self.assertEqual(self.http("POST", "/api/p/auth/code/poll", {}, jar=tv)[0], 200)
-        st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=tv)
+        with mock.patch.object(ts, "CODE_GAP", 3600):                       # however slow the machine running this
+            self.assertEqual(self.http("POST", "/api/p/auth/code/poll", {}, jar=tv)[0], 200)
+            st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=tv)
         self.assertEqual((st, d, sets), (429, {"error": "slow down"}, []))
 
     def test_a_password_change_in_between_cancels_it(self):
@@ -4281,6 +4365,68 @@ class CodeSignIn(unittest.TestCase):
         tv = {}
         code = self.start(tv)[1]["code"]
         self.assertEqual(self.decide("allow", code, user="nobody")[0], 401)   # an account that is gone
+
+    def test_an_allow_that_outlives_a_password_change_is_refused(self):
+        """the session is checked when the request's head arrives: a password change while its body is still on
+        the way (sent slowly on purpose) must not let the old session allow a device"""
+        import socket
+
+        def slow_post(path, ctype, body):
+            gen = ts.jload(ts.USERS, {})["alice"]["gen"]
+            s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            s.sendall(("POST %s HTTP/1.1\r\nHost: x\r\nContent-Type: %s\r\nCookie: %s=%s\r\nContent-Length: %d\r\n"
+                       "Connection: close\r\n\r\n" % (path, ctype, ts.COOKIE, ts.session_make("alice", gen), len(body))).encode())
+            time.sleep(0.3)                 # the server has read the head and checked the session: it waits for the body
+            self.bump_gen()
+            s.sendall(body.encode())
+            answer = b""
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                answer += chunk
+            s.close()
+            return int(answer.split(b" ", 2)[1])
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        app = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        for c in (code, app):
+            self.assertEqual(slow_post("/api/p/auth/code/allow", "application/json", json.dumps({"code": c, "user": "alice"})), 401)
+        slow_post("/api/p/auth/app/allow", "application/x-www-form-urlencoded", "c=" + app)    # the apps' own page
+        self.assertEqual(self.poll(tv)[1]["state"], "waiting")
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + app)[:2], (200, {"waiting": True}))
+        now = {ts.COOKIE: ts.session_make("alice", ts.jload(ts.USERS, {})["alice"]["gen"])}     # signed in again
+        self.assertEqual(self.http("POST", "/api/p/auth/code/allow", {"code": code, "user": "alice"}, jar=now)[0], 200)
+        self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "alice"})
+
+    def test_allow_approves_only_the_account_the_page_showed(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        # the page showed bob, then this browser was signed in to alice in another tab
+        st, d = self.decide("allow", code, user="alice", shown="bob")
+        self.assertEqual((st, d.get("user")), (409, "alice"))
+        st, d, _, _ = self.http("POST", "/api/p/auth/code/allow", {"code": code}, jar=self.phone())
+        self.assertEqual(st, 409)                                           # an Allow that doesn't say whom
+        self.assertEqual(self.poll(tv)[1]["state"], "waiting")
+        self.assertEqual(self.decide("look", code)[0], 200)                  # not a miss, and nothing decided
+        self.assertEqual(self.decide("allow", code), (200, {"ok": True, "kind": "browser"}))
+        self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "alice"})
+
+    def test_others_misses_never_block_a_right_code(self):
+        self.add_users("carol", "dave")
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        for user in ("alice", "bob"):                                       # 40 misses from one address
+            for i in range(20):
+                self.assertEqual(self.decide("look", "WRONG%03d" % i, user=user)[0], 404)
+        self.assertEqual(self.decide("look", code, user="carol")[0], 200)
+        self.assertEqual(self.decide("allow", code, user="carol")[0], 200)
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("look", "WRONG999", user="dave")[0], 404)
+        self.assertEqual(self.decide("look", code, user="dave")[0], 429)     # missed too: the full budget holds him back
+        self.assertEqual(self.decide("look", code)[0], 429)
+        self.assertEqual(self.decide("look", code, ip="192.168.1.31", user="dave")[0], 200)
 
     def test_limits(self):
         for i in range(20):
@@ -4517,24 +4663,28 @@ class CodeSignIn(unittest.TestCase):
         with mock.patch.object(ts.secrets, "choice", side_effect=list("ABCD2345") + list("ABCD2346")):
             self.assertEqual(ts.app_pair_start("Pixel TV"), "ABCD2346")
 
-    def test_app_polls_for_wrong_codes_are_limited_and_waiting_ones_never(self):
-        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
-        poll = lambda c, ip="192.168.1.20": self.http("GET", "/api/p/auth/app/poll?c=" + c, headers={"X-Forwarded-For": ip})[0]
-        self.assertEqual({poll(code) for _ in range(150)}, {200})           # a waiting app asks as often as it likes
-        self.assertEqual({poll("WRONG%03d" % i) for i in range(120)}, {404})
-        self.assertEqual(poll("WRONG999"), 429)
-        self.assertEqual(poll(code), 200)                                   # misses never hold back a waiting app
+    def test_app_polls_always_get_their_answer(self):
+        """404 is what ends a released app's wait: wrong codes from the same address never turn it into "too many"
+        (guessing gets nowhere anyway: 2^40 codes, at most 2000 alive)"""
+        start = lambda: self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        poll = lambda c: self.http("GET", "/api/p/auth/app/poll?c=" + c, headers={"X-Forwarded-For": "192.168.1.20"})[:2]
+        code, denied, expired = start(), start(), start()
+        self.assertEqual({poll("WRONG%03d" % i)[0] for i in range(150)}, {404})
+        self.assertEqual(poll(code), (200, {"waiting": True}))
+        self.assertEqual(self.decide("deny", denied)[0], 200)
+        self.assertEqual(poll(denied), (404, {"error": "expired"}))
+        ts.app_pairs[expired]["exp"] = time.time() - 1
+        self.assertEqual(poll(expired), (404, {"error": "expired"}))
         self.assertTrue(ts.app_pair_allow(code, "alice"))
-        st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + code, headers={"X-Forwarded-For": "192.168.1.20"})
-        self.assertEqual((st, d["user"]), (200, "alice"))                   # nor an allowed one
-        self.assertEqual(poll("WRONG998"), 429)
-        self.assertEqual(poll("WRONG999", "192.168.1.21"), 404)             # another address isn't held back
+        st, d = poll(code)
+        self.assertEqual((st, d["user"]), (200, "alice"))
 
     def test_look_at_an_app_code_shows_its_age_and_network(self):
         code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"}, headers={"X-Forwarded-For": "192.168.1.20"})[1]["code"]
         self.assertEqual(ts.app_pairs[code]["ip"], "192.168.1.20")
         st, d = self.decide("look", code)
-        self.assertEqual((st, d["near"], d["age"]), (200, True, 0))
+        self.assertEqual((st, d["near"]), (200, True))
+        self.assertLessEqual(d["age"], 2)
         ts.app_pairs[code]["t0"] -= 300
         st, d = self.decide("look", code, ip="8.8.8.8")
         self.assertEqual((st, d["near"]), (200, False))
