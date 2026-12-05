@@ -504,6 +504,51 @@ class ShortsRecommender(unittest.TestCase):
         self.assertEqual(ts._sh_load()["ch"], {})
 
 
+class ShortsLibrary(unittest.TestCase):
+    """Shorts come from the library of whoever asks: guests and public visitors never get the shared one
+    (the first account took it over, the file stays), blocked channels and disliked Shorts never come."""
+    SUB, BAD = "UC" + "s" * 22, "UC" + "x" * 22
+    LIB = {"subs": {SUB: {"name": "Sub"}}, "dislikes": ["dislikedxx1"], "blocked": {BAD: "Bad"}}
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts._sh_search, ts._sh_after)
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
+        pop = [{"videoId": v, "authorId": c, "lengthSeconds": 20, "title": ""} for v, c in
+               (("badchan0001", self.BAD), ("dislikedxx1", "UC" + "p" * 22), ("popular0001", "UC" + "q" * 22))]
+        ts._sh_search = lambda q, region, src, tag=None: [ts._sh_item(v, src) for v in pop]   # no network here
+        ts._sh_after = lambda seed: []
+        ts.sh_cand.clear()
+        if os.path.exists(ts.SHORTS):
+            os.remove(ts.SHORTS)
+        ts.jsave(ts.YTLIB, self.LIB)
+        ts.yt_feed["items"][self.SUB] = [{"id": "subshort001", "title": "", "authorId": self.SUB, "short": True}]
+
+    def tearDown(self):
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts._sh_search, ts._sh_after = self.saved
+        ts.yt_feed["items"].pop(self.SUB, None)
+        ts.sh_cand.clear()
+        os.remove(ts.YTLIB)
+
+    def ids(self):
+        return {v["id"] for v in ts.shorts_next({"n": "30"})["items"]}
+
+    def test_without_accounts_the_owner_gets_subscription_shorts(self):
+        self.assertIn("subshort001", self.ids())
+
+    def test_guests_and_public_visitors_never_get_the_shared_library(self):
+        ts.ACCOUNTS, ts.GUESTS = True, True
+        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001"})
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE = False, False, True
+        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001"})
+
+    def test_blocked_channels_and_disliked_shorts_are_left_out(self):
+        self.assertEqual(self.ids(), {"subshort001", "popular0001"})
+        ts.ACCOUNTS, ts._req.user = True, "sl_anna"                 # an account's own library, too
+        self.addCleanup(shutil.rmtree, os.path.join(ts.STATE, "users", "sl_anna"), True)
+        ts.jsave(ts._ytlib_file(), self.LIB)
+        self.assertEqual(self.ids(), {"subshort001", "popular0001"})
+
+
 class ImportExport(unittest.TestCase):
     A, B = "UC" + "a" * 22, "UC" + "b" * 22
 

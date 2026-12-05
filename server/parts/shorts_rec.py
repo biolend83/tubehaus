@@ -150,14 +150,12 @@ def _sh_after(seed):
     return [_sh_item({"videoId": v}, "reel") for v in out]
 
 
-def shorts_candidates(d, region, seeds=()):
+def shorts_candidates(d, region, seeds=(), subs=()):
     """Candidate pools: YouTube's next Shorts after ones you finished or liked, subscriptions, channels you
     like, words you like, what's popular."""
     pools = []
     for vid in list(dict.fromkeys([s for s in seeds if VID_RE.fullmatch(s)] + d.get("seeds", [])))[:2]:
         pools.append(_sh_pool("reel:" + vid, 1800, lambda vid=vid: _sh_after(vid)))
-    with yt_lock:
-        subs = list(_yt_load()["subs"])
     pools.append([_sh_item(x, "sub") for cid in subs for x in yt_feed["items"].get(cid, []) if x.get("short")])
     liked_ch = [c for c, s in sorted(d["ch"].items(), key=lambda kv: -kv[1]) if s > 0.5 and c not in subs][:6]
     for cid in liked_ch:
@@ -169,18 +167,18 @@ def shorts_candidates(d, region, seeds=()):
     return pools
 
 
-def shorts_rank(d, items, n, skip=(), now=None, rnd=None):
-    """Score, de-duplicate and diversify. Pure function so it can be tested."""
+def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
+    """Score, de-duplicate and diversify; skip: ids never to show, blocked: channels. Pure function so it can be tested."""
     import math
     import random
     rnd = rnd or random.Random()
     now = now or time.time()
-    skip = set(skip)
+    skip, blocked = set(skip), set(blocked)
     seen = {k for k, t in d["seen"].items() if now - t < SH_SEEN_DAYS * 86400}
     src_bonus = {"sub": 0.6, "reel": 0.8, "chan": 0.4, "kw": 0.2, "pop": 0.0}
     best = {}
     for v in items:
-        if not v or v["id"] in skip or v["id"] in seen:
+        if not v or v["id"] in skip or v["id"] in seen or v.get("authorId") in blocked:
             continue
         toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
         kw = sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) if toks else 0
@@ -222,15 +220,18 @@ def shorts_next(qs):
     region = qs.get("region", "US")
     region = region if re.fullmatch(r"[A-Z]{2}", region) else "US"
     skip = [x for x in qs.get("skip", "").split(",") if re.fullmatch(r"[\w-]{11}", x)][:300]
-    if PUBLIC_MODE or guest():
-        d = {"ch": {}, "kw": {}, "seen": {}, "names": {}}
-    else:
+    if own_lib():
         with sh_lock:
             d = _sh_load()
+        with yt_lock:
+            lib = _yt_load()
+    else:   # guests and public visitors: nothing of the server's library, theirs is in the browser
+        d, lib = {"ch": {}, "kw": {}, "seen": {}, "names": {}}, {}
+    subs, skip = list(lib.get("subs", ())), skip + lib.get("dislikes", [])
     # seq=1: the Shorts player, which only needs ids (YouTube's next Shorts come without titles, so not
     # on Home's shelf); seed: the Short it was opened on
     seeds = [qs.get("seed", "")] if qs.get("seq") == "1" else []
-    pools = shorts_candidates(d, region, seeds) if qs.get("seq") == "1" else shorts_candidates(dict(d, seeds=[]), region)
+    pools = shorts_candidates(d, region, seeds, subs) if qs.get("seq") == "1" else shorts_candidates(dict(d, seeds=[]), region, (), subs)
     items = [v for pool in pools for v in pool]
-    return {"items": shorts_rank(d, items, n, skip),
+    return {"items": shorts_rank(d, items, n, skip, blocked=lib.get("blocked", ())),
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]), "keywords": len(d["kw"])}}
