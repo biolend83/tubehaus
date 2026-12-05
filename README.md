@@ -186,8 +186,8 @@ Cloud addresses often get "Sign in to confirm you're not a bot". TubeHaus goes o
 </td>
 <td valign="top">
 
-**🌍 16 languages**<br>
-한국어 · English · 日本語 · 简体中文 · Español · Português · Français · Deutsch · Русский · हिन्दी · Bahasa Indonesia · Türkçe · বাংলা · Tiếng Việt · Polski · Українська. View counts and dates follow each language's own style.
+**🌍 17 languages**<br>
+한국어 · English · 日本語 · 简体中文 · Español · Português · Français · Deutsch · Русский · हिन्दी · Bahasa Indonesia · Türkçe · বাংলা · Tiếng Việt · Polski · Українська · Italiano. View counts and dates follow each language's own style.
 
 </td>
 </tr>
@@ -1661,7 +1661,7 @@ far; another language is a new map next to `KO` and an entry in `LANGS`. The web
 
 ### Translations
 
-Interface text lives in `web/y/lang/<code>.js`, keyed by the original Korean text. TubeHaus has 16 languages, so
+Interface text lives in `web/y/lang/<code>.js`, keyed by the original Korean text. TubeHaus has 17 languages, so
 every language can be kept complete with each release. Fixes to the existing
 translations are very welcome; several were machine-assisted. Edit the values only and keep the keys and the
 `{0}` placeholders as they are.
@@ -1765,7 +1765,7 @@ hide or remove comments and block people who don't follow these rules.
 - **Questions and setup help:** [Discussions](https://github.com/biolend83/tubehaus/discussions) (please include the `--doctor` output)
 - **Bugs and feature requests:** [Issues](https://github.com/biolend83/tubehaus/issues/new/choose)
 - **Contributing:** see [Contributing](#contributing). Start with a [`good first issue`](https://github.com/biolend83/tubehaus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22); [Roadmap](#roadmap) shows what's planned and [How TubeHaus is put together](#how-tubehaus-is-put-together) maps the code
-- **Translations:** interface text lives in `web/y/lang/<code>.js` (the key is the original Korean text). The 16 languages are complete; corrections are very welcome
+- **Translations:** interface text lives in `web/y/lang/<code>.js` (the key is the original Korean text). The 17 languages are complete; corrections are very welcome
 - **Security problems:** report them privately, see [Security](#security)
 - **What changed:** [CHANGELOG.md](CHANGELOG.md) and [Releases](https://github.com/biolend83/tubehaus/releases)
 

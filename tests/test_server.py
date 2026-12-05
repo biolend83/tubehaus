@@ -2286,11 +2286,23 @@ class Engine(unittest.TestCase):
         self.assertNotEqual(top, new)
         self.assertTrue(raw.startswith(b"\x12"))
 
+    def test_comment_edited(self):
+        def page(when):
+            return {"frameworkUpdates": {"entityBatchUpdate": {"mutations": [{"payload": {"commentEntityPayload": {
+                        "properties": {"commentId": "c1", "publishedTime": when, "content": {"content": "ciao"}}}}}]}},
+                    "onResponseReceivedEndpoints": [{"reloadContinuationItemsCommand": {
+                        "continuationItems": [{"commentViewModel": {"commentId": "c1"}}]}}]}
+        for when, edited, shown in (("2 giorni fa (modificato)", True, "2 giorni fa"), ("2일 전(수정됨)", True, "2일 전"),
+                                    ("3 days ago (edited)", True, "3 days ago"), ("2 giorni fa", False, "2 giorni fa")):
+            c = ts._comment_page(page(when))[0][0]
+            self.assertEqual((c["isEdited"], c["publishedText"]), (edited, shown), when)
+
     def test_counts(self):
         for text, n in (("1.2M views", 1200000), ("조회수 79만회", 790000), ("1,234 views", 1234), ("12万回視聴", 120000),
                         ("No views", 0), ("조회수 1.5억회", 150000000), ("1,5 mil visualizações", 1500),
                         ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
-                        ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000)):
+                        ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000),
+                        ("12.616 visualizzazioni", 12616), ("7,5K visualizzazioni", 7500), ("1,1\xa0Mln di visualizzazioni", 1100000)):
             self.assertEqual(ts.eng_count(text), n, text)
         self.assertIsNone(ts.eng_count(""))
 
@@ -2310,9 +2322,14 @@ class Engine(unittest.TestCase):
                           ("18 godzin temu", 18 * 3600), ("3 godziny temu", 3 * 3600), ("1 dzień temu", 86400), ("4 dni temu", 4 * 86400),
                           ("3 tygodnie temu", 21 * 86400), ("1 miesiąc temu", 30 * 86400), ("6 miesięcy temu", 180 * 86400),
                           ("1 rok temu", 365 * 86400), ("3 lata temu", 3 * 365 * 86400), ("12 lat temu", 12 * 365 * 86400),
-                          ("Transmisja odbyła się 47 minut temu", 47 * 60)):
+                          ("Transmisja odbyła się 47 minut temu", 47 * 60),
+                          ("20 ore fa", 20 * 3600), ("1 ora fa", 3600), ("1 giorno fa", 86400), ("Trasmesso in streaming 2 giorni fa", 2 * 86400),
+                          ("2 settimane fa", 14 * 86400), ("3 mesi fa", 90 * 86400), ("1 anno fa", 365 * 86400),
+                          ("2 h fa", 7200), ("1 g fa", 86400), ("2 gg fa", 2 * 86400), ("1 settimana fa", 7 * 86400), ("2 sett fa", 14 * 86400)):
             self.assertEqual(now - ts.eng_ago(text, now), sec, text)
         self.assertEqual(ts.eng_ago("214M views"), 0)
+        for text in ("3 settembre 2024", "1 settore", "2 giornali"):     # Italian words that start like a unit
+            self.assertEqual(ts.eng_ago(text, now), 0, text)
 
     def test_search_filters(self):
         self.assertEqual(ts._search_params({"type": "video"}), "EgIQAQ==")              # YouTube's own "Videos" filter
