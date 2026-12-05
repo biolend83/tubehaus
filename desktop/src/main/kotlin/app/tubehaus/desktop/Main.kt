@@ -34,6 +34,12 @@ import app.tubehaus.ui.Screen
 import app.tubehaus.ui.playerKey
 import app.tubehaus.ui.playerSpeedChar
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputSession
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Point
@@ -484,9 +490,30 @@ private fun startApp() {
 /** another window: its own player and page, the first window's library */
 private class Extra(val platform: DesktopPlatform, val state: AppState, val video: app.tubehaus.engine.Video, val queue: List<app.tubehaus.engine.Video>)
 
+/**
+ * Whether a text box has the keyboard. Compose opens a text input session for the focused text box, and every
+ * session of the window passes through here ([InterceptPlatformTextInput] around the window's content). The
+ * window's onPreviewKeyEvent sees each key before the box does, so while a session is open it leaves letters,
+ * Space, the arrows and Esc to the box instead of taking them as the player's keys or Back.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private class TypingKeys : PlatformTextInputInterceptor {
+    private val open = java.util.concurrent.atomic.AtomicInteger()
+    /** the window's focus, for Esc to leave a text box that doesn't take Esc itself */
+    var focus: FocusManager? = null
+    val typing get() = open.get() > 0
+
+    override suspend fun interceptStartInputMethod(request: PlatformTextInputMethodRequest, nextHandler: PlatformTextInputSession): Nothing {
+        // a box taking over from another can open its session before the other's has closed: count them
+        open.incrementAndGet()
+        try { nextHandler.startInputMethod(request) } finally { open.decrementAndGet() }
+    }
+}
+
 /** one window of the app: [state]'s pages, the keys and the mouse's side buttons */
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onQuit: () -> Unit, onClose: () -> Unit) {
+        val keys = androidx.compose.runtime.remember { TypingKeys() }
         Window(
             // the close button of picture in picture only closes it: the window comes back as it was
             onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
@@ -503,7 +530,8 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     // the TV layout (TUBEHAUS_TV) takes Esc as the remote's Back, and the arrows itself
                     Key.Escape -> if (platform.tv) false else if (!state.fullscreen && ws.placement == WindowPlacement.Fullscreen) {
                         platform.leaveFullscreen(); true
-                    } else state.back()
+                    // in a text box Esc is the box's (the search box closes its suggestions); onKeyEvent then leaves the box
+                    } else if (keys.typing) false else state.back()
                     Key.F11 -> { state.setFull(!state.fullscreen); true }
                     Key.F5 -> { state.reload.value++; true }
                     // back and forward as in a browser: Alt+Left/Right, on a Mac also Cmd+[ and Cmd+]
@@ -513,6 +541,8 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                         when {
                             !platform.tv && (if (arrow) e.isAltPressed else e.isMetaPressed) -> { if (back) state.back() else state.forward(); true }
                             platform.tv -> false
+                            // in a text box the arrows move the cursor
+                            keys.typing -> false
                             state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
                             state.fullscreen || state.current is Screen.Watch -> playerKey(state, e.key)
                             else -> false
@@ -521,6 +551,8 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     // the player's keys (space, arrows, J/K/L, F, M) where a video is on screen
                     else -> when {
                         platform.tv -> false
+                        // in a text box, Space, F, M, K... are typing
+                        keys.typing -> false
                         state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
                         state.fullscreen || state.current is Screen.Watch ->
                             // < and > by the character (an AZERTY or AltGr layout puts them elsewhere), then the keys by place
@@ -534,7 +566,11 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
             // so in a text box it still moves the cursor, and on the watch page it still seeks to the start
             onKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown && (e.key == Key.MoveHome || e.key == Key.Home) && !platform.tv &&
-                    !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true } else false
+                    !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true }
+                // Esc that the text box didn't take: leave the box (the next Esc goes back)
+                else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && keys.typing && !platform.tv) {
+                    keys.focus?.clearFocus(force = true); true
+                } else false
             },
         ) {
             MacMenuBar(state, platform, ws, onQuit, onClose)
@@ -556,19 +592,23 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
                 WinFrame.darkTitleBar(window)
             }
-            // the mouse's side buttons go back and forward
+            keys.focus = LocalFocusManager.current
+            // every text box's input session passes through [keys], so the keys above know when one has the keyboard
             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-            androidx.compose.foundation.layout.Box(
-                androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
-                    // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278)
-                    val linux = System.getProperty("os.name").orEmpty().startsWith("Linux")
-                    when {
-                        ev.button == PointerButton.Back || linux && ev.button?.index == 5 -> { state.back(); ev.changes.forEach { it.consume() } }
-                        ev.button == PointerButton.Forward || linux && ev.button?.index == 6 -> { state.forward(); ev.changes.forEach { it.consume() } }
-                        else -> {}
-                    }
-                },
-            ) { App(state) }
+            InterceptPlatformTextInput(keys) {
+                // the mouse's side buttons go back and forward
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
+                        // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278)
+                        val linux = System.getProperty("os.name").orEmpty().startsWith("Linux")
+                        when {
+                            ev.button == PointerButton.Back || linux && ev.button?.index == 5 -> { state.back(); ev.changes.forEach { it.consume() } }
+                            ev.button == PointerButton.Forward || linux && ev.button?.index == 6 -> { state.forward(); ev.changes.forEach { it.consume() } }
+                            else -> {}
+                        }
+                    },
+                ) { App(state) }
+            }
         }
 }
 
