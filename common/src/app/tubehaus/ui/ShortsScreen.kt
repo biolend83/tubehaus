@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -76,7 +75,6 @@ import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
 import app.tubehaus.rec.Learn
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -122,6 +120,9 @@ fun ShortsScreen(app: AppState) {
         if (list.size < 5) more()
     }
     val pager = rememberPagerState { list.size }
+    val touch = app.platform.touch
+    // a desktop has no swipe: one Short at a time, without the pager's subcomposition
+    var desktopPage by remember { mutableIntStateOf(0) }
     val streams = remember { mutableStateMapOf<String, Stream>() }
     val fetching = remember { HashMap<String, Deferred<Result<Stream>>>() }
     var current by remember { mutableStateOf<Video?>(null) }
@@ -158,13 +159,21 @@ fun ShortsScreen(app: AppState) {
     }
 
     fun go(by: Int) {
-        val to = (pager.currentPage + by).coerceIn(0, maxOf(0, list.size - 1))
-        if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
+        if (touch) {
+            val to = (pager.currentPage + by).coerceIn(0, maxOf(0, list.size - 1))
+            if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
+        } else {
+            desktopPage = (desktopPage + by).coerceIn(0, maxOf(0, list.size - 1))
+        }
     }
 
-    LaunchedEffect(pager) {
-        // the page and the Short on it: the first Short arrives after the pager exists
-        snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
+    val pageFlow = remember(touch) {
+        if (touch) snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }
+        else snapshotFlow { desktopPage to list.getOrNull(desktopPage) }
+    }
+    LaunchedEffect(pageFlow) {
+        // the page and the Short on it: the first Short arrives after the page host exists
+        pageFlow.collect { (page, got) ->
             val v = got ?: return@collect
             if (current?.id == v.id) return@collect
             current?.let { runCatching { learnFrom(it) } }
@@ -203,13 +212,17 @@ fun ShortsScreen(app: AppState) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).wheelPages(pager, scope)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).wheelPages({ pager.isScrollInProgress }) { go(it) }) {
         when {
             list.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
             list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-            else -> VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { list.getOrNull(it)?.id ?: "#$it" }) { page ->
+            touch -> VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { list.getOrNull(it)?.id ?: "#$it" }) { page ->
                 val v = list[page]
                 ShortPage(app, v, streams[v.id], active = current?.id == v.id)
+            }
+            else -> {
+                val v = list[desktopPage.coerceIn(0, list.lastIndex)]
+                androidx.compose.runtime.key(v.id) { ShortPage(app, v, streams[v.id], active = current?.id == v.id) }
             }
         }
         // opened from another page (a Short in search results, a channel): a way back besides Esc
@@ -228,9 +241,11 @@ fun ShortsScreen(app: AppState) {
     }
 }
 
-/** One wheel notch is one Short (a free-scrolling pager would stop between two). */
-@OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.wheelPages(pager: PagerState, scope: CoroutineScope): Modifier = pointerInput(pager) {
+/**
+ * One wheel notch is one Short (a free-scrolling pager would stop between two).
+ * [busy] and [go] read Compose state through stable delegates, so the long-lived pointer loop sees current values.
+ */
+private fun Modifier.wheelPages(busy: () -> Boolean, go: (Int) -> Unit): Modifier = pointerInput(Unit) {
     var last = 0L
     awaitPointerEventScope {
         while (true) {
@@ -239,10 +254,9 @@ private fun Modifier.wheelPages(pager: PagerState, scope: CoroutineScope): Modif
             val dy = e.changes.sumOf { it.scrollDelta.y.toDouble() }
             e.changes.forEach { it.consume() }
             val now = Sys.nowMs()
-            if (dy == 0.0 || now - last < 350 || pager.isScrollInProgress) continue
+            if (dy == 0.0 || now - last < 350 || busy()) continue
             last = now
-            val to = (pager.currentPage + if (dy > 0) 1 else -1).coerceIn(0, maxOf(0, pager.pageCount - 1))
-            scope.launch { pager.animateScrollToPage(to) }
+            go(if (dy > 0) 1 else -1)
         }
     }
 }
