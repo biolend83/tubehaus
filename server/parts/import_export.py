@@ -113,7 +113,7 @@ def _takeout_html(text):
 
 def _takeout_playlist(text, name):
     """One Takeout playlist CSV (video ID, time added). The title is the older files' Title
-    column, else the file name without Takeout's "-videos"."""
+    column, else the file name without Takeout's "-videos" (" - video" in some languages)."""
     import csv
     import io
     rows = list(csv.reader(io.StringIO(text)))
@@ -132,7 +132,8 @@ def _takeout_playlist(text, name):
         title = rows[1][head.index("title")].strip()
     if not title:
         base = re.sub(r"\.[^.]*$", "", re.split(r"[\\/]", str(name or ""))[-1])
-        title = next((base[:-len(s)] for s in _TAKEOUT_SUFFIXES if base.lower().endswith(s)), base)
+        low = base.lower()
+        title = next((base[:-len(t)] for s in _TAKEOUT_SUFFIXES for t in (s, " - " + s[1:]) if low.endswith(t)), base)
     return title.strip()[:150], items
 
 
@@ -248,7 +249,7 @@ def ytlib_parse_import(text, name=""):
                     continue
                 ch = (x.get("subtitles") or [{}])[0]
                 cm = UCID.search(str(ch.get("url", "")))
-                title = re.sub(r"^Watched ", "", str(x.get("title", "")))
+                title = re.sub(r"^(?:Watched|Hai guardato) ", "", str(x.get("title", "")))
                 h = _yt_meta({"id": m.group(1), "title": title, "author": ch.get("name", ""),
                               "authorId": cm.group(0) if cm else ""})
                 if h:
