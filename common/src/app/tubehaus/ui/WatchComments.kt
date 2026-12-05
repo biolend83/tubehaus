@@ -26,6 +26,25 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.floor
+import kotlin.math.pow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
@@ -361,7 +380,8 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
                     }
                 }
             }
-        }.scrollBar(state), state = state, contentPadding = PaddingValues(end = BAR_ROOM)) {
+        // a little room above and below: the frame's glow round the first or last row isn't cut off
+        }.scrollBar(state), state = state, contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = BAR_ROOM)) {
             itemsIndexed(all, key = { i, v -> "$i/" + v.id }) { i, v ->
                 // where in the queue: -1 is the one playing, below that the played ones
                 val at = i - played.size - 1
@@ -370,13 +390,15 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
                 var rowH by remember { mutableStateOf(1) }
                 Row(
                     Modifier.fillMaxWidth().onSizeChanged { rowH = it.height.coerceAtLeast(1) }
-                        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy }
-                        .background(if (at == -1) c.primary.copy(alpha = 0.12f) else Color.Transparent),
+                        .zIndex(if (dy != 0f) 1f else if (at == -1) -1f else 0f).graphicsLayer { translationY = dy }
+                        // the one playing: in a frame of neon light, with room round it for the frame (the picture used
+                        // to stand on its line); its glow reaches under the rows beside it
+                        .then(if (at == -1) Modifier.neonFrame(app).padding(12.dp) else Modifier),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // its number in the list, ▶ for the one playing
                     Box(Modifier.padding(start = 4.dp).width(24.dp), contentAlignment = Alignment.Center) {
-                        if (at == -1) Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp), tint = c.primary)
+                        if (at == -1) Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp), tint = NEON_BAND)
                         else Text("${i + 1}", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1)
                     }
                     Box(Modifier.weight(1f)) {
@@ -521,4 +543,198 @@ private fun Modifier.scrollBar(state: LazyListState): Modifier {
             drawRoundRect(c.onSurface.copy(alpha = if (wide) 0.5f else 0.3f),
                 topLeft = Offset(size.width - w - 3.dp.toPx(), b.top), size = Size(w, b.h), cornerRadius = CornerRadius(w / 2))
         }
+}
+
+// ---------------------------------------------------------------- the neon frame round the video playing
+// Copied from the clip the user picked ("Dynamic Blue Neon Glowing Frame Animation Loop", 960x540, 10 s, 30 fps) by
+// measuring its frames: where the light is along the frame, its colours, and how its glow falls off.
+
+/** one lap of the lights: 10 s */
+private const val NEON_LAP_NS = 10_000_000_000L
+/** the glow's colour away from the line */
+private val NEON_GLOW = Color(0xFF00A5D7)
+private val NEON_BAND = Color(0xFF38BDDD)
+
+/** a colour measured in the clip as light over the dark: the clip's wall taken off, the rest as a colour with its strength */
+private fun neonLight(r: Int, g: Int, b: Int): Color {
+    val rr = (r - 13).coerceAtLeast(0); val gg = (g - 19).coerceAtLeast(0); val bb = (b - 23).coerceAtLeast(0)
+    val m = maxOf(rr, gg, bb, 1)
+    return Color(rr * 255 / m, gg * 255 / m, bb * 255 / m, (m * 255 / 231).coerceAtMost(255))
+}
+
+// Four comets of light go round, each a quarter of the way: along one, from the end of the one ahead of it (0) to its
+// own head (1), averaged over the clip's 400 comets: a dark notch, a thin dim cyan line that brightens and whitens
+// over its first half, full to the head, which ends within its last hundredths.
+private val NEON_U = floatArrayOf(0f, .01f, .02f, .03f, .05f, .07f, .10f, .12f, .18f, .24f, .30f, .36f, .42f, .48f, .54f, .60f, .66f, .72f, .78f, .84f, .95f, .96f, .97f, .98f, .99f)
+/** the line's colour there */
+private val NEON_LINE = arrayOf(
+    neonLight(33, 143, 174), neonLight(10, 57, 77), neonLight(15, 30, 39), neonLight(18, 35, 45), neonLight(21, 54, 71),
+    neonLight(25, 76, 98), neonLight(33, 107, 135), neonLight(41, 126, 158), neonLight(54, 171, 207), neonLight(70, 202, 238),
+    neonLight(102, 220, 250), neonLight(132, 230, 252), neonLight(155, 235, 253), neonLight(173, 238, 254), neonLight(185, 241, 254),
+    neonLight(194, 244, 254), neonLight(201, 244, 253), neonLight(207, 245, 254), neonLight(213, 247, 253), neonLight(215, 247, 254),
+    neonLight(214, 247, 254), neonLight(212, 247, 254), neonLight(207, 246, 254), neonLight(192, 245, 254), neonLight(157, 239, 254),
+)
+/** how strong the glow is there (it rises later than the line and fades over a longer way round the head: the taper) */
+private val NEON_GLOWS = floatArrayOf(.615f, .30f, .105f, .04f, .045f, .08f, .185f, .25f, .43f, .575f, .685f, .77f, .83f, .88f, .915f, .94f, .965f, .982f, .99f, 1f, .995f, .985f, .965f, .925f, .845f)
+// a weak glow is also a narrow one: the wide glow goes with the strength to the power 2.5, a narrow one fills in
+private val NEON_WIDE = Array(NEON_GLOWS.size) { Color.White.copy(alpha = NEON_GLOWS[it].pow(2.5f)) }
+private val NEON_NARROW = Array(NEON_GLOWS.size) { val g = NEON_GLOWS[it]; Color.White.copy(alpha = g * (1f - g.pow(1.5f))) }
+
+/** [table] at [u] of the way along a comet */
+private fun neonAt(table: Array<Color>, u: Float): Color {
+    var i = NEON_U.size - 1
+    while (i > 0 && NEON_U[i] > u) i--
+    val next = if (i == NEON_U.size - 1) 1f else NEON_U[i + 1]
+    return lerp(table[i], table[(i + 1) % table.size], ((u - NEON_U[i]) / (next - NEON_U[i])).coerceIn(0f, 1f))
+}
+
+/**
+ * The video playing, in the list box, in the clip's neon frame: the lights go round while the video plays, moved
+ * about 30 times a second (the clip's own rate); paused, they stand still and nothing is redrawn.
+ */
+@Composable
+private fun Modifier.neonFrame(app: AppState): Modifier {
+    val playing by remember(app) { app.player.state.map { it.playing }.distinctUntilChanged() }.collectAsState(app.player.state.value.playing)
+    // how far round the lights are, 0..1
+    var turn by remember { mutableFloatStateOf(0.168f) }
+    LaunchedEffect(playing) {
+        if (!playing) return@LaunchedEffect
+        val from = turn
+        var start = -1L
+        while (true) {
+            withFrameNanos { t -> if (start < 0) start = t; turn = (from + ((t - start) % NEON_LAP_NS) / NEON_LAP_NS.toFloat()) % 1f }
+            delay(30)
+        }
+    }
+    return neonLights(MaterialTheme.colorScheme.background.luminance() < 0.5f) { turn }
+}
+
+/**
+ * The frame itself, its lights [turn] of the way round (0..1); [dark]: on a dark page, where it has its dark panel.
+ *
+ * As the clip: a dark panel with a thin line of light on its edge, square-cornered, and the light's glow outside it
+ * (wide where the line is at full strength, narrow where it is dim) with only a little inside, where the panel is
+ * in its way. Drawn with rectangles and gradients on whole pixels (no blur: Android has that from 12 on only). The
+ * glow is drawn at full strength into two layers, the wide one and the narrow one, and each is then left as strong
+ * as the comets are along its edge (DstIn); the line is drawn over them in the comets' own colours.
+ */
+internal fun Modifier.neonLights(dark: Boolean, turn: () -> Float): Modifier = drawWithCache {
+    // one pixel of the clip here: a little more than to scale, so the line and its glow stay readable on a small row
+    val unit = 0.28f * density
+    fun whole(v: Float) = maxOf(1f, kotlin.math.round(v))
+    // the panel's edge, on whole pixels, so the pieces of glow meet without seams
+    val inset = whole(10 * density)
+    val l = inset
+    val t = inset
+    val r = size.width - inset
+    val b = size.height - inset
+    val w = r - l
+    val h = b - t
+    val line = whole(3f * unit)                                // the line's width, outside the panel's edge
+    val wide = whole(57 * unit)                                // how far the wide glow reaches outside the line
+    val narrow = whole(19 * unit)                              // the narrow one
+    val inn = whole(25 * unit)                                 // the glow inside the panel
+    if (w < 4 * inn || h < 2 * inn + 2) return@drawWithCache onDrawWithContent { drawContent() }
+    // the line's outer edge
+    val outL = l - line
+    val outT = t - line
+    val outR = r + line
+    val outB = b + line
+
+    // a glow's strength by its distance from the line, measured in the clip's pixels
+    fun fall(reach: Float, vararg at: Pair<Float, Color>) = Array(at.size) { (at[it].first * unit / reach).coerceIn(0f, 1f) to at[it].second }
+    fun glow(a: Float) = NEON_GLOW.copy(alpha = a)
+    val fallWide = fall(wide, 0f to Color(0xFF96E1F5), 1f to Color(0xFF84D5F1), 3f to Color(0xFF39BDDF), 5f to glow(.93f), 7f to glow(.84f), 9f to glow(.71f),
+        11f to glow(.62f), 13f to glow(.54f), 15f to glow(.43f), 17f to glow(.38f), 19f to glow(.33f), 23f to glow(.25f), 27f to glow(.185f),
+        33f to glow(.12f), 41f to glow(.065f), 49f to glow(.03f), 57f to glow(0f))
+    val fallNarrow = fall(narrow, 0f to glow(1f), 1f to glow(.87f), 2f to glow(.69f), 3f to glow(.55f), 5f to glow(.35f), 7f to glow(.22f),
+        9f to glow(.14f), 12f to glow(.07f), 15f to glow(.035f), 19f to glow(0f))
+    val fallIn = fall(inn, 0f to glow(.9f), 1f to glow(.8f), 3f to glow(.6f), 5f to glow(.36f), 7f to glow(.25f), 9f to glow(.18f), 11f to glow(.12f),
+        13f to glow(.10f), 15f to glow(.075f), 19f to glow(.045f), 25f to glow(0f))
+    // the four sides' glow outside the line (top, right, bottom, left) and round its corners (clockwise from the top left)
+    fun sides(f: Array<Pair<Float, Color>>, reach: Float) = listOf(
+        Brush.verticalGradient(*f, startY = outT, endY = outT - reach), Brush.horizontalGradient(*f, startX = outR, endX = outR + reach),
+        Brush.verticalGradient(*f, startY = outB, endY = outB + reach), Brush.horizontalGradient(*f, startX = outL, endX = outL - reach))
+    fun rounds(f: Array<Pair<Float, Color>>, reach: Float) =
+        listOf(Offset(outL, outT), Offset(outR, outT), Offset(outR, outB), Offset(outL, outB)).map { Brush.radialGradient(*f, center = it, radius = reach) }
+    val wideSides = sides(fallWide, wide)
+    val wideRounds = rounds(fallWide, wide)
+    val narrowSides = sides(fallNarrow, narrow)
+    val narrowRounds = rounds(fallNarrow, narrow)
+    val inSides = listOf(
+        Brush.verticalGradient(*fallIn, startY = t, endY = t + inn), Brush.horizontalGradient(*fallIn, startX = r, endX = r - inn),
+        Brush.verticalGradient(*fallIn, startY = b, endY = b - inn), Brush.horizontalGradient(*fallIn, startX = l, endX = l + inn))
+    val layer = Paint()
+    // on a light page the line's white-hot colours wouldn't show: one cyan, as strong as the line is there
+    val lineTint = if (dark) null else ColorFilter.tint(Color(0xFF0A94C2))
+
+    // the way round the panel's edge, clockwise from its top left corner; a comet is a quarter of it
+    val len = 2 * (w + h)
+    val q = len / 4
+    val from = listOf(Offset(l, t), Offset(r, t), Offset(r, b), Offset(l, b))        // where each side starts
+    val starts = floatArrayOf(0f, w, w + h, 2 * w + h, len)
+
+    onDrawWithContent {
+        val head = turn() * len
+        fun along(s: Float): Float { val u = (s - head) / q; return u - floor(u) }
+        // one side's comets as a gradient along it: [table] says what a comet is like from its tail to its head
+        fun side(i: Int, table: Array<Color>): Brush {
+            val s0 = starts[i]
+            val s1 = starts[i + 1]
+            val colors = ArrayList<Color>(56)
+            val stops = ArrayList<Float>(56)
+            fun stop(s: Float, c: Color) { stops += ((s - s0) / (s1 - s0)).coerceIn(0f, 1f); colors += c }
+            stop(s0, neonAt(table, along(s0)))
+            var base = head + floor((s0 - head) / q) * q
+            while (base < s1) {
+                for (k in NEON_U.indices) { val s = base + NEON_U[k] * q; if (s > s0 && s < s1) stop(s, table[k]) }
+                base += q
+            }
+            stop(s1, neonAt(table, along(s1)))
+            return ShaderBrush(LinearGradientShader(from[i], from[(i + 1) % 4], colors, stops))
+        }
+        // the ring outside the line, [reach] wide: its four sides and its four corners, without a pixel in two of them
+        fun outside(reach: Float, sides: List<Brush>, rounds: List<Brush>, blend: BlendMode) {
+            drawRect(sides[0], Offset(outL, outT - reach), Size(outR - outL, reach), blendMode = blend)
+            drawRect(sides[1], Offset(outR, outT), Size(reach, outB - outT), blendMode = blend)
+            drawRect(sides[2], Offset(outL, outB), Size(outR - outL, reach), blendMode = blend)
+            drawRect(sides[3], Offset(outL - reach, outT), Size(reach, outB - outT), blendMode = blend)
+            drawRect(rounds[0], Offset(outL - reach, outT - reach), Size(reach, reach), blendMode = blend)
+            drawRect(rounds[1], Offset(outR, outT - reach), Size(reach, reach), blendMode = blend)
+            drawRect(rounds[2], Offset(outR, outB), Size(reach, reach), blendMode = blend)
+            drawRect(rounds[3], Offset(outL - reach, outB), Size(reach, reach), blendMode = blend)
+        }
+        // the ring inside the panel's edge
+        fun inside(sides: List<Brush>, blend: BlendMode) {
+            drawRect(sides[0], Offset(l, t), Size(w, inn), blendMode = blend)
+            drawRect(sides[2], Offset(l, b - inn), Size(w, inn), blendMode = blend)
+            drawRect(sides[1], Offset(r - inn, t + inn), Size(inn, h - 2 * inn), blendMode = blend)
+            drawRect(sides[3], Offset(l, t + inn), Size(inn, h - 2 * inn), blendMode = blend)
+        }
+        fun corners(table: Array<Color>) = List(4) { SolidColor(neonAt(table, along(starts[it]))) }
+
+        // the dark panel the light comes from behind (a light page keeps its own)
+        if (dark) drawRect(Color.Black.copy(alpha = 0.4f), Offset(l, t), Size(w, h))
+        val canvas = drawContext.canvas
+        // the wide glow, and the glow inside: all the way round at full strength, then as strong as the comets are
+        val wideLights = List(4) { side(it, NEON_WIDE) }
+        canvas.saveLayer(Rect(outL - wide, outT - wide, outR + wide, outB + wide), layer)
+        outside(wide, wideSides, wideRounds, BlendMode.SrcOver)
+        inside(inSides, BlendMode.SrcOver)
+        outside(wide, wideLights, corners(NEON_WIDE), BlendMode.DstIn)
+        inside(wideLights, BlendMode.DstIn)
+        canvas.restore()
+        // the narrow glow, which is all a dim stretch of line has
+        canvas.saveLayer(Rect(outL - narrow, outT - narrow, outR + narrow, outB + narrow), layer)
+        outside(narrow, narrowSides, narrowRounds, BlendMode.SrcOver)
+        outside(narrow, List(4) { side(it, NEON_NARROW) }, corners(NEON_NARROW), BlendMode.DstIn)
+        canvas.restore()
+        // the line, in the comets' own colours (the top and bottom take the corners)
+        val lines = List(4) { side(it, NEON_LINE) }
+        drawRect(lines[0], Offset(outL, outT), Size(outR - outL, line), colorFilter = lineTint)
+        drawRect(lines[2], Offset(outL, b), Size(outR - outL, line), colorFilter = lineTint)
+        drawRect(lines[1], Offset(r, t), Size(line, h), colorFilter = lineTint)
+        drawRect(lines[3], Offset(outL, t), Size(line, h), colorFilter = lineTint)
+        drawContent()
+    }
 }
