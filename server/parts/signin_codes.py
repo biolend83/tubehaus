@@ -10,7 +10,8 @@ import ipaddress
 CODE_COOKIE = "th_code"
 CODE_PATH = "/api/p/auth/code"
 CODE_TTL, CODE_MAX, CODE_INTERVAL, CODE_GAP = 600, 2000, 3, 1.0
-sign_codes = {}         # code -> {"secret": its SHA-256, "exp", "t0", "ip", "dev", "state", "user", "gen", "last"}
+CODE_KEEP = 30          # seconds an Allow can still be collected: allowed at the very end, and after its first ok
+sign_codes = {}         # code -> {"secret": its SHA-256, "exp", "t0", "ip", "dev", "state", "user", "gen", "last", "took"}
 code_lock = threading.Lock()
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")      # Tailscale / Headscale addresses: a home network too
 CODE_BUSY = "Too many people are signing in right now. Please try again in a few minutes"
@@ -136,8 +137,11 @@ def code_start(cookie, new, ip, ua):
         while code in sign_codes or code in app_pairs:
             code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
         sign_codes[code] = {"secret": hashlib.sha256(secret.encode()).hexdigest(), "exp": now + CODE_TTL, "t0": now,
-                            "ip": ip, "dev": _device_of(ua), "state": "waiting", "user": None, "gen": None, "last": 0.0}
-    return 200, {"code": code, "expires_in": CODE_TTL, "interval": CODE_INTERVAL}, (f"{code}.{secret}", CODE_TTL)
+                            "ip": ip, "dev": _device_of(ua), "state": "waiting", "user": None, "gen": None, "last": 0.0,
+                            "took": False}
+    # the cookie outlives the code by twice CODE_KEEP: an Allow in its last second is collected with it, and asked for
+    # again if that answer got lost
+    return 200, {"code": code, "expires_in": CODE_TTL, "interval": CODE_INTERVAL}, (f"{code}.{secret}", CODE_TTL + 2 * CODE_KEEP)
 
 
 def code_poll(cookie):
@@ -146,18 +150,28 @@ def code_poll(cookie):
     with code_lock:
         code, v = _code_mine(cookie, now)
         if not v:
-            return 404, {"error": "expired"}, ("", 0)
+            # no Set-Cookie: this may answer a poll another tab sent before it asked for a new code, and clearing would
+            # take that new code's cookie (one name and path per browser). A dead cookie does no harm
+            return 404, {"error": "expired"}, None
         if now - v["last"] < CODE_GAP:
             return 429, {"error": "slow down"}, None
         v["last"] = now
         if v["state"] == "waiting":
             return 200, {"state": "waiting", "code": code, "expires_in": round(v["exp"] - now)}, None
-        del sign_codes[code]                 # allowed or denied: told once
+        if v["state"] == "denied":
+            del sign_codes[code]             # told once
+        elif not v["took"]:
+            # allowed: asking again with the secret gets it again for CODE_KEEP after this first ok, in case this
+            # answer is lost on the way; asking more never stretches that. The answer clears th_code, so once it
+            # arrives nothing can ask with it
+            v.update(exp=now + CODE_KEEP, took=True)
         user, gen = v["user"], v["gen"]
     if v["state"] == "denied":
         return 200, {"state": "denied"}, ("", 0)
     tok = session_make(user, gen)
     if session_user(tok) != user:            # the password changed or the account went since it was allowed
+        with code_lock:
+            sign_codes.pop(code, None)
         return 404, {"error": "expired"}, ("", 0)
     log("auth", "a device signed in with a code", every=0)
     signin_note(user, "code", dev=v.get("dev"))
@@ -177,20 +191,27 @@ def _code_miss(user, ip):
     _too_many("codemissip:" + _net_key(ip), 40, 600)
 
 
-def code_decide(what, c, user, ip):
-    """look / allow / deny for a code typed or scanned on a signed-in device: (status, answer)"""
+def code_decide(what, c, user, ip, gen=None, shown=None):
+    """look / allow / deny for a code typed or scanned on a signed-in device: (status, answer). gen: the session
+    generation the request signed in with; shown: the account the confirm page showed, which Allow must match"""
     if not user:
         return 401, {"error": "Please sign in"}
-    # only wrong codes count: allowing several TVs, or reloading after single sign-on, never locks anyone out
-    if _tries_over("codemiss:" + user, 20, 600) or _tries_over("codemissip:" + _net_key(ip), 40, 600):
+    # Allow approves only the account the page showed: another tab may have signed this browser in to another one since
+    if what == "allow" and shown != user:
+        return 409, {"error": "You are signed in to another account now", "user": user}
+    # only wrong codes count: allowing several TVs, or reloading after single sign-on, never locks anyone out. A full
+    # budget for the network stops only accounts that missed themselves (a guesser does), so someone typing a right
+    # code is never held back by others on the same connection
+    if _tries_over("codemiss:" + user, 20, 600) or (_tries_over("codemissip:" + _net_key(ip), 40, 600)
+                                                    and _tries_over("codemiss:" + user, 1, 600)):
         return 429, {"error": CODE_TOO_MANY}
     c, now = _code_norm(c), time.time()
-    gen = None
     if what == "allow":
+        # the session was checked before the body was read: a password change meanwhile ("sign out everywhere") wins
         u = jload(USERS, {}).get(user)
-        if not u:
+        if not u or gen is None or str(u.get("gen", 1)) != str(gen):
             return 401, {"error": "Please sign in"}
-        gen = int(u.get("gen", 1))
+        gen = int(gen)
     with code_lock:
         v = sign_codes.get(c)
         if v and v["exp"] >= now:
@@ -199,8 +220,8 @@ def code_decide(what, c, user, ip):
             if what == "look":
                 return 200, {"code": c, "kind": "browser", "device": v["dev"], "app_name": None, "near": _near(v["ip"], ip),
                              "age": int(now - v["t0"]), "expires_in": round(v["exp"] - now), "user": user}
-            if what == "allow":
-                v.update(state="allowed", user=user, gen=gen)
+            if what == "allow":         # (allowed in its last seconds, the device can still collect it)
+                v.update(state="allowed", user=user, gen=gen, exp=max(v["exp"], now + CODE_KEEP))
                 log("auth", "sign-in code allowed", every=0)
             else:
                 v["state"] = "denied"
@@ -215,23 +236,13 @@ def code_decide(what, c, user, ip):
                 return 200, {"code": c, "kind": "app", "device": None, "app_name": a["name"], "near": _near(a.get("ip"), ip),
                              "age": int(now - t0), "expires_in": round(a["exp"] - now), "user": user}
             if what == "allow":
-                a.update(user=user, gen=gen)  # the app collects its token through app/poll as before
+                a.update(user=user, gen=gen, exp=max(a["exp"], now + CODE_KEEP))  # collected through app/poll as before
                 log("auth", "sign-in code allowed", every=0)
             else:
                 del app_pairs[c]              # apps know no "denied": to them it has expired
             return 200, {"ok": True, "kind": "app"}
     _code_miss(user, ip)
     return 404, {"error": CODE_WRONG}
-
-
-def app_poll(c, ip):
-    """the apps' GET /api/p/auth/app/poll, where only wrong codes count and only wrong codes are refused: a code that
-    exists is always answered, so misses from an address an app shares (a proxy in front, a CGNAT) never hold it
-    back. Which codes exist can be asked anyway, and 2^40 of them with at most 2000 alive leaves nothing to find"""
-    st, d = app_pair_poll(c)
-    if st == 404 and _too_many("apppollmiss:" + _net_key(ip), 120, 600):
-        return 429, {"error": CODE_TOO_MANY}
-    return st, d
 
 
 def code_route(h, p, body):
@@ -250,7 +261,7 @@ def code_route(h, p, body):
     elif what == "cancel":
         st, d, ck = code_cancel(mine)
     else:
-        st, d = code_decide(what, body.get("code"), _req.user, h.client_ip())
+        st, d = code_decide(what, body.get("code"), _req.user, h.client_ip(), _req.gen, body.get("user"))
         return h.send(st, d)
     also = ()
     if ck is not None:

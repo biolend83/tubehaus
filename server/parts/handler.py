@@ -240,14 +240,24 @@ class H(BaseHTTPRequestHandler):
         return ""
 
     def cookie_user(self):
+        """the account this request is signed in to, or None; self._gen: the session generation it signed in with"""
+        self._gen = None
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == COOKIE:
-                return session_user(v)
+                return self._session_user(v)
         a = self.headers.get("Authorization") or ""
         if a[:7].lower() == "bearer ":          # an app signed in through the browser (app_pair_*)
-            return session_user(a[7:].strip())
-        return self.basic_user()
+            return self._session_user(a[7:].strip())
+        user = self.basic_user()
+        self._gen = self._basic_gen if user else None
+        return user
+
+    def _session_user(self, token):
+        user = session_user(token)
+        if user:
+            self._gen = token.split(".")[2]       # the one session_user has just found current
+        return user
 
     def basic_user(self):
         """The apps sign in with the account's name and password on every request (Authorization: Basic)"""
@@ -259,6 +269,8 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             return None
         if not hasattr(self, "_basic"):           # asked several times a request: one try against the limit
+            # the generation read before the password is checked: a change in between makes it old, never new
+            self._basic_gen = str((jload(USERS, {}).get(user.strip().lower()) or {}).get("gen", 1))
             self._basic = basic_account(user, pw, self.client_ip())
         return self._basic
 
@@ -282,6 +294,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         self.__dict__.pop("_basic", None)
         _req.user = self.cookie_user() if ACCOUNTS else None
+        _req.gen = self._gen if _req.user else None
         p = self.path.split("?")[0].rstrip("/")
         if self.basic_guard(p):
             return
@@ -344,7 +357,7 @@ class H(BaseHTTPRequestHandler):
         if self.cross_site(p) or self.needs_sign_in(p):
             return
         if ACCOUNTS and p.endswith("/api/p/auth/app/poll"):
-            return self.send(*app_poll(self.qs().get("c", ""), self.client_ip()))
+            return self.send(*app_pair_poll(self.qs().get("c", "")))
         if ACCOUNTS and p.endswith("/api/p/auth/app"):
             return self.app_page()
         if p.endswith("/api/p/auth/me"):
@@ -555,6 +568,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         self.__dict__.pop("_basic", None)
         _req.user = self.cookie_user() if ACCOUNTS else None
+        _req.gen = self._gen if _req.user else None    # what an Allow checks again once the body is in (signin_codes)
         p = self.path.split("?")[0].rstrip("/")
         if self.basic_guard(p):
             return

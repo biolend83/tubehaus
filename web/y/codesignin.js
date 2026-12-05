@@ -49,10 +49,15 @@ const el = (tag, attrs, ...kids) => {
   e.append(...kids.filter((k) => k != null));
   return e;
 };
-const post = (what, body) => fetch("/api/p/auth/code/" + what, {
-  method: "POST", credentials: "same-origin", cache: "no-store",
-  headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
-});
+// given up after 15 s: a request a dropped connection left hanging would hold the view (start runs one at a time)
+const post = (what, body) => {
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 15000);
+  return fetch("/api/p/auth/code/" + what, {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal: stop.signal,
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
+  });
+};
 const shown = (c) => c.slice(0, 4) + "-" + c.slice(4);
 
 /** the code view inside card (the sign-in page's box); onClose when "Sign in another way" brings the form back */
@@ -81,6 +86,7 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
 
   const WAITING = $t("허용을 기다리는 중…"), LOST = $t("연결이 끊겼어요. 다시 연결하는 중…");
   let run = 0, timer = 0, code = "", deadline = 0, interval = 3, extra = 0, fails = 0, renewed = 0, last = 0, due = false, closed = false;
+  let starting = false, again = false;            // starting: "new" or "same" while a start is pending
   const say = (text, cls) => { status.textContent = text || ""; status.className = "cvst" + (cls ? " " + cls : ""); };
   const isOff = () => box.classList.contains("off");
   const pace = () => (document.hidden ? 10000 : (interval + extra) * 1000);
@@ -115,24 +121,38 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
     newBtn.focus();
   };
 
+  // note: what to say when this brought another code than the one on the screen
   async function start(fresh, note) {
-    const n = ++run;
+    // one at a time: the cookie keeps the last answer's code, the screen might show the other one's. A press for a new
+    // code meanwhile runs once that one is back (not kept when it asks for a new code itself: a double press)
+    if (starting) {
+      if (fresh && starting !== "new") again = true;
+      return;
+    }
+    starting = fresh ? "new" : "same";
+    const n = ++run, was = code;
     clearTimeout(timer);
     let r = null, d = {};
     try {
       r = await post("start", fresh ? { new: true } : {});
       d = await r.json().catch(() => ({}));
     } catch { }
+    starting = false;
+    const queued = again;
+    again = false;
     if (n !== run || closed) return;
+    if (queued) return start(true);                // its code, not the one this brought
     if (!r || !r.ok || !d.code) return end(r && d.error ? $tMsg(d.error) : $t("코드를 받지 못했어요. 다시 해 보세요"), "bad");
     interval = d.interval || 3;
     extra = fails = 0;
     show(d.code, d.expires_in || 600);
+    if (d.code === was) note = "";
     say(note || WAITING, note ? "bad" : "");
     schedule(pace());
   }
 
   async function poll() {
+    if (starting) return;                          // the code is changing: start asks once it has it
     const n = run;
     last = Date.now();
     let r = null, d = {};
@@ -148,7 +168,8 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
       if (me.user) return signedIn(me.user);
       if (renewed < 3) {
         renewed++;
-        return start(true, $t("코드가 만료되어 새 코드를 만들었어요"));
+        // not "new": while this browser has a live code (another tab got one meanwhile) that one is shown
+        return start(false, $t("코드가 만료되어 새 코드를 만들었어요"));
       }
       return end($t("코드가 만료됐어요"), "bad");
     }
@@ -156,7 +177,7 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
       extra++;
       return schedule(pace());
     }
-    if (!r || !r.ok) {
+    if (!r || !r.ok || !["waiting", "denied", "ok"].includes(d.state)) {   // (an answer cut short too)
       fails++;
       say(LOST, "bad");
       return schedule(Math.min(15000, 2000 * fails));
@@ -170,7 +191,7 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
       return schedule(pace());
     }
     if (d.state === "denied") return end($t("다른 기기에서 로그인을 거부했어요"), "bad");
-    if (d.state === "ok") signedIn(d.user);
+    if (d.state === "ok") return signedIn(d.user);
   }
   function signedIn(user) {
     run++;
