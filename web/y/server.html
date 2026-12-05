@@ -8,8 +8,8 @@
 <!-- The server's own settings: on a new server the first start (how it will be used, with the setup code
      from its log), afterwards the settings page its owner changes (STATE/config.json; .env wins over it). -->
 <style>
-  :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --blue: #065fd4; --soft: #f2f2f2; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; --soft: #2a2a2a; } }
+  :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --blue: #065fd4; --soft: #f2f2f2; --warn: #c5221f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; --soft: #2a2a2a; --warn: #f28b82; } }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font: 15px/1.5 Roboto, "Noto Sans KR", Arial, sans-serif; padding: 24px 16px 64px; }
   .card { width: 100%; max-width: 560px; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
@@ -42,6 +42,25 @@
   .links .row { display: grid; grid-template-columns: 1fr 2fr auto; gap: 6px; margin-top: 6px; }
   .links .row button { width: 42px; }
   code { background: var(--soft); padding: 1px 6px; border-radius: 6px; font-size: 13px; word-break: break-all; }
+  /* invites (HT_INVITE_ONLY): make one, list them, show one's code, link and QR again, revoke or remove */
+  .inv { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0 8px; align-items: end; }
+  @media (max-width: 480px) { .inv { grid-template-columns: 1fr; } }
+  .invbox { margin: 4px 0 4px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+  .invcode { font: 600 18px/1.4 ui-monospace, monospace; letter-spacing: 1px; margin: 0 0 8px; word-break: break-all; }
+  .invbtns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .invqr { width: 200px; max-width: 100%; margin: 12px auto 0; }
+  .invqr svg { display: block; width: 100%; height: auto; }
+  .invrow { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .invrow:first-child { border-top: 0; }
+  .invhead { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+  .invhead > div:first-child { min-width: 0; overflow-wrap: anywhere; }   /* a long note (an email address) wraps, the buttons stay */
+  .invrow small { display: block; color: var(--fg2); font-size: 12px; }
+  .invact { display: flex; gap: 6px; flex: none; }
+  @media (max-width: 480px) { .invhead { flex-wrap: wrap; row-gap: 6px; } }   /* narrow: the buttons go under the text */
+  .ghost.warn { color: var(--warn); border-color: var(--warn); }
+  .invrow.end .invhead > div:first-child { opacity: .55; }        /* used up or expired: greyed, until removed */
+  .invst { display: inline-block; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); font-size: 11px; font-weight: 500; }
+  #inv-list { margin-top: 8px; }
   .langsel { margin-top: 20px; text-align: center; }
   .langsel select { width: auto; height: 34px; color: var(--fg2); font-size: 13px; }
   [hidden] { display: none !important; }
@@ -54,7 +73,8 @@
   <div class="langsel"><select id="lang" aria-label="Language"></select></div>
 </main>
 <script type="module">
-  import { $t, $tMsg, LANG, LANGS, ready } from "/y/i18n.js";
+  import { $t, $tMsg, LANG, LANGS, LOCALE, ready } from "/y/i18n.js";
+  import { qrMatrix, qrSvg } from "/y/qr.js";
   ready.then(async () => {
   const $ = (id) => document.getElementById(id);
   const box = $("box");
@@ -68,6 +88,10 @@
     location.reload();
   };
   let adminPw = "";     // the settings password: kept only in this page's memory, never in storage
+  const shown = new Set();   // the invites whose code, link and QR are open on the list (by id): only in this page
+  // making, revoking and removing invites each answer with the whole list, and the answers may come back out of
+  // order: only one to a later request than the list shown is drawn
+  let invAsked = 0, invDrawn = 0;
   const call = async (path, body) => {
     const pw = adminPw;
     const r = await fetch(path, {
@@ -183,6 +207,21 @@
           <input id="HT_MAX_ACCOUNTS" type="number" min="1" max="100000" placeholder="1000" value="${esc(V.HT_MAX_ACCOUNTS)}"${dis("HT_MAX_ACCOUNTS")}>
           <p class="hint">${$t("지금 계정 {0}개", s.accounts)}${s.owner ? " · " + $t("서버 주인: {0}", esc(s.owner)) : ""}</p>
           <label class="chk"><input id="HT_GUESTS" type="checkbox"${on("HT_GUESTS")}${dis("HT_GUESTS")}><span>${$t("계정 없이 둘러보기 허용")}${fx("HT_GUESTS")}<small>${$t("손님의 구독과 기록은 그 브라우저에만 남아요")}</small></span></label>
+          <label class="chk"><input id="HT_INVITE_ONLY" type="checkbox"${on("HT_INVITE_ONLY")}${dis("HT_INVITE_ONLY")}><span>${$t("가입은 초대로만")}${fx("HT_INVITE_ONLY")}<small>${$t("초대 코드나 링크가 있는 사람만 새 계정을 만들 수 있어요")}</small></span></label>
+          ${Array.isArray(s.invites) ? `<div id="inv">
+            <label class="f" style="margin-top:18px">${$t("초대")}</label>
+            <div class="inv">
+              <div><label class="f" for="inv-label">${$t("메모 (예: 엄마)")}</label><input id="inv-label" maxlength="60" autocomplete="off"></div>
+              <div><label class="f" for="inv-hours">${$t("유효 기간")}</label><select id="inv-hours">
+                <option value="24">${$t("24시간")}</option><option value="168" selected>${$t("7일")}</option><option value="720">${$t("30일")}</option><option value="0">${$t("기한 없음")}</option></select></div>
+              <div><label class="f" for="inv-uses">${$t("쓸 수 있는 횟수")}</label><input id="inv-uses" type="number" min="1" max="100" value="1"></div>
+            </div>
+            <button type="button" class="ghost" id="inv-make" style="margin-top:10px">${$t("초대 만들기")}</button>
+            <p class="hint">${$t("링크가 있는 사람은 누구나 가입할 수 있어요. 엉뚱한 사람에게 갔다면 취소하세요.")}</p>
+            <div class="err" id="inv-err" role="alert"></div>
+            <div id="inv-list"></div>
+            <p class="hint" id="inv-ended" hidden>${$t("끝난 초대는 30일 뒤에 목록에서 사라져요")}</p>
+          </div>` : ""}
         </div>
         <label class="chk"><input id="HT_PUBLIC_MODE" type="checkbox"${on("HT_PUBLIC_MODE")}${dis("HT_PUBLIC_MODE")}><span>${$t("공개 서버")}${fx("HT_PUBLIC_MODE")}<small>${$t("모르는 사람도 써요. 라이브러리는 각자의 브라우저에 남아요.")}</small></span></label>
         <div id="adm">
@@ -245,6 +284,7 @@
     };
     $("HT_ACCOUNTS").onchange = sync;
     sync();
+    if ($("inv")) invites(s.invites);
     $("f").onsubmit = async (e) => {
       e.preventDefault();
       $("go").disabled = true;
@@ -270,6 +310,121 @@
       } catch (ex) {
         $("err").textContent = ex.message;
         $("go").disabled = false;
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------- invites (with accounts)
+  function invites(list) {
+    const when = (t) => { try { return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" }).format(new Date(t * 1000)); } catch { return new Date(t * 1000).toLocaleString(); } };
+    const linkOf = (code) => location.origin + "/signup#invite=" + code;
+    let rows = list;
+    // one row: note, last 4 characters, uses and expiry or how it ended; an open one's code, link and QR on "Show"
+    const row = (r) => {
+      const open = r.state === "ok", more = open && r.code && shown.has(r.id);
+      const status = open ? esc(r.expires ? $t("{0}까지", when(r.expires)) : $t("기한 없음"))
+        : `<span class="invst">${esc(r.state === "used" ? $t("다 쓰였어요") : $t("기한이 지났어요"))}</span>`;
+      return `<div class="invrow${open ? "" : " end"}" data-id="${esc(r.id)}"><div class="invhead">
+        <div>${r.label ? esc(r.label) : "—"} <code>…${esc(r.hint)}</code>
+          <small>${esc($t("{0}/{1}번 사용", r.used, r.max))} · ${status}</small>
+          ${open && !r.code ? `<small>${esc($t("코드를 볼 수 없어요 (이전 버전에서 만든 초대)"))}</small>` : ""}</div>
+        <div class="invact">${open && r.code ? `<button type="button" class="ghost" data-show aria-expanded="${more}">${more ? $t("초대 숨기기") : $t("초대 보기")}</button>` : ""}
+          ${open ? `<button type="button" class="ghost warn" data-revoke>${$t("초대 취소")}</button>` : `<button type="button" class="ghost" data-remove>${$t("없애기")}</button>`}</div>
+        </div>${more ? `<div class="invbox">
+          <div class="invcode">${esc(r.code)}</div>
+          <input readonly data-link value="${esc(linkOf(r.code))}" aria-label="${esc($t("초대 링크"))}">
+          <p class="hint">${$t("링크는 이 페이지를 연 주소를 써요: {0}", `<code>${esc(location.origin)}</code>`)}</p>
+          <div class="invbtns"><button type="button" class="ghost" data-copy="link">${$t("링크 복사")}</button>
+            <button type="button" class="ghost" data-copy="code">${$t("코드 복사")}</button><span class="hint" data-copied role="status" style="margin:0"></span></div>
+          <div class="invqr" role="img" aria-label="${esc($t("초대 QR 코드"))}">${qrSvg(qrMatrix(linkOf(r.code)))}</div>
+        </div>` : ""}</div>`;
+    };
+    const drawList = (next) => {
+      if (next) rows = next;
+      $("inv-list").innerHTML = rows.length ? rows.map(row).join("") : `<p class="hint">${$t("아직 초대가 없어요")}</p>`;
+      $("inv-ended").hidden = !rows.some((r) => r.state !== "ok");
+    };
+    // the list from answer n, unless one to a later request is shown already
+    const drawAnswer = (n, next) => {
+      if (n <= invDrawn) return;
+      invDrawn = n;
+      drawList(next);
+    };
+    invDrawn = invAsked;       // (this list is newer than any answer still on its way)
+    // the clipboard API needs HTTPS, which a home server on its LAN address often isn't: then the old way
+    const copy = async (text, done, field, status) => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; } catch { }
+      if (!ok) {
+        const t = document.createElement("textarea");
+        t.value = text;
+        t.setAttribute("readonly", "");
+        t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+        document.body.append(t);
+        t.select();
+        try { ok = document.execCommand("copy"); } catch { }
+        t.remove();
+      }
+      if (ok) status.textContent = done;
+      else if (field.select) field.select();     // copying by hand, then: it's selected
+      else getSelection().selectAllChildren(field);
+    };
+    drawList();
+    // these fields sit inside the settings form, where Enter would save it: never from here (the read-only
+    // link fields too); in the note and the number Enter makes an invite instead
+    $("inv").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+      e.preventDefault();
+      if (e.target.id === "inv-label" || e.target.id === "inv-uses") $("inv-make").click();
+    });
+    $("inv-make").onclick = async () => {
+      $("inv-make").disabled = true;
+      $("inv-err").textContent = "";
+      try {
+        const note = $("inv-label").value, n = ++invAsked;
+        const d = await call("/api/p/server/invites", { label: note, hours: Number($("inv-hours").value), uses: Number($("inv-uses").value) || 0 });
+        if ($("inv-label").value === note) $("inv-label").value = "";   // (not a note written meanwhile)
+        shown.add(d.id);           // the new one opened right away, ready to copy or scan
+        drawAnswer(n, d.invites);
+        const el = $("inv-list").querySelector(`[data-id="${CSS.escape(d.id)}"]`);
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+      } catch (ex) {
+        $("inv-err").textContent = ex.message;
+      }
+      $("inv-make").disabled = false;
+    };
+    $("inv-list").addEventListener("focusin", (e) => { if (e.target.matches("[data-link]")) e.target.select(); });
+    $("inv-list").onclick = async (e) => {
+      const b = e.target.closest("button"), el = b && b.closest(".invrow");
+      if (!el) return;
+      const id = el.dataset.id, r = rows.find((x) => x.id === id);
+      if (!r) return;
+      if (b.hasAttribute("data-show")) {
+        if (shown.has(id)) shown.delete(id); else shown.add(id);
+        drawList();
+        const again = $("inv-list").querySelector(`[data-id="${CSS.escape(id)}"] [data-show]`);
+        if (again) again.focus();
+        return;
+      }
+      if (b.dataset.copy) {
+        const link = b.dataset.copy === "link";
+        copy(link ? linkOf(r.code) : r.code, link ? $t("링크를 복사했어요") : $t("코드를 복사했어요"),
+          link ? el.querySelector("[data-link]") : el.querySelector(".invcode"), el.querySelector("[data-copied]"));
+        return;
+      }
+      const revoke = b.hasAttribute("data-revoke");
+      if (!revoke && !b.hasAttribute("data-remove")) return;
+      if (revoke && !confirm($t("이 초대를 취소할까요? 링크와 코드는 더 이상 쓸 수 없어요."))) return;
+      b.disabled = true;
+      $("inv-err").textContent = "";
+      try {
+        const n = ++invAsked;
+        const d = await call("/api/p/server/invites/revoke", { id });
+        shown.delete(id);
+        drawAnswer(n, d.invites);
+      } catch (ex) {
+        $("inv-err").textContent = ex.message;
+        b.disabled = false;
       }
     };
   }
