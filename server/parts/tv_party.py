@@ -4,7 +4,7 @@ cast_cond = threading.Condition()
 cast_devs = {}     # device id -> {"name", "tv", "seen"}
 cast_q = []        # [{"seq", "to", "cmd", "from", "at"}]
 cast_state = {"seq": 0}
-CAST_TYPES = ("play", "toggle", "seek", "stop")
+CAST_TYPES = ("play", "toggle", "seek", "stop", "pause", "resume")
 
 
 def _cast_id(v):
@@ -12,11 +12,18 @@ def _cast_id(v):
     return v if re.fullmatch(r"[\w-]{8,64}", v) else None
 
 
+def _cast_reach(d, me):
+    """may account [me] send to screen [d]: its own screens, and the screens open to every account (cast_wait's
+    open=1). Guests have no account, so only a server without accounts lets them in (me == None == d's)."""
+    return d.get("u") == me or (d.get("open") and me is not None)
+
+
 def cast_devices():
     now = time.time()
+    me = _uid()
     with cast_cond:
-        return {"devices": [{"id": k, "name": d["name"], "tv": d["tv"]}
-                            for k, d in cast_devs.items() if now - d["seen"] < 75 and d.get("u") == _uid()]}   # only your own screens
+        return {"devices": [{"id": k, "name": d["name"], "tv": d["tv"], "mine": d.get("u") == me, "remote": bool(d.get("remote"))}
+                            for k, d in cast_devs.items() if now - d["seen"] < 75 and _cast_reach(d, me)]}
 
 
 def cast_send(b):
@@ -34,17 +41,61 @@ def cast_send(b):
         if cmd.get("list") and re.fullmatch(r"[\w-]{2,64}", str(cmd["list"])):
             clean["list"] = cmd["list"]
     if typ == "seek":
-        clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
+        try:
+            if cmd.get("to") is not None:          # to a moment (s), from a phone driving the TV's player
+                clean["to"] = max(0, min(86400, int(cmd.get("to") or 0)))
+            else:
+                clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
+        except (TypeError, ValueError):
+            return 400, {"error": "Bad request"}
+    me = _uid()
+    sender = str(b.get("from") or "")[:40]
     with cast_cond:
-        if to not in cast_devs or time.time() - cast_devs[to]["seen"] > 75 or cast_devs[to].get("u") != _uid():
+        if to not in cast_devs or time.time() - cast_devs[to]["seen"] > 75 or not _cast_reach(cast_devs[to], me):
             return 404, {"error": "That device is off"}
+        if cast_devs[to].get("u") != me and me:
+            sender = (sender + " (" + me + ")") if sender else me   # from another account: say whose
         cast_state["seq"] += 1
         cast_q.append({"seq": cast_state["seq"], "to": to, "cmd": clean,
-                       "from": str(b.get("from") or "")[:40], "at": time.time()})
+                       "from": sender, "at": time.time()})
         del cast_q[:-50]
         cast_cond.notify_all()
     log("cast", f"{typ} -> {cast_devs[to]['name']}", every=0)
     return 200, {"ok": True}
+
+
+def screen_state_post(b):
+    """A receiving screen says what it plays (every few seconds), so the phone driving it can show it:
+    the video, where it is and its length (ms), playing or not. Only its own account may say it."""
+    did = _cast_id(b.get("id"))
+    v = str(b.get("v") or "")
+    now = None
+    if v:
+        if not re.fullmatch(r"[\w-]{11}", v):
+            return 400, {"error": "Invalid video ID"}
+        try:
+            pos, length = max(0, int(b.get("pos") or 0)), max(0, int(b.get("len") or 0))
+        except (TypeError, ValueError):
+            return 400, {"error": "Bad request"}
+        now = {"v": v, "pos": min(pos, 86400000), "len": min(length, 86400000),
+               "playing": bool(b.get("playing")), "ended": bool(b.get("ended")), "title": str(b.get("title") or "")[:200]}
+    with cast_cond:
+        d = cast_devs.get(did) if did else None
+        if not d or d.get("u") != _uid():
+            return 404, {"error": "That device is off"}
+        d["now"], d["now_at"] = now, time.time()
+    return 200, {"ok": True}
+
+
+def screen_state_get(qs):
+    """What a screen this account may reach plays now; "age" (ms) is how old that report is."""
+    did = _cast_id(qs.get("id"))
+    t = time.time()
+    with cast_cond:
+        d = cast_devs.get(did) if did else None
+        if not d or t - d["seen"] > 75 or not _cast_reach(d, _uid()):
+            return 404, {"error": "That device is off"}
+        return 200, {"now": d.get("now"), "age": int((t - d.get("now_at", t)) * 1000)}
 
 
 def cast_wait(qs):
@@ -54,6 +105,11 @@ def cast_wait(qs):
         return {"error": "bad id"}
     name = str(qs.get("name") or "Device")[:40]
     tv = qs.get("tv") == "1"
+    # open=1: every account on this server may send here (the apps' TV setting "Videos from every account"),
+    # anything else: only this account's devices
+    opened = qs.get("open") == "1"
+    # remote=1: it obeys pause / resume / seek "to" and reports cast/state, so a phone can drive it (the apps)
+    remote = qs.get("remote") == "1"
     try:
         since = int(qs.get("since", "-1"))
     except ValueError:
@@ -62,7 +118,10 @@ def cast_wait(qs):
     with cast_cond:
         if did in cast_devs and cast_devs[did].get("u") != _uid() and time.time() - cast_devs[did]["seen"] < 75:   # someone else's screen, still on
             return {"error": "bad id"}
-        cast_devs[did] = {"name": name, "tv": tv, "seen": time.time(), "u": _uid()}
+        old = cast_devs.get(did) or {}
+        cast_devs[did] = {"name": name, "tv": tv, "seen": time.time(), "u": _uid(), "open": opened, "remote": remote}
+        if old.get("u") == _uid() and "now" in old:   # a renewed poll keeps what the screen last said it plays
+            cast_devs[did]["now"], cast_devs[did]["now_at"] = old["now"], old.get("now_at", time.time())
         if since < 0:   # first connection: do not replay old commands
             return {"seq": cast_state["seq"], "cmds": []}
         while True:
