@@ -481,4 +481,75 @@ def eng_caption(vid, label="", lang="", tlang=""):
     try:
         return YT.open(req, timeout=30).read()
     except urllib.error.HTTPError as e:
+        if not tlang:
+            raise EngError("YouTube answered %d for the captions" % e.code, 502)
+    # YouTube turns down its own translations (tlang) now (429): the track as it is, translated here
+    plain = urllib.parse.urlunsplit(sp._replace(query=urllib.parse.urlencode([(k, v) for k, v in qs if k != "tlang"])))
+    try:
+        raw = YT.open(urllib.request.Request(plain, headers={"User-Agent": BROWSER_UA}), timeout=30).read()
+    except urllib.error.HTTPError as e:
         raise EngError("YouTube answered %d for the captions" % e.code, 502)
+    return translate_vtt(raw.decode("utf-8", "replace"), tlang).encode("utf-8")
+
+
+_tr_cache = {}
+
+
+def _gtx(text, to):
+    """Google Translate's public page endpoint (no key): the text in [to], line breaks kept"""
+    body = urllib.parse.urlencode({"q": text}).encode()
+    req = urllib.request.Request("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=" + urllib.parse.quote(to),
+                                 body, {"User-Agent": "Mozilla/5.0", "Content-Type": "application/x-www-form-urlencoded;charset=utf-8"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        j = json.loads(r.read().decode("utf-8"))
+    return "".join((p[0] or "") for p in j[0] if p)
+
+
+def translate_vtt(vtt, to):
+    """a WebVTT track with each cue's words in [to]; a cue that can't be translated stays as it was"""
+    key = (to, hash(vtt), len(vtt))
+    if key in _tr_cache:
+        return _tr_cache[key]
+    lines = vtt.replace("\r\n", "\n").split("\n")
+    spans, i = [], 0
+    while i < len(lines):
+        if "-->" in lines[i]:
+            j = i + 1
+            while j < len(lines) and lines[j].strip():
+                j += 1
+            if j > i + 1:
+                spans.append((i + 1, j))
+            i = j
+        else:
+            i += 1
+    import html
+    clean = lambda t: html.unescape(re.sub(r"<[^>]*>", "", t))
+    texts = [" ".join(clean(lines[k]) for k in range(a, b)).strip() for a, b in spans]
+    out = list(texts)
+    start = 0
+    while start < len(texts):
+        end, size = start, 0
+        while end < len(texts) and (end == start or size + len(texts[end]) + 1 <= 3500):
+            size += len(texts[end]) + 1
+            end += 1
+        part = texts[start:end]
+        try:
+            got = _gtx("\n".join(t or "." for t in part), to).split("\n")
+            if len(got) == len(part):
+                for k, t in enumerate(part):
+                    if t:
+                        out[start + k] = got[k].strip()
+        except Exception:
+            pass
+        start = end
+    res, n, i = [], 0, 0
+    while i < len(lines):
+        if n < len(spans) and i == spans[n][0]:
+            res.append(out[n]); i = spans[n][1]; n += 1
+        else:
+            res.append(lines[i]); i += 1
+    text = "\n".join(res)
+    if len(_tr_cache) > 20:
+        _tr_cache.clear()
+    _tr_cache[key] = text
+    return text

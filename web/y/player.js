@@ -917,6 +917,7 @@ export class Player {
       this.setIcons();
     });
     v.addEventListener("ratechange", () => {
+      if (this.root.classList.contains("held2x")) return;   // held down for 2x: not a speed to keep
       sessionStorage.setItem("yt.speed", v.playbackRate);
       if (settings.rememberSpeed) settings.speed = v.playbackRate;
     });
@@ -1038,6 +1039,32 @@ export class Player {
       r.addEventListener("touchend", end);
       r.addEventListener("touchcancel", () => { this.root.classList.remove("swiping"); sw = null; });
     }
+
+    // held down on the picture: twice the speed until let go, as YouTube (not on a live stream or past 2x)
+    let holdT = null, held = null, hx = 0, hy = 0;
+    const letGo = () => {
+      clearTimeout(holdT); holdT = null;
+      if (held === null) return;
+      v.playbackRate = held; held = null;
+      this.root.classList.remove("held2x");
+      swallow = true; setTimeout(() => { swallow = false; }, 400);
+    };
+    r.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || this.mode === "mini" || this.live || v.paused) return;
+      if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-center button,.ytp-skipbtn,.ytp-top")) return;
+      hx = e.clientX; hy = e.clientY;
+      clearTimeout(holdT);
+      holdT = setTimeout(() => {
+        holdT = null;
+        if (sw?.on || v.paused || v.playbackRate >= 2) return;
+        held = v.playbackRate; v.playbackRate = 2;
+        this.root.classList.add("held2x"); this.flash("2x ▸▸"); navigator.vibrate?.(10);
+      }, 500);
+    });
+    r.addEventListener("pointermove", (e) => { if (holdT && Math.hypot(e.clientX - hx, e.clientY - hy) > 12) { clearTimeout(holdT); holdT = null; } });
+    for (const n of ["pointerup", "pointercancel", "pointerleave"]) r.addEventListener(n, letGo);
+    // a long press on a phone otherwise opens the browser's menu over the video
+    if (isTouch) r.addEventListener("contextmenu", (e) => { if (held !== null) e.preventDefault(); });
 
     // click / tap
     let lastTap = 0, tapT, taps = 0, tapSide = 0;
