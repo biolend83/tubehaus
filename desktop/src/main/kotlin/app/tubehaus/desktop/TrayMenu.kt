@@ -205,10 +205,11 @@ private fun TrayMenu(state: AppState, platform: DesktopPlatform, at: IntOffset, 
                             if (!nowBy.isNullOrEmpty()) Text(nowBy, fontSize = 12.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Divider()
+                        MenuRow(Sym.SkipPrevious.fill, tr("Previous")) { pb.previous() }
                         MenuRow(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play")) {
                             if (st.playing) state.player.pause() else state.player.play()
                         }
-                        MenuRow(Sym.SkipNext.fill, tr("Next"), enabled = pb.next != null) { pb.skipNext() }
+                        MenuRow(Sym.SkipNext.fill, tr("Next"), enabled = pb.canNext) { pb.skipNext() }
                     }
                     MenuRow(Sym.Home.outline, tr("Open TubeHaus"), onClick = onOpen)
                     Divider()

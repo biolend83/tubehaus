@@ -207,6 +207,23 @@ class Playback(private val app: AppState) {
         }.orEmpty().ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
     private var chapterCache: Pair<String, List<Chapter>> = "" to emptyList()
 
+    // ------------------------------------------------------------------ Next and Previous by chapters
+    /** Settings → Player → "Next and Previous by chapters", and the video has chapters to go by */
+    val byChapters: Boolean get() = !music && store.settings.value.chapterSkip && chapters.size > 1
+    /** Next has somewhere to go: a video or song after this one, or a chapter */
+    val canNext: Boolean get() = next != null || byChapters
+    /** the last press of Next, for "pressed twice quickly" */
+    private var nextPressAt = 0L
+    /** the last jump to a chapter: the video, where to and when (the player may report the old place for a moment) */
+    private var jumped = Triple("", 0L, 0L)
+
+    private fun chapterPos(now: Long): Long {
+        val (id, to, at) = jumped
+        return if (id == video?.id && now - at < 1500) to else player.state.value.positionMs
+    }
+
+    private fun jump(ms: Long, now: Long) { jumped = Triple(video?.id ?: "", ms, now); player.seekTo(ms) }
+
     /** the pictures the seek bar shows while dragging */
     val storyboard: Storyboard?
         get() = stream?.let { s ->
@@ -363,7 +380,7 @@ class Playback(private val app: AppState) {
                 if ((e.kind == YtError.Kind.AGE || e.kind == YtError.Kind.UNAVAILABLE) && queue.isNotEmpty()) {
                     error = (error ?: "") + "\n" + tr("Moving on to the next video")
                     val at = v.id
-                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) skipNext() }
+                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) nextVideo() }
                 }
             } catch (e: Exception) {
                 // a cancellation from inside (a timeout) while this video is still the one wanted is no reason
@@ -536,8 +553,22 @@ class Playback(private val app: AppState) {
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
     }
 
+    /** Next as pressed: the buttons, keys and media buttons (a video that ends or can't play goes on by [nextVideo]) */
     fun skipNext() {
         if (music) { if (songAt + 1 < songs.size) playSongAt(songAt + 1) else if (repeat == 1 && songs.isNotEmpty()) playSongAt(0); return }
+        // by chapters: the next one; pressed again quickly, or in the last chapter, the next video (and again, the one after)
+        val now = Sys.nowMs()
+        val quick = now - nextPressAt <= store.settings.value.chapterDoubleMs
+        nextPressAt = now
+        if (byChapters && (!quick || next == null)) {
+            val pos = chapterPos(now)
+            chapters.firstOrNull { it.startMs > pos + 500 }?.let { jump(it.startMs, now); return }
+        }
+        nextVideo()
+    }
+
+    /** the next video, whatever chapters are left in this one */
+    fun nextVideo() {
         val n = next ?: return
         open(n, rest(n))
         if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
@@ -601,7 +632,22 @@ class Playback(private val app: AppState) {
     }
 
     fun previous() {
-        if (!music) { player.seekTo(0); return }
+        if (!music) {
+            // by chapters: more than the set time into one, back to its start; nearer its start, the one before
+            if (byChapters) {
+                val now = Sys.nowMs()
+                val ch = chapters
+                val pos = chapterPos(now)
+                val at = ch.indexOfLast { it.startMs <= pos + 500 }
+                jump(when {
+                    at < 0 -> 0L
+                    at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
+                    else -> ch[at - 1].startMs
+                }, now)
+                return
+            }
+            player.seekTo(0); return
+        }
         // as music players do: a song more than a few seconds in starts over, else the one before
         if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)
     }
