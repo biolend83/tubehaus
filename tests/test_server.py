@@ -954,6 +954,18 @@ class ServerSettings(unittest.TestCase):
         self.assertTrue(ts.PUBLIC_MODE)
         self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
 
+    def test_tubehaus_auth_shows_as_the_accounts_setting(self):
+        # Docker sets TUBEHAUS_AUTH, not HT_ACCOUNTS: the page has to show accounts as on (and fixed),
+        # or it hides everything that belongs to them
+        os.environ["TUBEHAUS_AUTH"] = "accounts"
+        ts.apply_settings()
+        v = ts.settings_view()
+        self.assertEqual(v["values"]["HT_ACCOUNTS"], "1")
+        self.assertIn("HT_ACCOUNTS", v["fixed"])
+        os.environ["TUBEHAUS_AUTH"] = "basic"
+        ts.apply_settings()
+        self.assertEqual(ts.settings_view()["values"]["HT_ACCOUNTS"], "0")
+
     def test_secrets_are_never_sent_back(self):
         ts.settings_save({"values": {"HT_OIDC_CLIENT_SECRET": "s3cret"}})
         v = ts.settings_view()
