@@ -72,11 +72,13 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def send(self, code, obj):
+    def send(self, code, obj, also=()):
         b = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        for c in also:                         # more cookies (signin_codes)
+            self.send_header("Set-Cookie", c)
         if not personal(self.path):
             self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Length", str(len(b)))
@@ -254,7 +256,7 @@ class H(BaseHTTPRequestHandler):
             self._basic = basic_account(user, pw, self.client_ip())
         return self._basic
 
-    def send_cookie(self, code, obj, value, max_age):
+    def send_cookie(self, code, obj, value, max_age, also=()):
         # session tokens are user.expiry.generation.hex-signature; anything else is never sent
         if not (isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{3,24}\.\d+\.\d+\.[0-9a-f]{64}", value)):
             value = ""
@@ -265,6 +267,8 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Set-Cookie", f"{COOKIE}={value}; Path=/; Max-Age={int(max_age)}; {flags}")
+        for c in also:
+            self.send_header("Set-Cookie", c)
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
@@ -328,10 +332,12 @@ class H(BaseHTTPRequestHandler):
         # (no frames, the button's form posts from this same site), so a page opened in the browser is let through
         if ACCOUNTS and p.endswith("/api/p/auth/app") and self.top_page():
             return self.app_page()
+        if ACCOUNTS and p == "/activate":           # the address on a TV's sign-in code: allowing it (signin_codes)
+            return code_activate(self)
         if self.cross_site(p) or self.needs_sign_in(p):
             return
         if ACCOUNTS and p.endswith("/api/p/auth/app/poll"):
-            return self.send(*app_pair_poll(self.qs().get("c", "")))
+            return self.send(*app_poll(self.qs().get("c", ""), self.client_ip()))
         if ACCOUNTS and p.endswith("/api/p/auth/app"):
             return self.app_page()
         if p.endswith("/api/p/auth/me"):
@@ -341,7 +347,7 @@ class H(BaseHTTPRequestHandler):
             linked = bool(who and OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
             return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS, "sso_linked": linked,
                                    "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY, "invite_only": INVITE_ONLY,
-                                   "settings": acc if acc in ("ok", "password", "setup") else None})
+                                   "code_sign_in": ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
         if p.endswith("/api/p/server/settings"):
             acc = settings_access(_req.user, self.admin_password(), self.client_ip())
             if acc != "ok":
@@ -574,10 +580,14 @@ class H(BaseHTTPRequestHandler):
             if not ACCOUNTS:
                 return self.send(400, {"error": "Accounts are off on this server"})
             return self.send(*(invite_revoke(body) if p.endswith("/revoke") else invite_create(body)))
+        if ACCOUNTS and _only(p, "/api/p/auth/code/"):       # signing a TV in with a code (signin_codes)
+            return code_route(self, p, body)
         if ACCOUNTS and p.endswith("/api/p/auth/app/start"):
             if _too_many("app:" + self.client_ip(), 20, 600):
                 return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
-            c = app_pair_start(body.get("name"))
+            c = app_pair_start(body.get("name"), self.client_ip())
+            if not c:
+                return self.send(503, {"error": CODE_BUSY})
             return self.send(200, {"code": c, "path": "/api/p/auth/app?c=" + c})
         if ACCOUNTS and p.endswith("/api/p/auth/app/allow"):
             c = (urllib.parse.parse_qs(body_bytes.decode("utf-8", "replace")).get("c") or [""])[0]

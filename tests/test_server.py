@@ -4014,5 +4014,484 @@ class CaptionsExtractionTest(unittest.TestCase):
         self.assertEqual(qs["tlang"], ["es"])
 
 
+class CodeSignIn(unittest.TestCase):
+    """Signing a TV (or any browser) in with a code: it waits, a phone that is signed in allows it (signin_codes)."""
+    TV_UA = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36"
+
+    def setUp(self):
+        import hashlib
+        saved = {k: getattr(ts, k) for k in ("ACCOUNTS", "USERS", "GUESTS", "PUBLIC_MODE", "INVITE_ONLY", "OIDC", "OIDC_ONLY",
+                                             "OIDC_ISSUER", "OIDC_ID", "OIDC_SECRET", "_pw_hash")}
+
+        def restore():
+            for k, v in saved.items():
+                setattr(ts, k, v)
+            ts.sign_codes.clear()
+            ts.app_pairs.clear()
+            ts.auth_tries.clear()
+            ts.oidc_pending.clear()
+        self.addCleanup(restore)
+        d = tempfile.mkdtemp(prefix="th-codes-")
+        self.addCleanup(shutil.rmtree, d, True)
+        ts.USERS = os.path.join(d, "users.json")
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.INVITE_ONLY, ts.OIDC, ts.OIDC_ONLY = True, False, False, False, False, False
+        ts._pw_hash = lambda pw, salt: hashlib.sha256(salt + pw.encode()).hexdigest()
+        ts.jsave(ts.USERS, {u: {"salt": "00", "hash": "x", "gen": 1, "created": 1} for u in ("alice", "bob")})
+        ts.sign_codes.clear()
+        ts.app_pairs.clear()
+        ts.auth_tries.clear()
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.port = srv.server_port
+
+        def stop():
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.addCleanup(stop)
+
+    def http(self, method, path, body=None, jar=None, headers=None, raw=None):
+        """(status, JSON answer, Set-Cookie lines, response); jar: this device's cookies, updated from the answer"""
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"Content-Type": "application/json"} if body is not None or raw is not None else {}
+        h.update(headers or {})
+        if jar:
+            h["Cookie"] = "; ".join("%s=%s" % kv for kv in jar.items())
+        conn.request(method, path, raw if raw is not None else None if body is None else json.dumps(body), h)
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        sets = r.headers.get_all("Set-Cookie") or []
+        if jar is not None:
+            for line in sets:
+                k, _, v = line.split(";")[0].partition("=")
+                if "Max-Age=0" in line:
+                    jar.pop(k, None)
+                else:
+                    jar[k] = v
+        try:
+            data = json.loads(data or b"{}")
+        except ValueError:
+            pass
+        return r.status, data, sets, r
+
+    def phone(self, user="alice"):
+        return {ts.COOKIE: ts.session_make(user, 1)}
+
+    def start(self, jar, body=None, ip="192.168.1.20", ua=None, **kw):
+        return self.http("POST", "/api/p/auth/code/start", body or {}, jar=jar,
+                         headers={"X-Forwarded-For": ip, "User-Agent": ua or self.TV_UA, **kw.get("headers", {})})
+
+    def poll(self, jar):
+        ts.sign_codes.get(self.code_of(jar), {})["last"] = 0.0      # no waiting between polls in a test
+        return self.http("POST", "/api/p/auth/code/poll", {}, jar=jar)
+
+    def code_of(self, jar):
+        return (jar.get(ts.CODE_COOKIE) or ".").split(".")[0]
+
+    def decide(self, what, code, user="alice", ip="192.168.1.30", **kw):
+        return self.http("POST", "/api/p/auth/code/" + what, {"code": code}, jar=self.phone(user) if user else {},
+                         headers={"X-Forwarded-For": ip, **kw.get("headers", {})})[:2]
+
+    def test_start_gives_a_code_and_keeps_the_secret_in_a_strict_cookie(self):
+        tv = {}
+        st, d, sets, _ = self.start(tv, headers={"X-Forwarded-Proto": "http"})
+        self.assertEqual(st, 200)
+        self.assertRegex(d["code"], r"^[A-HJ-NP-Z2-9]{8}$")
+        self.assertEqual((d["expires_in"], d["interval"]), (600, 3))
+        self.assertEqual(set(d), {"code", "expires_in", "interval"})
+        (line,) = sets
+        value = line.split(";")[0].split("=", 1)[1]
+        code, secret = value.split(".")
+        self.assertEqual(code, d["code"])
+        self.assertEqual(len(secret), 43)
+        self.assertNotIn(secret, json.dumps(d))
+        self.assertNotIn(secret, json.dumps(ts.sign_codes))                 # only its hash is kept
+        for part in ("HttpOnly", "SameSite=Strict", "Path=/api/p/auth/code;"):
+            self.assertIn(part, line)
+        self.assertLessEqual(int(re.search(r"Max-Age=(\d+)", line)[1]), 600)
+        self.assertNotIn("Secure", line)                                    # an http page would throw it away
+        st, d, sets, _ = self.start({}, headers={"X-Forwarded-Proto": "https"})
+        self.assertIn("Secure", sets[0])
+
+    def test_a_reload_gets_the_same_code_and_new_gets_another(self):
+        tv = {}
+        first = self.start(tv)[1]["code"]
+        st, d, sets, _ = self.start(tv)
+        self.assertEqual((st, d["code"], sets), (200, first, []))           # same code, cookie left as it is
+        ts.auth_tries.clear()
+        for _ in range(20):
+            self.assertEqual(self.start(tv)[1]["code"], first)              # reusing never counts against the limit
+        self.assertEqual(self.start({})[0], 200)
+        second = self.start(tv, {"new": True})[1]["code"]
+        self.assertNotEqual(second, first)
+        self.assertNotIn(first, ts.sign_codes)                              # the old one is gone
+        self.assertEqual(self.code_of(tv), second)
+        self.assertEqual(self.poll(tv)[1], {"state": "waiting", "code": second, "expires_in": 600})
+
+    def test_a_reload_after_allow_or_deny_keeps_the_answer(self):
+        for what, state in (("allow", "ok"), ("deny", "denied")):
+            tv = {}
+            code = self.start(tv)[1]["code"]
+            self.assertEqual(self.decide(what, code)[0], 200)
+            st, d, sets, _ = self.start(tv)                                 # the page reloads before its next poll
+            self.assertEqual((st, d["code"], sets), (200, code, []))
+            self.assertEqual(self.poll(tv)[1]["state"], state)
+            ts.auth_tries.clear()
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("allow", code)[0], 200)
+        self.assertNotEqual(self.start(tv, {"new": True})[1]["code"], code)  # asking for a new one on purpose still does
+
+    def test_poll_needs_the_secret(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        secret = tv[ts.CODE_COOKIE].split(".")[1]
+        wrong = "A" * 43 if secret != "A" * 43 else "B" * 43
+        for jar in ({}, {ts.CODE_COOKIE: "garbage"}, {ts.CODE_COOKIE: code + "." + wrong}, {ts.CODE_COOKIE: code}):
+            st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=dict(jar))
+            self.assertEqual((st, d), (404, {"error": "expired"}), jar)
+            self.assertIn("Max-Age=0", sets[0])
+        self.assertEqual(self.poll(tv)[1]["state"], "waiting")              # the right one still waits
+
+    def test_the_apps_code_only_poll_never_hands_out_a_web_code(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + code)[:2], (404, {"error": "expired"}))
+        self.assertEqual(self.decide("allow", code), (200, {"ok": True, "kind": "browser"}))
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + code)[:2], (404, {"error": "expired"}))
+        self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "alice"})
+
+    def test_look_allow_and_deny_need_an_account(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        for what in ("look", "allow", "deny"):
+            self.assertEqual(self.decide(what, code, user=None), (401, {"error": "Please sign in"}))
+        st, d = self.decide("look", code.lower()[:4] + "-" + code.lower()[4:])
+        self.assertEqual(st, 200)
+        self.assertEqual((d["code"], d["kind"], d["device"], d["app_name"], d["near"], d["user"]),
+                         (code, "browser", ["tv", "Samsung TV", "Safari"], None, True, "alice"))
+        self.assertLessEqual(d["age"], 2)
+        self.assertGreater(d["expires_in"], 590)
+        self.assertNotIn(tv[ts.CODE_COOKIE].split(".")[1], json.dumps(d))
+        self.assertNotIn("192.168", json.dumps(d))                          # only near or not, never the address
+        self.assertFalse(self.decide("look", code, ip="8.8.8.8")[1]["near"])
+
+    def test_allow_then_poll_signs_the_tv_in_once(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.poll(tv)[1]["state"], "waiting")
+        self.assertEqual(self.decide("allow", code), (200, {"ok": True, "kind": "browser"}))
+        st, d, sets, _ = self.poll(tv)
+        self.assertEqual((st, d), (200, {"state": "ok", "user": "alice"}))  # no token in the answer
+        session = [s for s in sets if s.startswith(ts.COOKIE + "=")]
+        gone = [s for s in sets if s.startswith(ts.CODE_COOKIE + "=")]
+        self.assertEqual((len(session), len(gone)), (1, 1))
+        self.assertIn("HttpOnly", session[0])
+        self.assertIn("Path=/;", session[0])
+        self.assertEqual(ts.session_user(session[0].split(";")[0].split("=", 1)[1]), "alice")
+        self.assertIn("Max-Age=0", gone[0])
+        self.assertEqual(ts.session_user(tv[ts.COOKIE]), "alice")
+        self.assertEqual(self.http("POST", "/api/p/auth/code/poll", {}, jar={ts.CODE_COOKIE: code + ".x" * 1})[0], 404)
+        self.assertEqual(self.decide("look", code)[0], 404)                  # used: gone
+
+    def test_the_first_decision_stands(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("allow", code)[0], 200)
+        self.assertEqual(self.decide("allow", code, user="bob"), (409, {"error": "This code has already been used"}))
+        self.assertEqual(self.decide("deny", code, user="bob")[0], 409)
+        self.assertEqual(self.decide("look", code, user="bob")[0], 409)
+        self.assertEqual(self.poll(tv)[1]["user"], "alice")
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("deny", code)[0], 200)
+        self.assertEqual(self.decide("allow", code, user="bob")[0], 409)
+
+    def test_deny(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("deny", code), (200, {"ok": True, "kind": "browser"}))
+        st, d, sets, _ = self.poll(tv)
+        self.assertEqual((st, d), (200, {"state": "denied"}))
+        self.assertFalse(any(s.startswith(ts.COOKIE + "=") for s in sets))
+        self.assertNotIn(ts.CODE_COOKIE, tv)
+        self.assertEqual(self.http("POST", "/api/p/auth/code/poll", {}, jar=tv)[0], 404)
+
+    def test_expired_codes(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        ts.sign_codes[code]["exp"] = time.time() - 1
+        self.assertEqual(self.decide("look", code), (404, {"error": "This code is wrong or has expired"}))
+        self.assertEqual(self.decide("allow", code)[0], 404)
+        self.assertEqual(self.poll(tv)[:2], (404, {"error": "expired"}))
+        self.assertNotIn(code, ts.sign_codes)
+
+    def test_polling_too_fast_is_slowed_down(self):
+        tv = {}
+        self.start(tv)
+        self.assertEqual(self.http("POST", "/api/p/auth/code/poll", {}, jar=tv)[0], 200)
+        st, d, sets, _ = self.http("POST", "/api/p/auth/code/poll", {}, jar=tv)
+        self.assertEqual((st, d, sets), (429, {"error": "slow down"}, []))
+
+    def test_a_password_change_in_between_cancels_it(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("allow", code)[0], 200)
+        users = ts.jload(ts.USERS, {})
+        users["alice"]["gen"] = 2
+        ts.jsave(ts.USERS, users)
+        st, d, sets, _ = self.poll(tv)
+        self.assertEqual((st, d), (404, {"error": "expired"}))
+        self.assertFalse(any(s.startswith(ts.COOKIE + "=") for s in sets))
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("allow", code, user="nobody")[0], 401)   # an account that is gone
+
+    def test_limits(self):
+        for i in range(20):
+            self.assertEqual(self.start({}, ip="203.0.113.5")[0], 200)
+        self.assertEqual(self.start({}, ip="203.0.113.5")[:2], (429, {"error": "Too many attempts. Please wait a few minutes"}))
+        self.assertEqual(self.start({}, ip="203.0.113.6")[0], 200)           # another address
+        for i in range(20):                                                  # one IPv6 connection: its /64
+            self.assertEqual(self.start({}, ip="2001:db8:1:2::%x" % (i + 1))[0], 200)
+        self.assertEqual(self.start({}, ip="2001:db8:1:2:ffff::1")[0], 429)
+        ts.auth_tries.clear()
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        waiting = dict(ts.sign_codes)
+        for i in range(ts.CODE_MAX - len(ts.sign_codes)):
+            ts.sign_codes["Z%07d" % i] = dict(waiting[code], exp=time.time() + 600)
+        st, d, _, _ = self.start({}, ip="198.51.100.1")
+        self.assertEqual((st, d), (503, {"error": "Too many people are signing in right now. Please try again in a few minutes"}))
+        self.assertEqual(len(ts.sign_codes), ts.CODE_MAX)                    # nothing was cleared
+        self.assertEqual(self.decide("allow", code)[0], 200)
+        self.assertEqual(self.poll(tv)[1]["state"], "ok")
+        # look: only wrong codes count, 20 per account (and 40 per address)
+        for i in range(25):
+            self.assertEqual(self.decide("look", "Z%07d" % i)[0], 200)        # right ones never count
+        for i in range(20):
+            self.assertEqual(self.decide("look", "WRONG%03d" % i)[0], 404)
+        self.assertEqual(self.decide("look", "Z0000001"), (429, {"error": "Too many attempts. Please wait a few minutes"}))
+        self.assertEqual(self.decide("look", "Z0000001", user="bob")[0], 200)
+        for i in range(20):
+            self.assertEqual(self.decide("look", "WRONG%03d" % i, user="bob")[0], 404)
+        self.assertEqual(self.decide("look", "Z0000001", user="bob")[0], 429)
+
+    def test_other_sites_and_forms_are_refused(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        for path in ("start", "poll", "allow"):
+            for h in ({"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"}):
+                st = self.http("POST", "/api/p/auth/code/" + path, {"code": code}, jar=dict(tv, **self.phone()), headers=h)[0]
+                self.assertEqual(st, 403, (path, h))
+            for ctype, raw in (("text/plain", '{"code": "%s"}' % code), ("application/x-www-form-urlencoded", "code=" + code)):
+                st, d, _, _ = self.http("POST", "/api/p/auth/code/" + path, raw=raw, jar=dict(tv, **self.phone()),
+                                        headers={"Content-Type": ctype})
+                self.assertEqual((st, d), (415, {"error": "Send JSON"}), (path, ctype))
+        self.assertEqual(self.decide("look", code)[0], 200)                  # still waiting, nobody allowed it
+
+    def test_sso_only_accounts(self):
+        ts.OIDC, ts.OIDC_ONLY = True, True
+        ts.jsave(ts.USERS, {"sso_carol": {"salt": "", "hash": "", "gen": 1, "created": 1, "oidc": "x"}})
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        self.assertEqual(self.decide("allow", code, user="sso_carol")[0], 200)
+        self.assertEqual(self.poll(tv)[1], {"state": "ok", "user": "sso_carol"})
+        self.assertEqual(ts.session_user(tv[ts.COOKIE]), "sso_carol")
+        self.assertEqual(list(ts.jload(ts.USERS, {})), ["sso_carol"])         # no account made
+
+    def test_without_accounts_there_is_nothing(self):
+        ts.ACCOUNTS = False
+        for path in ("start", "poll", "cancel", "look", "allow", "deny"):
+            self.assertEqual(self.http("POST", "/api/p/auth/code/" + path, {})[0], 404, path)
+        self.assertEqual(self.http("GET", "/activate?c=ABCD2345")[0], 404)
+        self.assertFalse(self.http("GET", "/api/p/auth/me")[1]["code_sign_in"])
+
+    def test_activate_redirects_to_the_page(self):
+        st, _, _, r = self.http("GET", "/activate?c=ab%0d%0acd-2345")
+        self.assertEqual((st, r.getheader("Location")), (302, "/y/activate.html?c=abcd2345"))
+        st, _, _, r = self.http("GET", "/activate?c=" + "A" * 20)
+        self.assertEqual(r.getheader("Location"), "/y/activate.html?c=" + "A" * 8)
+        st, _, _, r = self.http("GET", "/activate")
+        self.assertEqual((st, r.getheader("Location")), (302, "/y/activate.html"))
+        self.assertTrue(self.http("GET", "/api/p/auth/me")[1]["code_sign_in"])
+
+    def test_cancel(self):
+        tv = {}
+        code = self.start(tv)[1]["code"]
+        st, d, sets, _ = self.http("POST", "/api/p/auth/code/cancel", {}, jar=tv)
+        self.assertEqual((st, d), (200, {"ok": True}))
+        self.assertIn("Max-Age=0", sets[0])
+        self.assertNotIn(code, ts.sign_codes)
+        self.assertEqual(self.http("POST", "/api/p/auth/code/cancel", {})[:2], (200, {"ok": True}))
+
+    def test_sso_round_trip_comes_back_to_activate(self):
+        from unittest import mock
+
+        class Answer:
+            def __init__(self, d):
+                self.d = json.dumps(d).encode()
+
+            def read(self):
+                return self.d
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout=None):
+            if req.full_url.endswith("/token"):
+                return Answer({"access_token": "at"})
+            return Answer({"sub": "dora", "preferred_username": "dora"})
+        conf = {"authorization_endpoint": "https://idp.example/auth", "token_endpoint": "https://idp.example/token",
+                "userinfo_endpoint": "https://idp.example/userinfo"}
+        ts.OIDC, ts.OIDC_ISSUER, ts.OIDC_ID, ts.OIDC_SECRET = True, "https://idp.example", "tubehaus", ""
+        back = "/activate?c=ABCD2345"
+        with mock.patch.object(ts, "_oidc_conf", lambda: conf), mock.patch.object(ts.urllib.request, "urlopen", urlopen):
+            st, _, _, r = self.http("GET", "/api/p/auth/oidc?r=" + ts.urllib.parse.quote(back, safe=""))
+            state = ts.urllib.parse.parse_qs(ts.urllib.parse.urlsplit(r.getheader("Location")).query)["state"][0]
+            st, _, _, r = self.http("GET", "/api/p/auth/oidc/callback?state=%s&code=c" % state,
+                                    headers={"Cookie": "%s=%s" % (ts.OIDC_COOKIE, state)})
+        self.assertEqual((st, r.getheader("Location")), (302, back))
+
+    def test_app_codes_can_be_allowed_at_activate(self):
+        st, d, _, _ = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})
+        self.assertEqual(st, 200)
+        code = d["code"]
+        self.assertEqual(d["path"], "/api/p/auth/app?c=" + code)
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + code)[:2], (200, {"waiting": True}))
+        st, d = self.decide("look", code[:4] + "-" + code[4:])
+        self.assertEqual((st, d["kind"], d["app_name"], d["device"]), (200, "app", "Pixel TV", None))
+        self.assertLessEqual(d["age"], 2)
+        self.assertEqual(self.decide("allow", code), (200, {"ok": True, "kind": "app"}))
+        self.assertEqual(self.decide("allow", code, user="bob")[0], 409)
+        st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + code)
+        self.assertEqual((st, d["user"]), (200, "alice"))
+        st, me, _, _ = self.http("GET", "/api/p/auth/me", headers={"Authorization": "Bearer " + d["token"]})
+        self.assertEqual(me["user"], "alice")
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + code)[0], 404)
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        self.assertEqual(self.decide("deny", code), (200, {"ok": True, "kind": "app"}))
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + code)[0], 404)    # to the app: expired
+
+    def test_the_first_allow_of_an_app_code_stands(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        self.assertTrue(ts.app_pair_allow(code, "alice"))
+        self.assertFalse(ts.app_pair_allow(code, "bob"))                   # nobody can take it over
+        self.assertTrue(ts.app_pair_allow(code, "alice"))                  # the same Allow twice is fine
+        self.assertIn("already been used", ts.app_pair_page(code, "bob"))
+        self.assertIn("Done", ts.app_pair_page(code, "alice"))
+        # the page's own form, as bob
+        st, page, _, _ = self.http("POST", "/api/p/auth/app/allow", raw="c=" + code, jar=self.phone("bob"),
+                                   headers={"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(st, 200)
+        self.assertIn(b"already been used", page)
+        st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + code)
+        self.assertEqual((st, d["user"]), (200, "alice"))
+
+    def test_a_full_list_of_app_codes_refuses_new_ones_and_keeps_the_waiting(self):
+        far = time.time() + 600
+        for i in range(2000):
+            ts.app_pairs["W%07d" % i] = {"exp": far, "t0": far - 600, "ip": None, "user": None, "gen": None, "name": "an app"}
+        st, d, _, _ = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})
+        self.assertEqual((st, d), (503, {"error": ts.CODE_BUSY}))
+        self.assertEqual(len(ts.app_pairs), 2000)                           # nothing was cleared
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=W0000007")[:2], (200, {"waiting": True}))
+        ts.app_pairs["W0000001"]["exp"] = time.time() - 1                   # an expired one makes room
+        self.assertEqual(self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[0], 200)
+
+    def test_app_codes_never_take_a_waiting_sign_in_code(self):
+        from unittest import mock
+        ts.sign_codes["ABCD2345"] = {"exp": time.time() + 600}
+        with mock.patch.object(ts.secrets, "choice", side_effect=list("ABCD2345") + list("ABCD2346")):
+            self.assertEqual(ts.app_pair_start("Pixel TV"), "ABCD2346")
+
+    def test_app_polls_for_wrong_codes_are_limited_and_waiting_ones_never(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        poll = lambda c, ip="192.168.1.20": self.http("GET", "/api/p/auth/app/poll?c=" + c, headers={"X-Forwarded-For": ip})[0]
+        self.assertEqual({poll(code) for _ in range(150)}, {200})           # a waiting app asks as often as it likes
+        self.assertEqual({poll("WRONG%03d" % i) for i in range(120)}, {404})
+        self.assertEqual(poll("WRONG999"), 429)
+        self.assertEqual(poll(code), 200)                                   # misses never hold back a waiting app
+        self.assertTrue(ts.app_pair_allow(code, "alice"))
+        st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + code, headers={"X-Forwarded-For": "192.168.1.20"})
+        self.assertEqual((st, d["user"]), (200, "alice"))                   # nor an allowed one
+        self.assertEqual(poll("WRONG998"), 429)
+        self.assertEqual(poll("WRONG999", "192.168.1.21"), 404)             # another address isn't held back
+
+    def test_look_at_an_app_code_shows_its_age_and_network(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"}, headers={"X-Forwarded-For": "192.168.1.20"})[1]["code"]
+        self.assertEqual(ts.app_pairs[code]["ip"], "192.168.1.20")
+        st, d = self.decide("look", code)
+        self.assertEqual((st, d["near"], d["age"]), (200, True, 0))
+        ts.app_pairs[code]["t0"] -= 300
+        st, d = self.decide("look", code, ip="8.8.8.8")
+        self.assertEqual((st, d["near"]), (200, False))
+        self.assertGreaterEqual(d["age"], 300)
+        self.assertNotIn("192.168", json.dumps(d))                          # never an address
+
+    def test_device_and_network(self):
+        dev = ts._device_of
+        self.assertEqual(dev(self.TV_UA), ["tv", "Samsung TV", "Safari"])
+        self.assertEqual(dev("Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.79 Safari/537.36 WebAppManager"),
+                         ["tv", "LG TV", "Chrome"])
+        self.assertEqual(dev("Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7633) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"),
+                         ["tv", "Fire TV", "Chrome"])
+        self.assertEqual(dev("Mozilla/5.0 (Linux; Android 12; BRAVIA 4K VH2 Build/STT1.211025.001.Z4; wv) AppleWebKit/537.36 Chrome/120.0 Safari/537.36 Android TV"),
+                         ["tv", "Android TV", "Chrome"])
+        self.assertEqual(dev("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"),
+                         ["phone", "iPhone", "Safari"])
+        self.assertEqual(dev("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0"),
+                         ["computer", "Windows", "Edge"])
+        self.assertEqual(dev(""), [None, None, None])
+        self.assertEqual(dev("<script>alert(1)</script>" * 50), [None, None, None])
+        near = ts._near
+        self.assertTrue(near("9.9.9.9", "9.9.9.9"))
+        self.assertIsNone(near("172.18.0.5", "172.18.0.5"))                 # a proxy that hides everyone: no hint
+        self.assertIsNone(near("127.0.0.1", "127.0.0.1"))
+        self.assertTrue(near("192.168.1.5", "10.0.0.2"))                     # both at home
+        self.assertTrue(near("100.64.0.12", "192.168.1.9"))                  # a tailnet phone and the LAN TV
+        self.assertTrue(near("9.9.9.9", "9.9.9.200"))                        # the same /24
+        self.assertTrue(near("2a01:4f8:1:2::1", "2a01:4f8:1:2:abcd::9"))     # the same /64
+        self.assertFalse(near("9.9.9.9", "8.8.8.8"))
+        self.assertFalse(near("100.64.0.12", "8.8.8.8"))
+        self.assertFalse(near("2a01:4f8:1:2::1", "2a01:4f8:1:3::1"))
+        self.assertFalse(near("9.9.9.9", "2a01:4f8::1"))
+        self.assertIsNone(near("nonsense", "9.9.9.9"))
+        self.assertIsNone(near(None, "9.9.9.9"))
+        self.assertEqual(ts._net_key("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::/64")
+        self.assertEqual(ts._net_key("::ffff:203.0.113.7"), "203.0.113.7")
+
+    def test_send_cookie_with_more_cookies(self):
+        class Fake:
+            headers = {"X-Forwarded-Proto": "https"}
+
+            def __init__(self):
+                self.lines, self.wfile = [], __import__("io").BytesIO()
+
+            def send_response(self, code):
+                self.code = code
+
+            def send_header(self, k, v):
+                self.lines.append((k, v))
+
+            def end_headers(self):
+                pass
+
+            def secure(self):
+                return True
+        f = Fake()
+        ts.H.send_cookie(f, 200, {"ok": True}, ts.session_make("alice", 1), 60, also=("th_code=; Path=/api/p/auth/code; Max-Age=0",))
+        cookies = [v for k, v in f.lines if k == "Set-Cookie"]
+        self.assertEqual(len(cookies), 2)
+        self.assertTrue(cookies[0].startswith(ts.COOKIE + "=alice."))
+        self.assertEqual(cookies[1], "th_code=; Path=/api/p/auth/code; Max-Age=0")
+
+
 if __name__ == "__main__":
     unittest.main()

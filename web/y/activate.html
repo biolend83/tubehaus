@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>TubeHaus</title>
+<!-- Allowing another device's sign-in code (server/parts/signin_codes.py, web/y/codesignin.js): a TV or a browser
+     shows a code and a QR code of /activate?c=CODE. The server sends /activate here, after the reverse proxy made
+     sure someone is signed in; this page says what is asking and to which account, and Allow or Deny decides. -->
+<style>
+  :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --blue: #065fd4; --ok: #188038; --bad: #d93025; --warnbg: #fef7e0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; --ok: #81c995; --bad: #f28b82; --warnbg: #3a3320; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+    font: 15px/1.5 Roboto, "Noto Sans KR", Arial, sans-serif; padding: 16px; }
+  .card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 20px; margin-bottom: 10px; color: inherit; text-decoration: none; width: max-content; }
+  .who { margin: 0 0 18px; color: var(--fg2); font-size: 13px; }
+  .who a, .back a { color: var(--blue); text-decoration: none; font-weight: 500; }
+  h1 { font-size: 22px; margin: 0 0 6px; outline: 0; }
+  p.sub { color: var(--fg2); margin: 0 0 18px; font-size: 14px; }
+  input { width: 100%; height: 52px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit;
+    font: 600 24px/1 ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; letter-spacing: 3px; text-align: center; text-transform: uppercase; }
+  input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+  button { width: 100%; min-height: 44px; margin-top: 18px; border: 0; border-radius: 22px; background: var(--fg); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+  button:focus { outline: 3px solid var(--blue); outline-offset: 2px; }
+  button:disabled { opacity: .6; cursor: default; }
+  button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 10px; margin-top: 18px; }
+  .btns button { margin: 0; }
+  .err { color: var(--bad); font-size: 14px; min-height: 20px; margin-top: 12px; }
+  .facts { margin: 14px 0 0; padding-left: 20px; }
+  .facts li { margin: 4px 0; }
+  .check { margin: 14px 0 0; }
+  .code { font: 700 18px/1 ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; letter-spacing: 2px; white-space: nowrap; }
+  .warn { margin: 16px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--warnbg); font-size: 14px; }
+  .note { color: var(--fg2); font-size: 14px; }
+  .back { margin-top: 18px; font-size: 14px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="card" id="card" hidden>
+  <a class="logo" href="/"><svg width="30" height="20" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" rx="5.5" fill="#ff0033"/><path d="M12 6l8 4-8 4z" fill="#fff"/></svg>TubeHaus</a>
+  <p class="who" id="who" hidden></p>
+  <section id="enter" hidden>
+    <h1 id="eh" tabindex="-1"></h1>
+    <p class="sub" id="esub"></p>
+    <form id="ef" novalidate>
+      <label for="c" class="sr" id="lc"></label>
+      <input id="c" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH">
+      <button id="go"></button>
+      <div class="err" id="eerr" role="alert"></div>
+    </form>
+  </section>
+  <section id="confirm" hidden>
+    <h1 id="ch" tabindex="-1"></h1>
+    <ul class="facts" id="facts"></ul>
+    <p class="check" id="check"></p>
+    <p class="warn" id="warn"></p>
+    <div class="btns"><button type="button" class="ghost" id="deny"></button><button type="button" id="allow"></button></div>
+    <div class="err" id="cerr" role="alert"></div>
+  </section>
+  <section id="done" hidden>
+    <h1 id="dh" tabindex="-1"></h1>
+    <p class="note" id="dnote"></p>
+    <button type="button" id="retry" hidden></button>
+  </section>
+  <!-- the way back into TubeHaus: opened from Settings in the app added to the home screen, there is no address bar -->
+  <p class="back" id="back" hidden><a href="/" id="home"></a></p>
+</main>
+<script type="module">
+  import { $t, $tMsg, ready } from "/y/i18n.js";   // absolute: the page is reached through /activate
+  // in another page's frame: nothing to show (Allow must never be clickable through someone else's page)
+  if (top === self) ready.then(() => {
+  const $ = (id) => document.getElementById(id);
+  const norm = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  const shown = (c) => (c.length > 4 ? c.slice(0, 4) + "-" + c.slice(4) : c);
+  // text with {0} filled by an element (a name or a code in bold), never as markup
+  const fill = (node, text, part) => {
+    const [a, b] = text.split("\u0001");
+    node.textContent = "";
+    node.append(a, part, b || "");
+  };
+  const strong = (t, cls) => {
+    const b = document.createElement("b");
+    if (cls) b.className = cls;
+    b.textContent = t;
+    return b;
+  };
+  // the code from the QR code's link; out of the address bar (and this page's history entry) once the page could
+  // ask who is signed in, so that a reload after a failed first request still has it
+  let code = norm(new URLSearchParams(location.search).get("c"));
+  let user = "";
+  const signIn = () => location.replace("/login?r=" + encodeURIComponent("/activate" + (code ? "?c=" + code : "")));
+  const view = (id) => {
+    for (const s of ["enter", "confirm", "done"]) $(s).hidden = s !== id;
+    $("back").hidden = id === "confirm";                // there Deny is the way out
+    $("card").hidden = false;
+    arm();
+  };
+  const ask = async (what) => {
+    const r = await fetch("/api/p/auth/code/" + what, { method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+    return [r.status, await r.json().catch(() => ({}))];
+  };
+  const WRONG = $tMsg("This code is wrong or has expired");
+  const done = (title, note, retry) => {
+    view("done");
+    $("dh").textContent = title;
+    $("dnote").textContent = note || "";
+    $("retry").hidden = !retry;
+    $("dh").focus();
+  };
+  $("home").textContent = $t("홈으로");
+  $("retry").textContent = $t("다시 시도");
+  $("retry").onclick = () => location.reload();
+
+  // Allow waits until this page has been in front and focused for a second and, with a mouse, until it moved here or
+  // a key was pressed: a click meant for another page never lands on it (a popup closing under a double-click while
+  // this window loads behind it, or a page that sent this window here with a code and asks for a second click)
+  const touchOnly = matchMedia("(hover: none)").matches;
+  let since = 0, stirred = false, busy = false, armT = 0;
+  const arm = () => {
+    clearTimeout(armT);
+    const front = document.visibilityState === "visible" && document.hasFocus();
+    if (!front) since = 0, stirred = false;
+    else if (!since) since = Date.now();
+    const wait = front ? since + 1000 - Date.now() : 0;
+    $("allow").disabled = busy || $("confirm").hidden || !front || wait > 0 || !(stirred || touchOnly);
+    if (front && wait > 0) armT = setTimeout(arm, wait);
+  };
+  const stir = (e) => {
+    // (a pointermove that went nowhere is the browser's own after a layout change; a finger's is a scroll)
+    if (!since || stirred || (e.type === "pointermove" && (e.pointerType === "touch" || !(e.movementX || e.movementY)))) return;
+    stirred = true;
+    arm();
+  };
+  for (const t of ["pointermove", "keydown", "touchstart"]) addEventListener(t, stir, { capture: true, passive: true });
+  addEventListener("focus", arm);
+  addEventListener("blur", arm);
+  document.addEventListener("visibilitychange", arm);
+
+  // ---- no code yet (or a wrong one): type it in
+  $("eh").textContent = $t("기기 로그인");
+  $("esub").textContent = $t("TV나 다른 기기에 표시된 코드를 입력하세요");
+  $("lc").textContent = $t("코드");
+  $("go").textContent = $t("계속");
+  const enter = (msg) => {
+    view("enter");
+    $("c").value = shown(code);
+    $("eerr").textContent = msg || "";
+    $("c").focus();
+  };
+  // ABCD-EFGH as it is typed, whatever the case and spacing
+  $("c").addEventListener("input", () => {
+    const v = shown(norm($("c").value));
+    if ($("c").value !== v) $("c").value = v;
+    $("eerr").textContent = "";
+  });
+  $("ef").onsubmit = (e) => {
+    e.preventDefault();
+    code = norm($("c").value);
+    if (code.length !== 8) return enter(WRONG);         // cut short: no need to ask
+    look();
+  };
+
+  // ---- the code: what is asking, Allow or Deny
+  const look = async () => {
+    $("go").disabled = true;
+    let st = 0, d = {};
+    try { [st, d] = await ask("look"); } catch { }
+    $("go").disabled = false;
+    if (st === 401) return signIn();
+    if (st !== 200) return enter(d.error ? $tMsg(d.error) : $t("문제가 생겼어요"));
+    view("confirm");
+    fill($("ch"), $t("그 기기를 {0} 계정으로 로그인할까요?", "\u0001"), strong(d.user));
+    const facts = [];
+    if (d.kind === "app") facts.push($t("앱이 정한 이름: {0}", d.app_name));
+    else if (d.device && (d.device[1] || d.device[2])) {
+      // what the device says (from fixed lists on the server, never its own words): it may not be true
+      facts.push($t("기기가 밝힌 정보: {0}", [d.device[2], d.device[1]].filter(Boolean).join(" · ")));
+    }
+    facts.push(d.age < 60 ? $t("방금 시작됐어요") : $t("{0}분 전에 시작됐어요", Math.floor(d.age / 60)));
+    if (d.near === true) facts.push($t("이 기기와 같은 네트워크에서 시작됐어요"));
+    if (d.near === false) facts.push($t("다른 네트워크에서 시작됐어요. 휴대폰이 모바일 데이터를 쓰고 있다면 정상이에요"));
+    $("facts").textContent = "";
+    for (const f of facts) {
+      const li = document.createElement("li");
+      li.textContent = f;
+      $("facts").append(li);
+    }
+    fill($("check"), $t("기기에 {0} 이(가) 표시되는지 확인하세요", "\u0001"), strong(shown(code), "code"));
+    $("warn").textContent = $t("직접 시작했고 그 화면이 눈앞에 있을 때만 허용하세요. 누군가 보내 준 코드나 링크는 절대 허용하지 마세요");
+    $("cerr").textContent = "";
+    busy = false;
+    since = 0;                                          // a second for every code, even on a page already in front
+    stirred = false;
+    $("deny").disabled = false;
+    arm();
+    $("ch").focus();                                    // not a button: Enter by accident allows nothing
+  };
+  $("allow").textContent = $t("허용");
+  $("deny").textContent = $t("거부");
+  const decide = async (what) => {
+    if (what === "allow" && $("allow").disabled) return;
+    busy = true;
+    $("allow").disabled = $("deny").disabled = true;
+    let st = 0, d = {};
+    try { [st, d] = await ask(what); } catch { }
+    if (st === 401) return signIn();
+    if (st === 200 && what === "allow") return done($t("완료! 기기가 {0} 계정으로 로그인했어요. 이 페이지를 닫아도 돼요", user));
+    if (st === 200) return done($t("거부했어요. 아무도 로그인하지 않았어요"), d.kind === "app" ? $t("앱에는 \"만료됨\"으로 표시돼요") : "");
+    if (st === 404 || st === 409) return enter($tMsg(d.error));
+    $("cerr").textContent = d.error ? $tMsg(d.error) : $t("문제가 생겼어요");
+    busy = false;
+    $("deny").disabled = false;
+    arm();
+  };
+  $("allow").onclick = () => decide("allow");
+  $("deny").onclick = () => decide("deny");
+
+  // ---- who is signed in here (nobody: sign in first, then back here with the code)
+  fetch("/api/p/auth/me", { credentials: "same-origin", cache: "no-store" }).then((r) => r.json()).then((me) => {
+    try { history.replaceState(null, "", "/activate"); } catch { }
+    if (!me.accounts || !me.code_sign_in) return done($t("이 서버는 계정을 쓰지 않아요"));
+    if (!me.user) return signIn();
+    user = me.user;
+    const other = document.createElement("a");
+    other.href = "/login";
+    other.textContent = $t("다른 계정 사용");
+    other.onclick = async (e) => {
+      e.preventDefault();
+      await fetch("/api/p/auth/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => { });
+      signIn();
+    };
+    $("who").append($t("{0} 으로 로그인했어요", user), " · ", other);
+    $("who").hidden = false;
+    if (code) look();
+    else enter();
+  }).catch(() => done($t("문제가 생겼어요"), "", true));   // ?c= is still there for the reload
+  });
+</script>
+</body>
+</html>
