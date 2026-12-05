@@ -122,6 +122,15 @@ class DesktopPlatform : Platform {
     override fun installUpdate(url: String, progress: (Float) -> Unit, done: (Boolean) -> Unit) = WinUpdate.install(url, progress, done)
 
     override fun openExternal(url: String) {
+        // Linux: through xdg-open, only http(s) links (see LinuxOpen); Desktop if xdg-open can't open it
+        if (!isMac && !isWindows) {
+            val u = LinuxOpen.webLink(url) ?: return
+            return LinuxOpen.open(u) { browse(url) }
+        }
+        browse(url)
+    }
+
+    private fun browse(url: String) {
         runCatching { Desktop.getDesktop().browse(URI(url)) }
     }
 
@@ -142,7 +151,13 @@ class DesktopPlatform : Platform {
     }
 
     override fun openFolder(path: String) {
-        runCatching { File(path).mkdirs(); Desktop.getDesktop().open(File(path)) }
+        val dir = File(path).absoluteFile
+        runCatching { dir.mkdirs() }
+        if (!isMac && !isWindows) LinuxOpen.open(dir.path) { showFolder(dir) } else showFolder(dir)
+    }
+
+    private fun showFolder(dir: File) {
+        runCatching { Desktop.getDesktop().open(dir) }
     }
 
     override fun openTextFile(done: (String?) -> Unit) {
