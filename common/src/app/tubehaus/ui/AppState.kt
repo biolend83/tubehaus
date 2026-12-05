@@ -34,7 +34,8 @@ sealed interface Screen {
     data class Search(val query: String = "") : Screen
     data class Watch(val id: String) : Screen
     data class Channel(val id: String, val name: String = "") : Screen
-    data class Playlist(val id: String, val title: String = "") : Screen
+    /** [seed]: a Mix's video (engine.Playlist.seed), which YouTube needs to list it */
+    data class Playlist(val id: String, val title: String = "", val seed: String = "") : Screen
     /** a list kept on this device: "wl", "likes" or one of your playlists (HP...) */
     data class Local(val key: String) : Screen
     /** the subscribed channels, to remove some or all */
