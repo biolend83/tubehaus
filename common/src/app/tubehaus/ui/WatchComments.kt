@@ -286,6 +286,8 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
     val played = (if (pb.list.any { it.id == cur.id }) pb.list.takeWhile { it.id != cur.id } else emptyList())
         .filter { p -> queue.none { it.id == p.id } }
     val all = played + cur + queue
+    // Settings → Display → Neon frame: the playing one in its frame of light, or (off) just tinted
+    val neon = !app.store.settings.state.collectAsState().value.noNeon
     // saved, not just remembered: the page drops the box when it scrolls it away and makes it again when it comes back
     var open by rememberSaveable { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
@@ -390,15 +392,15 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
                 var rowH by remember { mutableStateOf(1) }
                 Row(
                     Modifier.fillMaxWidth().onSizeChanged { rowH = it.height.coerceAtLeast(1) }
-                        .zIndex(if (dy != 0f) 1f else if (at == -1) -1f else 0f).graphicsLayer { translationY = dy }
+                        .zIndex(if (dy != 0f) 1f else if (at == -1 && neon) -1f else 0f).graphicsLayer { translationY = dy }
                         // the one playing: in a frame of neon light, with room round it for the frame (the picture used
-                        // to stand on its line); its glow reaches under the rows beside it
-                        .then(if (at == -1) Modifier.neonFrame(app).padding(12.dp) else Modifier),
+                        // to stand on its line), its glow reaching under the rows beside it; Neon frame off: tinted
+                        .then(if (at != -1) Modifier else if (neon) Modifier.neonFrame(app).padding(12.dp) else Modifier.background(c.primary.copy(alpha = 0.12f))),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // its number in the list, ▶ for the one playing
                     Box(Modifier.padding(start = 4.dp).width(24.dp), contentAlignment = Alignment.Center) {
-                        if (at == -1) Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp), tint = NEON_BAND)
+                        if (at == -1) Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp), tint = if (neon) NEON_BAND else c.primary)
                         else Text("${i + 1}", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1)
                     }
                     Box(Modifier.weight(1f)) {
