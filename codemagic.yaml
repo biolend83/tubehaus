@@ -1,0 +1,59 @@
+# Codemagic (Apple Silicon Mac): the same unsigned builds as .github/workflows/ios.yml and tvos.yml,
+# started by hand from the Codemagic page (no push triggers, to keep the free minutes).
+workflows:
+  ipad:
+    name: iPad (unsigned ipa)
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      java: 21
+      xcode: latest
+      vars:
+        GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx5g -Dkotlin.daemon.jvm.options=-Xmx2g
+    scripts:
+      - name: Kotlin → TubeHausKit.framework
+        script: |
+          ./gradlew :ios:linkReleaseFrameworkIosArm64 --no-configuration-cache --stacktrace
+          mkdir -p ios/build/kit && cp -R ios/build/bin/iosArm64/releaseFramework/TubeHausKit.framework ios/build/kit/
+      - name: Xcode project
+        script: |
+          command -v xcodegen || brew install xcodegen
+          cd ios/app && xcodegen generate
+      - name: Build the app (unsigned)
+        script: |
+          xcodebuild -project ios/app/TubeHaus.xcodeproj -scheme TubeHaus -sdk iphoneos -configuration Release \
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package TubeHaus.ipa
+        script: |
+          set -e
+          app=build/xcode/Build/Products/Release-iphoneos/TubeHaus.app
+          test -x "$app/TubeHaus"
+          mkdir -p out/Payload && cp -R "$app" out/Payload/
+          cd out && zip -qr TubeHaus.ipa Payload && du -h TubeHaus.ipa
+    artifacts:
+      - out/TubeHaus.ipa
+
+  appletv:
+    name: Apple TV (unsigned ipa)
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+    scripts:
+      - name: Xcode project
+        script: |
+          command -v xcodegen || brew install xcodegen
+          cd tvos && xcodegen generate
+      - name: Build the app (unsigned)
+        script: |
+          xcodebuild -project tvos/TubeHausTV.xcodeproj -scheme TubeHausTV -sdk appletvos -configuration Release \
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package TubeHaus-AppleTV.ipa
+        script: |
+          set -e
+          app=build/xcode/Build/Products/Release-appletvos/TubeHaus.app
+          test -x "$app/TubeHaus"
+          mkdir -p out/Payload && cp -R "$app" out/Payload/
+          cd out && zip -qr TubeHaus-AppleTV.ipa Payload && du -h TubeHaus-AppleTV.ipa
+    artifacts:
+      - out/TubeHaus-AppleTV.ipa
