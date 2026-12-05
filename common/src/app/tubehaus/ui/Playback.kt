@@ -66,7 +66,12 @@ class Playback(private val app: AppState) {
         else queue.firstOrNull() ?: round.firstOrNull()?.takeIf { loopList && round.size > 1 } ?: details?.related?.filterIsInstance<Video>()?.firstOrNull { !it.live && !it.short }
 
     /** the playlist or queue that was started, all of it: "Repeat playlist" (#91) starts it again after the last one */
-    private var round: List<Video> = emptyList()
+    private var round by mutableStateOf<List<Video>>(emptyList())
+    /** that list, for the watch page's list box: the videos already played in it stay there, above the one playing */
+    val list: List<Video> get() = round
+    /** that list's name (a playlist's, a Mix's), "" when it has none: a queue made by hand, a list from a page */
+    var listTitle by mutableStateOf("")
+        private set
     var loopList by mutableStateOf(false)
     /** the videos after [n]: the queue, or the whole list again when it starts over */
     private fun rest(n: Video): List<Video> =
@@ -272,11 +277,12 @@ class Playback(private val app: AppState) {
         }
     }
 
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null) {
-        openVideo(v, newQueue, startSec, asSong = false)
+    /** [title]: the name of the list [newQueue] comes from (a new list takes it; null keeps the one going on) */
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null) {
+        openVideo(v, newQueue, startSec, asSong = false, title)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
@@ -291,11 +297,13 @@ class Playback(private val app: AppState) {
         queue = (if (mine && newQueue.isEmpty()) queue else newQueue).filter { it.id != v.id }
         ownQueue = mine && queue.isNotEmpty()
         when {
-            asSong -> { round = emptyList(); loopList = false }
+            asSong -> { round = emptyList(); loopList = false; listTitle = "" }
             // going on through the same list keeps all of it; another list replaces it
-            !mine && newQueue.isNotEmpty() -> if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) round = listOf(v) + queue
+            !mine && newQueue.isNotEmpty() ->
+                if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) { round = listOf(v) + queue; listTitle = title ?: "" }
+                else if (title != null) listTitle = title
             mine -> if (round.none { it.id == v.id }) round = listOf(v) + queue else round = round + queue.filter { q -> round.none { it.id == q.id } }
-            round.none { it.id == v.id } -> { round = emptyList(); loopList = false }
+            round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
         details = null

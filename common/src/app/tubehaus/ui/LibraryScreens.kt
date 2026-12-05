@@ -682,8 +682,8 @@ fun LocalListScreen(app: AppState, key: String) {
         ListHeader(
             cover = if (app.store.settings.value.hideThumbs) "" else all.firstOrNull()?.thumb ?: "",
             title = title, line = line, enabled = videos.isNotEmpty(),
-            play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
-            shuffle = { videos.shuffled().let { s -> s.firstOrNull()?.let { app.watch(it, s.drop(1)) } } },
+            play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1), title) } },
+            shuffle = { videos.shuffled().let { s -> s.firstOrNull()?.let { app.watch(it, s.drop(1), title) } } },
             panel = panel,
         ) {
             if (all.size > 1) Box {

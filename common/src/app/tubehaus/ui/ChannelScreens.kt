@@ -497,8 +497,8 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                 title = head?.title ?: title,
                 line = listOf(head?.author ?: "", head?.countText ?: "").filter { it.isNotEmpty() }.joinToString(" · "),
                 enabled = videos.isNotEmpty(),
-                play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
-                shuffle = { val s = videos.shuffled(); app.watch(s[0], s.drop(1)) },
+                play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1), head?.title ?: title) } },
+                shuffle = { val s = videos.shuffled(); app.watch(s[0], s.drop(1), head?.title ?: title) },
                 panel = panel,
             ) {
                     PillButton(tr("Save to library"), Sym.LibraryAdd.outline, height = 36.dp, enabled = videos.isNotEmpty()) {
