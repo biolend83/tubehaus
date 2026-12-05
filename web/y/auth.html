@@ -103,19 +103,20 @@
       return s || v;
     } catch { return v; }
   })();
-  // the code out of the address bar and this page's history entry, once sessionStorage has it
-  const dropInvite = () => {
-    if (!kept) return;
+  // the code in the address bar and this page's history entry (as a link's #invite=), or none there
+  const urlInvite = (c) => {
     try {
       const u = new URL(location.href), h = new URLSearchParams(u.hash.slice(1));
       u.searchParams.delete("invite");
-      if (h.has("invite")) {
-        h.delete("invite");
+      if (c || h.has("invite")) {
+        if (c) h.set("invite", c); else h.delete("invite");
         u.hash = h.toString();
       }
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
     } catch { }
   };
+  // the code out of the address bar, once sessionStorage has it
+  const dropInvite = () => { if (kept) urlInvite(""); };
   // the language comes first, like in the app: saved in the same settings, so the app follows it
   const setLang = (c) => {
     let s = {};
@@ -163,7 +164,19 @@
   $("i").value = invite;
   const other = document.createElement("a");
   // (sessionStorage carries the invite to the other page; only without it does the link)
-  other.href = (signup ? "/login" : "/signup") + q + (invite && !kept ? "#invite=" + encodeURIComponent(invite) : "");
+  const otherTo = (c) => (signup ? "/login" : "/signup") + q + (c && !kept ? "#invite=" + encodeURIComponent(c) : "");
+  other.href = otherTo(invite);
+  // a code typed in or changed is kept the same way (for a language picked and the other page), an emptied field
+  // keeps none; without sessionStorage the address carries it, as a link's does
+  $("i").addEventListener("input", () => {
+    const c = $("i").value.trim();
+    try {
+      if (c) sessionStorage.setItem(INVITE, c); else sessionStorage.removeItem(INVITE);
+      kept = true;
+      dropInvite();                      // (a link's code no longer in the address, where a reload would take it)
+    } catch { kept = false; urlInvite(c); }
+    other.href = otherTo(c);
+  });
   other.textContent = signup ? $t("로그인") : $t("계정 만들기");
   $("switch").append(signup ? $t("이미 계정이 있나요?") : $t("계정이 없나요?"), " ", other);
   // HT_INVITE_ONLY: whether the invite still works is asked as soon as there is one (from the link, or typed in:
@@ -222,24 +235,34 @@
   $("i").addEventListener("blur", () => checkInvite());
   // Enter while the button is off (no form is sent then): say why now instead of after the pause
   $("f").addEventListener("keydown", (e) => { if (e.key === "Enter" && blocked && timer) checkInvite(); });
+  // the sign-up's answers when the invite is missing or doesn't work (auth_signup)
+  const INVITE_REFUSED = ["You need an invite to make an account here", "That invite doesn't work. It may have expired or been used up"];
   $("f").onsubmit = async (e) => {
     e.preventDefault();
     if (blocked) return;
     $("go").disabled = true;
     $("err").textContent = "";
+    let refused = false;
     try {
       const r = await fetch(signup ? "/api/p/auth/signup" : "/api/p/auth/login", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: $("u").value, password: $("p").value, website: $("w").value, ...(signup ? { invite: $("i").value } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error($tMsg(d.error || String(r.status)));
+      if (!r.ok) {
+        refused = signup && r.status === 403 && INVITE_REFUSED.includes(d.error);
+        throw new Error($tMsg(d.error || String(r.status)));
+      }
       dropInvite();
       try { sessionStorage.removeItem(INVITE); } catch { }
       location.replace(new URL(back, location.origin).href);
     } catch (ex) {
       $("err").textContent = ex.message;
       $("go").disabled = false;
+      if (refused && !gate) {             // a page from before the first account: the code field after all
+        gate = true;
+        $("iv").hidden = false;
+      }
       if (gate && signup) {               // the invite may have stopped working since it was checked
         known.clear();
         checkInvite();

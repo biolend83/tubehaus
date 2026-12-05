@@ -89,6 +89,9 @@
   };
   let adminPw = "";     // the settings password: kept only in this page's memory, never in storage
   const shown = new Set();   // the invites whose code, link and QR are open on the list (by id): only in this page
+  // making, revoking and removing invites each answer with the whole list, and the answers may come back out of
+  // order: only one to a later request than the list shown is drawn
+  let invAsked = 0, invDrawn = 0;
   const call = async (path, body) => {
     const pw = adminPw;
     const r = await fetch(path, {
@@ -341,6 +344,13 @@
       $("inv-list").innerHTML = rows.length ? rows.map(row).join("") : `<p class="hint">${$t("아직 초대가 없어요")}</p>`;
       $("inv-ended").hidden = !rows.some((r) => r.state !== "ok");
     };
+    // the list from answer n, unless one to a later request is shown already
+    const drawAnswer = (n, next) => {
+      if (n <= invDrawn) return;
+      invDrawn = n;
+      drawList(next);
+    };
+    invDrawn = invAsked;       // (this list is newer than any answer still on its way)
     // the clipboard API needs HTTPS, which a home server on its LAN address often isn't: then the old way
     const copy = async (text, done, field, status) => {
       let ok = false;
@@ -371,10 +381,11 @@
       $("inv-make").disabled = true;
       $("inv-err").textContent = "";
       try {
-        const d = await call("/api/p/server/invites", { label: $("inv-label").value, hours: Number($("inv-hours").value), uses: Number($("inv-uses").value) || 0 });
-        $("inv-label").value = "";
+        const note = $("inv-label").value, n = ++invAsked;
+        const d = await call("/api/p/server/invites", { label: note, hours: Number($("inv-hours").value), uses: Number($("inv-uses").value) || 0 });
+        if ($("inv-label").value === note) $("inv-label").value = "";   // (not a note written meanwhile)
         shown.add(d.id);           // the new one opened right away, ready to copy or scan
-        drawList(d.invites);
+        drawAnswer(n, d.invites);
         const el = $("inv-list").querySelector(`[data-id="${CSS.escape(d.id)}"]`);
         if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
       } catch (ex) {
@@ -407,9 +418,10 @@
       b.disabled = true;
       $("inv-err").textContent = "";
       try {
+        const n = ++invAsked;
         const d = await call("/api/p/server/invites/revoke", { id });
         shown.delete(id);
-        drawList(d.invites);
+        drawAnswer(n, d.invites);
       } catch (ex) {
         $("inv-err").textContent = ex.message;
         b.disabled = false;

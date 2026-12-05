@@ -314,12 +314,9 @@ def auth_signup(b, ip):
         users[user] = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time())}
         jsave(USERS, users)
         os.chmod(USERS, 0o600)
-        if ikey:
-            # used up only now that the account is there; it is, even when invites.json can't be written
-            try:
-                _invite_use_locked(ikey, time.time())
-            except OSError:
-                log("auth", "invite not marked used", every=0)
+        # used up only now that the account is there; when invites.json can't be written, the account goes again
+        if ikey and not _invite_use_or_undo_locked(ikey, users, user):
+            return 500, {"error": "Could not create the account"}
     if first:
         _take_shared_library(user)
     log("auth", "new account (invite)" if ikey else "new account", every=0)

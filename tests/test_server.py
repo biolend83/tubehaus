@@ -1372,6 +1372,45 @@ class Invites(unittest.TestCase):
         self.assertEqual(len(self.listed()), 1)
         self.assertEqual(self.sso("boss-at-idp")[0], "boss")
 
+    def unwritable_invites(self):
+        """invites.json can't be written (a full disk) while the returned context is entered; what is logged is kept"""
+        import contextlib
+        from unittest import mock
+
+        def fail(d):
+            raise OSError("No space left on device")
+        self.logged = []
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(ts, "_invites_save_locked", fail))
+        stack.enter_context(mock.patch.object(ts, "log", lambda tag, msg, *a, **k: self.logged.append(msg)))
+        return stack
+
+    def test_an_invite_that_cant_be_marked_used_makes_no_account(self):
+        self.sign("boss")
+        code = self.make()
+        with self.unwritable_invites():
+            self.assertEqual(self.sign("kid_one", code), (500, {"error": "Could not create the account"}))
+        self.assertEqual(sorted(ts.jload(ts.USERS, {})), ["boss"])          # the new account went again
+        self.assertEqual(os.stat(ts.USERS).st_mode & 0o777, 0o600)
+        self.assertEqual(self.states(), [("ok", 0, 1)])                     # and the invite still works
+        self.assertTrue(self.logged)
+        self.assertFalse([m for m in self.logged if "kid_one" in m or code[-4:] in m])   # no names or codes
+        self.assertEqual(self.sign("kid_one", code)[0], 200)
+        self.assertEqual(self.states(), [("used", 1, 1)])
+
+    def test_sso_with_an_invite_that_cant_be_marked_used_makes_no_account(self):
+        self.sign("boss")
+        code = self.make()
+        with self.unwritable_invites():
+            with self.assertRaises(ValueError) as e:
+                self.sso("second", invite=code)
+        self.assertNotIsInstance(e.exception, ts.InviteError)              # a failed sign-in, not a missing invite
+        self.assertEqual(sorted(ts.jload(ts.USERS, {})), ["boss"])
+        self.assertEqual(self.states(), [("ok", 0, 1)])
+        self.assertFalse([m for m in self.logged + [str(e.exception)] if "sso_second" in m or code[-4:] in m])
+        self.assertEqual(self.sso("second", invite=code)[0], "sso_second")
+        self.assertEqual(self.states(), [("used", 1, 1)])
+
     def http(self, method, path, body=None, user=None, headers=None):
         import http.client
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)

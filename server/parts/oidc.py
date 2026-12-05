@@ -157,12 +157,10 @@ def oidc_finish(q, bound=""):
             users[user] = {"salt": "", "hash": "", "gen": 1, "created": int(time.time()), "oidc": key}
             jsave(USERS, users)
             os.chmod(USERS, 0o600)
+            # used up only now; when invites.json can't be written, the account goes again and the sign-in fails
+            if ikey and not _invite_use_or_undo_locked(ikey, users, user):
+                raise ValueError("the invite couldn't be marked used")
             made = True
-            if ikey:
-                try:
-                    _invite_use_locked(ikey, time.time())
-                except OSError:
-                    log("auth", "invite not marked used", every=0)
         gen = users[user].get("gen", 1)
     if made:
         if first:

@@ -6,8 +6,9 @@
 # and nothing else ever returns it), its last 4 characters, a note, an expiry and how many accounts it may make.
 # Invites made by the first build of this have no code stored: they still work and can be revoked, but not shown.
 # A sign-up checks the invite before anything else and uses it up after the account is written, all under auth_lk,
-# so a single-use code can't make two accounts. Used up and expired invites stay on the list, marked so, for
-# INVITE_KEEP_DAYS after they ended; at most INVITE_MAX_KEPT are kept in all (the oldest ended ones go first).
+# so a single-use code can't make two accounts (and when it can't be marked used, the account is taken back out).
+# Used up and expired invites stay on the list, marked so, for INVITE_KEEP_DAYS after they ended; at most
+# INVITE_MAX_KEPT are kept in all (the oldest ended ones go first).
 # The sign-up page asks invite_check (POST /api/p/auth/invite) as soon as it has a code, so a used up or expired one
 # is said at once; that answer is the state alone and only a hint, the sign-up checks again.
 INVITES = f"{STATE}/invites.json"
@@ -107,6 +108,24 @@ def _invite_use_locked(key, now):
         if v["used"] >= int(v["max"]):
             v["done"] = int(now)
     _invites_save_locked(_invites_tidy(d, now))
+
+
+def _invite_use_or_undo_locked(key, users, user):
+    """the invite of the account just written used up. When invites.json can't be written, that account is taken
+    out again, so no account leaves its invite open for another: False then (the sign-up failed). Only with auth_lk held"""
+    try:
+        _invite_use_locked(key, time.time())
+        return True
+    except OSError:
+        pass
+    users.pop(user, None)
+    try:
+        jsave(USERS, users)
+        os.chmod(USERS, 0o600)
+        log("auth", "invite not marked used: the new account was taken back", every=0)
+    except OSError:
+        log("auth", "invite not marked used, and the new account couldn't be taken back", every=0)
+    return False
 
 
 def invite_check(code):
