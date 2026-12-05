@@ -223,6 +223,16 @@ def code_decide(what, c, user, ip):
     return 404, {"error": CODE_WRONG}
 
 
+def app_poll(c, ip):
+    """the apps' GET /api/p/auth/app/poll, where only wrong codes count and only wrong codes are refused: a code that
+    exists is always answered, so misses from an address an app shares (a proxy in front, a CGNAT) never hold it
+    back. Which codes exist can be asked anyway, and 2^40 of them with at most 2000 alive leaves nothing to find"""
+    st, d = app_pair_poll(c)
+    if st == 404 and _too_many("apppollmiss:" + _net_key(ip), 120, 600):
+        return 429, {"error": CODE_TOO_MANY}
+    return st, d
+
+
 def code_route(h, p, body):
     """POST /api/p/auth/code/<start|poll|cancel|look|allow|deny> for the handler h"""
     what = p.rsplit("/", 1)[-1]

@@ -337,7 +337,7 @@ class H(BaseHTTPRequestHandler):
         if self.cross_site(p) or self.needs_sign_in(p):
             return
         if ACCOUNTS and p.endswith("/api/p/auth/app/poll"):
-            return self.send(*app_pair_poll(self.qs().get("c", "")))
+            return self.send(*app_poll(self.qs().get("c", ""), self.client_ip()))
         if ACCOUNTS and p.endswith("/api/p/auth/app"):
             return self.app_page()
         if p.endswith("/api/p/auth/me"):
@@ -585,7 +585,9 @@ class H(BaseHTTPRequestHandler):
         if ACCOUNTS and p.endswith("/api/p/auth/app/start"):
             if _too_many("app:" + self.client_ip(), 20, 600):
                 return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
-            c = app_pair_start(body.get("name"))
+            c = app_pair_start(body.get("name"), self.client_ip())
+            if not c:
+                return self.send(503, {"error": CODE_BUSY})
             return self.send(200, {"code": c, "path": "/api/p/auth/app?c=" + c})
         if ACCOUNTS and p.endswith("/api/p/auth/app/allow"):
             c = (urllib.parse.parse_qs(body_bytes.decode("utf-8", "replace")).get("c") or [""])[0]

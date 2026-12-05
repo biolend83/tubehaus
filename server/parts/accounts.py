@@ -86,15 +86,18 @@ app_lock = threading.Lock()
 APP_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
-def app_pair_start(name):
-    code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
+def app_pair_start(name, ip=None):
+    """a new code, or None when 2000 are waiting: never cleared, so a flood can't end the ones people are typing"""
     now = time.time()
     with app_lock:
         for k in [k for k, v in app_pairs.items() if v["exp"] < now]:
             del app_pairs[k]
-        if len(app_pairs) > 2000:
-            app_pairs.clear()
-        app_pairs[code] = {"exp": now + 600, "user": None, "gen": None,
+        if len(app_pairs) >= 2000:
+            return None
+        code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
+        while code in app_pairs or code in sign_codes:      # (signin_codes: /activate looks in both)
+            code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
+        app_pairs[code] = {"exp": now + 600, "t0": now, "ip": ip, "user": None, "gen": None,
                            "name": re.sub(r"[^\w .()'-]", "", str(name or ""))[:40] or "an app"}
     return code
 
@@ -124,7 +127,9 @@ def app_pair_page(c, user, done=False):
     c, v = _app_code(c)
     if not v:
         msg, form = "This code has expired. Start again in the app.", ""
-    elif done:
+    elif v["user"] and v["user"] != user:
+        msg, form = "This code has already been used.", ""
+    elif done or v["user"] == user:
         msg, form = "Done: the app is signed in. You can close this page.", ""
     else:
         msg = f"Sign in TubeHaus on <b>{_h.escape(v['name'])}</b> as <b>{_h.escape(user)}</b>?"
@@ -139,11 +144,14 @@ def app_pair_page(c, user, done=False):
 
 
 def app_pair_allow(c, user):
+    """the first Allow stands: nobody can take over a code someone else allowed (and pull the app into their account)"""
     c, v = _app_code(c)
     if not v:
         return False
     gen = int(jload(USERS, {}).get(user, {}).get("gen", 1))
     with app_lock:
+        if v["user"]:
+            return v["user"] == user
         v.update(user=user, gen=gen)
     return True
 

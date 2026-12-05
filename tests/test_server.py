@@ -4310,6 +4310,62 @@ class CodeSignIn(unittest.TestCase):
         self.assertEqual(self.decide("deny", code), (200, {"ok": True, "kind": "app"}))
         self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + code)[0], 404)    # to the app: expired
 
+    def test_the_first_allow_of_an_app_code_stands(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        self.assertTrue(ts.app_pair_allow(code, "alice"))
+        self.assertFalse(ts.app_pair_allow(code, "bob"))                   # nobody can take it over
+        self.assertTrue(ts.app_pair_allow(code, "alice"))                  # the same Allow twice is fine
+        self.assertIn("already been used", ts.app_pair_page(code, "bob"))
+        self.assertIn("Done", ts.app_pair_page(code, "alice"))
+        # the page's own form, as bob
+        st, page, _, _ = self.http("POST", "/api/p/auth/app/allow", raw="c=" + code, jar=self.phone("bob"),
+                                   headers={"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(st, 200)
+        self.assertIn(b"already been used", page)
+        st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + code)
+        self.assertEqual((st, d["user"]), (200, "alice"))
+
+    def test_a_full_list_of_app_codes_refuses_new_ones_and_keeps_the_waiting(self):
+        far = time.time() + 600
+        for i in range(2000):
+            ts.app_pairs["W%07d" % i] = {"exp": far, "t0": far - 600, "ip": None, "user": None, "gen": None, "name": "an app"}
+        st, d, _, _ = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})
+        self.assertEqual((st, d), (503, {"error": ts.CODE_BUSY}))
+        self.assertEqual(len(ts.app_pairs), 2000)                           # nothing was cleared
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=W0000007")[:2], (200, {"waiting": True}))
+        ts.app_pairs["W0000001"]["exp"] = time.time() - 1                   # an expired one makes room
+        self.assertEqual(self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[0], 200)
+
+    def test_app_codes_never_take_a_waiting_sign_in_code(self):
+        from unittest import mock
+        ts.sign_codes["ABCD2345"] = {"exp": time.time() + 600}
+        with mock.patch.object(ts.secrets, "choice", side_effect=list("ABCD2345") + list("ABCD2346")):
+            self.assertEqual(ts.app_pair_start("Pixel TV"), "ABCD2346")
+
+    def test_app_polls_for_wrong_codes_are_limited_and_waiting_ones_never(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        poll = lambda c, ip="192.168.1.20": self.http("GET", "/api/p/auth/app/poll?c=" + c, headers={"X-Forwarded-For": ip})[0]
+        self.assertEqual({poll(code) for _ in range(150)}, {200})           # a waiting app asks as often as it likes
+        self.assertEqual({poll("WRONG%03d" % i) for i in range(120)}, {404})
+        self.assertEqual(poll("WRONG999"), 429)
+        self.assertEqual(poll(code), 200)                                   # misses never hold back a waiting app
+        self.assertTrue(ts.app_pair_allow(code, "alice"))
+        st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + code, headers={"X-Forwarded-For": "192.168.1.20"})
+        self.assertEqual((st, d["user"]), (200, "alice"))                   # nor an allowed one
+        self.assertEqual(poll("WRONG998"), 429)
+        self.assertEqual(poll("WRONG999", "192.168.1.21"), 404)             # another address isn't held back
+
+    def test_look_at_an_app_code_shows_its_age_and_network(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"}, headers={"X-Forwarded-For": "192.168.1.20"})[1]["code"]
+        self.assertEqual(ts.app_pairs[code]["ip"], "192.168.1.20")
+        st, d = self.decide("look", code)
+        self.assertEqual((st, d["near"], d["age"]), (200, True, 0))
+        ts.app_pairs[code]["t0"] -= 300
+        st, d = self.decide("look", code, ip="8.8.8.8")
+        self.assertEqual((st, d["near"]), (200, False))
+        self.assertGreaterEqual(d["age"], 300)
+        self.assertNotIn("192.168", json.dumps(d))                          # never an address
+
     def test_device_and_network(self):
         dev = ts._device_of
         self.assertEqual(dev(self.TV_UA), ["tv", "Samsung TV", "Safari"])
