@@ -425,6 +425,13 @@ private fun startApp() {
             for (x in extras) x.state.playback.close()
             state.playback.close()
             state.store.flush()
+            // nothing more is written from here: a TubeHaus opened again right away starts as usual, instead of
+            // asking this one, on its way out, to show its window
+            SingleInstance.release()
+            // the windows go at once. mpv takes a second or two to let go of its threads below (it waits for its audio
+            // output and the stream it reads), and the window stood on screen, frozen, all that time
+            for (x in extras) x.platform.frame?.isVisible = false
+            platform.frame?.isVisible = false
             // mpv lets go of its threads and the video drivers off the window's thread, a few seconds at most:
             // on Linux it could hold the window for 20 s and then crash while the window still drew (#212)
             val players = extras.map { it.platform.mpv } + platform.mpv
@@ -473,8 +480,11 @@ private fun startApp() {
             x.platform.window = xs
             AppWindow(x.state, x.platform, xs, x.video.title.ifEmpty { "TubeHaus" }, onQuit = quit) {
                 x.state.playback.close()
-                x.platform.mpv.shutdown()
-                extras.remove(x)
+                // gone at once; its player lets go behind it (a second or two, which held every window still), and
+                // only then the window it draws into
+                x.platform.frame?.isVisible = false
+                Thread { runCatching { x.platform.mpv.shutdown() }; java.awt.EventQueue.invokeLater { extras.remove(x) } }
+                    .apply { isDaemon = true; start() }
             }
             androidx.compose.runtime.LaunchedEffect(x) { x.state.watch(x.video, x.queue) }
         }
