@@ -21,6 +21,35 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -106,70 +135,12 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
 internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.dp, heading: Boolean = false) {
     val pb = app.playback
     val queue = pb.queue
-    if (queue.isNotEmpty()) {
-        item {
-            var saving by remember { mutableStateOf(false) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    SectionTitle(tr("Up next"))
-                    // how many and how long, as YouTube's queue says it
-                    val total = queue.sumOf { it.lengthSec.coerceAtLeast(0) }
-                    Text(tr("{n} videos").replace("{n}", "${queue.size}") + (if (total > 0) " · " + duration(total) else ""),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp))
-                }
-                // "Repeat playlist" (#91): after the last video the list starts again
-                IconButton(onClick = { pb.loopList = !pb.loopList }) {
-                    Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"),
-                        tint = if (pb.loopList) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (queue.size > 1) IconButton(onClick = { pb.shuffleQueue() }) {
-                    Icon(Sym.Shuffle.outline, tr("Shuffle"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                // keep it: the queue as a playlist of your own
-                IconButton(onClick = { saving = true }) { Icon(Sym.LibraryAdd.outline, tr("Save as playlist"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (pb.ownQueue) IconButton(onClick = { pb.clearQueue(); app.toast(tr("Queue cleared")) }, modifier = Modifier.padding(end = 4.dp)) {
-                    Icon(Sym.Close.outline, tr("Clear queue"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (saving) NameDialog(tr("Save as playlist"), pb.video?.title?.take(60) ?: "", { saving = false }) { name ->
-                val list = listOfNotNull(pb.video) + queue.filter { it.id != pb.video?.id }
-                val id = app.store.newPlaylist(name, list.firstOrNull())
-                for (v in list.drop(1)) app.store.setInList(id, v, true)
-                saving = false
-                app.toast(tr("Saved to your playlists"), tr("Open")) { app.go(Screen.Local(id)) }
-            }
-        }
-        items(queue, key = { "q" + it.id }) { v ->
-            // the handle at the end drags a video to another place in the queue (#85); the menu moves it one step
-            val at = queue.indexOfFirst { it.id == v.id }
-            var dy by remember(v.id) { mutableStateOf(0f) }
-            var rowH by remember { mutableStateOf(1) }
-            Row(
-                Modifier.fillMaxWidth().onSizeChanged { rowH = it.height.coerceAtLeast(1) }
-                    .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) {
-                    VideoRow(v, app, extra = listOfNotNull(
-                        (tr("Move up") to { pb.moveInQueue(v, at - 1) }).takeIf { at > 0 },
-                        (tr("Move down") to { pb.moveInQueue(v, at + 1) }).takeIf { at < queue.lastIndex },
-                        tr("Remove from queue") to { pb.unqueue(v) },
-                    ), thumbWidth = minOf(thumb, 168.dp)) { pb.open(v, queue.dropWhile { it.id != v.id }.drop(1)); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
-                }
-                if (queue.size > 1) Icon(Sym.DragHandle.outline, tr("Move up") + " / " + tr("Move down"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(44.dp).padding(10.dp).pointerInput(v.id, at, queue.size) {
-                        detectVerticalDragGestures(
-                            onDragEnd = { val to = at + kotlin.math.round(dy / rowH).toInt(); dy = 0f; if (to != at) pb.moveInQueue(v, to) },
-                            onDragCancel = { dy = 0f },
-                        ) { ch, d -> ch.consume(); dy += d }
-                    })
-            }
-        }
-    }
+    // the list that is playing (a playlist, a Mix, your queue) gets a box of its own above the related videos
+    val boxed = queue.isNotEmpty() || pb.list.size > 1 && pb.list.any { it.id == pb.video?.id }
+    if (boxed) item(key = "list") { ListBox(app, thumb, if (big) 360.dp else 520.dp) }
     if (app.store.settings.value.hideRelated) return
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
-    if (heading && queue.isEmpty()) item(key = "upnext") { SectionTitle(tr("Up next")) }
+    if (heading && !boxed) item(key = "upnext") { SectionTitle(tr("Up next")) }
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
     val hidden = app.store.taste.value.hiddenChannels.toSet()
     items(d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
@@ -272,3 +243,282 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
 
 
 // ---------------------------------------------------------------------- the phone's watch sheet
+
+/** a header icon with its [name] on hover (a long press on a touch screen) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Named(name: String, content: @Composable () -> Unit) {
+    TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(name) } }, rememberTooltipState()) { content() }
+}
+
+/**
+ * The list that is playing, in a box of its own at the top of the side list, as YouTube shows a playlist or Mix
+ * beside the video: its name, where in it you are, the videos already played above the one playing (marked ▶) and
+ * the ones still to come, scrolling inside the box. The related videos follow below it, so the two don't mix.
+ * The header folds the box away (it then says what plays next).
+ */
+@Composable
+private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
+    val pb = app.playback
+    val cur = pb.video ?: return
+    val queue = pb.queue
+    val c = MaterialTheme.colorScheme
+    // played: the list's videos before the one playing that aren't to come again
+    val played = (if (pb.list.any { it.id == cur.id }) pb.list.takeWhile { it.id != cur.id } else emptyList())
+        .filter { p -> queue.none { it.id == p.id } }
+    val all = played + cur + queue
+    // saved, not just remembered: the page drops the box when it scrolls it away and makes it again when it comes back
+    var open by rememberSaveable { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {
+        // the header in a box colour of its own (the description's), as YouTube's: it sets the box apart from the page
+        Row(Modifier.fillMaxWidth().background(c.surfaceContainer).clickable { open = !open }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(pb.listTitle.ifEmpty { tr(if (pb.ownQueue) "Queue" else "Up next") }, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // where you are and how long it all is, as YouTube's box says it; folded: what plays next
+                val total = all.sumOf { it.lengthSec.coerceAtLeast(0) }
+                val where = "${played.size + 1} / ${all.size}" + (if (total > 0) " · " + duration(total) else "")
+                Text(if (open) where else queue.firstOrNull()?.let { tr("Next") + ": " + it.title } ?: where,
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (open) {
+                // "Reset": back to the video playing, scrolled to as a new one is (it near the top, the one before it
+                // in view); the list may have been scrolled far from it. The video goes on as it is
+                Named(tr("Reset")) {
+                    IconButton(onClick = { scope.launch { state.animateScrollToItem((played.size - 1).coerceAtLeast(0)) } }) {
+                        Icon(Sym.Refresh.outline, tr("Reset"), tint = c.onSurfaceVariant)
+                    }
+                }
+                // "Repeat playlist" (#91): after the last video the list starts again
+                Named(tr("Repeat playlist")) {
+                    IconButton(onClick = { pb.loopList = !pb.loopList }) {
+                        Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"),
+                            tint = if (pb.loopList) c.primary else c.onSurfaceVariant)
+                    }
+                }
+                if (queue.size > 1) Named(tr("Shuffle")) {
+                    IconButton(onClick = { pb.shuffleQueue() }) { Icon(Sym.Shuffle.outline, tr("Shuffle"), tint = c.onSurfaceVariant) }
+                }
+                // keep it: the list as a playlist of your own
+                Named(tr("Save as playlist")) {
+                    IconButton(onClick = { saving = true }) { Icon(Sym.LibraryAdd.outline, tr("Save as playlist"), tint = c.onSurfaceVariant) }
+                }
+                if (pb.ownQueue) Named(tr("Clear queue")) {
+                    IconButton(onClick = { pb.clearQueue(); app.toast(tr("Queue cleared")) }) {
+                        Icon(Sym.Close.outline, tr("Clear queue"), tint = c.onSurfaceVariant)
+                    }
+                }
+            }
+            Icon(if (open) Sym.KeyboardArrowUp.outline else Sym.KeyboardArrowDown.outline, null,
+                Modifier.padding(start = 4.dp, end = 12.dp).size(24.dp), tint = c.onSurfaceVariant)
+        }
+        if (saving) NameDialog(tr("Save as playlist"), pb.listTitle.ifEmpty { cur.title }.take(60), { saving = false }) { name ->
+            val id = app.store.newPlaylist(name, all.firstOrNull())
+            for (v in all.drop(1)) app.store.setInList(id, v, true)
+            saving = false
+            app.toast(tr("Saved to your playlists"), tr("Open")) { app.go(Screen.Local(id)) }
+        }
+        if (!open) return@Column
+        // a new video playing: it comes near the top, with the one before it still in view; only then, so the
+        // box coming back into view keeps the place it was scrolled to
+        var placedFor by rememberSaveable { mutableStateOf("") }
+        LaunchedEffect(cur.id) {
+            if (placedFor != cur.id) { state.scrollToItem((played.size - 1).coerceAtLeast(0)); placedFor = cur.id }
+        }
+        val latch = LocalWheelLatch.current
+        val up = remember { NestedScrollDispatcher() }
+        val wheel = remember(latch) { object : NestedScrollConnection {
+            // the page has the wheel (the box slid under a pointer that stayed still): the page moves, not the box
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (latch?.box != false) return Offset.Zero
+                up.dispatchPostScroll(Offset.Zero, available, source)
+                return available
+            }
+            // the box has the wheel: what is left at its end stops here instead of moving the page
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+                if (latch?.box == true) available else Offset.Zero
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+                if (latch?.box == true) available else Velocity.Zero
+        } }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = maxHeight).nestedScroll(wheel, up).let { m ->
+            if (latch == null) m else m.pointerInput(latch) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        if (e.type != PointerEventType.Scroll) continue
+                        val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                        if (dy == 0f) continue
+                        val can = if (dy > 0) state.canScrollForward else state.canScrollBackward
+                        // the wheel is free and the pointer is on the box: the box takes it if it can go that way
+                        if (latch.choosing) { latch.box = can; latch.choosing = false }
+                        // the box has it and is at its end: nothing moves until the pointer moves
+                        if (latch.box == true && !can) e.changes.forEach { it.consume() }
+                    }
+                }
+            }
+        }.scrollBar(state), state = state, contentPadding = PaddingValues(end = BAR_ROOM)) {
+            itemsIndexed(all, key = { i, v -> "$i/" + v.id }) { i, v ->
+                // where in the queue: -1 is the one playing, below that the played ones
+                val at = i - played.size - 1
+                // the handle at the end drags a video to another place in the queue (#85); the menu moves it one step
+                var dy by remember(v.id) { mutableStateOf(0f) }
+                var rowH by remember { mutableStateOf(1) }
+                Row(
+                    Modifier.fillMaxWidth().onSizeChanged { rowH = it.height.coerceAtLeast(1) }
+                        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy }
+                        .background(if (at == -1) c.primary.copy(alpha = 0.12f) else Color.Transparent),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // its number in the list, ▶ for the one playing
+                    Box(Modifier.padding(start = 4.dp).width(24.dp), contentAlignment = Alignment.Center) {
+                        if (at == -1) Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp), tint = c.primary)
+                        else Text("${i + 1}", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1)
+                    }
+                    Box(Modifier.weight(1f)) {
+                        VideoRow(v, app, extra = if (at < 0) emptyList() else listOfNotNull(
+                            (tr("Move up") to { pb.moveInQueue(v, at - 1) }).takeIf { at > 0 },
+                            (tr("Move down") to { pb.moveInQueue(v, at + 1) }).takeIf { at < queue.lastIndex },
+                            tr("Remove from queue") to { pb.unqueue(v) },
+                        ), thumbWidth = minOf(thumb, 120.dp)) {
+                            when {
+                                at == -1 -> {}
+                                // a played one again: the list goes on from it
+                                at < -1 -> { pb.open(v, all.drop(i + 1)); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
+                                else -> { pb.open(v, queue.dropWhile { it.id != v.id }.drop(1)); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
+                            }
+                        }
+                    }
+                    if (at >= 0 && queue.size > 1) Icon(Sym.DragHandle.outline, tr("Move up") + " / " + tr("Move down"), tint = c.onSurfaceVariant,
+                        modifier = Modifier.size(44.dp).padding(10.dp).pointerInput(v.id, at, queue.size) {
+                            detectVerticalDragGestures(
+                                onDragEnd = { val to = at + kotlin.math.round(dy / rowH).toInt(); dy = 0f; if (to != at) pb.moveInQueue(v, to) },
+                                onDragCancel = { dy = 0f },
+                            ) { ch, d -> ch.consume(); dy += d }
+                        })
+                    else Spacer(Modifier.width(8.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Which list the mouse wheel moves while the list box is on the watch page, decided as a browser does: whatever
+ * the pointer was over when it last moved. It keeps the wheel until the pointer moves again, so the box's list
+ * stops at its end instead of handing the wheel to the page, and a page scrolled under a still pointer keeps the
+ * wheel when the box slides under it. After a real move the next wheel turn chooses again: the box when the
+ * pointer is on it and its list can still go that way, otherwise the page.
+ */
+internal class WheelLatch {
+    /** true: the box has the wheel; false: the page; null: the next wheel turn chooses */
+    var box: Boolean? = null
+    /** this wheel turn chooses (the box, if the pointer is on it, makes the choice) */
+    var choosing = false
+    /** where the pointer was when the wheel was given */
+    var at = Offset.Unspecified
+}
+
+internal val LocalWheelLatch = staticCompositionLocalOf<WheelLatch?> { null }
+
+/** on the watch page's root, which doesn't move: a real pointer move frees the wheel; a free wheel turn goes to the page
+ *  unless the list box under the pointer takes it (it hears the turn after this) */
+internal fun Modifier.wheelLatch(latch: WheelLatch) = pointerInput(latch) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            val p = e.changes.firstOrNull()?.position ?: continue
+            when (e.type) {
+                // when the page moves under a still pointer Compose repeats the pointer's place: only a real move counts
+                PointerEventType.Move -> if (latch.box != null && latch.at.isSpecified && (p - latch.at).getDistance() > 4.dp.toPx()) latch.box = null
+                PointerEventType.Scroll -> {
+                    latch.choosing = latch.box == null
+                    if (latch.choosing) { latch.box = false; latch.at = p }
+                }
+                else -> {}
+            }
+        }
+    }
+}
+
+/** the strip at a list's right edge that [scrollBar] uses: the rows leave it free */
+private val BAR_ROOM = 14.dp
+
+/** the bar's thumb, in px of the list's own height; null when the whole list fits */
+private class Bar(val top: Float, val h: Float, val view: Float, val ratio: Float)
+
+/** where the thumb is: the rows' height is taken from the ones on screen, the ends from whether the list can still go */
+private fun LazyListState.bar(height: Float, minThumb: Float): Bar? {
+    val info = layoutInfo
+    val vis = info.visibleItemsInfo
+    if (vis.isEmpty() || info.totalItemsCount == 0 || height <= 0f) return null
+    val avg = vis.sumOf { it.size }.toFloat() / vis.size
+    val total = avg * info.totalItemsCount
+    if (total <= height + 1f || !canScrollForward && !canScrollBackward) return null
+    val maxScroll = total - height
+    val h = (height * height / total).coerceIn(minOf(minThumb, height), height)
+    val top = when {
+        !canScrollBackward -> 0f
+        !canScrollForward -> height - h
+        else -> ((firstVisibleItemIndex * avg + firstVisibleItemScrollOffset) / maxScroll).coerceIn(0f, 1f) * (height - h)
+    }
+    return Bar(top, h, height, maxScroll / (height - h).coerceAtLeast(1f))
+}
+
+/**
+ * A scroll bar at the list's right edge, as YouTube's list box has: where you are in the list and how much of it
+ * shows. Drag the thumb, or click above or below it to go a screen up or down. Drawn here rather than with
+ * Compose's VerticalScrollbar, which only the desktop has (this code is the phone's too). It sits on the list
+ * itself, in the strip the rows leave free ([BAR_ROOM]), so the wheel over it still reaches the list.
+ */
+@Composable
+private fun Modifier.scrollBar(state: LazyListState): Modifier {
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var hover by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    return this
+        .pointerInput(state) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    val x = e.changes.firstOrNull()?.position?.x ?: continue
+                    hover = e.type != PointerEventType.Exit && x >= size.width - BAR_ROOM.toPx()
+                }
+            }
+        }
+        .pointerInput(state) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (down.position.x < size.width - BAR_ROOM.toPx()) return@awaitEachGesture
+                val b = state.bar(size.height.toFloat(), 32.dp.toPx()) ?: return@awaitEachGesture
+                down.consume()
+                val onThumb = down.position.y in b.top..(b.top + b.h)
+                // beside the thumb: a screen toward the click
+                if (!onThumb) scope.launch { state.scrollBy(if (down.position.y < b.top) -b.view * 0.9f else b.view * 0.9f) }
+                dragging = onThumb
+                var last = down.position.y
+                while (true) {
+                    val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    ch.consume()
+                    if (!ch.pressed) break
+                    val dy = ch.position.y - last
+                    last = ch.position.y
+                    if (onThumb && dy != 0f) state.bar(size.height.toFloat(), 32.dp.toPx())?.let { state.dispatchRawDelta(dy * it.ratio) }
+                }
+                dragging = false
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            val b = state.bar(size.height, 32.dp.toPx()) ?: return@drawWithContent
+            val wide = hover || dragging
+            val w = (if (wide) 8.dp else 6.dp).toPx()
+            drawRoundRect(c.onSurface.copy(alpha = if (wide) 0.5f else 0.3f),
+                topLeft = Offset(size.width - w - 3.dp.toPx(), b.top), size = Size(w, b.h), cornerRadius = CornerRadius(w / 2))
+        }
+}
