@@ -21,6 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
@@ -239,6 +244,13 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
 
 // ---------------------------------------------------------------------- the phone's watch sheet
 
+/** a header icon with its [name] on hover (a long press on a touch screen) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Named(name: String, content: @Composable () -> Unit) {
+    TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(name) } }, rememberTooltipState()) { content() }
+}
+
 /**
  * The list that is playing, in a box of its own at the top of the side list, as YouTube shows a playlist or Mix
  * beside the video: its name, where in it you are, the videos already played above the one playing (marked ▶) and
@@ -259,6 +271,8 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
     var open by rememberSaveable { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {
         // the header in a box colour of its own (the description's), as YouTube's: it sets the box apart from the page
         Row(Modifier.fillMaxWidth().background(c.surfaceContainer).clickable { open = !open }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
@@ -273,18 +287,31 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (open) {
-                // "Repeat playlist" (#91): after the last video the list starts again
-                IconButton(onClick = { pb.loopList = !pb.loopList }) {
-                    Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"),
-                        tint = if (pb.loopList) c.primary else c.onSurfaceVariant)
+                // "Reset": back to the video playing, scrolled to as a new one is (it near the top, the one before it
+                // in view); the list may have been scrolled far from it. The video goes on as it is
+                Named(tr("Reset")) {
+                    IconButton(onClick = { scope.launch { state.animateScrollToItem((played.size - 1).coerceAtLeast(0)) } }) {
+                        Icon(Sym.Refresh.outline, tr("Reset"), tint = c.onSurfaceVariant)
+                    }
                 }
-                if (queue.size > 1) IconButton(onClick = { pb.shuffleQueue() }) {
-                    Icon(Sym.Shuffle.outline, tr("Shuffle"), tint = c.onSurfaceVariant)
+                // "Repeat playlist" (#91): after the last video the list starts again
+                Named(tr("Repeat playlist")) {
+                    IconButton(onClick = { pb.loopList = !pb.loopList }) {
+                        Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"),
+                            tint = if (pb.loopList) c.primary else c.onSurfaceVariant)
+                    }
+                }
+                if (queue.size > 1) Named(tr("Shuffle")) {
+                    IconButton(onClick = { pb.shuffleQueue() }) { Icon(Sym.Shuffle.outline, tr("Shuffle"), tint = c.onSurfaceVariant) }
                 }
                 // keep it: the list as a playlist of your own
-                IconButton(onClick = { saving = true }) { Icon(Sym.LibraryAdd.outline, tr("Save as playlist"), tint = c.onSurfaceVariant) }
-                if (pb.ownQueue) IconButton(onClick = { pb.clearQueue(); app.toast(tr("Queue cleared")) }) {
-                    Icon(Sym.Close.outline, tr("Clear queue"), tint = c.onSurfaceVariant)
+                Named(tr("Save as playlist")) {
+                    IconButton(onClick = { saving = true }) { Icon(Sym.LibraryAdd.outline, tr("Save as playlist"), tint = c.onSurfaceVariant) }
+                }
+                if (pb.ownQueue) Named(tr("Clear queue")) {
+                    IconButton(onClick = { pb.clearQueue(); app.toast(tr("Queue cleared")) }) {
+                        Icon(Sym.Close.outline, tr("Clear queue"), tint = c.onSurfaceVariant)
+                    }
                 }
             }
             Icon(if (open) Sym.KeyboardArrowUp.outline else Sym.KeyboardArrowDown.outline, null,
@@ -297,7 +324,6 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
             app.toast(tr("Saved to your playlists"), tr("Open")) { app.go(Screen.Local(id)) }
         }
         if (!open) return@Column
-        val state = rememberLazyListState()
         // a new video playing: it comes near the top, with the one before it still in view; only then, so the
         // box coming back into view keeps the place it was scrolled to
         var placedFor by rememberSaveable { mutableStateOf("") }
