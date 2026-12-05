@@ -21,6 +21,12 @@ def _uid():
     return getattr(_req, "user", None) if ACCOUNTS and not PUBLIC_MODE else None
 
 
+def own_lib():
+    """this request has a library on the server: an account's, or the shared one on a server without accounts.
+    Guests and public visitors keep theirs in the browser (the shared file may be what the first account took over)."""
+    return not PUBLIC_MODE and (not ACCOUNTS or bool(_udir(getattr(_req, "user", None))))
+
+
 def _udir(u):
     """STATE/users/<name>, only for a valid account name and only ever inside STATE/users."""
     if not (u and re.fullmatch(r"[a-z0-9_]{3,24}", u)):
