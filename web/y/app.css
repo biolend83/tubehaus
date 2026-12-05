@@ -1676,6 +1676,9 @@ label.sx-row { cursor: pointer; }
 .g-ver { display: block; width: max-content; padding: 12px 24px 20px; font-size: 12px; color: var(--fg3); text-decoration: none; }
 .g-ver:hover { color: var(--fg2); text-decoration: underline; }
 .sx-acct .pill { flex: none; }
+/* the account row's buttons go under the name when they don't fit beside it (a phone) */
+.sx-acct { flex-wrap: wrap; }
+.sx-acct > .sx-tx { flex: 1 0 auto; }
 /* a wide choice (five themes) goes under its title instead of squeezing it */
 .sx-row.wide { flex-wrap: wrap; }
 .sx-row.wide > .sx-tx { flex: 1 0 auto; }

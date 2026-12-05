@@ -42,6 +42,9 @@
   .sso { display: block; height: 44px; line-height: 42px; margin-top: 4px; border: 1px solid var(--line); border-radius: 22px; text-align: center;
     color: var(--fg); text-decoration: none; font-weight: 600; }
   .sso:hover, .sso:focus { border-color: var(--blue); outline: 0; }
+  button.sso { width: 100%; background: transparent; color: var(--fg); line-height: normal; }
+  #codebtn { margin-top: 8px; }
+  #codebtn:focus { border-color: var(--blue); outline: 3px solid var(--blue); outline-offset: 2px; }  /* seen from the sofa */
   #iv + .sso { margin-top: 16px; }
   .or { text-align: center; color: var(--fg2); font-size: 13px; margin: 16px 0 -6px; }
   .guest { text-align: center; margin: 14px 0 0; font-size: 14px; }
@@ -151,6 +154,28 @@
     } catch { return "/"; }
   })();
   const q = "?r=" + encodeURIComponent(back);
+  // signing in with a code (codesignin.js): this device shows a code, a phone that is signed in allows it. Not for
+  // someone signing in on the phone to allow something, and on a TV it opens by itself (no on-screen keyboard)
+  const approving = /^\/(activate|y\/activate\.html|api\/p\/auth\/app)([/?#]|$)/.test(back);
+  // tv.js's isTV(), copied: tv.js can't be loaded here, it brings util.js and core.js along
+  const onTV = (() => {
+    let s = "auto";
+    try { s = (JSON.parse(localStorage.getItem("yt.settings") || "{}") || {}).tv || "auto"; } catch { }
+    if (s === "on" || s === "off") return s === "on";
+    const UA = navigator.userAgent;
+    if (/TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(UA)) return true;
+    return /Android/i.test(UA) && !/Mobile/i.test(UA) && matchMedia("(pointer: none)").matches && screen.width >= 960;
+  })();
+  let codeBtn = null;
+  const openCode = () => {
+    $("main").hidden = true;
+    import("/y/codesignin.js").then((m) => m.codeView(document.querySelector(".card"), {
+      back, tv: onTV, onClose: () => { $("main").hidden = false; codeBtn.focus(); },
+    })).catch(() => {
+      $("main").hidden = false;
+      $("err").textContent = $t("코드를 받지 못했어요. 다시 해 보세요");
+    });
+  };
   $("title").textContent = signup ? $t("계정 만들기") : $t("로그인");
   $("sub").textContent = $t("이 서버를 쓰려면 계정이 필요해요. 이메일 같은 개인정보는 받지 않아요.");
   $("lu").textContent = $t("사용자 이름");
@@ -295,8 +320,9 @@
   if (sso === "fail") $("err").textContent = $t("SSO 로그인이 되지 않았어요. 다시 해 보세요");
   if (sso === "invite") $("err").textContent = $t("SSO로 새 계정을 만들려면 초대가 필요해요");
   fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
-    // HT_GUESTS: an account is optional here, so say so and offer the way back
-    if (d.guests) {
+    // HT_GUESTS: an account is optional here, so say so and offer the way back (not on the way to allowing a device:
+    // that takes an account, and "back" would only lead here again)
+    if (d.guests && !approving) {
       $("sub").textContent = $t("계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.");
       const g = document.createElement("p");
       g.className = "guest";
@@ -311,6 +337,16 @@
     if (!$("iv").hidden) {
       gate = true;
       checkInvite(true);
+    }
+    if (d.code_sign_in && d.settings !== "setup" && !approving) {
+      codeBtn = document.createElement("button");
+      codeBtn.type = "button";
+      codeBtn.className = "sso";
+      codeBtn.id = "codebtn";
+      codeBtn.textContent = $t("코드로 로그인");
+      codeBtn.onclick = openCode;
+      $("switch").before(codeBtn);
+      if (!FIRST_VISIT && (onTV || new URLSearchParams(location.search).get("code") === "1")) openCode();
     }
     if (!d.sso) return;
     const a = document.createElement("a");
@@ -341,6 +377,7 @@
       $("f").before(a);
       a.before($("iv"));
       a.after($("err"));
+      if (codeBtn) a.after(codeBtn);
       if (!FIRST_VISIT) a.focus();
     } else {
       const or = document.createElement("div");

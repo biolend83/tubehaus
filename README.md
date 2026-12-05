@@ -315,6 +315,18 @@ Without a login, everyone who opens the address shares the same library.
 
 All of them, step by step: [Opening TubeHaus to your household](#opening-tubehaus-to-your-household).
 
+#### Signing in on a TV or another device
+
+With accounts on, the sign-in page has **Sign in with a code**, for a TV's browser, the Tizen and webOS apps
+(there it opens by itself) or any browser you'd rather not type a password into. The device shows a short code
+such as `ABCD-EFGH` and a QR code. Scan the QR code with a phone where you're signed in to TubeHaus, or open
+`<your server>/activate` there (Settings → *Sign in a TV or another device*) and type the code. The phone shows
+what is asking and which account it will use; after **Allow** the device is signed in to that account. It works
+with passwords and single sign-on, never makes an account, and a code lasts 10 minutes. Someone who only sees the
+code can't use it: the session goes to the browser that asked for the code and nowhere else. The code a TubeHaus
+app shows when it signs in through the browser can be typed at `/activate` too, but it isn't protected that way:
+allow an app's code only when nobody else can have seen it.
+
 ### Check that everything works
 
 ```sh
@@ -490,7 +502,8 @@ Already running nginx, Traefik or another Caddy? See [Running behind your own re
 - **Phones and tablets:** open the address in the browser and choose *Add to Home Screen*; it
   opens full screen like an app.
 - **TVs:** the TV's browser works with a remote. Videos can also be sent from a phone to a TV that
-  has TubeHaus open (*Cast* in the player).
+  has TubeHaus open (*Cast* in the player). With accounts, a TV signs in with a code from your phone
+  instead of a password ([how](#signing-in-on-a-tv-or-another-device)).
 - **The TubeHaus apps** (Android, Windows, macOS, Linux, iPad) don't need this server at all: they
   talk to YouTube directly and keep everything on the device.
 
@@ -1096,6 +1109,7 @@ Each section starts with a `# ---------- ... ----------` comment; search for it 
 | `self-check` | `--doctor` and `GET /api/p/health` |
 | `accounts` | Sign-up and sign-in, used only on public instances |
 | `invites` | Invite codes for `HT_INVITE_ONLY`: made, listed for the owner, checked, used up and revoked |
+| `signing a device in with a code` | A TV or browser shows a code and a QR code; a phone that is signed in allows it at `/activate` |
 
 Requests are handled at the bottom of the file in `class H` (`do_GET`, `do_POST`): plain `if` checks on the
 path, one after another. Settings come from environment variables at the top (`HT_*`, see `.env.example`).
@@ -1722,6 +1736,18 @@ sign up with a user name and password before they can use it at all.
   the account is written (it counts from then on), so a single-use code makes one account even when a
   write fails half way. In the link the code is after `#`, which
   browsers don't send, so it stays out of proxy logs; only the start of a single sign-on (`/api/p/auth/oidc?…&invite=…`) carries it, and TubeHaus logs no addresses.
+- **Sign-in codes** (*Sign in with a code*) are 8 characters (40 bits) and last 10 minutes. The code is only an
+  address: the session goes only to the browser that asked for it, which holds a 256-bit secret in an `HttpOnly`,
+  `SameSite=Strict` cookie (the server keeps its SHA-256), so a code seen on a screen, in a photo of the QR code or
+  in a browser's history signs nobody in. The session itself is set as a cookie and never reaches the page's
+  scripts. Allowing always takes a tap on the confirm page, and Allow only works once that page has been in front
+  for a second and, with a mouse, the pointer has moved on it, so a click meant for another page can't land on it.
+  The page says what the device claims to be (from fixed lists), how long ago it started and whether it is on the
+  same network (never its address, and no hint when everyone arrives through one proxy address); the first Allow or
+  Deny stands, and a password change before the device collects the session cancels it. Limits: 20 new codes per
+  address every 10 minutes, at most 2000 waiting at once (then new ones are refused, the waiting ones stay), and
+  20 wrong codes per account and 40 per address every 10 minutes on the confirm page (right ones don't count).
+  Codes, accounts and addresses aren't logged.
 - **The visitor's address can't be made up.** `X-Forwarded-For` is only believed from a reverse
   proxy on the same machine or a private network, and it's read from the end, so a visitor can't
   get around the limits by writing a different address in it. In a manual setup with a proxy that has
