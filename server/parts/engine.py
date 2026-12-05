@@ -17,8 +17,19 @@ LYRICS_UA = "TubeHaus (https://github.com/biolend83/tubehaus)"
 MUSIC_IMG_HOSTS = ("lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com")
 
 
+# the content regions YouTube serves (its Location menu); any other gl, e.g. MM, gets empty pages or a 400
+YT_REGIONS = set("""AE AM AR AT AU AZ BA BD BE BG BH BO BR BY CA CH CL CO CR CY CZ DE DK DO DZ EC EE EG ES FI FR GB GE GH GR GT
+HK HN HR HU ID IE IL IN IQ IS IT JM JO JP KE KH KR KW KZ LA LB LI LK LT LU LV LY MA MD ME MK MT MX MY NG NI NL NO NP NZ
+OM PA PE PG PH PK PL PR PT PY QA RO RS RU SA SE SG SI SK SN SV TH TN TR TW TZ UA UG US UY VE VN YE ZA ZW""".split())
+
+
+def yt_region(gl):
+    gl = (gl or "US").upper()
+    return gl if gl in YT_REGIONS else "US"
+
+
 def yt_call(endpoint, body, music=False, hl="en", region="US", timeout=15):
-    client = dict(MUSIC_CLIENT if music else WEB_CLIENT, hl=hl, gl=region)
+    client = dict(MUSIC_CLIENT if music else WEB_CLIENT, hl=hl, gl=yt_region(region))
     host = "music.youtube.com" if music else "www.youtube.com"
     headers = {"Content-Type": "application/json", "User-Agent": BROWSER_UA}
     if music:
@@ -174,7 +185,7 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
     """one InnerTube request (YouTube's own JSON API) through YT_PROXY; 429/503 wait 1-2 s, then 3-6 s"""
     client = client or ENG_WEB
     v = eng_visitor() if visitor else None
-    ctx = dict(client, hl=hl or "en", gl=gl or "US", userAgent=ua)
+    ctx = dict(client, hl=hl or "en", gl=yt_region(gl), userAgent=ua)
     if v:
         ctx["visitorData"] = v
     headers = {"Content-Type": "application/json", "User-Agent": ua, "X-YouTube-Client-Name": str(cid),

@@ -219,7 +219,7 @@ def eng_sabr(vid, hl="", gl="", retry=False):
             return None
     t0 = time.time()
     try:
-        with sabr_get("/prepare?" + urllib.parse.urlencode({"v": vid, "hl": hl or "en", "gl": gl or "US"}), timeout=40) as r:
+        with sabr_get("/prepare?" + urllib.parse.urlencode({"v": vid, "hl": hl or "en", "gl": yt_region(gl)}), timeout=40) as r:
             d = json.loads(r.read())
     except Exception as ex:
         log("engine", "video %s SABR FAIL %s" % (vid, repr(ex)[:120]), t0, every=0)

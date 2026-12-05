@@ -93,7 +93,7 @@ def eng_suggest(qs, hl, gl):
     # client=youtube, as YouTube's own search box asks (client=firefox has answered 400 since November 2026);
     # the answer is a script call: window.google.ac.h(["q", [["suggestion", 0, [...]], ...], {...}])
     url = "https://suggestqueries-clients6.youtube.com/complete/search?" + urllib.parse.urlencode(
-        {"client": "youtube", "ds": "yt", "gs_ri": "youtube", "hl": qs.get("hl") or hl or "en", "gl": qs.get("gl") or gl or "US", "q": q})
+        {"client": "youtube", "ds": "yt", "gs_ri": "youtube", "hl": qs.get("hl") or hl or "en", "gl": yt_region(qs.get("gl") or gl), "q": q})
     try:
         r = YT.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=8)
         t = r.read().decode(r.headers.get_content_charset() or "utf-8", "replace")     # EUC-KR for hl=ko, for one
