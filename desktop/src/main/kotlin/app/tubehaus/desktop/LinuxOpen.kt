@@ -13,7 +13,10 @@ object LinuxOpen {
     /** an http(s) link that is safe to give to another program, else null (file:, javascript:, tubehaus:, -x...) */
     fun webLink(url: String): String? {
         val u = runCatching { URI(url) }.getOrNull() ?: return null
-        return url.takeIf { u.scheme?.lowercase() in setOf("http", "https") && !u.rawAuthority.isNullOrEmpty() }
+        if (u.scheme?.lowercase() !in setOf("http", "https")) return null
+        // URI.host is null for hosts it can't parse as server-based (bücher.de, a_b.com), so the host comes from URL,
+        // which splits any authority: https://:443 or http://user@:80 have none
+        return url.takeIf { runCatching { u.toURL().host }.getOrNull().orEmpty().isNotEmpty() }
     }
 
     /** the command that opens [arg]: xdg-open with it as the only argument, no shell in between */
