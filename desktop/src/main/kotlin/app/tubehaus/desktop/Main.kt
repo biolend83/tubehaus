@@ -437,6 +437,7 @@ private fun startApp() {
             val players = extras.map { it.platform.mpv } + platform.mpv
             Thread { for (m in players) runCatching { m.shutdown() } }.apply { isDaemon = true; start() }.join(4000)
             Thread { Thread.sleep(6000); Runtime.getRuntime().halt(0) }.apply { isDaemon = true; start() }
+            exitWatch()
             exitApplication()
         }
         // Settings → System → Always on top
@@ -488,6 +489,27 @@ private fun startApp() {
             }
             androidx.compose.runtime.LaunchedEffect(x) { x.state.watch(x.video, x.queue) }
         }
+    }
+}
+
+/**
+ * Linux: the process ends within 5 s from here, everything being saved and the players gone. Now and then (about one
+ * close in thirty) the exit itself hung for good: Java's X11 thread, given an X error for a window being taken down,
+ * waited for Java while holding Xlib's lock, as Java stopped for the exit; and the exit, running libGLX's clean-up,
+ * waited for that lock. The process stayed in the background with all its memory, and the watchdog above, a Java
+ * thread, was stopped with the rest of Java. So the one that ends it is outside: a shell that waits 5 s and kills
+ * this process if it is still there (the same process: its start time is checked, not only its number). A normal
+ * exit is untouched, Java's shutdown hooks included, and finds the shell nothing to do.
+ */
+private fun exitWatch() {
+    if (System.getProperty("os.name") != "Linux") return
+    runCatching {
+        val pid = ProcessHandle.current().pid()
+        // /proc/<pid>/stat: field 22 is the start time; the name before it, in brackets, may hold spaces
+        val start = File("/proc/self/stat").readText().substringAfterLast(") ").split(" ")[19]
+        val check = "s=\$(cat /proc/$pid/stat 2>/dev/null) || exit 0; s=\${s##*) }; set -- \$s; [ \"\${20}\" = $start ] && kill -9 $pid"
+        ProcessBuilder("sh", "-c", "sleep 5; $check").redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
     }
 }
 
