@@ -515,6 +515,6 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
     }
     SplitList({ header(true) }) { inList ->
         ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, rows = true,
-            header = if (inList) ({ header(false) }) else null, playsOn = true)
+            header = if (inList) ({ header(false) }) else null, playsOn = true, listName = head?.title ?: title)
     }
 }

@@ -277,12 +277,13 @@ class Playback(private val app: AppState) {
         }
     }
 
-    /** [title]: the name of the list [newQueue] comes from (a new list takes it; null keeps the one going on) */
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null) {
-        openVideo(v, newQueue, startSec, asSong = false, title)
+    /** [title]: the name of the list [newQueue] comes from (a new list takes it; null keeps the one going on);
+     *  [before]: that list's videos ahead of [v], when it was picked from the middle of it */
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, before: List<Video> = emptyList()) {
+        openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList()) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
@@ -299,9 +300,11 @@ class Playback(private val app: AppState) {
         when {
             asSong -> { round = emptyList(); loopList = false; listTitle = "" }
             // going on through the same list keeps all of it; another list replaces it
-            !mine && newQueue.isNotEmpty() ->
-                if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) { round = listOf(v) + queue; listTitle = title ?: "" }
-                else if (title != null) listTitle = title
+            // the whole list, the videos ahead of this one too (picked from the middle of it, or its last one)
+            !mine && (newQueue.isNotEmpty() || before.isNotEmpty()) ->
+                if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } } && before.all { b -> round.any { it.id == b.id } })) {
+                    round = before.filter { it.id != v.id } + v + queue; listTitle = title ?: ""
+                } else if (title != null) listTitle = title
             mine -> if (round.none { it.id == v.id }) round = listOf(v) + queue else round = round + queue.filter { q -> round.none { it.id == q.id } }
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
