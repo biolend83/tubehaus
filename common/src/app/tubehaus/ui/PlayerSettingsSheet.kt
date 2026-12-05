@@ -79,7 +79,11 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             SheetHeader(tr("Playback"))
             SheetGroup(app) {
             SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
-            if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(if (pb.fillScreen) "On" else "Off")) { pb.fillScreen = !pb.fillScreen; dismiss() }
+            if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(when { pb.stretch -> "Stretch"; pb.fillScreen -> "Zoom"; else -> "Off" })) {
+                // Off (whole picture) → Zoom (edges cut) → Stretch (the screen's shape) → Off
+                when { pb.stretch -> pb.stretch = false; pb.fillScreen -> { pb.fillScreen = false; pb.stretch = true }; else -> pb.fillScreen = true }
+                dismiss()
+            }
             if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             // the sound alone: the picture isn't loaded at all (#240)

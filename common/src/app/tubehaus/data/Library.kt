@@ -236,6 +236,8 @@ data class Settings(
     val railCollapsed: Boolean = false,
     /** the quality a download is saved in (the last one chosen) */
     val offlineHeight: Int = 720,
+    /** downloads in H.264 only (up to 1080p), which plays smoothly anywhere */
+    val offlineH264: Boolean = false,
     /** desktop: where downloads are kept; "" = the app's own folder */
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */

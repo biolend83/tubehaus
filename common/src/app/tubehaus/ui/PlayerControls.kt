@@ -348,8 +348,9 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         // full screen on a phone: two fingers spread fill the screen with the picture, pinched fit it back
         val pbz = app.playback
         // off when full screen ends; by the app's state, not this player's: the page's own player under the full-screen one is never full screen
-        LaunchedEffect(app.fullscreen) { if (!app.fullscreen && pbz.fillScreen) { pbz.fillScreen = false } }
+        LaunchedEffect(app.fullscreen) { if (!app.fullscreen) { pbz.fillScreen = false; pbz.stretch = false } }
         LaunchedEffect(pbz.fillScreen) { player.setZoom(pbz.fillScreen) }
+        LaunchedEffect(pbz.stretch) { player.setStretch(pbz.stretch) }
         var zoomNote by remember { mutableStateOf(0) }
         val pinchHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         // taps and clicks anywhere on the video
@@ -529,6 +530,10 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val x = down.position.x
+                        // a touch starting at the very top or bottom edge is the system's (the notification shade,
+                        // going home or to the recent apps), not brightness or volume
+                        val edge = 48.dp.toPx()
+                        if (down.position.y < edge || down.position.y > size.height - edge) return@awaitEachGesture
                         val middle = x in size.width / 3f..size.width * 2f / 3f
                         if (fullscreen && (middle || !swipe)) {
                             val start = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture

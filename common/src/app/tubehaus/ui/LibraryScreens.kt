@@ -812,6 +812,9 @@ fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
 private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
     app.platform.openTextFiles { files ->
         if (files.isEmpty()) return@openTextFiles done(false)
+        // read and merged away from the screen's thread: a big watch history (20,000 entries) froze the app
+        // until Android closed it
+        app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
         var total: ImportResult? = null
         val formats = LinkedHashSet<String>()
         var profile = false
@@ -825,9 +828,10 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
             total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
         }
         val t = total
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
         if (t == null) {
             if (!profile) app.toast(tr("Couldn't find anything to import in this file"))
-            return@openTextFiles done(profile)
+            return@withContext done(profile)
         }
         app.fillSubInfo()
         app.sync.importedLocally()
@@ -838,5 +842,7 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
                 (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
         )
         done(true)
+        }
+        }
     }
 }

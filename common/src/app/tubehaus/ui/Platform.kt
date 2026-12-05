@@ -217,8 +217,13 @@ interface VideoPlayer {
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
     fun setLoop(on: Boolean)
+    /** the sound's pitch moves, in semitones (0 = as it is), apart from the speed; kept for the next videos too */
+    val canPitch: Boolean get() = false
+    fun setPitch(semitones: Float) {}
     /** full screen on a phone: the picture fills the screen, its edges cut (a pinch out), or fits whole (a pinch in) */
     fun setZoom(on: Boolean) {}
+    /** full screen: the picture stretched to the screen's shape, nothing cut off (VLC's "fill") */
+    fun setStretch(on: Boolean) {}
     /** read about 20 minutes ahead instead of 5 */
     fun setReadAhead(long: Boolean) {}
     /** players whose memory for the video can be set exactly (the desktop's mpv) */

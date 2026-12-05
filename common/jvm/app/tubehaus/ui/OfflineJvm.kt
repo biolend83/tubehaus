@@ -138,14 +138,14 @@ class Offline(private val app: AppState) {
 
     /** [track] = an audio track other than the original; [caption] = captions to keep with it */
     /** [audioOnly] a song: only its sound, one small .m4a (the music player's save button) */
-    fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false) {
+    fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false, h264: Boolean = app.store.settings.value.offlineH264) {
         if (has(v.id) || downloading(v.id)) return
         progress[v.id] = 0f
         pending[v.id] = v
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         jobs[v.id] = app.scope.launch {
             try {
-                val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v) else download(v, maxHeight, track, caption) } }
+                val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v) else download(v, maxHeight, track, caption, h264) } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
@@ -184,10 +184,10 @@ class Offline(private val app: AppState) {
 
     // ------------------------------------------------------------------ downloading
 
-    private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?): SavedVideo {
+    private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?, h264: Boolean = false): SavedVideo {
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
-        val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
+        val video = pickVideo(s.video, maxHeight, h264) ?: error(tr("This video can't be downloaded"))
         val audio = pickAudio(s.audio, video, track) ?: error(tr("This video can't be downloaded"))
         val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
         // the captions, cleaned as the player shows them; without them the video is still saved
@@ -312,8 +312,11 @@ class Offline(private val app: AppState) {
         private const val CHUNK = 10L shl 20
 
         /** the highest height up to [maxHeight]; at that height H.264 first (plays everywhere), then VP9, AV1 */
-        fun pickVideo(list: List<Format>, maxHeight: Int): Format? {
-            val usable = list.filter { it.indexRange != null && it.height > 0 }
+        fun pickVideo(list: List<Format>, maxHeight: Int, h264: Boolean = false): Format? {
+            val all = list.filter { it.indexRange != null && it.height > 0 }
+            // "plays everywhere": H.264 only (up to 1080p on YouTube), which any phone, gallery and player
+            // decodes in hardware; VP9 or AV1 above that stuttered in some galleries and in VLC on a phone
+            val usable = if (h264) all.filter { it.codecFamily == "h264" }.ifEmpty { all } else all
             val fit = usable.filter { it.height <= maxHeight }.ifEmpty { usable.sortedBy { it.height }.take(1) }
             val top = fit.maxOfOrNull { it.height } ?: return null
             val rank = mapOf("h264" to 0, "vp9" to 1, "av1" to 2)

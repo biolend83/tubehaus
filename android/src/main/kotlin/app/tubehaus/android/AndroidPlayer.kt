@@ -209,10 +209,16 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var view: PlayerView? = null
     private var zoomed = false
     private val views = mutableSetOf<PlayerView>()
+    private var stretched = false
+    private fun mode() = when { stretched -> AspectRatioFrameLayout.RESIZE_MODE_FILL; zoomed -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
     override fun setZoom(on: Boolean) {
         zoomed = on
         // every view showing it: the page's and the full-screen one are both alive while full screen
-        for (v in views) v.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        for (v in views) v.resizeMode = mode()
+    }
+    override fun setStretch(on: Boolean) {
+        stretched = on
+        for (v in views) v.resizeMode = mode()
     }
     /** the captions, drawn by a view of ours over the video in place of the PlayerView's own (see [youTubeLook]) */
     private var captions: SubtitleView? = null
@@ -431,7 +437,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             .build()
         exo.setMediaItem(item(s), o.startMs)
         exo.repeatMode = if (o.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        exo.playbackParameters = PlaybackParameters(o.speed)
+        exo.playbackParameters = PlaybackParameters(o.speed, pitchFactor)
         exo.prepare()
         exo.playWhenReady = o.autoplay
     }
@@ -483,7 +489,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun seekTo(ms: Long) = exo.seekTo(ms)
 
     override fun setSpeed(x: Float) {
-        exo.playbackParameters = PlaybackParameters(x); sync()
+        exo.playbackParameters = PlaybackParameters(x, pitchFactor); sync()
+    }
+
+    private var pitchFactor = 1f
+    override val canPitch get() = true
+    override fun setPitch(semitones: Float) {
+        pitchFactor = Math.pow(2.0, semitones / 12.0).toFloat()
+        exo.playbackParameters = PlaybackParameters(exo.playbackParameters.speed, pitchFactor)
     }
 
     override fun plays(f: Format): Boolean = !tv || decodes(f)
@@ -669,7 +682,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     setShowPreviousButton(false)
                     setShowSubtitleButton(true)
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)   // the thumbnail shows until the first frame
-                    resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = mode()
                     player = exo
                     // several views at once (the music screen's and one under it, a mini player sliding away): the
                     // picture goes to one surface only, so the biggest one on screen gets it, else that one stood still

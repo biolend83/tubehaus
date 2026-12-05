@@ -2,6 +2,7 @@ package app.tubehaus.ui
 
 import kotlin.concurrent.Volatile
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.readTextOrNull
 import app.tubehaus.engine.YouTube
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
@@ -178,6 +179,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var reminder by mutableStateOf<String?>(null)
     /** the one-time invitation to the Discord server is up */
     var discord by mutableStateOf(false)
+    /**
+     * What ended the app last time, when it closed on an error (Android writes it to crash.txt as it ends):
+     * offered once, to copy into a bug report, then deleted
+     */
+    var crash by mutableStateOf(runCatching {
+        val f = platform.dataDir / "crash.txt"
+        f.readTextOrNull()?.also { okio.FileSystem.SYSTEM.delete(f) }?.takeIf { it.isNotBlank() }
+    }.getOrNull())
 
     /**
      * Once ever, a minute after the app opens: the Discord server, for someone who has used the app a while
@@ -249,6 +258,10 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var fullscreen by mutableStateOf(false)
     /** the last search as it was left (its filters, results and scroll), for when Back returns to it */
     internal var lastSearch: SearchMemo? = null
+    /** counts searches made (not Back to one): a search made again, the same words or not, starts fresh at the top */
+    internal var searchRun by mutableStateOf(0)
+    /** the sound's pitch in semitones (Speed page), for this session */
+    var pitch by mutableStateOf(0f)
     /** Android picture-in-picture: only the video is drawn */
     var pip by mutableStateOf(false)
     /** the Shorts screen's keys while it is open (up and down change the Short) */

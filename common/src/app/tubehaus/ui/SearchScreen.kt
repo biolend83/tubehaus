@@ -56,12 +56,12 @@ import kotlinx.coroutines.launch
 
 /** a search as it was left: Back from a result comes to it again, not to a fresh search */
 internal class SearchMemo(val query: String, val filter: SearchOptions, val refine: SearchRefine, val pager: Pager<app.tubehaus.engine.Item>,
-                          val index: Int, val offset: Int)
+                          val index: Int, val offset: Int, val run: Int = 0)
 
 @Composable
 fun SearchScreen(app: AppState, initial: String) {
     // the same search as the one left (Back from a result): its filters, results and place come back
-    val memo = remember { app.lastSearch?.takeIf { initial.isNotEmpty() && it.query == initial } }
+    val memo = remember { app.lastSearch?.takeIf { initial.isNotEmpty() && it.query == initial && it.run == app.searchRun } }
     var text by remember { mutableStateOf(initial) }
     var query by remember { mutableStateOf(initial) }
     var filter by remember { mutableStateOf(memo?.filter ?: SearchOptions()) }
@@ -97,6 +97,7 @@ fun SearchScreen(app: AppState, initial: String) {
             return
         }
         query = t
+        app.searchRun++
         app.stack[app.stack.size - 1] = Screen.Search(t)
         // what you search for is a light signal for Home (not with history off)
         if (!app.store.settings.value.historyOff) Learn.searched(app.store, t)
@@ -181,8 +182,9 @@ fun SearchScreen(app: AppState, initial: String) {
             }
         }
         if (filters) SearchFilters(filter, { filter = it }, refine, { refine = it }) { filters = false }
-        val pager = remember(query to filter) {
-            memo?.pager?.takeIf { memo.query == query && memo.filter == filter } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
+        val run = app.searchRun
+        val pager = remember(query, filter, run) {
+            memo?.pager?.takeIf { memo.query == query && memo.filter == filter && memo.run == run } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
         }
         LaunchedEffect(pager) { if (!pager.started) pager.load() }
         val gridState = remember(pager) {
@@ -192,7 +194,7 @@ fun SearchScreen(app: AppState, initial: String) {
         // (a phone's watch sheet coming up), the new page reads the memo before the old one is gone, and the
         // results loaded again from the top (KK, Discord)
         val keep by androidx.compose.runtime.rememberUpdatedState(Triple(query, filter, refine))
-        fun memo() { val (q, f, r) = keep; app.lastSearch = SearchMemo(q, f, r, pager, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) }
+        fun memo() { val (q, f, r) = keep; app.lastSearch = SearchMemo(q, f, r, pager, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, app.searchRun) }
         LaunchedEffect(pager) {
             androidx.compose.runtime.snapshotFlow { Triple(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, keep) }.collect { memo() }
         }

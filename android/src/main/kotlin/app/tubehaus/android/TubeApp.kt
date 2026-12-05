@@ -50,6 +50,18 @@ class TubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         platform = AndroidPlatform(this)
+        // an error that ends the app: written down first, and offered to copy the next time it opens (CrashDialog)
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val dir = File(filesDir, "tubehaus").apply { mkdirs() }
+                File(dir, "crash.txt").writeText(
+                    "TubeHaus ${app.tubehaus.ui.VERSION} · Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
+                        "thread ${t.name}\n" + e.stackTraceToString().take(12_000),
+                )
+            }
+            before?.uncaughtException(t, e)
+        }
         // new video notifications, also while TubeHaus is closed (not on a TV)
         if (!platform.tv) runCatching { UploadAlerts.schedule(this) }
     }

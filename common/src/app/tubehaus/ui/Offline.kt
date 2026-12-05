@@ -157,6 +157,7 @@ fun OfflineDialog(app: AppState, v: Video) {
     var cap by remember { mutableStateOf<Caption?>(null) }
     // with a server connected: kept on the server instead, and played from there on every device (#126)
     var onServer by remember { mutableStateOf(false) }
+    var h264 by remember { mutableStateOf(app.store.settings.value.offlineH264) }
     AlertDialog(
         onDismissRequest = { app.offline.asking = null },
         title = { Text(tr("Download")) },
@@ -178,6 +179,18 @@ fun OfflineDialog(app: AppState, v: Video) {
                 ) {
                     RadioButton(pick == 0, onClick = { pick = 0 })
                     Text(tr("Audio only"))
+                }
+                // H.264 only: a file every phone gallery, TV and player plays smoothly (up to 1080p)
+                if (pick > 0 && !onServer) Row(
+                    Modifier.fillMaxWidth().clickable { h264 = !h264 }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(h264, onCheckedChange = { h264 = it })
+                    Column {
+                        Text(tr("Plays everywhere"))
+                        Text(tr("H.264, up to 1080p: smooth in any gallery or player"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (ServerVideo.on) Row(
                     Modifier.fillMaxWidth().clickable { onServer = !onServer }.padding(vertical = 4.dp),
@@ -202,6 +215,7 @@ fun OfflineDialog(app: AppState, v: Video) {
         confirmButton = {
             TextButton(onClick = {
                 if (picked && pick > 0) app.store.settings.update { it.copy(offlineHeight = pick) }
+                if (h264 != app.store.settings.value.offlineH264) app.store.settings.update { it.copy(offlineH264 = h264) }
                 app.offline.asking = null
                 if (pick == 0 && !onServer) app.offline.start(v, 0, audioOnly = true)
                 else if (onServer) app.scope.launch {
@@ -214,7 +228,7 @@ fun OfflineDialog(app: AppState, v: Video) {
                     } catch (e: Exception) {
                         app.toast(tr(e.message ?: "The server couldn't save it"))
                     }
-                } else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap)
+                } else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap, h264 = h264)
             }) { Text(tr("Download")) }
         },
         dismissButton = { TextButton(onClick = { app.offline.asking = null }) { Text(tr("Cancel")) } },

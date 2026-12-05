@@ -618,7 +618,12 @@ object YouTube {
         .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
 
     /** WebVTT text of a caption track, optionally machine-translated to [to]. */
-    fun captionUrl(c: Caption, to: String? = null): String =
-        if (c.url.startsWith("file:")) c.url        // saved with a download: as it is
-        else ServerVideo.captionUrl(c, to) ?: c.url + "&fmt=vtt" + (to?.takeIf { it != c.lang.substringBefore('-') }?.let { "&tlang=$it" } ?: "")
+    fun captionUrl(c: Caption, to: String? = null): String {
+        if (c.url.startsWith("file:")) return c.url        // saved with a download: as it is
+        ServerVideo.captionUrl(c, to)?.let { return it }
+        val track = c.url + "&fmt=vtt"
+        val tl = to?.takeIf { it != c.lang.substringBefore('-') } ?: return track
+        // YouTube's own translation (tlang) answers apps 429 now: the track translated on this device
+        return runCatching { Sabr.translatedUrl(track, tl) }.getOrElse { "$track&tlang=$tl" }
+    }
 }
