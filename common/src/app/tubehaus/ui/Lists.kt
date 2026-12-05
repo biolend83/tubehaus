@@ -150,6 +150,8 @@ fun ItemGrid(
     shelfAt: Int = 4,
     /** a playlist's page: a video opened plays on through the ones after it */
     playsOn: Boolean = false,
+    /** with [playsOn]: the list's name, shown over it in the watch page's box */
+    listName: String? = null,
 ) {
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
@@ -197,7 +199,9 @@ fun ItemGrid(
         val cell: @Composable (Int, Item) -> Unit = { i, it ->
             Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen).let { m -> if (it is Video && watchedDim(app, it)) m.alpha(0.45f) else m }) {
                 when (it) {
-                    is Video -> if (rows) VideoRow(it, app, queue = if (playsOn) after(list, i) else emptyList(), thumbWidth = if (big) bigThumb else 168.dp, big = big)
+                    is Video -> if (rows) VideoRow(it, app, queue = if (playsOn) after(list, i) else emptyList(), thumbWidth = if (big) bigThumb else 168.dp, big = big,
+                        // all of the list in the watch page's box, the videos before this one too, under its name
+                        onClick = if (playsOn) ({ app.watch(it, after(list, i), listName, before = before(list, i)) }) else null)
                         // TV: the big-screen card, which grows in a white frame when chosen
                         else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
                         else if (hero && i == 0) HeroCard(it, app)
@@ -346,3 +350,6 @@ fun BoneComment() {
 
 /** the videos after the [i]th in a list, what plays on from it */
 private fun after(list: List<Item>, i: Int): List<Video> = list.drop(i + 1).filterIsInstance<Video>().filter { !it.live }
+
+/** the videos before the [i]th in a list: in the watch page's box too, as already played */
+private fun before(list: List<Item>, i: Int): List<Video> = list.take(i).filterIsInstance<Video>().filter { !it.live }
