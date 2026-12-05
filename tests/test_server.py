@@ -1007,6 +1007,7 @@ class Invites(unittest.TestCase):
         ts._pw_hash = lambda pw, salt: hashlib.sha256(salt + pw.encode()).hexdigest()   # the real one takes 0.3 s
         ts._CFG = {}
         ts.auth_tries.clear()
+        ts.invites_at["rev"] = 0      # a new invites.json: no revision seen yet
         self.ip = 0
 
     def sign(self, user, invite=None):
@@ -1452,6 +1453,13 @@ class Invites(unittest.TestCase):
         ts.oidc_pending.clear()
         ts.invites_at["rev"] = 0
 
+    def restart_after(self, rev):
+        """restart() once the clock has passed rev: quick writes in one millisecond run the revision ahead of the
+        clock, and a real restart takes far longer than that (without the wait, a fast machine saw it go back)"""
+        while int(time.time() * 1000) <= rev:
+            time.sleep(0.001)
+        self.restart()
+
     def pending(self):
         return [p["user"] for v in self.stored().values() for p in v.get("pending", [])]
 
@@ -1641,7 +1649,7 @@ class Invites(unittest.TestCase):
 
     def test_an_unreadable_users_json_stops_a_sign_up_and_writes_nothing(self):
         for mode in self.MODES:
-            for how in ('{"boss": {"salt": "', "[]", b"\xff\xfe{}"):
+            for how in ('{"boss": {"salt": "', "[]", '[{}]', b"\xff\xfe{}"):
                 with self.subTest(mode=mode, how=how):
                     code = self.fresh()
                     good = self.break_users(how)
@@ -1761,8 +1769,8 @@ class Invites(unittest.TestCase):
             self.assertEqual(seen, ["file", "invites", "folder"])
             del seen[:]
             self.assertEqual(self.sign("kid_one", code)[0], 200)
-        # the reservation is on the disk before the account is written; then the use
-        self.assertEqual(seen, ["file", "invites", "folder", "account", "file", "invites", "folder"])
+        # the reservation is on the disk before the account is written, the account before its use
+        self.assertEqual(seen, ["file", "invites", "folder", "account", "file", "folder", "file", "invites", "folder"])
 
         def refused(fd, err):
             if stat.S_ISDIR(os.fstat(fd).st_mode):
@@ -1771,8 +1779,36 @@ class Invites(unittest.TestCase):
         with mock.patch.object(ts.os, "fsync", lambda fd: refused(fd, errno.EINVAL)):
             self.make()                    # a file system that can't sync a folder: left to it
         with mock.patch.object(ts.os, "fsync", lambda fd: refused(fd, errno.EIO)):
-            with self.assertRaises(OSError):
-                ts.invite_create({"uses": 1})
+            # the owner's change is in place once invites.json is replaced: answered as done, with the list
+            st, made = ts.invite_create({"uses": 1})
+            self.assertEqual(st, 200, made)
+            self.assertIn(made["id"], self.listed())
+            self.assertEqual(made["invites_rev"], ts.invites_view()["invites_rev"])
+            st, gone = ts.invite_revoke({"id": made["id"]})
+            self.assertEqual(st, 200, gone)
+            self.assertNotIn(made["id"], self.listed())
+            self.assertNotEqual(self.sign("kid_two", self.make())[0], 200)     # a reservation must be synced
+        before = self.listed()
+
+        def full(a, b):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        with mock.patch.object(ts.os, "replace", full):
+            self.assertEqual(ts.invite_create({"uses": 1}), (500, {"error": "The invite couldn't be saved"}))
+            self.assertEqual(ts.invite_revoke({"id": next(iter(before))}),
+                             (500, {"error": "The invite couldn't be removed"}))
+        self.assertEqual(self.listed(), before)
+        # the account can't be synced: it stands, and its reservation counts until a read settles it
+        before = set(self.listed())
+        code = self.make()
+
+        def unsynced(path):
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        with mock.patch.object(ts, "_fsync_file", unsynced):
+            self.assertEqual(self.sign("kid_three", code)[0], 200)
+        self.assertIn("kid_three", ts.jload(ts.USERS, {}))
+        self.assertIn("kid_three", self.pending())
+        self.assertEqual([(r["state"], r["used"]) for i, r in self.listed().items() if i not in before], [("used", 1)])
+        self.assertNotIn("kid_three", self.pending())
 
     def test_invites_used_up_only_by_a_reservation_still_count_as_open(self):
         from unittest import mock
@@ -1792,6 +1828,7 @@ class Invites(unittest.TestCase):
             self.assertEqual(sum(r["state"] == "ok" for r in ts.invites_list()), ts.INVITE_MAX_OPEN)
 
     def test_every_change_of_the_invites_gets_a_new_revision(self):
+        from unittest import mock
         self.sign("boss")
         rev = lambda: ts.invites_view()["invites_rev"]
         r0 = rev()
@@ -1822,15 +1859,47 @@ class Invites(unittest.TestCase):
             raw = self.stored() if bad is None else dict(self.stored(), rev=bad)
             before = rev()
             self.put(raw)
-            self.restart()
+            self.restart_after(before)
             self.assertEqual(ts.invite_create({"uses": 1})[0], 200)
             self.assertGreater(rev(), before)
         before = rev()
         os.remove(ts.INVITES)
-        self.restart()
+        self.restart_after(before)
         self.assertEqual(ts.invite_create({"uses": 1})[0], 200)
         self.assertEqual(len(self.stored()), 1)
         self.assertGreater(rev(), before)
+        # removed or put back by hand while the server runs, or the clock set back: the list's revision never goes back
+        before, old = rev(), self.stored()
+        os.remove(ts.INVITES)
+        self.assertGreater(rev(), before)
+        st, made = ts.invite_create({"uses": 1})
+        self.put(dict(old, rev=1))
+        self.assertGreater(rev(), made["invites_rev"])
+        before = rev()
+        os.remove(ts.INVITES)
+        back = time.time() - 3600
+        with mock.patch.object(ts.time, "time", lambda: back):
+            self.assertGreater(ts.invite_create({"uses": 1})[1]["invites_rev"], before)
+
+    def test_a_read_never_writes_over_an_unreadable_invites_json(self):
+        self.sign("boss")
+        code = self.make()
+        with open(ts.INVITES, "rb") as fh:
+            good = fh.read()
+        for how in (good[:-5], b"[]", b"null", b"\xff\xfe{}"):
+            with self.subTest(how=how):
+                with open(ts.INVITES, "wb") as fh:
+                    fh.write(how)
+                # the owner's list, the sign-up page's check and a sign-up with the code all read it
+                self.assertEqual(ts.invites_list(), [])
+                self.assertEqual(ts.invite_check(code), {"state": "unknown"})
+                self.assertEqual(self.sign("kid_one", code)[0], 403)
+                with open(ts.INVITES, "rb") as fh:
+                    self.assertEqual(fh.read(), how)
+        # fixed by hand: the invite is all there and works
+        with open(ts.INVITES, "wb") as fh:
+            fh.write(good)
+        self.assertEqual(self.sign("kid_one", code)[0], 200)
 
     def http(self, method, path, body=None, user=None, headers=None):
         import http.client
