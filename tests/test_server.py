@@ -1453,6 +1453,13 @@ class Invites(unittest.TestCase):
         ts.oidc_pending.clear()
         ts.invites_at["rev"] = 0
 
+    def restart_after(self, rev):
+        """restart() once the clock has passed rev: quick writes in one millisecond run the revision ahead of the
+        clock, and a real restart takes far longer than that (without the wait, a fast machine saw it go back)"""
+        while int(time.time() * 1000) <= rev:
+            time.sleep(0.001)
+        self.restart()
+
     def pending(self):
         return [p["user"] for v in self.stored().values() for p in v.get("pending", [])]
 
@@ -1852,12 +1859,12 @@ class Invites(unittest.TestCase):
             raw = self.stored() if bad is None else dict(self.stored(), rev=bad)
             before = rev()
             self.put(raw)
-            self.restart()
+            self.restart_after(before)
             self.assertEqual(ts.invite_create({"uses": 1})[0], 200)
             self.assertGreater(rev(), before)
         before = rev()
         os.remove(ts.INVITES)
-        self.restart()
+        self.restart_after(before)
         self.assertEqual(ts.invite_create({"uses": 1})[0], 200)
         self.assertEqual(len(self.stored()), 1)
         self.assertGreater(rev(), before)
