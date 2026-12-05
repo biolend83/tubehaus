@@ -363,28 +363,35 @@ async function fetchFrom(t, n, back, run) {
   const formats = [...s.formats.values()].map(buildSabrFormat);
   const me = buildSabrFormat(t.f);
   const audioOf = video ? formats.filter((x) => x.hasAudio).sort((a, b) => a.bitrate - b.bitrate)[0] : me;
-  const m = await getMinter();
   const startMs = Math.max(0, timeOf(t, n) - back * 1000);
+  // started without a token, like YouTube's own player: the first answer says "pending" and still carries about a
+  // minute of the video, and the stream asks onMintPoToken for one then, so nobody waits for a minter to be made.
+  // m: the minter whose token went out, judged by the answer after the next (one may already be on its way)
+  let m = null, judge = 0, reloadedAt = 0;
   const stream = new SabrStream({
     videoId: t.vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
     clientInfo: { clientName: 1, clientVersion: s.ver, osName: "Windows", osVersion: "10.0" },
-    poToken: await m.m.mintAsWebsafeString(t.vid),
-    callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(t.vid), onReloadPlayerResponse: () => reloaded(t.vid) },
-    fetchFunction: (u, o = {}) => fetch(u, { ...o, headers: { ...(o.headers || {}), "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" } }),
+    callbacks: { onMintPoToken: async () => { const x = await getMinter(); const k = await x.m.mint(t.vid); m = x; judge = 2; return k; }, onReloadPlayerResponse: () => reloaded(t.vid) },
+    fetchFunction: async (u, o = {}) => {
+      const r = await fetch(u, { ...o, headers: { ...(o.headers || {}), "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" } });
+      // a refused address (403 with an empty answer) is refused with or without a token: a fresh watch page at once
+      // (the stream only does that itself once the address has expired, and otherwise tried the same one ten times)
+      if (r.status === 403 && Date.now() - reloadedAt > 30e3) { reloadedAt = Date.now(); log("format", t.vid, t.key, "address refused, fresh watch page"); await stream.tryReloadStreamingData().catch(() => {}); }
+      return r;
+    },
   });
   if (run.replaced || t.run !== run || t.dead) { stream.abort().catch(() => {}); return run; }   // taken over while it was being made
   run.stream = stream; run.startMs = startMs;
   // YouTube's first word on the token: 1 = taken; anything else = turned down (a new minter for the next fetch)
-  let first = true;
   stream.on("streamProtectionStatusUpdate", (p) => {
+    const first = judge > 0 && --judge === 0;
     // 1 = taken; 2 = pending: YouTube still sends about the first minute of the video, so the stream stays
     // (dropping it at once made a new minter and a new fetch over and over, #218); 3 = turned down
     // A minter whose first token is kept waiting is not used again: a new one is made at once, for the fetch
     // that follows when this one goes quiet
     if (p.status === 1) { run.pending = false; t.stuck = 0; if (first) m.good = true; }
     else if (p.status === 2) { run.pending = true; if (first && !m.good) { turnedDown(m); getMinter().catch(() => {}); } }
-    else if (p.status === 3) { run.bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
-    first = false;
+    else if (p.status === 3) { run.bad = true; if (m) { m.good = false; turnedDown(m); } stream.abort().catch(() => {}); }
   });
   stream.on("error", () => {});
   // each piece's header (its place in the file) in the order the pieces reach the stream
