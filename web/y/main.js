@@ -177,7 +177,7 @@ q.addEventListener("input", () => {
   if (!v) return showSugg(local.get("sh", []).slice(0, 12), true);
   sTimer = setTimeout(async () => {
     try {
-      const r = await api(`/api/v1/search/suggestions?q=${encodeURIComponent(v)}&hl=ko&gl=KR`, { ttl: 300000 });
+      const r = await api(`/api/v1/search/suggestions?q=${encodeURIComponent(v)}&region=${REGION}`, { ttl: 300000 });
       // a late answer must not reopen the list after Enter or after leaving the box
       if (q.value.trim() === v && document.activeElement === q) showSugg(r.suggestions || []);
     } catch { }

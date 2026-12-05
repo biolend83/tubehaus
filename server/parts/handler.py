@@ -789,7 +789,7 @@ class H(BaseHTTPRequestHandler):
         # from the cache above when we can, because otherwise every click waits on YouTube.
         t0 = time.time()
         key = self.path
-        if key.endswith("?fast=1"):
+        if key.endswith(("?fast=1", "&fast=1")):        # "?fast=1" or "?hl=it&fast=1"
             # the quick answer is asked for when the full one isn't at hand: if it is (prefetched), that one
             with vid_lk:
                 if key[:-7] in vid_cache:
@@ -815,12 +815,13 @@ class H(BaseHTTPRequestHandler):
                     d = json.loads(body)
             except Exception as ex:
                 log("videos", "parse FAIL %d %s" % (code, repr(ex)[:100]), t0)
+            hl = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(key).query)).get("hl", "")   # as vid_fetch reads it: the last one
             if VID_PREFETCH and not bot_walled() and isinstance(d, dict) and d.get("recommendedVideos"):
-                threading.Thread(target=vid_bg, args=(None, d), name="vid-warm", daemon=True).start()
+                threading.Thread(target=vid_bg, args=(None, d, hl), name="vid-warm", daemon=True).start()
             m = re.match(r"/api/v1/videos/([\w-]{11})", key)
             if m and code == 200:
                 # the comments are YouTube's slowest answer (~0.8 s): asked for now, they're ready when the page scrolls there
-                threading.Thread(target=eng_api, args=("/api/v1/comments/" + m.group(1), {"sort_by": "top"}),
+                threading.Thread(target=eng_api, args=("/api/v1/comments/" + m.group(1), dict({"sort_by": "top"}, **({"hl": hl} if hl else {}))),
                                  name="comments-warm", daemon=True).start()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")

@@ -14,7 +14,9 @@ HLS_WAIT_TIMEOUT = 65  # longer than _video_json + 30s gv_open so a follower doe
 def _video_json(vid):
     key = "/api/v1/videos/" + vid
     with vid_lk:
-        hit = vid_cache.get(key)
+        # the streams are the same in every language (?hl=): any full copy will do, the newest
+        hit = max((h for k, h in vid_cache.items() if k.split("?")[0] == key and "fast=1" not in k),
+                  key=lambda h: h[0], default=None)
     code, body = (hit[1], hit[2]) if hit and time.time() - hit[0] < VID_STALE else vid_fetch_once(key)
     if code != 200:
         raise ValueError("HTTP %d" % code)
