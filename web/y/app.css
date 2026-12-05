@@ -113,6 +113,10 @@ html.no-logo .logo { display: none !important; }
 
 /* ------------------------------------------------ content */
 #page { padding: 24px 24px 80px; max-width: 2200px; margin: 0 auto; }
+/* the top loading bar (core.js topBar): over everything, in the logo's teal */
+#topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 2000; height: 3px; background: #2dd4bf; transform: scaleX(0); transform-origin: 0 50%; opacity: 0; pointer-events: none; }
+#topbar.run { opacity: 1; transform: scaleX(.85); transition: transform 8s cubic-bezier(.08, .8, .2, 1); }
+#topbar.done { opacity: 0; transform: scaleX(1); transition: transform .2s ease-out, opacity .3s ease .25s; }
 .loading, .sentinel { display: flex; justify-content: center; padding: 32px; }
 .spinner { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--fg2); animation: spin 1s linear infinite; margin: auto; }
 @keyframes spin { to { transform: rotate(360deg); } }

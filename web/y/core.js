@@ -808,6 +808,54 @@ export async function render() {
 let _restore = false;
 export const markRestore = () => (_restore = true);
 
+// the thin bar along the very top while a page loads again in place, as on YouTube. It lies over the page, so
+// nothing moves down. Returns done(), which fills it and fades it out
+let barT = 0;
+export function topBar() {
+  let b = $("#topbar");
+  if (!b) { b = el(`<div id="topbar" aria-hidden="true"></div>`); document.body.append(b); }
+  clearTimeout(barT);
+  b.className = "";
+  void b.offsetWidth;   // start again from empty
+  b.className = "run";
+  return () => { b.className = "done"; barT = setTimeout(() => { b.className = ""; }, 600); };
+}
+
+/** the current page made again, in place: the old page stays on screen (under the top bar) while the new one is
+    built out of sight, then replaces it at once. A page that fills parts in after it returns can return
+    { settled } (a promise) to be waited for, up to 8s, so those parts don't push the page down afterwards */
+let refreshing = 0;   // the render number of the refresh under way (a navigation since then ends it)
+export async function refresh() {
+  const page = $("#page");
+  const r = routes.find(([re]) => re.test(location.pathname));
+  if (!r || !page || (refreshing && refreshing === renderSeq)) return;
+  const seq = refreshing = ++renderSeq, alive = () => seq === renderSeq;
+  const done = topBar();
+  const old = pageCleanup.splice(0);   // the old page's, run when it goes
+  // in the page's flow (same width, same styles) but with no height and hidden
+  const next = el(`<div style="height:0;overflow:hidden;visibility:hidden" aria-hidden="true"></div>`);
+  page.append(next);
+  let ok = true;
+  try {
+    const res = await r[1](next, location.pathname.match(r[0]), alive);
+    if (res?.settled && alive()) await Promise.race([res.settled, new Promise((go) => setTimeout(go, 8000))]);
+  } catch (e) { ok = false; if (alive()) console.error(e); }
+  if (refreshing === seq) refreshing = 0;
+  if (alive() || !refreshing) done();   // a newer refresh keeps its bar running
+  const run = (fs) => { for (const f of fs) try { f(); } catch { } };
+  if (!alive()) { next.remove(); run(old); return; }   // left the page meanwhile (render() ran the new page's)
+  if (!ok) {   // it failed: keep the page that works
+    run(pageCleanup.splice(0));
+    next.remove();
+    pageCleanup.push(...old);
+    return;
+  }
+  run(old);
+  page.classList.remove("enter");   // no "rise in": the new page simply takes the old one's place
+  page.replaceChildren(...next.childNodes);
+  dispatchEvent(new CustomEvent("routed"));
+}
+
 // ---------------------------------------------------------------- prefetch / moving thumbnails
 // When a finger touches a card or the mouse rests on it, fetch the video info early -> it opens instantly.
 // Hovering flips through storyboard frames (like YouTube's moving previews).

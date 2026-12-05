@@ -1,6 +1,6 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog } from "./core.js";
+import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
 import { bgFallback } from "./avatars.js";
@@ -47,6 +47,7 @@ export async function home(page, m, alive) {
   const box = $(".vgrid", page);
   box.innerHTML = skel();
   await state.libReady;
+  const later = [];   // parts filled in after the grid (the greeting's half-watched row, Shorts)
   let pool = [];
   let more = null;
   // a topic: YouTube's shelves for it; when the region has none (News in some countries) or the
@@ -81,14 +82,21 @@ export async function home(page, m, alive) {
   if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
     const { hero } = await import("./hero.js");
     if (!alive()) return;
-    hero($(".shorts-shelf", page));
+    later.push(hero($(".shorts-shelf", page)));
   }
   // render a bit more on every scroll instead of everything at once
   let i = 0;
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
-  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) shortsShelf($(".shorts-shelf", page));
+  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page)));
+  return { settled: Promise.allSettled(later) };   // for refresh(): the parts that fill in after this
+}
+
+// the logo on Home: Home again with fresh videos, as on YouTube (the old ones stay until the new ones are in)
+export function refreshHome() {
+  for (const k of ["/yt/feed", "/yt/hist", "/yt/topic", "/trending", "/api/v1/search?"]) dropCache(k);
+  return refresh();
 }
 
 export async function topicShelves(box, key, alive) {

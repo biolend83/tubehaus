@@ -8,12 +8,12 @@ function greeting() {
   return h < 5 ? $t("늦은 밤이에요") : h < 12 ? $t("좋은 아침이에요") : h < 18 ? $t("좋은 오후예요") : $t("좋은 저녁이에요");
 }
 
-/** put the greeting (and, under it, what was left half-watched) before `before`; returns no ids (the grid keeps all) */
+/** put the greeting (and, under it, what was left half-watched) before `before`; returns a promise that settles
+    once the half-watched row is in (or isn't coming) */
 export function hero(before) {
-  if (!before) return [];
+  if (!before) return Promise.resolve();
   before.before(el(`<section class="h2"><div class="h2-hello"><h1>${greeting()}</h1><p>${$t("오늘 고른 영상이에요")}</p></div></section>`));
-  if (settings.homeContinue !== false) continueRow(before);
-  return [];
+  return settings.homeContinue !== false ? continueRow(before) : Promise.resolve();
 }
 
 /** under the greeting: the videos left half-watched, each from where it stopped (as the apps' "Continue watching") */
