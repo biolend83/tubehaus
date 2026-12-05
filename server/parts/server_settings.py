@@ -294,7 +294,7 @@ def auth_signup(b, ip):
     if pw.lower() == user or pw in ("password", "12345678", "123456789", "qwertyui", "11111111"):
         return 400, {"error": "Please choose a less guessable password"}
     # invite-only: no code at all is refused before the slow hash below (the code itself is checked under the lock)
-    if INVITE_ONLY and not invite_norm(b.get("invite")) and jload(USERS, {}):
+    if INVITE_ONLY and not invite_norm(b.get("invite")) and _users_or_none():
         return 403, {"error": "You need an invite to make an account here"}
     if _too_many("signup:" + ip, 3, 3600):
         return 429, {"error": "Too many new accounts from your network. Please try again later"}

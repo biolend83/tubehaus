@@ -23,7 +23,7 @@
   small { color: var(--fg2); font-size: 12px; }
   .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
   button { width: 100%; height: 44px; margin-top: 22px; border: 0; border-radius: 22px; background: var(--fg); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: default; }
+  button:disabled, button[aria-disabled="true"] { opacity: .6; cursor: default; }
   .err { color: #d93025; font-size: 14px; min-height: 20px; margin-top: 12px; }
   .ist { font-size: 13px; margin-top: 6px; }
   .ist:empty { display: none; }
@@ -181,13 +181,14 @@
   $("switch").append(signup ? $t("이미 계정이 있나요?") : $t("계정이 없나요?"), " ", other);
   // HT_INVITE_ONLY: whether the invite still works is asked as soon as there is one (from the link, or typed in:
   // after a short pause, on leaving the field or on Enter), not only when the form is sent; while it doesn't, the
-  // button stays off and the field says why. Only a hint: the sign-up checks the invite again
+  // button looks off and the field says why. Only a hint: the sign-up checks the invite again
   let gate = false, blocked = false, seq = 0, timer = 0;
   const CODE_LEN = 16;                   // every code is this long (invite_create): a shorter one is said wrong here
   const known = new Map();               // code -> what was said about it, so going back to one asks no more
   const norm = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const say = (text, cls) => { $("is").textContent = text || ""; $("is").className = "ist" + (cls ? " " + cls : ""); };
-  const block = (on) => { blocked = !!on; if (signup) $("go").disabled = blocked; };
+  // (aria-disabled, not disabled: a press still sends the form, which then asks again instead of signing up)
+  const block = (on) => { blocked = !!on; if (signup) $("go").setAttribute("aria-disabled", blocked); };
   const show = ([cls, text]) => { say(text, cls); block(cls === "bad"); };
   // (on the sign-in page, where the field only sits next to single sign-on, an empty one says nothing)
   const NEED = signup ? ["bad", $t("이 서버에서 계정을 만들려면 초대가 필요해요")] : ["", ""];
@@ -250,17 +251,17 @@
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) stillNeeded(); });
   window.addEventListener("focus", stillNeeded);
-  // Enter while the button is off (no form is sent then): say why now instead of after the pause
-  $("f").addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !blocked) return;
-    if (timer) checkInvite();
-    stillNeeded();
-  });
   // the sign-up's answers when the invite is missing or doesn't work (auth_signup)
   const INVITE_REFUSED = ["You need an invite to make an account here", "That invite doesn't work. It may have expired or been used up"];
+  let sending = false;                   // the form on its way: no second one meanwhile
   $("f").onsubmit = async (e) => {
     e.preventDefault();
-    if (blocked) return stillNeeded();
+    if (sending) return;
+    if (blocked) {                        // create while the button is off: say why now, and ask again
+      if (timer) checkInvite();
+      return stillNeeded();
+    }
+    sending = true;
     $("go").disabled = true;
     $("err").textContent = "";
     let refused = false;
@@ -279,6 +280,7 @@
       location.replace(new URL(back, location.origin).href);
     } catch (ex) {
       $("err").textContent = ex.message;
+      sending = false;
       $("go").disabled = false;
       if (refused && !gate) {             // a page from before the first account: the code field after all
         gate = true;
