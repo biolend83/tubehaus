@@ -27,7 +27,9 @@ INVITE_MAX_OPEN = 200
 INVITE_MAX_KEPT = 500                     # open and ended together
 INVITE_KEEP_DAYS = 30                     # an ended invite stays on the owner's list this long
 INVITE_PENDING_SECS = 600                 # a reservation whose account never got written is dropped after this
-invites_at = {"rev": 0}                   # the highest revision read or written in this process (only with auth_lk held)
+invites_at = {"rev": 0, "read": 0}       # rev: the highest revision read or written in this process, the floor for
+                                          # the next write; read: the revision of the invites the last load returned
+                                          # (0 for a file that can't be read). Only with auth_lk held
 
 
 class InviteError(ValueError):
@@ -263,11 +265,18 @@ def _invites_load_locked(now, users):
     d = _invites_valid(raw, now)
     changed = users is not None and _invites_reconcile(d, users, now)
     d = _invites_tidy(d, now)
+    # the list is labelled with the revision it was read at, not the floor: one read from a file that can't be read,
+    # or an older one that couldn't be written back, never stands in for a newer list already on the owner's page
+    read = rev
     if behind or changed or (isinstance(raw, dict) and len(d) != len(raw)):
+        floor = invites_at["rev"]
         try:
             _invites_save_locked(d)
         except OSError:
             log("auth", "invites not saved")
+        if invites_at["rev"] != floor:            # written (perhaps only its folder not synced): it stands at that one
+            read = invites_at["rev"]
+    invites_at["read"] = read
     return d
 
 
@@ -365,7 +374,7 @@ def invites_view():
     now = time.time()
     with auth_lk:
         d = _invites_load_locked(now, _users_or_none())
-        rev = invites_at["rev"]
+        rev = invites_at["read"]
     return {"invites": _invites_rows(d, now), "invites_rev": rev}
 
 

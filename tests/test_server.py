@@ -1007,7 +1007,7 @@ class Invites(unittest.TestCase):
         ts._pw_hash = lambda pw, salt: hashlib.sha256(salt + pw.encode()).hexdigest()   # the real one takes 0.3 s
         ts._CFG = {}
         ts.auth_tries.clear()
-        ts.invites_at["rev"] = 0      # a new invites.json: no revision seen yet
+        ts.invites_at.update(rev=0, read=0)      # a new invites.json: no revision seen yet
         self.ip = 0
 
     def sign(self, user, invite=None):
@@ -1451,7 +1451,7 @@ class Invites(unittest.TestCase):
         """the server started again: nothing kept in memory, all from the files"""
         ts.auth_tries.clear()
         ts.oidc_pending.clear()
-        ts.invites_at["rev"] = 0
+        ts.invites_at.update(rev=0, read=0)
 
     def restart_after(self, rev):
         """restart() once the clock has passed rev: quick writes in one millisecond run the revision ahead of the
@@ -1880,6 +1880,37 @@ class Invites(unittest.TestCase):
         back = time.time() - 3600
         with mock.patch.object(ts.time, "time", lambda: back):
             self.assertGreater(ts.invite_create({"uses": 1})[1]["invites_rev"], before)
+
+    def test_a_list_carries_the_revision_it_was_read_at(self):
+        """an unreadable invites.json, or an older one that can't be written back, gives a list below the one on the
+        owner's page (which drops it), never one at the newest revision; a written one gives its new revision"""
+        self.sign("boss")
+        self.make()
+        shown = ts.invites_view()
+        self.assertGreater(shown["invites_rev"], 0)
+        with open(ts.INVITES, "rb") as fh:
+            good = fh.read()
+        for how in (b"{", b"[]", b"null"):
+            with self.subTest(how=how):
+                with open(ts.INVITES, "wb") as fh:
+                    fh.write(how)
+                v = ts.invites_view()
+                self.assertEqual(v["invites"], [])
+                self.assertLess(v["invites_rev"], shown["invites_rev"])
+        # put back by hand at an older revision, and the write back fails: labelled with that older one
+        old = json.loads(good)
+        self.put(dict(old, rev=1))
+        self.logged = []
+        with self.faults(invites={1}):
+            v = ts.invites_view()
+        self.assertEqual(len(v["invites"]), 1)
+        self.assertEqual(v["invites_rev"], 1)
+        self.assertLess(v["invites_rev"], shown["invites_rev"])
+        # written back: the new revision, above every one shown before
+        v = ts.invites_view()
+        self.assertGreater(v["invites_rev"], shown["invites_rev"])
+        self.assertEqual(ts.jload(ts.INVITES, {})["rev"], v["invites_rev"])
+        self.assertEqual(ts.invites_view()["invites_rev"], v["invites_rev"])   # a read alone changes nothing
 
     def test_a_read_never_writes_over_an_unreadable_invites_json(self):
         self.sign("boss")
