@@ -8,7 +8,8 @@
 # A sign-up reads users.json strictly (one that can't be read stops it: never taken for no accounts at all), then
 # checks the invite before anything else, all under auth_lk: it reserves a use of it in invites.json ("pending": the
 # account's name, when, and an id for this sign-up that the account keeps too), only then writes the account, and
-# then turns the reservation into a use. invites.json is synced to the disk before the account is written.
+# then turns the reservation into a use. invites.json is synced to the disk before the account is written, and
+# the account before its use is.
 # A reservation counts as a use, so a single-use code can't make two accounts whichever write fails: no reservation
 # written, no account; no account written, the reservation is taken back (or dropped later, see below); the last
 # step not written, the account stands and its reservation keeps counting. Whenever invites are read under the lock
@@ -26,7 +27,7 @@ INVITE_MAX_OPEN = 200
 INVITE_MAX_KEPT = 500                     # open and ended together
 INVITE_KEEP_DAYS = 30                     # an ended invite stays on the owner's list this long
 INVITE_PENDING_SECS = 600                 # a reservation whose account never got written is dropped after this
-invites_at = {"rev": 0}                   # invites.json's revision as last read or written (only with auth_lk held)
+invites_at = {"rev": 0}                   # the highest revision read or written in this process (only with auth_lk held)
 
 
 class InviteError(ValueError):
@@ -130,6 +131,17 @@ def _fsync_dir(path):
         os.close(fd)
 
 
+def _fsync_file(path):
+    """a file already renamed into place made to last, its folder entry too (opened for writing: Windows can't
+    sync a file opened only to read)"""
+    fd = os.open(path, os.O_RDWR)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    _fsync_dir(os.path.dirname(path))
+
+
 def _invites_save_locked(d):
     """invites.json written, readable by the server alone, at a new revision. Synced to the disk, the file before
     and its folder after the rename, so a reservation is there for good before the account it's for is written.
@@ -146,6 +158,18 @@ def _invites_save_locked(d):
     os.replace(tmp, INVITES)
     invites_at["rev"] = rev
     _fsync_dir(os.path.dirname(INVITES))
+
+
+def _invites_save_owner_locked(d):
+    """_invites_save_locked for the owner's changes: False when invites.json wasn't replaced. Once it is, the change
+    stands (every read sees it), so a failed sync of its folder after that is only logged. Only with auth_lk held"""
+    rev = invites_at["rev"]
+    try:
+        _invites_save_locked(d)
+    except OSError:
+        log("auth", "invites not saved" if invites_at["rev"] == rev else "invites saved but not synced", every=0)
+        return invites_at["rev"] != rev
+    return True
 
 
 def _invite_mark_done(v, now):
@@ -230,12 +254,16 @@ def _invites_load_locked(now, users):
     (written back when that changed anything, as far as it can be: a read never fails over it). users: users.json as
     read, None when it can't be (then no reservation is settled or dropped). Only with auth_lk held (it takes no
     lock itself)"""
-    raw = jload(INVITES, {})
-    invites_at["rev"] = _invites_rev(raw)
+    raw = jload(INVITES, None)
+    rev = _invites_rev(raw)
+    # behind the revision last seen (removed or put back by hand): written back at a new one, never going back.
+    # Not one that can't be read or holds no object: a read never writes over that (fixed by hand, it's all there)
+    behind = rev < invites_at["rev"] and (isinstance(raw, dict) or not os.path.exists(INVITES))
+    invites_at["rev"] = max(rev, invites_at["rev"])
     d = _invites_valid(raw, now)
     changed = users is not None and _invites_reconcile(d, users, now)
     d = _invites_tidy(d, now)
-    if changed or (isinstance(raw, dict) and len(d) != len(raw)):
+    if behind or changed or (isinstance(raw, dict) and len(d) != len(raw)):
         try:
             _invites_save_locked(d)
         except OSError:
@@ -300,6 +328,11 @@ def _account_write_locked(users, user, rec, invite=None):
     except OSError:
         log("auth", "users.json: mode not set", every=0)
     if invite:
+        try:
+            _fsync_file(USERS)                  # the account on the disk before its use is
+        except OSError:
+            log("auth", "new account not synced: its invite reservation counts until it's settled", every=0)
+            return True
         _invite_unreserve(v, sid, now, used=1)
         try:
             _invites_save_locked(d)
@@ -385,7 +418,8 @@ def invite_create(b):
             iid = secrets.token_hex(4)
         d[_invite_key(code)] = {"id": iid, "label": label, "hint": code[-4:], "code": code, "created": int(now),
                                 "expires": int(now) + hours * 3600 if hours else 0, "max": uses, "used": 0}
-        _invites_save_locked(_invites_tidy(d, now))
+        if not _invites_save_owner_locked(_invites_tidy(d, now)):
+            return 500, {"error": "The invite couldn't be saved"}
     log("auth", "invite made", every=0)
     return 200, {"code": _invite_show(code), "id": iid, **invites_view()}
 
@@ -401,8 +435,8 @@ def invite_revoke(b):
             if v.get("id") == iid:
                 gone = _invite_state(v, now)
                 del d[k]
-        if gone:
-            _invites_save_locked(d)
+        if gone and not _invites_save_owner_locked(d):
+            return 500, {"error": "The invite couldn't be removed"}
     if gone:
         log("auth", "invite revoked" if gone == "ok" else "invite removed", every=0)
     return 200, {"ok": True, **invites_view()}
