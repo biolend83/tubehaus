@@ -224,6 +224,7 @@ fun TvApp(app: AppState) {
                 TvRail(app, root, rail, inRail, onFocus = { inRail = it }, toContent = { enterPending = true; enter++; runCatching { content.requestFocus() } })
             }
             SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+            app.importAsk?.let { ImportAskDialog(it) }
         }
     }
 }

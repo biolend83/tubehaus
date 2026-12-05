@@ -179,6 +179,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** a Wellbeing reminder on screen (a break, today's amount) */
     var reminder by mutableStateOf<String?>(null)
+    /** files picked to import: what they hold, on screen for a yes or no before anything is added (importFiles) */
+    var importAsk by mutableStateOf<ImportAsk?>(null)
     /** the one-time invitation to the Discord server is up */
     var discord by mutableStateOf(false)
     /**
