@@ -304,7 +304,7 @@ def ytlib_parse_import(text, name=""):
 
 def ytlib_import(b):
     text = str(b.get("text") or "")
-    if len(text) > 40_000_000:
+    if len(text) > env_int("HT_MAX_IMPORT_CHARS", 40_000_000):
         return 413, {"error": "This file is too big"}
     p = ytlib_parse_import(text, str(b.get("name") or ""))
     if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"])):
