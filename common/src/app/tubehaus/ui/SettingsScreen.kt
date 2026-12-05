@@ -452,6 +452,21 @@ private fun SettingsRows(
                 set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
             }
         }
+        // a long video in chapters (an album's tracks) gone through like a list
+        r.row("player", tr("Next and Previous by chapters") + " chapters tracks album skip next previous double press") {
+            Toggle(tr("Next and Previous by chapters"), tr("In a video split into chapters, such as an album: Next goes to the next chapter, and pressed twice quickly to the next video. Previous goes back to the start of the chapter, or near its start to the one before"),
+                s.chapterSkip) { b -> set { it.copy(chapterSkip = b) } }
+        }
+        if (s.chapterSkip) {
+            r.row("player", tr("Press Next twice within") + " chapters double press next video time") {
+                Choice(tr("Press Next twice within"), shortSecs(s.chapterDoubleMs),
+                    listOf(300, 500, 700, 1000, 1500, 2000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterDoubleMs = v.toInt()) } }
+            }
+            r.row("player", tr("Previous restarts the chapter after") + " chapters previous restart time") {
+                Choice(tr("Previous restarts the chapter after"), shortSecs(s.chapterBackMs),
+                    listOf(1000, 2000, 3000, 4000, 5000, 7000, 10000, 15000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterBackMs = v.toInt()) } }
+            }
+        }
         if (touch) r.row("player", tr("Tap the video to pause")) {
             Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
         }
@@ -902,3 +917,6 @@ private fun PeopleItems(app: AppState) {
         )
     }
 }
+
+/** a short time in the settings: "0.5 s", "4 s" */
+private fun shortSecs(ms: Int) = (if (ms % 1000 == 0) "${ms / 1000}" else "${ms / 1000}.${ms % 1000 / 100}") + " s"
