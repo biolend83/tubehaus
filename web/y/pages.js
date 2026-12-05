@@ -1,5 +1,5 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -941,8 +941,7 @@ export function settingsPage(page) {
     }
     // the server's version at the bottom, linking to that release's notes
     if (!SERVER_VERSION) return;
-    const tag = /^\d+\.\d+\.\d+$/.test(SERVER_VERSION) ? "tag/v" + SERVER_VERSION : "";
-    $(".sx-main", page)?.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="https://github.com/biolend83/tubehaus/releases/${tag}" target="_blank" rel="noopener">${esc($t("튜브하우스"))} v${esc(SERVER_VERSION)}</a>`);
+    $(".sx-main", page)?.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="${releaseUrl(SERVER_VERSION)}" target="_blank" rel="noopener">${esc($t("튜브하우스"))} v${esc(SERVER_VERSION)}</a>`);
   });
   let cur = "", raf = 0, held = 0;
   const nav = $(".sx-nav nav", page);

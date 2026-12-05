@@ -1,5 +1,5 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
-import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, GUEST, toGate } from "./util.js";
+import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate } from "./util.js";
 import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
@@ -36,10 +36,12 @@ modeReady.then(() => {
     l.href = LOGO;
   }
   if (SERVER_VERSION && !document.querySelector("#guide .g-ver")) {
-    const v = document.createElement("div");
+    const v = document.createElement("a");
     v.className = "g-ver";
+    v.href = releaseUrl(SERVER_VERSION);
+    v.target = "_blank";
+    v.rel = "noopener";
     v.textContent = "TubeHaus v" + SERVER_VERSION;
-    v.style.cssText = "padding:12px 24px 20px;font-size:12px;color:var(--text2,#888)";
     document.getElementById("guide")?.append(v);
   }
   if (!LINKS.length) return;

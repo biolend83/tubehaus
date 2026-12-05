@@ -198,6 +198,8 @@ export let LOGO = "";   // HT_LOGO: the instance's own picture in place of the h
 export let LIVE_CC_ENGINES = [];
 // the server's release (health), shown at the end of the menu so a self-hoster can tell what runs
 export let SERVER_VERSION = "";
+// that version's release notes (the list of releases for a build that isn't a release)
+export const releaseUrl = (v) => "https://github.com/biolend83/tubehaus/releases/" + (/^\d+\.\d+\.\d+$/.test(v) ? "tag/v" + v : "");
 // the server keeps videos for everyone on it (#126): the download dialog offers it, kept ones play from the server
 export let KEEP = false;
 // this person may open the server's settings page (/y/server.html): its owner, or anyone on a server without sign-in
