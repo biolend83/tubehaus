@@ -21,8 +21,8 @@ services:
       TUBEHAUS_USER: ${TUBEHAUS_USER:-}
       TUBEHAUS_PASSWORD_HASH: ${TUBEHAUS_PASSWORD_HASH:-}
     volumes:
-      - ./deploy/Caddyfile.docker:/etc/caddy/Caddyfile:ro
-      - ./web:/srv/web:ro
+      - ./deploy/Caddyfile.docker:/etc/caddy/Caddyfile:ro${TUBEHAUS_MOUNT_LABEL:-}
+      - ./web:/srv/web:ro${TUBEHAUS_MOUNT_LABEL:-}
       - caddy-data:/data
     depends_on:
       - tubehaus

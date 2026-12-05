@@ -26,7 +26,7 @@ services:
     environment:
       TUBEHAUS_SITE: ${TUBEHAUS_SITE}
     volumes:
-      - ./Caddyfile.public:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.public:/etc/caddy/Caddyfile:ro${TUBEHAUS_MOUNT_LABEL:-}
       - ../web:/srv/web:ro
       - caddy-data:/data
       - caddy-config:/config
@@ -47,7 +47,7 @@ services:
       ED25519_PRIVATE_KEY_HEX: ${ANUBIS_KEY}       # openssl rand -hex 32; keeps passes valid across restarts
       SERVE_ROBOTS_TXT: "false"
     volumes:
-      - ./anubis-policy.yaml:/policy.yaml:ro
+      - ./anubis-policy.yaml:/policy.yaml:ro${TUBEHAUS_MOUNT_LABEL:-}
     cap_drop: [ALL]
     read_only: true
     networks: [pub]
