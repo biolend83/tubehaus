@@ -367,6 +367,16 @@ browser ──► Caddy ─┬─ /y/*, page navigations ──► web/ (the app
 
 The engine asks YouTube the way YouTube's own apps do: lists (search, channels, playlists, comments) from the web client, the video streams from the visionOS client (plain addresses, no PO token) or over SABR when that one is refused, and the exact upload time and category from the web player, over kept-open, compressed connections. It answers in Invidious' API shapes (`/api/v1/videos`, `/api/v1/search`, ...; `?local=true` included), so tools that speak that API can use it too. Streams, captions and pictures come through the server, so the viewer's browser only ever talks to it. More in [How TubeHaus is put together](#how-tubehaus-is-put-together).
 
+### On a spare Android phone
+
+An old phone on its charger can be the household's server: no root, no Docker, just [Termux](https://f-droid.org/packages/com.termux/) (from F-Droid). In Termux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/biolend83/tubehaus/main/deploy/termux.sh | bash
+```
+
+It installs Python, Caddy and Node.js, starts TubeHaus on port 8080 and prints the address to open from the other devices (or to enter in the apps' Settings → TubeHaus server). Run the same line again to update. With [Termux:Boot](https://f-droid.org/packages/com.termux.boot/) it starts again after the phone restarts. There is no WARP client on a phone, so YouTube sees the phone's own connection; let Termux run without battery limits in Android's settings.
+
 ## Manual setup
 
 <details>
