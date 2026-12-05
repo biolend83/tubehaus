@@ -220,6 +220,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         stretched = on
         for (v in views) v.resizeMode = mode()
     }
+    /** a shape forced on the picture (16:9, 4:3); 0: the video's own */
+    private var forcedAspect = 0f
+    override fun setAspect(ratio: Float) {
+        forcedAspect = ratio
+        for (v in views) shape(v)
+    }
+    /** the PlayerView sets its frame to the video's shape on every size change: ours goes on top, after it */
+    private fun shape(v: PlayerView) {
+        val frame = v.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame) ?: return
+        val own = exo.videoSize.let { if (it.width > 0 && it.height > 0) it.width * it.pixelWidthHeightRatio / it.height else 0f }
+        frame.setAspectRatio(if (forcedAspect > 0f) forcedAspect else own)
+    }
     /** the captions, drawn by a view of ours over the video in place of the PlayerView's own (see [youTubeLook]) */
     private var captions: SubtitleView? = null
 
@@ -340,6 +352,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) lastPos = exo.currentPosition; sync() }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { if (forcedAspect > 0f) for (v in views) v.post { shape(v) } }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
@@ -702,6 +715,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 v.useController = false
                 claim()
                 v.keepScreenOn = s.playing
+                if (forcedAspect > 0f) shape(v)
             },
             onRelease = { v ->
                 v.player = null

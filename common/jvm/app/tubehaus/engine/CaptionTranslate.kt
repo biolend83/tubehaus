@@ -59,6 +59,22 @@ object CaptionTranslate {
         return result.joinToString("\n").also { t -> synchronized(cache) { cache[key] = t } }
     }
 
+    /** [texts] each in [to] (a song's lyrics), in as few requests as fit; null when it couldn't be done */
+    fun lines(texts: List<String>, to: String): List<String>? {
+        val out = texts.toMutableList()
+        var from = 0
+        while (from < texts.size) {
+            var end = from
+            var len = 0
+            while (end < texts.size && (end == from || len + texts[end].length + 1 <= CHUNK)) { len += texts[end].length + 1; end++ }
+            val part = texts.subList(from, end)
+            val got = runCatching { translate(part.joinToString("\n") { it.ifEmpty { "." } }, to) }.getOrNull()?.split("\n") ?: return null
+            if (got.size == part.size) for (k in part.indices) if (part[k].isNotEmpty()) out[from + k] = got[k].trim()
+            from = end
+        }
+        return out
+    }
+
     /** a cue line without its tags (YouTube's word timings <00:00:01.000><c>…</c>) and entities */
     private fun plain(s: String) = s.replace(Regex("<[^>]*>"), "")
         .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&#39;", "'").replace("&quot;", "\"")

@@ -94,6 +94,11 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setAudioTrack(lang: String) = p.setAudioTrack(lang)
     override fun setLoop(on: Boolean) = p.setLoop(on)
     override fun setZoom(on: Boolean) = local.setZoom(on)
+    override fun setStretch(on: Boolean) = local.setStretch(on)
+    override fun setAspect(ratio: Float) = local.setAspect(ratio)
+    // the sound's pitch is this device's own (a TV being cast to keeps its own)
+    override val canPitch get() = local.canPitch
+    override fun setPitch(semitones: Float) = local.setPitch(semitones)
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
     override val memoryLimit get() = local.memoryLimit
     override fun setBufferMb(mb: Int) = local.setBufferMb(mb)

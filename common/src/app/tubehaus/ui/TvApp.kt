@@ -199,6 +199,8 @@ fun TvApp(app: AppState) {
                         Screen.Shorts -> ShortsScreen(app)
                         Screen.Settings -> TvPage(tr("Settings")) { SettingsScreen(app) }
                         Screen.Learned -> TvPage(null) { LearnedScreen(app) }
+                        Screen.Interests -> TvPage(null) { TopicPicker(app, editing = true) { app.rec.clearCache(); app.back() } }
+                        is Screen.Feed -> TvPage(null) { FeedScreen(app, cur.name) }
                         Screen.ManageSubs -> TvPage(null) { ManageSubsScreen(app) }
                         Screen.History -> TvPage(tr("History")) { HistoryScreen(app) }
                         Screen.Playlists -> TvPage(null) { PlaylistsScreen(app) }

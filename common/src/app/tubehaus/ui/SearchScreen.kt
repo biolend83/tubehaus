@@ -67,6 +67,7 @@ fun SearchScreen(app: AppState, initial: String) {
     var filter by remember { mutableStateOf(memo?.filter ?: SearchOptions()) }
     var refine by remember { mutableStateOf(memo?.refine ?: SearchRefine()) }
     var filters by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -169,6 +170,8 @@ fun SearchScreen(app: AppState, initial: String) {
                     val n = filter.count + refine.count
                     Chip(n > 0, onClick = { filters = true }, label = tr("Filters") + if (n > 0) " ($n)" else "")
                 }
+                // "Ask": where the first videos found say the words searched for (their captions)
+                item { Chip(false, onClick = { asking = true }, label = tr("Ask"), icon = Sym.Comment.outline) }
                 // Shorts: YouTube's own type for them (9), not "under 4 minutes"; not offered with Shorts hidden
                 val kinds = listOfNotNull(0 to "All", 1 to "Videos", if (app.noShorts) null else 9 to "Shorts", 2 to "Channels", 3 to "Playlists", 4 to "Movies")
                 items(kinds) { (t, label) ->
@@ -211,6 +214,7 @@ fun SearchScreen(app: AppState, initial: String) {
         // after the first results, and the list stays the videos you searched for
         val shelfShorts = if (filter.type == 0 && !refine.active) refined.filter { it is Video && it.short }.map { it as Video } else emptyList()
         val shown = if (shelfShorts.isEmpty()) refined else refined.filter { !(it is Video && it.short) }
+        if (asking) AskSheet(app, query, loaded) { asking = false }
         when {
             pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !app.platform.tv, wide = true)
             pager.items.isEmpty() && pager.error != null -> Problem(pager.error!!) { scope.launch { pager.load() } }

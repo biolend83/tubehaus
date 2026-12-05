@@ -79,12 +79,10 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             SheetHeader(tr("Playback"))
             SheetGroup(app) {
             SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
-            if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(when { pb.stretch -> "Stretch"; pb.fillScreen -> "Zoom"; else -> "Off" })) {
-                // Off (whole picture) → Zoom (edges cut) → Stretch (the screen's shape) → Off
-                when { pb.stretch -> pb.stretch = false; pb.fillScreen -> { pb.fillScreen = false; pb.stretch = true }; else -> pb.fillScreen = true }
-                dismiss()
-            }
+            if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fit to screen"), fitName(pb)) { page = "f" }
             if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
+            // darker than the system lets go, or black as if off, while the sound plays on (for listening in bed, on a TV)
+            if (!pb.music) SheetRow(Sym.BrightnessMedium.fill, tr("Dim screen"), if (pb.dim > 0f) "${(pb.dim * 100).toInt()}%" else tr("Off")) { page = "d" }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             // the sound alone: the picture isn't loaded at all (#240)
             if (!pb.music && pb.stream?.audio?.isNotEmpty() == true) SheetRow(Sym.Music.outline, tr("Audio only"), tr(if (pb.soundOnly) "On" else "Off")) { pb.setAudioOnly(!pb.soundOnly); dismiss() }
@@ -113,6 +111,17 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             SheetRow(Sym.Bolt.outline, tr("Stats for nerds"), "") { page = "n" }
             }
             Spacer(Modifier.height(8.dp))
+        }
+        "f" -> {
+            // VLC's choices: the whole picture (Best fit), cut to fill, stretched to fill, or forced into 16:9 or 4:3
+            val pb = app.playback
+            for ((key, label) in FITS) Pick(tr(label), fitKey(pb) == key) { setFit(pb, key); dismiss() }
+        }
+        "d" -> {
+            val pb = app.playback
+            Pick(tr("Off"), pb.dim == 0f) { pb.dim = 0f; dismiss() }
+            for (x in listOf(0.4f, 0.6f, 0.8f)) Pick("${(x * 100).toInt()}%", pb.dim == x) { pb.dim = x; dismiss() }
+            Pick(tr("Screen off"), pb.dim >= 1f) { pb.dim = 1f; dismiss(); app.toast(tr(if (app.platform.tv) "Press any button to turn the screen back on" else "Tap twice to turn the screen back on")) }
         }
         "k" -> {
             val now = app.store.settings.value.codec
@@ -218,6 +227,24 @@ private val CAPTION_LANGS = LANGS + listOf(
 )
 
 private fun langName(code: String) = CAPTION_LANGS.firstOrNull { it.first == code }?.second ?: code
+
+private val FITS = listOf("fit" to "Best fit", "zoom" to "Zoom to fill", "stretch" to "Stretch to fill", "16:9" to "16:9", "4:3" to "4:3")
+
+private fun fitKey(pb: Playback) = when {
+    pb.aspect > 0f -> if (pb.aspect > 1.5f) "16:9" else "4:3"
+    pb.stretch -> "stretch"
+    pb.fillScreen -> "zoom"
+    else -> "fit"
+}
+
+@Composable
+private fun fitName(pb: Playback) = tr(FITS.first { it.first == fitKey(pb) }.second)
+
+private fun setFit(pb: Playback, key: String) {
+    pb.fillScreen = key == "zoom"
+    pb.stretch = key == "stretch"
+    pb.aspect = when (key) { "16:9" -> 16f / 9f; "4:3" -> 4f / 3f; else -> 0f }
+}
 
 private fun codecName(c: String) = when (c) { "h264" -> "H.264"; "vp9" -> "VP9"; "av1" -> "AV1"; else -> "" }
 

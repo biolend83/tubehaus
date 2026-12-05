@@ -182,6 +182,12 @@ class AndroidPlatform(private val app: Application) : Platform {
         return try { app.startActivity(chooser); true } catch (e: ActivityNotFoundException) { false }
     }
 
+    override val canVpnSettings get() = true
+    override fun openVpnSettings() {
+        try { app.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { try { app.startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
+    }
+
     override fun openExternal(url: String) {
         try {
             app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

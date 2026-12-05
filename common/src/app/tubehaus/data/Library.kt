@@ -29,7 +29,8 @@ fun Video.meta(at: Long = 0) = Meta(id, title, author, channelId, lengthSec, pub
 data class Sub(val name: String = "", val thumb: String = "", val at: Long = 0)
 
 @Serializable
-data class PlaylistData(val title: String, val items: List<Meta> = emptyList(), val updated: Long = 0)
+/** [music]: made or imported in Music, listed there apart from the video playlists */
+data class PlaylistData(val title: String, val items: List<Meta> = emptyList(), val updated: Long = 0, val music: Boolean = false)
 
 /** A named set of subscribed channels (like PocketTube's), shown as its own tab in Subscriptions. */
 @Serializable
@@ -81,6 +82,10 @@ data class Taste(
 data class PictureFx(val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val gamma: Int = 0, val sharpness: Int = 0) {
     val plain get() = this == PictureFx()
 }
+
+/** a feed of your own (YouTube's "custom feed"): a name and, in your words, what it should show */
+@Serializable
+data class CustomFeed(val name: String, val prompt: String)
 
 @Serializable
 data class Settings(
@@ -216,6 +221,12 @@ data class Settings(
     val hideBars: Boolean = false,
     /** phones: the bottom tabs slide away while scrolling down and come back scrolling up */
     val autoHideNav: Boolean = true,
+    /** phones: the mini player floats over the page as the video alone (YouTube's), instead of the bar above the tabs */
+    val miniFloat: Boolean = false,
+    /** the floating mini player's width in dp (0 = its usual size), set by pulling its corner or a pinch */
+    val miniWidth: Int = 0,
+    /** the floating mini player shows the title and buttons under the video; off: the video alone, buttons on it */
+    val miniDetails: Boolean = true,
     /** touch screens: a tap on the video plays or pauses it (else it shows the controls) */
     val tapToPause: Boolean = false,
     /** read about 20 minutes ahead instead of 5 (more memory) */
@@ -238,6 +249,8 @@ data class Settings(
     val offlineHeight: Int = 720,
     /** downloads in H.264 only (up to 1080p), which plays smoothly anywhere */
     val offlineH264: Boolean = false,
+    /** downloads: the sound's quality in kbps, about (0 = the best there is) */
+    val offlineAudioKbps: Int = 0,
     /** desktop: where downloads are kept; "" = the app's own folder */
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
@@ -272,6 +285,10 @@ data class Settings(
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
     val lyricsAt: Int = 45,
+    /** lyrics: each line's translation into the app's language under it */
+    val lyricsTranslate: Boolean = false,
+    /** feeds made from a few words each, in the top row's "More" (and as tabs on a TV) */
+    val feeds: List<CustomFeed> = emptyList(),
     /** wellbeing: a reminder after this many minutes of watching in a row; 0 off */
     val breakMinutes: Int = 0,
     /** wellbeing: a reminder once a day past this many minutes; 0 off */
@@ -295,6 +312,8 @@ data class Settings(
     val nearId: String = "",
     val nearName: String = "",
     val nearAllowed: List<String> = emptyList(),
+    /** a sync phrase (no account): the devices on this Wi-Fi that know the same one sync their libraries by themselves */
+    val syncPhrase: String = "",
     /** send to TV through the server (ui/ServerCast.kt): every account on it may send videos here, not only
      *  this one's; null is the default, on for a TV (the household's shared screen) and off elsewhere */
     val castFromAll: Boolean? = null,

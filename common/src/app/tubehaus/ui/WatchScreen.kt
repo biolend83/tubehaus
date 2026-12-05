@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
+import app.tubehaus.engine.ServerVideo
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -332,6 +333,13 @@ internal fun PlayerBox(
                 if (pb.errorAge) Button(onClick = { app.platform.openExternal("https://www.youtube.com/watch?v=" + (v?.id ?: "")) },
                     modifier = Modifier.padding(top = 12.dp)) { Text(tr("Open on YouTube")) }
                 else Button(onClick = { pb.retry() }, modifier = Modifier.padding(top = 12.dp)) { Text(tr("Try again")) }
+                // a VPN YouTube walls off: leave TubeHaus out of it (most VPN apps can), or play through your own server
+                if (pb.errorWall) {
+                    Text(tr("Most VPN apps can leave chosen apps out (split tunnelling): leave TubeHaus out and it plays while the VPN stays on. With your own TubeHaus server connected, it plays through the server instead."),
+                        color = Color.White.copy(alpha = 0.75f), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                    if (app.platform.canVpnSettings) androidx.compose.material3.TextButton(onClick = { app.platform.openVpnSettings() }) { Text(tr("VPN settings"), color = Color.White) }
+                    if (!ServerVideo.on) androidx.compose.material3.TextButton(onClick = { app.go(Screen.Settings) }) { Text(tr("Connect a TubeHaus server"), color = Color.White) }
+                }
             }
             pb.loading || st.videoId != v?.id -> {
                 if (v != null && !app.store.settings.value.hideThumbs) Img(v.thumbHigh, Modifier.fillMaxSize())

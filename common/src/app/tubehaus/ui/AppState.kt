@@ -28,6 +28,10 @@ sealed interface Screen {
     data object Library : Screen
     data object Settings : Screen
     data object Learned : Screen
+    /** Settings → Home page → Your interests: the topic picker of the first start, again */
+    data object Interests : Screen
+    /** one of Settings.feeds, by its name */
+    data class Feed(val name: String) : Screen
     data object History : Screen
     /** every playlist (Library's "View all") */
     data object Playlists : Screen
@@ -376,7 +380,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var channelShorts: List<Video> = emptyList()
     var shortsNext: List<Video> = emptyList()
 
-    fun watch(v: Video, queue: List<Video> = emptyList()) {
+    /** [earlier]: a list's videos before [v] when it was opened from the middle of one; the video page still offers them */
+    fun watch(v: Video, queue: List<Video> = emptyList(), earlier: List<Video> = emptyList()) {
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
         // a Short plays upright in the Shorts player, as on YouTube, not in the wide video page
@@ -393,7 +398,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             if (current != Screen.Shorts) stack.add(Screen.Shorts)
             return
         }
-        playback.open(v, queue)
+        playback.open(v, queue, earlier = earlier)
         go(Screen.Watch(v.id))
     }
 

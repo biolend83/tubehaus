@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Store
+import app.tubehaus.rec.Profiles
 
 /** a person's name as shown ("" is the first person) */
 fun personLabel(app: AppState, entry: String): String {
@@ -173,6 +174,18 @@ fun PersonButton(app: AppState) {
                     text = { Text(personLabel(app, e), fontWeight = if (id == p.current) FontWeight.SemiBold else null) },
                     leadingIcon = { Icon(if (id == p.current) Sym.Check.fill else Sym.Person.outline, null) },
                     onClick = { open = false; if (id != p.current) picking = id },
+                )
+            }
+            // the recommendation profiles too (Home's chip): switched from here on any page
+            val prof = app.store.settings.state.collectAsState().value.profile
+            val profs = remember(prof, open) { Profiles.names(app.store) }
+            if (profs.size > 1) {
+                HorizontalDivider()
+                Text(tr("Recommendation profile"), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                for (n in profs) DropdownMenuItem(
+                    text = { Text(profileLabel(n), fontWeight = if (n == prof) FontWeight.SemiBold else null) },
+                    leadingIcon = { Icon(if (n == prof) Sym.Check.fill else Sym.Psychology.outline, null) },
+                    onClick = { open = false; if (n != prof) { Profiles.switch(app.store, n); clearHome(); app.rec.clearCache() } },
                 )
             }
             HorizontalDivider()

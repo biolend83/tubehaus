@@ -305,14 +305,14 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     val calm = app.store.settings.value.calm
     val thumbs = !app.store.settings.value.hideThumbs
     when (item) {
-        is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1)) }) {
+        is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), queue.takeWhile { it.id != item.id }) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize())
                 else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
             }
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (!calm && item.viewsText.isNotEmpty()) Text(item.viewsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1)) }) {
+        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), queue.takeWhile { it.id != item.id }) }) {
             if (thumbs) Thumb(item, app, Modifier.fillMaxWidth(), rounded = 12)
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(item.subline(calm, withAuthor = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

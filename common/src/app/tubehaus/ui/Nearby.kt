@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Sys
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Transfer
 import app.tubehaus.engine.Video
+import app.tubehaus.engine.sha256
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,6 +76,7 @@ class NearbyHub(private val app: AppState) {
     private val net get() = app.platform.nearby
     private var running = false
     private var job: Job? = null
+    private var beats = 0
     /** a device not allowed yet asked for something: the question shown, and what it asked */
     var asking by mutableStateOf<Pair<String, String>?>(null)
     private var pending: Map<String, String>? = null
@@ -117,12 +120,70 @@ class NearbyHub(private val app: AppState) {
                 val v = app.playback.video
                 val st = app.player.state.value
                 n.announce(if (v == null || app.playback.music) null else NearNow(v.id, v.title, v.author, st.positionMs, st.durationMs, st.playing))
+                if (++beats % 24 == 3) runCatching { phraseRound() }
                 delay(2500)
             }
         }
     }
 
+    // ---- the sync phrase: devices that know the same one sync without asking (and without an account) ----
+
+    private fun phrase() = app.store.settings.value.syncPhrase.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /** proof of knowing the phrase, for this [nonce] only (the phrase itself never goes over the Wi-Fi) */
+    private fun proof(nonce: String): String {
+        val p = phrase()
+        return sha256((p + "\u0000" + nonce).encodeToByteArray()).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }.take(32)
+    }
+
+    private fun nonce() = (1..20).map { "0123456789abcdefghijklmnopqrstuvwxyz"[Random.nextInt(36)] }.joinToString("")
+
+    /** nonces already answered (a copied message isn't let in twice) */
+    private val usedNonces = HashSet<String>()
+    /** device → when it was last synced by the phrase (ms) */
+    private val phraseSynced = HashMap<String, Long>()
+    /** devices known to share the phrase */
+    private val mates = HashSet<String>()
+
+    private fun proved(m: Map<String, String>): Boolean {
+        val n = m["pn"] ?: return false
+        if (phrase().isEmpty() || m["pf"] != proof(n) || n in usedNonces) return false
+        usedNonces += n
+        return true
+    }
+
+    /** about once a minute: a device seen that may share the phrase is asked (only the smaller id asks, so one sync at a time) */
+    private fun phraseRound() {
+        if (phrase().isEmpty() || syncing) return
+        val now = Sys.nowMs()
+        for (d in devices.value) {
+            if (d.id >= myId()) continue
+            if (now - (phraseSynced[d.id] ?: 0L) < 30 * 60_000L) continue
+            val n = nonce()
+            send(d, "phrase", mapOf("pn" to n, "pf" to proof(n)))
+            phraseSynced[d.id] = now
+        }
+    }
+
     private fun received(fromId: String, fromName: String, msg: Map<String, String>) {
+        // the sync phrase: answered without asking, and only when it matches (anything else is let go quietly)
+        when (msg["c"]) {
+            "phrase" -> {
+                if (!proved(msg)) return
+                mates += fromId
+                val d = devices.value.firstOrNull { it.id == fromId } ?: return
+                val n = nonce()
+                send(d, "phrase-ok", mapOf("pn" to n, "pf" to proof(n)))
+                return
+            }
+            "phrase-ok" -> {
+                if (!proved(msg)) return
+                mates += fromId
+                devices.value.firstOrNull { it.id == fromId }?.let { syncLibrary(it, quiet = true) }
+                return
+            }
+            "libsync" -> if (fromId in mates && proved(msg)) { obey(msg, fromId, quiet = true); return }
+        }
         if (fromId !in app.store.settings.value.nearAllowed) {
             pending = msg
             asking = fromId to fromName
@@ -141,14 +202,14 @@ class NearbyHub(private val app: AppState) {
         msg?.let { obey(it, id) }
     }
 
-    private fun obey(m: Map<String, String>, from: String) {
+    private fun obey(m: Map<String, String>, from: String, quiet: Boolean = false) {
         val p = app.player
         when (m["c"]) {
             "libsync" -> {
                 val d = devices.value.firstOrNull { it.id == from } ?: return
                 val port = m["port"]?.toIntOrNull() ?: return
                 val token = m["token"] ?: return
-                app.scope.launch { syncWith(d) { mine -> net?.knock(d.host, port, token, mine) } }
+                app.scope.launch { syncWith(d, quiet) { mine -> net?.knock(d.host, port, token, mine) } }
             }
             "open" -> {
                 val id = m["v"] ?: return
@@ -184,7 +245,7 @@ class NearbyHub(private val app: AppState) {
      * where each video was left, playlists, likes, Watch later, groups). Nothing is removed on either side. It
      * goes straight from one device to the other over the Wi-Fi, no server; [d] asks before it lets this one in.
      */
-    fun syncLibrary(d: NearDevice) {
+    fun syncLibrary(d: NearDevice, quiet: Boolean = false) {
         val n = net ?: return
         if (syncing) return
         val token = (1..24).map { "0123456789abcdefghijklmnopqrstuvwxyz"[Random.nextInt(36)] }.joinToString("")
@@ -192,33 +253,37 @@ class NearbyHub(private val app: AppState) {
         app.scope.launch {
             val mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Transfer.exportFile(app.store.lib.value, "tubehaus").second }
             // (opening a socket isn't for Android's main thread)
-            val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { n.openDoor(token, mine) { theirs -> app.scope.launch { finish(d, theirs) } } }
-            if (port < 0) { syncing = false; app.toast(tr("Couldn't sync the library")); return@launch }
-            send(d, "libsync", mapOf("port" to "$port", "token" to token))
-            app.toast(tr("Syncing with {d}. Allow it there if it asks").replace("{d}", d.name))
+            val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { n.openDoor(token, mine) { theirs -> app.scope.launch { finish(d, theirs, quiet) } } }
+            val n2 = nonce()
+            val doorPort = port
+            if (doorPort < 0) { syncing = false; if (!quiet) app.toast(tr("Couldn't sync the library")); return@launch }
+            send(d, "libsync", mapOf("port" to "$doorPort", "token" to token) + if (quiet) mapOf("pn" to n2, "pf" to proof(n2)) else emptyMap())
+            if (!quiet) app.toast(tr("Syncing with {d}. Allow it there if it asks").replace("{d}", d.name))
         }
     }
 
     /** the answering side: hands over this library and takes theirs */
-    private suspend fun syncWith(d: NearDevice, knock: (ByteArray) -> ByteArray?) {
+    private suspend fun syncWith(d: NearDevice, quiet: Boolean = false, knock: (ByteArray) -> ByteArray?) {
         if (syncing) return
         syncing = true
         val theirs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             knock(Transfer.exportFile(app.store.lib.value, "tubehaus").second)
         }
-        finish(d, theirs)
+        finish(d, theirs, quiet)
     }
 
-    private suspend fun finish(d: NearDevice, theirs: ByteArray?) {
+    private suspend fun finish(d: NearDevice, theirs: ByteArray?, quiet: Boolean = false) {
         try {
-            if (theirs == null) { app.toast(tr("Couldn't sync the library")); return }
+            if (theirs == null) { if (!quiet) app.toast(tr("Couldn't sync the library")); return }
             val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 Transfer.merge(app.store, Transfer.parse(theirs.decodeToString()))
             }
-            app.toast(tr("Synced with {d}: {s} subscriptions, {h} watched videos, {p} playlists added")
+            if (quiet) phraseSynced[d.id] = Sys.nowMs()
+            // by the phrase: said only when something came over
+            if (!quiet || r.subs + r.hist + r.playlists > 0) app.toast(tr("Synced with {d}: {s} subscriptions, {h} watched videos, {p} playlists added")
                 .replace("{d}", d.name).replace("{s}", "${r.subs}").replace("{h}", "${r.hist}").replace("{p}", "${r.playlists}"))
         } catch (e: Exception) {
-            app.toast(tr("Couldn't sync the library"))
+            if (!quiet) app.toast(tr("Couldn't sync the library"))
         } finally { syncing = false }
     }
 
@@ -360,6 +425,44 @@ fun SendToDialog(app: AppState, v: Video, close: () -> Unit) {
 
 
 /** Settings → Sync library: the other devices on this Wi-Fi, one tap to sync with one (#242) */
+/** Settings → Sync phrase: the same words on each device, and they keep their libraries in step on this Wi-Fi */
+@Composable
+fun SyncPhraseDialog(app: AppState, close: () -> Unit) {
+    var text by androidx.compose.runtime.remember { mutableStateOf(app.store.settings.value.syncPhrase) }
+    AlertDialog(
+        onDismissRequest = close,
+        icon = { Icon(Sym.Lock.outline, null) },
+        title = { Text(tr("Sync phrase")) },
+        text = {
+            Column {
+                Text(tr("Type the same phrase on each of your devices. When they are on the same Wi-Fi with Nearby devices on, they sync subscriptions, history, playlists, likes and Watch later by themselves, about every 30 minutes. No account and no server; the phrase itself is never sent."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                androidx.compose.material3.OutlinedTextField(text, { text = it.take(80) }, singleLine = true, label = { Text(tr("Sync phrase")) },
+                    modifier = Modifier.fillMaxWidth())
+                Row {
+                    TextButton(onClick = {
+                        val w = listOf("amber", "birch", "cobalt", "delta", "ember", "fjord", "garnet", "harbor", "indigo", "juniper", "kestrel", "lumen",
+                            "maple", "nectar", "orbit", "pebble", "quartz", "raven", "saffron", "tundra", "umber", "velvet", "willow", "zephyr")
+                        text = (1..4).joinToString(" ") { w[Random.nextInt(w.size)] } + " " + Random.nextInt(10, 99)
+                    }) { Text(tr("Make one")) }
+                    if (app.store.settings.value.syncPhrase.isNotEmpty()) TextButton(onClick = {
+                        app.store.settings.update { it.copy(syncPhrase = "") }; close()
+                    }) { Text(tr("Turn off")) }
+                }
+                if (text.isNotBlank() && text.trim().length < 12) Text(tr("Use at least 12 characters, so others on this Wi-Fi can't guess it"),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = text.trim().length >= 12, onClick = {
+                app.store.settings.update { it.copy(syncPhrase = text.trim(), nearby = true) }
+                close()
+            }) { Text(tr("Save")) }
+        },
+        dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
+    )
+}
+
 @Composable
 fun SyncLibraryDialog(app: AppState, close: () -> Unit) {
     val list by app.near.devices.collectAsState()

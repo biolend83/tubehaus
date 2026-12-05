@@ -76,7 +76,14 @@ object YouTube {
         }
         // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client, no server
         if (Sabr.only && Sabr.available) return sabr(id)
-        if (!ServerVideo.plays) return liveOr(id, device(id))
+        if (!ServerVideo.plays) return try {
+            liveOr(id, device(id))
+        } catch (e: YtError) {
+            // walled here (a VPN's or a data center's address YouTube wants signed in): your own TubeHaus server,
+            // when one is connected, asks from its network instead (Discord: "can't watch videos with my VPN on")
+            if (e.kind != YtError.Kind.LOGIN || !ServerVideo.on) throw e
+            try { liveOr(id, ServerVideo.stream(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
+        }
         return try {
             liveOr(id, ServerVideo.stream(id))
         } catch (e: YtError) {

@@ -805,7 +805,8 @@ fun NameDialog(title: String, initial: String, dismiss: () -> Unit, ok: (String)
 
 /** Save to playlist: tick the playlists the video should be in, or make a new one. */
 @Composable
-fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
+/** [music]: a song saved to one of the music playlists (Music's own), not the video ones */
+fun PlaylistPicker(v: Video, app: AppState, music: Boolean = false, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var making by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
@@ -825,7 +826,7 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
                 )
                 val f = find.trim()
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(lib.playlists.entries.filter { f.isEmpty() || it.value.title.contains(f, ignoreCase = true) }
+                    items(lib.playlists.entries.filter { (!music || it.value.music) && (f.isEmpty() || it.value.title.contains(f, ignoreCase = true)) }
                         .sortedByDescending { it.value.updated }, key = { it.key }) { (id, p) ->
                         val on = p.items.any { it.id == v.id }
                         Row(Modifier.fillMaxWidth().clickable { app.store.setInList(id, v, !on) }, verticalAlignment = Alignment.CenterVertically) {
@@ -838,7 +839,7 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = dismiss) { Text(tr("Done")) } },
     )
-    if (making) NameDialog(tr("New playlist"), "", { making = false }) { app.store.newPlaylist(it, v) }
+    if (making) NameDialog(tr("New playlist"), "", { making = false }) { app.store.newPlaylist(it, v, music) }
 }
 
 /**

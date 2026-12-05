@@ -129,6 +129,10 @@ interface Platform {
     /** desktop: shows a folder in the file manager */
     fun openFolder(path: String) {}
 
+    /** Android: the system's VPN settings, where a VPN app can leave TubeHaus out (split tunnelling) */
+    val canVpnSettings: Boolean get() = false
+    fun openVpnSettings() {}
+
     /** the device's own translation (iOS 18+, macOS 26+): a "Translate" link under each comment; false hides it */
     val canTranslate: Boolean get() = false
     /** translates [text] into [target] (e.g. "ko") on the device */
@@ -224,6 +228,8 @@ interface VideoPlayer {
     fun setZoom(on: Boolean) {}
     /** full screen: the picture stretched to the screen's shape, nothing cut off (VLC's "fill") */
     fun setStretch(on: Boolean) {}
+    /** full screen: the picture shown in this shape (width / height) whatever the video's own; 0 = its own */
+    fun setAspect(ratio: Float) {}
     /** read about 20 minutes ahead instead of 5 */
     fun setReadAhead(long: Boolean) {}
     /** players whose memory for the video can be set exactly (the desktop's mpv) */
