@@ -668,9 +668,20 @@ class H(BaseHTTPRequestHandler):
             self.close_connection = True
         self.end_headers()
         sent, resumes = 0, 0
+        # bytes go on to the player as they arrive (whole 1 MB reads left it with nothing for 10 s and more on a slow
+        # connection, and it gave up: error 1003), and a connection YouTube has slowed to a trickle is left for a new
+        # one from where it got to. Only time spent waiting for YouTube counts, so a slow player never looks like a
+        # slow YouTube (#286)
+        wait_s, wait_b, slow = 0.0, 0, 0
+        # a resume asks for the rest of the range asked for, not "bytes=<sent>-" from the file's start
+        m = re.match(r"bytes=(\d+)-(\d*)$", req.get_header("Range") or "")
+        base, last = (int(m.group(1)), m.group(2)) if m else (0, "")
         while True:
             try:
-                chunk = resp.read(1 << 20)
+                a = time.time()
+                chunk = (getattr(resp, "read1", None) or resp.read)(1 << 20)
+                wait_s += time.time() - a
+                wait_b += len(chunk)
             except Exception as ex:
                 log("stream", "cut %s at %dB (%s)" % (
                     self.path.split("?")[0][:40], sent, repr(ex)[:50]), t0)
@@ -682,25 +693,42 @@ class H(BaseHTTPRequestHandler):
                     getattr(resp, "close", lambda: None)()
                     return          # client went away mid-download
                 sent += len(chunk)
-                continue
+                if wait_s < GV_SLOW_S:
+                    continue
+                if wait_b >= GV_SLOW_BPS * wait_s or want is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
+                    wait_s, wait_b = 0.0, 0
+                    continue
+                slow += 1
+                getattr(resp, "close", lambda: None)()
             if want is None or sent >= want or resumes >= 8:
                 break
+            wait_s, wait_b = 0.0, 0
             resumes += 1
             r2 = urllib.request.Request(req.full_url, method="GET")
             for k, v in req.header_items():
                 if k.lower() != "range":
                     r2.add_header(k, v)
-            r2.add_header("Range", "bytes=%d-" % sent)
+            r2.add_header("Range", "bytes=%d-%s" % (base + sent, last))
             try:
-                resp = gv_fetch(r2.full_url, dict(r2.header_items()), 120)
+                # WARP sometimes refuses a new tunnel (502 on CONNECT): try again twice before giving up
+                for i in range(3):
+                    try:
+                        resp = gv_fetch(r2.full_url, dict(r2.header_items()), 120)
+                        break
+                    except urllib.error.HTTPError:
+                        raise
+                    except Exception:
+                        if i == 2:
+                            raise
+                        time.sleep(0.3 * (i + 1))
             except Exception as ex:
                 log("stream", "resume FAIL %dB %s" % (sent, repr(ex)[:60]), t0)
                 if isinstance(ex, urllib.error.HTTPError) and ex.code == 403:
-                    gv_cut_off(r2.full_url, "bytes=%d-" % sent)
+                    gv_cut_off(r2.full_url, "bytes=%d-" % (base + sent))
                 break
         if resumes:
-            log("stream", "%dB with %d resume(s) %s" % (
-                sent, resumes, self.path.split("?")[0][:40]), t0, every=0)
+            log("stream", "%dB with %d resume(s)%s %s" % (
+                sent, resumes, " (%d for a slow connection)" % slow if slow else "", self.path.split("?")[0][:40]), t0, every=0)
         return
 
     def captions_clean(self):

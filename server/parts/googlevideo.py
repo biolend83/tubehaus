@@ -29,6 +29,9 @@ def gv_open(url, rng=None, timeout=60):
 
 
 _gv_idle = {}                 # host -> [(when, connection)]: kept-open tunnels to googlevideo.com servers
+# a stream YouTube sends slower than this (bytes a second, over GV_SLOW_S seconds of waiting for it) while more than
+# GV_SLOW_LEFT bytes are still to come goes on over a new connection (#286)
+GV_SLOW_S, GV_SLOW_BPS, GV_SLOW_LEFT = 3.0, 256e3, 1 << 20
 _gv_lk = threading.Lock()
 GV_KEEP, GV_IDLE_S = 6, 50    # per host; YouTube drops an idle connection after about a minute
 
@@ -71,9 +74,9 @@ class _GvResp:
         self.headers = r.headers
         self.done = False
 
-    def read(self, n=-1):
+    def read(self, n=-1, _one=False):
         try:
-            data = self.r.read() if n is None or n < 0 else self.r.read(n)
+            data = self.r.read1(n) if _one else self.r.read() if n is None or n < 0 else self.r.read(n)
         except Exception:
             self.close()
             raise
@@ -84,6 +87,10 @@ class _GvResp:
             else:
                 _gv_keep(self.host, self.c)
         return data
+
+    def read1(self, n=-1):
+        # what has arrived (up to n), without waiting for all n: the player sees each piece as it comes
+        return self.read(n, True)
 
     def geturl(self):
         return self.url
