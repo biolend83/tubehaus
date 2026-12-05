@@ -1,5 +1,7 @@
 package app.tubehaus.android
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import coil3.request.allowHardware
 import app.tubehaus.engine.JsSabr
 import app.tubehaus.engine.Fallback
@@ -241,6 +243,18 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     override fun fullscreenPortrait(portrait: Boolean) { activity?.fullPortrait = portrait }
+
+    // the app's theme, not the phone's, behind and in the status and navigation bars: a dark theme on a phone in
+    // light mode had a white strip with dark icons at the top (#280)
+    override fun titleBar(background: androidx.compose.ui.graphics.Color) {
+        val w = activity?.window ?: return
+        w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.toArgb()))
+        val light = background.luminance() > 0.5f
+        androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
 
     override fun setFullscreen(on: Boolean) {
         activity?.setFullscreen(on)

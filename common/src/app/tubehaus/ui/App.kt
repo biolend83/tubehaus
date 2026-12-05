@@ -493,6 +493,7 @@ internal fun Shell(app: AppState) {
                         Screen.Learned -> LearnedScreen(app)
                         Screen.ManageSubs -> ManageSubsScreen(app)
                         Screen.History -> HistoryScreen(app)
+                        Screen.Playlists -> PlaylistsScreen(app)
                         is Screen.Search -> SearchScreen(app, cur.query)
                         is Screen.Watch -> WatchScreen(app)
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)

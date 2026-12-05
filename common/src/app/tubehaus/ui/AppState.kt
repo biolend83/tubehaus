@@ -29,6 +29,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object Learned : Screen
     data object History : Screen
+    /** every playlist (Library's "View all") */
+    data object Playlists : Screen
     data class Search(val query: String = "") : Screen
     data class Watch(val id: String) : Screen
     data class Channel(val id: String, val name: String = "") : Screen

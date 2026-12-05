@@ -606,7 +606,7 @@ private val KO by lazy { mapOf(
     "Play the next video when one ends" to "영상이 끝나면 다음 영상 재생",
     "Playback" to "재생",
     "Playlist" to "재생목록",
-    "Playlists" to "재생목록",
+    "Playlists" to "재생목록", "Search playlists" to "재생목록 검색",
     "Quality" to "화질",
     "Quality on mobile data" to "모바일 데이터 화질",
     "Refresh" to "새로고침",
