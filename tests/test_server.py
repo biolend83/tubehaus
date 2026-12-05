@@ -4021,7 +4021,7 @@ class CodeSignIn(unittest.TestCase):
     def setUp(self):
         import hashlib
         saved = {k: getattr(ts, k) for k in ("ACCOUNTS", "USERS", "GUESTS", "PUBLIC_MODE", "INVITE_ONLY", "OIDC", "OIDC_ONLY",
-                                             "OIDC_ISSUER", "OIDC_ID", "OIDC_SECRET", "_pw_hash")}
+                                             "OIDC_ISSUER", "OIDC_ID", "OIDC_SECRET", "_pw_hash", "SIGNINS")}
 
         def restore():
             for k, v in saved.items():
@@ -4034,6 +4034,7 @@ class CodeSignIn(unittest.TestCase):
         d = tempfile.mkdtemp(prefix="th-codes-")
         self.addCleanup(shutil.rmtree, d, True)
         ts.USERS = os.path.join(d, "users.json")
+        ts.SIGNINS = os.path.join(d, "signins.json")
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.INVITE_ONLY, ts.OIDC, ts.OIDC_ONLY = True, False, False, False, False, False
         ts._pw_hash = lambda pw, salt: hashlib.sha256(salt + pw.encode()).hexdigest()
         ts.jsave(ts.USERS, {u: {"salt": "00", "hash": "x", "gen": 1, "created": 1} for u in ("alice", "bob")})
@@ -4384,15 +4385,89 @@ class CodeSignIn(unittest.TestCase):
         self.assertTrue(ts.app_pair_allow(code, "alice"))
         self.assertFalse(ts.app_pair_allow(code, "bob"))                   # nobody can take it over
         self.assertTrue(ts.app_pair_allow(code, "alice"))                  # the same Allow twice is fine
-        self.assertIn("already been used", ts.app_pair_page(code, "bob"))
-        self.assertIn("Done", ts.app_pair_page(code, "alice"))
-        # the page's own form, as bob
-        st, page, _, _ = self.http("POST", "/api/p/auth/app/allow", raw="c=" + code, jar=self.phone("bob"),
-                                   headers={"Content-Type": "application/x-www-form-urlencoded"})
-        self.assertEqual(st, 200)
-        self.assertIn(b"already been used", page)
+        # the old page's one-click form, as bob: sent to /activate, nothing allowed
+        st, _, _, r = self.http("POST", "/api/p/auth/app/allow", raw="c=" + code, jar=self.phone("bob"),
+                                headers={"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual((st, r.getheader("Location")), (303, "/activate?c=" + code))
         st, d, _, _ = self.http("GET", "/api/p/auth/app/poll?c=" + code)
         self.assertEqual((st, d["user"]), (200, "alice"))
+
+    def test_the_apps_page_is_the_activate_page(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        st, _, _, r = self.http("GET", "/api/p/auth/app?c=" + code, jar=self.phone())
+        self.assertEqual((st, r.getheader("Location")), (302, "/activate?c=" + code))
+        st, _, _, r = self.http("GET", "/api/p/auth/app?c=" + code + "%0d%0aX:y")
+        self.assertEqual(st, 302)
+        self.assertTrue(r.getheader("Location").startswith("/login?r="))
+        self.assertIsNone(ts.app_pairs[code]["user"])
+
+    def test_sign_out_everywhere_ends_every_session_of_the_account(self):
+        alice, bob = self.phone(), self.phone("bob")
+        tv = {}
+        self.start(tv)
+        self.decide("allow", self.code_of(tv))
+        self.assertEqual(self.poll(tv)[1]["state"], "ok")
+        self.assertEqual(self.http("GET", "/api/p/auth/me", jar=dict(tv))[1]["user"], "alice")
+        app = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        self.decide("allow", app)
+        token = self.http("GET", "/api/p/auth/app/poll?c=" + app)[1]["token"]
+        late = self.http("POST", "/api/p/auth/app/start", {"name": "Old phone"})[1]["code"]
+        self.decide("allow", late)                                          # allowed, not collected yet
+        waiting = {}
+        self.start(waiting)
+        self.decide("allow", self.code_of(waiting))
+        self.assertEqual(self.http("POST", "/api/p/auth/logout", {"all": True})[0], 401)
+        self.assertEqual(self.http("POST", "/api/p/auth/logout", {"all": True}, jar=dict(alice),
+                                   headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
+        st, d, sets, _ = self.http("POST", "/api/p/auth/logout", {"all": True}, jar=dict(alice))
+        self.assertEqual((st, d), (200, {"ok": True}))
+        self.assertTrue(any("Max-Age=0" in x for x in sets))
+        self.assertEqual(ts.jload(ts.USERS, {})["alice"]["gen"], 2)
+        for jar in (alice, tv):
+            self.assertIsNone(self.http("GET", "/api/p/auth/me", jar=dict(jar))[1]["user"])
+        self.assertIsNone(self.http("GET", "/api/p/auth/me", headers={"Authorization": "Bearer " + token})[1]["user"])
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + late)[0], 404)
+        self.assertEqual(self.poll(waiting)[0], 404)
+        self.assertEqual(self.http("GET", "/api/p/auth/me", jar=dict(bob))[1]["user"], "bob")    # nobody else's
+        st, _, sets, _ = self.http("POST", "/api/p/auth/logout", {}, jar=dict(bob))   # this device only
+        self.assertEqual(st, 200)
+        self.assertEqual(ts.jload(ts.USERS, {})["bob"]["gen"], 1)
+
+    def test_an_app_allowed_before_a_new_password_gets_nothing(self):
+        code = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel TV"})[1]["code"]
+        self.decide("allow", code)
+        users = ts.jload(ts.USERS, {})
+        users["alice"]["gen"] = 5
+        ts.jsave(ts.USERS, users)
+        self.assertEqual(self.http("GET", "/api/p/auth/app/poll?c=" + code)[:2], (404, {"error": "expired"}))
+        self.assertEqual(ts.signin_list("alice"), [])
+
+    def test_sign_ins_are_listed_for_the_account_alone(self):
+        self.assertEqual(self.http("GET", "/api/p/auth/signins")[0], 401)
+        tv = {}
+        self.start(tv)
+        self.decide("allow", self.code_of(tv))
+        self.poll(tv)
+        app = self.http("POST", "/api/p/auth/app/start", {"name": "Pixel <b>TV</b>"})[1]["code"]
+        self.decide("allow", app)
+        self.http("GET", "/api/p/auth/app/poll?c=" + app)
+        st, d, _, _ = self.http("GET", "/api/p/auth/signins", jar=self.phone())
+        self.assertEqual(st, 200)
+        self.assertEqual([x["how"] for x in d["signins"]], ["app", "code"])
+        self.assertEqual(d["signins"][0]["app"], "Pixel bTVb")
+        self.assertEqual(d["signins"][1]["dev"], ["tv", "Samsung TV", "Safari"])
+        self.assertNotIn("192.168", json.dumps(d))                          # never an address
+        self.assertEqual(self.http("GET", "/api/p/auth/signins", jar=self.phone("bob"))[1]["signins"], [])
+        for i in range(30):
+            ts.signin_note("alice", "password")
+        self.assertEqual(len(ts.signin_list("alice")), 20)
+        ts.signin_note("alice", "made-up")                                  # only known ways are written
+        self.assertEqual({x["how"] for x in ts.signin_list("alice")}, {"password"})
+        users = ts.jload(ts.USERS, {})
+        del users["alice"]
+        ts.jsave(ts.USERS, users)
+        ts.signin_note("bob", "password")                                   # a gone account's history goes too
+        self.assertNotIn("alice", ts.jload(ts.SIGNINS, {}))
 
     def test_a_full_list_of_app_codes_refuses_new_ones_and_keeps_the_waiting(self):
         far = time.time() + 600

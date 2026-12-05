@@ -849,5 +849,16 @@ export default {
  "TV나 다른 기기 로그인": "Đăng nhập TV hoặc thiết bị khác",
  "코드가 틀렸거나 만료됐어요": "Mã này sai hoặc đã hết hạn",
  "이미 사용된 코드예요": "Mã này đã được dùng",
- "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Hiện có quá nhiều người đang đăng nhập. Vui lòng thử lại sau vài phút"
+ "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Hiện có quá nhiều người đang đăng nhập. Vui lòng thử lại sau vài phút",
+ "최근 로그인": "Lần đăng nhập gần đây",
+ "가입": "Đăng ký",
+ "외부 로그인": "Đăng nhập một lần",
+ "코드 (다른 기기에서 허용)": "Mã (cho phép trên thiết bị khác)",
+ "앱 (브라우저에서 허용)": "Ứng dụng (cho phép trong trình duyệt)",
+ "모든 기기에서 로그아웃": "Đăng xuất mọi nơi",
+ "아직 기록이 없어요": "Chưa có gì",
+ "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Nếu thấy lần đăng nhập lạ, hãy đăng xuất mọi nơi và đổi mật khẩu. Ai biết mật khẩu vẫn có thể đăng nhập lại",
+ "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Đăng xuất khỏi mọi thiết bị, TV và ứng dụng, kể cả thiết bị này?",
+ "모두 로그아웃": "Đăng xuất tất cả",
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Mã này bắt đầu từ mạng khác nên chỉ một liên kết không thể cho phép. Hãy nhập mã hiển thị trên màn hình thiết bị"
 };

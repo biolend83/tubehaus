@@ -849,5 +849,16 @@ export default {
  "TV나 다른 기기 로그인": "Conectar uma TV ou outro dispositivo",
  "코드가 틀렸거나 만료됐어요": "Este código está errado ou expirou",
  "이미 사용된 코드예요": "Este código já foi usado",
- "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Muitas pessoas estão entrando agora. Tente de novo em alguns minutos"
+ "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Muitas pessoas estão entrando agora. Tente de novo em alguns minutos",
+ "최근 로그인": "Entradas recentes",
+ "가입": "Cadastro",
+ "외부 로그인": "Login único",
+ "코드 (다른 기기에서 허용)": "Código (permitido em outro dispositivo)",
+ "앱 (브라우저에서 허용)": "App (permitido no navegador)",
+ "모든 기기에서 로그아웃": "Sair em todos os lugares",
+ "아직 기록이 없어요": "Nada por aqui ainda",
+ "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Se você vir uma entrada que não reconhece, saia em todos os lugares e troque a senha. Quem souber a senha pode entrar de novo",
+ "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Sair em todos os dispositivos, TVs e apps, incluindo este?",
+ "모두 로그아웃": "Sair de tudo",
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Este código começou em outra rede, então um link sozinho não pode permiti-lo. Digite o código mostrado na tela do dispositivo"
 };

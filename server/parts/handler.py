@@ -183,7 +183,13 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        return self.send_page(app_pair_page(c, user))
+        # signed in: the same page that allows a TV's code (what is asking, from which network, Allow armed only after
+        # a moment in front), never a one-click form of its own
+        self.send_response(302)
+        self.send_header("Location", "/activate?c=" + re.sub(r"[^A-Za-z0-9]", "", c)[:8])
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def cross_site(self, p):
         """True, with a 403 sent, when another web site's page asks for a personal part.
@@ -304,6 +310,7 @@ class H(BaseHTTPRequestHandler):
                 else:
                     user, gen, to = oidc_finish(q, self.cookie_value(OIDC_COOKIE))
                     cookie = session_make(user, gen)
+                    signin_note(user, "sso", dev=_device_of(self.headers.get("User-Agent")))
             except Exception as ex:
                 log("auth", "single sign-on failed: %s" % str(ex)[:200], every=0)
                 if isinstance(ex, InviteError):
@@ -348,6 +355,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS, "sso_linked": linked,
                                    "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY, "invite_only": INVITE_ONLY,
                                    "code_sign_in": ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
+        if ACCOUNTS and p.endswith("/api/p/auth/signins"):     # the account's own recent sign-ins (Settings)
+            who = self.cookie_user()
+            if not who:
+                return self.send(401, {"error": "Please sign in"})
+            return self.send(200, {"user": who, "signins": signin_list(who)})
         if p.endswith("/api/p/server/settings"):
             acc = settings_access(_req.user, self.admin_password(), self.client_ip())
             if acc != "ok":
@@ -590,12 +602,19 @@ class H(BaseHTTPRequestHandler):
                 return self.send(503, {"error": CODE_BUSY})
             return self.send(200, {"code": c, "path": "/api/p/auth/app?c=" + c})
         if ACCOUNTS and p.endswith("/api/p/auth/app/allow"):
+            # the old page's one-click form (a page still open from before): allowing happens at /activate now
             c = (urllib.parse.parse_qs(body_bytes.decode("utf-8", "replace")).get("c") or [""])[0]
-            if not _req.user:
-                return self.send(401, {"error": "Please sign in"})
-            ok = app_pair_allow(c, _req.user)
-            return self.send_page(app_pair_page(c, _req.user, done=ok))
+            self.send_response(303)
+            self.send_header("Location", "/activate?c=" + re.sub(r"[^A-Za-z0-9]", "", c)[:8])
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if ACCOUNTS and p.endswith("/api/p/auth/logout"):
+            if body.get("all") is True:                  # Sign out everywhere (this device too)
+                code, d = auth_end_all(_req.user)
+                if code != 200:
+                    return self.send(code, d)
             return self.send_cookie(200, {"ok": True}, "", 0)
         if ACCOUNTS and p.endswith("/api/p/auth/password"):
             code, d = auth_password(body, _req.user, self.client_ip())
@@ -611,6 +630,7 @@ class H(BaseHTTPRequestHandler):
             if code != 200:
                 return self.send(code, d)
             cookie = d.pop("cookie")
+            signin_note(d.get("user"), "sign-up" if fn is auth_signup else "password", dev=_device_of(self.headers.get("User-Agent")))
             return self.send_cookie(200, d, cookie, SESSION_DAYS * 86400)
         if ACCOUNTS and p.endswith("/api/p/auth/invite"):
             # the sign-up page asks whether an invite still works as soon as it has one (from the link or typed

@@ -160,6 +160,7 @@ def code_poll(cookie):
     if session_user(tok) != user:            # the password changed or the account went since it was allowed
         return 404, {"error": "expired"}, ("", 0)
     log("auth", "a device signed in with a code", every=0)
+    signin_note(user, "code", dev=v.get("dev"))
     return 200, {"state": "ok", "user": user, "cookie": tok}, ("", 0)
 
 

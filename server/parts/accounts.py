@@ -77,6 +77,62 @@ def session_user(token):
     return user if u and str(u.get("gen", 0)) == gen else None
 
 
+SIGNINS = f"{STATE}/signins.json"
+signin_lk = threading.Lock()
+SIGNIN_HOW = ("password", "sign-up", "sso", "code", "app", "everywhere")
+
+
+def signin_note(user, how, dev=None, app=None):
+    """one line in the account's own sign-in history (Settings shows the last 20): when, how and what the device said
+    it was, from the fixed lists in signin_codes or an app's own name; no addresses, so nothing about where anyone is"""
+    if how not in SIGNIN_HOW or not user:
+        return
+    rec = {"t": int(time.time()), "how": how}
+    if dev and any(dev):
+        rec["dev"] = [x if isinstance(x, str) else None for x in list(dev)[:3]]
+    if app:
+        rec["app"] = re.sub(r"[^\w .()'-]", "", str(app))[:40]
+    try:
+        with signin_lk:
+            d = jload(SIGNINS, {})
+            d = d if isinstance(d, dict) else {}
+            old = d.get(user) if isinstance(d.get(user), list) else []
+            d[user] = [rec] + [x for x in old if isinstance(x, dict)][:19]
+            known = set(jload(USERS, {}))
+            for k in [k for k in d if k not in known and k != user]:
+                del d[k]                         # accounts that are gone take their history with them
+            jsave(SIGNINS, d)
+            os.chmod(SIGNINS, 0o600)
+    except Exception as ex:                      # a history that can't be written never stops a sign-in
+        log("auth", "sign-in history not saved: %s" % str(ex)[:120], every=60)
+
+
+def signin_list(user):
+    d = jload(SIGNINS, {})
+    v = d.get(user) if isinstance(d, dict) else None
+    return [x for x in v if isinstance(x, dict)][:20] if isinstance(v, list) else []
+
+
+def auth_end_all(user):
+    """Sign out everywhere: a new session generation ends every cookie, app token, code-signed TV and remembered app
+    password of the account at once, and sign-ins that were allowed but not yet collected with them"""
+    if not user:
+        return 401, {"error": "Please sign in"}
+    with auth_lk:
+        users = jload(USERS, {})
+        if user not in users:
+            return 401, {"error": "Please sign in"}
+        users[user]["gen"] = int(users[user].get("gen", 1)) + 1
+        jsave(USERS, users)
+        os.chmod(USERS, 0o600)
+    with app_lock:
+        for k in [k for k, v in app_pairs.items() if v.get("user") == user]:
+            del app_pairs[k]
+    log("auth", "signed out everywhere", every=0)
+    signin_note(user, "everywhere")
+    return 200, {"ok": True}
+
+
 # Signing an app in through the browser, for single sign-on (Authentik, ...) or when typing a
 # password on a TV is a pain: the app asks for a code and opens this server's page with it; who is
 # signed in there (or signs in) presses Allow; the app, asking every few seconds, then gets a session
@@ -116,31 +172,14 @@ def app_pair_poll(c):
     if not v["user"]:
         return 200, {"waiting": True}
     with app_lock:
-        app_pairs.pop(c, None)
+        if app_pairs.pop(c, None) is not v:          # collected by another poll meanwhile: once only
+            return 404, {"error": "expired"}
+    tok = session_make(v["user"], v["gen"])
+    if session_user(tok) != v["user"]:               # signed out everywhere or a new password since it was allowed
+        return 404, {"error": "expired"}
     log("auth", "app signed in through the browser", every=0)
-    return 200, {"token": session_make(v["user"], v["gen"]), "user": v["user"]}
-
-
-def app_pair_page(c, user, done=False):
-    """the page the app opens: who, which app, Allow"""
-    import html as _h
-    c, v = _app_code(c)
-    if not v:
-        msg, form = "This code has expired. Start again in the app.", ""
-    elif v["user"] and v["user"] != user:
-        msg, form = "This code has already been used.", ""
-    elif done or v["user"] == user:
-        msg, form = "Done: the app is signed in. You can close this page.", ""
-    else:
-        msg = f"Sign in TubeHaus on <b>{_h.escape(v['name'])}</b> as <b>{_h.escape(user)}</b>?"
-        form = (f'<form method="post" action="/api/p/auth/app/allow"><input type="hidden" name="c" value="{c}">'
-                f'<p>Code <b>{c[:4]}-{c[4:]}</b>: check that the app shows the same.</p>'
-                '<button>Allow</button></form>')
-    return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>TubeHaus</title><style>body{font:16px system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:0 16px;'
-            'color:#111;background:#fff}@media(prefers-color-scheme:dark){body{color:#eee;background:#111}}'
-            'button{font:inherit;padding:10px 28px;border:0;border-radius:20px;background:#3ea6ff;color:#000;cursor:pointer}</style>'
-            f'<h2>TubeHaus</h2><p>{msg}</p>{form}')
+    signin_note(v["user"], "app", app=v.get("name"))
+    return 200, {"token": tok, "user": v["user"]}
 
 
 def app_pair_allow(c, user):

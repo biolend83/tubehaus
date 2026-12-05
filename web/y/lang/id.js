@@ -849,5 +849,16 @@ export default {
  "TV나 다른 기기 로그인": "Masuk di TV atau perangkat lain",
  "코드가 틀렸거나 만료됐어요": "Kode ini salah atau sudah kedaluwarsa",
  "이미 사용된 코드예요": "Kode ini sudah dipakai",
- "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Terlalu banyak orang yang sedang masuk. Coba lagi dalam beberapa menit"
+ "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Terlalu banyak orang yang sedang masuk. Coba lagi dalam beberapa menit",
+ "최근 로그인": "Masuk terbaru",
+ "가입": "Daftar",
+ "외부 로그인": "Masuk tunggal (SSO)",
+ "코드 (다른 기기에서 허용)": "Kode (diizinkan di perangkat lain)",
+ "앱 (브라우저에서 허용)": "Aplikasi (diizinkan di browser)",
+ "모든 기기에서 로그아웃": "Keluar di semua tempat",
+ "아직 기록이 없어요": "Belum ada apa-apa",
+ "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Jika ada proses masuk yang tidak dikenal, keluar di semua tempat dan ganti kata sandi. Siapa pun yang tahu kata sandi bisa masuk lagi",
+ "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Keluar dari semua perangkat, TV, dan aplikasi, termasuk yang ini?",
+ "모두 로그아웃": "Keluar semua",
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Kode ini dimulai di jaringan lain, jadi tautan saja tidak bisa mengizinkannya. Ketik kode yang tampil di layar perangkat"
 };

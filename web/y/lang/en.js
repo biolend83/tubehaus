@@ -849,5 +849,16 @@ export default {
  "TV나 다른 기기 로그인": "Sign in a TV or another device",
  "코드가 틀렸거나 만료됐어요": "This code is wrong or has expired",
  "이미 사용된 코드예요": "This code has already been used",
- "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Too many people are signing in right now. Please try again in a few minutes"
+ "지금 로그인하는 사람이 너무 많아요. 몇 분 뒤에 다시 해 주세요": "Too many people are signing in right now. Please try again in a few minutes",
+ "최근 로그인": "Recent sign-ins",
+ "가입": "Sign-up",
+ "외부 로그인": "Single sign-on",
+ "코드 (다른 기기에서 허용)": "Code (allowed on another device)",
+ "앱 (브라우저에서 허용)": "App (allowed in the browser)",
+ "모든 기기에서 로그아웃": "Sign out everywhere",
+ "아직 기록이 없어요": "Nothing here yet",
+ "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "If you see a sign-in you don't recognize, sign out everywhere and change your password. Anyone who knows the password can sign in again",
+ "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Sign out on every device, TV and app, this one included?",
+ "모두 로그아웃": "Sign out everywhere",
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "This code started on another network, so a link alone can't allow it. Type in the code shown on the device's screen"
 };

@@ -1028,11 +1028,32 @@ export function settingsPage(page) {
   // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {
     if (!d?.accounts || !d.user) return;
-    const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span>${d.sso && !d.sso_linked ? `<a class="pill ghost" href="/api/p/auth/oidc?link=1&r=%2Fsettings">${esc($t("{0} 연결", d.sso))}</a>` : ""}${d.code_sign_in ? `<a class="pill ghost" href="/activate">${esc($t("TV나 다른 기기 로그인"))}</a>` : ""}<button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost logout">${$t("로그아웃")}</button></div>`);
+    const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span>${d.sso && !d.sso_linked ? `<a class="pill ghost" href="/api/p/auth/oidc?link=1&r=%2Fsettings">${esc($t("{0} 연결", d.sso))}</a>` : ""}${d.code_sign_in ? `<a class="pill ghost" href="/activate">${esc($t("TV나 다른 기기 로그인"))}</a>` : ""}<button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost signins">${$t("최근 로그인")}</button><button class="pill ghost logout">${$t("로그아웃")}</button></div>`);
     $("#sx-data .sx-rows", page).prepend(r);
     $(".logout", r).onclick = async () => {
       await api("/api/p/auth/logout", { method: "POST", body: {} }).catch(() => { });
       location.href = "/login";
+    };
+    // the account's own sign-ins (when, how, what the device said it was) and "Sign out everywhere"
+    $(".signins", r).onclick = async () => {
+      let list = [];
+      try { list = (await api("/api/p/auth/signins", { quiet: true })).signins || []; } catch (err) { return toast(err.message); }
+      const HOW = { password: $t("비밀번호"), "sign-up": $t("가입"), sso: d.sso || $t("외부 로그인"), code: $t("코드 (다른 기기에서 허용)"),
+        app: $t("앱 (브라우저에서 허용)"), everywhere: $t("모든 기기에서 로그아웃") };
+      const what = (x) => [HOW[x.how] || "", x.app || (Array.isArray(x.dev) ? x.dev.slice(1).filter(Boolean).join(" · ") : "")].filter(Boolean).join(" — ");
+      const { box } = dialog(`
+        <div class="dh"><b>${esc($t("최근 로그인"))}</b><button data-close>${icon("close")}</button></div>
+        ${list.length ? `<ul class="signin-list">${list.map((x) => `<li><span>${esc(what(x))}</span> <span class="sx-note" title="${esc(new Date(x.t * 1000).toLocaleString(LOCALE))}">${esc(ago(x.t))}</span></li>`).join("")}</ul>`
+          : `<p class="sx-note">${esc($t("아직 기록이 없어요"))}</p>`}
+        <p class="sx-note">${esc($t("모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요"))}</p>
+        <div class="pwbtns"><button class="pill all-out">${esc($t("모든 기기에서 로그아웃"))}</button></div>`, { cls: "narrow" });
+      $(".all-out", box).onclick = async () => {
+        if (!(await confirmDialog($t("이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?"), $t("모두 로그아웃")))) return;
+        try {
+          await api("/api/p/auth/logout", { method: "POST", quiet: true, body: { all: true } });
+          location.href = "/login";
+        } catch (err) { toast(err.message); }
+      };
     };
     // a new password signs every other device out (the server bumps the session generation)
     $(".chpw", r).onclick = () => {

@@ -1689,6 +1689,8 @@ label.sx-row { cursor: pointer; }
 .pwform label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--fg2); }
 .pwform input { height: 40px; padding: 0 12px; border: 1px solid var(--input-line); border-radius: 10px; background: var(--input); color: var(--fg); font-size: 15px; }
 .pwbtns { display: flex; gap: 8px; justify-content: flex-end; }
+.signin-list { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto; }
+.signin-list li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); }
 @media (max-width: 1000px) {
   .sx { grid-template-columns: minmax(0, 1fr); gap: 0; max-width: 760px; margin: 0 auto; padding-top: 0; }
   .sx-nav { display: contents; }

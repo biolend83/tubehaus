@@ -165,17 +165,24 @@
     e.preventDefault();
     code = norm($("c").value);
     if (code.length !== 8) return enter(WRONG);         // cut short: no need to ask
-    look();
+    look(true);
   };
 
   // ---- the code: what is asking, Allow or Deny
-  const look = async () => {
+  // typed: the code was typed in here, not taken from a link. A link can come from anyone (a phisher's TV code in a
+  // message), so a code from a link that did not start on this network must be typed in from the device's screen,
+  // which only someone standing in front of it can do; scanning the QR code at home stays one tap
+  const look = async (typed) => {
     $("go").disabled = true;
     let st = 0, d = {};
     try { [st, d] = await ask("look"); } catch { }
     $("go").disabled = false;
     if (st === 401) return signIn();
     if (st !== 200) return enter(d.error ? $tMsg(d.error) : $t("문제가 생겼어요"));
+    if (!typed && d.near !== true) {
+      code = "";
+      return enter($t("다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요"));
+    }
     view("confirm");
     fill($("ch"), $t("그 기기를 {0} 계정으로 로그인할까요?", "\u0001"), strong(d.user));
     const facts = [];
