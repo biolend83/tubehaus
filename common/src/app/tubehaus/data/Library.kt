@@ -109,6 +109,9 @@ data class Settings(
     val hideMusicTab: Boolean = false,
     val hideCastButton: Boolean = false,
     val hideLogo: Boolean = false,
+    /** the opening animation (the house and the name, about two seconds over the page) is left out: the app opens
+     *  straight on its page */
+    val noIntro: Boolean = false,
     /** the computer: pages added to the side menu below its tabs, in RAIL_EXTRAS' order ("wl", "history", ...) */
     val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
