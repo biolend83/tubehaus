@@ -44,6 +44,9 @@ jobs:
       - name: Link filter tests
         run: node tests/test_safe_href.mjs
 
+      - name: QR code tests
+        run: node tests/test_qr.mjs
+
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py
 

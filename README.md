@@ -309,6 +309,7 @@ Without a login, everyone who opens the address shares the same library.
 - **Built-in password:** `TUBEHAUS_AUTH=basic`, `TUBEHAUS_USER` and `TUBEHAUS_PASSWORD_HASH` in `.env` (hash from `docker compose run --rm caddy caddy hash-password`; every `$` as `$$`)
 - **An account for each person:** `TUBEHAUS_AUTH=accounts` gives a sign-in page and a library per person
 - **Single sign-on:** with accounts on, `TUBEHAUS_OIDC_ISSUER`, `TUBEHAUS_OIDC_CLIENT_ID` and `TUBEHAUS_OIDC_CLIENT_SECRET` add a "Continue with …" button for your OpenID Connect provider (Authentik, Authelia, Keycloak, Pocket ID, …; redirect URI `<TUBEHAUS_URL>/api/p/auth/oidc/callback`). `TUBEHAUS_OIDC_ONLY=1` turns passwords off
+- **Invites only:** with accounts on, "Sign-ups by invite only" in Settings → Server settings (`TUBEHAUS_INVITE_ONLY=1`): only the people you send an invite link, code or QR code can make an account
 - **Your own gate:** Authelia, Authentik or a passkey gate in front with `forward_auth`
 - **Not exposed at all:** keep it on your home network, or reach it from anywhere over Tailscale or WireGuard
 
@@ -477,8 +478,9 @@ itself; ports 80 and 443 must be open.
 - **A sign-in for each person:** `TUBEHAUS_AUTH=accounts`. Everyone signs up with a name and a
   password on TubeHaus' own sign-in page and gets their own subscriptions, history and playlists;
   the first account keeps the library that was there before. Once everyone has an account, set
-  `TUBEHAUS_MAX_ACCOUNTS` to that number so nobody else can sign up. Passwords can be changed in
-  Settings.
+  `TUBEHAUS_MAX_ACCOUNTS` to that number so nobody else can sign up, or turn on *Sign-ups by invite
+  only* (`TUBEHAUS_INVITE_ONLY=1`) and send each person an invite link or QR code from Settings →
+  Server settings. Passwords can be changed in Settings.
 - **Your own sign-in service:** Authelia, Authentik or a passkey gate, with Caddy's `forward_auth`.
 
 Already running nginx, Traefik or another Caddy? See [Running behind your own reverse proxy](#running-tubehaus-behind-your-own-reverse-proxy).
@@ -1003,6 +1005,7 @@ Running one? [Add it here](https://github.com/biolend83/tubehaus/issues/new?temp
 | `HT_DOWNLOAD_DIR` | `/var/tmp/tubehaus-dl` | offline save workspace |
 | `HT_PUBLIC_MODE` | `0` | public instance: libraries stay in visitors' browsers (see above) |
 | `HT_ACCOUNTS`, `HT_MAX_ACCOUNTS` | `0`, `1000` | require sign-up (user name + password) before anything else |
+| `HT_INVITE_ONLY` (`TUBEHAUS_INVITE_ONLY`) | `0` | with accounts: a new account needs an invite (a link, code or QR code made in Settings → Server settings), with a password or through single sign-on; the first account never does |
 | `HT_MAX_VIEWERS`, `HT_MAX_HEIGHT`, `HT_RATE_PER_MIN`, `HT_MAX_CONNECTIONS` | `0`, `0`, `120` public / `0`, `256` | load limits (see *Handling a crowd*) |
 | `HT_VID_PREFETCH` (`TUBEHAUS_PREFETCH`) | `4` | videos you're likely to click next, looked up ahead so they start at once (0 = only what you ask for) |
 | `TUBEHAUS_AUTH=accounts` | | Docker: a sign-in page and a library for each person (`HT_ACCOUNTS=1` in a manual setup); `TUBEHAUS_MAX_ACCOUNTS` closes sign-ups |
@@ -1092,6 +1095,7 @@ Each section starts with a `# ---------- ... ----------` comment; search for it 
 | `live captions` | whisper.cpp transcription of live streams |
 | `self-check` | `--doctor` and `GET /api/p/health` |
 | `accounts` | Sign-up and sign-in, used only on public instances |
+| `invites` | Invite codes for `HT_INVITE_ONLY`: made, listed for the owner, checked, used up and revoked |
 
 Requests are handled at the bottom of the file in `class H` (`do_GET`, `do_POST`): plain `if` checks on the
 path, one after another. Settings come from environment variables at the top (`HT_*`, see `.env.example`).
@@ -1706,6 +1710,17 @@ sign up with a user name and password before they can use it at all.
   that never leaves the server; removing an account ends its sessions.
 - **Guessing is slowed down:** 10 sign-in attempts per address and per user name every 10 minutes,
   3 new accounts per address an hour, 10 wrong admin keys per address every 10 minutes.
+- **Invites** (`HT_INVITE_ONLY=1`) are 16 random characters (80 bits), kept in `STATE/invites.json`
+  (written whole, readable by the server alone): looked up by their SHA-256, with the code itself, so the
+  owner can show its link, code and QR code again in Server settings. Only the owner's settings page
+  ever gets a code back. Used-up and expired invites stay on that list, marked so, for 30 days
+  (at most 500 invites are kept). The sign-up page asks whether an invite still works as soon as it has
+  one (only "works", "used up", "expired" or "unknown", never the note; 30 questions per address every
+  10 minutes). Sending the form with a wrong code counts as one of the 3 sign-ups per address an hour,
+  and unknown, expired and used-up codes all get the same answer there. The invite is checked before the
+  user name, so nobody without one can find out which names exist, and it's used up together with
+  writing the account, so a single-use code makes one account. In the link the code is after `#`, which
+  browsers don't send, so it stays out of proxy logs; only the start of a single sign-on (`/api/p/auth/oidc?…&invite=…`) carries it, and TubeHaus logs no addresses.
 - **The visitor's address can't be made up.** `X-Forwarded-For` is only believed from a reverse
   proxy on the same machine or a private network, and it's read from the end, so a visitor can't
   get around the limits by writing a different address in it. In a manual setup with a proxy that has
@@ -1802,6 +1817,7 @@ Opened a useful issue, sent a pull request or tested an app? You belong here too
 
 - [Invidious](https://github.com/iv-org/invidious) and [invidious-companion](https://github.com/iv-org/invidious-companion) (AGPL-3.0): the backend this sat on until 1.5, and the API format it still answers in
 - [Shaka Player](https://github.com/shaka-project/shaka-player) (Apache-2.0): bundled in `web/y/lib/`
+- QR codes for invites after [Project Nayuki's QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT): shortened and changed in `web/y/qr.js`, which keeps its notice
 - Layout after [varun-jasti/Youtube-UI-UX](https://github.com/varun-jasti/Youtube-UI-UX) (MIT); progress bar and volume after [pncsoares/youtube-video-player-clone](https://github.com/pncsoares/youtube-video-player-clone) (MIT)
 - Icons: Material Symbols (Apache-2.0)
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT), [SponsorBlock](https://sponsor.ajay.app), [DeArrow](https://dearrow.ajay.app), [Return YouTube Dislike](https://returnyoutubedislike.com)

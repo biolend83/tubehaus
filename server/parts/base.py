@@ -21,8 +21,8 @@ except (ImportError, OSError, AttributeError):
 
 # The settings a server's owner changes on its settings page (/y/server.html), kept in STATE/config.json.
 # A value in the environment (.env, docker-compose.yml) wins over the page's and shows there as fixed.
-SETTING_KEYS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_MAX_ACCOUNTS", "HT_GUESTS", "HT_SAVED_MAX_GB", "HT_MAX_HEIGHT",
-                "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LOGO", "HT_LINKS", "HT_CLIENT_DEFAULTS", "HT_SUB_LANG", "HT_WHISPER_LANG",
+SETTING_KEYS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_MAX_ACCOUNTS", "HT_GUESTS", "HT_INVITE_ONLY", "HT_SAVED_MAX_GB",
+                "HT_MAX_HEIGHT", "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LOGO", "HT_LINKS", "HT_CLIENT_DEFAULTS", "HT_SUB_LANG", "HT_WHISPER_LANG",
                 "HT_OIDC_ISSUER", "HT_OIDC_CLIENT_ID", "HT_OIDC_CLIENT_SECRET", "HT_OIDC_NAME", "HT_OIDC_ONLY")
 _CFG = {}
 
@@ -172,7 +172,7 @@ def _client_defaults(v):
 def _read_settings():
     """the settings (environment, else the settings page's config.json, else the default)"""
     global SUB_LANG, WHISPER_LANG, SAVED_MAX_GB, PUBLIC_MODE, MAX_VIEWERS, RATE_PER_MIN, MAX_HEIGHT, ACCOUNTS, \
-        MAX_ACCOUNTS, GUESTS, NAME, LOGO, LINKS, CLIENT_DEFAULTS
+        MAX_ACCOUNTS, GUESTS, INVITE_ONLY, NAME, LOGO, LINKS, CLIENT_DEFAULTS
     SUB_LANG = env("HT_SUB_LANG", "en")         # default target of translated subtitles (the app asks for its own language)
     WHISPER_LANG = env("HT_WHISPER_LANG", "auto")
     # videos kept on the server (#126): saved once, they play from here on every device; at most HT_SAVED_MAX_GB
@@ -194,6 +194,9 @@ def _read_settings():
     # HT_GUESTS=1 (with accounts, not public): anyone may watch without an account, as on a public instance
     # (their subscriptions and history stay in their browser); signing in gives them their library on the server
     GUESTS = ACCOUNTS and env("HT_GUESTS", "0") == "1" and not PUBLIC_MODE
+    # HT_INVITE_ONLY=1 (with accounts): a new account needs an invite from the owner (Settings -> Server settings),
+    # by password or single sign-on; the first account, the owner's, never does
+    INVITE_ONLY = ACCOUNTS and env("HT_INVITE_ONLY", "0") == "1"
     # The instance's own name in the page title and menu (empty = TubeHaus, in the visitor's language)
     NAME = _name(env("HT_NAME", ""))
     # the instance's own logo in the header instead of the house: an image address (https://... or /path)

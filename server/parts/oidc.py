@@ -23,7 +23,7 @@ def _read_oidc():
 
 
 _read_oidc()
-oidc_pending = {}          # state -> (PKCE verifier, where to go back to, expiry)
+oidc_pending = {}          # state -> (PKCE verifier, where to go back to, expiry, account to link, invite code)
 
 
 OIDC_UA = {"User-Agent": "TubeHaus/%s (+https://github.com/biolend83/tubehaus)" % VERSION}
@@ -55,9 +55,10 @@ def _safe_back(back):
     return urllib.parse.quote(back, safe="/?&=%#:@!$'()*+,;~-._")
 
 
-def oidc_start(back, link=None):
+def oidc_start(back, link=None, invite=""):
     """the provider's sign-in address to send the browser to; link: a signed-in account that the provider's
-    account is to sign in to from now on (#182), instead of an account of its own"""
+    account is to sign in to from now on (#182), instead of an account of its own; invite: the code a new
+    account needs on an invite-only server, checked on the way back (only then is it known the account is new)"""
     conf = _oidc_conf()
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     now = time.time()
@@ -66,7 +67,7 @@ def oidc_start(back, link=None):
             del oidc_pending[k]
         if len(oidc_pending) > 5000:
             oidc_pending.clear()
-        oidc_pending[state] = (verifier, _safe_back(back), now + 600, link)
+        oidc_pending[state] = (verifier, _safe_back(back), now + 600, link, invite_norm(invite))
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     q = urllib.parse.urlencode({"response_type": "code", "client_id": OIDC_ID, "redirect_uri": _oidc_return(),
                                 "scope": OIDC_SCOPES, "state": state, "nonce": secrets.token_urlsafe(16),
@@ -126,6 +127,7 @@ def oidc_finish(q, bound=""):
     key = OIDC_ISSUER + "|" + sub
     made = False
     link = pend[3] if len(pend) > 3 else None
+    invite = pend[4] if len(pend) > 4 else ""
     with auth_lk:
         users = jload(USERS, {})
         user = next((u for u, v in users.items() if v.get("oidc") == key), None)
@@ -142,6 +144,12 @@ def oidc_finish(q, bound=""):
             return link, users[link].get("gen", 1), pend[1]
         first = not users
         if not user:
+            # as for a sign-up with a password: the invite first, used up once the account is written
+            ikey = None
+            if INVITE_ONLY and not first:
+                ikey = _invite_ok_locked(invite, time.time())
+                if not ikey:
+                    raise InviteError("an invite is needed for a new account", pend[1])
             if len(users) >= MAX_ACCOUNTS:
                 raise ValueError("no new accounts are taken")
             user = _oidc_username(claims, sub, users)
@@ -150,6 +158,11 @@ def oidc_finish(q, bound=""):
             jsave(USERS, users)
             os.chmod(USERS, 0o600)
             made = True
+            if ikey:
+                try:
+                    _invite_use_locked(ikey, time.time())
+                except OSError:
+                    log("auth", "invite not marked used", every=0)
         gen = users[user].get("gen", 1)
     if made:
         if first:

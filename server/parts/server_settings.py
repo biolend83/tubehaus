@@ -7,7 +7,7 @@ setup = {"needed": False, "code": ""}
 SETUP_CODE_FILE = os.path.join(STATE, "setup-code.txt")
 SETTING_INTS = {"HT_MAX_ACCOUNTS": (1, 100000), "HT_SAVED_MAX_GB": (0, 1000000), "HT_MAX_HEIGHT": (0, 4320),
                 "HT_MAX_VIEWERS": (0, 1000000), "HT_RATE_PER_MIN": (0, 1000000)}
-SETTING_BOOLS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_GUESTS", "HT_OIDC_ONLY")
+SETTING_BOOLS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_GUESTS", "HT_INVITE_ONLY", "HT_OIDC_ONLY")
 SETTING_SECRETS = ("HT_OIDC_CLIENT_SECRET",)
 
 
@@ -98,7 +98,8 @@ def settings_view():
         vals[k] = "" if k in SETTING_SECRETS else v
     return {"values": vals, "secrets": {k: bool(env(k, "")) for k in SETTING_SECRETS},
             "fixed": [k for k in SETTING_KEYS if env_fixed(k)], "owner": settings_owner() if ACCOUNTS else None,
-            "admin_password": bool(_CFG.get("admin_hash")), "accounts": len(jload(USERS, {})), "version": VERSION}
+            "admin_password": bool(_CFG.get("admin_hash")), "accounts": len(jload(USERS, {})), "version": VERSION,
+            "invites": invites_list() if ACCOUNTS else None}
 
 
 def _setting_value(k, v):
@@ -285,23 +286,40 @@ def auth_signup(b, ip):
         return 400, {"error": "The password needs at least 8 characters"}
     if pw.lower() == user or pw in ("password", "12345678", "123456789", "qwertyui", "11111111"):
         return 400, {"error": "Please choose a less guessable password"}
+    # invite-only: no code at all is refused before the slow hash below (the code itself is checked under the lock)
+    if INVITE_ONLY and not invite_norm(b.get("invite")) and jload(USERS, {}):
+        return 403, {"error": "You need an invite to make an account here"}
     if _too_many("signup:" + ip, 3, 3600):
         return 429, {"error": "Too many new accounts from your network. Please try again later"}
     salt = secrets.token_bytes(16)
     h = _pw_hash(pw, salt)
     with auth_lk:
         users = jload(USERS, {})
+        first = not users
+        ikey = None
+        # the invite first, so nobody without one learns which names are taken or whether the server is full;
+        # unknown, expired and used up all get the same answer
+        if INVITE_ONLY and not first:
+            ikey = _invite_ok_locked(b.get("invite"), time.time())
+            if not ikey:
+                return 403, {"error": "That invite doesn't work. It may have expired or been used up"
+                             if invite_norm(b.get("invite")) else "You need an invite to make an account here"}
         if user in users:
             return 409, {"error": "That user name is taken"}
         if len(users) >= MAX_ACCOUNTS:
             return 403, {"error": "This server is not taking new accounts right now"}
-        first = not users
         users[user] = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time())}
         jsave(USERS, users)
         os.chmod(USERS, 0o600)
+        if ikey:
+            # used up only now that the account is there; it is, even when invites.json can't be written
+            try:
+                _invite_use_locked(ikey, time.time())
+            except OSError:
+                log("auth", "invite not marked used", every=0)
     if first:
         _take_shared_library(user)
-    log("auth", "new account", every=0)
+    log("auth", "new account (invite)" if ikey else "new account", every=0)
     stat("signups")
     return 200, {"ok": True, "user": user, "cookie": session_make(user, 1)}
 

@@ -9,6 +9,7 @@ import os
 import pathlib
 import platform
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -960,6 +961,542 @@ class ServerSettings(unittest.TestCase):
         self.assertTrue(v["secrets"]["HT_OIDC_CLIENT_SECRET"])
         ts.settings_save({"values": {"HT_OIDC_CLIENT_SECRET": ""}})      # left empty: kept
         self.assertEqual(ts._CFG["HT_OIDC_CLIENT_SECRET"], "s3cret")
+
+
+class Invites(unittest.TestCase):
+    """#265: HT_INVITE_ONLY=1, new accounts only with an invite from the owner (by password or single sign-on)."""
+
+    def setUp(self):
+        import hashlib
+        saved = {k: getattr(ts, k) for k in ("ACCOUNTS", "INVITE_ONLY", "MAX_ACCOUNTS", "GUESTS", "PUBLIC_MODE", "USERS",
+                                             "INVITES", "OIDC", "OIDC_ONLY", "OIDC_ISSUER", "OIDC_ID", "OIDC_SECRET", "_pw_hash")}
+        saved_cfg, saved_user = dict(ts._CFG), getattr(ts._req, "user", None)
+
+        def restore():
+            for k, v in saved.items():
+                setattr(ts, k, v)
+            ts._CFG = saved_cfg
+            ts._req.user = saved_user
+            ts.auth_tries.clear()
+            ts.oidc_pending.clear()
+        self.addCleanup(restore)      # also when a test fails half way: no other class may see INVITE_ONLY on
+        d = tempfile.mkdtemp(prefix="th-invites-")
+        self.addCleanup(shutil.rmtree, d, True)
+        ts.USERS, ts.INVITES = os.path.join(d, "users.json"), os.path.join(d, "invites.json")
+        ts.ACCOUNTS, ts.INVITE_ONLY, ts.MAX_ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE = True, True, 1000, False, False
+        ts._pw_hash = lambda pw, salt: hashlib.sha256(salt + pw.encode()).hexdigest()   # the real one takes 0.3 s
+        ts._CFG = {}
+        ts.auth_tries.clear()
+        self.ip = 0
+
+    def sign(self, user, invite=None):
+        self.ip += 1                  # a new address each time: the 3 sign-ups per hour aren't what's tested here
+        b = {"username": user, "password": "a fine password"}
+        if invite is not None:
+            b["invite"] = invite
+        return ts.auth_signup(b, "10.9.%d.%d" % (self.ip // 250, self.ip % 250))
+
+    def make(self, **kw):
+        st, d = ts.invite_create(kw)
+        self.assertEqual(st, 200, d)
+        return d["code"]
+
+    def listed(self):
+        return {r["id"]: r for r in ts.invites_list()}
+
+    def states(self):
+        """the list as (state, used, max), in its order"""
+        return [(r["state"], r["used"], r["max"]) for r in ts.invites_list()]
+
+    def put(self, raw):
+        """invites.json changed by hand (opened for writing, so it keeps its mode)"""
+        with open(ts.INVITES, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+
+    NEED = "You need an invite to make an account here"
+    BAD = "That invite doesn't work. It may have expired or been used up"
+
+    def test_off_changes_nothing(self):
+        ts.INVITE_ONLY = False
+        self.assertEqual(self.sign("boss")[0], 200)
+        self.assertEqual(self.sign("kid_one")[0], 200)
+        self.assertEqual(self.sign("kid_two", "WRONG-CODE")[0], 200)
+        self.assertFalse(os.path.exists(ts.INVITES))
+
+    def test_the_first_account_needs_no_invite(self):
+        st, d = self.sign("boss")
+        self.assertEqual(st, 200, d)
+        self.assertEqual(self.sign("kid_one"), (403, {"error": self.NEED}))
+
+    def test_missing_unknown_expired_and_used_up_codes(self):
+        self.sign("boss")
+        self.assertEqual(self.sign("kid_one"), (403, {"error": self.NEED}))
+        self.assertEqual(self.sign("kid_one", "  "), (403, {"error": self.NEED}))
+        self.assertEqual(self.sign("kid_one", "AAAA-BBBB-CCCC-DDDD"), (403, {"error": self.BAD}))
+        old = self.make(hours=24)
+        raw = ts.jload(ts.INVITES, {})
+        for v in raw.values():
+            v["expires"] = int(time.time()) - 1
+        self.put(raw)
+        self.assertEqual(self.sign("kid_one", old), (403, {"error": self.BAD}))
+        self.assertEqual(self.states(), [("expired", 0, 1)])               # expired ones stay listed, marked so
+        code = self.make(uses=1)
+        self.assertEqual(self.sign("kid_one", code)[0], 200)
+        self.assertEqual(self.sign("kid_two", code), (403, {"error": self.BAD}))
+        self.assertEqual(self.states(), [("used", 1, 1), ("expired", 0, 1)])
+        self.assertEqual(sorted(ts.jload(ts.USERS, {})), ["boss", "kid_one"])
+
+    def test_a_code_as_typed(self):
+        self.sign("boss")
+        code = self.make()
+        self.assertRegex(code, r"^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$")
+        self.assertTrue(set(code.replace("-", "")) <= set(ts.APP_CODE_CHARS))
+        self.assertEqual(self.sign("kid_one", " " + code.lower().replace("-", " ") + " ")[0], 200)
+        self.assertEqual(self.states(), [("used", 1, 1)])                  # single use: used up
+
+    def test_more_uses_are_counted(self):
+        self.sign("boss")
+        code = self.make(uses=3, label="Cousins")
+        for i in range(3):
+            self.assertEqual(self.sign("cousin_%d" % i, code)[0], 200)
+            if i < 2:
+                (row,) = self.listed().values()
+                self.assertEqual((row["used"], row["max"], row["label"], row["state"]), (i + 1, 3, "Cousins", "ok"))
+        self.assertEqual(self.sign("cousin_9", code), (403, {"error": self.BAD}))
+        (row,) = self.listed().values()
+        self.assertEqual((row["state"], row["used"]), ("used", 3))
+        self.assertAlmostEqual(row["ended"], time.time(), delta=5)
+
+    def test_revoke(self):
+        self.sign("boss")
+        code = self.make()
+        other = self.make()
+        (iid,) = [i for i, r in self.listed().items() if r["hint"] == code[-4:]]
+        st, d = ts.invite_revoke({"id": iid})
+        self.assertEqual(st, 200)
+        self.assertEqual([r["hint"] for r in d["invites"]], [other[-4:]])
+        self.assertEqual(self.sign("kid_one", code), (403, {"error": self.BAD}))
+        self.assertEqual(ts.invite_revoke({"id": iid})[0], 200)             # again: nothing to do
+        self.assertEqual(ts.invite_revoke({"id": "nope"})[0], 200)
+        self.assertEqual(self.sign("kid_one", other)[0], 200)
+
+    def test_taken_names_and_a_full_server_stay_hidden_without_an_invite(self):
+        self.sign("boss")
+        self.assertEqual(self.sign("boss"), (403, {"error": self.NEED}))     # not 409: nobody learns the name
+        self.assertEqual(self.sign("boss", "AAAA-BBBB-CCCC-DDDD"), (403, {"error": self.BAD}))
+        code = self.make()
+        self.assertEqual(self.sign("boss", code)[0], 409)
+        ts.MAX_ACCOUNTS = 1
+        self.assertEqual(self.sign("kid_one"), (403, {"error": self.NEED}))
+        self.assertEqual(self.sign("kid_one", code), (403, {"error": "This server is not taking new accounts right now"}))
+        (row,) = self.listed().values()
+        self.assertEqual(row["used"], 0)                                    # neither one used the invite up
+        ts.MAX_ACCOUNTS = 2
+        self.assertEqual(self.sign("kid_one", code)[0], 200)
+
+    def test_a_single_use_code_makes_one_account_however_many_try_at_once(self):
+        self.sign("boss")
+        code = self.make(uses=1)
+        go, out = threading.Barrier(8), []
+
+        def racer(i):
+            go.wait()
+            out.append(ts.auth_signup({"username": "racer_%d" % i, "password": "a fine password", "invite": code},
+                                      "10.8.0.%d" % i)[0])
+        threads = [threading.Thread(target=racer, args=(i,)) for i in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        self.assertEqual(sorted(out), [200] + [403] * 7)
+        self.assertEqual(len(ts.jload(ts.USERS, {})), 2)
+        self.assertEqual(self.states(), [("used", 1, 1)])
+
+    def test_invites_made_while_others_are_used_lose_nothing(self):
+        self.sign("boss")
+        code = self.make(uses=6)
+        go, out = threading.Barrier(12), []
+
+        def use(i):
+            go.wait()
+            out.append(ts.auth_signup({"username": "guest_%d" % i, "password": "a fine password", "invite": code},
+                                      "10.7.0.%d" % i)[0])
+
+        def make(i):
+            go.wait()
+            out.append(ts.invite_create({"hours": 24, "uses": 2, "label": "n%d" % i})[0])
+        threads = [threading.Thread(target=use if i % 2 else make, args=(i,)) for i in range(12)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        self.assertEqual(out, [200] * 12)
+        rows = [r for r in ts.invites_list() if r["state"] == "ok"]
+        self.assertEqual(sorted(r["label"] for r in rows), sorted("n%d" % i for i in range(0, 12, 2)))
+        self.assertEqual(len(ts.jload(ts.USERS, {})), 7)
+
+    def test_the_store_keeps_the_code_for_the_owner_and_is_private(self):
+        import hashlib
+        self.sign("boss")
+        code = self.make(label="Mum")
+        with open(ts.INVITES, encoding="utf-8") as fh:
+            stored = json.load(fh)
+        plain = code.replace("-", "")
+        (key,) = stored
+        self.assertEqual(key, hashlib.sha256(plain.encode()).hexdigest())  # still looked up by its hash
+        self.assertEqual(stored[key]["code"], plain)                       # kept, so it can be shown again
+        if os.name == "posix":
+            self.assertEqual(os.stat(ts.INVITES).st_mode & 0o777, 0o600)
+        (row,) = ts.invites_list()
+        self.assertEqual(set(row), {"id", "label", "hint", "created", "expires", "max", "used", "state", "ended", "code"})
+        self.assertEqual((row["code"], row["state"], row["ended"]), (code, "ok", None))
+        self.assertNotIn(key, json.dumps(ts.invites_list()))               # the hash is never shown
+        self.assertEqual(ts.settings_view()["invites"][0]["code"], code)
+
+    def test_invites_from_the_first_build_have_no_code_but_still_work(self):
+        import hashlib
+        self.sign("boss")
+        plain = "ABCDEFGHJKMNPQRS"
+        old = {"id": "0ld1", "label": "Old", "hint": plain[-4:], "created": int(time.time()) - 60, "expires": 0, "max": 2, "used": 0}
+        self.put({hashlib.sha256(plain.encode()).hexdigest(): old})
+        (row,) = ts.invites_list()
+        self.assertEqual((row["code"], row["state"], row["hint"]), (None, "ok", "PQRS"))
+        self.assertEqual(self.sign("kid_one", plain)[0], 200)
+        self.assertEqual(self.states(), [("ok", 1, 2)])
+        st, d = ts.invite_revoke({"id": "0ld1"})
+        self.assertEqual((st, d["invites"]), (200, []))
+        self.assertEqual(self.sign("kid_two", plain), (403, {"error": self.BAD}))
+
+    def test_ended_invites_stay_listed_until_removed(self):
+        self.sign("boss")
+        used = self.make(uses=1, label="used")
+        gone = self.make(hours=24, label="expired")
+        live = self.make(uses=2, label="open")
+        self.assertEqual(self.sign("kid_one", used)[0], 200)
+        raw = ts.jload(ts.INVITES, {})
+        for v in raw.values():
+            if v["label"] == "expired":
+                v["expires"] = int(time.time()) - 60
+        self.put(raw)
+        rows = ts.invites_list()
+        self.assertEqual([(r["label"], r["state"]) for r in rows], [("open", "ok"), ("used", "used"), ("expired", "expired")])
+        self.assertEqual(rows[2]["ended"], raw[next(k for k, v in raw.items() if v["label"] == "expired")]["expires"])
+        self.assertEqual(self.sign("kid_two", gone), (403, {"error": self.BAD}))
+        # removing an ended one (the same call as revoking an open one)
+        for r in rows[1:]:
+            st, d = ts.invite_revoke({"id": r["id"]})
+            self.assertEqual(st, 200)
+        self.assertEqual([(r["label"], r["code"]) for r in ts.invites_list()], [("open", live)])
+        self.assertEqual(len(ts.jload(ts.INVITES, {})), 1)
+        self.assertEqual(self.sign("kid_two", live)[0], 200)
+
+    def test_ended_invites_are_pruned_and_the_store_stays_bounded(self):
+        self.sign("boss")
+        now = int(time.time())
+        day = 86400
+
+        def ended(i, t, how):
+            if how == "used":
+                return {"id": "u%d" % i, "label": "", "hint": "AAAA", "code": None, "created": t - 10, "expires": 0, "max": 1, "used": 1, "done": t}
+            return {"id": "e%d" % i, "label": "", "hint": "AAAA", "created": t - day, "expires": t, "max": 1, "used": 0}
+        raw = {"old-used": ended(0, now - 31 * day, "used"), "old-expired": ended(0, now - 31 * day, "expired"),
+               "new-used": ended(1, now - 29 * day, "used"), "new-expired": ended(1, now - 29 * day, "expired"),
+               "broken": {"id": "x"}, "junk": "text"}
+        self.put(raw)
+        self.assertEqual(sorted(r["id"] for r in ts.invites_list()), ["e1", "u1"])   # 30 days after they ended: gone
+        self.assertEqual(sorted(ts.jload(ts.INVITES, {})), ["new-expired", "new-used"])
+        # at most 500 kept: the oldest ended ones go first, open ones never
+        raw = {"end%d" % i: ended(i, now - 600 + i, "used") for i in range(600)}
+        raw.update({"open%d" % i: {"id": "o%d" % i, "label": "", "hint": "AAAA", "created": now - 5, "expires": 0, "max": 1, "used": 0}
+                    for i in range(150)})
+        self.put(raw)
+        rows = ts.invites_list()
+        self.assertEqual(len(rows), ts.INVITE_MAX_KEPT)
+        self.assertEqual(sum(r["state"] == "ok" for r in rows), 150)
+        self.assertEqual(min(int(r["id"][1:]) for r in rows if r["state"] != "ok"), 250)   # the newest 350 ended ones
+        self.assertEqual(len(ts.jload(ts.INVITES, {})), ts.INVITE_MAX_KEPT)
+        # ended ones don't count towards the open limit
+        code = self.make()
+        self.assertEqual(len(ts.invites_list()), ts.INVITE_MAX_KEPT)
+        self.assertIn(code, [r["code"] for r in ts.invites_list()])
+
+    def test_what_a_new_invite_may_be(self):
+        bad = lambda **kw: ts.invite_create(kw)
+        self.assertEqual(bad(hours="soon"), (400, {"error": "Bad request"}))
+        self.assertEqual(bad(hours=5), (400, {"error": "Bad request"}))
+        self.assertEqual(bad(uses=0), (400, {"error": "That number is out of range: 1-100"}))
+        self.assertEqual(bad(uses=101), (400, {"error": "That number is out of range: 1-100"}))
+        self.assertEqual(bad(uses=None), (400, {"error": "Bad request"}))
+        # json.loads reads Infinity and 1e999 as float("inf"), which int() can't take
+        for big in json.loads('[Infinity, -Infinity, 1e999, NaN]'):
+            self.assertEqual(bad(hours=big), (400, {"error": "Bad request"}))
+            self.assertEqual(bad(uses=big), (400, {"error": "Bad request"}))
+        now = time.time()
+        self.make(hours="168", uses="2", label="  a\x00b\u202ec\u2066" + "x" * 100)  # a <select> sends strings
+        self.make(hours=0)
+        rows = sorted(ts.invites_list(), key=lambda r: r["expires"])
+        self.assertEqual(rows[0]["expires"], 0)
+        self.assertAlmostEqual(rows[1]["expires"], now + 168 * 3600, delta=5)
+        self.assertEqual(rows[1]["max"], 2)
+        self.assertEqual(rows[1]["label"], ("abc" + "x" * 100)[:60])
+        # at most 200 open ones
+        raw = {"k%d" % i: {"id": "i%d" % i, "label": "", "hint": "AAAA", "created": 1, "expires": 0, "max": 1, "used": 0}
+               for i in range(198)}
+        raw.update(ts.jload(ts.INVITES, {}))
+        raw.update({"d%d" % i: {"id": "d%d" % i, "label": "", "hint": "AAAA", "created": 1, "expires": 0, "max": 1, "used": 1,
+                                "done": int(now)} for i in range(5)})                # used up: not open
+        self.put(raw)
+        self.assertEqual(bad(), (400, {"error": "There are too many open invites. Revoke some first"}))
+
+    def test_the_code_says_what_it_filters(self):
+        # the label filter names the invisible and direction characters by escape: the source holds none itself
+        # (a review can see what's filtered, and no "hidden or bidirectional Unicode text" warning on the file)
+        hidden = re.compile("[\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+        for f in sorted((pathlib.Path(__file__).resolve().parent.parent / "server").glob("**/*.py")):
+            self.assertIsNone(hidden.search(f.read_text(encoding="utf-8")), f)
+
+    def test_settings_page_and_health(self):
+        self.sign("boss")
+        self.make()
+        self.assertEqual(len(ts.settings_view()["invites"]), 1)
+        self.assertTrue(ts.health()["invite_only"])
+        ts.ACCOUNTS = ts.INVITE_ONLY = False
+        self.assertIsNone(ts.settings_view()["invites"])
+        self.assertFalse(ts.health()["invite_only"])
+
+    def test_the_setting_from_the_page_and_from_the_environment(self):
+        keys = ts.SETTING_KEYS + ("TUBEHAUS_AUTH",)
+        env = {k: os.environ.pop(k, None) for k in keys}
+        cfg = None
+        if os.path.exists(ts.CONFIG):
+            with open(ts.CONFIG, encoding="utf-8") as fh:
+                cfg = fh.read()
+
+        def back():
+            for k, v in env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            if cfg is None:
+                if os.path.exists(ts.CONFIG):
+                    os.remove(ts.CONFIG)
+            else:
+                with open(ts.CONFIG, "w", encoding="utf-8") as fh:
+                    fh.write(cfg)
+            ts._CFG = ts._cfg_read()
+            ts._read_settings()
+            ts._read_oidc()
+        self.addCleanup(back)
+        self.sign("boss")
+        ts._CFG = {}
+        st, d = ts.settings_save({"values": {"HT_ACCOUNTS": True, "HT_INVITE_ONLY": True}})
+        self.assertEqual(st, 200, d)
+        self.assertTrue(ts.INVITE_ONLY)
+        self.assertEqual(ts._CFG["HT_INVITE_ONLY"], "1")
+        ts.settings_save({"values": {"HT_ACCOUNTS": False, "HT_INVITE_ONLY": True}})
+        self.assertFalse(ts.INVITE_ONLY)                                    # only with accounts
+        os.environ.update(HT_ACCOUNTS="1", HT_INVITE_ONLY="1")
+        ts.apply_settings()
+        self.assertTrue(ts.INVITE_ONLY)
+        st, d = ts.settings_save({"values": {"HT_INVITE_ONLY": False}})
+        self.assertIn("HT_INVITE_ONLY", d["fixed"])
+        self.assertTrue(ts.INVITE_ONLY)                                     # the environment wins
+
+    # ---- single sign-on: the invite travels through the provider and counts only for a new account
+    def provider(self, sub):
+        """a made-up OpenID provider that signs anyone in as `sub`, while the returned context is entered"""
+        import contextlib
+        from unittest import mock
+
+        class Answer:
+            def __init__(self, d):
+                self.d = json.dumps(d).encode()
+
+            def read(self):
+                return self.d
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout=None):
+            if req.full_url.endswith("/token"):
+                return Answer({"access_token": "at"})
+            return Answer({"sub": sub, "preferred_username": "sso " + sub})
+        conf = {"authorization_endpoint": "https://idp.example/auth", "token_endpoint": "https://idp.example/token",
+                "userinfo_endpoint": "https://idp.example/userinfo"}
+        ts.OIDC, ts.OIDC_ISSUER, ts.OIDC_ID, ts.OIDC_SECRET = True, "https://idp.example", "tubehaus", ""
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(ts, "_oidc_conf", lambda: conf))
+        stack.enter_context(mock.patch.object(ts.urllib.request, "urlopen", urlopen))
+        return stack
+
+    def sso(self, sub, invite="", link=None, back="/y/x"):
+        """one round trip to the made-up provider; returns oidc_finish's (user, gen, back) or raises"""
+        with self.provider(sub):
+            _, state = ts.oidc_start(back, link, invite)
+            return ts.oidc_finish({"state": [state], "code": ["c"]}, state)
+
+    def test_sso_new_accounts_need_an_invite(self):
+        self.assertEqual(self.sso("first")[0], "sso_first")                 # the first account: no invite
+        with self.assertRaises(ts.InviteError) as e:
+            self.sso("second", back="/api/p/auth/app?c=ABCD2345")
+        self.assertEqual(e.exception.back, "/api/p/auth/app?c=ABCD2345")
+        with self.assertRaises(ts.InviteError):
+            self.sso("second", invite="AAAA-BBBB-CCCC-DDDD")
+        self.assertEqual(sorted(ts.jload(ts.USERS, {})), ["sso_first"])
+        code = self.make()
+        self.assertEqual(self.sso("second", invite=code.lower())[0], "sso_second")
+        self.assertEqual(self.states(), [("used", 1, 1)])
+        self.assertEqual(self.sso("second")[0], "sso_second")              # coming back: no invite needed
+
+    def test_sso_linking_needs_no_invite_and_uses_none(self):
+        self.sign("boss")
+        code = self.make()
+        self.assertEqual(self.sso("boss-at-idp", invite=code, link="boss")[0], "boss")
+        self.assertEqual(len(self.listed()), 1)
+        self.assertEqual(self.sso("boss-at-idp")[0], "boss")
+
+    def http(self, method, path, body=None, user=None, headers=None):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = dict(headers or {})
+        if user:
+            h["Cookie"] = "%s=%s" % (ts.COOKIE, ts.session_make(user, 1))
+        if body is not None:
+            h["Content-Type"] = "application/json"
+        conn.request(method, path, None if body is None else json.dumps(body), h)
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        try:
+            data = json.loads(data or b"{}")
+        except ValueError:
+            pass
+        return r.status, data, r
+
+    def serve(self):
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.port = srv.server_port
+
+        def stop():
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.addCleanup(stop)
+
+    def test_only_the_owner_makes_and_revokes_invites(self):
+        self.sign("boss")
+        ts.INVITE_ONLY = False
+        self.sign("kid_one")
+        ts.INVITE_ONLY = True
+        self.serve()
+        self.assertEqual(self.http("POST", "/api/p/server/invites", {"uses": 1})[0], 401)
+        st, d, _ = self.http("POST", "/api/p/server/invites", {"uses": 1}, user="kid_one")
+        self.assertEqual((st, d.get("need")), (403, "owner"))
+        self.assertEqual(self.http("POST", "/api/p/server/invites/revoke", {"id": "x"}, user="kid_one")[0], 403)
+        st, d, _ = self.http("POST", "/api/p/server/invites", {"uses": 1}, user="boss", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(st, 403)
+        self.assertEqual(self.listed(), {})
+        st, d, _ = self.http("POST", "/api/p/server/invites", {"uses": 2, "hours": 24, "label": "Gran"}, user="boss")
+        self.assertEqual(st, 200, d)
+        self.assertEqual([r["label"] for r in d["invites"]], ["Gran"])
+        st, d, _ = self.http("POST", "/api/p/server/invites/revoke", {"id": d["id"]}, user="boss")
+        self.assertEqual((st, d["invites"]), (200, []))
+        st, d, _ = self.http("GET", "/api/p/auth/me")
+        self.assertTrue(d["invite_only"])
+        ts.ACCOUNTS = ts.INVITE_ONLY = False               # a server without sign-in has no accounts to invite to
+        self.assertEqual(self.http("POST", "/api/p/server/invites", {"uses": 1})[:2], (400, {"error": "Accounts are off on this server"}))
+
+    def test_the_sign_up_page_asks_about_an_invite_before_the_form_is_sent(self):
+        self.sign("boss")
+        ok = self.make(uses=3, label="Secret note")
+        used = self.make(uses=1, label="Secret note")
+        gone = self.make(hours=24, label="Secret note")
+        self.assertEqual(self.sign("kid_one", used)[0], 200)
+        raw = ts.jload(ts.INVITES, {})
+        for v in raw.values():
+            if v["hint"] == gone[-4:]:
+                v["expires"] = int(time.time()) - 1
+        self.put(raw)
+        self.serve()
+        ask = lambda code, **kw: self.http("POST", "/api/p/auth/invite", {"invite": code}, **kw)[:2]
+        self.assertEqual(ask(ok), (200, {"state": "ok", "uses_left": 3}))
+        self.assertEqual(ask(" " + ok.lower().replace("-", " ")), (200, {"state": "ok", "uses_left": 3}))
+        self.assertEqual(ask(used), (200, {"state": "used"}))
+        self.assertEqual(ask(gone), (200, {"state": "expired"}))
+        self.assertEqual(ask("AAAA-BBBB-CCCC-DDDD"), (200, {"state": "unknown"}))
+        self.assertEqual(ask(""), (200, {"state": "unknown"}))
+        self.assertEqual(self.http("POST", "/api/p/auth/invite", [1, 2])[:2], (200, {"state": "unknown"}))
+        # nothing about the invite but its state: no note, no code, no counts beyond what's left
+        for code in (ok, used, gone):
+            st, d, _ = self.http("POST", "/api/p/auth/invite", {"invite": code})
+            self.assertLessEqual(set(d), {"state", "uses_left"})
+            self.assertNotIn("Secret", json.dumps(d))
+        # only from this site's own pages, like the sign-up itself
+        self.assertEqual(ask(ok, headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(ask(ok, headers={"Origin": "https://evil.example"})[0], 403)
+        # asking counts for nothing: the sign-up checks again (and uses the invite up)
+        self.assertEqual(self.states()[0], ("ok", 0, 3))
+        # nothing to ask when no invite is needed
+        ts.INVITE_ONLY = False
+        self.assertEqual(ask(ok), (200, {"state": "off"}))
+        ts.INVITE_ONLY = True
+        users = ts.jload(ts.USERS, {})
+        os.remove(ts.USERS)                                 # no account yet: the first one needs no invite
+        self.assertEqual(ask("AAAA-BBBB-CCCC-DDDD"), (200, {"state": "off"}))
+        ts.jsave(ts.USERS, users)
+        self.assertEqual(ask(ok), (200, {"state": "ok", "uses_left": 3}))
+
+    def test_the_invite_question_is_rate_limited(self):
+        self.sign("boss")
+        code = self.make()
+        self.serve()
+        answers = [self.http("POST", "/api/p/auth/invite", {"invite": "AAAA-BBBB-CCCC-%04d" % i})[0] for i in range(30)]
+        self.assertEqual(answers, [200] * 30)
+        st, d, _ = self.http("POST", "/api/p/auth/invite", {"invite": code})
+        self.assertEqual((st, d), (429, {"error": "Too many attempts. Please wait a few minutes"}))
+        ts.auth_tries.clear()
+        self.assertEqual(self.http("POST", "/api/p/auth/invite", {"invite": code})[:2], (200, {"state": "ok", "uses_left": 1}))
+
+    def test_codes_are_shown_only_to_the_owner(self):
+        self.sign("boss")
+        ts.INVITE_ONLY = False
+        self.sign("kid_one")
+        ts.INVITE_ONLY = True
+        code = self.make(label="Gran")
+        self.serve()
+        st, d, _ = self.http("GET", "/api/p/server/settings", user="boss")
+        self.assertEqual(st, 200)
+        self.assertEqual([(r["label"], r["code"]) for r in d["invites"]], [("Gran", code)])
+        for user in (None, "kid_one"):
+            st, d, _ = self.http("GET", "/api/p/server/settings", user=user)
+            self.assertIn(st, (401, 403))
+            self.assertNotIn(code, json.dumps(d))
+            self.assertNotIn(code, json.dumps(self.http("GET", "/api/p/auth/me", user=user)[1]))
+            self.assertNotIn(code.replace("-", ""), json.dumps(self.http("GET", "/api/p/health", user=user)[1]))
+        st, d, _ = self.http("POST", "/api/p/server/invites", {"uses": 1}, user="boss")
+        self.assertEqual(d["code"], next(r["code"] for r in d["invites"] if r["id"] == d["id"]))
+
+    def test_sso_without_an_invite_goes_back_to_sign_up(self):
+        self.sign("boss")
+        self.serve()
+        back = "/api/p/auth/app?c=ABCD2345"
+        with self.provider("new"):
+            st, _, r = self.http("GET", "/api/p/auth/oidc?r=" + ts.urllib.parse.quote(back, safe="") + "&invite=abcd-efgh-jkmn-pqrs")
+            self.assertEqual(st, 302)
+            state = ts.urllib.parse.parse_qs(ts.urllib.parse.urlsplit(r.getheader("Location")).query)["state"][0]
+            self.assertEqual(ts.oidc_pending[state][4], "ABCDEFGHJKMNPQRS")
+            st, _, r = self.http("GET", "/api/p/auth/oidc/callback?state=%s&code=c" % state,
+                                 headers={"Cookie": "%s=%s" % (ts.OIDC_COOKIE, state)})
+        self.assertEqual(st, 302)
+        self.assertEqual(r.getheader("Location"), "/signup?sso=invite&r=" + ts.urllib.parse.quote(back, safe=""))
+        self.assertEqual(sorted(ts.jload(ts.USERS, {})), ["boss"])
 
 
 class KeptOnServer(unittest.TestCase):

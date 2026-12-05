@@ -296,14 +296,19 @@ class H(BaseHTTPRequestHandler):
                         link = self.cookie_user()
                         if not link:
                             raise ValueError("sign in first to link single sign-on")
-                    to, started = oidc_start((q.get("r") or ["/"])[0], link)
+                    to, started = oidc_start((q.get("r") or ["/"])[0], link, (q.get("invite") or [""])[0])
                 else:
                     user, gen, to = oidc_finish(q, self.cookie_value(OIDC_COOKIE))
                     cookie = session_make(user, gen)
             except Exception as ex:
                 log("auth", "single sign-on failed: %s" % str(ex)[:200], every=0)
-                back = (q.get("r") or ["/"])[0] if p.endswith("/oidc") else "/"
-                to = "/login?sso=fail&r=" + urllib.parse.quote(_safe_back(back), safe="")
+                if isinstance(ex, InviteError):
+                    # a new account without a working invite: back to sign-up (the code can be typed there),
+                    # still going where the browser set out for
+                    to = "/signup?sso=invite&r=" + urllib.parse.quote(_safe_back(ex.back), safe="")
+                else:
+                    back = (q.get("r") or ["/"])[0] if p.endswith("/oidc") else "/"
+                    to = "/login?sso=fail&r=" + urllib.parse.quote(_safe_back(back), safe="")
             # never a line break in a header, whatever the address was made from
             to = to.replace("\r", "").replace("\n", "")
             self.send_response(302)
@@ -335,7 +340,7 @@ class H(BaseHTTPRequestHandler):
             acc = settings_access(who, None, self.client_ip()) if not setup["needed"] else "setup"
             linked = bool(who and OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
             return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS, "sso_linked": linked,
-                                   "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY,
+                                   "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY, "invite_only": INVITE_ONLY,
                                    "settings": acc if acc in ("ok", "password", "setup") else None})
         if p.endswith("/api/p/server/settings"):
             acc = settings_access(_req.user, self.admin_password(), self.client_ip())
@@ -560,6 +565,13 @@ class H(BaseHTTPRequestHandler):
             code, d = settings_save(body)
             cookie = d.pop("cookie", None)
             return self.send_cookie(code, d, cookie, SESSION_DAYS * 86400) if cookie else self.send(code, d)
+        if p.endswith("/api/p/server/invites") or p.endswith("/api/p/server/invites/revoke"):
+            acc = settings_access(_req.user, self.admin_password(), self.client_ip())
+            if acc != "ok":
+                return self.send(429 if acc == "busy" else 403, {"error": "Only the server's owner can change its settings", "need": acc})
+            if not ACCOUNTS:
+                return self.send(400, {"error": "Accounts are off on this server"})
+            return self.send(*(invite_revoke(body) if p.endswith("/revoke") else invite_create(body)))
         if ACCOUNTS and p.endswith("/api/p/auth/app/start"):
             if _too_many("app:" + self.client_ip(), 20, 600):
                 return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
@@ -588,6 +600,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send(code, d)
             cookie = d.pop("cookie")
             return self.send_cookie(200, d, cookie, SESSION_DAYS * 86400)
+        if ACCOUNTS and p.endswith("/api/p/auth/invite"):
+            # the sign-up page asks whether an invite still works as soon as it has one (from the link or typed
+            # in), so nobody fills in the form for nothing; the sign-up checks it again
+            if INVITE_ONLY and _too_many("invite:" + self.client_ip(), 30, 600):
+                return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
+            return self.send(200, invite_check(body.get("invite")))
         if self.over_limit(p):
             return
         if p.endswith("/api/p/stat/play"):           # the player started a video (public instances count it)

@@ -8,8 +8,8 @@
 <!-- Sign-up / sign-in page of a public instance started with HT_ACCOUNTS=1.
      The reverse proxy sends anyone without a session here (see deploy/Caddyfile.public). -->
 <style>
-  :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --red: #ff0033; --blue: #065fd4; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; } }
+  :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --red: #ff0033; --blue: #065fd4; --ok: #188038; --bad: #d93025; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; --ok: #81c995; --bad: #f28b82; } }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
     font: 15px/1.5 Roboto, "Noto Sans KR", Arial, sans-serif; padding: 16px; }
@@ -25,6 +25,10 @@
   button { width: 100%; height: 44px; margin-top: 22px; border: 0; border-radius: 22px; background: var(--fg); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
   button:disabled { opacity: .6; cursor: default; }
   .err { color: #d93025; font-size: 14px; min-height: 20px; margin-top: 12px; }
+  .ist { font-size: 13px; margin-top: 6px; }
+  .ist:empty { display: none; }
+  .ist.bad { color: var(--bad); }
+  .ist.ok { color: var(--ok); }
   .switch { margin-top: 18px; text-align: center; font-size: 14px; color: var(--fg2); }
   .switch a { color: var(--blue); text-decoration: none; font-weight: 500; }
   /* language: asked first on a first visit, a small selector afterwards */
@@ -38,6 +42,7 @@
   .sso { display: block; height: 44px; line-height: 42px; margin-top: 4px; border: 1px solid var(--line); border-radius: 22px; text-align: center;
     color: var(--fg); text-decoration: none; font-weight: 600; }
   .sso:hover, .sso:focus { border-color: var(--blue); outline: 0; }
+  #iv + .sso { margin-top: 16px; }
   .or { text-align: center; color: var(--fg2); font-size: 13px; margin: 16px 0 -6px; }
   .guest { text-align: center; margin: 14px 0 0; font-size: 14px; }
   [hidden] { display: none !important; }
@@ -60,6 +65,12 @@
     <label for="p" id="lp"></label>
     <input id="p" name="password" type="password" minlength="8" maxlength="200" required>
     <small id="hp"></small>
+    <div id="iv" hidden>
+      <label for="i" id="li"></label>
+      <input id="i" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="is hi">
+      <div class="ist" id="is" role="status" aria-live="polite"></div>
+      <small id="hi"></small>
+    </div>
     <div class="hp" aria-hidden="true"><input id="w" name="website" tabindex="-1" autocomplete="off"></div>
     <button id="go"></button>
     <div class="err" id="err" role="alert"></div>
@@ -72,12 +83,46 @@
   import { $t, $tMsg, LANG, LANGS, FIRST_VISIT, langLabel, ready } from "/y/i18n.js";   // absolute: this page is served at /signup and /login
   ready.then(() => {
   const $ = (id) => document.getElementById(id);
+  // an invite (HT_INVITE_ONLY) from its link, /signup#invite=CODE (or ?invite=): kept for this tab in
+  // sessionStorage, so it outlives the reload when a language is picked and the trip to single sign-on and back
+  const INVITE = "th.invite", INVITE_SSO = "th.invite.sso";
+  let kept = false;
+  const invite = (() => {
+    const v = new URLSearchParams(location.hash.slice(1)).get("invite") || new URLSearchParams(location.search).get("invite") || "";
+    try {
+      // back on this page after a trip to single sign-on that didn't end in ?sso=: it worked, and if it made
+      // an account, that used the invite up (only the Back button from the provider keeps it)
+      if (sessionStorage.getItem(INVITE_SSO)) {
+        const nav = performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+        if (!new URLSearchParams(location.search).get("sso") && !(nav && nav.type === "back_forward")) sessionStorage.removeItem(INVITE);
+        sessionStorage.removeItem(INVITE_SSO);
+      }
+      if (v) sessionStorage.setItem(INVITE, v);
+      const s = sessionStorage.getItem(INVITE) || "";
+      kept = !!s;
+      return s || v;
+    } catch { return v; }
+  })();
+  // the code out of the address bar and this page's history entry, once sessionStorage has it
+  const dropInvite = () => {
+    if (!kept) return;
+    try {
+      const u = new URL(location.href), h = new URLSearchParams(u.hash.slice(1));
+      u.searchParams.delete("invite");
+      if (h.has("invite")) {
+        h.delete("invite");
+        u.hash = h.toString();
+      }
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    } catch { }
+  };
   // the language comes first, like in the app: saved in the same settings, so the app follows it
   const setLang = (c) => {
     let s = {};
     try { s = JSON.parse(localStorage.getItem("yt.settings") || "{}") || {}; } catch { }
     s.lang = c;
     try { localStorage.setItem("yt.settings", JSON.stringify(s)); } catch { }
+    dropInvite();
     location.reload();
   };
   for (const [c, n] of LANGS) $("lang").append(new Option(n, c, false, c === LANG));
@@ -113,29 +158,98 @@
   $("hp").textContent = signup ? $t("8자 이상") : "";
   $("p").autocomplete = signup ? "new-password" : "current-password";
   $("go").textContent = signup ? $t("계정 만들기") : $t("로그인");
+  $("li").textContent = $t("초대 코드");
+  $("hi").textContent = $t("이 서버는 초대받은 사람만 가입할 수 있어요");
+  $("i").value = invite;
   const other = document.createElement("a");
-  other.href = (signup ? "/login" : "/signup") + q;
+  // (sessionStorage carries the invite to the other page; only without it does the link)
+  other.href = (signup ? "/login" : "/signup") + q + (invite && !kept ? "#invite=" + encodeURIComponent(invite) : "");
   other.textContent = signup ? $t("로그인") : $t("계정 만들기");
   $("switch").append(signup ? $t("이미 계정이 있나요?") : $t("계정이 없나요?"), " ", other);
+  // HT_INVITE_ONLY: whether the invite still works is asked as soon as there is one (from the link, or typed in:
+  // after a short pause, on leaving the field or on Enter), not only when the form is sent; while it doesn't, the
+  // button stays off and the field says why. Only a hint: the sign-up checks the invite again
+  let gate = false, blocked = false, seq = 0, timer = 0;
+  const CODE_LEN = 16;                   // every code is this long (invite_create): a shorter one is said wrong here
+  const known = new Map();               // code -> what was said about it, so going back to one asks no more
+  const norm = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const say = (text, cls) => { $("is").textContent = text || ""; $("is").className = "ist" + (cls ? " " + cls : ""); };
+  const block = (on) => { blocked = !!on; if (signup) $("go").disabled = blocked; };
+  const show = ([cls, text]) => { say(text, cls); block(cls === "bad"); };
+  // (on the sign-in page, where the field only sits next to single sign-on, an empty one says nothing)
+  const NEED = signup ? ["bad", $t("이 서버에서 계정을 만들려면 초대가 필요해요")] : ["", ""];
+  const STATES = {
+    ok: ["ok", $t("이 초대로 가입할 수 있어요")],
+    used: ["bad", $t("이 초대는 다 쓰였어요. 초대한 사람에게 새 초대를 부탁하세요")],
+    expired: ["bad", $t("이 초대는 기한이 지났어요. 초대한 사람에게 새 초대를 부탁하세요")],
+    unknown: ["bad", $t("이 초대 코드는 없어요. 철자를 확인하거나 새 초대를 부탁하세요")],
+  };
+  const checkInvite = async (first) => {
+    clearTimeout(timer);
+    timer = 0;
+    if (!gate) return;
+    const code = norm($("i").value);
+    if (!code && first !== true) return show(NEED);
+    if (known.has(code)) return show(known.get(code));
+    if (code && code.length < CODE_LEN) return show(STATES.unknown);    // cut short: no need to ask
+    const n = ++seq;
+    block(true);
+    let st = null;
+    try {
+      const r = await fetch("/api/p/auth/invite", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite: code }) });
+      if (r.ok) st = (await r.json()).state;
+    } catch { }
+    if (n !== seq) return;               // asked again meanwhile: that answer counts
+    if (st === "off") {                  // no invite needed after all (the server has no account yet)
+      gate = false;
+      $("iv").hidden = true;
+      return show(["", ""]);
+    }
+    // no answer (or too many questions): nothing said and nothing held back, the sign-up will tell
+    const ans = !code ? NEED : STATES[st] || ["", ""];
+    if (st) known.set(code, ans);
+    if (norm($("i").value) === code) show(ans);
+  };
+  $("i").addEventListener("input", () => {
+    if (!gate) return;
+    clearTimeout(timer);
+    const code = norm($("i").value);
+    if (!code || known.has(code)) return checkInvite();
+    say("");
+    block(true);
+    timer = setTimeout(checkInvite, 400);    // after a short pause (a part of a code is said wrong without asking)
+  });
+  $("i").addEventListener("blur", () => checkInvite());
+  // Enter while the button is off (no form is sent then): say why now instead of after the pause
+  $("f").addEventListener("keydown", (e) => { if (e.key === "Enter" && blocked && timer) checkInvite(); });
   $("f").onsubmit = async (e) => {
     e.preventDefault();
+    if (blocked) return;
     $("go").disabled = true;
     $("err").textContent = "";
     try {
       const r = await fetch(signup ? "/api/p/auth/signup" : "/api/p/auth/login", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: $("u").value, password: $("p").value, website: $("w").value }),
+        body: JSON.stringify({ username: $("u").value, password: $("p").value, website: $("w").value, ...(signup ? { invite: $("i").value } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error($tMsg(d.error || String(r.status)));
+      dropInvite();
+      try { sessionStorage.removeItem(INVITE); } catch { }
       location.replace(new URL(back, location.origin).href);
     } catch (ex) {
       $("err").textContent = ex.message;
       $("go").disabled = false;
+      if (gate && signup) {               // the invite may have stopped working since it was checked
+        known.clear();
+        checkInvite();
+      }
     }
   };
   // single sign-on (HT_OIDC_*): a button to the provider; with passwords off it's the only way in
-  if (new URLSearchParams(location.search).get("sso") === "fail") $("err").textContent = $t("SSO 로그인이 되지 않았어요. 다시 해 보세요");
+  const sso = new URLSearchParams(location.search).get("sso");
+  if (sso === "fail") $("err").textContent = $t("SSO 로그인이 되지 않았어요. 다시 해 보세요");
+  if (sso === "invite") $("err").textContent = $t("SSO로 새 계정을 만들려면 초대가 필요해요");
   fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
     // HT_GUESTS: an account is optional here, so say so and offer the way back
     if (d.guests) {
@@ -148,16 +262,40 @@
       g.append(a);
       $("switch").after(g);
     }
+    // HT_INVITE_ONLY: the code field on sign-up, and with passwords off next to the single sign-on button (below)
+    $("iv").hidden = !(d.invite_only && (signup || d.passwords === false));
+    if (!$("iv").hidden) {
+      gate = true;
+      checkInvite(true);
+    }
     if (!d.sso) return;
     const a = document.createElement("a");
     a.className = "sso";
-    a.href = "/api/p/auth/oidc" + q;
+    // the invite goes along through the provider (checked when it comes back, and only for a new account)
+    const ssoHref = () => {
+      const c = $("i").value.trim();
+      return "/api/p/auth/oidc" + q + (c ? "&invite=" + encodeURIComponent(c) : "");
+    };
+    a.href = ssoHref();
+    $("i").addEventListener("input", () => { a.href = ssoHref(); });
+    a.onclick = () => {
+      a.href = ssoHref();
+      try {
+        // what the field holds now, also when it's empty: a code taken out of it doesn't come back
+        const c = $("i").value.trim();
+        if (c) sessionStorage.setItem(INVITE, c); else sessionStorage.removeItem(INVITE);
+        sessionStorage.setItem(INVITE_SSO, "1");
+        kept = kept || !!c;
+      } catch { }
+      dropInvite();
+    };
     a.textContent = $t("{0}(으)로 계속하기", d.sso);
     if (d.passwords === false) {
       $("title").textContent = $t("로그인");
       $("sub").textContent = $t("이 서버를 쓰려면 로그인해야 해요");
       $("f").hidden = $("switch").hidden = true;
       $("f").before(a);
+      a.before($("iv"));
       a.after($("err"));
       if (!FIRST_VISIT) a.focus();
     } else {
