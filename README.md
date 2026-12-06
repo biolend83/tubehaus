@@ -18,7 +18,8 @@ keeps your subscriptions, history and playlists on the device, and works out rec
 there too.
 
 Have a TubeHaus server at home? Connect it in Settings and your library is shared with your other
-devices and the web version (optional).
+devices and the web version (optional). Your recommendations can be shared with it too, only if you
+switch on *Personal recommendations* for your account.
 
 **[⬇ Android APK](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0.apk)** · **[⬇ Windows](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0.msi)** · **[⬇ macOS](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-mac-arm64.dmg)** · **[⬇ Linux .deb](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-linux-amd64.deb)** · **[⬇ iPad / iPhone](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa)** (2.7.0, beta)
 
@@ -52,7 +53,10 @@ devices and the web version (optional).
 - **Home that learns on your device** — built from videos related to what you watched, new uploads
   from your subscriptions and the topics you like, with room for something new so it doesn't
   collapse into one subject. Settings → *What TubeHaus learned about you* shows every score and
-  lets you change or wipe it.
+  lets you change or wipe it. Connected to your own TubeHaus server with *Personal recommendations*
+  on, it uses what your account learned there from all your devices (there you can wipe it, and it
+  changes with what you watch); switched off again, this device's own taste comes back as it was.
+  Off, nothing about your taste leaves the device.
 - **Shorts with their own engine** — learns from skipping, finishing, looping and likes.
 - **Subscriptions without an account** — from each channel's public feed, sorted into groups if
   you like (a tab each, like PocketTube's). Import from YouTube (Google Takeout), NewPipe, FreeTube,
@@ -71,7 +75,8 @@ devices and the web version (optional).
 - **Focus switches** — hide thumbnails, comments, Shorts or related videos, and turn off the home
   feed or the subscription feed, each on its own (Settings → Focus).
 - **Sync with your own TubeHaus server (optional)** — Settings → *TubeHaus server*: subscriptions,
-  history and resume points, watch later, likes and playlists stay the same on your phone, TV,
+  history and resume points, watch later, likes and playlists, and, if you switch on *Personal
+  recommendations*, what your recommendations learned stay the same on your phone, TV,
   computer and the web version. Changes wait while you're offline. Without a server the app works
   on its own, as before.
 - **Your data moves freely** — export a TubeHaus backup (also readable by the TubeHaus web app),
@@ -82,8 +87,15 @@ devices and the web version (optional).
 The app has its own small YouTube engine (`common/src/app/tubehaus/engine`). It calls InnerTube,
 the JSON API YouTube's own apps use: the web client for search, channels, playlists, related
 videos and comments; for streams, clients whose answers carry ready-to-play URLs. Videos never go
-through a TubeHaus server. If you connect your own (Settings → *TubeHaus server*), only your library
-(subscriptions, history, playlists) is synced with it.
+through a TubeHaus server. If you connect your own (Settings → *TubeHaus server*), your library
+(subscriptions, history, playlists) is synced with it. Only if you switch on *Personal recommendations*
+for your account, the app also sends one short note per video you watch (the video, its channel, title
+and tags, when and how long you watched, and whether you liked or disliked it); your server learns your
+taste from them, and the app takes that back and ranks Home and Shorts on the device as before. When you
+switch it on, what this device learned so far (its channel and topic scores) goes up once too: your server
+keeps what it already learned and adds only what it didn't know yet, at half weight (not while learning is
+off here or for your account). The device keeps its own taste aside meanwhile and goes back to it when you
+switch it off or disconnect. Nothing goes anywhere else.
 
 One set of Kotlin sources (`common/src`) is compiled twice: by the Android app with Jetpack
 Compose and by the desktop app with Compose for Desktop, and a third time by Kotlin/Native with

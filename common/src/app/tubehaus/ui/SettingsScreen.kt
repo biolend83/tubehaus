@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import app.tubehaus.data.RecSync
 import app.tubehaus.data.Settings
 import app.tubehaus.data.Transfer
 import androidx.compose.foundation.layout.Arrangement
@@ -660,7 +661,9 @@ private fun SettingsRows(
         // ------------------------------------------------------------------ home page: what Home shows (Home2.kt HOME_PARTS)
         // the interests picked at the first start, changed any time (Discord: "only when the app was first launched")
         r.row("home", tr("Your interests") + " interests topics change edit") {
-            SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
+            // synced with the server's account: picked topics would last only until the next sync, so it says where they come from
+            if (RecSync.on(s)) SItem(tr("Your interests"), tr("Your server learns them from what you watch on all your devices")) { app.go(Screen.Learned) }
+            else SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
         }
         r.row("home", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
@@ -754,11 +757,20 @@ private fun SettingsRows(
             SItem(tr("Kids mode"), tr("Only the channels you pick, a daily time limit, and a PIN to leave it")) { dialog = "kids" }
         }
         r.row("wellbeing", tr("Watch time")) {
-            Note(tr("Watch time is counted on this device only and is never sent anywhere. Pausing watch history pauses it too."))
+            Note(watchTimeNote(s))
         }
         // ------------------------------------------------------------------ data
         r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
-        r.row("data", tr("Don't learn from what I watch")) { Toggle(tr("Don't learn from what I watch"), tr("History stays, but nothing goes into what TubeHaus learned about you"), s.learnOff) { b -> set { it.copy(learnOff = b) } } }
+        r.row("data", tr("Don't learn from what I watch")) {
+            // synced with the server's account: its "Learn from what I watch" goes with it (said only when it is off there)
+            val synced = RecSync.on(s)
+            Toggle(tr("Don't learn from what I watch"),
+                if (synced && !s.recLearn) tr("History stays, and your server stops learning too") else tr("History stays, but nothing goes into what TubeHaus learned about you"),
+                s.learnOff || synced && !s.recLearn) { b ->
+                set { it.copy(learnOff = b) }
+                if (synced) app.scope.launch { if (!RecSync.set(app.store, app.sync, learn = !b)) app.toast(tr("Couldn't change it on the server")) }
+            }
+        }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
         r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
         r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
@@ -833,7 +845,9 @@ private fun SettingsRows(
         }
         r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
         r.row("about", "TubeHaus version") {
-            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
+            SItem("TubeHaus $VERSION",
+                if (RecSync.on(s)) tr("It talks to YouTube directly, with no tracking. Your library and recommendations are shared only with your own TubeHaus server, and Home is still worked out on this device.")
+                else tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
                 app.platform.openExternal("https://github.com/biolend83/tubehaus/tree/android-app")
             }
         }
