@@ -145,6 +145,8 @@ class MpvPlayer : VideoPlayer {
     private val sizes = java.util.concurrent.ConcurrentHashMap<Any, IntSize>()
     private fun sized() { view = sizes.values.maxByOrNull { it.width.toLong() * it.height } ?: IntSize.Zero; redraw = true; wake.release() }
     @Volatile private var closing = false
+    /** the threads that ask mpv for its events and its state: shutdown() lets them finish before mpv goes */
+    @Volatile private var askers: List<Thread> = emptyList()
     /** the view changed size: draw the current frame again even when paused */
     @Volatile private var redraw = false
 
@@ -186,8 +188,7 @@ class MpvPlayer : VideoPlayer {
                 thread(isDaemon = true, name = "mpv-render") { renderLoop(l) }
             }
             h = p
-            thread(isDaemon = true, name = "mpv-events") { events(l, p) }
-            thread(isDaemon = true, name = "mpv-state") { poll(l, p) }
+            askers = listOf(thread(isDaemon = true, name = "mpv-events") { events(l, p) }, thread(isDaemon = true, name = "mpv-state") { poll(l, p) })
             return p
         }
     }
@@ -363,7 +364,8 @@ class MpvPlayer : VideoPlayer {
     }
 
     private fun events(l: LibMpv, p: Pointer) {
-        while (true) {
+        // until shutdown(), which wakes the wait below at once
+        while (!closing) {
             val e = l.mpv_wait_event(p, 1.0)
             when (e.getInt(0)) {
                 LibMpv.EVENT_SHUTDOWN -> return
@@ -755,6 +757,11 @@ class MpvPlayer : VideoPlayer {
     fun shutdown() {
         closing = true
         val p = synchronized(lock) { h.also { h = null } } ?: return
+        // mpv goes only once nothing is asking it anything: the event thread is woken out of its wait and, with the
+        // state thread, let finish. Destroyed under them, the app crashed on its way out now and then (SIGSEGV in
+        // mpv_wait_event, or glibc's "corrupted size vs. prev_size"), mostly when closed soon after a video started
+        lib?.mpv_wakeup(p)
+        for (t in askers) if (t !== Thread.currentThread()) t.join(2_000)
         synchronized(renderLock) {
             render?.let { lib?.mpv_render_context_free(it) }   // before the core goes away
             render = null
