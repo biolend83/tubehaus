@@ -164,6 +164,9 @@ data class Settings(
     val homeHidden: List<String> = emptyList(),
     /** the video whose Continue card was closed with ×: not offered again */
     val resumeHidden: String = "",
+    /** the Ko-fi word (ui/Kofi.kt): when it was last shown, and "Don't show again" */
+    val kofiShown: Long = 0,
+    val kofiNever: Boolean = false,
     /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
     val uploadAlerts: Boolean = true,
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
