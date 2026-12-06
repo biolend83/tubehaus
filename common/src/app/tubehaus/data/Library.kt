@@ -230,7 +230,7 @@ data class Settings(
     /** phones: the bottom tabs slide away while scrolling down and come back scrolling up */
     val autoHideNav: Boolean = true,
     /** phones: the mini player floats over the page as the video alone (YouTube's), instead of the bar above the tabs */
-    val miniFloat: Boolean = false,
+    val miniFloat: Boolean = true,
     /** the floating mini player's width in dp (0 = its usual size), set by pulling its corner or a pinch */
     val miniWidth: Int = 0,
     /** the floating mini player shows the title and buttons under the video; off: the video alone, buttons on it */
