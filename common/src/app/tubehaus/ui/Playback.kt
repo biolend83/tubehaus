@@ -11,6 +11,8 @@ import app.tubehaus.engine.Chapter
 import app.tubehaus.engine.Storyboard
 import app.tubehaus.engine.chaptersIn
 import app.tubehaus.engine.Details
+import app.tubehaus.engine.Item
+import app.tubehaus.engine.Page
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
@@ -40,6 +42,12 @@ class Playback(private val app: AppState) {
     var stream by mutableStateOf<Stream?>(null)
         private set
     var details by mutableStateOf<Details?>(null)
+        private set
+    /**
+     * The related list, its first page from [details] and the next ones as its end comes into view (#328):
+     * YouTube puts most of its Mixes and playlists on the later pages. Up next stays with the first page.
+     */
+    var related by mutableStateOf<Pager<Item>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
     /** the error is YouTube's age check, which needs a signed-in account: the player offers YouTube instead */
@@ -338,7 +346,7 @@ class Playback(private val app: AppState) {
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
-        details = null
+        details = null; related = null
         error = null; errorAge = false; errorWall = false
         loading = true
         watchedMs = 0
@@ -360,6 +368,7 @@ class Playback(private val app: AppState) {
                 try {
                     val d = Infos.get(app.scope, v.id)
                     if (video?.id == v.id) {
+                        related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
                         details = d
                         // a video opened from a link or a notification knows only its id; if it then won't play,
                         // this is where its title and channel come from
@@ -572,7 +581,7 @@ class Playback(private val app: AppState) {
         finishCurrent()
         job?.cancel()
         player.stop()
-        video = null; stream = null; details = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
+        video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
