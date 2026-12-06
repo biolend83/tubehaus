@@ -141,16 +141,21 @@ async function solverReady() {
   if (solverCtx) return solverCtx;
   const lib = await Deno.readTextFile(new URL("yt.solver.lib.min.js", EJS)), core = await Deno.readTextFile(new URL("yt.solver.core.min.js", EJS));
   solverCtx = vm.createContext({});
-  vm.runInContext(lib + ";var meriyah=lib.meriyah,astring=lib.astring;" + core, solverCtx);
+  vm.runInContext(lib + ";var meriyah=(lib.lib||lib).meriyah,astring=(lib.lib||lib).astring;" + core + ";if(typeof jsc==='object'&&jsc.default)jsc=jsc.default;", solverCtx);
   return solverCtx;
 }
-// the TV player first: since 2026-11 the main web player (player_ias) can't be solved outside a browser
-// ("a.addOnDisposeCallback is not a function"), its TV and es6 builds still can; then the page's own
-async function solveN(url, jsUrl) {
+// the page's own player first: an address's n only comes right with the player variant it was made for (the same
+// version's variants can differ in their signature timestamp and then answer differently; yt-dlp #18135). EJS 0.9.0
+// solves the main web player outside a browser again. Its other variants when that one can't be solved, or first
+// (turn) after YouTube turned an address down
+const forbidden = new Map();   // video id -> how often its address was turned down (403)
+async function solveN(url, jsUrl, turn = 0) {
   const id = (jsUrl || "").match(/\/s\/player\/(\w+)\//)?.[1];
   if (!id) return await solveWith(url, jsUrl);
+  const ways = [jsUrl, `/s/player/${id}/tv-player-ias.vflset/tv-player-ias.js`, `/s/player/${id}/player_es6.vflset/en_US/base.js`];
+  for (let i = 0; i < turn % ways.length; i++) ways.push(ways.shift());
   let err;
-  for (const u of [`/s/player/${id}/tv-player-ias.vflset/tv-player-ias.js`, `/s/player/${id}/player_es6.vflset/en_US/base.js`, jsUrl]) {
+  for (const u of ways) {
     try { return await solveWith(url, u); } catch (e) { err = e; players.delete(u); }
   }
   throw err;
@@ -203,7 +208,7 @@ async function prepare(vid, hl = "en", gl = "US") {
     const sd = d.streamingData || {};
     const ustreamer = d.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
     if (ps.status !== "OK" || !sd.serverAbrStreamingUrl || !ustreamer) return { at: Date.now(), d, failed: true };
-    const sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1]);
+    const sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1], forbidden.get(vid) || 0);
     const out = { at: Date.now(), d, sabrUrl, ustreamer, ver: cfg("INNERTUBE_CLIENT_VERSION"), formats: new Map() };
     for (const f of sd.adaptiveFormats || []) out.formats.set(fkey(f), f);
     log("video", vid, "SABR ready,", out.formats.size, "formats", Date.now() - t, "ms");
@@ -376,7 +381,12 @@ async function fetchFrom(t, n, back, run) {
       const r = await fetch(u, { ...o, headers: { ...(o.headers || {}), "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" } });
       // a refused address (403 with an empty answer) is refused with or without a token: a fresh watch page at once
       // (the stream only does that itself once the address has expired, and otherwise tried the same one ten times)
-      if (r.status === 403 && Date.now() - reloadedAt > 30e3) { reloadedAt = Date.now(); log("format", t.vid, t.key, "address refused, fresh watch page"); await stream.tryReloadStreamingData().catch(() => {}); }
+      // (counted: its n is solved with the page's next player variant then)
+      if (r.status === 403 && Date.now() - reloadedAt > 30e3) {
+        reloadedAt = Date.now(); forbidden.set(t.vid, (forbidden.get(t.vid) || 0) + 1);
+        log("format", t.vid, t.key, "address refused, fresh watch page");
+        await stream.tryReloadStreamingData().catch(() => {});
+      }
       return r;
     },
   });
@@ -391,7 +401,10 @@ async function fetchFrom(t, n, back, run) {
     // that follows when this one goes quiet
     if (p.status === 1) { run.pending = false; t.stuck = 0; if (first) m.good = true; }
     else if (p.status === 2) { run.pending = true; if (first && !m.good) { turnedDown(m); getMinter().catch(() => {}); } }
-    else if (p.status === 3) { run.bad = true; if (m) { m.good = false; turnedDown(m); } stream.abort().catch(() => {}); }
+    // a start past the first minute sent with no token (or before the token minted for it went out) is turned down
+    // at once: the stream mints one and asks again (aborting there failed every seek far into a video)
+    else if (p.status === 3 && (!m || judge > 0)) run.pending = true;
+    else if (p.status === 3) { run.bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
   });
   stream.on("error", () => {});
   // each piece's header (its place in the file) in the order the pieces reach the stream
@@ -514,6 +527,7 @@ function ensure(t, n, rq = 0) {
       log("format", t.vid, t.key, "fetch FAIL", msg.slice(0, 160));
       if (t.fails >= 6) { t.failed = true; t.failedAt = Date.now(); }
       // a fresh watch page answer for the next try (at once when YouTube refused the address)
+      if (/ 403\b/.test(msg)) forbidden.set(t.vid, (forbidden.get(t.vid) || 0) + 1);
       if (t.fails === 2 || / 40[13]\b/.test(msg)) sessions.delete(t.vid);
       // the players waiting are told once the pause is over (or now, when the format has failed)
       setTimeout(() => wake(t), t.failed ? 0 : t.retryAt - Date.now());
