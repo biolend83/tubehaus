@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Do not buy $TUBEHAUS.** TubeHaus has no coin or token, and never will. $TUBEHAUS on pump.fun was made by someone else, without asking, and is not official. Its creator fees are registered to my GitHub account, but I will not claim them. I don't buy, sell or promote it, and I have no part in it. It is not an investment and can fall to zero at any time.
+
 > [!CAUTION]
 > # ⚠️ Beware of fake TubeHaus downloads
 > ## The only official TubeHaus is **[github.com/biolend83/tubehaus](https://github.com/biolend83/tubehaus)**
@@ -34,9 +37,6 @@ On the TV, the phone, the PC and the iPad. Run it on your own server, or just in
 <sub>Independent open-source software, not affiliated with YouTube or Google. Please read the [disclaimer](#disclaimer).</sub>
 
 </div>
-
-> [!WARNING]
-> **Do not buy $TUBEHAUS.** TubeHaus has no coin or token, and never will. $TUBEHAUS on pump.fun was made by someone else, without asking, and is not official. Its creator fees are registered to my GitHub account, but I will not claim them. I don't buy, sell or promote it, and I have no part in it. It is not an investment and can fall to zero at any time.
 
 ## At a glance
 
