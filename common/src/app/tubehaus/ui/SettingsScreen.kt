@@ -428,6 +428,10 @@ private fun SettingsRows(
         r.row("display", tr("Logo in the top bar") + " logo") {
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }
+        // the logo's opening animation covers the page, already loaded, for about two seconds
+        r.row("display", tr("Opening animation") + " intro logo animation start splash") {
+            Toggle(tr("Opening animation"), tr("The TubeHaus logo for about two seconds when the app opens"), !s.noIntro) { b -> set { it.copy(noIntro = !b) } }
+        }
         // ------------------------------------------------------------------ language
         r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c -> set { it.copy(lang = c) } } }
         r.row("language", tr("Region") + " region country") {
