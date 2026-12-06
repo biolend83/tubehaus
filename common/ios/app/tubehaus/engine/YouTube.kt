@@ -139,7 +139,8 @@ object YouTube {
         )
     }
 
-    suspend fun playlist(id: String): PlaylistPage {
+    /** [seed]: a Mix's starting video on the other platforms; the engine here lists it without one */
+    suspend fun playlist(id: String, seed: String = ""): PlaylistPage {
         val d = run("playlist", id)
         return PlaylistPage(
             id = d.at("id").str ?: id, title = d.at("title").str ?: "", author = d.at("author").str ?: "",
