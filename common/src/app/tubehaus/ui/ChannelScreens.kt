@@ -317,7 +317,7 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(item.subline(calm, withAuthor = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        is Playlist -> Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Playlist(item.id, item.title)) }) {
+        is Playlist -> Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Playlist(item.id, item.title, item.seed)) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                 if (item.countText.isNotEmpty()) Row(
@@ -478,11 +478,11 @@ private fun InfoRow(icon: ImageVector, text: String, onClick: (() -> Unit)? = nu
 
 /** A playlist: Play all, Shuffle, keep a copy, share. */
 @Composable
-fun PlaylistScreen(app: AppState, id: String, title: String) {
+fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") {
     var head by remember { mutableStateOf<PlaylistPage?>(null) }
     val scope = rememberCoroutineScope()
     val pager = rememberPager(id, {
-        val p = YouTube.playlist(id)
+        val p = YouTube.playlist(id, seed)
         head = p
         Page(p.items.items, p.items.next)
     }, { YouTube.browseMore(it) })
@@ -510,7 +510,10 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                         }
                         app.toast(tr("Saved to your playlists"))
                     }
-                    PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title, "https://www.youtube.com/playlist?list=$id") }
+                    PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title,
+                        // a Mix opens on YouTube from its video; a playlist page would say it can't be shown
+                        if (id.startsWith("RD") && videos.isNotEmpty()) "https://www.youtube.com/watch?v=${seed.ifEmpty { videos.first().id }}&list=$id"
+                        else "https://www.youtube.com/playlist?list=$id") }
             }
     }
     SplitList({ header(true) }) { inList ->

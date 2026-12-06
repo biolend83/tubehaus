@@ -671,7 +671,8 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
                 busy = true
                 app.scope.launch {
                     try {
-                        val page = YouTube.playlist(id)
+                        // a Mix's link (watch?v=…&list=RD…) carries the video YouTube makes it from
+                        val page = YouTube.playlist(id, Regex("[?&]v=([\\w-]{11})").find(t)?.groupValues?.get(1) ?: "")
                         val all = ArrayList<app.tubehaus.engine.Video>(page.items.items.filterIsInstance<app.tubehaus.engine.Video>())
                         var next = page.items.next
                         // a long list comes in pages: up to 1000 songs

@@ -532,7 +532,13 @@ object YouTube {
         return Page(parseItems(root), continuationOf(root))
     }
 
-    suspend fun playlist(id: String): PlaylistPage {
+    /**
+     * A playlist's page. A Mix (an id starting with "RD") isn't a stored playlist: YouTube makes it from a video and
+     * lists it only beside that video ("next"), while "browse" answers "This playlist type is unviewable" with no
+     * videos. [seed] is the video it starts from (Playlist.seed); "RD" + a video's id needs none.
+     */
+    suspend fun playlist(id: String, seed: String = ""): PlaylistPage {
+        if (id.startsWith("RD")) mix(id, seed)?.let { return it }
         val d = InnerTube.call("browse", mapOf("browseId" to if (id.startsWith("VL")) id else "VL$id"))
         val head = d.at("header")?.findFirst("pageHeaderViewModel")
         val rows = head.at("metadata.contentMetadataViewModel.metadataRows").arr.map { r ->
@@ -545,6 +551,21 @@ object YouTube {
             author = rows.firstOrNull()?.firstOrNull() ?: "",
             countText = rows.flatten().firstOrNull { it.any(Char::isDigit) } ?: "",
             items = Page(parseItems(content).filterIsInstance<Video>(), continuationOf(content)),
+        )
+    }
+
+    /** a Mix as the watch page's side list has it (about 25 videos, no more pages); null when YouTube gives none */
+    private suspend fun mix(id: String, seed: String): PlaylistPage? {
+        val d = InnerTube.call("next", mapOf("playlistId" to id, "videoId" to seed.ifEmpty { null }))
+        val list = d.at("contents.twoColumnWatchNextResults.playlist.playlist") ?: return null
+        val videos = parseItems(list.at("contents")).filterIsInstance<Video>()
+        if (videos.isEmpty()) return null
+        return PlaylistPage(
+            id = id,
+            title = list.at("title").text ?: "",
+            author = list.at("ownerName").text ?: "",
+            countText = "",
+            items = Page(videos, null),
         )
     }
 
