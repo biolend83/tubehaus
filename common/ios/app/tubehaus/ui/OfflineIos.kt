@@ -101,7 +101,7 @@ class Offline(private val app: AppState) {
     }
 
     /** [audioOnly] a song from the music player: iOS saves the HLS stream, so the smallest picture with the sound */
-    fun start(v: Video, maxHeight: Int, track: String? = null, caption: app.tubehaus.engine.Caption? = null, audioOnly: Boolean = false) {
+    fun start(v: Video, maxHeight: Int, track: String? = null, caption: app.tubehaus.engine.Caption? = null, audioOnly: Boolean = false, h264: Boolean = false, audioKbps: Int = 0) {
         if (has(v.id) || downloading(v.id)) return
         val most = if (audioOnly) 144 else maxHeight
         progress[v.id] = 0f
