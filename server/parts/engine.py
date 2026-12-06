@@ -50,7 +50,7 @@ def _first(o, key):
 # branch), and answers with Invidious' JSON, so the web page, the apps' server mode and the
 # rest of this file keep working unchanged:
 #   * lists (search, channels, playlists, comments, related videos) from the WEB client;
-#   * streams from VISIONOS (plain URLs to the end, no PO token), ANDROID_VR as a fallback;
+#   * streams from VISIONOS (plain URLs to the end, no PO token), no fallback that stops a minute in;
 #   * the exact upload time, category and like count from WEB's own player answer (which has
 #     no streams any more, but still the page's details);
 #   * every stream, caption and picture through this server (and WARP): a stream only plays
@@ -78,9 +78,10 @@ ENG_PLAYERS = [
     # YouTube Studio's iPhone app: plain URLs to the end, H.264/AAC up to 1080p (added in yt-dlp 2026-11)
     ({"clientName": "IOS_PRODUCER", "clientVersion": "0.147.945", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
       "osName": "iPhone", "osVersion": "18.3.2.22D82"}, 92, IOS_PRODUCER_UA),
-    ({"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
-      "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}, 28, VR_UA),
 ]
+# Android VR plays no video any more (its streams stop a minute in); it only lends captions IOS_PRODUCER leaves out
+ENG_VR = ({"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
+           "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}, 28, VR_UA)
 ENG_WEB = dict(WEB_CLIENT, clientVersion="2.20260708.00.00")
 _vis = {"v": None}
 _vis_lk = threading.Lock()

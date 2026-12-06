@@ -387,7 +387,7 @@ def eng_video(vid, hl="", gl="", fast=False):
     if not cap_tracks and client == "IOS_PRODUCER":
         web_tracks = _dig(web, "captions", "playerCaptionsTracklistRenderer", "captionTracks") or []
         if web_tracks or not web:
-            vr = next((p for p in ENG_PLAYERS if p[0]["clientName"] == "ANDROID_VR"), None)
+            vr = ENG_VR
             if vr:
                 try:
                     vr_d = it_call("player", {"videoId": vid, "contentCheckOk": True, "racyCheckOk": True},
