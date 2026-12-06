@@ -166,7 +166,8 @@ struct RootView: View {
         .onChange(of: nav.path) { player.follow(nav.path) }
         .onChange(of: nav.tab) { player.follow(nav.path) }
         .alert(Self.ko ? "TubeHaus 후원하기" : "Support TubeHaus", isPresented: $kofi) {
-            Button(Self.ko ? "확인" : "OK") { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "kofiShown") }
+            // Later: again in 2 days
+            Button(Self.ko ? "나중에" : "Later") { UserDefaults.standard.set(Date().timeIntervalSince1970 - 28 * 24 * 3600, forKey: "kofiShown") }
             Button(Self.ko ? "다시 보지 않기" : "Don't show again", role: .cancel) {
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "kofiShown")
                 UserDefaults.standard.set(true, forKey: "kofiNever")
