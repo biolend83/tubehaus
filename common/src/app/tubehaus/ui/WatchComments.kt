@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.TooltipDefaults
@@ -67,7 +66,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,7 +128,7 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
     var sorted by remember(token) { mutableStateOf(token) }
     val pager = rememberPager(sorted, { YouTube.comments(sorted) }, { YouTube.comments(it) })
     // a TV hands in the list's state: its remote scrolls it with up and down (TvWatch)
-    LazyColumn(Modifier.fillMaxSize(), state = list ?: androidx.compose.foundation.lazy.rememberLazyListState()) {
+    LazyColumn(Modifier.fillMaxSize(), state = list ?: rememberLazyListState()) {
         if (sorts.size > 1) item("sorts") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sorts.forEachIndexed { i, (title, t) ->

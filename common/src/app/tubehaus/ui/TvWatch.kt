@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -108,7 +107,7 @@ fun TvWatch(app: AppState) {
     // the comments, in a panel from the right as the settings (#214)
     var comments by remember { mutableStateOf(false) }
     var pickList by remember { mutableStateOf(false) }
-    val commentsList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val commentsList = rememberLazyListState()
     val commentsFocus = remember { FocusRequester() }
     val commentsButton = remember { FocusRequester() }
     var nextOpen by remember { mutableStateOf(false) }
