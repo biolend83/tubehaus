@@ -337,6 +337,7 @@ function langPicker(first) {
   setTimeout(() => box.querySelector(".lang.on")?.focus(), 50);
 }
 if (FIRST_VISIT) setTimeout(() => langPicker(true), 300);
+import("./kofi.js").then((m) => m.kofiMaybe()).catch(() => {});
 
 // ---------------------------------------------------------------- global shortcuts
 addEventListener("keydown", (e) => {
