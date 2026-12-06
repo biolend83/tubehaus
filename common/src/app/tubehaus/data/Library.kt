@@ -267,6 +267,8 @@ data class Settings(
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */
     val ambient: Boolean = true,
+    /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
+    val noNeon: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
     /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */

@@ -412,6 +412,10 @@ private fun SettingsRows(
             Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
                 listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
         }
+        // the video playing, in the list beside (or under) it: framed in running neon light, or just tinted
+        r.row("display", tr("Neon frame") + tr("Lights running round the video playing, in its list") + " neon glow frame playing list up next") {
+            Toggle(tr("Neon frame"), tr("Lights running round the video playing, in its list"), !s.noNeon) { b -> set { it.copy(noNeon = !b) } }
+        }
         // things some people would rather not see (#57)
         r.row("display", tr("Music tab") + " music tabs") {
             Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }

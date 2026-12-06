@@ -682,8 +682,8 @@ fun LocalListScreen(app: AppState, key: String) {
         ListHeader(
             cover = if (app.store.settings.value.hideThumbs) "" else all.firstOrNull()?.thumb ?: "",
             title = title, line = line, enabled = videos.isNotEmpty(),
-            play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
-            shuffle = { videos.shuffled().let { s -> s.firstOrNull()?.let { app.watch(it, s.drop(1)) } } },
+            play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1), title) } },
+            shuffle = { videos.shuffled().let { s -> s.firstOrNull()?.let { app.watch(it, s.drop(1), title) } } },
             panel = panel,
         ) {
             if (all.size > 1) Box {
@@ -742,7 +742,8 @@ fun LocalListScreen(app: AppState, key: String) {
                 if (movable && i > 0) add(tr("Move up") to { app.store.movePlaylistItem(key, i, i - 1) })
                 if (movable && i < videos.size - 1) add(tr("Move down") to { app.store.movePlaylistItem(key, i, i + 1) })
             }
-            VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1)) }
+            // the list from here: the whole of it in the watch page's box (the ones above too), under its name
+            VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
         }
     } }
     if (rename && pl != null) NameDialog(tr("Rename playlist"), pl.title, { rename = false }) { app.store.renamePlaylist(key, it) }

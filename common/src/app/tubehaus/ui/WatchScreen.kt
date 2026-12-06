@@ -101,7 +101,10 @@ fun WatchScreen(app: AppState) {
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
     // TV: the video plays on this page, beside what's next; OK on the video fills the screen
     // and Back comes back here (it used to fill the screen by itself, which got in the way)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // which list the mouse wheel moves: the list box or the page (WheelLatch)
+    val latch = remember { WheelLatch() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWheelLatch provides latch) {
+    BoxWithConstraints(Modifier.fillMaxSize().wheelLatch(latch)) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
         if (LocalLook.current == 3 && !app.platform.tv) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         val tablet = app.platform.touch
@@ -267,6 +270,7 @@ fun WatchScreen(app: AppState) {
                 }
             }
         }
+    }
     }
 }
 
