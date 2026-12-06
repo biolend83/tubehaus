@@ -199,6 +199,8 @@ export class Player {
         <button class="ytp-chap"></button>
       </div>
       <div class="ytp-r">
+        <button class="b-like" title="${$t("좋아요")}" aria-pressed="false">${icon("like", "duo")}</button>
+        <button class="b-dis" title="${$t("싫어요")}" aria-pressed="false">${icon("dislike", "duo")}</button>
         <button class="b-auto" title="${$t("자동재생")}"><span class="sw"><i></i></span></button>
         <button class="b-cc" title="${$t("자막 (c)")}">${icon("cc")}</button>
         <button class="b-set" title="${$t("설정")}">${icon("gear")}</button>
@@ -989,6 +991,8 @@ export class Player {
     on(".b-mini", () => this.on.mini?.());
     on(".b-theater", () => this.on.theater?.());
     on(".b-fs", () => this.fullscreen());
+    on(".b-like", () => this.on.vote?.("likes"));
+    on(".b-dis", () => this.on.vote?.("dislikes"));
     on(".b-pip", () => this.pip());
     on(".ytp-unmute", () => this.unmute());
     on(".ytp-livebadge", () => this.seek(this.range()[1]));
@@ -1109,6 +1113,16 @@ export class Player {
     r.addEventListener("mouseleave", () => { if (!v.paused && !this.menuOpen) this.hideCtl(); });
     r.addEventListener("contextmenu", (e) => { if (this.mode === "mini") return; e.preventDefault(); this.openCtx(e); });
     for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, () => { this.setIcons(); this.on.fullscreen?.(); });
+  }
+  // like / dislike of this video as the watch page has it: "likes", "dislikes", "" (neither) or null (no buttons).
+  // The bar shows them in fullscreen only (#329); under the video are the page's own.
+  setVote(to) {
+    this.root.classList.toggle("vote", to != null);
+    for (const [s, k] of [[".b-like", "likes"], [".b-dis", "dislikes"]]) {
+      const b = this.q(s);
+      b.classList.toggle("on", to === k);
+      b.setAttribute("aria-pressed", to === k);
+    }
   }
   showCtl(stay) {
     this.root.classList.add("ctl");
