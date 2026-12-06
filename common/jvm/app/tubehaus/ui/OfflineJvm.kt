@@ -169,7 +169,7 @@ class Offline(private val app: AppState) {
         val s = index.value.items[id] ?: return done(null)
         io.launch {
             done(runCatching {
-                val name = s.title.replace(Regex("[\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(120).ifEmpty { id }
+                val name = fileName(s.title, id)
                 val out = File(dir, name + "." + s.video.file.substringAfterLast('.'))
                 if (s.video.file == s.audio.file) File(dir, s.video.file).copyTo(out, overwrite = true)
                 else Mux.join(File(dir, s.video.file), File(dir, s.audio.file), out)
@@ -177,6 +177,10 @@ class Offline(private val app: AppState) {
             }.getOrNull())
         }
     }
+
+    /** a file named after the video (Discord: "the title as the filename instead of random characters") */
+    private fun fileName(title: String, id: String) =
+        title.replace(Regex("[\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimEnd('.').take(120).ifEmpty { id }
 
     fun remove(id: String) {
         index.update { it.copy(items = it.items - id) }
@@ -211,7 +215,7 @@ class Offline(private val app: AppState) {
         val aSize = fetch(v.id, audio, File(dir, aName)) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
-        val oneName = "${v.id}/${v.id}.${ext(video)}"
+        val oneName = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(video)}"
         Mux.join(File(dir, vName), File(dir, aName), File(dir, oneName))
         File(dir, vName).delete(); File(dir, aName).delete()
         val size = File(dir, oneName).length()
@@ -232,7 +236,7 @@ class Offline(private val app: AppState) {
         val main = usable.filter { it.audioDefault }.ifEmpty { usable }
         val audio = near(main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }, audioKbps) ?: error(tr("This video can't be downloaded"))
         val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
-        val name = "${v.id}/${v.id}.${ext(audio)}"
+        val name = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(audio)}"
         val total = audio.contentLength.coerceAtLeast(1)
         val size = fetch(v.id, audio, File(dir, name)) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")

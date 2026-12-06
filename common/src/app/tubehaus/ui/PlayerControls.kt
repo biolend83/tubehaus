@@ -767,7 +767,7 @@ private fun FullscreenActions(app: AppState, poke: () -> Unit) {
             poke()
         }
         Bar(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved); poke() }
-        Bar(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") }
+        Bar(Sym.Share.outline, tr("Share")) { app.share(v.title, app.videoLink(v.id)) }
     }
 }
 

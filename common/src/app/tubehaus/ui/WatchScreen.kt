@@ -656,7 +656,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
         }
         if (has("later")) item { ActionChip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
         if (has("save")) item { ActionChip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
-        if (has("share")) item { ActionChip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
+        if (has("share")) item { ActionChip(Sym.Share.outline, tr("Share")) { app.share(v.title, app.videoLink(v.id)) } }
         // nearby devices: carry on with this video on the TV or the computer
         if (app.store.settings.value.nearby && app.near.available) item {
             var open by remember { mutableStateOf(false) }

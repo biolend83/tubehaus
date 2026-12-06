@@ -226,6 +226,11 @@ fun OfflineDialog(app: AppState, v: Video) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 Text(tr("For your own viewing only. Sharing or re-uploading it is your own responsibility."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                // your own downloader app (Seal, YTDLnis...), from the same place as TubeHaus's (Discord: "the button is gone")
+                if (app.platform.name == "android") TextButton(
+                    onClick = { app.offline.asking = null; app.download(v) },
+                    modifier = Modifier.padding(top = 4.dp),
+                ) { Text(tr("Download with another app")) }
             }
         },
         confirmButton = {

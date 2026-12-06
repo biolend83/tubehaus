@@ -285,7 +285,7 @@ fun NowPlayingScreen(app: AppState) {
                         // the lyrics opened up: the seek bar and the play button stay under them
                         if (tab == 1) Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                                PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(s.title, "https://youtu.be/${s.id}") }
+                                PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(s.title, app.videoLink(s.id)) }
                             }
                             SeekRow(app)
                             BigPlay(app, 64.dp)
@@ -490,7 +490,7 @@ private fun NowTop(app: AppState, s: Song, drag: Modifier) {
                 if (s.artistId.startsWith("UC")) DropdownMenuItem(text = { Text(tr("Go to artist")) }, leadingIcon = { Icon(Sym.Person.outline, null) },
                     onClick = { more = false; app.go(Screen.Artist(s.artistId, s.artist)) })
                 DropdownMenuItem(text = { Text(tr("Share")) }, leadingIcon = { Icon(Sym.Share.outline, null) },
-                    onClick = { more = false; app.share(s.title, "https://youtu.be/${s.id}") })
+                    onClick = { more = false; app.share(s.title, app.videoLink(s.id)) })
                 if (LocalPlatform.current.canDownload) {
                     val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
                     DropdownMenuItem(text = { Text(tr(if (saved) "Remove download" else "Save song for offline")) },
@@ -613,7 +613,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             IconButton(onClick = onLyrics) { Icon(Sym.Lyrics.outline, tr("Lyrics")) }
             Spacer(Modifier.weight(1f))
             SongSaveButton(app, s)
-            IconButton(onClick = { app.share(s.title, "https://youtu.be/${s.id}") }) { Icon(Sym.Share.outline, tr("Share")) }
+            IconButton(onClick = { app.share(s.title, app.videoLink(s.id)) }) { Icon(Sym.Share.outline, tr("Share")) }
             IconButton(onClick = onQueue) { Icon(Sym.QueueMusic.outline, tr("Next songs")) }
         }
     }

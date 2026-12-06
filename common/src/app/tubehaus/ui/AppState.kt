@@ -425,6 +425,12 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         }
     }
 
+    /** a video's link to share: on the TubeHaus server the library syncs with, if there is one (as its web page does), else YouTube's */
+    fun videoLink(id: String): String {
+        val srv = store.settings.value.server.trim().trimEnd('/')
+        return if (srv.startsWith("http")) "$srv/watch?v=$id" else "https://youtu.be/$id"
+    }
+
     fun share(title: String, url: String) {
         if (!platform.share(title, url)) toast(tr("Link copied"))
     }

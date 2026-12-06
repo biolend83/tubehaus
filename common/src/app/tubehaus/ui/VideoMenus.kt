@@ -89,7 +89,7 @@ private fun videoMenuEntries(v: Video, app: AppState, extra: List<Pair<String, (
     if (app.platform.name == "android" && !app.offline.has(v.id)) add(MenuEntry(tr("Download with another app"), Sym.DownloadForOffline.outline) { app.download(v) })
     // the yt-dlp extension, once installed (Settings → Extensions, on a computer)
     if (!v.live && YtDlpExt.available(app) && YtDlpExt.installed(app)) add(MenuEntry(tr("Download with yt-dlp"), Sym.Extension.outline) { YtDlpExt.download(app, v.id, v.title) })
-    add(MenuEntry(tr("Share"), Sym.Share.outline) { app.share(v.title, "https://youtu.be/${v.id}") })
+    add(MenuEntry(tr("Share"), Sym.Share.outline) { app.share(v.title, app.videoLink(v.id)) })
     if (v.channelId.isNotEmpty()) add(MenuEntry(tr("Go to channel"), Sym.Person.outline) { app.go(Screen.Channel(v.channelId, v.author)) })
     for ((label, act) in extra) add(MenuEntry(label, Sym.Close.outline, act))
     // in your own lists the menu is about the video, not about what is suggested to you
