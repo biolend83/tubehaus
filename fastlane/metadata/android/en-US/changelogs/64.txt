@@ -1,0 +1,8 @@
+- Custom feeds you describe in words; Ask in search finds the moment in captions
+- Sync phrase: devices sync on the same Wi-Fi, no account
+- Pitch, VLC-like fit modes, dim or turn off the screen
+- Resizable mini player with only the video
+- Separate video and audio quality for downloads, files named by title
+- Music playlists, lyrics translation, hearts everywhere
+- Endless TV home; yt-dlp as an optional extension on computers
+- Portable Windows updates in place; share links to your server
