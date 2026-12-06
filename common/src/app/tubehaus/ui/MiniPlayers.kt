@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTransformGestures
 import app.tubehaus.engine.YouTube
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -39,6 +42,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -52,18 +56,37 @@ import androidx.compose.ui.unit.dp
 internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
     val v = app.playback.video ?: return
     val st by app.player.state.collectAsState()
+    val set by app.store.settings.state.collectAsState()
     var size by remember { mutableStateOf(IntSize.Zero) }
+    val touch = app.platform.touch
+    // its width: pulled by the corner handle or pinched (Discord: "resizable, as YouTube's"), kept for next time
+    val usual = if (touch) 220 else 360
+    var widthDp by remember { mutableStateOf((if (set.miniWidth > 0) set.miniWidth else usual).toFloat()) }
+    val minW = if (touch) 160f else 240f
+    val maxW = if (touch) 400f else 720f
+    fun keep() { val w = widthDp.toInt(); if (w != app.store.settings.value.miniWidth) app.store.settings.update { it.copy(miniWidth = w) } }
+    // the video alone: its buttons show on a tap, over the picture
+    val bare = !set.miniDetails
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(shown, st.playing) { if (shown && st.playing) { kotlinx.coroutines.delay(3000); shown = false } }
+    val dens = androidx.compose.ui.platform.LocalDensity.current
     Surface(
-        // drag it anywhere by the picture or the title; a click (no drag) still opens the video
-        Modifier.width(360.dp).onSizeChanged { size = it }
-            .pointerInput(Unit) { detectDragGestures { change, d -> change.consume(); move(d, size) } },
+        // drag it anywhere by the picture or the title; a click (no drag) still opens the video; two fingers resize it
+        Modifier.width(widthDp.dp).onSizeChanged { size = it }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    if (zoom != 1f) widthDp = (widthDp * zoom).coerceIn(minW, maxW)
+                    move(pan, size)
+                }
+            }
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed }); keep() } },
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp,
     ) {
         Column {
             val song = app.playback.song
             val open = { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable { open() }) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable { if (bare && !shown) shown = true else open() }) {
                 if (song != null && !app.playback.withVideo) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     SongCover(song, Modifier.fillMaxHeight(), round = 0)
                 }
@@ -72,17 +95,38 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
                 if (st.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
                     Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(3.dp).background(Red))
                 }
+                if (bare && shown) Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
+                    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+                        IconButton(onClick = { app.playback.close() }, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Sym.Close.fill, tr("Close")) }
+                        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                            if (song != null) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
+                            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+                                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(36.dp))
+                            }
+                            if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+                        }
+                    }
+                }
+                // the corner to pull: up and left grows it (it sits in the bottom right corner)
+                Box(Modifier.align(Alignment.TopStart).size(28.dp).pointerInput(Unit) {
+                    detectDragGestures(onDragEnd = { keep() }) { c, d ->
+                        c.consume()
+                        widthDp = (widthDp - with(dens) { d.x.toDp().value }).coerceIn(minW, maxW)
+                    }
+                }) {
+                    Box(Modifier.padding(5.dp).size(10.dp).background(Color(0x99FFFFFF), RoundedCornerShape(topStart = 10.dp)))
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!bare) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp).clickable { open() }) {
                     Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                if (song != null) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
+                if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
                 IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                     Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
                 }
-                if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+                if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
                 IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
             }
         }

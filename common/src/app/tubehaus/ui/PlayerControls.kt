@@ -348,8 +348,10 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         // full screen on a phone: two fingers spread fill the screen with the picture, pinched fit it back
         val pbz = app.playback
         // off when full screen ends; by the app's state, not this player's: the page's own player under the full-screen one is never full screen
-        LaunchedEffect(app.fullscreen) { if (!app.fullscreen && pbz.fillScreen) { pbz.fillScreen = false } }
+        LaunchedEffect(app.fullscreen) { if (!app.fullscreen) { pbz.fillScreen = false; pbz.stretch = false; pbz.aspect = 0f } }
         LaunchedEffect(pbz.fillScreen) { player.setZoom(pbz.fillScreen) }
+        LaunchedEffect(pbz.stretch) { player.setStretch(pbz.stretch) }
+        LaunchedEffect(pbz.aspect) { player.setAspect(pbz.aspect) }
         var zoomNote by remember { mutableStateOf(0) }
         val pinchHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         // taps and clicks anywhere on the video
@@ -529,6 +531,32 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val x = down.position.x
+                        // a touch starting at the very top or bottom edge is the system's (the notification shade,
+                        // going home or to the recent apps), not brightness or volume
+                        // (#: a swipe from the edge to see the notifications changed the volume): a band of 8 % of the
+                        // height at least, and the sides' back-gesture strips too
+                        val edge = maxOf(48.dp.toPx(), size.height * 0.08f)
+                        val sideEdge = 24.dp.toPx()
+                        if (down.position.y < edge || down.position.y > size.height - edge) return@awaitEachGesture
+                        if (down.position.x < sideEdge || down.position.x > size.width - sideEdge) return@awaitEachGesture
+                        // full screen with black bands (a tall or unfolded screen, the picture whole): only the picture
+                        // takes the brightness and volume swipes, not the bands around it
+                        var inBand = false
+                        if (fullscreen && !pbz.fillScreen && !pbz.stretch) {
+                            val stNow = player.state.value
+                            val f = app.playback.stream?.video?.firstOrNull { it.itag == stNow.videoItag }
+                                ?: app.playback.stream?.video?.maxByOrNull { it.height }
+                            val shape = if (pbz.aspect > 0f) pbz.aspect else f?.let { if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 0f } ?: 0f
+                            if (shape > 0f) {
+                                val boxShape = size.width.toFloat() / size.height
+                                val pw = if (shape > boxShape) size.width.toFloat() else size.height * shape
+                                val ph = if (shape > boxShape) size.width / shape else size.height.toFloat()
+                                val left = (size.width - pw) / 2f; val top = (size.height - ph) / 2f
+                                val p = down.position
+                                if (pw < size.width * 0.97f && (p.x < left || p.x > left + pw)) inBand = true
+                                if (ph < size.height * 0.97f && (p.y < top + edge / 2 || p.y > top + ph - edge / 2)) inBand = true
+                            }
+                        }
                         val middle = x in size.width / 3f..size.width * 2f / 3f
                         if (fullscreen && (middle || !swipe)) {
                             val start = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
@@ -537,7 +565,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                             if (pulled > 60.dp.toPx()) app.setFull(false)
                             return@awaitEachGesture
                         }
-                        if (!swipe || (!fullscreen && middle)) return@awaitEachGesture
+                        if (!swipe || (!fullscreen && middle) || inBand) return@awaitEachGesture
                         val kind = if (x < size.width / 2) "brightness" else "volume"
                         var level = (if (kind == "brightness") app.platform.brightness()?.let { perceived(it) } else app.platform.mediaVolume()) ?: return@awaitEachGesture
                         val start = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
@@ -739,7 +767,7 @@ private fun FullscreenActions(app: AppState, poke: () -> Unit) {
             poke()
         }
         Bar(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved); poke() }
-        Bar(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") }
+        Bar(Sym.Share.outline, tr("Share")) { app.share(v.title, app.videoLink(v.id)) }
     }
 }
 

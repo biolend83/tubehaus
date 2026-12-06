@@ -581,6 +581,10 @@ class MpvPlayer : VideoPlayer {
     }
     override fun setSpeed(x: Float) { opts = opts.copy(speed = x); set("speed", x.toString()); st.update { it.copy(speed = x) } }
 
+    // mpv's pitch property (its own filter), kept from one file to the next
+    override val canPitch get() = true
+    override fun setPitch(semitones: Float) { set("pitch", Math.pow(2.0, semitones / 12.0).toString()) }
+
     override fun setHeight(h: Int) {
         pinned = h
         open(st.value.positionMs)
@@ -623,6 +627,8 @@ class MpvPlayer : VideoPlayer {
 
     /** fill the window, the edges cut off: mpv's pan-and-scan */
     override fun setZoom(on: Boolean) { set("panscan", if (on) "1.0" else "0.0") }
+    override fun setStretch(on: Boolean) { set("keepaspect", if (on) "no" else "yes") }
+    override fun setAspect(ratio: Float) { set("video-aspect-override", if (ratio > 0f) ratio.toString() else "-1") }
     override fun setLoop(on: Boolean) { opts = opts.copy(loop = on); set("loop-file", if (on) "inf" else "no") }
 
     /** loudness matching, the equalizer and effects: mpv's audio filters (FFmpeg's) */

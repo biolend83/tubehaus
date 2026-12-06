@@ -89,6 +89,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         }
     }
 
+    /** the server's address and this device's sign-in to it, for its other calls (send to TV); null while not connected */
+    fun endpoint(): Pair<String, Map<String, String>>? {
+        val s = store.settings.value
+        val base = normalize(s.server) ?: return null
+        return base to headers(s)
+    }
+
     /** sends the changes that are waiting, then (if [pull]) takes the server's library */
     suspend fun sync(pull: Boolean = true) = mutex.withLock {
         val base = savedBase(store.settings.value) ?: return@withLock

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -205,6 +206,18 @@ fun ColumnScope.SpeedPage(app: AppState) {
     }
     if (x > 2f) Text(tr("Above 2x the sound may skip on some devices"), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    // the pitch, in semitones, apart from the speed
+    if (app.player.canPitch) {
+        fun pitch(v: Float) { app.pitch = v.coerceIn(-12f, 12f); app.player.setPitch(app.pitch) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Pitch"), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleSmall)
+            RoundStep("−", tr("Lower")) { pitch(app.pitch - 1f) }
+            Text((if (app.pitch > 0) "+" else "") + app.pitch.roundToInt(), Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            RoundStep("+", tr("Higher")) { pitch(app.pitch + 1f) }
+            if (app.pitch != 0f) Box(Modifier.padding(start = 8.dp)) { Chip(false, { pitch(0f) }, tr("Normal")) }
+        }
+    }
 }
 
 @Composable

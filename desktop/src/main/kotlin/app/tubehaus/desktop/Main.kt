@@ -122,6 +122,15 @@ class DesktopPlatform : Platform {
     override fun installUpdate(url: String, progress: (Float) -> Unit, done: (Boolean) -> Unit) = WinUpdate.install(url, progress, done)
 
     override fun openExternal(url: String) {
+        // Linux: through xdg-open, only http(s) links (see LinuxOpen); Desktop if xdg-open can't open it
+        if (!isMac && !isWindows) {
+            val u = LinuxOpen.webLink(url) ?: return
+            return LinuxOpen.open(u) { browse(url) }
+        }
+        browse(url)
+    }
+
+    private fun browse(url: String) {
         runCatching { Desktop.getDesktop().browse(URI(url)) }
     }
 
@@ -142,7 +151,13 @@ class DesktopPlatform : Platform {
     }
 
     override fun openFolder(path: String) {
-        runCatching { File(path).mkdirs(); Desktop.getDesktop().open(File(path)) }
+        val dir = File(path).absoluteFile
+        runCatching { dir.mkdirs() }
+        if (!isMac && !isWindows) LinuxOpen.open(dir.path) { showFolder(dir) } else showFolder(dir)
+    }
+
+    private fun showFolder(dir: File) {
+        runCatching { Desktop.getDesktop().open(dir) }
     }
 
     override fun openTextFile(done: (String?) -> Unit) {
@@ -338,6 +353,8 @@ fun main(args: Array<String>) {
 }
 
 private fun startApp() {
+    // Linux: fontconfig without bitmap-only fonts, before anything starts it: Skia crashed when one was the fallback (see LinuxFonts)
+    LinuxFonts.apply(File(linuxCache, "TubeHaus"))
     // Windows: a window that grows is not painted white first (the flash while it opened maximized)
     System.setProperty("sun.awt.noerasebackground", "true")
     // Linux: the desktop's scale (200% on a HiDPI screen), before the window system starts (#195)
@@ -543,9 +560,11 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
             androidx.compose.foundation.layout.Box(
                 androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
-                    when (ev.button) {
-                        PointerButton.Back -> { state.back(); ev.changes.forEach { it.consume() } }
-                        PointerButton.Forward -> { state.forward(); ev.changes.forEach { it.consume() } }
+                    // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278)
+                    val linux = System.getProperty("os.name").orEmpty().startsWith("Linux")
+                    when {
+                        ev.button == PointerButton.Back || linux && ev.button?.index == 5 -> { state.back(); ev.changes.forEach { it.consume() } }
+                        ev.button == PointerButton.Forward || linux && ev.button?.index == 6 -> { state.forward(); ev.changes.forEach { it.consume() } }
                         else -> {}
                     }
                 },

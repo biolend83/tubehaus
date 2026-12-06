@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -92,10 +93,13 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
         IconButton(onClick = { toggleSongLike(app, s) }) {
             Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else c.onSurfaceVariant)
         }
+        var listing by remember { mutableStateOf(false) }
+        if (listing) PlaylistPicker(s.video(), app, music = true) { listing = false }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Sym.MoreVert.fill, tr("More")) }
             DropdownMenu(menu, { menu = false }) {
                 val pb = app.playback
+                DropdownMenuItem(text = { Text(tr("Add to playlist")) }, leadingIcon = { Icon(Sym.LibraryAdd.outline, null) }, onClick = { menu = false; listing = true })
                 DropdownMenuItem(text = { Text(tr("Play next")) }, leadingIcon = { Icon(Sym.QueueMusic.outline, null) }, onClick = { menu = false; pb.playNext(s); app.toast(tr("Plays next")) })
                 DropdownMenuItem(text = { Text(tr("Add to queue")) }, leadingIcon = { Icon(Sym.PlaylistPlay.outline, null) }, onClick = { menu = false; pb.addToQueue(s); app.toast(tr("Added to the queue")) })
                 DropdownMenuItem(text = { Text(tr("Start radio")) }, leadingIcon = { Icon(Sym.Explore.outline, null) }, onClick = { menu = false; pb.playRadio(s) })
@@ -242,35 +246,54 @@ fun MusicLibraryScreen(app: AppState) {
     val files = app.offline.saved.collectAsState().value.items
     val offline = md.saved.filter { it.id in ids && (it.id in files || app.offline.progress[it.id] != null) }.map { it.song() }
     val lib by app.store.lib.state.collectAsState()
-    val lists = lib.playlists.entries.filter { it.value.items.isNotEmpty() }.sortedByDescending { it.value.updated }
+    // Music's own playlists (made or imported here); the video playlists folded below them (Discord: "one separate for music")
+    val all = lib.playlists.entries.filter { it.value.items.isNotEmpty() || it.value.music }.sortedByDescending { it.value.updated }
+    val lists = all.filter { it.value.music }
+    val videoLists = all.filter { !it.value.music }
+    var videoListsOpen by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var making by remember { mutableStateOf(false) }
     if (importing) ImportPlaylistDialog(app) { importing = false }
+    if (making) NameDialog(tr("New playlist"), "", { making = false }) { name ->
+        app.store.newPlaylist(name, null, music = true); making = false
+        app.toast(tr("Add songs with ⋮ → Add to playlist"))
+    }
     Narrow {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 HomeSection(tr("Playlists"), if (lists.isEmpty()) "" else "${lists.size}", end = {
-                    PillButton(tr("Import a playlist"), Sym.Add.fill, height = 36.dp) { importing = true }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton(tr("New playlist"), Sym.Add.fill, height = 36.dp) { making = true }
+                        PillButton(tr("Import a playlist"), Sym.LibraryAdd.outline, height = 36.dp) { importing = true }
+                    }
                 })
             }
             if (lists.isEmpty()) item {
                 Text(tr("Paste a YouTube or YouTube Music playlist link to bring its songs here."), Modifier.padding(horizontal = 16.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(lists, key = { "p" + it.key }) { (id, pl) ->
+            val shown = lists + if (videoListsOpen) videoLists else emptyList()
+            items(shown, key = { "p" + it.key }) { (id, pl) ->
                 val songs = pl.items.map { m -> Song(m.id, m.title, m.author, m.authorId, lengthSec = m.len) }
                 Row(
-                    Modifier.fillMaxWidth().tvClickable { app.playback.playSongs(songs, 0) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().tvClickable { if (songs.isEmpty()) app.go(Screen.Local(id)) else app.playback.playSongs(songs, 0) }.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SongCover(songs.first(), Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+                    songs.firstOrNull()?.let { SongCover(it, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))) }
+                        ?: Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.QueueMusic.outline, null) }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(pl.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(tr("{n} songs").replace("{n}", "${songs.size}"), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = { app.playback.playSongs(songs, 0, shuffled = true) }) { Icon(Sym.Shuffle.fill, tr("Shuffle")) }
-                    IconButton(onClick = { remix(app, songs) }) { Icon(Sym.Tune.outline, tr("Remix")) }
-                    IconButton(onClick = { app.go(Screen.Playlist(id, pl.title)) }) { Icon(Sym.ChevronRight.outline, tr("Open")) }
+                    if (songs.isNotEmpty()) IconButton(onClick = { app.playback.playSongs(songs, 0, shuffled = true) }) { Icon(Sym.Shuffle.fill, tr("Shuffle")) }
+                    if (songs.isNotEmpty()) IconButton(onClick = { remix(app, songs) }) { Icon(Sym.Tune.outline, tr("Remix")) }
+                    IconButton(onClick = { app.go(Screen.Local(id)) }) { Icon(Sym.ChevronRight.outline, tr("Open")) }
+                }
+            }
+            if (videoLists.isNotEmpty()) item(key = "videolists") {
+                TextButton(onClick = { videoListsOpen = !videoListsOpen }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text(tr(if (videoListsOpen) "Hide your video playlists" else "Your video playlists") + " (${videoLists.size})")
                 }
             }
             if (offline.isNotEmpty()) {

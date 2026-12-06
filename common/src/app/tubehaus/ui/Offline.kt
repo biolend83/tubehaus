@@ -132,9 +132,16 @@ private fun Choice(label: String, now: String, options: List<String>, pick: (Int
  * Which quality to save (asked once per download, the last choice is remembered), and where the
  * device can: the audio track (original, a dub, audio description) and captions to keep with it.
  */
+/** the sound's qualities a download offers: the best, then about 128, 64 and 48 kbps */
+private val AUDIO_KBPS = listOf(0, 128, 64, 48)
+
+private fun audioLabel(k: Int, rates: List<Int>): String =
+    if (k == 0) tr("Best") + (rates.firstOrNull()?.let { " · $it kbps" } ?: "")
+    else "~$k kbps" + when (k) { 48 -> " · " + tr("smallest"); else -> "" }
+
 @Composable
 fun OfflineDialog(app: AppState, v: Video) {
-    val all = listOf(2160, 1440, 1080, 720, 480, 360)
+    val all = listOf(4320, 2160, 1440, 1080, 720, 480, 360, 240, 144)
     var pick by remember { mutableStateOf(app.store.settings.value.offlineHeight) }
     // remembered for next time only when picked here (not when lowered to fit this video)
     var picked by remember { mutableStateOf(false) }
@@ -145,18 +152,24 @@ fun OfflineDialog(app: AppState, v: Video) {
     // the video's audio tracks and captions, asked for while the dialog is open
     var tracks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var caps by remember { mutableStateOf<List<Caption>>(emptyList()) }
+    // what the video offers, to show beside each choice
+    var audioRates by remember { mutableStateOf<List<Int>>(emptyList()) }
     LaunchedEffect(v.id) {
         runCatching { YouTube.stream(v.id) }.getOrNull()?.let { s ->
             best = s.video.maxOfOrNull { f -> if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else f.height } ?: 0
             // the choice from last time, if this video doesn't have it: the best it has
             if (best > 0 && pick > best) pick = all.firstOrNull { it <= best } ?: all.last()
             if (app.offline.pickTracks) { tracks = audioChoices(s.audio); caps = s.captions }
+            audioRates = s.audio.filter { !it.drc && it.bitrate > 0 }.map { it.bitrate / 1000 }.distinct().sortedDescending()
         }
     }
     var track by remember { mutableStateOf(0) }
     var cap by remember { mutableStateOf<Caption?>(null) }
     // with a server connected: kept on the server instead, and played from there on every device (#126)
     var onServer by remember { mutableStateOf(false) }
+    var h264 by remember { mutableStateOf(app.store.settings.value.offlineH264) }
+    // the sound's quality on its own (Discord: "different qualities for the audio"), remembered
+    var kbps by remember { mutableStateOf(app.store.settings.value.offlineAudioKbps) }
     AlertDialog(
         onDismissRequest = { app.offline.asking = null },
         title = { Text(tr("Download")) },
@@ -169,7 +182,7 @@ fun OfflineDialog(app: AppState, v: Video) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(pick == h, onClick = { pick = h; picked = true })
-                    Text(if (h == 360) "${h}p · " + tr("smallest") else "${h}p")
+                    Text(if (h == 144) "${h}p · " + tr("smallest") else if (h == 4320) "8K" else "${h}p")
                 }
                 // the sound alone, as a song is kept: much smaller, and it plays with the screen off
                 Row(
@@ -178,6 +191,18 @@ fun OfflineDialog(app: AppState, v: Video) {
                 ) {
                     RadioButton(pick == 0, onClick = { pick = 0 })
                     Text(tr("Audio only"))
+                }
+                // H.264 only: a file every phone gallery, TV and player plays smoothly (up to 1080p)
+                if (pick > 0 && !onServer) Row(
+                    Modifier.fillMaxWidth().clickable { h264 = !h264 }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(h264, onCheckedChange = { h264 = it })
+                    Column {
+                        Text(tr("Plays everywhere"))
+                        Text(tr("H.264, up to 1080p: smooth in any gallery or player"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (ServerVideo.on) Row(
                     Modifier.fillMaxWidth().clickable { onServer = !onServer }.padding(vertical = 4.dp),
@@ -190,6 +215,10 @@ fun OfflineDialog(app: AppState, v: Video) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (!onServer) {
+                    val opts = AUDIO_KBPS.filter { k -> k == 0 || audioRates.isEmpty() || audioRates.any { it < k * 1.25 } }
+                    Choice(tr("Audio quality"), audioLabel(kbps, audioRates), opts.map { audioLabel(it, audioRates) }) { kbps = opts[it] }
+                }
                 if (!onServer && pick > 0 && tracks.isNotEmpty()) Choice(tr("Audio track"), tracks.getOrNull(track)?.second ?: "", tracks.map { it.second }) { track = it }
                 if (!onServer && pick > 0 && caps.isNotEmpty()) Choice(tr("Captions"), cap?.name ?: tr("Off"), listOf(tr("Off")) + caps.map { it.name }) { cap = caps.getOrNull(it - 1) }
                 // only when the video's own qualities aren't known
@@ -197,13 +226,20 @@ fun OfflineDialog(app: AppState, v: Video) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 Text(tr("For your own viewing only. Sharing or re-uploading it is your own responsibility."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                // your own downloader app (Seal, YTDLnis...), from the same place as TubeHaus's (Discord: "the button is gone")
+                if (app.platform.name == "android") TextButton(
+                    onClick = { app.offline.asking = null; app.download(v) },
+                    modifier = Modifier.padding(top = 4.dp),
+                ) { Text(tr("Download with another app")) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 if (picked && pick > 0) app.store.settings.update { it.copy(offlineHeight = pick) }
+                if (h264 != app.store.settings.value.offlineH264) app.store.settings.update { it.copy(offlineH264 = h264) }
+                if (kbps != app.store.settings.value.offlineAudioKbps) app.store.settings.update { it.copy(offlineAudioKbps = kbps) }
                 app.offline.asking = null
-                if (pick == 0 && !onServer) app.offline.start(v, 0, audioOnly = true)
+                if (pick == 0 && !onServer) app.offline.start(v, 0, audioOnly = true, audioKbps = kbps)
                 else if (onServer) app.scope.launch {
                     app.toast(tr("Keeping it on the server..."))
                     try {
@@ -214,7 +250,7 @@ fun OfflineDialog(app: AppState, v: Video) {
                     } catch (e: Exception) {
                         app.toast(tr(e.message ?: "The server couldn't save it"))
                     }
-                } else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap)
+                } else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap, h264 = h264, audioKbps = kbps)
             }) { Text(tr("Download")) }
         },
         dismissButton = { TextButton(onClick = { app.offline.asking = null }) { Text(tr("Cancel")) } },

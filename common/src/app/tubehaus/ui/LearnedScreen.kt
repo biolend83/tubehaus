@@ -46,6 +46,9 @@ fun LearnedScreen(app: AppState) {
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
     var addingTopic by remember { mutableStateOf(false) }
+    // the first start's topics, picked again (they add to what was learned, nothing is lost)
+    var picking by remember { mutableStateOf(false) }
+    if (picking) { TopicPicker(app) { picking = false; app.rec.clearCache() }; return }
     Narrow {
         LazyColumn(Modifier.fillMaxSize()) {
             item { SectionTitle(tr("Profiles")) }
@@ -112,7 +115,12 @@ fun LearnedScreen(app: AppState) {
             }
             item { SectionTitle(tr("Topics")) }
             // an interest of your own: it counts as strongly liked from the start
-            item { TextButton(onClick = { addingTopic = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Add a topic")) } }
+            item {
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = { addingTopic = true }) { Text(tr("Add a topic")) }
+                    TextButton(onClick = { picking = true }) { Text(tr("Pick your interests")) }
+                }
+            }
             val kw = t.kw.entries.sortedByDescending { it.value }
             if (kw.isEmpty()) item { Empty(tr("Nothing yet")) }
             items(kw.take(150), key = { "k" + it.key }) { (k, score) ->

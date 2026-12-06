@@ -209,10 +209,28 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var view: PlayerView? = null
     private var zoomed = false
     private val views = mutableSetOf<PlayerView>()
+    private var stretched = false
+    private fun mode() = when { stretched -> AspectRatioFrameLayout.RESIZE_MODE_FILL; zoomed -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
     override fun setZoom(on: Boolean) {
         zoomed = on
         // every view showing it: the page's and the full-screen one are both alive while full screen
-        for (v in views) v.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        for (v in views) v.resizeMode = mode()
+    }
+    override fun setStretch(on: Boolean) {
+        stretched = on
+        for (v in views) v.resizeMode = mode()
+    }
+    /** a shape forced on the picture (16:9, 4:3); 0: the video's own */
+    private var forcedAspect = 0f
+    override fun setAspect(ratio: Float) {
+        forcedAspect = ratio
+        for (v in views) shape(v)
+    }
+    /** the PlayerView sets its frame to the video's shape on every size change: ours goes on top, after it */
+    private fun shape(v: PlayerView) {
+        val frame = v.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame) ?: return
+        val own = exo.videoSize.let { if (it.width > 0 && it.height > 0) it.width * it.pixelWidthHeightRatio / it.height else 0f }
+        frame.setAspectRatio(if (forcedAspect > 0f) forcedAspect else own)
     }
     /** the captions, drawn by a view of ours over the video in place of the PlayerView's own (see [youTubeLook]) */
     private var captions: SubtitleView? = null
@@ -334,6 +352,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) lastPos = exo.currentPosition; sync() }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { if (forcedAspect > 0f) for (v in views) v.post { shape(v) } }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
@@ -431,7 +450,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             .build()
         exo.setMediaItem(item(s), o.startMs)
         exo.repeatMode = if (o.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        exo.playbackParameters = PlaybackParameters(o.speed)
+        exo.playbackParameters = PlaybackParameters(o.speed, pitchFactor)
         exo.prepare()
         exo.playWhenReady = o.autoplay
     }
@@ -483,7 +502,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun seekTo(ms: Long) = exo.seekTo(ms)
 
     override fun setSpeed(x: Float) {
-        exo.playbackParameters = PlaybackParameters(x); sync()
+        exo.playbackParameters = PlaybackParameters(x, pitchFactor); sync()
+    }
+
+    private var pitchFactor = 1f
+    override val canPitch get() = true
+    override fun setPitch(semitones: Float) {
+        pitchFactor = Math.pow(2.0, semitones / 12.0).toFloat()
+        exo.playbackParameters = PlaybackParameters(exo.playbackParameters.speed, pitchFactor)
     }
 
     override fun plays(f: Format): Boolean = !tv || decodes(f)
@@ -669,7 +695,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     setShowPreviousButton(false)
                     setShowSubtitleButton(true)
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)   // the thumbnail shows until the first frame
-                    resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = mode()
                     player = exo
                     // several views at once (the music screen's and one under it, a mini player sliding away): the
                     // picture goes to one surface only, so the biggest one on screen gets it, else that one stood still
@@ -689,6 +715,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 v.useController = false
                 claim()
                 v.keepScreenOn = s.playing
+                if (forcedAspect > 0f) shape(v)
             },
             onRelease = { v ->
                 v.player = null

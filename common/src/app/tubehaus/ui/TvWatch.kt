@@ -107,6 +107,7 @@ fun TvWatch(app: AppState) {
     var settings by remember { mutableStateOf(false) }
     // the comments, in a panel from the right as the settings (#214)
     var comments by remember { mutableStateOf(false) }
+    var pickList by remember { mutableStateOf(false) }
     val commentsList = androidx.compose.foundation.lazy.rememberLazyListState()
     val commentsFocus = remember { FocusRequester() }
     val commentsButton = remember { FocusRequester() }
@@ -349,7 +350,11 @@ fun TvWatch(app: AppState) {
                         }
                         TvRoundButton(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later"), on = saved) {
                             app.store.setInList("wl", v, !saved)
+                            app.toast(tr(if (saved) "Removed from Watch later" else "Saved to Watch later"))
                         }
+                        // into one of your playlists (or a new one)
+                        TvRoundButton(Sym.LibraryAdd.outline, tr("Save to playlist")) { pickList = true }
+                        if (pickList) PlaylistPicker(v, app) { pickList = false }
                     }
                     val token = pb.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
                     if (token != null) TvRoundButton(Sym.Comment.outline, tr("Comments"), Modifier.focusRequester(commentsButton), on = comments) { settings = false; comments = !comments }

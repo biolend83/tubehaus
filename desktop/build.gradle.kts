@@ -54,7 +54,8 @@ compose.desktop {
         // memory: the heap starts small and, when the app idles, G1 gives back what it doesn't use (a light
         // concurrent check every two minutes). Tighter settings (a capped JIT code cache, a heap kept small with
         // MaxHeapFreeRatio, string deduplication) made playback stutter, so they are left at the JVM's defaults
-        jvmArgs += listOf("-Xmx512m", "-Xms64m", "-XX:G1PeriodicGCInterval=120000", "-Dsun.awt.noerasebackground=true")
+        // 1 GB at most (it only grows as needed): 512 MB ran out on long scrolls on Linux and the window froze (Discord)
+        jvmArgs += listOf("-Xmx1024m", "-Xms64m", "-XX:G1PeriodicGCInterval=120000", "-Dsun.awt.noerasebackground=true")
         nativeDistributions {
             // only the formats of the system it is built on (Compose refuses e.g. AppImage on macOS)
             val os = System.getProperty("os.name")

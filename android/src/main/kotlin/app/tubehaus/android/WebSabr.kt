@@ -87,6 +87,19 @@ class WebSabr(private val context: Context) : SabrHost {
                 }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) { ready.complete(Unit) }
+                    // its page's process ended (Android ends it to free memory, as Shorts load one video after another):
+                    // left unhandled, Android ends the whole app with it. Dropped instead, as when it closes idle,
+                    // and made again the next time a video needs it
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                        ready.complete(Unit)
+                        if (web === view) {
+                            web = null
+                            replies.values.forEach { it.complete(null) }; replies.clear()
+                            Sabr.hostGone()
+                        }
+                        runCatching { view?.destroy() }
+                        return true
+                    }
                 }
                 loadDataWithBaseURL("https://www.youtube.com/tubehaus-sabr",
                     "<!doctype html><html><head><meta charset=utf-8></head><body></body></html>", "text/html", "utf-8", null)

@@ -125,6 +125,9 @@ object Sabr {
     /** a caption address of a SABR video, through this device (the page adds the token) */
     fun captionUrl(id: String, url: String) = "http://127.0.0.1:${port()}/api/timedtext?th=1&v=$id&u=" + URLEncoder.encode(url, "UTF-8")
 
+    /** a caption track ([url], WebVTT) translated into [to] on this device ([CaptionTranslate]) */
+    fun translatedUrl(url: String, to: String) = "http://127.0.0.1:${port()}/tl?to=" + URLEncoder.encode(to, "UTF-8") + "&u=" + URLEncoder.encode(url, "UTF-8")
+
     // ------------------------------------------------------------------ pieces from the page
 
     /** a piece of fetch [run]: [data] belongs at byte [at] of its format ([init]: the header at the start) */
@@ -291,6 +294,7 @@ object Sabr {
             when {
                 path.startsWith("/sabr?") -> serveFormat(out, parts[0] == "HEAD", q, headers["range"])
                 path.startsWith("/api/timedtext?") -> serveCaption(out, q)
+                path.startsWith("/tl?") -> serveTranslated(out, q)
                 path.startsWith("/live/") -> SabrLive.serve(out, path, q) { code, type, body -> reply(out, code, type, body) }
                 path.startsWith("/dvr/") -> LiveDvr.serve(out, path, q) { code, type, body -> reply(out, code, type, body) }
                 else -> reply(out, 404, "text/plain", "not found".toByteArray())
@@ -341,6 +345,18 @@ object Sabr {
         val text = runCatching { runBlocking { host?.caption(id, full) } }.getOrNull()
         if (text.isNullOrEmpty()) return reply(out, 502, "text/plain", ByteArray(0))
         reply(out, 200, "text/vtt; charset=utf-8", text.toByteArray())
+    }
+
+    private fun serveTranslated(out: OutputStream, q: Map<String, String>) {
+        val u = q["u"] ?: ""; val to = q["to"] ?: ""
+        // only YouTube's tracks and this server's own (a SABR video's)
+        val own = "http://127.0.0.1:" + (server?.localPort ?: -1) + "/"
+        if (to.isEmpty() || !(u.startsWith("https://www.youtube.com/api/timedtext?") || u.startsWith(own))) return reply(out, 400, "text/plain", ByteArray(0))
+        val text = runCatching {
+            Net.client.newCall(okhttp3.Request.Builder().url(u).build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull()
+        if (text.isNullOrEmpty() || "-->" !in text) return reply(out, 502, "text/plain", ByteArray(0))
+        reply(out, 200, "text/vtt; charset=utf-8", CaptionTranslate.vtt(text, to).toByteArray())
     }
 
     private fun reply(out: OutputStream, code: Int, type: String, body: ByteArray, extra: String = "") {
