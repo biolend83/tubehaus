@@ -96,6 +96,11 @@ data class Settings(
     val maxHeight: Int = 1080,
     val maxHeightMobileData: Int = 480,
     val autoplay: Boolean = true,
+    /** Next and Previous by a video's chapters (an album's tracks): Next twice within [chapterDoubleMs] goes on to the
+     *  next video; Previous more than [chapterBackMs] into a chapter goes back to its start, nearer it to the one before */
+    val chapterSkip: Boolean = false,
+    val chapterDoubleMs: Int = 500,
+    val chapterBackMs: Int = 4000,
     val captions: Boolean = false,
     val captionLang: String = "",
     /** captions: text size in % (50..200), the box behind them in % opacity (0 = no box, an outline instead),

@@ -128,7 +128,7 @@ class WindowsMediaSession(private val app: AppState, private val frame: () -> Fr
         }
         if (status != toldStatus) { call(s, 7, status); toldStatus = status }   // put_PlaybackStatus
         call(s, 25, if (status != STATUS_CLOSED) 1 else 0)                        // put_IsPreviousEnabled
-        call(s, 27, if (pb.next != null) 1 else 0)                                // put_IsNextEnabled
+        call(s, 27, if (pb.canNext) 1 else 0)                                // put_IsNextEnabled
         if (status == STATUS_CLOSED) { if (told != null) { call(u, 16); call(u, 17); told = null }; return }   // ClearAll, Update
         val title = song?.title ?: pb.details?.title?.ifEmpty { null } ?: v?.title.orEmpty()
         val by = song?.artist ?: pb.details?.author?.ifEmpty { null } ?: v?.author.orEmpty()
