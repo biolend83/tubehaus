@@ -128,16 +128,25 @@ player.on.ambient = () => $("#ambient")?.classList.toggle("off", !settings.ambie
 
 // ---------------------------------------------------------------- like / dislike
 // the buttons under the video and the ones in the player's bar (fullscreen, #329) both come here
-function vote(v, list) {
-  const on = W.vote !== list, other = list === "likes" ? "dislikes" : "likes";
-  if (on && W.vote === other) setList(other, v, false, true);
-  W.vote = on ? list : "";
+const libVote = (id) => (inList("likes", id) ? "likes" : inList("dislikes", id) ? "dislikes" : "");
+function showVote() {
   $(".w-info .like")?.classList.toggle("on", W.vote === "likes");
   $(".w-info .dislike")?.classList.toggle("on", W.vote === "dislikes");
   player.setVote(W.vote);
-  setList(list, v, on, list === "dislikes");
 }
-player.on.vote = (list) => { if (W.v && W.v.id === player.info?.videoId && player.mode !== "shorts") vote(W.v, list); };
+let voteN = 0;
+function vote(v, list) {
+  const on = W.vote !== list, other = list === "likes" ? "dislikes" : "likes", n = ++voteN;
+  if (on && W.vote === other) setList(other, v, false, true);
+  W.vote = on ? list : "";
+  showVote();
+  // not saved (the toast says why): back to what the library has, unless another video or a newer click came since
+  setList(list, v, on, list === "dislikes").then((ok) => {
+    if (!ok && n === voteN && W.id === v.id) { W.vote = libVote(v.id); showVote(); }
+  });
+}
+// the bar's buttons show W.vote, so they vote for W.v (the player may still be loading it)
+player.on.vote = (list) => { if (W.v && player.mode !== "shorts") vote(W.v, list); };
 function goWatch(href) {
   if (state.route === "watch") navigate(href, { replace: false });
   else if (player.mode === "mini") { navigate(href); }
@@ -346,7 +355,7 @@ export async function watch(page, m, alive) {
   // like / dislike as the library has it (it can still be on its way when the app opened on this video)
   await state.libReady;
   if (!alive()) return;
-  W.vote = inList("likes", id) ? "likes" : inList("dislikes", id) ? "dislikes" : "";
+  W.vote = libVote(id);
   player.setVote(W.vote);
   // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
   if (document.documentElement.classList.contains("tv")) {
