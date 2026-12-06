@@ -414,7 +414,7 @@ def eng_video(vid, hl="", gl="", fast=False):
     muxed = [_fmt(f) for f in sd.get("formats") or [] if f.get("url")]
     if client != "WEB_SABR":
         gv_remember(vid, client, adaptive + muxed)
-    rel = _dig(watch, "secondaryResults", "secondaryResults") or {}
+    related, lists, more = eng_related(_dig(watch, "secondaryResults", "secondaryResults") or {})
     desc = vd.get("shortDescription") or _txt(meta.get("description")) or ""
     author_id = vd.get("channelId") or ""
     out = {
@@ -436,9 +436,11 @@ def eng_video(vid, hl="", gl="", fast=False):
         "adaptiveFormats": adaptive, "formatStreams": muxed,
         "captions": [{"label": c["label"], "language_code": c["language_code"],
                       "url": "/api/v1/captions/%s?label=%s" % (vid, urllib.parse.quote_plus(c["label"]))} for c in caps],
-        "recommendedVideos": [v for v in eng_items(rel) if v.get("type") == "video"][:20],
+        "recommendedVideos": related[:20], "recommendedLists": lists,
         "client": client,
     }
+    if more:
+        out["relatedContinuation"] = more
     start = _dig(meta, "liveBroadcastDetails", "startTimestamp")
     if vd.get("isUpcoming") and start:
         try:
@@ -446,6 +448,62 @@ def eng_video(vid, hl="", gl="", fast=False):
         except ValueError:
             pass
     log("engine", "video %s via %s, %d streams" % (vid, client, len(adaptive)), t0, every=300)
+    return out
+
+
+def eng_related(root):
+    """a page of a video's related list: its videos; the mixes, albums and playlists among them, each with
+    "index", how many of the page's videos come before it; and the token of the next page (or None)"""
+    videos, lists = [], []
+    for it in eng_items(root, lists=True):
+        if it.get("type") == "video":
+            videos.append(it)
+        elif it.get("kind"):
+            lists.append(dict(it, index=len(videos)))
+    more = eng_cont(root)
+    return videos, lists, more if more and _related_token(more) is not None else None
+
+
+RELATED_DEEP = 200        # how far a related list goes (YouTube's pages hold 20)
+
+
+def _related_token(tok, vid=None):
+    """how many come before the page YouTube's related-list token asks for, or None when it is not one (of vid's list)
+    or goes past RELATED_DEEP: a protobuf, field 1 that number, field 2 the video's id"""
+    if not isinstance(tok, str) or not re.fullmatch(r"[\w%=-]{16,20000}", tok):
+        return None
+    try:
+        t = urllib.parse.unquote(tok)
+        raw = base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))
+    except ValueError:
+        return None
+    n = 0
+    if raw[:1] == b"\x08":
+        for i, b in enumerate(raw[1:5]):
+            n |= (b & 0x7F) << 7 * i
+            if b < 0x80:
+                break
+    if vid and vid.encode() not in raw[:40] or n > RELATED_DEEP:
+        return None
+    return n
+
+
+def eng_related_more(vid, qs, hl, gl):
+    """/api/v1/videos/<id>/related?continuation=: the next page of a video's related list, from the token its
+    answer gave (relatedContinuation) or the page before this one (continuation)"""
+    tok = qs.get("continuation") or ""
+    if _related_token(tok, vid) is None:
+        raise EngError("That isn't a page of this video's related list", 400)
+    try:
+        d = it_call("next", {"continuation": tok}, hl=hl, gl=gl)
+    except EngError as e:
+        if e.code == 404:                 # YouTube's 400: a token it doesn't know
+            raise EngError("That isn't a page of this video's related list", 400)
+        raise
+    videos, lists, more = eng_related(d.get("onResponseReceivedEndpoints") or {})
+    out = {"videoId": vid, "recommendedVideos": videos[:40], "recommendedLists": lists}
+    if more:
+        out["continuation"] = more
     return out
 
 

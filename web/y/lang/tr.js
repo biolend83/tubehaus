@@ -860,5 +860,7 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Tanımadığın bir giriş görürsen her yerden çıkış yap ve şifreni değiştir. Şifreyi bilen herkes yeniden girebilir",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Bu cihaz dahil tüm cihazlardan, TV'lerden ve uygulamalardan çıkış yapılsın mı?",
  "모두 로그아웃": "Hepsinden çık",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Bu kod başka bir ağda başlatıldı, bu yüzden yalnızca bağlantıyla izin verilemez. Cihazın ekranındaki kodu yaz"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Bu kod başka bir ağda başlatıldı, bu yüzden yalnızca bağlantıyla izin verilemez. Cihazın ekranındaki kodu yaz",
+ "음반": "Albüm",
+ "플레이리스트": "Oynatma listesi"
 };

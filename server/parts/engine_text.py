@@ -121,8 +121,8 @@ def _plvideo(v):
             "publishedText": info.split("•")[1].strip() if "•" in info else ""}
 
 
-def eng_items(root, author="", author_id=""):
-    """every video, channel and playlist below root, in Invidious' shapes, each once"""
+def eng_items(root, author="", author_id="", lists=False):
+    """every video, channel and playlist below root, in Invidious' shapes, each once (lists: see topic_item)"""
     out, seen = [], set()
 
     def add(key, it):
@@ -144,7 +144,7 @@ def eng_items(root, author="", author_id=""):
                 continue
             try:
                 if k in ITEM_KINDS:
-                    it = topic_item(k, v)
+                    it = topic_item(k, v, lists)
                     if it and it.get("type") == "video" and k == "lockupViewModel":
                         it = _lockup_fix(it, v)
                     if it and it.get("type") == "video":
@@ -209,7 +209,8 @@ def eng_plitem(p):
     return {"type": "playlist", "title": p.get("title") or "", "playlistId": p["playlistId"],
             "playlistThumbnail": _https(p.get("playlistThumbnail") or ""), "author": p.get("author") or "",
             "authorId": p.get("authorId") or "", "authorUrl": "/channel/" + (p.get("authorId") or ""),
-            "authorVerified": False, "videoCount": p.get("videoCount") or 0, "videos": []}
+            "authorVerified": False, "videoCount": p.get("videoCount") or 0, "videos": [],
+            **{k: p[k] for k in ("kind", "seed") if p.get(k)}}
 
 
 def eng_chitem(v):

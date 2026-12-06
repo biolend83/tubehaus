@@ -2778,6 +2778,227 @@ class TopicPages(unittest.TestCase):
             ts.yt_browse = real
 
 
+class RelatedLists(unittest.TestCase):
+    """Mixes, albums and playlists next to a video (#328), and more pages of that list. The items are YouTube's
+    own (the "next" answer for PeonBmeFR8o, en/US, 2026-12-06), cut down to what is read."""
+    VID = "PeonBmeFR8o"
+
+    @staticmethod
+    def lockup(cid, ctype, title, rows, badge, seed=None):
+        parts = lambda row: [{"text": {"content": t, **({"commandRuns": [{"onTap": {"innertubeCommand": {"browseEndpoint": {"browseId": c}}}}]} if c else {})}}
+                             for t, c in row]
+        image = {"sources": [{"url": "https://i.ytimg.com/vi/%s/hqdefault.jpg" % (seed or cid[:11]), "width": 336, "height": 188}]}
+        badges = [{"thumbnailBadgeViewModel": {"text": badge, "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"}}]
+        v = {"contentId": cid, "contentType": ctype,
+             "metadata": {"lockupMetadataViewModel": {"title": {"content": title}, "metadata": {"contentMetadataViewModel": {
+                 "metadataRows": [{"metadataParts": parts(r)} for r in rows], "delimiter": " • "}}}}}
+        if ctype == "LOCKUP_CONTENT_TYPE_VIDEO":
+            v["contentImage"] = {"thumbnailViewModel": {"image": image, "overlays": [{"thumbnailBottomOverlayViewModel": {"badges": badges}}]}}
+        else:
+            v["contentImage"] = {"collectionThumbnailViewModel": {"primaryThumbnail": {"thumbnailViewModel": {
+                "image": image, "overlays": [{"thumbnailOverlayBadgeViewModel": {"thumbnailBadges": badges}}]}}}}
+            v["rendererContext"] = {"commandContext": {"onTap": {"innertubeCommand": {"watchEndpoint": {
+                "videoId": seed or "rN-ElZwUADQ", "playlistId": cid}}}}}
+        return {"lockupViewModel": v}
+
+    def video(self, vid, title):
+        return self.lockup(vid, "LOCKUP_CONTENT_TYPE_VIDEO", title, [[("Beyoncé", None)], [("364M", None), ("10y ago", None)]], "4:26")
+
+    @staticmethod
+    def token(offset, vid="PeonBmeFR8o"):
+        # as YouTube's: field 1 how many came before, field 2 the video (then more, left out here)
+        return base64.urlsafe_b64encode(ts._pb([(1, offset), (2, [(2, vid)]), (3, 0), (5, "x" * 40)])).decode().replace("=", "%3D")
+
+    def cont(self, offset):
+        return {"continuationItemRenderer": {"trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+                                             "continuationEndpoint": {"continuationCommand": {"token": self.token(offset)}}}}
+
+    def first_page(self):
+        """the related list on the watch page: videos, the album "Lemonade", the "load more" item"""
+        album = self.lockup("OLAK5uy_m9dO997hqyquaE-xTYmZUqhm2pyKbQj-k", "LOCKUP_CONTENT_TYPE_ALBUM", "Lemonade",
+                            [[("Beyoncé", "UCuHzBCaKmtaLcRAOoazhCPA"), ("Album", "UCuHzBCaKmtaLcRAOoazhCPA")], [("View full playlist", None)]], "13 songs")
+        return {"results": [self.video("QxsmWxxouIM", "Beyoncé - Sorry (Video)"), album,
+                            self.video("WDZJPJV__bQ", "Beyoncé - Formation"), self.cont(20)]}
+
+    def later_page(self, offset=40):
+        """a later page ("next" with its token): mixes and a playlist among the videos"""
+        rdem = self.lockup("RDEMENjbpvgLdYbcoTJt9iqLKg", "LOCKUP_CONTENT_TYPE_PLAYLIST", "Mix - Beyoncé", [[("Playlist", None)]], "Mix", "bnVUHWCynig")
+        own = self.lockup("RDPeonBmeFR8o", "LOCKUP_CONTENT_TYPE_PLAYLIST", "Mix - Beyoncé - Hold Up (Video)", [[("Playlist", None)]], "Mix", "PeonBmeFR8o")
+        pl = self.lockup("PLqDqMxZm_Q4gQ_JGodFc8fphtoyE_jrKT", "LOCKUP_CONTENT_TYPE_PLAYLIST", "Beyoncé Greatest Hits",
+                         [[("Some One", "UC" + "s" * 22), ("Playlist", None)], [("View full playlist", None)]], "50 videos")
+        return {"onResponseReceivedEndpoints": [{"appendContinuationItemsAction": {"continuationItems": [
+            self.video("bnVUHWCynig", "Beyoncé - Halo"), rdem, own, self.video("fPgf2meEX1w", "Beyoncé - Crazy In Love"), pl,
+            self.cont(offset)]}}]}
+
+    def setUp(self):
+        self.real_it_call = ts.it_call
+        self.calls = []
+        ts.api_cache.clear()
+
+    def tearDown(self):
+        ts.it_call = self.real_it_call
+        ts.api_cache.clear()
+
+    def answer(self, d):
+        def fake(endpoint, body, **kw):
+            self.calls.append((endpoint, body))
+            if isinstance(d, Exception):
+                raise d
+            return d
+        ts.it_call = fake
+
+    def test_lists_land_in_their_own_field(self):
+        videos, lists, more = ts.eng_related(self.first_page())
+        self.assertEqual([v["videoId"] for v in videos], ["QxsmWxxouIM", "WDZJPJV__bQ"])
+        self.assertTrue(all(v["type"] == "video" for v in videos))                  # recommendedVideos: videos only
+        self.assertEqual(len(lists), 1)
+        a = lists[0]
+        self.assertEqual((a["type"], a["kind"], a["playlistId"], a["title"], a["author"], a["videoCount"], a["index"]),
+                         ("playlist", "album", "OLAK5uy_m9dO997hqyquaE-xTYmZUqhm2pyKbQj-k", "Lemonade", "Beyoncé", 13, 1))
+        self.assertNotIn("seed", a)
+        self.assertEqual(more, self.token(20))
+
+    def test_mixes_with_the_video_they_start_from(self):
+        videos, lists, more = ts.eng_related(self.later_page())
+        self.assertEqual([v["videoId"] for v in videos], ["bnVUHWCynig", "fPgf2meEX1w"])
+        self.assertEqual([(x["kind"], x["playlistId"], x.get("seed"), x["index"]) for x in lists],
+                         [("mix", "RDEMENjbpvgLdYbcoTJt9iqLKg", "bnVUHWCynig", 1), ("mix", "RDPeonBmeFR8o", "PeonBmeFR8o", 1),
+                          ("playlist", "PLqDqMxZm_Q4gQ_JGodFc8fphtoyE_jrKT", None, 2)])
+        self.assertEqual(lists[2]["author"], "Some One")
+        # a mix whose seed YouTube doesn't name: RD + a video id still has one, other ids are left out
+        bare = self.lockup("RDGMEMQ1dJ7wXfLlqCjwV0xfSNbA", "LOCKUP_CONTENT_TYPE_PLAYLIST", "Mix - Pop music", [], "Mix")
+        del bare["lockupViewModel"]["rendererContext"]
+        self.assertIsNone(ts.topic_item("lockupViewModel", bare["lockupViewModel"], lists=True))
+        own = self.lockup("RDPeonBmeFR8o", "LOCKUP_CONTENT_TYPE_PLAYLIST", "Mix", [], "Mix")
+        del own["lockupViewModel"]["rendererContext"]
+        self.assertEqual(ts.topic_item("lockupViewModel", own["lockupViewModel"], lists=True)["seed"], "PeonBmeFR8o")
+
+    def test_search_and_topics_still_leave_them_out(self):
+        # the maintainer's choice for search and topic pages stays: no albums, no mixes there
+        for root in (self.first_page(), self.later_page()):
+            items = ts.eng_items(root)
+            ids = [i.get("playlistId") for i in items if i.get("type") == "playlist"]
+            self.assertNotIn("OLAK5uy_m9dO997hqyquaE-xTYmZUqhm2pyKbQj-k", ids)
+            self.assertFalse([i for i in ids if i.startswith("RD")])
+            self.assertFalse([i for i in items if "kind" in i or "seed" in i])
+        self.assertEqual([i.get("playlistId") for i in ts.eng_items(self.later_page()) if i.get("type") == "playlist"],
+                         ["PLqDqMxZm_Q4gQ_JGodFc8fphtoyE_jrKT"])
+        self.assertEqual([i.get("playlistId") for i in ts.topic_items(self.later_page()) if i.get("type") == "playlist"],
+                         ["PLqDqMxZm_Q4gQ_JGodFc8fphtoyE_jrKT"])
+
+    def test_more_pages(self):
+        self.answer(self.later_page())
+        path = "/api/v1/videos/%s/related" % self.VID
+        code, d = ts.eng_api(path, {"continuation": self.token(20), "hl": "en"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.calls, [("next", {"continuation": self.token(20)})])
+        self.assertEqual(d["videoId"], self.VID)
+        self.assertEqual([v["videoId"] for v in d["recommendedVideos"]], ["bnVUHWCynig", "fPgf2meEX1w"])
+        self.assertEqual([x["kind"] for x in d["recommendedLists"]], ["mix", "mix", "playlist"])
+        self.assertEqual(d["continuation"], self.token(40))
+        self.assertEqual(ts.eng_api(path, {"continuation": self.token(20), "hl": "en"}), (code, d))
+        self.assertEqual(len(self.calls), 1)                                         # kept, as other engine answers
+
+    def test_more_pages_stop_somewhere(self):
+        self.assertEqual(ts._related_token(self.token(ts.RELATED_DEEP), self.VID), ts.RELATED_DEEP)
+        self.assertIsNone(ts._related_token(self.token(ts.RELATED_DEEP + 20), self.VID))
+        self.answer(self.later_page(ts.RELATED_DEEP + 20))
+        code, d = ts.eng_api("/api/v1/videos/%s/related" % self.VID, {"continuation": self.token(ts.RELATED_DEEP)})
+        self.assertEqual(code, 200)
+        self.assertNotIn("continuation", d)                                          # the last page
+
+    def test_wrong_tokens(self):
+        self.answer(self.later_page())
+        path = "/api/v1/videos/%s/related" % self.VID
+        for tok in ("", "nope", "a" * 30, self.token(20, "dQw4w9WgXcQ"), self.token(ts.RELATED_DEEP + 20), "<script>" * 5, "x" * 20001):
+            code, d = ts.eng_api(path, {"continuation": tok} if tok else {})
+            self.assertEqual(code, 400, tok[:40])
+            self.assertIn("error", d)
+        self.assertEqual(self.calls, [])                                             # none of them asked YouTube
+        self.answer(ts.EngError("YouTube didn't find that", 404))                    # a token YouTube doesn't know
+        self.assertEqual(ts.eng_api(path, {"continuation": self.token(60)})[0], 400)
+        self.answer(ts.EngError("YouTube answered 503", 502))
+        self.assertEqual(ts.eng_api(path, {"continuation": self.token(80)})[0], 502)
+
+    def test_same_limits_as_the_video(self):
+        import urllib.request
+        saved = ts.MAX_VIEWERS
+        ts.viewers.clear()
+        ts.MAX_VIEWERS = 1
+        ts.viewers["10.9.9.9"] = time.time()                                        # the one viewer the server takes
+        self.answer(self.later_page())
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            url = "http://127.0.0.1:%d/api/v1/videos/%s/related?continuation=%s" % (srv.server_port, self.VID, self.token(20).replace("%", "%25"))
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(url, timeout=5)
+            self.assertEqual(e.exception.code, 503)
+            e.exception.close()
+            ts.viewers.clear()
+            with urllib.request.urlopen(url, timeout=5) as r:
+                d = json.loads(r.read())
+            self.assertEqual([x["playlistId"] for x in d["recommendedLists"]][:1], ["RDEMENjbpvgLdYbcoTJt9iqLKg"])
+            self.assertEqual(self.calls, [("next", {"continuation": self.token(20)})])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+            ts.MAX_VIEWERS = saved
+            ts.viewers.clear()
+
+    def test_mix_from_its_seed(self):
+        panel = {"contents": {"twoColumnWatchNextResults": {"playlist": {"playlist": {"title": "Mix - Beyoncé", "contents": [
+            {"playlistPanelVideoRenderer": {"videoId": "bnVUHWCynig", "title": {"simpleText": "Halo"}, "lengthText": {"simpleText": "4:21"}}}]}}}}}
+        self.answer(panel)
+        code, d = ts.eng_api_now("/api/v1/mixes/RDEMENjbpvgLdYbcoTJt9iqLKg", {"seed": "bnVUHWCynig"})
+        self.assertEqual((code, d["title"], d["videos"][0]["videoId"]), (200, "Mix - Beyoncé", "bnVUHWCynig"))
+        self.assertEqual(self.calls[-1][1], {"playlistId": "RDEMENjbpvgLdYbcoTJt9iqLKg", "videoId": "bnVUHWCynig"})
+        ts.eng_mix("RDEMENjbpvgLdYbcoTJt9iqLKg", "en", "US")                         # no seed: the end of the id, as before
+        self.assertEqual(self.calls[-1][1]["videoId"], "RDEMENjbpvgLdYbcoTJt9iqLKg"[-11:])
+        ts.eng_mix("RDEMENjbpvgLdYbcoTJt9iqLKg", "en", "US", "not a video")
+        self.assertEqual(self.calls[-1][1]["videoId"], "RDEMENjbpvgLdYbcoTJt9iqLKg"[-11:])
+        ts.eng_mix("RDPeonBmeFR8o", "en", "US", "bnVUHWCynig")                       # RD<video>: that video, whatever comes
+        self.assertEqual(self.calls[-1][1]["videoId"], "PeonBmeFR8o")
+
+    def test_the_video_answer(self):
+        # /api/v1/videos: recommendedVideos stays videos only (preloading, autoplay, the apps), at most 20 of them
+        saved = ts.eng_player, dict(ts.eng_futs), dict(ts.eng_caps), ts._sabr["ok"]
+        ts.eng_player = lambda vid: ({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "Hold Up"},
+                                      "streamingData": {"adaptiveFormats": []}}, "ANDROID_VR")
+        ts._sabr["ok"] = False
+
+        def video(page):
+            ts.eng_futs.clear()
+            ts.it_call = lambda endpoint, body, *a, **kw: ({"contents": {"twoColumnWatchNextResults": {
+                "secondaryResults": {"secondaryResults": page}}}} if endpoint == "next" else {})
+            return ts.eng_video(self.VID)
+        try:
+            later = self.later_page()["onResponseReceivedEndpoints"][0]["appendContinuationItemsAction"]["continuationItems"]
+            page = self.first_page()
+            page["results"][-1:-1] = [self.video("v%010d" % i, "Video %d" % i) for i in range(20)] + later[:-1]
+            d = video(page)
+            self.assertEqual(len(d["recommendedVideos"]), 20)
+            self.assertTrue(all(v["type"] == "video" for v in d["recommendedVideos"]))
+            self.assertEqual([(x["kind"], x["playlistId"]) for x in d["recommendedLists"]],
+                             [("album", "OLAK5uy_m9dO997hqyquaE-xTYmZUqhm2pyKbQj-k"), ("mix", "RDEMENjbpvgLdYbcoTJt9iqLKg"),
+                              ("mix", "RDPeonBmeFR8o"), ("playlist", "PLqDqMxZm_Q4gQ_JGodFc8fphtoyE_jrKT")])
+            self.assertEqual(d["relatedContinuation"], self.token(20))
+            d = video({"results": [self.video("QxsmWxxouIM", "Sorry")]})          # no lists, no more pages
+            self.assertEqual((d["recommendedLists"], [v["videoId"] for v in d["recommendedVideos"]]), ([], ["QxsmWxxouIM"]))
+            self.assertNotIn("relatedContinuation", d)
+            d = video({"results": [self.video("QxsmWxxouIM", "Sorry"), self.cont(ts.RELATED_DEEP + 20)]})
+            self.assertNotIn("relatedContinuation", d)                               # a token the related endpoint won't take
+        finally:
+            ts.eng_player = saved[0]
+            ts.eng_futs.clear()
+            ts.eng_futs.update(saved[1])
+            ts.eng_caps.clear()
+            ts.eng_caps.update(saved[2])
+            ts._sabr["ok"] = saved[3]
+
+
 class MostReplayed(unittest.TestCase):
     """The "Most replayed" heat line, from YouTube's /next answer."""
 

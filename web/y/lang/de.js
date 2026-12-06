@@ -860,5 +860,7 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Wenn du eine Anmeldung nicht kennst, melde dich überall ab und ändere dein Passwort. Wer das Passwort kennt, kann sich wieder anmelden",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Auf allen Geräten, Fernsehern und Apps abmelden, dieses eingeschlossen?",
  "모두 로그아웃": "Überall abmelden",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Dieser Code wurde in einem anderen Netzwerk gestartet, daher reicht ein Link nicht aus. Gib den Code ein, der auf dem Bildschirm des Geräts steht"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Dieser Code wurde in einem anderen Netzwerk gestartet, daher reicht ein Link nicht aus. Gib den Code ein, der auf dem Bildschirm des Geräts steht",
+ "음반": "Album",
+ "플레이리스트": "Playlist"
 };

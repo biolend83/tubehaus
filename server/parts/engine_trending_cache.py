@@ -82,6 +82,8 @@ def eng_api(path, qs, hl="", gl=""):
     """eng_api_now, with answers kept for API_TTL (see above)"""
     p = path.split("?")[0].rstrip("/")
     ttl = next((t for pre, t in API_TTL if p == pre or p.startswith(pre) and pre.endswith("/")), 0)
+    if re.fullmatch(r"/api/v1/videos/[\w-]{11}/related", p):
+        ttl = 900                     # more of a video's related list (the video itself has vid_cache)
     if not ttl:
         return eng_api_now(path, qs, hl, gl)
     key = (p, tuple(sorted((k, str(v)) for k, v in qs.items())), hl, gl)
@@ -172,9 +174,12 @@ def eng_api_now(path, qs, hl="", gl=""):
         m = re.fullmatch(r"/api/v1/playlists/([\w-]+)", p)
         if m:
             return 200, _fields(eng_playlist(m.group(1), qs, hl, gl), qs.get("fields"))
+        m = re.fullmatch(r"/api/v1/videos/([\w-]{11})/related", p)
+        if m:
+            return 200, eng_related_more(m.group(1), qs, hl, gl)
         m = re.fullmatch(r"/api/v1/mixes/([\w-]+)", p)
         if m:
-            return 200, eng_mix(m.group(1), hl, gl)
+            return 200, eng_mix(m.group(1), hl, gl, qs.get("seed") or "")
         m = re.fullmatch(r"/api/v1/comments/([\w-]{11})", p)
         if m:
             return 200, eng_comments(m.group(1), qs, hl, gl)

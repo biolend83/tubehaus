@@ -860,5 +860,7 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "If you see a sign-in you don't recognize, sign out everywhere and change your password. Anyone who knows the password can sign in again",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Sign out on every device, TV and app, this one included?",
  "모두 로그아웃": "Sign out everywhere",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "This code started on another network, so a link alone can't allow it. Type in the code shown on the device's screen"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "This code started on another network, so a link alone can't allow it. Type in the code shown on the device's screen",
+ "음반": "Album",
+ "플레이리스트": "Playlist"
 };

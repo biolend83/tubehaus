@@ -47,6 +47,9 @@ jobs:
       - name: QR code tests
         run: node tests/test_qr.mjs
 
+      - name: Mix seed tests
+        run: node tests/test_mix_seed.mjs
+
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py
 
