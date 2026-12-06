@@ -382,7 +382,9 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000)))))
             val author = s?.author?.ifEmpty { null } ?: info?.author?.ifEmpty { null } ?: v.author
             val cid = s?.channelId?.ifEmpty { null } ?: info?.channelId?.ifEmpty { null } ?: v.channelId
-            val avatar = info?.avatar?.ifEmpty { null } ?: if (cid.isNotEmpty()) channelAvatar(app, cid, v.avatar) else ""
+            // channelAvatar on every pass: called on one side of ?: only, its group came and went with the details,
+            // and a page the list took back for another Short then ended the app (#312)
+            val avatar = channelAvatar(app, cid, info?.avatar?.ifEmpty { null } ?: v.avatar)
             // the top: search and the menu at the right, as YouTube's
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 4.dp, end = 4.dp)) {
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search"), tint = Color.White, modifier = Modifier.size(26.dp)) }
