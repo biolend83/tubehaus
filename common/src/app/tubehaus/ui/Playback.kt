@@ -633,13 +633,13 @@ class Playback(private val app: AppState) {
 
     // ------------------------------------------------------------------ music
     /** plays [list] from [at] as music; [radio]: when it runs low, songs like the last one are added */
-    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false) {
+    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false, startSec: Long? = null) {
         if (list.isEmpty()) return
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
-        playSongAt(i)
+        playSongAt(i, startSec)
         // a single song: its radio follows it
         if (radio && l.size < 3) moreRadio()
     }
@@ -647,12 +647,12 @@ class Playback(private val app: AppState) {
     /** one song, then songs like it */
     fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
 
-    fun playSongAt(i: Int) {
+    fun playSongAt(i: Int, startSec: Long? = null) {
         val s = songs.getOrNull(i) ?: return
         songAt = i
         music = true
         store.rememberSong(s.meta())
-        openVideo(s.video(), emptyList(), null, asSong = true)
+        openVideo(s.video(), emptyList(), startSec, asSong = true)
         if (radio && songs.size - i <= 3) moreRadio()
     }
 

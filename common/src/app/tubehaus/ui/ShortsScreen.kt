@@ -214,12 +214,19 @@ fun ShortsScreen(app: AppState) {
         when {
             list.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
             list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy, userScrollEnabled = app.platform.touch,
+            // the one player view sits behind the list, moved along with its Short's page: inside the list's
+            // items it crashed the app when a page was prefetched or reused (arraycopy -1 in LayoutNode.insertAt)
+            else -> { Box(Modifier.fillMaxSize().graphicsLayer {
+                val i = list.indexOfFirst { it.id == current?.id }
+                val at = lazy.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
+                translationY = at?.offset?.toFloat() ?: size.height * 2
+            }) { player.View(Modifier.fillMaxSize()) }
+            LazyColumn(Modifier.fillMaxSize(), state = lazy, userScrollEnabled = app.platform.touch,
                 flingBehavior = rememberSnapFlingBehavior(remember(lazy) { onePage(lazy) })) {
                 itemsIndexed(list, key = { _, v -> v.id }) { _, v ->
                     Box(Modifier.fillParentMaxSize()) { ShortPage(app, v, streams[v.id], active = current?.id == v.id) }
                 }
-            }
+            } }
         }
         // opened from another page (a Short in search results, a channel): a way back besides Esc
         if (app.stack.size > 1) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp)) {
@@ -352,10 +359,8 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     }
                 },
         ) {
-            if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-            // its own box: a player view coming and going among a reused list item's other children
-            // made Compose insert it at a wrong place and crash (ArrayIndexOutOfBounds in LayoutNode.insertAt)
-            Box(Modifier.fillMaxSize()) { if (mine) player.View(Modifier.fillMaxSize()) }
+            // the video plays behind the page (ShortsScreen): its picture only until it starts
+            if (!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0))) Img(v.thumb, Modifier.fillMaxSize())
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),
