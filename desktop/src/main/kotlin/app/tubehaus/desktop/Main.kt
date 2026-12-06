@@ -184,6 +184,13 @@ class DesktopPlatform : Platform {
     /** leaving full screen: waits for the window to be out of it before giving it back its size and maximizing it */
     private var restoring: javax.swing.Timer? = null
     /** the window itself is in full screen, whatever its WindowState says (Esc always gets it out) */
+    /** F11: the whole app over the screen, as a browser's F11 does; a video plays in the page as before (#317) */
+    var interfaceFull = false
+        private set
+    fun interfaceFullscreen(on: Boolean) {
+        interfaceFull = on
+        setFullscreen(on)
+    }
     val windowFullscreen: Boolean get() = (frame as? androidx.compose.ui.awt.ComposeWindow)?.placement == WindowPlacement.Fullscreen
 
     // picture in picture: the window itself becomes a small one at the bottom right, over every other window,
@@ -268,6 +275,8 @@ class DesktopPlatform : Platform {
 
     override fun setFullscreen(on: Boolean) {
         if (endPip() && !on) return
+        // a video out of full screen while F11 has the app full screen: the window stays so
+        if (!on && interfaceFull) return
         // the title bar and borders come off and the window covers the monitor; Java's own full screen keeps the title bar
         val f = frame
         if (f != null && WinFrame.fullscreen(f, on)) return
@@ -282,6 +291,7 @@ class DesktopPlatform : Platform {
 
     /** the window as it was before full screen (the app's or the window manager's own) */
     fun leaveFullscreen() {
+        interfaceFull = false
         val w = window ?: return
         // not from the app's full screen (the window manager's own, or Esc getting a window out that its state lost
         // track of): back to maximized when that is what the state says
@@ -599,11 +609,14 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 else when (e.key) {
                     // Esc leaves the window's own full screen too (macOS's green button) before it goes back
                     // the TV layout (TUBEHAUS_TV) takes Esc as the remote's Back, and the arrows itself
-                    Key.Escape -> if (platform.tv) false else if (!state.fullscreen && (ws.placement == WindowPlacement.Fullscreen || platform.windowFullscreen)) {
+                    Key.Escape -> if (platform.tv) false else if (!state.fullscreen && platform.interfaceFull) {
+                        platform.interfaceFullscreen(false); true
+                    } else if (!state.fullscreen && (ws.placement == WindowPlacement.Fullscreen || platform.windowFullscreen)) {
                         platform.leaveFullscreen(); true
                     // in a text box Esc is the box's (the search box closes its suggestions); onKeyEvent then leaves the box
                     } else if (keys.typing) false else state.back()
-                    Key.F11 -> { state.setFull(!state.fullscreen); true }
+                    // F11 is the app's full screen, F (or the player's button) the video's (#317)
+                    Key.F11 -> { if (state.fullscreen) state.setFull(false) else platform.interfaceFullscreen(!platform.interfaceFull); true }
                     Key.F5 -> { state.reload.value++; true }
                     // back and forward as in a browser: Alt+Left/Right, on a Mac also Cmd+[ and Cmd+]
                     Key.DirectionLeft, Key.DirectionRight, Key.LeftBracket, Key.RightBracket -> {
