@@ -4,9 +4,9 @@
 cask "tubehaus" do
   arch arm: "arm64", intel: "x64"
 
-  version "2.6.0"
-  sha256 arm:   "981258b8e7488dc9af0500d134ec3203f956ef94542e45ab99208ae6ffc27398",
-         intel: "fc29f8655c2c24ef0161036c9a1ee3f739bb4386e0d95e797e95e5faf492d0b4"
+  version "2.7.0"
+  sha256 arm:   "4d748cc05ec9c84a0e63597f364a376ff1467a2207fba8bd2bf1f685dda9b5fc",
+         intel: "17e691cbb43c6cb1be04b5b0ffbf449021d50a09a96f2dbf054bf3af6f36223d"
 
   url "https://github.com/biolend83/tubehaus/releases/download/app-v#{version}/TubeHaus-#{version}-mac-#{arch}.dmg"
   name "TubeHaus"

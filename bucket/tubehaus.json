@@ -1,16 +1,16 @@
 {
-    "version": "2.6.0",
+    "version": "2.7.0",
     "description": "Private YouTube client with no Google account, no ads and no tracking",
     "homepage": "https://github.com/biolend83/tubehaus",
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/biolend83/tubehaus/releases/download/app-v2.6.0/TubeHaus-2.6.0-win-x64-portable.zip",
-            "hash": "d0a1ecd83aab460d886b57750a307e643f2ae9f5d45922c3e8074ec2ee43584f"
+            "url": "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-win-x64-portable.zip",
+            "hash": "a26326be584a1349f7d99c5c320fdf115c564953fa2ea839253e08cd7ec7091f"
         },
         "arm64": {
-            "url": "https://github.com/biolend83/tubehaus/releases/download/app-v2.6.0/TubeHaus-2.6.0-win-arm64-portable.zip",
-            "hash": "e6ba302471c7d7548f90b3244954e2c961a525be7339c85c77a47d4c69b94b20"
+            "url": "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-win-arm64-portable.zip",
+            "hash": "e5aeee85cb0fa8163b32dda845962ef2ce92a79a8bc3678cbaf0069f5c055202"
         }
     },
     "extract_dir": "TubeHaus",
