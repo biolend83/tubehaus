@@ -242,7 +242,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             store.lib.update { cur ->
                 fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
                 lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
-                    subs = keep(lib.subs, cur.subs) { it.isEmpty() }, playlists = keep(lib.playlists, cur.playlists) { it.isEmpty() },
+                    subs = keep(lib.subs, cur.subs) { it.isEmpty() },
+                    playlists = keep(mergeServerPlaylists(lib.playlists, cur.playlists), cur.playlists) { it.isEmpty() },
                     wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
             }
             store.lib.flushNow()
@@ -406,6 +407,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
 
     companion object {
+        internal fun mergeServerPlaylists(
+            server: Map<String, PlaylistData>,
+            local: Map<String, PlaylistData>,
+        ): Map<String, PlaylistData> = server.mapValues { (id, pl) ->
+            if (!pl.music && local[id]?.music == true) pl.copy(music = true) else pl
+        }
+
         private val addressPattern = Regex("""https?://(?:\[([0-9a-fA-F:.]+)\]|[^/\[\]?#:]+)(?::([0-9]+))?(?:[/?#].*)?""")
         private val hextet = Regex("[0-9a-fA-F]{1,4}")
         private val octet = Regex("0|[1-9][0-9]{0,2}")

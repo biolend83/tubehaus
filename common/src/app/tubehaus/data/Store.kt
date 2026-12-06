@@ -235,6 +235,10 @@ class Store(dir: Path) {
         push("/yt/mstate") { put("k", "recent"); put("item", songJson(m)) }
     }
 
+    fun setLastWasMusic(on: Boolean) {
+        if (music.value.lastWasMusic != on) music.update { it.copy(lastWasMusic = on) }
+    }
+
     // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
     private fun songJson(m: SongMeta) = storeJson.encodeToJsonElement(SongMeta.serializer(), m)
     private fun cardJson(c: CardMeta) = buildJsonObject { put("id", c.id); put("title", c.title); put("sub", c.subtitle); put("art", c.art); put("kind", c.kind) }
@@ -434,7 +438,7 @@ class Store(dir: Path) {
     fun newPlaylist(title: String, first: Video?, music: Boolean = false): String {
         val id = "HP" + Random.nextBytes(8).hex()
         lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now(), music))) }
-        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); first?.let { video(it.meta()) } }
+        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); if (music) put("music", true); first?.let { video(it.meta()) } }
         return id
     }
 

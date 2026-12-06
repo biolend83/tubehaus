@@ -191,6 +191,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         )
         .build()
 
+    private var audioContentType = C.AUDIO_CONTENT_TYPE_MOVIE
     private var stream: Stream? = null
     /** a SABR video's conversation (see SabrPlay): one picture format and one sound, the menu's choices reload it */
     private var sabr: SabrPlay? = null
@@ -451,6 +452,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         setSource(s, o.startMs)
         exo.repeatMode = if (o.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         exo.playbackParameters = PlaybackParameters(o.speed, pitchFactor)
+        val wantContentType = if (o.music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
+        if (audioContentType != wantContentType) {
+            audioContentType = wantContentType
+            exo.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(wantContentType).build(),
+                true,
+            )
+        }
         exo.prepare()
         exo.playWhenReady = o.autoplay
     }
@@ -524,11 +533,16 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     private fun item(s: Stream): MediaItem {
-        val b = MediaItem.Builder().setMediaId(s.id)
-            .setMediaMetadata(
-                MediaMetadata.Builder().setTitle(opts.title.ifEmpty { s.title }).setArtist(opts.artist.ifEmpty { s.author })
-                    .setArtworkUri(opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)).build(),
-            )
+        val artUri = ArtProvider.uriFor(ctx, s.id, opts.artwork)
+            ?: opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+        val meta = MediaMetadata.Builder()
+            .setTitle(opts.title.ifEmpty { s.title })
+            .setArtist(opts.artist.ifEmpty { s.author })
+            .apply { if (opts.album.isNotEmpty()) setAlbumTitle(opts.album) }
+            .setArtworkUri(artUri)
+            .setMediaType(if (opts.music) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_VIDEO)
+            .build()
+        val b = MediaItem.Builder().setMediaId(s.id).setMediaMetadata(meta)
         if (s.live || s.video.isEmpty()) {
             // a downloaded video: one file, opened as it is
             // (or one the connected server keeps, #126)
