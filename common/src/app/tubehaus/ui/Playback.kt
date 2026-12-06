@@ -171,7 +171,7 @@ class Playback(private val app: AppState) {
         if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
         val pos = st.positionMs
         // where parts overlap, one skipped by itself wins
-        val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && pos >= it.startMs && pos < it.endMs - 300 }
+        val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && pos >= it.startMs && pos < it.endMs - 300 }
         val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
         val before = lastSponsorPos
         lastSponsorPos = pos
@@ -348,7 +348,8 @@ class Playback(private val app: AppState) {
         job = app.scope.launch {
             if (store.settings.value.sponsor) launch {
                 val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
-                if (video?.id == v.id) segments = s
+                val ignore = store.settings.value.sponsorIgnore
+                if (video?.id == v.id) segments = s.filter { it.category !in ignore }
             }
             launch {
                 try {

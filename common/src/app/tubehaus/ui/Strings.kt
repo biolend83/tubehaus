@@ -47,6 +47,13 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Select" to "선택",
+    "{n} selected" to "{n}개 선택됨",
+    "Add to group" to "그룹에 추가",
+    "Select all" to "모두 선택",
+    "Skip by itself" to "자동으로 건너뛰기",
+    "Skip button" to "건너뛰기 버튼",
+    "Not shown" to "표시 안 함",
     "Add or remove the topics Home and recommendations start from" to "홈과 추천이 시작하는 주제를 더하거나 빼요",
     "Add songs with ⋮ → Add to playlist" to "⋮ → 재생목록에 추가로 노래를 넣어요",
     "Add to playlist" to "재생목록에 추가",
@@ -1135,6 +1142,13 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Select" to "Seleccionar",
+    "{n} selected" to "{n} seleccionados",
+    "Add to group" to "Añadir a un grupo",
+    "Select all" to "Seleccionar todo",
+    "Skip by itself" to "Saltar solo",
+    "Skip button" to "Botón para saltar",
+    "Not shown" to "No mostrar",
     "Add or remove the topics Home and recommendations start from" to "Añade o quita los temas de los que parten Inicio y las recomendaciones",
     "Add songs with ⋮ → Add to playlist" to "Añade canciones con ⋮ → Añadir a una lista",
     "Add to playlist" to "Añadir a una lista",
@@ -2095,6 +2109,13 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Select" to "選択",
+    "{n} selected" to "{n} 件を選択",
+    "Add to group" to "グループに追加",
+    "Select all" to "すべて選択",
+    "Skip by itself" to "自動でスキップ",
+    "Skip button" to "スキップボタン",
+    "Not shown" to "表示しない",
     "Add or remove the topics Home and recommendations start from" to "ホームとおすすめの元になるトピックを追加・削除します",
     "Add songs with ⋮ → Add to playlist" to "⋮ → プレイリストに追加 で曲を入れます",
     "Add to playlist" to "プレイリストに追加",
@@ -3055,6 +3076,13 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Select" to "Auswählen",
+    "{n} selected" to "{n} ausgewählt",
+    "Add to group" to "Zu Gruppe hinzufügen",
+    "Select all" to "Alle auswählen",
+    "Skip by itself" to "Automatisch überspringen",
+    "Skip button" to "Überspringen-Taste",
+    "Not shown" to "Nicht anzeigen",
     "Add or remove the topics Home and recommendations start from" to "Themen hinzufügen oder entfernen, von denen Startseite und Empfehlungen ausgehen",
     "Add songs with ⋮ → Add to playlist" to "Songs mit ⋮ → Zur Playlist hinzufügen hinzufügen",
     "Add to playlist" to "Zur Playlist hinzufügen",
@@ -4015,6 +4043,13 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Select" to "选择",
+    "{n} selected" to "已选择 {n} 个",
+    "Add to group" to "加入分组",
+    "Select all" to "全选",
+    "Skip by itself" to "自动跳过",
+    "Skip button" to "跳过按钮",
+    "Not shown" to "不显示",
     "Add or remove the topics Home and recommendations start from" to "添加或移除首页和推荐所依据的主题",
     "Add songs with ⋮ → Add to playlist" to "用 ⋮ → 添加到播放列表 来添加歌曲",
     "Add to playlist" to "添加到播放列表",
@@ -4975,6 +5010,13 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Select" to "Selecionar",
+    "{n} selected" to "{n} selecionados",
+    "Add to group" to "Adicionar a um grupo",
+    "Select all" to "Selecionar tudo",
+    "Skip by itself" to "Pular sozinho",
+    "Skip button" to "Botão de pular",
+    "Not shown" to "Não mostrar",
     "Add or remove the topics Home and recommendations start from" to "Adicione ou remova os temas de onde partem o Início e as recomendações",
     "Add songs with ⋮ → Add to playlist" to "Adicione músicas com ⋮ → Adicionar à playlist",
     "Add to playlist" to "Adicionar à playlist",
@@ -5935,6 +5977,13 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Select" to "Sélectionner",
+    "{n} selected" to "{n} sélectionnés",
+    "Add to group" to "Ajouter à un groupe",
+    "Select all" to "Tout sélectionner",
+    "Skip by itself" to "Passer automatiquement",
+    "Skip button" to "Bouton pour passer",
+    "Not shown" to "Ne pas afficher",
     "Add or remove the topics Home and recommendations start from" to "Ajoutez ou retirez les sujets d'où partent l'accueil et les recommandations",
     "Add songs with ⋮ → Add to playlist" to "Ajoutez des titres avec ⋮ → Ajouter à une playlist",
     "Add to playlist" to "Ajouter à une playlist",
@@ -6895,6 +6944,13 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Select" to "Выбрать",
+    "{n} selected" to "Выбрано: {n}",
+    "Add to group" to "Добавить в группу",
+    "Select all" to "Выбрать все",
+    "Skip by itself" to "Пропускать сразу",
+    "Skip button" to "Кнопка пропуска",
+    "Not shown" to "Не показывать",
     "Add or remove the topics Home and recommendations start from" to "Добавьте или уберите темы, с которых начинаются главная и рекомендации",
     "Add songs with ⋮ → Add to playlist" to "Добавляйте песни через ⋮ → Добавить в плейлист",
     "Add to playlist" to "Добавить в плейлист",
@@ -7855,6 +7911,13 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Select" to "चुनें",
+    "{n} selected" to "{n} चुने गए",
+    "Add to group" to "समूह में जोड़ें",
+    "Select all" to "सभी चुनें",
+    "Skip by itself" to "अपने आप छोड़ें",
+    "Skip button" to "छोड़ने का बटन",
+    "Not shown" to "न दिखाएँ",
     "Add or remove the topics Home and recommendations start from" to "वे विषय जोड़ें या हटाएँ जिनसे होम और सुझाव शुरू होते हैं",
     "Add songs with ⋮ → Add to playlist" to "⋮ → प्लेलिस्ट में जोड़ें से गाने जोड़ें",
     "Add to playlist" to "प्लेलिस्ट में जोड़ें",
@@ -8815,6 +8878,13 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Select" to "Pilih",
+    "{n} selected" to "{n} dipilih",
+    "Add to group" to "Tambahkan ke grup",
+    "Select all" to "Pilih semua",
+    "Skip by itself" to "Lewati otomatis",
+    "Skip button" to "Tombol lewati",
+    "Not shown" to "Jangan tampilkan",
     "Add or remove the topics Home and recommendations start from" to "Tambah atau hapus topik yang menjadi dasar Beranda dan rekomendasi",
     "Add songs with ⋮ → Add to playlist" to "Tambahkan lagu dengan ⋮ → Tambahkan ke playlist",
     "Add to playlist" to "Tambahkan ke playlist",
@@ -9775,6 +9845,13 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Select" to "Seç",
+    "{n} selected" to "{n} seçildi",
+    "Add to group" to "Gruba ekle",
+    "Select all" to "Tümünü seç",
+    "Skip by itself" to "Kendiliğinden atla",
+    "Skip button" to "Atla düğmesi",
+    "Not shown" to "Gösterme",
     "Add or remove the topics Home and recommendations start from" to "Ana sayfanın ve önerilerin başladığı konuları ekleyin veya kaldırın",
     "Add songs with ⋮ → Add to playlist" to "Şarkıları ⋮ → Oynatma listesine ekle ile ekleyin",
     "Add to playlist" to "Oynatma listesine ekle",
@@ -10868,6 +10945,13 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Select" to "বাছুন",
+    "{n} selected" to "{n}টি বাছা হয়েছে",
+    "Add to group" to "দলে যোগ করুন",
+    "Select all" to "সব বাছুন",
+    "Skip by itself" to "নিজে থেকে বাদ দিন",
+    "Skip button" to "বাদ দেওয়ার বোতাম",
+    "Not shown" to "দেখাবেন না",
     "Add or remove the topics Home and recommendations start from" to "যে বিষয়গুলো থেকে হোম ও সুপারিশ শুরু হয় সেগুলো যোগ বা সরান",
     "Add songs with ⋮ → Add to playlist" to "⋮ → প্লেলিস্টে যোগ করুন দিয়ে গান যোগ করুন",
     "Add to playlist" to "প্লেলিস্টে যোগ করুন",
@@ -11827,6 +11911,13 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Select" to "Вибрати",
+    "{n} selected" to "Вибрано: {n}",
+    "Add to group" to "Додати до групи",
+    "Select all" to "Вибрати все",
+    "Skip by itself" to "Пропускати одразу",
+    "Skip button" to "Кнопка пропуску",
+    "Not shown" to "Не показувати",
     "Add or remove the topics Home and recommendations start from" to "Додайте або приберіть теми, з яких починаються головна й рекомендації",
     "Add songs with ⋮ → Add to playlist" to "Додавайте пісні через ⋮ → Додати до плейлиста",
     "Add to playlist" to "Додати до плейлиста",
@@ -12882,6 +12973,13 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Select" to "Chọn",
+    "{n} selected" to "Đã chọn {n}",
+    "Add to group" to "Thêm vào nhóm",
+    "Select all" to "Chọn tất cả",
+    "Skip by itself" to "Tự bỏ qua",
+    "Skip button" to "Nút bỏ qua",
+    "Not shown" to "Không hiện",
     "Add or remove the topics Home and recommendations start from" to "Thêm hoặc bỏ các chủ đề mà Trang chủ và đề xuất dựa vào",
     "Add songs with ⋮ → Add to playlist" to "Thêm bài hát bằng ⋮ → Thêm vào danh sách phát",
     "Add to playlist" to "Thêm vào danh sách phát",
@@ -13970,6 +14068,13 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Select" to "Zaznacz",
+    "{n} selected" to "Zaznaczono: {n}",
+    "Add to group" to "Dodaj do grupy",
+    "Select all" to "Zaznacz wszystko",
+    "Skip by itself" to "Pomijaj samo",
+    "Skip button" to "Przycisk pomijania",
+    "Not shown" to "Nie pokazuj",
     "Add or remove the topics Home and recommendations start from" to "Dodaj lub usuń tematy, od których zaczynają się strona główna i rekomendacje",
     "Add songs with ⋮ → Add to playlist" to "Dodawaj utwory przez ⋮ → Dodaj do playlisty",
     "Add to playlist" to "Dodaj do playlisty",

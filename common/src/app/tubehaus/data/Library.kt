@@ -279,6 +279,8 @@ data class Settings(
     /** SponsorBlock: the parts people marked in videos; the kinds in [sponsorCats] are skipped by themselves */
     val sponsor: Boolean = true,
     val sponsorCats: List<String> = listOf("sponsor", "selfpromo", "interaction"),
+    /** the kinds not shown at all: no skip button, no mark on the seek bar (#316) */
+    val sponsorIgnore: List<String> = emptyList(),
     val checkedAt: Long = 0,
     val skipVersion: String = "",
     /** the version last opened: when the app opens on a newer one, it shows what's new */

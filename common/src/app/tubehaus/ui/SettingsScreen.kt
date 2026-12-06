@@ -685,13 +685,17 @@ private fun SettingsRows(
         r.row("integrations", "SponsorBlock sponsor skip") {
             Column {
                 Toggle("SponsorBlock", tr("Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video"), s.sponsor) { b -> set { it.copy(sponsor = b) } }
-                Note(tr("Switched on: skipped by itself. Off: a button offers to skip it."))
             }
         }
         for (c in SponsorBlock.CATS) r.row("integrations", tr(c.label) + " SponsorBlock") {
+            // each kind: skipped by itself, a button that offers the skip, or not shown at all (#316)
+            val opts = listOf("auto" to tr("Skip by itself"), "ask" to tr("Skip button"), "off" to tr("Not shown"))
+            val now = when (c.key) { in s.sponsorIgnore -> "off"; in s.sponsorCats -> "auto"; else -> "ask" }
             Box(Modifier.padding(start = 24.dp).alpha(if (s.sponsor) 1f else 0.4f)) {
-                Toggle(tr(c.label), "", c.key in s.sponsorCats, enabled = s.sponsor) { b ->
-                    set { it.copy(sponsorCats = if (b) (it.sponsorCats + c.key).distinct() else it.sponsorCats - c.key) }
+                Choice(tr(c.label), opts.first { it.first == now }.second, opts) { k ->
+                    if (s.sponsor) set { it.copy(
+                        sponsorCats = if (k == "auto") (it.sponsorCats + c.key).distinct() else it.sponsorCats - c.key,
+                        sponsorIgnore = if (k == "off") (it.sponsorIgnore + c.key).distinct() else it.sponsorIgnore - c.key) }
                 }
             }
         }

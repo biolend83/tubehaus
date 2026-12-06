@@ -253,7 +253,10 @@ fun ManageSubsScreen(app: AppState) {
     var newGroup by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
-    var sorting by remember { mutableStateOf<String?>(null) }    // the channel whose groups are being picked
+    var sorting by remember { mutableStateOf<Set<String>?>(null) }    // the channels whose groups are being picked
+    // several channels picked at once, to put in a group together (#315)
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,8 +292,16 @@ fun ManageSubsScreen(app: AppState) {
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline) }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("{n} channels").replace("{n}", "${all.size}"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (all.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text(tr("Unsubscribe from all"), color = MaterialTheme.colorScheme.error) }
+                if (selecting) {
+                    Text(tr("{n} selected").replace("{n}", "${picked.size}"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { picked = if (picked.size == subs.size) emptySet() else subs.map { it.key }.toSet() }) { Text(tr("Select all")) }
+                    TextButton(onClick = { sorting = picked }, enabled = picked.isNotEmpty()) { Text(tr("Add to group")) }
+                    TextButton(onClick = { selecting = false; picked = emptySet() }) { Text(tr("Cancel")) }
+                } else {
+                    Text(tr("{n} channels").replace("{n}", "${all.size}"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (all.size > 1) TextButton(onClick = { selecting = true }) { Text(tr("Select")) }
+                    if (all.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text(tr("Unsubscribe from all"), color = MaterialTheme.colorScheme.error) }
+                }
             }
         }
         if (all.size > 5) item {
@@ -301,9 +312,11 @@ fun ManageSubsScreen(app: AppState) {
         }
         items(subs, key = { it.key }) { (cid, s) ->
             Row(
-                Modifier.fillMaxWidth().clickable { app.go(Screen.Channel(cid, s.name)) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().clickable { if (selecting) picked = if (cid in picked) picked - cid else picked + cid else app.go(Screen.Channel(cid, s.name)) }
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (selecting) Checkbox(cid in picked, onCheckedChange = { on -> picked = if (on) picked + cid else picked - cid })
                 Avatar(s.thumb, 40)
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
                     Text(s.name.ifEmpty { cid }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -311,9 +324,11 @@ fun ManageSubsScreen(app: AppState) {
                     if (inGroups.isNotEmpty()) Text(inGroups, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { sorting = cid }) { Icon(Sym.LibraryAdd.outline, tr("Groups")) }
-                IconButton(onClick = { app.store.subscribe(cid, s.name, s.thumb, false) }) {
-                    Icon(Sym.Close.outline, tr("Unsubscribe"))
+                if (!selecting) {
+                    IconButton(onClick = { sorting = setOf(cid) }) { Icon(Sym.LibraryAdd.outline, tr("Groups")) }
+                    IconButton(onClick = { app.store.subscribe(cid, s.name, s.thumb, false) }) {
+                        Icon(Sym.Close.outline, tr("Unsubscribe"))
+                    }
                 }
             }
         }
@@ -329,7 +344,7 @@ fun ManageSubsScreen(app: AppState) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr("Cancel")) } },
         )
     }
-    sorting?.let { cid -> GroupPicker(app, cid) { sorting = null } }
+    sorting?.let { cids -> GroupPicker(app, cids) { sorting = null; if (selecting) { selecting = false; picked = emptySet() } } }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text(tr("Unsubscribe from all {n} channels?").replace("{n}", "${all.size}")) },
@@ -764,26 +779,28 @@ fun LocalListScreen(app: AppState, key: String) {
 
 /** Ticks the groups a channel is in; a new group can be made right here. */
 @Composable
-private fun GroupPicker(app: AppState, cid: String, dismiss: () -> Unit) {
+private fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var name by remember { mutableStateOf("") }
+    // one channel, or several picked together: a group holds them when it holds all of them
+    fun put(group: String, on: Boolean) { for (c in cids) app.store.setInGroup(group, c, on) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(lib.subs[cid]?.name?.ifEmpty { null } ?: tr("Groups")) },
+        title = { Text(if (cids.size == 1) lib.subs[cids.first()]?.name?.ifEmpty { null } ?: tr("Groups") else tr("{n} channels").replace("{n}", "${cids.size}")) },
         text = {
             Column {
                 for (g in lib.groups) Row(
-                    Modifier.fillMaxWidth().clickable { app.store.setInGroup(g.name, cid, cid !in g.channels) },
+                    Modifier.fillMaxWidth().clickable { put(g.name, !g.channels.containsAll(cids)) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(cid in g.channels, onCheckedChange = { on -> app.store.setInGroup(g.name, cid, on) })
+                    Checkbox(g.channels.containsAll(cids), onCheckedChange = { on -> put(g.name, on) })
                     Text(g.name)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         val n = name.trim()
-                        if (n.isNotEmpty()) { app.store.newGroup(n); app.store.setInGroup(n, cid, true); name = "" }
+                        if (n.isNotEmpty()) { app.store.newGroup(n); put(n, true); name = "" }
                     }) { Text(tr("Add")) }
                 }
             }
