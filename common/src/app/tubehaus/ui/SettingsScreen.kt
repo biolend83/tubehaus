@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +50,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -412,6 +410,10 @@ private fun SettingsRows(
             Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
                 listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
         }
+        // the video playing, in the list beside (or under) it: framed in running neon light, or just tinted
+        r.row("display", tr("Neon frame") + tr("Lights running round the video playing, in its list") + " neon glow frame playing list up next") {
+            Toggle(tr("Neon frame"), tr("Lights running round the video playing, in its list"), !s.noNeon) { b -> set { it.copy(noNeon = !b) } }
+        }
         // things some people would rather not see (#57)
         r.row("display", tr("Music tab") + " music tabs") {
             Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
@@ -427,6 +429,10 @@ private fun SettingsRows(
         }
         r.row("display", tr("Logo in the top bar") + " logo") {
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
+        }
+        // the logo's opening animation covers the page, already loaded, for about two seconds
+        r.row("display", tr("Opening animation") + " intro logo animation start splash") {
+            Toggle(tr("Opening animation"), tr("The TubeHaus logo for about two seconds when the app opens"), !s.noIntro) { b -> set { it.copy(noIntro = !b) } }
         }
         // ------------------------------------------------------------------ language
         r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c -> set { it.copy(lang = c) } } }
@@ -457,6 +463,21 @@ private fun SettingsRows(
             // Calm mode stops it: the switch says so instead of looking on (#186)
             Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends"), s.autoplay && !s.calm) { b ->
                 set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
+            }
+        }
+        // a long video in chapters (an album's tracks) gone through like a list
+        r.row("player", tr("Next and Previous by chapters") + " chapters tracks album skip next previous double press") {
+            Toggle(tr("Next and Previous by chapters"), tr("In a video split into chapters, such as an album: Next goes to the next chapter, and pressed twice quickly to the next video. Previous goes back to the start of the chapter, or near its start to the one before"),
+                s.chapterSkip) { b -> set { it.copy(chapterSkip = b) } }
+        }
+        if (s.chapterSkip) {
+            r.row("player", tr("Press Next twice within") + " chapters double press next video time") {
+                Choice(tr("Press Next twice within"), shortSecs(s.chapterDoubleMs),
+                    listOf(300, 500, 700, 1000, 1500, 2000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterDoubleMs = v.toInt()) } }
+            }
+            r.row("player", tr("Previous restarts the chapter after") + " chapters previous restart time") {
+                Choice(tr("Previous restarts the chapter after"), shortSecs(s.chapterBackMs),
+                    listOf(1000, 2000, 3000, 4000, 5000, 7000, 10000, 15000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterBackMs = v.toInt()) } }
             }
         }
         if (touch) r.row("player", tr("Tap the video to pause")) {
@@ -662,13 +683,17 @@ private fun SettingsRows(
         r.row("integrations", "SponsorBlock sponsor skip") {
             Column {
                 Toggle("SponsorBlock", tr("Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video"), s.sponsor) { b -> set { it.copy(sponsor = b) } }
-                Note(tr("Switched on: skipped by itself. Off: a button offers to skip it."))
             }
         }
         for (c in SponsorBlock.CATS) r.row("integrations", tr(c.label) + " SponsorBlock") {
+            // each kind: skipped by itself, a button that offers the skip, or not shown at all (#316)
+            val opts = listOf("auto" to tr("Skip by itself"), "ask" to tr("Skip button"), "off" to tr("Not shown"))
+            val now = when (c.key) { in s.sponsorIgnore -> "off"; in s.sponsorCats -> "auto"; else -> "ask" }
             Box(Modifier.padding(start = 24.dp).alpha(if (s.sponsor) 1f else 0.4f)) {
-                Toggle(tr(c.label), "", c.key in s.sponsorCats, enabled = s.sponsor) { b ->
-                    set { it.copy(sponsorCats = if (b) (it.sponsorCats + c.key).distinct() else it.sponsorCats - c.key) }
+                Choice(tr(c.label), opts.first { it.first == now }.second, opts) { k ->
+                    if (s.sponsor) set { it.copy(
+                        sponsorCats = if (k == "auto") (it.sponsorCats + c.key).distinct() else it.sponsorCats - c.key,
+                        sponsorIgnore = if (k == "off") (it.sponsorIgnore + c.key).distinct() else it.sponsorIgnore - c.key) }
                 }
             }
         }
@@ -939,3 +964,6 @@ private fun PeopleItems(app: AppState) {
         )
     }
 }
+
+/** a short time in the settings: "0.5 s", "4 s" */
+private fun shortSecs(ms: Int) = (if (ms % 1000 == 0) "${ms / 1000}" else "${ms / 1000}.${ms % 1000 / 100}") + " s"

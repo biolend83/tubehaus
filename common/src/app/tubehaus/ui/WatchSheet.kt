@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,7 +77,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     LaunchedEffect(expanded) { if (!held) f.animateTo(if (expanded) 0f else 1f, settle) }
     // the mini player swiped sideways
     val swipe = remember(v.id) { Animatable(0f) }
-    val list = remember(v.id) { androidx.compose.foundation.lazy.LazyListState() }
+    val list = remember(v.id) { listState() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val d = androidx.compose.ui.platform.LocalDensity.current
     // the app's root already keeps clear of the status bar (safe drawing padding) except in full screen:

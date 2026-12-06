@@ -115,6 +115,8 @@ import coil3.request.crossfade
 
 /** true on a phone-sized touch screen: the bottom bar, edge-to-edge cards; false on tablets and desktops */
 val LocalCompact = compositionLocalOf { true }
+/** an unfolded foldable (or another small wide touch screen): wider than a phone, far smaller than an iPad (#319) */
+val LocalMid = compositionLocalOf { false }
 
 @Composable
 fun App(app: AppState) {
@@ -177,7 +179,11 @@ fun App(app: AppState) {
                         }
                         CompositionLocalProvider(
                             LocalCompact provides (app.platform.touch && maxWidth < 600.dp),
+                            LocalMid provides (app.platform.touch && !tv && maxWidth >= 600.dp && maxWidth < 900.dp && minOf(maxWidth, maxHeight) < 740.dp),
                             LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
+                            // Arabic reads right to left: the whole layout mirrors (the seek bar stays left to right, #283)
+                            androidx.compose.ui.platform.LocalLayoutDirection provides
+                                if (settings.lang == "ar") androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.platform.LocalLayoutDirection.current,
                         ) {
                             when {
                                 settings.lang.isEmpty() -> LanguagePicker(app)
@@ -216,6 +222,7 @@ fun App(app: AppState) {
                     if (app.casting.picking) CastDialog(app)
                     app.whatsNew?.let { WhatsNewDialog(app, it) }
                     app.reminder?.let { ReminderDialog(app, it) }
+                    app.importAsk?.let { ImportAskDialog(it) }
                     if (app.discord) DiscordDialog(app)
                     app.crash?.let { CrashDialog(app, it) }
                     if (!app.extra) SmartDownloads(app)
@@ -277,6 +284,8 @@ internal fun tabs(app: AppState, phone: Boolean): List<Tab> {
 internal fun Shell(app: AppState) {
     val now = app.current
     val compact = LocalCompact.current
+    // an unfolded foldable keeps the phone's bottom bar: a side rail takes too much of its small width (#319)
+    val mid = LocalMid.current
     val root = app.stack.firstOrNull()
     // leaving the video page: as set, the mini player, or paused, or stopped
     val wasWatch = remember { mutableStateOf(false) }
@@ -299,7 +308,8 @@ internal fun Shell(app: AppState) {
     val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
     // phones and tablets too, with Settings → Floating mini player (the video alone, over the page, as YouTube's)
-    val floating = (!app.platform.touch && !app.platform.tv) || (app.platform.touch && !app.platform.tv && miniFloat)
+    // music keeps its bar at the bottom: a song has no picture worth floating
+    val floating = (!app.platform.touch && !app.platform.tv) || (app.platform.touch && !app.platform.tv && miniFloat && app.playback.song == null)
     // dragged with the mouse: how far from that corner it was moved, kept inside the window
     var floatAt by remember { mutableStateOf(Offset.Zero) }
     var floatArea by remember { mutableStateOf(IntSize.Zero) }
@@ -320,7 +330,7 @@ internal fun Shell(app: AppState) {
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
     // the side menu down the left; the tabs under the top bar start where it ends, not over it
     // a computer: never hidden; the slim menu at least, on the video page too
-    val railShown = if (deskBar) true else !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
+    val railShown = if (deskBar) true else !compact && !mid && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
     // a computer, as YouTube's website: the guide with names beside the icons when the window has room, the slim
     // menu when it was folded (the menu button switches them); on the video page and in a narrow window the slim one, the
@@ -362,7 +372,7 @@ internal fun Shell(app: AppState) {
                 ) { MiniPlayer(app) }
                 // the sheet's mini player sits here, over this room
                 if (sheet && cur !is Screen.Shorts) Spacer(Modifier.height(66.dp))
-                val barOn = compact && cur !is Screen.Watch && cur !is Screen.NowPlaying
+                val barOn = (compact || mid) && cur !is Screen.Watch && cur !is Screen.NowPlaying
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
                     if (barOn) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
                         PhoneBar(app, root)
@@ -505,7 +515,7 @@ internal fun Shell(app: AppState) {
                         is Screen.Search -> SearchScreen(app, cur.query)
                         is Screen.Watch -> WatchScreen(app)
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
-                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title)
+                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title, cur.seed)
                         is Screen.Local -> LocalListScreen(app, cur.key)
                         Screen.Downloads -> DownloadsScreen(app)
                         is Screen.Topic -> TopicScreen(app, cur.key)

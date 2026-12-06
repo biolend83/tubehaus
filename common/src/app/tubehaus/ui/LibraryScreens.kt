@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -253,7 +251,10 @@ fun ManageSubsScreen(app: AppState) {
     var newGroup by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
-    var sorting by remember { mutableStateOf<String?>(null) }    // the channel whose groups are being picked
+    var sorting by remember { mutableStateOf<Set<String>?>(null) }    // the channels whose groups are being picked
+    // several channels picked at once, to put in a group together (#315)
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,8 +290,16 @@ fun ManageSubsScreen(app: AppState) {
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline) }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("{n} channels").replace("{n}", "${all.size}"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (all.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text(tr("Unsubscribe from all"), color = MaterialTheme.colorScheme.error) }
+                if (selecting) {
+                    Text(tr("{n} selected").replace("{n}", "${picked.size}"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { picked = if (picked.size == subs.size) emptySet() else subs.map { it.key }.toSet() }) { Text(tr("Select all")) }
+                    TextButton(onClick = { sorting = picked }, enabled = picked.isNotEmpty()) { Text(tr("Add to group")) }
+                    TextButton(onClick = { selecting = false; picked = emptySet() }) { Text(tr("Cancel")) }
+                } else {
+                    Text(tr("{n} channels").replace("{n}", "${all.size}"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (all.size > 1) TextButton(onClick = { selecting = true }) { Text(tr("Select")) }
+                    if (all.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text(tr("Unsubscribe from all"), color = MaterialTheme.colorScheme.error) }
+                }
             }
         }
         if (all.size > 5) item {
@@ -301,9 +310,11 @@ fun ManageSubsScreen(app: AppState) {
         }
         items(subs, key = { it.key }) { (cid, s) ->
             Row(
-                Modifier.fillMaxWidth().clickable { app.go(Screen.Channel(cid, s.name)) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().clickable { if (selecting) picked = if (cid in picked) picked - cid else picked + cid else app.go(Screen.Channel(cid, s.name)) }
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (selecting) Checkbox(cid in picked, onCheckedChange = { on -> picked = if (on) picked + cid else picked - cid })
                 Avatar(s.thumb, 40)
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
                     Text(s.name.ifEmpty { cid }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -311,9 +322,11 @@ fun ManageSubsScreen(app: AppState) {
                     if (inGroups.isNotEmpty()) Text(inGroups, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { sorting = cid }) { Icon(Sym.LibraryAdd.outline, tr("Groups")) }
-                IconButton(onClick = { app.store.subscribe(cid, s.name, s.thumb, false) }) {
-                    Icon(Sym.Close.outline, tr("Unsubscribe"))
+                if (!selecting) {
+                    IconButton(onClick = { sorting = setOf(cid) }) { Icon(Sym.LibraryAdd.outline, tr("Groups")) }
+                    IconButton(onClick = { app.store.subscribe(cid, s.name, s.thumb, false) }) {
+                        Icon(Sym.Close.outline, tr("Unsubscribe"))
+                    }
                 }
             }
         }
@@ -329,7 +342,7 @@ fun ManageSubsScreen(app: AppState) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr("Cancel")) } },
         )
     }
-    sorting?.let { cid -> GroupPicker(app, cid) { sorting = null } }
+    sorting?.let { cids -> GroupPicker(app, cids) { sorting = null; if (selecting) { selecting = false; picked = emptySet() } } }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text(tr("Unsubscribe from all {n} channels?").replace("{n}", "${all.size}")) },
@@ -487,7 +500,7 @@ fun PlaylistsScreen(app: AppState) {
         add(Triple("likes", tr("Liked videos"), lib.likes))
         for ((id, pl) in lib.playlists.entries.sortedByDescending { it.value.updated }) add(Triple(id, pl.title, pl.items))
     }.filter { find.isBlank() || it.second.contains(find.trim(), ignoreCase = true) }
-    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+    LazyVerticalGrid(
         androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (app.desk) 220.dp else 150.dp),
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -682,8 +695,8 @@ fun LocalListScreen(app: AppState, key: String) {
         ListHeader(
             cover = if (app.store.settings.value.hideThumbs) "" else all.firstOrNull()?.thumb ?: "",
             title = title, line = line, enabled = videos.isNotEmpty(),
-            play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
-            shuffle = { videos.shuffled().let { s -> s.firstOrNull()?.let { app.watch(it, s.drop(1)) } } },
+            play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1), title) } },
+            shuffle = { videos.shuffled().let { s -> s.firstOrNull()?.let { app.watch(it, s.drop(1), title) } } },
             panel = panel,
         ) {
             if (all.size > 1) Box {
@@ -742,7 +755,8 @@ fun LocalListScreen(app: AppState, key: String) {
                 if (movable && i > 0) add(tr("Move up") to { app.store.movePlaylistItem(key, i, i - 1) })
                 if (movable && i < videos.size - 1) add(tr("Move down") to { app.store.movePlaylistItem(key, i, i + 1) })
             }
-            VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1)) }
+            // the list from here: the whole of it in the watch page's box (the ones above too), under its name
+            VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
         }
     } }
     if (rename && pl != null) NameDialog(tr("Rename playlist"), pl.title, { rename = false }) { app.store.renamePlaylist(key, it) }
@@ -763,26 +777,28 @@ fun LocalListScreen(app: AppState, key: String) {
 
 /** Ticks the groups a channel is in; a new group can be made right here. */
 @Composable
-private fun GroupPicker(app: AppState, cid: String, dismiss: () -> Unit) {
+private fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var name by remember { mutableStateOf("") }
+    // one channel, or several picked together: a group holds them when it holds all of them
+    fun put(group: String, on: Boolean) { for (c in cids) app.store.setInGroup(group, c, on) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(lib.subs[cid]?.name?.ifEmpty { null } ?: tr("Groups")) },
+        title = { Text(if (cids.size == 1) lib.subs[cids.first()]?.name?.ifEmpty { null } ?: tr("Groups") else tr("{n} channels").replace("{n}", "${cids.size}")) },
         text = {
             Column {
                 for (g in lib.groups) Row(
-                    Modifier.fillMaxWidth().clickable { app.store.setInGroup(g.name, cid, cid !in g.channels) },
+                    Modifier.fillMaxWidth().clickable { put(g.name, !g.channels.containsAll(cids)) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(cid in g.channels, onCheckedChange = { on -> app.store.setInGroup(g.name, cid, on) })
+                    Checkbox(g.channels.containsAll(cids), onCheckedChange = { on -> put(g.name, on) })
                     Text(g.name)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         val n = name.trim()
-                        if (n.isNotEmpty()) { app.store.newGroup(n); app.store.setInGroup(n, cid, true); name = "" }
+                        if (n.isNotEmpty()) { app.store.newGroup(n); put(n, true); name = "" }
                     }) { Text(tr("Add")) }
                 }
             }
@@ -854,39 +870,75 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) = importFiles(app, n
  */
 fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
 
+/** files picked to import, read but not added yet: [from] their names, [lines] what they hold; [answer] adds them or not */
+class ImportAsk(val from: String, val lines: List<String>, val answer: (Boolean) -> Unit)
+
 private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
     app.platform.openTextFiles { files ->
         if (files.isEmpty()) return@openTextFiles done(false)
         // read and merged away from the screen's thread: a big watch history (20,000 entries) froze the app
         // until Android closed it
         app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-        var total: ImportResult? = null
-        val formats = LinkedHashSet<String>()
+        // every file read first, nothing added yet
+        val found = ArrayList<Pair<String, app.tubehaus.data.Imported>>()
         var profile = false
+        var videosNotSubs = false
         for ((name, text) in files) {
             // a taste profile someone exported lands next to the other profiles
             if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
             val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
+            if (p.videosNotSubs) videosNotSubs = true
             if (p.format == null || p.empty) continue
-            val r = Transfer.merge(app.store, p)
-            formats += r.format
-            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
+            found += name to p
         }
-        val t = total
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-        if (t == null) {
-            if (!profile) app.toast(tr("Couldn't find anything to import in this file"))
+        if (found.isEmpty()) {
+            if (!profile) app.toast(tr(if (videosNotSubs) "This file is a list of videos, not subscriptions" else "Couldn't find anything to import in this file"))
             return@withContext done(profile)
         }
-        app.fillSubInfo()
-        app.sync.importedLocally()
-        app.toast(
-            tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
-                .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
-                (if (t.videos > 0 && takeout != null) ", " + tr("{n} videos").replace("{n}", "${t.videos}") else "") +
-                (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
+        // what the files hold, for a yes or no before anything is added: a file read as the wrong kind shows here
+        // (a list of liked videos once came in as subscriptions to their channels)
+        fun n(i: Int) = i.toString()
+        val all = found.map { it.second }
+        val lists = all.flatMap { it.playlists }
+        val lines = listOfNotNull(
+            all.sumOf { it.subs.size }.takeIf { it > 0 }?.let { tr("Subscriptions") + ": " + n(it) },
+            all.sumOf { it.likes.size }.takeIf { it > 0 }?.let { tr("Liked videos") + ": " + n(it) },
+            all.sumOf { it.wl.size }.takeIf { it > 0 }?.let { tr("Watch later") + ": " + n(it) },
+            all.sumOf { it.hist.size }.takeIf { it > 0 }?.let { tr("History") + ": " + tr("{n} videos").replace("{n}", n(it)) },
+            lists.takeIf { it.isNotEmpty() }?.let { l ->
+                tr("Playlists") + ": " + n(l.size) + " · " + tr("{n} videos").replace("{n}", n(l.sumOf { it.second.size })) +
+                    " (" + l.take(3).joinToString(", ") { "“" + it.first + "”" } + (if (l.size > 3) ", …" else "") + ")"
+            },
+            all.sumOf { it.songs.size }.takeIf { it > 0 }?.let { tr("Songs") + ": " + n(it) },
         )
-        done(true)
+        val from = found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
+        app.importAsk = ImportAsk(from, lines) { yes ->
+            app.importAsk = null
+            if (!yes) return@ImportAsk done(profile)
+            app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                var total: ImportResult? = null
+                val formats = LinkedHashSet<String>()
+                for ((_, p) in found) {
+                    val r = Transfer.merge(app.store, p)
+                    formats += r.format
+                    total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
+                }
+                val t = total
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (t == null) return@withContext done(profile)
+                    app.fillSubInfo()
+                    app.sync.importedLocally()
+                    app.toast(
+                        tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
+                            .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
+                            (if (t.videos > 0) ", " + tr("{n} videos").replace("{n}", "${t.videos}") else "") +
+                            (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
+                    )
+                    done(true)
+                }
+            }
+        }
         }
         }
     }

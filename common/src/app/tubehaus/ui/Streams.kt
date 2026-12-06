@@ -36,9 +36,25 @@ object Streams {
     private fun request(scope: CoroutineScope, id: String): Deferred<Stream> = run {
         going[id]?.takeIf { it.isActive }?.let { return it }
         scope.async {
-            try { YouTube.stream(id).also { keep(id, it) } }
+            try { tries(id).also { keep(id, it) } }
             finally { going.remove(id) }
         }.also { going[id] = it }
+    }
+
+    // a failed answer is asked for again (a refused or slow request is often fine the next time); not when
+    // YouTube says the video can't be played here
+    private suspend fun tries(id: String): Stream {
+        var n = 0
+        while (true) {
+            try { return YouTube.stream(id) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                val final = e is app.tubehaus.engine.YtError && e.kind != app.tubehaus.engine.YtError.Kind.NETWORK &&
+                    e.kind != app.tubehaus.engine.YtError.Kind.OTHER
+                if (final || ++n >= 3) throw e
+                kotlinx.coroutines.delay(1_000L * n)
+            }
+        }
     }
 
     /** the streams of [id]: kept, already on the way, or asked for now */

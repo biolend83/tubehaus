@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Playlist
 import app.tubehaus.engine.Video
+import app.tubehaus.engine.song
 import kotlinx.coroutines.launch
 
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
@@ -79,7 +80,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier
     val phone = LocalCompact.current
     val bleed = phone && LocalPlatform.current.touch
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
-        .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue, earlier) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
+        .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue, before = earlier) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
@@ -108,7 +109,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
     Row(
-        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
@@ -144,7 +145,7 @@ fun ChannelRow(c: Channel, app: AppState) {
 @Composable
 fun PlaylistRow(p: Playlist, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title)) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title, p.seed)) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // with thumbnails off the box stays (it carries the video count) but is left plain
         Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
@@ -325,10 +326,17 @@ fun ResumeCard(app: AppState) {
     val v = resumeVideo(app) ?: return
     val p = app.store.lib.state.collectAsState().value.pos[v.id] ?: return
     val phone = LocalCompact.current
+    // left playing as a song (the last song played is this one): it goes on as music, in the Music tab
+    val go = {
+        if (app.store.music.value.recent.firstOrNull()?.id == v.id) {
+            app.playback.playSongs(listOf(v.song()), 0, radio = true, startSec = p[0])
+            app.go(Screen.NowPlaying)
+        } else app.watch(v)
+    }
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
             .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(RoundedCornerShape(18.dp)) { app.watch(v) }.padding(10.dp),
+            .tvClickable(RoundedCornerShape(18.dp)) { go() }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
@@ -338,7 +346,7 @@ fun ResumeCard(app: AppState) {
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            androidx.compose.material3.FilledTonalButton(onClick = { app.watch(v) }, modifier = Modifier.padding(top = 8.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = { go() }, modifier = Modifier.padding(top = 8.dp)) {
                 Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
                 Text(tr("Continue"), Modifier.padding(start = 6.dp))
             }

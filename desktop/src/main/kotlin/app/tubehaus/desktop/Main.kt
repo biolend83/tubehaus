@@ -34,6 +34,12 @@ import app.tubehaus.ui.Screen
 import app.tubehaus.ui.playerKey
 import app.tubehaus.ui.playerSpeedChar
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputSession
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Point
@@ -175,6 +181,17 @@ class DesktopPlatform : Platform {
     // Its size and place too: on Linux some window managers leave a window that left full screen as big as the screen
     // and without its title bar (#260)
     private var beforeFull: Triple<WindowPlacement, DpSize, WindowPosition>? = null
+    /** leaving full screen: waits for the window to be out of it before giving it back its size and maximizing it */
+    private var restoring: javax.swing.Timer? = null
+    /** the window itself is in full screen, whatever its WindowState says (Esc always gets it out) */
+    /** F11: the whole app over the screen, as a browser's F11 does; a video plays in the page as before (#317) */
+    var interfaceFull = false
+        private set
+    fun interfaceFullscreen(on: Boolean) {
+        interfaceFull = on
+        setFullscreen(on)
+    }
+    val windowFullscreen: Boolean get() = (frame as? androidx.compose.ui.awt.ComposeWindow)?.placement == WindowPlacement.Fullscreen
 
     // picture in picture: the window itself becomes a small one at the bottom right, over every other window,
     // with only the video in it (libmpv draws into this window, so the video can't move to another one).
@@ -258,11 +275,15 @@ class DesktopPlatform : Platform {
 
     override fun setFullscreen(on: Boolean) {
         if (endPip() && !on) return
+        // a video out of full screen while F11 has the app full screen: the window stays so
+        if (!on && interfaceFull) return
         // the title bar and borders come off and the window covers the monitor; Java's own full screen keeps the title bar
         val f = frame
         if (f != null && WinFrame.fullscreen(f, on)) return
         val w = window ?: return
         if (on) {
+            // full screen again before the last one was left all the way: that one's maximizing would come after this
+            restoring?.stop(); restoring = null
             if (w.placement != WindowPlacement.Fullscreen) beforeFull = Triple(w.placement, w.size, w.position)
             w.placement = WindowPlacement.Fullscreen
         } else leaveFullscreen()
@@ -270,16 +291,50 @@ class DesktopPlatform : Platform {
 
     /** the window as it was before full screen (the app's or the window manager's own) */
     fun leaveFullscreen() {
+        interfaceFull = false
         val w = window ?: return
-        val (placement, size, position) = beforeFull ?: Triple(WindowPlacement.Floating, DpSize(1280.dp, 800.dp), WindowPosition.PlatformDefault)
+        // not from the app's full screen (the window manager's own, or Esc getting a window out that its state lost
+        // track of): back to maximized when that is what the state says
+        val (placement, size, position) = beforeFull ?: Triple(
+            if (w.placement == WindowPlacement.Maximized) WindowPlacement.Maximized else WindowPlacement.Floating,
+            DpSize(1280.dp, 800.dp), WindowPosition.PlatformDefault)
         beforeFull = null
+        restoring?.stop(); restoring = null
+        if (placement == WindowPlacement.Maximized) {
+            // the window manager kept the window maximized under the full screen: ending just the full screen gives
+            // the maximized window back at once (#133). It used to take two steps through Compose, Floating and then
+            // Maximized, and Compose hands the state to the window once a frame: Maximized could beat Floating, which
+            // left the window full screen over the taskbar while its state said maximized (Esc no longer took it out),
+            // or the window manager's answer to Floating came after Maximized and undid it (KDE). Compose's own
+            // switch for full screen, so its record of it stays right
+            val layer = skiaLayer(frame)
+            if (layer != null) layer.fullscreen = false
+            else frame?.let { f -> f.graphicsConfiguration.device.let { d -> if (d.fullScreenWindow === f) d.fullScreenWindow = null } }
+            w.placement = WindowPlacement.Maximized
+            return
+        }
         w.placement = WindowPlacement.Floating
-        // a moment later, once the window manager has the window back: its size and place again, then maximized if it was
-        java.awt.EventQueue.invokeLater {
+        // then its size and place again, once the window is out of full screen (Compose hands the placement to the
+        // window once a frame; on Linux some window managers leave the window as big as the screen, #260)
+        var waited = 0
+        val t = javax.swing.Timer(16, null)
+        t.addActionListener {
+            // up to a second; a window that left full screen some other way goes on at once
+            if (windowFullscreen && ++waited < 60) return@addActionListener
+            t.stop()
+            if (restoring === t) restoring = null
             w.size = size
             if (position is WindowPosition.Absolute) w.position = position
-            if (placement == WindowPlacement.Maximized) w.placement = placement
         }
+        restoring = t
+        t.start()
+    }
+
+    /** the layer Compose draws the window into; its full screen switch is the one Compose's Fullscreen placement uses */
+    private fun skiaLayer(c: java.awt.Component?): org.jetbrains.skiko.SkiaLayer? = when (c) {
+        is org.jetbrains.skiko.SkiaLayer -> c
+        is java.awt.Container -> c.components.firstNotNullOfOrNull { skiaLayer(it) }
+        else -> null
     }
 
     override fun titleBar(background: androidx.compose.ui.graphics.Color) {
@@ -425,11 +480,19 @@ private fun startApp() {
             for (x in extras) x.state.playback.close()
             state.playback.close()
             state.store.flush()
+            // nothing more is written from here: a TubeHaus opened again right away starts as usual, instead of
+            // asking this one, on its way out, to show its window
+            SingleInstance.release()
+            // the windows go at once. mpv takes a second or two to let go of its threads below (it waits for its audio
+            // output and the stream it reads), and the window stood on screen, frozen, all that time
+            for (x in extras) x.platform.frame?.isVisible = false
+            platform.frame?.isVisible = false
             // mpv lets go of its threads and the video drivers off the window's thread, a few seconds at most:
             // on Linux it could hold the window for 20 s and then crash while the window still drew (#212)
             val players = extras.map { it.platform.mpv } + platform.mpv
             Thread { for (m in players) runCatching { m.shutdown() } }.apply { isDaemon = true; start() }.join(4000)
             Thread { Thread.sleep(6000); Runtime.getRuntime().halt(0) }.apply { isDaemon = true; start() }
+            exitWatch()
             exitApplication()
         }
         // Settings → System → Always on top
@@ -473,20 +536,65 @@ private fun startApp() {
             x.platform.window = xs
             AppWindow(x.state, x.platform, xs, x.video.title.ifEmpty { "TubeHaus" }, onQuit = quit) {
                 x.state.playback.close()
-                x.platform.mpv.shutdown()
-                extras.remove(x)
+                // gone at once; its player lets go behind it (a second or two, which held every window still), and
+                // only then the window it draws into
+                x.platform.frame?.isVisible = false
+                Thread { runCatching { x.platform.mpv.shutdown() }; java.awt.EventQueue.invokeLater { extras.remove(x) } }
+                    .apply { isDaemon = true; start() }
             }
             androidx.compose.runtime.LaunchedEffect(x) { x.state.watch(x.video, x.queue) }
         }
     }
 }
 
+/**
+ * Linux: the process ends within 5 s from here, everything being saved and the players gone. Now and then (about one
+ * close in thirty) the exit itself hung for good: Java's X11 thread, given an X error for a window being taken down,
+ * waited for Java while holding Xlib's lock, as Java stopped for the exit; and the exit, running libGLX's clean-up,
+ * waited for that lock. The process stayed in the background with all its memory, and the watchdog above, a Java
+ * thread, was stopped with the rest of Java. So the one that ends it is outside: a shell that waits 5 s and kills
+ * this process if it is still there (the same process: its start time is checked, not only its number). A normal
+ * exit is untouched, Java's shutdown hooks included, and finds the shell nothing to do.
+ */
+private fun exitWatch() {
+    if (System.getProperty("os.name") != "Linux") return
+    runCatching {
+        val pid = ProcessHandle.current().pid()
+        // /proc/<pid>/stat: field 22 is the start time; the name before it, in brackets, may hold spaces
+        val start = File("/proc/self/stat").readText().substringAfterLast(") ").split(" ")[19]
+        val check = "s=\$(cat /proc/$pid/stat 2>/dev/null) || exit 0; s=\${s##*) }; set -- \$s; [ \"\${20}\" = $start ] && kill -9 $pid"
+        ProcessBuilder("sh", "-c", "sleep 5; $check").redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    }
+}
+
 /** another window: its own player and page, the first window's library */
 private class Extra(val platform: DesktopPlatform, val state: AppState, val video: app.tubehaus.engine.Video, val queue: List<app.tubehaus.engine.Video>)
+
+/**
+ * Whether a text box has the keyboard. Compose opens a text input session for the focused text box, and every
+ * session of the window passes through here ([InterceptPlatformTextInput] around the window's content). The
+ * window's onPreviewKeyEvent sees each key before the box does, so while a session is open it leaves letters,
+ * Space, the arrows and Esc to the box instead of taking them as the player's keys or Back.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private class TypingKeys : PlatformTextInputInterceptor {
+    private val open = java.util.concurrent.atomic.AtomicInteger()
+    /** the window's focus, for Esc to leave a text box that doesn't take Esc itself */
+    var focus: FocusManager? = null
+    val typing get() = open.get() > 0
+
+    override suspend fun interceptStartInputMethod(request: PlatformTextInputMethodRequest, nextHandler: PlatformTextInputSession): Nothing {
+        // a box taking over from another can open its session before the other's has closed: count them
+        open.incrementAndGet()
+        try { nextHandler.startInputMethod(request) } finally { open.decrementAndGet() }
+    }
+}
 
 /** one window of the app: [state]'s pages, the keys and the mouse's side buttons */
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onQuit: () -> Unit, onClose: () -> Unit) {
+        val keys = androidx.compose.runtime.remember { TypingKeys() }
         Window(
             // the close button of picture in picture only closes it: the window comes back as it was
             onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
@@ -501,10 +609,14 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 else when (e.key) {
                     // Esc leaves the window's own full screen too (macOS's green button) before it goes back
                     // the TV layout (TUBEHAUS_TV) takes Esc as the remote's Back, and the arrows itself
-                    Key.Escape -> if (platform.tv) false else if (!state.fullscreen && ws.placement == WindowPlacement.Fullscreen) {
+                    Key.Escape -> if (platform.tv) false else if (!state.fullscreen && platform.interfaceFull) {
+                        platform.interfaceFullscreen(false); true
+                    } else if (!state.fullscreen && (ws.placement == WindowPlacement.Fullscreen || platform.windowFullscreen)) {
                         platform.leaveFullscreen(); true
-                    } else state.back()
-                    Key.F11 -> { state.setFull(!state.fullscreen); true }
+                    // in a text box Esc is the box's (the search box closes its suggestions); onKeyEvent then leaves the box
+                    } else if (keys.typing) false else state.back()
+                    // F11 is the app's full screen, F (or the player's button) the video's (#317)
+                    Key.F11 -> { if (state.fullscreen) state.setFull(false) else platform.interfaceFullscreen(!platform.interfaceFull); true }
                     Key.F5 -> { state.reload.value++; true }
                     // back and forward as in a browser: Alt+Left/Right, on a Mac also Cmd+[ and Cmd+]
                     Key.DirectionLeft, Key.DirectionRight, Key.LeftBracket, Key.RightBracket -> {
@@ -513,6 +625,8 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                         when {
                             !platform.tv && (if (arrow) e.isAltPressed else e.isMetaPressed) -> { if (back) state.back() else state.forward(); true }
                             platform.tv -> false
+                            // in a text box the arrows move the cursor
+                            keys.typing -> false
                             state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
                             state.fullscreen || state.current is Screen.Watch -> playerKey(state, e.key)
                             else -> false
@@ -521,6 +635,8 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     // the player's keys (space, arrows, J/K/L, F, M) where a video is on screen
                     else -> when {
                         platform.tv -> false
+                        // in a text box, Space, F, M, K... are typing
+                        keys.typing -> false
                         state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
                         state.fullscreen || state.current is Screen.Watch ->
                             // < and > by the character (an AZERTY or AltGr layout puts them elsewhere), then the keys by place
@@ -534,7 +650,11 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
             // so in a text box it still moves the cursor, and on the watch page it still seeks to the start
             onKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown && (e.key == Key.MoveHome || e.key == Key.Home) && !platform.tv &&
-                    !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true } else false
+                    !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true }
+                // Esc that the text box didn't take: leave the box (the next Esc goes back)
+                else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && keys.typing && !platform.tv) {
+                    keys.focus?.clearFocus(force = true); true
+                } else false
             },
         ) {
             MacMenuBar(state, platform, ws, onQuit, onClose)
@@ -556,19 +676,23 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
                 WinFrame.darkTitleBar(window)
             }
-            // the mouse's side buttons go back and forward
+            keys.focus = LocalFocusManager.current
+            // every text box's input session passes through [keys], so the keys above know when one has the keyboard
             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-            androidx.compose.foundation.layout.Box(
-                androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
-                    // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278)
-                    val linux = System.getProperty("os.name").orEmpty().startsWith("Linux")
-                    when {
-                        ev.button == PointerButton.Back || linux && ev.button?.index == 5 -> { state.back(); ev.changes.forEach { it.consume() } }
-                        ev.button == PointerButton.Forward || linux && ev.button?.index == 6 -> { state.forward(); ev.changes.forEach { it.consume() } }
-                        else -> {}
-                    }
-                },
-            ) { App(state) }
+            InterceptPlatformTextInput(keys) {
+                // the mouse's side buttons go back and forward
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
+                        // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278)
+                        val linux = System.getProperty("os.name").orEmpty().startsWith("Linux")
+                        when {
+                            ev.button == PointerButton.Back || linux && ev.button?.index == 5 -> { state.back(); ev.changes.forEach { it.consume() } }
+                            ev.button == PointerButton.Forward || linux && ev.button?.index == 6 -> { state.forward(); ev.changes.forEach { it.consume() } }
+                            else -> {}
+                        }
+                    },
+                ) { App(state) }
+            }
         }
 }
 

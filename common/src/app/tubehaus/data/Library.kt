@@ -96,6 +96,11 @@ data class Settings(
     val maxHeight: Int = 1080,
     val maxHeightMobileData: Int = 480,
     val autoplay: Boolean = true,
+    /** Next and Previous by a video's chapters (an album's tracks): Next twice within [chapterDoubleMs] goes on to the
+     *  next video; Previous more than [chapterBackMs] into a chapter goes back to its start, nearer it to the one before */
+    val chapterSkip: Boolean = false,
+    val chapterDoubleMs: Int = 500,
+    val chapterBackMs: Int = 4000,
     val captions: Boolean = false,
     val captionLang: String = "",
     /** captions: text size in % (50..200), the box behind them in % opacity (0 = no box, an outline instead),
@@ -114,6 +119,9 @@ data class Settings(
     val hideMusicTab: Boolean = false,
     val hideCastButton: Boolean = false,
     val hideLogo: Boolean = false,
+    /** the opening animation (the house and the name, about two seconds over the page) is left out: the app opens
+     *  straight on its page */
+    val noIntro: Boolean = false,
     /** the computer: pages added to the side menu below its tabs, in RAIL_EXTRAS' order ("wl", "history", ...) */
     val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
@@ -222,7 +230,7 @@ data class Settings(
     /** phones: the bottom tabs slide away while scrolling down and come back scrolling up */
     val autoHideNav: Boolean = true,
     /** phones: the mini player floats over the page as the video alone (YouTube's), instead of the bar above the tabs */
-    val miniFloat: Boolean = false,
+    val miniFloat: Boolean = true,
     /** the floating mini player's width in dp (0 = its usual size), set by pulling its corner or a pinch */
     val miniWidth: Int = 0,
     /** the floating mini player shows the title and buttons under the video; off: the video alone, buttons on it */
@@ -259,6 +267,8 @@ data class Settings(
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */
     val ambient: Boolean = true,
+    /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
+    val noNeon: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
     /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
@@ -269,6 +279,8 @@ data class Settings(
     /** SponsorBlock: the parts people marked in videos; the kinds in [sponsorCats] are skipped by themselves */
     val sponsor: Boolean = true,
     val sponsorCats: List<String> = listOf("sponsor", "selfpromo", "interaction"),
+    /** the kinds not shown at all: no skip button, no mark on the seek bar (#316) */
+    val sponsorIgnore: List<String> = emptyList(),
     val checkedAt: Long = 0,
     val skipVersion: String = "",
     /** the version last opened: when the app opens on a newer one, it shows what's new */

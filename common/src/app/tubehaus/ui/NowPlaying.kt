@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -671,7 +669,8 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
                 busy = true
                 app.scope.launch {
                     try {
-                        val page = YouTube.playlist(id)
+                        // a Mix's link (watch?v=…&list=RD…) carries the video YouTube makes it from
+                        val page = YouTube.playlist(id, Regex("[?&]v=([\\w-]{11})").find(t)?.groupValues?.get(1) ?: "")
                         val all = ArrayList<app.tubehaus.engine.Video>(page.items.items.filterIsInstance<app.tubehaus.engine.Video>())
                         var next = page.items.next
                         // a long list comes in pages: up to 1000 songs

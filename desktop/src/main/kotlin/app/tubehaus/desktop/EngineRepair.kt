@@ -67,11 +67,12 @@ fun main(): Unit = runBlocking<Unit> {
     // the same name can come from several places: the file's own entry first, then the newest definition
     val candidates = LinkedHashMap<String, Probe>()
     fun add(c: Client, source: String) {
+        if (c.name == "ANDROID_VR") return  // its streams stop a minute in: never put back
         val k = c.name + " " + c.version
         if (candidates.values.none { it.client.name == c.name && it.client.version == c.version }) candidates[k] = Probe(c, source)
     }
     current.forEach { add(it, "clients.json") }
-    listOf(Clients.VISIONOS, Clients.ANDROID_VR).forEach { add(it, "built in") }
+    listOf(Clients.VISIONOS, Clients.IOS_PRODUCER).forEach { add(it, "built in") }
     val upstream = runCatching { upstreamClients() }.getOrElse { println("upstream definitions not read: $it"); emptyList() }
     upstream.forEach { add(it, "upstream") }
     runCatching { upstreamJsClients() }.getOrElse { println("second upstream list not read: $it"); emptyList() }.forEach { add(it, "upstream 2") }

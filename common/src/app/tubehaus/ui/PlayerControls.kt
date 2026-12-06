@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.layout
@@ -141,7 +140,7 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         // Shift + / (that is ?): the list of keys
         Key.Slash -> { if (app.platform.touch || app.platform.tv) return false; app.playback.keysHelp = true; return true }
         // YouTube's: Shift+N the next video, Shift+P the one before, < and > the speed
-        Key.N -> { if (app.playback.next != null || app.playback.music) app.playback.skipNext() else return false; return true }
+        Key.N -> { if (app.playback.canNext || app.playback.music) app.playback.skipNext() else return false; return true }
         Key.P -> { app.playback.previous(); return true }
         Key.Comma -> { speedStep(-1); return true }
         Key.Period -> { speedStep(1); return true }
@@ -174,7 +173,7 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         Key.MediaPause -> player.pause()
         Key.MediaFastForward -> seekBy(10)
         Key.MediaRewind -> seekBy(-10)
-        Key.MediaNext -> if (app.playback.next != null) app.playback.skipNext() else return false
+        Key.MediaNext -> if (app.playback.canNext) app.playback.skipNext() else return false
         else -> return false
     }
     return true
@@ -273,7 +272,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         when (key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
                 !fullscreen -> app.setFull(true)
-                st.ended -> if (app.playback.next != null) app.playback.skipNext() else { player.seekTo(0); player.play() }
+                st.ended -> if (app.playback.next != null) app.playback.nextVideo() else { player.seekTo(0); player.play() }
                 else -> toggle()
             }
             Key.DirectionLeft, Key.DirectionRight -> {
@@ -724,7 +723,7 @@ private fun TouchOverlay(
                 }
                 poke()
             }
-            SkipButton(Sym.SkipNext.fill, tr("Next"), enabled = app.playback.next != null) { app.playback.skipNext() }
+            SkipButton(Sym.SkipNext.fill, tr("Next"), enabled = app.playback.canNext) { app.playback.skipNext() }
         }
         // bottom: time, full screen, seek bar
         Column(
@@ -910,8 +909,9 @@ private fun MouseOverlay(
         }
         if (st.ended) {
             Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                SkipButton(Sym.SkipPrevious.fill, tr("Previous")) { app.playback.previous() }
                 PlayButton(st) { player.seekTo(0); player.play() }
-                if (app.playback.next != null) SkipButton(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
+                if (app.playback.canNext) SkipButton(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
             }
         }
         // bottom: seek bar, then the buttons
@@ -925,11 +925,13 @@ private fun MouseOverlay(
         ) {
             SeekBar(app, st, dragging, onDrag) { f -> player.seekTo((f * st.durationMs).toLong()); onDragEnd() }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // Previous, left of Pause as on the phone: the chapter before (Settings → Player), else the start
+                Bar(Sym.SkipPrevious.fill, tr("Previous")) { app.playback.previous() }
                 Bar(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"),
                     playFocus?.let { Modifier.focusRequester(it) } ?: Modifier) {
                     if (st.ended) { player.seekTo(0); player.play() } else if (st.playing) player.pause() else player.play()
                 }
-                if (app.playback.next != null) Bar(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
+                if (app.playback.canNext) Bar(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
                 if (player.hasVolume) Volume(app, st)
                 Spacer(Modifier.width(8.dp))
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }

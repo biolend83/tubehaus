@@ -28,9 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -101,7 +99,10 @@ fun WatchScreen(app: AppState) {
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
     // TV: the video plays on this page, beside what's next; OK on the video fills the screen
     // and Back comes back here (it used to fill the screen by itself, which got in the way)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // which list the mouse wheel moves: the list box or the page (WheelLatch)
+    val latch = remember { WheelLatch() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWheelLatch provides latch) {
+    BoxWithConstraints(Modifier.fillMaxSize().wheelLatch(latch)) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
         if (LocalLook.current == 3 && !app.platform.tv) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         val tablet = app.platform.touch
@@ -267,6 +268,7 @@ fun WatchScreen(app: AppState) {
                 }
             }
         }
+    }
     }
 }
 

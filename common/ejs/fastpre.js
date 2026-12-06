@@ -164,7 +164,7 @@ if (typeof jsc === "function" && !jsc.thFast) jsc = (function (full) {
     var pre; try { pre = thFastPre(input.player, full, meriyah); } catch (e) { return null; }
     if (!pre) return null;
     var reqs = input.requests && input.requests.length ? input.requests : [{ type: "n", challenges: ["thFastPreTest"] }];
-    var r = full({ type: "preprocessed", preprocessed_player: pre, requests: reqs });
+    var r; try { r = full({ type: "preprocessed", preprocessed_player: pre, requests: reqs }); } catch (e) { return null; }
     if (!r || r.type !== "result" || r.responses.some(function (x) { return x.type !== "result"; })) return null;
     if (reqs !== input.requests) r.responses = [];
     if (input.output_preprocessed) r.preprocessed_player = pre;

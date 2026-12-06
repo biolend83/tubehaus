@@ -56,6 +56,12 @@ class WebSabr(private val context: Context) : SabrHost {
                     Sabr.piece(o["run"]?.jsonPrimitive?.intOrNull ?: return, o["at"]?.jsonPrimitive?.longOrNull ?: return,
                         o["init"]?.jsonPrimitive?.booleanOrNull == true, o["ms"]?.jsonPrimitive?.longOrNull ?: -1, data)
                 }
+                "seg" -> {
+                    val data = Base64.decode(o["data"]?.jsonPrimitive?.content ?: return, Base64.DEFAULT)
+                    SabrPlay.seg(o["sid"]?.jsonPrimitive?.intOrNull ?: return, o["a"]?.jsonPrimitive?.booleanOrNull == true, o["ep"]?.jsonPrimitive?.intOrNull ?: return, data)
+                }
+                "eos" -> SabrPlay.eos(o["sid"]?.jsonPrimitive?.intOrNull ?: return, o["a"]?.jsonPrimitive?.booleanOrNull == true, o["ep"]?.jsonPrimitive?.intOrNull ?: return)
+                "serr" -> SabrPlay.fail(o["sid"]?.jsonPrimitive?.intOrNull ?: return, o["error"]?.jsonPrimitive?.content)
                 "end" -> Sabr.end(o["run"]?.jsonPrimitive?.intOrNull ?: return, o["bad"]?.jsonPrimitive?.booleanOrNull == true,
                     o["error"]?.jsonPrimitive?.content)
                 "reply" -> replies.remove(o["id"]?.jsonPrimitive?.intOrNull ?: return)?.complete(o["r"]?.jsonPrimitive?.content)
@@ -95,7 +101,7 @@ class WebSabr(private val context: Context) : SabrHost {
                         if (web === view) {
                             web = null
                             replies.values.forEach { it.complete(null) }; replies.clear()
-                            Sabr.hostGone()
+                            Sabr.hostGone(); SabrPlay.hostGone()
                         }
                         runCatching { view?.destroy() }
                         return true
@@ -129,6 +135,10 @@ class WebSabr(private val context: Context) : SabrHost {
         val n = ((b[0].toInt() and 0xff) shl 24) or ((b[1].toInt() and 0xff) shl 16) or ((b[2].toInt() and 0xff) shl 8) or (b[3].toInt() and 0xff)
         if (n <= 0 || 4 + n > b.size) return
         val o = runCatching { Json.parseToJsonElement(String(b, 4, n, Charsets.UTF_8)).jsonObject }.getOrNull() ?: return
+        if (o["t"]?.jsonPrimitive?.content == "seg") {
+            SabrPlay.seg(o["sid"]?.jsonPrimitive?.intOrNull ?: return, o["a"]?.jsonPrimitive?.booleanOrNull == true, o["ep"]?.jsonPrimitive?.intOrNull ?: return, b.copyOfRange(4 + n, b.size))
+            return
+        }
         Sabr.piece(o["run"]?.jsonPrimitive?.intOrNull ?: return, o["at"]?.jsonPrimitive?.longOrNull ?: return,
             o["init"]?.jsonPrimitive?.booleanOrNull == true, o["ms"]?.jsonPrimitive?.longOrNull ?: -1, b.copyOfRange(4 + n, b.size))
     }
@@ -152,7 +162,7 @@ class WebSabr(private val context: Context) : SabrHost {
             web = null
             replies.values.forEach { it.complete(null) }; replies.clear()
             w.destroy()
-            Sabr.hostGone()
+            Sabr.hostGone(); SabrPlay.hostGone()
         }
     }
     private fun used() { lastUse = System.currentTimeMillis() }
@@ -180,5 +190,11 @@ class WebSabr(private val context: Context) : SabrHost {
     override fun allow(run: Int, upTo: Long) = js("__thSabr.allow($run,$upTo)")
     override fun stop(run: Int) = js("__thSabr.stop($run)")
     override val live get() = true
+    // the app's player (see SabrPlay)
+    fun playOpen(sid: Int, id: String, ai: Int, vi: Int, startMs: Long) = js("__thSabr.playOpen($sid,${q(id)},$ai,$vi,$startMs)")
+    fun playSeek(sid: Int, audio: Boolean, ms: Long, ep: Int, fresh: Boolean) = js("__thSabr.playSeek($sid,$audio,$ms,$ep,$fresh)")
+    fun playHead(sid: Int, ms: Long) = js("__thSabr.playHead($sid,$ms)")
+    fun playTracks(sid: Int, audioOnly: Boolean, ep: Int) = js("__thSabr.playTracks($sid,$audioOnly,$ep)")
+    fun playClose(sid: Int) = js("__thSabr.playClose($sid)")
     override fun startLive(runV: Int, runA: Int, id: String, index: Int) = js("__thSabr.liveStart($runV,$runA,${q(id)},$index)")
 }
