@@ -759,6 +759,25 @@ docker compose up -d --remove-orphans   # add --build if you build the TubeHaus 
 
 Your library and the WARP registration live in Docker volumes, so they survive updates.
 
+**`git pull` says "Your local changes to the following files would be overwritten: docker-compose.yml"?** Your
+changes belong in a file of your own that updates never touch: `docker-compose.override.yml` next to it (Docker
+Compose reads it on its own, and git ignores it). Move them there, then put the original back and update:
+
+```sh
+git diff docker-compose.yml > my-changes.diff   # a copy of what you changed, to redo in the override file
+git checkout docker-compose.yml
+git pull
+```
+
+An override file holds only what differs, e.g. another port for Caddy:
+
+```yaml
+services:
+  caddy:
+    ports: !override
+      - "8080:80"
+```
+
 **From 1.5 or older to 1.6:** the server now asks YouTube itself, so Invidious, invidious-companion and
 PostgreSQL are gone from `docker-compose.yml`. `--remove-orphans` above stops their old containers. Then, if you
 like, delete what they left: `docker volume rm tubehaus_postgres-data tubehaus_companion-cache` (the names start

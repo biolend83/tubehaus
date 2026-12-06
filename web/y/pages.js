@@ -140,6 +140,11 @@ export async function topicShelves(box, key, alive) {
 const MUSIC_TITLE = /official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm\/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio\]|뮤직\s*비디오|[[(]가사|歌詞|リリック/i;
 const isMusic = (v) => / - Topic$/.test(v.author) || /vevo/i.test(v.author) || /vevo/i.test(v.authorId) || MUSIC_TITLE.test(v.title);
 
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
 async function homeMix() {
   const S = settings, wantRel = S.homeRelated !== false, wantTrend = S.homeTrending !== false;
   const trendP = wantTrend ? api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 }).catch(() => []) : Promise.resolve([]);
@@ -163,7 +168,9 @@ async function homeMix() {
   const pools = [
     feedItems.filter((v) => Date.now() / 1000 - v.published < 7 * 86400),
     ...rel,
-    norm(trendVal || []),
+    // popular videos in a new order each time: without subscriptions or history (a guest) they are most of
+    // Home, which otherwise looked the same on every visit (Discord: "the home page never updates for guests")
+    shuffle(norm(trendVal || [])),
     feedItems.filter((v) => Date.now() / 1000 - v.published >= 7 * 86400),
   ].map((p) => p.filter((v) => !watched.has(v.id)));
   if (S.homeMusic === false) {
