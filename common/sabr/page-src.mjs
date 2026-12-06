@@ -13,10 +13,14 @@ import { BotGuardClient } from "bgutils-js/botguard";
 import { WebPoMinter } from "bgutils-js/webpo";
 import { getHeaders, buildURL, parseLooseJSON } from "bgutils-js/utils";
 import { SabrStream } from "googlevideo/sabr-stream";
-import { buildSabrFormat } from "googlevideo/utils";
+import { buildSabrFormat, decodePart, concatenateChunks, buildMediaCapabilities, base64ToU8, getStartMs, getDurationMs } from "googlevideo/utils";
+import { UmpReader } from "googlevideo/ump";
+import { VideoPlaybackAbrRequest, UMPPartId, SabrError, FormatInitializationMetadata, MediaHeader, NextRequestPolicy, SabrRedirect, SabrSeek,
+  SabrContextUpdate, SabrContextWritePolicy, SabrContextSendingPolicy, StreamProtectionStatus } from "googlevideo/protos";
 
 const send = (o) => { try { window.__thHost(JSON.stringify(o)); } catch (e) { /* host gone */ } };
 const sessions = new Map();     // video id -> {at, d, sabrUrl, ustreamer, ver}
+const forbidden = new Map();    // video id -> how often its address was turned down (403): solved another way next time
 const runs = new Map();         // run id -> {stream, allow, gate}
 const allows = new Map(), stopped = new Set();   // what the app said before a run had started
 let minter = null, minting = null;
@@ -150,16 +154,18 @@ async function solveWith(url, jsUrl) {
   u.searchParams.set("n", ans);
   return u.toString();
 }
-// the TV player first: since 2026-11 YouTube's main web player can't be solved outside a browser
-// (yt-dlp too: "a.addOnDisposeCallback is not a function"), its TV player still can; then the page's own
-async function solveN(url, jsUrl) {
+// the page's own player first: an address's n only comes right with the player variant it was made for (the same
+// version's variants can differ in their signature timestamp, "tcl" ones have 8 digits, and then answer differently;
+// yt-dlp #18135). Its other variants only when that one can't be solved.
+async function solveN(url, jsUrl, turn = 0) {
   const id = (jsUrl || "").match(/\/s\/player\/(\w+)\//)?.[1];
   if (!id) return await solveWith(url, jsUrl);
-  try { return await solveWith(url, `/s/player/${id}/tv-player-ias.vflset/tv-player-ias.js`); } catch (e) {
-    try { return await solveWith(url, jsUrl); } catch (e2) {
-      return await solveWith(url, `/s/player/${id}/player_ias.vflset/en_US/base.js`);
-    }
-  }
+  const ways = [jsUrl, `/s/player/${id}/tv-player-ias.vflset/tv-player-ias.js`, `/s/player/${id}/player_ias.vflset/en_US/base.js`];
+  // an address YouTube turned down: the next player first
+  for (let i = 0; i < turn % 3; i++) ways.push(ways.shift());
+  let err;
+  for (const w of ways) { try { return await solveWith(url, w); } catch (e) { err = e; } }
+  throw err;
 }
 
 async function session(vid, hl, gl) {
@@ -174,7 +180,7 @@ async function session(vid, hl, gl) {
   const ustreamer = d.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
   const out = { at: Date.now(), d, ver: cfg("INNERTUBE_CLIENT_VERSION") };
   if (d.playabilityStatus?.status === "OK" && sd.serverAbrStreamingUrl && ustreamer) {
-    out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1]);
+    out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1], forbidden.get(vid) || 0);
     out.ustreamer = ustreamer;
   }
   sessions.set(vid, out);
@@ -206,7 +212,333 @@ function sendPiece(o, u8) {
 }
 const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 
+// ------------------------------------------------------------------ one conversation per video (the app's player)
+// Picture and sound of a video in one SABR conversation, as YouTube's own player keeps it: the request says where
+// the player is (playerTimeMs) and what it holds (bufferedRanges), and is sent again when what is held ahead runs
+// short of what the server asked for (NextRequestPolicy), or when it wants to hear from us. A seek is the same
+// conversation told the new place; what came for the old place is dropped by its number (epoch).
+// Segments go to the host as {t:"seg", sid, a(audio), ep, init} with their bytes; {t:"eos", sid, a, ep} when a
+// track has all its segments; {t:"serr", sid, error} when the conversation is over for good.
+const plays = new Map();   // sid -> conversation
+const keyOf = (x) => `${x.itag ?? x.formatId?.itag ?? ""}:${x.xtags ?? x.formatId?.xtags ?? ""}`;
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+async function inflate(u8, kind) {
+  if (!kind) return u8;
+  // 1 gzip, 2 brotli: as the browser can
+  const fmt = kind === 1 ? "gzip" : kind === 2 ? "brotli" : null;
+  if (!fmt || typeof DecompressionStream === "undefined") throw new Error("compressed segment " + kind);
+  return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream(fmt))).arrayBuffer());
+}
+
+function playOpen(sid, vid, ai, vi, startMs) {
+  const P = {
+    sid, vid, ai, vi, closed: false, playhead: Math.max(0, startMs | 0), seekAt: Date.now(), startAt: Date.now(),
+    audioOnly: vi < 0, ep: [0, 0], ranges: [[], []], have: [new Set(), new Set()], initSent: [false, false], ended: [false, false],
+    lastSeq: [0, 0], inited: new Map(), ctx: new Map(), active: new Set(), cookie: undefined, policy: undefined, rn: 0,
+    pot: undefined, minter: null, refused: 0, reloads: 0, fails: 0, wake: null, ctl: null, lastReq: 0, seeking: false,
+  };
+  plays.set(sid, P);
+  playLoop(P).catch((e) => { if (!P.closed) send({ t: "serr", sid, error: String(e?.message || e).slice(0, 200) }); plays.delete(sid); });
+  return "ok";
+}
+
+function wake(P) { const w = P.wake; P.wake = null; w?.(); }
+
+async function playSetup(P, fresh) {
+  if (fresh && sessions.get(P.vid) === P.s) sessions.delete(P.vid);
+  const s = await session(P.vid);
+  if (!s.sabrUrl) throw new Error("no SABR address");
+  const raw = s.d.streamingData.adaptiveFormats;
+  const formats = raw.map(buildSabrFormat);
+  // the same formats in the new answer (a reload): by itag and xtags
+  const pick = (i, old) => old ? formats.find((f) => keyOf(f) === keyOf(old)) || formats[i] : formats[i];
+  const af = pick(P.ai, P.af), vf = P.vi >= 0 ? pick(P.vi, P.vf) : undefined;
+  if (!af || (P.vi >= 0 && !vf)) throw new Error("no such format");
+  P.s = s; P.af = af; P.vf = vf; P.url = new URL(s.sabrUrl); P.ustreamer = base64ToU8(s.ustreamer);
+}
+
+async function playToken(P, fresh) {
+  if (fresh && P.minter) { P.minter.good = false; turnedDown(P.minter); }
+  const m = await getMinter();
+  P.minter = m;
+  P.pot = base64ToU8(await m.m.mintAsWebsafeString(P.vid));
+}
+
+/** how much both tracks hold past the playhead */
+const soundOnly = (P) => P.vi < 0 || (P.audioOnly && P.initSent[1]);
+function ahead(P) {
+  const end = (t) => { let e = -1; for (const r of P.ranges[t]) if (r.ms <= P.playhead + 1500 && r.end > e) e = r.end; return e; };
+  const a = P.ended[0] ? Infinity : end(0);
+  if (soundOnly(P)) return a - P.playhead;
+  const v = P.ended[1] ? Infinity : end(1);
+  return Math.min(a, v) - P.playhead;
+}
+
+async function playLoop(P) {
+  await playSetup(P, false);
+  await playToken(P, false);
+  getMinter().catch(() => {});
+  while (!P.closed) {
+    const pol = P.policy || {};
+    const target = Math.max(5000, Math.min(pol.targetAudioReadaheadMs || 0, soundOnly(P) ? Infinity : pol.targetVideoReadaheadMs || 0) || 0);
+    const gap = pol.maxTimeSinceLastRequestMs > 0 ? pol.maxTimeSinceLastRequestMs : 8000;
+    const done = P.ended[0] && (soundOnly(P) || P.ended[1]);
+    const due = Date.now() - P.lastReq >= gap;
+    if (P.lastReq && (done || (!due && ahead(P) >= target))) {
+      await new Promise((ok) => { P.wake = ok; setTimeout(ok, 250); });
+      continue;
+    }
+    if (P.seeking) { P.seeking = false; await sleep(40); }   // both tracks' seeks, as one request
+    const back = pol.backoffTimeMs || 0;
+    if (back > 0) { P.policy = { ...pol, backoffTimeMs: 0 }; await sleep(back); continue; }
+    try {
+      await playRequest(P);
+      P.fails = 0;
+    } catch (e) {
+      if (P.closed) break;
+      // a seek (or the app's sound-only switch) stopped it: the next one at once, nothing failed
+      if (P.lastReq === 0) continue;
+      send({ t: "log", run: P.sid, msg: "request failed: " + String(e?.message || e).slice(0, 200) });
+      if (++P.fails >= 6) throw e;
+      await sleep(Math.min(5000, 500 * 2 ** (P.fails - 1)));
+    }
+  }
+}
+
+function abrRanges(P) {
+  const out = [];
+  for (const t of soundOnly(P) ? [0] : [0, 1]) {
+    const f = t ? P.vf : P.af;
+    if (!P.inited.has(keyOf(f))) continue;
+    for (const r of P.ranges[t]) {
+      out.push({ formatId: P.inited.get(keyOf(f)), startTimeMs: String(r.ms), durationMs: String(Math.max(0, r.end - r.ms)),
+        startSegmentIndex: r.s, endSegmentIndex: r.e, timeRange: { startTicks: String(r.ms), durationTicks: String(Math.max(0, r.end - r.ms)), timescale: 1000 } });
+    }
+  }
+  return out;
+}
+
+function addRange(P, t, seq, ms, end) {
+  const rs = P.ranges[t];
+  for (const r of rs) {
+    if (seq >= r.s && seq <= r.e) return;
+    if (seq === r.e + 1) { r.e = seq; r.end = Math.max(r.end, end); merge(rs); return; }
+    if (seq === r.s - 1) { r.s = seq; r.ms = Math.min(r.ms, ms); merge(rs); return; }
+  }
+  rs.push({ s: seq, e: seq, ms, end });
+  rs.sort((a, b) => a.s - b.s);
+}
+function merge(rs) {
+  rs.sort((a, b) => a.s - b.s);
+  for (let i = 1; i < rs.length; i++) {
+    const a = rs[i - 1], b = rs[i];
+    if (b.s <= a.e + 1) { a.e = Math.max(a.e, b.e); a.end = Math.max(a.end, b.end); rs.splice(i--, 1); }
+  }
+}
+
+async function playRequest(P) {
+  const now = Date.now();
+  const ao = soundOnly(P), af = P.af, vf = ao ? undefined : P.vf;
+  const sabrContexts = [], unsentSabrContexts = [];
+  for (const [type, c] of P.ctx) (P.active.has(type) ? sabrContexts.push(c) : unsentSabrContexts.push(type));
+  const inited = [...P.inited.values()];
+  const body = VideoPlaybackAbrRequest.encode({
+    clientAbrState: {
+      playerTimeMs: String(Math.round(P.playhead)), audioTrackId: af.audioTrackId, clientViewportIsFlexible: false,
+      drcEnabled: af.isVb ? false : af.isDrc ?? false, enableVoiceBoost: af.isVb,
+      mediaCapabilities: buildMediaCapabilities(vf, af), stickyResolution: vf?.height,
+      elapsedWallTimeMs: String(now - P.startAt), timeSinceLastActionMs: String(now - P.seekAt), timeSinceLastSeek: String(now - P.seekAt),
+      visibility: ao ? 0 : 2, enableSabrHostFallback: true, supportsChangeType: false, enabledTrackTypesBitfield: ao ? 1 : 0,
+    },
+    bufferedRanges: abrRanges(P),
+    ssapPlaybackInfos: [],
+    initializationFormatIds: inited,
+    selectedAudioFormatIds: [af],
+    selectedVideoFormatIds: vf ? [vf] : [],
+    selectedCaptionFormatIds: [],
+    videoPlaybackUstreamerConfig: P.ustreamer,
+    streamerContext: {
+      clientInfo: { clientName: 1, clientVersion: P.s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
+      playbackCookie: P.cookie, unsentSabrContexts, sabrContexts, poToken: P.pot,
+    },
+    field1000: [],
+  }).finish();
+  P.url.searchParams.set("rn", String(P.rn++));
+  P.lastReq = Date.now();
+  const ctl = new AbortController();
+  P.ctl = ctl;
+  // nothing for 30 s: given up and asked again
+  let timer = setTimeout(() => ctl.abort(), 30e3);
+  const ep = [...P.ep];
+  try {
+    const res = await fetch(P.url.toString(), globalThis.__thQjs ? { method: "POST", body, signal: ctl.signal }
+      : { method: "POST", body, signal: ctl.signal, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" });
+    if (res.status === 403 || res.status === 410) {
+      // the address is turned down: a new one, the next player variant for its n
+      await res.body?.cancel().catch(() => {});
+      if (++P.reloads > 4) throw new Error("address turned down");
+      forbidden.set(P.vid, (forbidden.get(P.vid) || 0) + 1);
+      send({ t: "log", run: P.sid, msg: "address turned down (" + res.status + "), a new one" });
+      await playSetup(P, true);
+      return;
+    }
+    if (!res.ok) throw new Error("status " + res.status);
+    const pending = new Map();
+    let reload = false;
+    const ump = new UmpReader({
+      onPart: async (type, data) => {
+        switch (type) {
+          case UMPPartId.SABR_ERROR: { const e = decodePart(data.chunks, SabrError); if (e) throw new Error(`SABR error ${e.type} ${e.code}`); break; }
+          case UMPPartId.FORMAT_INITIALIZATION_METADATA: {
+            const m = decodePart(data.chunks, FormatInitializationMetadata);
+            if (!m || (m.videoId && m.videoId !== P.vid) || !m.formatId) break;
+            const k = keyOf(m);
+            if (k !== keyOf(af) && !(vf && k === keyOf(vf))) break;
+            P.inited.set(k, m.formatId);
+            const t = k === keyOf(af) ? 0 : 1;
+            P.lastSeq[t] = parseInt(m.endSegmentNum || "0") || 0;
+            break;
+          }
+          case UMPPartId.MEDIA_HEADER: {
+            const h = decodePart(data.chunks, MediaHeader);
+            if (!h || (h.videoId && h.videoId !== P.vid)) break;
+            const k = keyOf(h);
+            const t = k === keyOf(af) ? 0 : vf && k === keyOf(vf) ? 1 : -1;
+            if (t < 0) break;
+            pending.set(h.headerId ?? 0, { h, t, ep: ep[t], chunks: [], len: 0 });
+            break;
+          }
+          case UMPPartId.MEDIA: {
+            const p = pending.get(data.getUint8(0));
+            if (!p) break;
+            const rest = data.split(1).remainingBuffer;
+            p.chunks.push(...rest.chunks); p.len += rest.getLength();
+            break;
+          }
+          case UMPPartId.MEDIA_END: {
+            const id = data.getUint8(0), p = pending.get(id);
+            pending.delete(id);
+            if (!p || P.closed) break;
+            await playSegment(P, p);
+            break;
+          }
+          case UMPPartId.NEXT_REQUEST_POLICY: {
+            const n = decodePart(data.chunks, NextRequestPolicy);
+            if (n) { P.policy = n; if (n.playbackCookie) P.cookie = n.playbackCookie; }
+            break;
+          }
+          case UMPPartId.SABR_REDIRECT: { const r = decodePart(data.chunks, SabrRedirect); if (r?.url) P.url = new URL(r.url); break; }
+          case UMPPartId.SABR_SEEK: {
+            const k = decodePart(data.chunks, SabrSeek);
+            if (k && k.seekMediaTime != null) P.playhead = Math.floor(parseInt(k.seekMediaTime) / (k.seekMediaTimescale || 1000) * 1000);
+            break;
+          }
+          case UMPPartId.SABR_CONTEXT_UPDATE: {
+            const c = decodePart(data.chunks, SabrContextUpdate);
+            if (!c || c.type === undefined || !c.value?.length) break;
+            if (c.writePolicy === SabrContextWritePolicy.KEEP_EXISTING && P.ctx.has(c.type)) break;
+            P.ctx.set(c.type, c);
+            if (c.sendByDefault) P.active.add(c.type);
+            break;
+          }
+          case UMPPartId.SABR_CONTEXT_SENDING_POLICY: {
+            const c = decodePart(data.chunks, SabrContextSendingPolicy);
+            if (!c) break;
+            for (const x of c.startPolicy) P.active.add(x);
+            for (const x of c.stopPolicy) P.active.delete(x);
+            for (const x of c.discardPolicy) P.ctx.delete(x);
+            break;
+          }
+          case UMPPartId.STREAM_PROTECTION_STATUS: {
+            const s = decodePart(data.chunks, StreamProtectionStatus);
+            if (!s?.status) break;
+            if (s.status === 1) { P.refused = 0; if (P.minter) P.minter.good = true; break; }
+            // 2: not decided yet, 3: turned down. A new token; a minter turned down again and again is made anew
+            if (s.status === 3 && ++P.refused >= 3) { P.refused = 0; await playToken(P, true); }
+            else if (s.status === 3) await playToken(P, false);
+            break;
+          }
+          case UMPPartId.RELOAD_PLAYER_RESPONSE: { reload = true; break; }
+        }
+      },
+    });
+    const rd = res.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        if (P.closed) break;
+        clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 30e3);
+        if (value.length) await ump.feed(value);
+      }
+    } finally { rd.cancel().catch(() => {}); ump.dispose?.(); }
+    if (reload) {
+      // a fresh player answer, the same place: what is held is told again from scratch
+      if (++P.reloads > 4) throw new Error("reload asked too often");
+      send({ t: "log", run: P.sid, msg: "reload asked" });
+      await playSetup(P, true);
+      P.ctx.clear(); P.active.clear(); P.cookie = undefined; P.inited.clear(); P.ranges = [[], []];
+    }
+  } finally { clearTimeout(timer); if (P.ctl === ctl) P.ctl = null; }
+}
+
+async function playSegment(P, p) {
+  const { h, t } = p;
+  const want = parseInt(h.segmentLengthBytes || "0");
+  if (want > 0 && p.len !== want) return;              // a part of one: asked for again
+  if (p.ep !== P.ep[t]) return;                          // for a place the player has left
+  const init = !!h.isInitializationSegment;
+  const seq = init ? 0 : h.segmentNum | 0;
+  if (init ? P.initSent[t] : P.have[t].has(seq)) return;
+  let u8 = concatenateChunks(p.chunks);
+  try { u8 = await inflate(u8, h.compressionType || 0); } catch (e) { send({ t: "log", run: P.sid, msg: String(e.message) }); return; }
+  if (p.ep !== P.ep[t] || P.closed) return;
+  if (init) P.initSent[t] = true;
+  else {
+    const ms = getStartMs(h), dur = getDurationMs(h);
+    P.have[t].add(seq);
+    if (P.have[t].size > 4000) P.have[t] = new Set([...P.have[t]].slice(-2000));
+    addRange(P, t, seq, ms, ms + dur);
+  }
+  sendPiece({ t: "seg", sid: P.sid, a: t === 0, ep: p.ep, init }, u8);
+  if (!init && P.lastSeq[t] > 0 && seq >= P.lastSeq[t] && !P.ended[t]) {
+    P.ended[t] = true;
+    send({ t: "eos", sid: P.sid, a: t === 0, ep: p.ep });
+  }
+}
+
+/** the player left for [ms] on one track: what it held there is gone; [fresh]: it starts that track over (its header too) */
+function playSeek(sid, audio, ms, ep, fresh) {
+  const P = plays.get(sid);
+  if (!P) return "gone";
+  const t = audio ? 0 : 1;
+  P.ep[t] = ep; P.ranges[t] = []; P.have[t] = new Set(); P.ended[t] = false;
+  if (fresh) { P.initSent[t] = false; P.inited.delete(keyOf(t ? P.vf : P.af)); }
+  if (ms >= 0) { P.playhead = ms; P.seekAt = Date.now(); }
+  if (!audio && P.audioOnly && P.vi >= 0) P.audioOnly = false;
+  P.seeking = true;
+  P.lastReq = 0;
+  P.ctl?.abort();
+  wake(P);
+  return "ok";
+}
+
+function playHead(sid, ms) { const P = plays.get(sid); if (!P) return "gone"; if (ms >= 0) P.playhead = ms; wake(P); return "ok"; }
+/** background: sound only (no picture asked for or held); back: the picture again (its track seeks there) */
+function playTracks(sid, audioOnly, ep) {
+  const P = plays.get(sid);
+  if (!P) return "gone";
+  P.audioOnly = audioOnly || P.vi < 0;
+  P.ep[1] = ep; P.ranges[1] = []; P.have[1] = new Set(); P.ended[1] = false;
+  P.lastReq = 0; P.ctl?.abort(); wake(P);
+  return "ok";
+}
+function playClose(sid) { const P = plays.get(sid); if (!P) return "ok"; P.closed = true; plays.delete(sid); P.ctl?.abort(); wake(P); return "ok"; }
+
 window.__thSabr = {
+  /** the app's player: one conversation for a video's sound (format [ai]) and picture ([vi], -1: none) from [startMs] */
+  playOpen, playSeek, playHead, playTracks, playClose,
   /** the watch page's player answer (JSON text), with its caption addresses already carrying a token */
   async prepare(vid, hl, gl) {
     const s = await session(vid, hl, gl);
@@ -246,11 +578,33 @@ window.__thSabr = {
         videoId: vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
         clientInfo: { clientName: 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
         poToken: await m.m.mintAsWebsafeString(vid),
-        callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(vid) },
+        callbacks: {
+          onMintPoToken: async () => (await getMinter()).m.mint(vid),
+          // YouTube asks for a new player answer in the middle (links about to expire, a new session): a fresh
+          // watch page, its address and config
+          onReloadPlayerResponse: async () => {
+            send({ t: "log", run, msg: "reload asked" });
+            if (sessions.get(vid) === s) sessions.delete(vid);
+            const f = await session(vid);
+            if (!f.sabrUrl) throw new Error("no SABR address");
+            return { serverAbrStreamingUrl: f.sabrUrl, videoPlaybackUstreamerConfig: f.ustreamer };
+          },
+        },
         // as YouTube's own player sends it: a plain-text body (no CORS preflight), no headers a page may not set
-        fetchFunction: (u, o = {}) => fetch(u, globalThis.__thQjs ? o : { ...o, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" }),
+        fetchFunction: async (u, o = {}) => {
+          const res = await fetch(u, globalThis.__thQjs ? o : { ...o, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" });
+          // the address itself is turned down: asking again is no good (the library would, ten times), a new one is
+          if (res.status === 403 && r && !r.forbid) {
+            r.forbid = true;
+            if (sessions.get(vid) === s) sessions.delete(vid);
+            forbidden.set(vid, (forbidden.get(vid) || 0) + 1);
+            send({ t: "log", run, msg: "address turned down (403), a new one next" });
+            stream.abort().catch(() => {});
+          }
+          return res;
+        },
       });
-      r = { stream, allow: allows.get(run) ?? Infinity, gate: null, bad: false };
+      r = { stream, allow: allows.get(run) ?? Infinity, gate: null, bad: false, forbid: false };
       allows.delete(run);
       if (stopped.delete(run)) { stream.abort().catch(() => {}); return; }
       runs.set(run, r);
@@ -294,8 +648,8 @@ window.__thSabr = {
       }
       stream.abort().catch(() => {});
       runs.delete(run);
-      send({ t: "end", run, bad: r.bad });
-    })().catch((e) => { runs.delete(run); send({ t: "end", run, bad: !!r?.bad, error: r?.bad ? undefined : String(e?.message || e).slice(0, 200) }); });
+      send({ t: "end", run, bad: r.bad, error: r.forbid ? "address turned down" : undefined });
+    })().catch((e) => { runs.delete(run); send({ t: "end", run, bad: !!r?.bad, error: r?.bad ? undefined : r?.forbid ? "address turned down" : String(e?.message || e).slice(0, 200) }); });
     return "ok";
   },
   /** a live stream: one conversation for picture (format [index]) and sound together near the live edge (a
@@ -319,7 +673,15 @@ window.__thSabr = {
         videoId: vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
         clientInfo: { clientName: 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
         poToken: await m.m.mintAsWebsafeString(vid),
-        callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(vid) },
+        callbacks: {
+          onMintPoToken: async () => (await getMinter()).m.mint(vid),
+          onReloadPlayerResponse: async () => {
+            if (sessions.get(vid) === s) sessions.delete(vid);
+            const f = await session(vid);
+            if (!f.sabrUrl) throw new Error("no SABR address");
+            return { serverAbrStreamingUrl: f.sabrUrl, videoPlaybackUstreamerConfig: f.ustreamer };
+          },
+        },
         // at the live edge the library asks again at once: at most one request a second
         fetchFunction: async (u, o = {}) => {
           const gap = 1000 - (Date.now() - last);

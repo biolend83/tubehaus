@@ -226823,6 +226823,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
     }
   };
   var sessions = /* @__PURE__ */ new Map();
+  var forbidden = /* @__PURE__ */ new Map();
   var runs = /* @__PURE__ */ new Map();
   var allows = /* @__PURE__ */ new Map();
   var stopped = /* @__PURE__ */ new Set();
@@ -226994,18 +226995,20 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
     u2.searchParams.set("n", ans);
     return u2.toString();
   }
-  async function solveN(url, jsUrl) {
+  async function solveN(url, jsUrl, turn = 0) {
     const id = (jsUrl || "").match(/\/s\/player\/(\w+)\//)?.[1];
     if (!id) return await solveWith(url, jsUrl);
-    try {
-      return await solveWith(url, `/s/player/${id}/tv-player-ias.vflset/tv-player-ias.js`);
-    } catch (e2) {
+    const ways = [jsUrl, `/s/player/${id}/tv-player-ias.vflset/tv-player-ias.js`, `/s/player/${id}/player_ias.vflset/en_US/base.js`];
+    for (let i3 = 0; i3 < turn % 3; i3++) ways.push(ways.shift());
+    let err;
+    for (const w3 of ways) {
       try {
-        return await solveWith(url, jsUrl);
-      } catch (e22) {
-        return await solveWith(url, `/s/player/${id}/player_ias.vflset/en_US/base.js`);
+        return await solveWith(url, w3);
+      } catch (e2) {
+        err = e2;
       }
     }
+    throw err;
   }
   async function session(vid, hl, gl) {
     const s2 = sessions.get(vid);
@@ -227019,7 +227022,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
     const ustreamer = d2.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
     const out = { at: Date.now(), d: d2, ver: cfg("INNERTUBE_CLIENT_VERSION") };
     if (d2.playabilityStatus?.status === "OK" && sd.serverAbrStreamingUrl && ustreamer) {
-      out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1]);
+      out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1], forbidden.get(vid) || 0);
       out.ustreamer = ustreamer;
     }
     sessions.set(vid, out);
@@ -227058,7 +227061,459 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
     for (let i3 = 0; i3 < u8.length; i3 += 32768) s2 += String.fromCharCode.apply(null, u8.subarray(i3, i3 + 32768));
     return btoa(s2);
   };
+  var plays = /* @__PURE__ */ new Map();
+  var keyOf = (x3) => `${x3.itag ?? x3.formatId?.itag ?? ""}:${x3.xtags ?? x3.formatId?.xtags ?? ""}`;
+  var sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  async function inflate(u8, kind) {
+    if (!kind) return u8;
+    const fmt = kind === 1 ? "gzip" : kind === 2 ? "brotli" : null;
+    if (!fmt || typeof DecompressionStream === "undefined") throw new Error("compressed segment " + kind);
+    return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream(fmt))).arrayBuffer());
+  }
+  function playOpen(sid, vid, ai, vi, startMs) {
+    const P4 = {
+      sid,
+      vid,
+      ai,
+      vi,
+      closed: false,
+      playhead: Math.max(0, startMs | 0),
+      seekAt: Date.now(),
+      startAt: Date.now(),
+      audioOnly: vi < 0,
+      ep: [0, 0],
+      ranges: [[], []],
+      have: [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()],
+      initSent: [false, false],
+      ended: [false, false],
+      lastSeq: [0, 0],
+      inited: /* @__PURE__ */ new Map(),
+      ctx: /* @__PURE__ */ new Map(),
+      active: /* @__PURE__ */ new Set(),
+      cookie: void 0,
+      policy: void 0,
+      rn: 0,
+      pot: void 0,
+      minter: null,
+      refused: 0,
+      reloads: 0,
+      fails: 0,
+      wake: null,
+      ctl: null,
+      lastReq: 0,
+      seeking: false
+    };
+    plays.set(sid, P4);
+    playLoop(P4).catch((e2) => {
+      if (!P4.closed) send({ t: "serr", sid, error: String(e2?.message || e2).slice(0, 200) });
+      plays.delete(sid);
+    });
+    return "ok";
+  }
+  function wake(P4) {
+    const w3 = P4.wake;
+    P4.wake = null;
+    w3?.();
+  }
+  async function playSetup(P4, fresh) {
+    if (fresh && sessions.get(P4.vid) === P4.s) sessions.delete(P4.vid);
+    const s2 = await session(P4.vid);
+    if (!s2.sabrUrl) throw new Error("no SABR address");
+    const raw = s2.d.streamingData.adaptiveFormats;
+    const formats = raw.map(buildSabrFormat);
+    const pick = (i3, old) => old ? formats.find((f2) => keyOf(f2) === keyOf(old)) || formats[i3] : formats[i3];
+    const af = pick(P4.ai, P4.af), vf = P4.vi >= 0 ? pick(P4.vi, P4.vf) : void 0;
+    if (!af || P4.vi >= 0 && !vf) throw new Error("no such format");
+    P4.s = s2;
+    P4.af = af;
+    P4.vf = vf;
+    P4.url = new URL(s2.sabrUrl);
+    P4.ustreamer = base64ToU82(s2.ustreamer);
+  }
+  async function playToken(P4, fresh) {
+    if (fresh && P4.minter) {
+      P4.minter.good = false;
+      turnedDown(P4.minter);
+    }
+    const m2 = await getMinter();
+    P4.minter = m2;
+    P4.pot = base64ToU82(await m2.m.mintAsWebsafeString(P4.vid));
+  }
+  var soundOnly = (P4) => P4.vi < 0 || P4.audioOnly && P4.initSent[1];
+  function ahead(P4) {
+    const end = (t2) => {
+      let e2 = -1;
+      for (const r4 of P4.ranges[t2]) if (r4.ms <= P4.playhead + 1500 && r4.end > e2) e2 = r4.end;
+      return e2;
+    };
+    const a2 = P4.ended[0] ? Infinity : end(0);
+    if (soundOnly(P4)) return a2 - P4.playhead;
+    const v2 = P4.ended[1] ? Infinity : end(1);
+    return Math.min(a2, v2) - P4.playhead;
+  }
+  async function playLoop(P4) {
+    await playSetup(P4, false);
+    await playToken(P4, false);
+    getMinter().catch(() => {
+    });
+    while (!P4.closed) {
+      const pol = P4.policy || {};
+      const target = Math.max(5e3, Math.min(pol.targetAudioReadaheadMs || 0, soundOnly(P4) ? Infinity : pol.targetVideoReadaheadMs || 0) || 0);
+      const gap = pol.maxTimeSinceLastRequestMs > 0 ? pol.maxTimeSinceLastRequestMs : 8e3;
+      const done = P4.ended[0] && (soundOnly(P4) || P4.ended[1]);
+      const due = Date.now() - P4.lastReq >= gap;
+      if (P4.lastReq && (done || !due && ahead(P4) >= target)) {
+        await new Promise((ok) => {
+          P4.wake = ok;
+          setTimeout(ok, 250);
+        });
+        continue;
+      }
+      if (P4.seeking) {
+        P4.seeking = false;
+        await sleep(40);
+      }
+      const back = pol.backoffTimeMs || 0;
+      if (back > 0) {
+        P4.policy = { ...pol, backoffTimeMs: 0 };
+        await sleep(back);
+        continue;
+      }
+      try {
+        await playRequest(P4);
+        P4.fails = 0;
+      } catch (e2) {
+        if (P4.closed) break;
+        if (P4.lastReq === 0) continue;
+        send({ t: "log", run: P4.sid, msg: "request failed: " + String(e2?.message || e2).slice(0, 200) });
+        if (++P4.fails >= 6) throw e2;
+        await sleep(Math.min(5e3, 500 * 2 ** (P4.fails - 1)));
+      }
+    }
+  }
+  function abrRanges(P4) {
+    const out = [];
+    for (const t2 of soundOnly(P4) ? [0] : [0, 1]) {
+      const f2 = t2 ? P4.vf : P4.af;
+      if (!P4.inited.has(keyOf(f2))) continue;
+      for (const r4 of P4.ranges[t2]) {
+        out.push({
+          formatId: P4.inited.get(keyOf(f2)),
+          startTimeMs: String(r4.ms),
+          durationMs: String(Math.max(0, r4.end - r4.ms)),
+          startSegmentIndex: r4.s,
+          endSegmentIndex: r4.e,
+          timeRange: { startTicks: String(r4.ms), durationTicks: String(Math.max(0, r4.end - r4.ms)), timescale: 1e3 }
+        });
+      }
+    }
+    return out;
+  }
+  function addRange(P4, t2, seq, ms, end) {
+    const rs = P4.ranges[t2];
+    for (const r4 of rs) {
+      if (seq >= r4.s && seq <= r4.e) return;
+      if (seq === r4.e + 1) {
+        r4.e = seq;
+        r4.end = Math.max(r4.end, end);
+        merge(rs);
+        return;
+      }
+      if (seq === r4.s - 1) {
+        r4.s = seq;
+        r4.ms = Math.min(r4.ms, ms);
+        merge(rs);
+        return;
+      }
+    }
+    rs.push({ s: seq, e: seq, ms, end });
+    rs.sort((a2, b2) => a2.s - b2.s);
+  }
+  function merge(rs) {
+    rs.sort((a2, b2) => a2.s - b2.s);
+    for (let i3 = 1; i3 < rs.length; i3++) {
+      const a2 = rs[i3 - 1], b2 = rs[i3];
+      if (b2.s <= a2.e + 1) {
+        a2.e = Math.max(a2.e, b2.e);
+        a2.end = Math.max(a2.end, b2.end);
+        rs.splice(i3--, 1);
+      }
+    }
+  }
+  async function playRequest(P4) {
+    const now = Date.now();
+    const ao = soundOnly(P4), af = P4.af, vf = ao ? void 0 : P4.vf;
+    const sabrContexts = [], unsentSabrContexts = [];
+    for (const [type, c3] of P4.ctx) P4.active.has(type) ? sabrContexts.push(c3) : unsentSabrContexts.push(type);
+    const inited = [...P4.inited.values()];
+    const body = VideoPlaybackAbrRequest.encode({
+      clientAbrState: {
+        playerTimeMs: String(Math.round(P4.playhead)),
+        audioTrackId: af.audioTrackId,
+        clientViewportIsFlexible: false,
+        drcEnabled: af.isVb ? false : af.isDrc ?? false,
+        enableVoiceBoost: af.isVb,
+        mediaCapabilities: buildMediaCapabilities(vf, af),
+        stickyResolution: vf?.height,
+        elapsedWallTimeMs: String(now - P4.startAt),
+        timeSinceLastActionMs: String(now - P4.seekAt),
+        timeSinceLastSeek: String(now - P4.seekAt),
+        visibility: ao ? 0 : 2,
+        enableSabrHostFallback: true,
+        supportsChangeType: false,
+        enabledTrackTypesBitfield: ao ? 1 : 0
+      },
+      bufferedRanges: abrRanges(P4),
+      ssapPlaybackInfos: [],
+      initializationFormatIds: inited,
+      selectedAudioFormatIds: [af],
+      selectedVideoFormatIds: vf ? [vf] : [],
+      selectedCaptionFormatIds: [],
+      videoPlaybackUstreamerConfig: P4.ustreamer,
+      streamerContext: {
+        clientInfo: { clientName: 1, clientVersion: P4.s.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
+        playbackCookie: P4.cookie,
+        unsentSabrContexts,
+        sabrContexts,
+        poToken: P4.pot
+      },
+      field1000: []
+    }).finish();
+    P4.url.searchParams.set("rn", String(P4.rn++));
+    P4.lastReq = Date.now();
+    const ctl = new AbortController();
+    P4.ctl = ctl;
+    let timer = setTimeout(() => ctl.abort(), 3e4);
+    const ep = [...P4.ep];
+    try {
+      const res = await fetch(P4.url.toString(), globalThis.__thQjs ? { method: "POST", body, signal: ctl.signal } : { method: "POST", body, signal: ctl.signal, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" });
+      if (res.status === 403 || res.status === 410) {
+        await res.body?.cancel().catch(() => {
+        });
+        if (++P4.reloads > 4) throw new Error("address turned down");
+        forbidden.set(P4.vid, (forbidden.get(P4.vid) || 0) + 1);
+        send({ t: "log", run: P4.sid, msg: "address turned down (" + res.status + "), a new one" });
+        await playSetup(P4, true);
+        return;
+      }
+      if (!res.ok) throw new Error("status " + res.status);
+      const pending2 = /* @__PURE__ */ new Map();
+      let reload = false;
+      const ump = new UmpReader({
+        onPart: async (type, data) => {
+          switch (type) {
+            case UMPPartId.SABR_ERROR: {
+              const e2 = decodePart2(data.chunks, SabrError);
+              if (e2) throw new Error(`SABR error ${e2.type} ${e2.code}`);
+              break;
+            }
+            case UMPPartId.FORMAT_INITIALIZATION_METADATA: {
+              const m2 = decodePart2(data.chunks, FormatInitializationMetadata);
+              if (!m2 || m2.videoId && m2.videoId !== P4.vid || !m2.formatId) break;
+              const k3 = keyOf(m2);
+              if (k3 !== keyOf(af) && !(vf && k3 === keyOf(vf))) break;
+              P4.inited.set(k3, m2.formatId);
+              const t2 = k3 === keyOf(af) ? 0 : 1;
+              P4.lastSeq[t2] = parseInt(m2.endSegmentNum || "0") || 0;
+              break;
+            }
+            case UMPPartId.MEDIA_HEADER: {
+              const h2 = decodePart2(data.chunks, MediaHeader);
+              if (!h2 || h2.videoId && h2.videoId !== P4.vid) break;
+              const k3 = keyOf(h2);
+              const t2 = k3 === keyOf(af) ? 0 : vf && k3 === keyOf(vf) ? 1 : -1;
+              if (t2 < 0) break;
+              pending2.set(h2.headerId ?? 0, { h: h2, t: t2, ep: ep[t2], chunks: [], len: 0 });
+              break;
+            }
+            case UMPPartId.MEDIA: {
+              const p2 = pending2.get(data.getUint8(0));
+              if (!p2) break;
+              const rest = data.split(1).remainingBuffer;
+              p2.chunks.push(...rest.chunks);
+              p2.len += rest.getLength();
+              break;
+            }
+            case UMPPartId.MEDIA_END: {
+              const id = data.getUint8(0), p2 = pending2.get(id);
+              pending2.delete(id);
+              if (!p2 || P4.closed) break;
+              await playSegment(P4, p2);
+              break;
+            }
+            case UMPPartId.NEXT_REQUEST_POLICY: {
+              const n2 = decodePart2(data.chunks, NextRequestPolicy);
+              if (n2) {
+                P4.policy = n2;
+                if (n2.playbackCookie) P4.cookie = n2.playbackCookie;
+              }
+              break;
+            }
+            case UMPPartId.SABR_REDIRECT: {
+              const r4 = decodePart2(data.chunks, SabrRedirect);
+              if (r4?.url) P4.url = new URL(r4.url);
+              break;
+            }
+            case UMPPartId.SABR_SEEK: {
+              const k3 = decodePart2(data.chunks, SabrSeek);
+              if (k3 && k3.seekMediaTime != null) P4.playhead = Math.floor(parseInt(k3.seekMediaTime) / (k3.seekMediaTimescale || 1e3) * 1e3);
+              break;
+            }
+            case UMPPartId.SABR_CONTEXT_UPDATE: {
+              const c3 = decodePart2(data.chunks, SabrContextUpdate);
+              if (!c3 || c3.type === void 0 || !c3.value?.length) break;
+              if (c3.writePolicy === SabrContextUpdate_SabrContextWritePolicy.KEEP_EXISTING && P4.ctx.has(c3.type)) break;
+              P4.ctx.set(c3.type, c3);
+              if (c3.sendByDefault) P4.active.add(c3.type);
+              break;
+            }
+            case UMPPartId.SABR_CONTEXT_SENDING_POLICY: {
+              const c3 = decodePart2(data.chunks, SabrContextSendingPolicy);
+              if (!c3) break;
+              for (const x3 of c3.startPolicy) P4.active.add(x3);
+              for (const x3 of c3.stopPolicy) P4.active.delete(x3);
+              for (const x3 of c3.discardPolicy) P4.ctx.delete(x3);
+              break;
+            }
+            case UMPPartId.STREAM_PROTECTION_STATUS: {
+              const s2 = decodePart2(data.chunks, StreamProtectionStatus);
+              if (!s2?.status) break;
+              if (s2.status === 1) {
+                P4.refused = 0;
+                if (P4.minter) P4.minter.good = true;
+                break;
+              }
+              if (s2.status === 3 && ++P4.refused >= 3) {
+                P4.refused = 0;
+                await playToken(P4, true);
+              } else if (s2.status === 3) await playToken(P4, false);
+              break;
+            }
+            case UMPPartId.RELOAD_PLAYER_RESPONSE: {
+              reload = true;
+              break;
+            }
+          }
+        }
+      });
+      const rd = res.body.getReader();
+      try {
+        for (; ; ) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          if (P4.closed) break;
+          clearTimeout(timer);
+          timer = setTimeout(() => ctl.abort(), 3e4);
+          if (value.length) await ump.feed(value);
+        }
+      } finally {
+        rd.cancel().catch(() => {
+        });
+        ump.dispose?.();
+      }
+      if (reload) {
+        if (++P4.reloads > 4) throw new Error("reload asked too often");
+        send({ t: "log", run: P4.sid, msg: "reload asked" });
+        await playSetup(P4, true);
+        P4.ctx.clear();
+        P4.active.clear();
+        P4.cookie = void 0;
+        P4.inited.clear();
+        P4.ranges = [[], []];
+      }
+    } finally {
+      clearTimeout(timer);
+      if (P4.ctl === ctl) P4.ctl = null;
+    }
+  }
+  async function playSegment(P4, p2) {
+    const { h: h2, t: t2 } = p2;
+    const want = parseInt(h2.segmentLengthBytes || "0");
+    if (want > 0 && p2.len !== want) return;
+    if (p2.ep !== P4.ep[t2]) return;
+    const init = !!h2.isInitializationSegment;
+    const seq = init ? 0 : h2.segmentNum | 0;
+    if (init ? P4.initSent[t2] : P4.have[t2].has(seq)) return;
+    let u8 = concatenateChunks(p2.chunks);
+    try {
+      u8 = await inflate(u8, h2.compressionType || 0);
+    } catch (e2) {
+      send({ t: "log", run: P4.sid, msg: String(e2.message) });
+      return;
+    }
+    if (p2.ep !== P4.ep[t2] || P4.closed) return;
+    if (init) P4.initSent[t2] = true;
+    else {
+      const ms = getStartMs(h2), dur = getDurationMs(h2);
+      P4.have[t2].add(seq);
+      if (P4.have[t2].size > 4e3) P4.have[t2] = new Set([...P4.have[t2]].slice(-2e3));
+      addRange(P4, t2, seq, ms, ms + dur);
+    }
+    sendPiece({ t: "seg", sid: P4.sid, a: t2 === 0, ep: p2.ep, init }, u8);
+    if (!init && P4.lastSeq[t2] > 0 && seq >= P4.lastSeq[t2] && !P4.ended[t2]) {
+      P4.ended[t2] = true;
+      send({ t: "eos", sid: P4.sid, a: t2 === 0, ep: p2.ep });
+    }
+  }
+  function playSeek(sid, audio, ms, ep, fresh) {
+    const P4 = plays.get(sid);
+    if (!P4) return "gone";
+    const t2 = audio ? 0 : 1;
+    P4.ep[t2] = ep;
+    P4.ranges[t2] = [];
+    P4.have[t2] = /* @__PURE__ */ new Set();
+    P4.ended[t2] = false;
+    if (fresh) {
+      P4.initSent[t2] = false;
+      P4.inited.delete(keyOf(t2 ? P4.vf : P4.af));
+    }
+    if (ms >= 0) {
+      P4.playhead = ms;
+      P4.seekAt = Date.now();
+    }
+    if (!audio && P4.audioOnly && P4.vi >= 0) P4.audioOnly = false;
+    P4.seeking = true;
+    P4.lastReq = 0;
+    P4.ctl?.abort();
+    wake(P4);
+    return "ok";
+  }
+  function playHead(sid, ms) {
+    const P4 = plays.get(sid);
+    if (!P4) return "gone";
+    if (ms >= 0) P4.playhead = ms;
+    wake(P4);
+    return "ok";
+  }
+  function playTracks(sid, audioOnly, ep) {
+    const P4 = plays.get(sid);
+    if (!P4) return "gone";
+    P4.audioOnly = audioOnly || P4.vi < 0;
+    P4.ep[1] = ep;
+    P4.ranges[1] = [];
+    P4.have[1] = /* @__PURE__ */ new Set();
+    P4.ended[1] = false;
+    P4.lastReq = 0;
+    P4.ctl?.abort();
+    wake(P4);
+    return "ok";
+  }
+  function playClose(sid) {
+    const P4 = plays.get(sid);
+    if (!P4) return "ok";
+    P4.closed = true;
+    plays.delete(sid);
+    P4.ctl?.abort();
+    wake(P4);
+    return "ok";
+  }
   window.__thSabr = {
+    /** the app's player: one conversation for a video's sound (format [ai]) and picture ([vi], -1: none) from [startMs] */
+    playOpen,
+    playSeek,
+    playHead,
+    playTracks,
+    playClose,
     /** the watch page's player answer (JSON text), with its caption addresses already carrying a token */
     async prepare(vid, hl, gl) {
       const s2 = await session(vid, hl, gl);
@@ -227105,11 +227560,33 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
           videoPlaybackUstreamerConfig: s2.ustreamer,
           clientInfo: { clientName: 1, clientVersion: s2.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
           poToken: await m2.m.mintAsWebsafeString(vid),
-          callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(vid) },
+          callbacks: {
+            onMintPoToken: async () => (await getMinter()).m.mint(vid),
+            // YouTube asks for a new player answer in the middle (links about to expire, a new session): a fresh
+            // watch page, its address and config
+            onReloadPlayerResponse: async () => {
+              send({ t: "log", run, msg: "reload asked" });
+              if (sessions.get(vid) === s2) sessions.delete(vid);
+              const f3 = await session(vid);
+              if (!f3.sabrUrl) throw new Error("no SABR address");
+              return { serverAbrStreamingUrl: f3.sabrUrl, videoPlaybackUstreamerConfig: f3.ustreamer };
+            }
+          },
           // as YouTube's own player sends it: a plain-text body (no CORS preflight), no headers a page may not set
-          fetchFunction: (u2, o2 = {}) => fetch(u2, globalThis.__thQjs ? o2 : { ...o2, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" })
+          fetchFunction: async (u2, o2 = {}) => {
+            const res = await fetch(u2, globalThis.__thQjs ? o2 : { ...o2, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" });
+            if (res.status === 403 && r4 && !r4.forbid) {
+              r4.forbid = true;
+              if (sessions.get(vid) === s2) sessions.delete(vid);
+              forbidden.set(vid, (forbidden.get(vid) || 0) + 1);
+              send({ t: "log", run, msg: "address turned down (403), a new one next" });
+              stream2.abort().catch(() => {
+              });
+            }
+            return res;
+          }
         });
-        r4 = { stream: stream2, allow: allows.get(run) ?? Infinity, gate: null, bad: false };
+        r4 = { stream: stream2, allow: allows.get(run) ?? Infinity, gate: null, bad: false, forbid: false };
         allows.delete(run);
         if (stopped.delete(run)) {
           stream2.abort().catch(() => {
@@ -227194,10 +227671,10 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
         stream2.abort().catch(() => {
         });
         runs.delete(run);
-        send({ t: "end", run, bad: r4.bad });
+        send({ t: "end", run, bad: r4.bad, error: r4.forbid ? "address turned down" : void 0 });
       })().catch((e2) => {
         runs.delete(run);
-        send({ t: "end", run, bad: !!r4?.bad, error: r4?.bad ? void 0 : String(e2?.message || e2).slice(0, 200) });
+        send({ t: "end", run, bad: !!r4?.bad, error: r4?.bad ? void 0 : r4?.forbid ? "address turned down" : String(e2?.message || e2).slice(0, 200) });
       });
       return "ok";
     },
@@ -227224,7 +227701,15 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
           videoPlaybackUstreamerConfig: s2.ustreamer,
           clientInfo: { clientName: 1, clientVersion: s2.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
           poToken: await m2.m.mintAsWebsafeString(vid),
-          callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(vid) },
+          callbacks: {
+            onMintPoToken: async () => (await getMinter()).m.mint(vid),
+            onReloadPlayerResponse: async () => {
+              if (sessions.get(vid) === s2) sessions.delete(vid);
+              const f3 = await session(vid);
+              if (!f3.sabrUrl) throw new Error("no SABR address");
+              return { serverAbrStreamingUrl: f3.sabrUrl, videoPlaybackUstreamerConfig: f3.ustreamer };
+            }
+          },
           // at the live edge the library asks again at once: at most one request a second
           fetchFunction: async (u2, o2 = {}) => {
             const gap = 1e3 - (Date.now() - last);

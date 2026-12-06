@@ -69,6 +69,8 @@ object Sabr {
         @Volatile var toc: SabrIndex? = null
         @Volatile var run: Run? = null
         @Volatile var want = 0L
+        /** the newest request reading this format: only it moves the fetch (see [until]) */
+        @Volatile var reader = 0L
         var fails = 0
         var back = 0
         @Volatile var failed = false
@@ -102,6 +104,7 @@ object Sabr {
     private val tracks = ConcurrentHashMap<String, Track>()
     private val runs = ConcurrentHashMap<Int, Track>()
     private val runIds = AtomicInteger(0)
+    private val readerIds = java.util.concurrent.atomic.AtomicLong(0)
     @Volatile private var server: ServerSocket? = null
 
     // ------------------------------------------------------------------ the video answer
@@ -129,6 +132,7 @@ object Sabr {
     fun translatedUrl(url: String, to: String) = "http://127.0.0.1:${port()}/tl?to=" + URLEncoder.encode(to, "UTF-8") + "&u=" + URLEncoder.encode(url, "UTF-8")
 
     // ------------------------------------------------------------------ pieces from the page
+
 
     /** a piece of fetch [run]: [data] belongs at byte [at] of its format ([init]: the header at the start) */
     fun piece(run: Int, at: Long, init: Boolean, ms: Long, data: ByteArray) {
@@ -197,20 +201,23 @@ object Sabr {
         h.allow(id, max(t.want, n) + AHEAD)
     }
 
-    private fun want(t: Track, n: Long) {
-        // told again only when it moved a megabyte on, or back
-        if (n >= t.want && n - t.want < (1L shl 20)) return
+    private fun want(t: Track, n: Long, force: Boolean = false) {
+        // told again only when it moved a megabyte on, or back (or a new request starts there)
+        if (!force && n >= t.want && n - t.want < (1L shl 20)) return
         t.want = n
         t.run?.let { host?.allow(it.id, n + AHEAD) }
     }
 
-    /** waits for byte [n] to be on disk; a minute and a half with nothing arriving is a failure */
-    private fun until(t: Track, n: Long) {
+    /** waits for byte [n] to be on disk for request [me]; a minute and a half with nothing arriving is a failure.
+     *  A request a newer one has replaced (the player jumped: a seek right after the start, before its bytes came)
+     *  gives up instead: else both would end each other's fetch over and over and nothing would ever arrive. */
+    private fun until(t: Track, n: Long, me: Long) {
         synchronized(t.lock) {
             var quiet = System.currentTimeMillis()
             var seen = t.size()
             while (t.onDisk(n) == 0L) {
                 if (t.failed) throw IOException("SABR failed")
+                if (t.reader != me) throw IOException("replaced by a newer request")
                 ensure(t, n)
                 t.lock.wait(5_000)
                 val now = t.size()
@@ -314,21 +321,26 @@ object Sabr {
         if (len > 0 && end >= len) end = len - 1
         if (len > 0 && start >= len) return reply(out, 416, "text/plain", ByteArray(0), "Content-Range: bytes */$len\r\n")
         val mime = sessions[id]?.d?.at("streamingData.adaptiveFormats")?.arr?.getOrNull(index)?.at("mimeType")?.str?.substringBefore(';') ?: "application/octet-stream"
-        synchronized(t.lock) { want(t, start) }
-        try { until(t, start) } catch (e: IOException) { return reply(out, 502, "text/plain", (e.message ?: "").toByteArray()) }
+        if (head) {
+            // what it is, without waiting for its bytes (nor taking the fetch from the player's own request)
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: $mime\r\nAccept-Ranges: bytes\r\nContent-Length: ${if (len > 0) len else 0}\r\n\r\n").toByteArray())
+            return
+        }
+        val me = readerIds.incrementAndGet()
+        synchronized(t.lock) { t.reader = me; want(t, start, force = true) }
+        try { until(t, start, me) } catch (e: IOException) { return reply(out, 502, "text/plain", (e.message ?: "").toByteArray()) }
         val sb = StringBuilder()
         sb.append(if (m != null) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
         sb.append("Content-Type: $mime\r\nAccept-Ranges: bytes\r\nContent-Length: ${end - start + 1}\r\n")
         if (m != null) sb.append("Content-Range: bytes $start-$end/$len\r\n")
         sb.append("\r\n")
         out.write(sb.toString().toByteArray())
-        if (head) return
         var pos = start
         val buf = ByteBuffer.allocate(256 * 1024)
         while (pos <= end) {
             t.used = System.currentTimeMillis()
-            synchronized(t.lock) { want(t, pos) }
-            until(t, pos)
+            synchronized(t.lock) { if (t.reader == me) want(t, pos) }
+            until(t, pos, me)
             val n = min(end + 1, synchronized(t.lock) { t.onDisk(pos) }) - pos
             buf.clear(); buf.limit(min(n, buf.capacity().toLong()).toInt())
             val got = t.ch.read(buf, pos)
