@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.SponsorBlock
+import app.tubehaus.engine.Music as MusicVideo
 import app.tubehaus.engine.Sys
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,23 +70,12 @@ class Playback(private val app: AppState) {
         else queue.firstOrNull() ?: round.firstOrNull()?.takeIf { loopList && round.size > 1 } ?: details?.related?.filterIsInstance<Video>()?.firstOrNull { !it.live && !it.short }
 
     /** the playlist or queue that was started, all of it: "Repeat playlist" (#91) starts it again after the last one */
-    var round by mutableStateOf<List<Video>>(emptyList())
+    private var round by mutableStateOf<List<Video>>(emptyList())
+    /** that list, for the watch page's list box: the videos already played in it stay there, above the one playing */
+    val list: List<Video> get() = round
+    /** that list's name (a playlist's, a Mix's), "" when it has none: a queue made by hand, a list from a page */
+    var listTitle by mutableStateOf("")
         private set
-    /** the list's videos before the one playing (a playlist opened in its middle, or played on from its start):
-     *  the video page lists them, so the earlier ones can be played again (Discord request) */
-    val passed: List<Video>
-        get() {
-            if (ownQueue || music) return emptyList()
-            val at = round.indexOfFirst { it.id == video?.id }
-            return if (at > 0) round.take(at) else emptyList()
-        }
-    /** one of [passed] (or any of the list): it plays, and the list goes on after it as before */
-    fun playFromList(v: Video) {
-        val at = round.indexOfFirst { it.id == v.id }
-        if (at < 0) return
-        open(v, round.drop(at + 1))
-        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(v.id)
-    }
     var loopList by mutableStateOf(false)
     /** the videos after [n]: the queue, or the whole list again when it starts over */
     private fun rest(n: Video): List<Video> =
@@ -110,6 +100,9 @@ class Playback(private val app: AppState) {
     private var radio = false
     /** "Watch video" in music: this song with its picture */
     var withVideo by mutableStateOf(false)
+    /** with [withVideo]: the song's own music video, when YouTube Music pairs one with it */
+    private var mvStream: Stream? = null
+    private var mvJob: kotlinx.coroutines.Job? = null
     /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
     var soundOnly by mutableStateOf(false)
         private set
@@ -182,7 +175,7 @@ class Playback(private val app: AppState) {
         if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
         val pos = st.positionMs
         // where parts overlap, one skipped by itself wins
-        val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && pos >= it.startMs && pos < it.endMs - 300 }
+        val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && pos >= it.startMs && pos < it.endMs - 300 }
         val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
         val before = lastSponsorPos
         lastSponsorPos = pos
@@ -229,6 +222,23 @@ class Playback(private val app: AppState) {
             chapterCache.second
         }.orEmpty().ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
     private var chapterCache: Pair<String, List<Chapter>> = "" to emptyList()
+
+    // ------------------------------------------------------------------ Next and Previous by chapters
+    /** Settings → Player → "Next and Previous by chapters", and the video has chapters to go by */
+    val byChapters: Boolean get() = !music && store.settings.value.chapterSkip && chapters.size > 1
+    /** Next has somewhere to go: a video or song after this one, or a chapter */
+    val canNext: Boolean get() = next != null || byChapters
+    /** the last press of Next, for "pressed twice quickly" */
+    private var nextPressAt = 0L
+    /** the last jump to a chapter: the video, where to and when (the player may report the old place for a moment) */
+    private var jumped = Triple("", 0L, 0L)
+
+    private fun chapterPos(now: Long): Long {
+        val (id, to, at) = jumped
+        return if (id == video?.id && now - at < 1500) to else player.state.value.positionMs
+    }
+
+    private fun jump(ms: Long, now: Long) { jumped = Triple(video?.id ?: "", ms, now); player.seekTo(ms) }
 
     /** the pictures the seek bar shows while dragging */
     val storyboard: Storyboard?
@@ -295,16 +305,19 @@ class Playback(private val app: AppState) {
         }
     }
 
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, earlier: List<Video> = emptyList()) {
-        openVideo(v, newQueue, startSec, asSong = false, earlier = earlier)
+    /** [title]: the name of the list [newQueue] comes from (a new list takes it; null keeps the one going on);
+     *  [before]: that list's videos ahead of [v], when it was picked from the middle of it */
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, before: List<Video> = emptyList()) {
+        openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, earlier: List<Video> = emptyList()) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList()) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
         countedStart = false
         video = v
@@ -314,11 +327,15 @@ class Playback(private val app: AppState) {
         queue = (if (mine && newQueue.isEmpty()) queue else newQueue).filter { it.id != v.id }
         ownQueue = mine && queue.isNotEmpty()
         when {
-            asSong -> { round = emptyList(); loopList = false }
+            asSong -> { round = emptyList(); loopList = false; listTitle = "" }
             // going on through the same list keeps all of it; another list replaces it
-            !mine && (newQueue.isNotEmpty() || earlier.isNotEmpty()) -> if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) round = earlier.filter { it.id != v.id } + v + queue
+            // the whole list, the videos ahead of this one too (picked from the middle of it, or its last one)
+            !mine && (newQueue.isNotEmpty() || before.isNotEmpty()) ->
+                if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } } && before.all { b -> round.any { it.id == b.id } })) {
+                    round = before.filter { it.id != v.id } + v + queue; listTitle = title ?: ""
+                } else if (title != null) listTitle = title
             mine -> if (round.none { it.id == v.id }) round = listOf(v) + queue else round = round + queue.filter { q -> round.none { it.id == q.id } }
-            round.none { it.id == v.id } -> { round = emptyList(); loopList = false }
+            round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
         details = null
@@ -336,7 +353,8 @@ class Playback(private val app: AppState) {
         job = app.scope.launch {
             if (store.settings.value.sponsor) launch {
                 val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
-                if (video?.id == v.id) segments = s
+                val ignore = store.settings.value.sponsorIgnore
+                if (video?.id == v.id) segments = s.filter { it.category !in ignore }
             }
             launch {
                 try {
@@ -387,7 +405,7 @@ class Playback(private val app: AppState) {
                 if ((e.kind == YtError.Kind.AGE || e.kind == YtError.Kind.UNAVAILABLE) && queue.isNotEmpty()) {
                     error = (error ?: "") + "\n" + tr("Moving on to the next video")
                     val at = v.id
-                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) skipNext() }
+                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) nextVideo() }
                 }
             } catch (e: Exception) {
                 // a cancellation from inside (a timeout) while this video is still the one wanted is no reason
@@ -430,7 +448,7 @@ class Playback(private val app: AppState) {
     }
 
     fun replay(posMs: Long, autoplay: Boolean = true) {
-        val s = stream ?: return
+        val s = (if (withVideo) mvStream else null) ?: stream ?: return
         endHandled = false
         start(s, posMs / 1000, autoplay)
     }
@@ -560,8 +578,22 @@ class Playback(private val app: AppState) {
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
     }
 
+    /** Next as pressed: the buttons, keys and media buttons (a video that ends or can't play goes on by [nextVideo]) */
     fun skipNext() {
         if (music) { if (songAt + 1 < songs.size) playSongAt(songAt + 1) else if (repeat == 1 && songs.isNotEmpty()) playSongAt(0); return }
+        // by chapters: the next one; pressed again quickly, or in the last chapter, the next video (and again, the one after)
+        val now = Sys.nowMs()
+        val quick = now - nextPressAt <= store.settings.value.chapterDoubleMs
+        nextPressAt = now
+        if (byChapters && (!quick || next == null)) {
+            val pos = chapterPos(now)
+            chapters.firstOrNull { it.startMs > pos + 500 }?.let { jump(it.startMs, now); return }
+        }
+        nextVideo()
+    }
+
+    /** the next video, whatever chapters are left in this one */
+    fun nextVideo() {
         val n = next ?: return
         open(n, rest(n))
         if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
@@ -601,13 +633,13 @@ class Playback(private val app: AppState) {
 
     // ------------------------------------------------------------------ music
     /** plays [list] from [at] as music; [radio]: when it runs low, songs like the last one are added */
-    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false) {
+    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false, startSec: Long? = null) {
         if (list.isEmpty()) return
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
-        playSongAt(i)
+        playSongAt(i, startSec)
         // a single song: its radio follows it
         if (radio && l.size < 3) moreRadio()
     }
@@ -615,17 +647,32 @@ class Playback(private val app: AppState) {
     /** one song, then songs like it */
     fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
 
-    fun playSongAt(i: Int) {
+    fun playSongAt(i: Int, startSec: Long? = null) {
         val s = songs.getOrNull(i) ?: return
         songAt = i
         music = true
         store.rememberSong(s.meta())
-        openVideo(s.video(), emptyList(), null, asSong = true)
+        openVideo(s.video(), emptyList(), startSec, asSong = true)
         if (radio && songs.size - i <= 3) moreRadio()
     }
 
     fun previous() {
-        if (!music) { player.seekTo(0); return }
+        if (!music) {
+            // by chapters: more than the set time into one, back to its start; nearer its start, the one before
+            if (byChapters) {
+                val now = Sys.nowMs()
+                val ch = chapters
+                val pos = chapterPos(now)
+                val at = ch.indexOfLast { it.startMs <= pos + 500 }
+                jump(when {
+                    at < 0 -> 0L
+                    at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
+                    else -> ch[at - 1].startMs
+                }, now)
+                return
+            }
+            player.seekTo(0); return
+        }
         // as music players do: a song more than a few seconds in starts over, else the one before
         if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)
     }
@@ -729,13 +776,24 @@ class Playback(private val app: AppState) {
     fun showVideo() {
         if (!music || withVideo) return
         withVideo = true
-        replay(player.state.value.positionMs)
+        val v = video ?: return
+        val pos = player.state.value.positionMs
+        // the music video when the song has one; else the song's own picture (often just its cover)
+        mvJob?.cancel()
+        mvJob = app.scope.launch {
+            val mv = try { MusicVideo.videoOf(v.id) } catch (_: Exception) { null }
+            val s = mv?.let { try { Streams.get(app.scope, it) } catch (_: Exception) { null } }
+            if (video?.id != v.id || !withVideo) return@launch
+            mvStream = s
+            replay(if (s != null) player.state.value.positionMs.coerceAtLeast(pos) else pos)
+        }
     }
 
     /** music: back to the song alone after [showVideo], from where it is (the sound only when that is set) */
     fun hideVideo() {
         if (!music || !withVideo) return
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         replay(player.state.value.positionMs, autoplay = player.state.value.playing)
     }
 

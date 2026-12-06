@@ -1,6 +1,6 @@
-yt-dlp's EJS solver (https://github.com/yt-dlp/ejs), release 0.8.0, Unlicense (meriyah: ISC, astring: MIT, bundled).
+yt-dlp's EJS solver (https://github.com/yt-dlp/ejs), release 0.9.0, Unlicense (meriyah: ISC, astring: MIT, bundled).
 It reads YouTube's player script and answers its `n` and signature challenges; the Android app runs it in a
 hidden WebView (Cipher.kt / WebSolver.kt) for the videos only the TV client serves (made for kids, some labels).
 
-    yt.solver.lib.min.js   sha256 c55987fe697e5b9ee18830163f7af85327e9bb5c3e674b969d38c8d205eaa577
-    yt.solver.core.min.js  sha256 18da6ce0758b416e7ae645084f4f8801f9f9d59d6c477c05eaa0ff94ebd8cc00
+    yt.solver.lib.min.js   sha256 e6fe4b2737342acc9d89fa5f92d396327f70e4eb440502559dd10698db4eeb92 (as released; one line added at the end)
+    yt.solver.core.min.js  sha256 0d53402acfb7633a0cef0f7721a4c6afcaf535e69b9929b3735cd91d86b4d304 (as released; require/structuredClone given before it, jsc = its default export after it)

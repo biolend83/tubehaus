@@ -18,6 +18,15 @@ object SingleInstance {
     /** counts the times another start asked for the window: Main.kt shows it on each change */
     val wakes = MutableStateFlow(0)
     private var lock: FileLock? = null
+    private var server: ServerSocket? = null
+
+    /** on the way out, the files written: from now on a TubeHaus opened again starts as the only one */
+    fun release() {
+        runCatching { server?.close() }
+        runCatching { lock?.release(); lock?.channel()?.close() }
+        server = null
+        lock = null
+    }
 
     /** true: this is the only TubeHaus, go on; false: another one was told to come forward, end this one */
     fun claim(dir: File): Boolean {
@@ -40,9 +49,11 @@ object SingleInstance {
         lock = got
         runCatching {
             val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+            this.server = server
             portFile.writeText(server.localPort.toString())
             Thread({
-                while (true) runCatching {
+                // until release() closes it
+                while (!server.isClosed) runCatching {
                     server.accept().use { c ->
                         c.soTimeout = 2_000
                         val line = c.getInputStream().bufferedReader().readLine() ?: ""

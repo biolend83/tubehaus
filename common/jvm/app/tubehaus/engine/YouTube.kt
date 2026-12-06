@@ -62,14 +62,13 @@ object YouTube {
     @Volatile var force: String = ""
 
     /** the ways this device can play a video, for the player's menu */
-    val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "ANDROID_VR", "KIDS",
+    val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "KIDS",
         if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null)
 
     suspend fun stream(id: String): Stream {
         when (force) {
             "VISIONOS" -> return player(id, Clients.VISIONOS)
             "IOS_PRODUCER" -> return player(id, Clients.IOS_PRODUCER)
-            "ANDROID_VR" -> return player(id, Clients.ANDROID_VR)
             "KIDS" -> return player(id, Clients.KIDS)
             "SABR" -> if (Sabr.available) return sabr(id)
             "TV" -> if (Cipher.available) return tv(id)
@@ -118,8 +117,8 @@ object YouTube {
         var first: YtError? = null
         for (attempt in 0..1) {
             var walled = true
-            // Android VR's streams stop about a minute in: it waits until Kids, SABR and the TV client have had their turn
-            val (cutShort, whole) = Clients.PLAYERS.partition { it.name == "ANDROID_VR" }
+            // never Android VR: its streams stop about a minute in, a video cut short is worse than one that says it can't play
+            val whole = Clients.PLAYERS.filter { it.name != "ANDROID_VR" }
             for (c in whole) {
                 try {
                     return player(id, c)
@@ -143,13 +142,6 @@ object YouTube {
             }
             if (attempt == 0 && first?.kind != YtError.Kind.AGE && Cipher.available) {
                 try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
-            }
-            for (c in cutShort) {
-                try { return player(id, c) } catch (e: YtError) {
-                    if (first == null || first.kind == YtError.Kind.LOGIN) first = e
-                    if (e.kind == YtError.Kind.NETWORK) throw e
-                    if (e.kind != YtError.Kind.LOGIN) walled = false
-                }
             }
             // every client asked to sign in: the wall is on this visitor identity, so try a new one
             if (!walled || attempt == 1 || !InnerTube.reroll()) break
@@ -532,7 +524,13 @@ object YouTube {
         return Page(parseItems(root), continuationOf(root))
     }
 
-    suspend fun playlist(id: String): PlaylistPage {
+    /**
+     * A playlist's page. A Mix (an id starting with "RD") isn't a stored playlist: YouTube makes it from a video and
+     * lists it only beside that video ("next"), while "browse" answers "This playlist type is unviewable" with no
+     * videos. [seed] is the video it starts from (Playlist.seed); "RD" + a video's id needs none.
+     */
+    suspend fun playlist(id: String, seed: String = ""): PlaylistPage {
+        if (id.startsWith("RD")) mix(id, seed)?.let { return it }
         val d = InnerTube.call("browse", mapOf("browseId" to if (id.startsWith("VL")) id else "VL$id"))
         val head = d.at("header")?.findFirst("pageHeaderViewModel")
         val rows = head.at("metadata.contentMetadataViewModel.metadataRows").arr.map { r ->
@@ -545,6 +543,21 @@ object YouTube {
             author = rows.firstOrNull()?.firstOrNull() ?: "",
             countText = rows.flatten().firstOrNull { it.any(Char::isDigit) } ?: "",
             items = Page(parseItems(content).filterIsInstance<Video>(), continuationOf(content)),
+        )
+    }
+
+    /** a Mix as the watch page's side list has it (about 25 videos, no more pages); null when YouTube gives none */
+    private suspend fun mix(id: String, seed: String): PlaylistPage? {
+        val d = InnerTube.call("next", mapOf("playlistId" to id, "videoId" to seed.ifEmpty { null }))
+        val list = d.at("contents.twoColumnWatchNextResults.playlist.playlist") ?: return null
+        val videos = parseItems(list.at("contents")).filterIsInstance<Video>()
+        if (videos.isEmpty()) return null
+        return PlaylistPage(
+            id = id,
+            title = list.at("title").text ?: "",
+            author = list.at("ownerName").text ?: "",
+            countText = "",
+            items = Page(videos, null),
         )
     }
 

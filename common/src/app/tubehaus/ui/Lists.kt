@@ -35,10 +35,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -150,6 +148,8 @@ fun ItemGrid(
     shelfAt: Int = 4,
     /** a playlist's page: a video opened plays on through the ones after it */
     playsOn: Boolean = false,
+    /** with [playsOn]: the list's name, shown over it in the watch page's box */
+    listName: String? = null,
 ) {
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
@@ -185,7 +185,7 @@ fun ItemGrid(
     val bigThumb = when { maxWidth > 900.dp -> 360.dp; maxWidth > 640.dp -> 246.dp; else -> 168.dp }
     LazyVerticalGrid(
         columns = if (big) GridCells.Fixed(1) else if (rows) GridCells.Adaptive(560.dp) else if (tv) GridCells.Fixed(4)
-            else if (look == 3 && !app.desk) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
+            else if (look == 3 && !app.desk) GridCells.Adaptive(330.dp) else if (LocalMid.current) GridCells.Adaptive(280.dp) else GridCells.Adaptive(320.dp),
         state = state,
         modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(if (app.desk && !rows) 16.dp else if (LocalCompact.current || look == 3) 0.dp else if (tv) 22.dp else 20.dp),
@@ -197,7 +197,9 @@ fun ItemGrid(
         val cell: @Composable (Int, Item) -> Unit = { i, it ->
             Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen).let { m -> if (it is Video && watchedDim(app, it)) m.alpha(0.45f) else m }) {
                 when (it) {
-                    is Video -> if (rows) VideoRow(it, app, queue = if (playsOn) after(list, i) else emptyList(), earlier = if (playsOn) before(list, i) else emptyList(), thumbWidth = if (big) bigThumb else 168.dp, big = big)
+                    is Video -> if (rows) VideoRow(it, app, queue = if (playsOn) after(list, i) else emptyList(), thumbWidth = if (big) bigThumb else 168.dp, big = big,
+                        // all of the list in the watch page's box, the videos before this one too, under its name
+                        onClick = if (playsOn) ({ app.watch(it, after(list, i), listName, before = before(list, i)) }) else null)
                         // TV: the big-screen card, which grows in a white frame when chosen
                         else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
                         else if (hero && i == 0) HeroCard(it, app)
@@ -346,5 +348,6 @@ fun BoneComment() {
 
 /** the videos after the [i]th in a list, what plays on from it */
 private fun after(list: List<Item>, i: Int): List<Video> = list.drop(i + 1).filterIsInstance<Video>().filter { !it.live }
-/** the list's videos before the one opened: they stay reachable from the video page ("Earlier in this list") */
+
+/** the videos before the [i]th in a list: in the watch page's box too, as already played */
 private fun before(list: List<Item>, i: Int): List<Video> = list.take(i).filterIsInstance<Video>().filter { !it.live }
