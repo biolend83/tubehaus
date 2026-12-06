@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.7.0 — 2026-12-06
+
+### Added
+- **Invite-only sign-ups:** invite links, codes and QR codes (#265, #287, #291, #292)
+- **Sign in with a code** on TVs and other devices: a QR code and `/activate` (#293, #296)
+- **Sign-in security:** sign out everywhere, a list of recent sign-ins, and a link opened from another network needs the typed code
+- **Send to TV** opens screens to every account and can be driven from a phone (#273)
+- **Italian** interface (#269); Google Takeout from an Italian account (#271)
+- **Run the server on a spare Android phone** with Termux (see the README)
+- `HT_MAX_IMPORT_CHARS` for large history imports (#301); `TUBEHAUS_MOUNT_LABEL` for SELinux bind mounts (#266); `docker-compose.override.yml` for your own changes
+- The web sidebar's version links to its release notes (#272); `HT_LOGO` is the tab's icon too (#277); the app's own confirmation dialog instead of the browser's (#276)
+
+### Fixed
+- **SABR seeks far into a video** no longer fail: a fetch that starts past the first minute is not dropped when YouTube first asks for a token
+- **SABR addresses:** `n` is solved with the page's own player first (yt-dlp's EJS 0.9.0, which solves the main web player again), and a refused address gets a fresh watch page solved with the next player
+- **SABR** starts without a token like YouTube's own player, so the first second of a video doesn't wait for one
+- **Plain streams** reach the player as they arrive, slow connections are switched, and resumes keep the asked range (#286)
+- **Captions** are translated on the server when YouTube refuses to; hold for 2x in the web player
+- **YouTube answers in the interface language**, not always English (#270); regions YouTube doesn't serve (e.g. Myanmar) use US instead of empty pages
+- **Shorts:** guests no longer get Shorts from the owner's library; blocked channels and disliked Shorts are left out (#300)
+- **Guest home** comes in a new order each visit; the logo on Home loads it again with a loading bar (#275)
+- **iPhone:** no long-press menu over the video in the web player
+
 ## v2.6.1 — 2026-12-04
 
 ### Fixed
