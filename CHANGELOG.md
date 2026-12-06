@@ -10,6 +10,7 @@
 - **Italian** interface (#269); Google Takeout from an Italian account (#271)
 - **Run the server on a spare Android phone** with Termux (see the README)
 - `HT_MAX_IMPORT_CHARS` for large history imports (#301); `TUBEHAUS_MOUNT_LABEL` for SELinux bind mounts (#266); `docker-compose.override.yml` for your own changes
+- **Ko-fi:** the web page asks once for support (again after 2 days with *Later*, a month after *Support*; *Don't show again* ends it)
 - The web sidebar's version links to its release notes (#272); `HT_LOGO` is the tab's icon too (#277); the app's own confirmation dialog instead of the browser's (#276)
 
 ### Fixed
@@ -22,6 +23,7 @@
 - **Shorts:** guests no longer get Shorts from the owner's library; blocked channels and disliked Shorts are left out (#300)
 - **Guest home** comes in a new order each visit; the logo on Home loads it again with a loading bar (#275)
 - **iPhone:** no long-press menu over the video in the web player
+- **Android VR** is never used to play (its streams stop about a minute in); it only lends captions
 
 ## v2.6.1 — 2026-12-04
 
