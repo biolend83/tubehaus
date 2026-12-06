@@ -45,7 +45,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.draw.clip
-import app.tubehaus.rec.Learn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -751,23 +750,22 @@ private fun TouchOverlay(
 private fun FullscreenActions(app: AppState, poke: () -> Unit) {
     val v = app.playback.video ?: return
     val lib by app.store.lib.state.collectAsState()
-    val liked = lib.likes.any { it.id == v.id }
-    val disliked = v.id in lib.dislikes
     val saved = lib.wl.any { it.id == v.id }
     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Bar(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like")) {
-            app.store.setInList("likes", v, !liked)
-            if (!liked) Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0)
-            poke()
-        }
-        Bar(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike")) {
-            app.store.setInList("dislikes", v, !disliked)
-            if (!disliked) Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5)
-            poke()
-        }
+        VoteBars(app, v, poke)
         Bar(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved); poke() }
         Bar(Sym.Share.outline, tr("Share")) { app.share(v.title, app.videoLink(v.id)) }
     }
+}
+
+/** like and dislike over the video in full screen, filled while on: the same as the buttons under it */
+@Composable
+private fun VoteBars(app: AppState, v: Video, poke: () -> Unit = {}) {
+    val lib by app.store.lib.state.collectAsState()
+    val liked = lib.likes.any { it.id == v.id }
+    val disliked = v.id in lib.dislikes
+    Bar(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like")) { vote(app.store, v, like = true); poke() }
+    Bar(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike")) { vote(app.store, v, like = false); poke() }
 }
 
 /** brightness or volume while it is swiped: the number, a bar that fills upward, the icon */
@@ -937,6 +935,8 @@ private fun MouseOverlay(
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }
                 // the right-hand buttons: when the window is too narrow, the leftmost ones go into a ⋮ menu first
                 val right = mutableListOf<@Composable () -> Unit>()
+                // full screen: like and dislike without leaving it (#329)
+                if (fullscreen) app.playback.video?.let { v -> right += { VoteBars(app, v) } }
                 if (st.speed != 1f && !app.store.settings.value.btnSpeed) right += { Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp)) }
                 // the computer's own: speed, screenshot, picture, volume boost (each one switched on in Settings)
