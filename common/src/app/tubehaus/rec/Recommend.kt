@@ -186,6 +186,12 @@ object Learn {
         t.copy(ch = t.ch + (channelId to ((t.ch[channelId] ?: 0.0) + by).coerceIn(-CAP, CAP)), names = t.names + (channelId to name))
     }
 
+    /** Settings → Your interests: [picked] liked as at the start, the other starter [all] topics forgotten */
+    fun setTopics(store: Store, picked: List<String>, all: List<String>) = store.taste.update { t ->
+        val gone = all.map { it.lowercase() }.filter { a -> picked.none { it.lowercase() == a } }.toSet()
+        t.copy(kw = (t.kw - gone) + picked.associate { it.lowercase() to maxOf(2.0, t.kw[it.lowercase()] ?: 0.0) })
+    }
+
     fun pickTopics(store: Store, topics: List<String>) = store.taste.update { t ->
         t.copy(kw = t.kw + topics.associate { it.lowercase() to maxOf(2.0, t.kw[it.lowercase()] ?: 0.0) })
     }

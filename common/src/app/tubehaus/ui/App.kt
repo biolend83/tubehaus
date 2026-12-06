@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
 import androidx.compose.animation.core.Animatable
@@ -122,7 +123,7 @@ fun App(app: AppState) {
     L.lang = lang
     Sym.apple = app.platform.name == "ios"
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
-    InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
+    InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     PlayerExtrasEffects(app)
     setSingletonImageLoaderFactory { ctx ->
@@ -192,6 +193,7 @@ fun App(app: AppState) {
                                 else -> Shell(app)
                             }
                             OpeningIntro(app)
+                            DimVeil(app)
                         }
                     }
                     if (!app.extra) LaunchedEffect(Unit) {
@@ -215,6 +217,7 @@ fun App(app: AppState) {
                     app.whatsNew?.let { WhatsNewDialog(app, it) }
                     app.reminder?.let { ReminderDialog(app, it) }
                     if (app.discord) DiscordDialog(app)
+                    app.crash?.let { CrashDialog(app, it) }
                     if (!app.extra) SmartDownloads(app)
                     if (!app.extra) SleepWatch(app)
                     app.offline.asking?.let { OfflineDialog(app, it) }
@@ -228,6 +231,8 @@ fun App(app: AppState) {
 /** TV remote keys for every screen: the search key, and Shorts (up and down change the Short, OK pauses) */
 private fun tvKey(app: AppState, e: KeyEvent): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
+    // the screen "off" (Dim screen): any button turns it back on, and does nothing else
+    if (app.playback.dim >= 1f) { app.playback.dim = 0f; return true }
     if (e.key == Key.Search) { app.go(Screen.Search()); return true }
     val shorts = app.shortsKeys
     if (app.current is Screen.Shorts && shorts != null) return when (e.key) {
@@ -285,14 +290,16 @@ internal fun Shell(app: AppState) {
     }
     // phones: the video page is a sheet over the page it was opened from, which stays put under it
     // and is what the rest of the shell lays out (WatchSheet)
-    val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && app.playback.song == null
+    val miniFloat = app.store.settings.state.collectAsState().value.miniFloat
+    val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && app.playback.song == null && !miniFloat
     val cur = if (sheet && now is Screen.Watch) app.stack.lastOrNull { it !is Screen.Watch } ?: Screen.Home else now
     var barPx by remember { mutableStateOf(0) }
     // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
     // a computer keeps it on the search page too: its search box is the one in the bar, as on YouTube's website
     val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
-    val floating = !app.platform.touch && !app.platform.tv
+    // phones and tablets too, with Settings → Floating mini player (the video alone, over the page, as YouTube's)
+    val floating = (!app.platform.touch && !app.platform.tv) || (app.platform.touch && !app.platform.tv && miniFloat)
     // dragged with the mouse: how far from that corner it was moved, kept inside the window
     var floatAt by remember { mutableStateOf(Offset.Zero) }
     var floatArea by remember { mutableStateOf(IntSize.Zero) }
@@ -490,8 +497,11 @@ internal fun Shell(app: AppState) {
                         Screen.Library -> LibraryScreen(app)
                         Screen.Settings -> SettingsScreen(app)
                         Screen.Learned -> LearnedScreen(app)
+                        Screen.Interests -> TopicPicker(app, editing = true) { app.rec.clearCache(); app.back() }
+                        is Screen.Feed -> FeedScreen(app, cur.name)
                         Screen.ManageSubs -> ManageSubsScreen(app)
                         Screen.History -> HistoryScreen(app)
+                        Screen.Playlists -> PlaylistsScreen(app)
                         is Screen.Search -> SearchScreen(app, cur.query)
                         is Screen.Watch -> WatchScreen(app)
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
@@ -698,3 +708,20 @@ private fun FullscreenWatch(app: AppState) {
 
 /** true when full screen can show the comments beside the video (a wide screen, a video with comments) */
 val LocalSideComments = compositionLocalOf { false }
+
+/**
+ * The player's "Dim screen": a black veil over the whole app while a video plays, the sound going on.
+ * Partly dark, touches go through it to the app; fully dark ("Screen off"), it takes them all and a
+ * double tap (any button on a TV) takes it away.
+ */
+@Composable
+private fun DimVeil(app: AppState) {
+    val dim = app.playback.dim
+    if (dim <= 0f) return
+    if (app.playback.video == null) { LaunchedEffect(Unit) { app.playback.dim = 0f }; return }
+    val off = dim >= 1f
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim.coerceAtMost(1f)))
+            .let { if (off) it.pointerInput(Unit) { detectTapGestures(onDoubleTap = { app.playback.dim = 0f }) } else it },
+    )
+}

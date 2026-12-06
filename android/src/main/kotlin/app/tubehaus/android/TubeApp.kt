@@ -1,5 +1,7 @@
 package app.tubehaus.android
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import coil3.request.allowHardware
 import app.tubehaus.engine.JsSabr
 import app.tubehaus.engine.Fallback
@@ -50,6 +52,18 @@ class TubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         platform = AndroidPlatform(this)
+        // an error that ends the app: written down first, and offered to copy the next time it opens (CrashDialog)
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val dir = File(filesDir, "tubehaus").apply { mkdirs() }
+                File(dir, "crash.txt").writeText(
+                    "TubeHaus ${app.tubehaus.ui.VERSION} · Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
+                        "thread ${t.name}\n" + e.stackTraceToString().take(12_000),
+                )
+            }
+            before?.uncaughtException(t, e)
+        }
         // new video notifications, also while TubeHaus is closed (not on a TV)
         if (!platform.tv) runCatching { UploadAlerts.schedule(this) }
     }
@@ -168,6 +182,12 @@ class AndroidPlatform(private val app: Application) : Platform {
         return try { app.startActivity(chooser); true } catch (e: ActivityNotFoundException) { false }
     }
 
+    override val canVpnSettings get() = true
+    override fun openVpnSettings() {
+        try { app.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { try { app.startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
+    }
+
     override fun openExternal(url: String) {
         try {
             app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -229,6 +249,18 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     override fun fullscreenPortrait(portrait: Boolean) { activity?.fullPortrait = portrait }
+
+    // the app's theme, not the phone's, behind and in the status and navigation bars: a dark theme on a phone in
+    // light mode had a white strip with dark icons at the top (#280)
+    override fun titleBar(background: androidx.compose.ui.graphics.Color) {
+        val w = activity?.window ?: return
+        w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.toArgb()))
+        val light = background.luminance() > 0.5f
+        androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
 
     override fun setFullscreen(on: Boolean) {
         activity?.setFullscreen(on)

@@ -133,11 +133,24 @@ object Transfer {
         val video = Regex("""href="https://(?:www|music)\.youtube\.com/watch\?v=([\w-]{11})[^"]*">([\s\S]*?)</a>""")
         val channel = Regex("""href="https://www\.youtube\.com/channel/(UC[\w-]{22})">([\s\S]*?)</a>""")
         return Regex("""<div class="content-cell[^"]*body-1">([\s\S]*?)</div>""").findAll(text).mapNotNull { m ->
+            if (isAd(text, m.range.last + 1)) return@mapNotNull null
             val c = m.groupValues[1]
             val v = video.find(c) ?: return@mapNotNull null
             val ch = channel.find(c)
             Meta(v.groupValues[1], unhtml(v.groupValues[2]).take(300), ch?.let { unhtml(it.groupValues[2]).take(300) } ?: "", ch?.groupValues?.get(1) ?: "")
         }.take(20000).toList().mapIndexed { i, m -> m.copy(at = t - i) }
+    }
+
+    /**
+     * Whether the entry whose video cell ends at [from] is an ad YouTube showed: its caption cell has a third
+     * label (Details: From Google Ads) besides Products and Why is this here, whatever the account's language.
+     */
+    private fun isAd(text: String, from: Int): Boolean {
+        val next = text.indexOf("<div class=\"outer-cell", from).let { if (it < 0) minOf(text.length, from + 4000) else it }
+        val tail = text.substring(from, minOf(next, from + 4000))
+        val cap = tail.indexOf("caption")
+        if (cap < 0) return false
+        return "Google Ads" in tail || Regex("<b>").findAll(tail.substring(cap)).count() >= 3
     }
 
     /**
@@ -159,6 +172,7 @@ object Transfer {
             var end = 0
             for (m in cell.findAll(buf)) {
                 end = m.range.last + 1
+                if (isAd(buf, end)) continue
                 // only the two links [takeoutHtml] reads are kept, so 20,000 of them stay small (#110)
                 val v = video.find(m.value) ?: continue
                 out.append("<div class=\"content-cell body-1\">").append(v.value)
@@ -582,8 +596,9 @@ object Transfer {
             val f = data.first() as JsonObject
             if ("titleUrl" in f || "header" in f) {
                 // Google Takeout watch-history.json
-                val hist = data.take(20000).mapNotNull { x ->
-                    val id = Regex("[?&]v=([\\w-]{11})").find(x.at("titleUrl").str ?: "")?.groupValues?.get(1) ?: return@mapNotNull null
+                // entries with details are ads YouTube showed ("From Google Ads"), not videos watched
+                val hist = data.filter { it.at("details").arr.isEmpty() }.take(20000).mapNotNull { x ->
+                    val id =Regex("[?&]v=([\\w-]{11})").find(x.at("titleUrl").str ?: "")?.groupValues?.get(1) ?: return@mapNotNull null
                     val ch = x.at("subtitles.0")
                     val at = (Sys.isoSeconds(x.at("time").str ?: "") ?: 0)
                     Meta(id, (x.at("title").str ?: "").removePrefix("Watched "), ch.at("name").str ?: "",

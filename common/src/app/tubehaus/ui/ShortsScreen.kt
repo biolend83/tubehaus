@@ -198,7 +198,7 @@ fun ShortsScreen(app: AppState) {
         }
         onDispose {
             app.shortsKeys = null
-            current?.let { learnFrom(it) }
+            current?.let { runCatching { learnFrom(it) } }
             player.stop()
         }
     }

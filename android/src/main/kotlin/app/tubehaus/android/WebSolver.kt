@@ -43,6 +43,13 @@ class WebSolver(private val context: Context) : JsSolver {
                 settings.allowFileAccess = false
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) { ready.complete(Unit) }
+                    // its page's process ended (Android ends it to free memory): left unhandled, Android ends the
+                    // whole app with it. Dropped instead, and made again the next time a link needs solving
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                        if (web === view) { web = null; libLoaded = false }
+                        runCatching { view?.destroy() }
+                        return true
+                    }
                 }
                 loadDataWithBaseURL(null, "<html><body></body></html>", "text/html", "utf-8", null)
             }

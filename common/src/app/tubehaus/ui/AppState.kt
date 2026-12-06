@@ -2,6 +2,7 @@ package app.tubehaus.ui
 
 import kotlin.concurrent.Volatile
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.readTextOrNull
 import app.tubehaus.engine.YouTube
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
@@ -27,7 +28,13 @@ sealed interface Screen {
     data object Library : Screen
     data object Settings : Screen
     data object Learned : Screen
+    /** Settings → Home page → Your interests: the topic picker of the first start, again */
+    data object Interests : Screen
+    /** one of Settings.feeds, by its name */
+    data class Feed(val name: String) : Screen
     data object History : Screen
+    /** every playlist (Library's "View all") */
+    data object Playlists : Screen
     data class Search(val query: String = "") : Screen
     data class Watch(val id: String) : Screen
     data class Channel(val id: String, val name: String = "") : Screen
@@ -178,6 +185,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var reminder by mutableStateOf<String?>(null)
     /** the one-time invitation to the Discord server is up */
     var discord by mutableStateOf(false)
+    /**
+     * What ended the app last time, when it closed on an error (Android writes it to crash.txt as it ends):
+     * offered once, to copy into a bug report, then deleted
+     */
+    var crash by mutableStateOf(runCatching {
+        val f = platform.dataDir / "crash.txt"
+        f.readTextOrNull()?.also { okio.FileSystem.SYSTEM.delete(f) }?.takeIf { it.isNotBlank() }
+    }.getOrNull())
 
     /**
      * Once ever, a minute after the app opens: the Discord server, for someone who has used the app a while
@@ -236,6 +251,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val feed = Feed(store)
     val rec = Recommender(store, feed)
     val near by lazy { NearbyHub(this) }
+    /** send to TV through the connected TubeHaus server */
+    val serverCast by lazy { ServerCast(this) }
     /** the player in use: this device's own, or a TV's while casting */
     val player by lazy { SwitchPlayer(platform.player, scope) }
     val casting by lazy { Casting(this) }
@@ -247,6 +264,10 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var fullscreen by mutableStateOf(false)
     /** the last search as it was left (its filters, results and scroll), for when Back returns to it */
     internal var lastSearch: SearchMemo? = null
+    /** counts searches made (not Back to one): a search made again, the same words or not, starts fresh at the top */
+    internal var searchRun by mutableStateOf(0)
+    /** the sound's pitch in semitones (Speed page), for this session */
+    var pitch by mutableStateOf(0f)
     /** Android picture-in-picture: only the video is drawn */
     var pip by mutableStateOf(false)
     /** the Shorts screen's keys while it is open (up and down change the Short) */
@@ -359,7 +380,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var channelShorts: List<Video> = emptyList()
     var shortsNext: List<Video> = emptyList()
 
-    fun watch(v: Video, queue: List<Video> = emptyList()) {
+    /** [earlier]: a list's videos before [v] when it was opened from the middle of one; the video page still offers them */
+    fun watch(v: Video, queue: List<Video> = emptyList(), earlier: List<Video> = emptyList()) {
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
         // a Short plays upright in the Shorts player, as on YouTube, not in the wide video page
@@ -376,7 +398,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             if (current != Screen.Shorts) stack.add(Screen.Shorts)
             return
         }
-        playback.open(v, queue)
+        playback.open(v, queue, earlier = earlier)
         go(Screen.Watch(v.id))
     }
 
@@ -401,6 +423,12 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
                 else -> platform.openExternal(u)
             }
         }
+    }
+
+    /** a video's link to share: on the TubeHaus server the library syncs with, if there is one (as its web page does), else YouTube's */
+    fun videoLink(id: String): String {
+        val srv = store.settings.value.server.trim().trimEnd('/')
+        return if (srv.startsWith("http")) "$srv/watch?v=$id" else "https://youtu.be/$id"
     }
 
     fun share(title: String, url: String) {

@@ -286,7 +286,25 @@ fun TvHome(app: AppState) {
         for ((k, l) in topics.take(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
         if (rec.size > 16) add(Triple(tr("More to watch"), rec.drop(16).take(16), all))
         for ((k, l) in topics.drop(1)) add(Triple(tr(k), l, { app.go(Screen.Topic(k)) }))
-        if (rec.size > 32) add(Triple(tr("More to watch"), rec.drop(32), all))
+        // and on as far as you go down: more rows come as the last ones show (a feed, not a page with an end)
+        for (part in rec.drop(32).chunked(12)) add(Triple(tr("More to watch"), part, all))
+    }
+    var more by remember { mutableStateOf(false) }
+    suspend fun loadMore() {
+        if (more || loading || settings.homeOff || TvHomeCache.rec.size >= 400) return
+        more = true
+        try {
+            val have = TvHomeCache.rec.map { it.id }.toHashSet()
+            val got = if (app.discover) app.rec.discover(24, have) else app.rec.home(24, have)
+            TvHomeCache.rec.addAll(got.filter { it.id !in have && !(noShorts && it.short) })
+        } catch (_: Exception) {
+        } finally { more = false }
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(listState, shelves.size) {
+        androidx.compose.runtime.snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+            if (shelves.isNotEmpty() && last >= shelves.size - 2) loadMore()
+        }
     }
     var hero by remember { mutableStateOf<Video?>(null) }
     // the picture behind follows the focus once it rests (a quick run along a row doesn't load each one)
@@ -329,6 +347,7 @@ fun TvHome(app: AppState) {
             TvPinned(lead = 44.dp) {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
+                    state = listState,
                     verticalArrangement = Arrangement.spacedBy(22.dp),
                     contentPadding = PaddingValues(bottom = 200.dp),
                 ) {
@@ -336,7 +355,7 @@ fun TvHome(app: AppState) {
                         val (t, l, more) = shelves[i]
                         TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more)
                     }
-                    if (loading) item { Busy() }
+                    if (loading || more) item { Busy() }
                 }
             }
         }

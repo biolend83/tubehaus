@@ -97,6 +97,8 @@ fun TopTabs(app: AppState, rail: Boolean = false) {
         if (discover) for (k in TOP_TOPICS) add(Screen.Topic(k) to tr(k))
     }
     var more by remember { mutableStateOf(false) }
+    var newFeed by remember { mutableStateOf(false) }
+    if (newFeed) FeedDialog(app, null) { newFeed = false }
     val open = screens.indexOfFirst { it.first == root }.let { if (onHome || (rail && it < 0)) -1 else it.coerceAtLeast(0) }
     if (screens.isEmpty() && !onHome && !discover) return
     // pills in a row that scrolls sideways, the open one filled (the web 1.0's tabs)
@@ -118,6 +120,15 @@ fun TopTabs(app: AppState, rail: Boolean = false) {
                     text = { Text(tr(k)) },
                     onClick = { more = false; app.go(Screen.Topic(k)) },
                     modifier = Modifier.padding(end = 24.dp),
+                )
+                // your own feeds (YouTube's "custom feed"), and making one
+                for (f in app.store.settings.value.feeds) DropdownMenuItem(
+                    text = { Text(f.name) }, leadingIcon = { androidx.compose.material3.Icon(Sym.Feed.outline, null) },
+                    onClick = { more = false; app.go(Screen.Feed(f.name)) },
+                )
+                DropdownMenuItem(
+                    text = { Text(tr("New custom feed")) }, leadingIcon = { androidx.compose.material3.Icon(Sym.Add.outline, null) },
+                    onClick = { more = false; newFeed = true },
                 )
             }
         }

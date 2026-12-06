@@ -87,6 +87,20 @@ internal fun DiscordDialog(app: AppState) {
     )
 }
 
+/** The app closed on an error last time: what ended it, to copy into a bug report */
+@Composable
+internal fun CrashDialog(app: AppState, report: String) {
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    AlertDialog(
+        onDismissRequest = { app.crash = null },
+        icon = { Icon(Sym.Comment.outline, null) },
+        title = { Text(tr("TubeHaus closed unexpectedly")) },
+        text = { Text(tr("Last time TubeHaus closed on an error. Copy the report and paste it into a bug report on GitHub or Discord, so it can be fixed.")) },
+        confirmButton = { TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(report)); app.crash = null; app.toast(tr("Copied")) }) { Text(tr("Copy report")) } },
+        dismissButton = { TextButton(onClick = { app.crash = null }) { Text(tr("No thanks")) } },
+    )
+}
+
 /** Settings → Wellbeing: time for a break, or today's amount reached */
 @Composable
 internal fun ReminderDialog(app: AppState, msg: String) {
