@@ -285,7 +285,7 @@ fun NowPlayingScreen(app: AppState) {
                         // the lyrics opened up: the seek bar and the play button stay under them
                         if (tab == 1) Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                                PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(s.title, "https://youtu.be/${s.id}") }
+                                PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(s.title, app.videoLink(s.id)) }
                             }
                             SeekRow(app)
                             BigPlay(app, 64.dp)
@@ -490,7 +490,7 @@ private fun NowTop(app: AppState, s: Song, drag: Modifier) {
                 if (s.artistId.startsWith("UC")) DropdownMenuItem(text = { Text(tr("Go to artist")) }, leadingIcon = { Icon(Sym.Person.outline, null) },
                     onClick = { more = false; app.go(Screen.Artist(s.artistId, s.artist)) })
                 DropdownMenuItem(text = { Text(tr("Share")) }, leadingIcon = { Icon(Sym.Share.outline, null) },
-                    onClick = { more = false; app.share(s.title, "https://youtu.be/${s.id}") })
+                    onClick = { more = false; app.share(s.title, app.videoLink(s.id)) })
                 if (LocalPlatform.current.canDownload) {
                     val saved = app.offline.saved.collectAsState().value.items.containsKey(s.id)
                     DropdownMenuItem(text = { Text(tr(if (saved) "Remove download" else "Save song for offline")) },
@@ -613,7 +613,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             IconButton(onClick = onLyrics) { Icon(Sym.Lyrics.outline, tr("Lyrics")) }
             Spacer(Modifier.weight(1f))
             SongSaveButton(app, s)
-            IconButton(onClick = { app.share(s.title, "https://youtu.be/${s.id}") }) { Icon(Sym.Share.outline, tr("Share")) }
+            IconButton(onClick = { app.share(s.title, app.videoLink(s.id)) }) { Icon(Sym.Share.outline, tr("Share")) }
             IconButton(onClick = onQueue) { Icon(Sym.QueueMusic.outline, tr("Next songs")) }
         }
     }
@@ -646,7 +646,7 @@ fun remix(app: AppState, songs: List<Song>) {
 
 /** a YouTube or YouTube Music playlist (its link, or its ID) brought in as one of your playlists */
 @Composable
-internal fun ImportPlaylistDialog(app: AppState, done: () -> Unit) {
+internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
@@ -683,7 +683,7 @@ internal fun ImportPlaylistDialog(app: AppState, done: () -> Unit) {
                         val vids = all.filter { !it.live }.distinctBy { it.id }
                         if (vids.isEmpty()) error(tr("This playlist is empty or private"))
                         val title = page.title.ifEmpty { tr("Imported playlist") }
-                        val pl = app.store.newPlaylist(title, vids.first())
+                        val pl = app.store.newPlaylist(title, vids.first(), music)
                         vids.drop(1).forEach { app.store.setInList(pl, it, true) }
                         app.toast(tr("Imported: {t}").replace("{t}", "$title · ${vids.size}"))
                         done()
@@ -777,7 +777,18 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
         lyricsCache[s.id] = f; lyricsCached++
         found = f; done = true
     }
-    val f = found
+    // translated under each line, when switched on (the button over the lyrics)
+    val tl = app.store.settings.state.collectAsState().value.lyricsTranslate
+    val lang = app.store.settings.value.lang.ifEmpty { "en" }
+    var translated by remember(s.id, lang) { mutableStateOf<List<app.tubehaus.engine.Lyrics.Line>?>(null) }
+    LaunchedEffect(s.id, tl, found, lang) {
+        val ff = found
+        if (!tl || ff == null || ff.lines.isEmpty() || translated != null) return@LaunchedEffect
+        translated = LyricsTranslate.of(s.id, ff.lines, if (lang == "zh") "zh-CN" else lang)
+        if (translated == null) app.toast(tr("Couldn't translate the lyrics"))
+    }
+    val f = found?.let { o -> if (tl) translated?.let { o.copy(lines = it) } ?: o else o }
+    Box(Modifier.fillMaxSize()) {
     when {
         !done -> Busy(Modifier.fillMaxWidth().padding(32.dp))
         f == null || f.lines.isEmpty() -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -790,8 +801,7 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
                 val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
                 SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
                     flat = tone?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.62f) })
-                return
-            }
+            } else {
             val list = rememberLazyListState()
             val cur = if (!f.synced) -1 else f.lines.indexOfLast { it.ms <= st.positionMs + 300 }
             var readAt by remember { mutableStateOf(0L) }
@@ -829,7 +839,16 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
             }
+            }
         }
+    }
+    // translate the lyrics into the app's language, each line's translation under it
+    if (done && found?.lines?.isNotEmpty() == true) IconButton(
+        onClick = { app.store.settings.update { it.copy(lyricsTranslate = !tl) } },
+        modifier = Modifier.align(Alignment.TopEnd),
+    ) {
+        Icon(Sym.Language.outline, tr("Translate lyrics"), tint = if (tl) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     }
 }
 

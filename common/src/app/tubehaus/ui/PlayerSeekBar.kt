@@ -135,6 +135,9 @@ internal fun Track(
     /** the bar under the played part; rounded ends (the music player's) */
     rail: Color = Color(0x44FFFFFF),
     rounded: Boolean = false,
+) = androidx.compose.runtime.CompositionLocalProvider(
+    // time runs left to right in every language: in Arabic or Hebrew the bar would otherwise turn round (#283)
+    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
 ) {
     var hover by remember { mutableStateOf(false) }
     // where a mouse pointer rests on the bar (0..1): the preview shows there without a press, as on YouTube's website

@@ -330,6 +330,8 @@ class MainActivity : ComponentActivity() {
             l.setVolume(l.state.value.volume + if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 0.05f else -0.05f)
             return true
         }
+        // a mouse's forward button (Samsung DeX, a mouse on a tablet); its back button is Android's own Back (#278)
+        if (keyCode == android.view.KeyEvent.KEYCODE_FORWARD && state.forward()) return true
         return super.onKeyDown(keyCode, event)
     }
 

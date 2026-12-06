@@ -138,14 +138,15 @@ class Offline(private val app: AppState) {
 
     /** [track] = an audio track other than the original; [caption] = captions to keep with it */
     /** [audioOnly] a song: only its sound, one small .m4a (the music player's save button) */
-    fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false) {
+    fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false, h264: Boolean = app.store.settings.value.offlineH264,
+              audioKbps: Int = app.store.settings.value.offlineAudioKbps) {
         if (has(v.id) || downloading(v.id)) return
         progress[v.id] = 0f
         pending[v.id] = v
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         jobs[v.id] = app.scope.launch {
             try {
-                val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v) else download(v, maxHeight, track, caption) } }
+                val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v, audioKbps) else download(v, maxHeight, track, caption, h264, audioKbps) } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
@@ -168,7 +169,7 @@ class Offline(private val app: AppState) {
         val s = index.value.items[id] ?: return done(null)
         io.launch {
             done(runCatching {
-                val name = s.title.replace(Regex("[\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(120).ifEmpty { id }
+                val name = fileName(s.title, id)
                 val out = File(dir, name + "." + s.video.file.substringAfterLast('.'))
                 if (s.video.file == s.audio.file) File(dir, s.video.file).copyTo(out, overwrite = true)
                 else Mux.join(File(dir, s.video.file), File(dir, s.audio.file), out)
@@ -177,6 +178,10 @@ class Offline(private val app: AppState) {
         }
     }
 
+    /** a file named after the video (Discord: "the title as the filename instead of random characters") */
+    private fun fileName(title: String, id: String) =
+        title.replace(Regex("[\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimEnd('.').take(120).ifEmpty { id }
+
     fun remove(id: String) {
         index.update { it.copy(items = it.items - id) }
         io.launch { File(dir, id).deleteRecursively() }
@@ -184,11 +189,11 @@ class Offline(private val app: AppState) {
 
     // ------------------------------------------------------------------ downloading
 
-    private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?): SavedVideo {
+    private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?, h264: Boolean = false, audioKbps: Int = 0): SavedVideo {
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
-        val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
-        val audio = pickAudio(s.audio, video, track) ?: error(tr("This video can't be downloaded"))
+        val video = pickVideo(s.video, maxHeight, h264) ?: error(tr("This video can't be downloaded"))
+        val audio = pickAudio(s.audio, video, track, audioKbps) ?: error(tr("This video can't be downloaded"))
         val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
         // the captions, cleaned as the player shows them; without them the video is still saved
         val cap = caption?.let { want ->
@@ -210,7 +215,7 @@ class Offline(private val app: AppState) {
         val aSize = fetch(v.id, audio, File(dir, aName)) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
-        val oneName = "${v.id}/${v.id}.${ext(video)}"
+        val oneName = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(video)}"
         Mux.join(File(dir, vName), File(dir, aName), File(dir, oneName))
         File(dir, vName).delete(); File(dir, aName).delete()
         val size = File(dir, oneName).length()
@@ -224,14 +229,14 @@ class Offline(private val app: AppState) {
     }
 
     /** a song's sound alone: the best mp4 (AAC) track, which every player opens, saved as one file */
-    private suspend fun downloadSound(v: Video): SavedVideo {
+    private suspend fun downloadSound(v: Video, audioKbps: Int = 0): SavedVideo {
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val usable = s.audio.filter { it.indexRange != null && !it.drc }
         val main = usable.filter { it.audioDefault }.ifEmpty { usable }
-        val audio = (main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }).maxByOrNull { it.bitrate } ?: error(tr("This video can't be downloaded"))
+        val audio = near(main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }, audioKbps) ?: error(tr("This video can't be downloaded"))
         val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
-        val name = "${v.id}/${v.id}.${ext(audio)}"
+        val name = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(audio)}"
         val total = audio.contentLength.coerceAtLeast(1)
         val size = fetch(v.id, audio, File(dir, name)) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
@@ -312,8 +317,11 @@ class Offline(private val app: AppState) {
         private const val CHUNK = 10L shl 20
 
         /** the highest height up to [maxHeight]; at that height H.264 first (plays everywhere), then VP9, AV1 */
-        fun pickVideo(list: List<Format>, maxHeight: Int): Format? {
-            val usable = list.filter { it.indexRange != null && it.height > 0 }
+        fun pickVideo(list: List<Format>, maxHeight: Int, h264: Boolean = false): Format? {
+            val all = list.filter { it.indexRange != null && it.height > 0 }
+            // "plays everywhere": H.264 only (up to 1080p on YouTube), which any phone, gallery and player
+            // decodes in hardware; VP9 or AV1 above that stuttered in some galleries and in VLC on a phone
+            val usable = if (h264) all.filter { it.codecFamily == "h264" }.ifEmpty { all } else all
             val fit = usable.filter { it.height <= maxHeight }.ifEmpty { usable.sortedBy { it.height }.take(1) }
             val top = fit.maxOfOrNull { it.height } ?: return null
             val rank = mapOf("h264" to 0, "vp9" to 1, "av1" to 2)
@@ -325,12 +333,17 @@ class Offline(private val app: AppState) {
          * the original-language audio (or the [track] asked for: a dub, audio description), in the
          * container that goes with the video (AAC with MP4, Opus with WebM)
          */
-        fun pickAudio(list: List<Format>, video: Format, track: String? = null): Format? {
+        /** the best of [list], or with [kbps] the best not much above it (the smallest when all are) */
+        fun near(list: List<Format>, kbps: Int): Format? =
+            if (kbps <= 0) list.maxByOrNull { it.bitrate }
+            else list.filter { it.bitrate <= kbps * 1250 }.maxByOrNull { it.bitrate } ?: list.minByOrNull { it.bitrate }
+
+        fun pickAudio(list: List<Format>, video: Format, track: String? = null, kbps: Int = 0): Format? {
             val usable = list.filter { it.indexRange != null && !it.drc }
             val main = usable.filter { track != null && it.audioTrack == track }
                 .ifEmpty { usable.filter { it.audioDefault } }.ifEmpty { usable }
             val want = if (video.mime.endsWith("webm")) "webm" else "mp4"
-            return (main.filter { it.mime.endsWith(want) }.ifEmpty { main }).maxByOrNull { it.bitrate }
+            return near(main.filter { it.mime.endsWith(want) }.ifEmpty { main }, kbps)
         }
     }
 }

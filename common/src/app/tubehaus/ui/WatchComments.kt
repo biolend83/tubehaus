@@ -106,6 +106,18 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
 internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.dp, heading: Boolean = false) {
     val pb = app.playback
     val queue = pb.queue
+    // a playlist opened in its middle, or played on: the videos before this one, folded, so they can be played again
+    val passed = pb.passed
+    if (passed.isNotEmpty()) {
+        item(key = "passed") {
+            var open by remember(pb.round) { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Earlier in this list") + " (${passed.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Icon(if (open) Sym.KeyboardArrowUp.outline else Sym.KeyboardArrowDown.outline, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (open) Column { for (v in passed) VideoRow(v, app, thumbWidth = minOf(thumb, 168.dp)) { pb.playFromList(v) } }
+        }
+    }
     if (queue.isNotEmpty()) {
         item {
             var saving by remember { mutableStateOf(false) }

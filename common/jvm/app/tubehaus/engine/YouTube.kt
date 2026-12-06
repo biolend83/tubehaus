@@ -76,7 +76,14 @@ object YouTube {
         }
         // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client, no server
         if (Sabr.only && Sabr.available) return sabr(id)
-        if (!ServerVideo.plays) return liveOr(id, device(id))
+        if (!ServerVideo.plays) return try {
+            liveOr(id, device(id))
+        } catch (e: YtError) {
+            // walled here (a VPN's or a data center's address YouTube wants signed in): your own TubeHaus server,
+            // when one is connected, asks from its network instead (Discord: "can't watch videos with my VPN on")
+            if (e.kind != YtError.Kind.LOGIN || !ServerVideo.on) throw e
+            try { liveOr(id, ServerVideo.stream(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
+        }
         return try {
             liveOr(id, ServerVideo.stream(id))
         } catch (e: YtError) {
@@ -618,7 +625,12 @@ object YouTube {
         .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
 
     /** WebVTT text of a caption track, optionally machine-translated to [to]. */
-    fun captionUrl(c: Caption, to: String? = null): String =
-        if (c.url.startsWith("file:")) c.url        // saved with a download: as it is
-        else ServerVideo.captionUrl(c, to) ?: c.url + "&fmt=vtt" + (to?.takeIf { it != c.lang.substringBefore('-') }?.let { "&tlang=$it" } ?: "")
+    fun captionUrl(c: Caption, to: String? = null): String {
+        if (c.url.startsWith("file:")) return c.url        // saved with a download: as it is
+        ServerVideo.captionUrl(c, to)?.let { return it }
+        val track = c.url + "&fmt=vtt"
+        val tl = to?.takeIf { it != c.lang.substringBefore('-') } ?: return track
+        // YouTube's own translation (tlang) answers apps 429 now: the track translated on this device
+        return runCatching { Sabr.translatedUrl(track, tl) }.getOrElse { "$track&tlang=$tl" }
+    }
 }

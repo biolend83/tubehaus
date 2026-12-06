@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Stream
 import kotlinx.coroutines.flow.StateFlow
+import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Sys
 import okio.Path
 
@@ -102,7 +103,7 @@ interface Platform {
     fun metered(): Boolean = false
     /** the device language, e.g. "ko" */
     fun deviceLanguage(): String = Sys.deviceLanguage()
-    fun deviceRegion(): String = Sys.deviceRegion().ifEmpty { "US" }
+    fun deviceRegion(): String = InnerTube.region(Sys.deviceRegion())
     /** Android 12+: colours taken from the wallpaper (Material You); null where there are none */
     fun wallpaperColors(dark: Boolean): androidx.compose.material3.ColorScheme? = null
     /** the app's type face, Pretendard (built in, as on the web 1.0); null: the system's */
@@ -127,6 +128,10 @@ interface Platform {
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
     /** desktop: shows a folder in the file manager */
     fun openFolder(path: String) {}
+
+    /** Android: the system's VPN settings, where a VPN app can leave TubeHaus out (split tunnelling) */
+    val canVpnSettings: Boolean get() = false
+    fun openVpnSettings() {}
 
     /** the device's own translation (iOS 18+, macOS 26+): a "Translate" link under each comment; false hides it */
     val canTranslate: Boolean get() = false
@@ -216,8 +221,15 @@ interface VideoPlayer {
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
     fun setLoop(on: Boolean)
+    /** the sound's pitch moves, in semitones (0 = as it is), apart from the speed; kept for the next videos too */
+    val canPitch: Boolean get() = false
+    fun setPitch(semitones: Float) {}
     /** full screen on a phone: the picture fills the screen, its edges cut (a pinch out), or fits whole (a pinch in) */
     fun setZoom(on: Boolean) {}
+    /** full screen: the picture stretched to the screen's shape, nothing cut off (VLC's "fill") */
+    fun setStretch(on: Boolean) {}
+    /** full screen: the picture shown in this shape (width / height) whatever the video's own; 0 = its own */
+    fun setAspect(ratio: Float) {}
     /** read about 20 minutes ahead instead of 5 */
     fun setReadAhead(long: Boolean) {}
     /** players whose memory for the video can be set exactly (the desktop's mpv) */
