@@ -112,6 +112,15 @@ struct RootView: View {
     @State private var folded = Settings.railFolded
     /// "Who's watching?" is asked once each time the app opens (not when a launch argument opens a page: the CI check)
     @State private var asked = Self.skipWho
+    /// Ko-fi: on the first opening, then once a month ("Don't show again" ends it); a TV has no browser, so the address
+    @State private var kofi = Self.kofiDue
+
+    private static var kofiDue: Bool {
+        let d = UserDefaults.standard
+        if d.bool(forKey: "kofiNever") { return false }
+        return Date().timeIntervalSince1970 - d.double(forKey: "kofiShown") > 30 * 24 * 3600
+    }
+    private static let ko = Locale.preferredLanguages.first?.hasPrefix("ko") == true
 
     private static var skipWho: Bool {
         let d = UserDefaults.standard
@@ -156,6 +165,17 @@ struct RootView: View {
         }
         .onChange(of: nav.path) { player.follow(nav.path) }
         .onChange(of: nav.tab) { player.follow(nav.path) }
+        .alert(Self.ko ? "TubeHaus 후원하기" : "Support TubeHaus", isPresented: $kofi) {
+            Button(Self.ko ? "확인" : "OK") { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "kofiShown") }
+            Button(Self.ko ? "다시 보지 않기" : "Don't show again", role: .cancel) {
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "kofiShown")
+                UserDefaults.standard.set(true, forKey: "kofiNever")
+            }
+        } message: {
+            Text(Self.ko
+                ? "TubeHaus는 광고도 추적도 없는 무료 앱이고, 한 사람이 만들고 있어요. 도움이 됐다면 휴대폰이나 컴퓨터에서 ko-fi.com/tubehaus_official 로 응원해 주세요."
+                : "TubeHaus is free, with no ads and no tracking, made by one person. If it's useful to you, support it on your phone or computer at ko-fi.com/tubehaus_official.")
+        }
     }
 
     @ViewBuilder private var tabRoot: some View {
