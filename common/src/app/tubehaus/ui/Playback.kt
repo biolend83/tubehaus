@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.SponsorBlock
+import app.tubehaus.engine.Music as MusicVideo
 import app.tubehaus.engine.Sys
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +100,9 @@ class Playback(private val app: AppState) {
     private var radio = false
     /** "Watch video" in music: this song with its picture */
     var withVideo by mutableStateOf(false)
+    /** with [withVideo]: the song's own music video, when YouTube Music pairs one with it */
+    private var mvStream: Stream? = null
+    private var mvJob: kotlinx.coroutines.Job? = null
     /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
     var soundOnly by mutableStateOf(false)
         private set
@@ -313,6 +317,7 @@ class Playback(private val app: AppState) {
         finishCurrent()
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
         countedStart = false
         video = v
@@ -443,7 +448,7 @@ class Playback(private val app: AppState) {
     }
 
     fun replay(posMs: Long, autoplay: Boolean = true) {
-        val s = stream ?: return
+        val s = (if (withVideo) mvStream else null) ?: stream ?: return
         endHandled = false
         start(s, posMs / 1000, autoplay)
     }
@@ -771,13 +776,24 @@ class Playback(private val app: AppState) {
     fun showVideo() {
         if (!music || withVideo) return
         withVideo = true
-        replay(player.state.value.positionMs)
+        val v = video ?: return
+        val pos = player.state.value.positionMs
+        // the music video when the song has one; else the song's own picture (often just its cover)
+        mvJob?.cancel()
+        mvJob = app.scope.launch {
+            val mv = try { MusicVideo.videoOf(v.id) } catch (_: Exception) { null }
+            val s = mv?.let { try { Streams.get(app.scope, it) } catch (_: Exception) { null } }
+            if (video?.id != v.id || !withVideo) return@launch
+            mvStream = s
+            replay(if (s != null) player.state.value.positionMs.coerceAtLeast(pos) else pos)
+        }
     }
 
     /** music: back to the song alone after [showVideo], from where it is (the sound only when that is set) */
     fun hideVideo() {
         if (!music || !withVideo) return
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         replay(player.state.value.positionMs, autoplay = player.state.value.playing)
     }
 

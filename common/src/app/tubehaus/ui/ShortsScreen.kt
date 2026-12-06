@@ -353,7 +353,9 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 },
         ) {
             if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-            if (mine) player.View(Modifier.fillMaxSize())
+            // its own box: a player view coming and going among a reused list item's other children
+            // made Compose insert it at a wrong place and crash (ArrayIndexOutOfBounds in LayoutNode.insertAt)
+            Box(Modifier.fillMaxSize()) { if (mine) player.View(Modifier.fillMaxSize()) }
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),
