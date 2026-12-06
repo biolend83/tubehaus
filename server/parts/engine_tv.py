@@ -477,15 +477,11 @@ def _related_token(tok, vid=None):
         raw = base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))
     except ValueError:
         return None
-    n = 0
-    if raw[:1] == b"\x08":
-        for i, b in enumerate(raw[1:5]):
-            n |= (b & 0x7F) << 7 * i
-            if b < 0x80:
-                break
-    if vid and vid.encode() not in raw[:40] or n > RELATED_DEEP:
+    m = re.match(rb"\x08([\x80-\xff]?[\x00-\x7f])\x12\r\x12\x0b([\w-]{11})", raw)
+    if not m or vid and m.group(2) != vid.encode():
         return None
-    return n
+    n = sum((b & 0x7F) << 7 * i for i, b in enumerate(m.group(1)))
+    return n if n <= RELATED_DEEP else None
 
 
 def eng_related_more(vid, qs, hl, gl):

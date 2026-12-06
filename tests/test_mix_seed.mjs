@@ -9,6 +9,8 @@ import { join } from "node:path";
 const src = readFileSync(new URL("../web/y/pages.js", import.meta.url), "utf8");
 const dir = mkdtempSync(join(tmpdir(), "mixseed-"));
 const asked = [];
+const kept = new Map();
+globalThis.sessionStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) };
 globalThis.__api = (url) => { asked.push(url); return Promise.resolve({ title: "Mix", videos: [] }); };
 const known = { api: "(u) => globalThis.__api(u)", $t: "(s) => s", norm: "(x) => x", remember: "(x) => x", state: "{ lib: { subs: {} } }" };
 try {
@@ -24,6 +26,9 @@ try {
   assert.equal(await seedOf(mix, ""), "S1aaaaaaaaa");              // its later videos (&index=): the same mix
   assert.equal(await seedOf(mix, "S2bbbbbbbbb"), "S2bbbbbbbbb");   // the same mix opened again under video B starts at B
   assert.equal(await seedOf(mix, ""), "S2bbbbbbbbb");              // and goes on from there
+  const again = await import(join(dir, "pages.js") + "?reload");      // the page loaded again (same tab)
+  await again.loadPlaylist(mix, "");
+  assert.equal(new URL(asked.at(-1), "http://x").searchParams.get("seed"), "S2bbbbbbbbb");   // still the same mix
   assert.equal(await seedOf("RDEMENjbpvgLdYbcoTJt9iqLKg", ""), null);   // never opened with a seed: the server's fallback
   console.log("mix seed: ok");
 } finally {

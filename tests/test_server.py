@@ -2910,7 +2910,11 @@ class RelatedLists(unittest.TestCase):
     def test_wrong_tokens(self):
         self.answer(self.later_page())
         path = "/api/v1/videos/%s/related" % self.VID
-        for tok in ("", "nope", "a" * 30, self.token(20, "dQw4w9WgXcQ"), self.token(ts.RELATED_DEEP + 20), "<script>" * 5, "x" * 20001):
+        bad = (base64.urlsafe_b64encode(ts._pb(f)).decode() for f in (
+            [(1, 2 ** 28 + 20), (2, [(2, self.VID)]), (5, "x" * 40)],                # past RELATED_DEEP, 20 in its first 4 bytes
+            [(2, [(2, self.VID)]), (5, "x" * 40)],                                   # no field 1
+            [(5, "x" + self.VID + "x" * 40)]))                                       # the video's id, but not as field 2
+        for tok in ("", "nope", "a" * 30, self.token(20, "dQw4w9WgXcQ"), self.token(ts.RELATED_DEEP + 20), "<script>" * 5, "x" * 20001, *bad):
             code, d = ts.eng_api(path, {"continuation": tok} if tok else {})
             self.assertEqual(code, 400, tok[:40])
             self.assertIn("error", d)
