@@ -854,39 +854,75 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) = importFiles(app, n
  */
 fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
 
+/** files picked to import, read but not added yet: [from] their names, [lines] what they hold; [answer] adds them or not */
+class ImportAsk(val from: String, val lines: List<String>, val answer: (Boolean) -> Unit)
+
 private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
     app.platform.openTextFiles { files ->
         if (files.isEmpty()) return@openTextFiles done(false)
         // read and merged away from the screen's thread: a big watch history (20,000 entries) froze the app
         // until Android closed it
         app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-        var total: ImportResult? = null
-        val formats = LinkedHashSet<String>()
+        // every file read first, nothing added yet
+        val found = ArrayList<Pair<String, app.tubehaus.data.Imported>>()
         var profile = false
+        var videosNotSubs = false
         for ((name, text) in files) {
             // a taste profile someone exported lands next to the other profiles
             if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
             val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
+            if (p.videosNotSubs) videosNotSubs = true
             if (p.format == null || p.empty) continue
-            val r = Transfer.merge(app.store, p)
-            formats += r.format
-            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
+            found += name to p
         }
-        val t = total
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-        if (t == null) {
-            if (!profile) app.toast(tr("Couldn't find anything to import in this file"))
+        if (found.isEmpty()) {
+            if (!profile) app.toast(tr(if (videosNotSubs) "This file is a list of videos, not subscriptions" else "Couldn't find anything to import in this file"))
             return@withContext done(profile)
         }
-        app.fillSubInfo()
-        app.sync.importedLocally()
-        app.toast(
-            tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
-                .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
-                (if (t.videos > 0 && takeout != null) ", " + tr("{n} videos").replace("{n}", "${t.videos}") else "") +
-                (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
+        // what the files hold, for a yes or no before anything is added: a file read as the wrong kind shows here
+        // (a list of liked videos once came in as subscriptions to their channels)
+        fun n(i: Int) = i.toString()
+        val all = found.map { it.second }
+        val lists = all.flatMap { it.playlists }
+        val lines = listOfNotNull(
+            all.sumOf { it.subs.size }.takeIf { it > 0 }?.let { tr("Subscriptions") + ": " + n(it) },
+            all.sumOf { it.likes.size }.takeIf { it > 0 }?.let { tr("Liked videos") + ": " + n(it) },
+            all.sumOf { it.wl.size }.takeIf { it > 0 }?.let { tr("Watch later") + ": " + n(it) },
+            all.sumOf { it.hist.size }.takeIf { it > 0 }?.let { tr("History") + ": " + tr("{n} videos").replace("{n}", n(it)) },
+            lists.takeIf { it.isNotEmpty() }?.let { l ->
+                tr("Playlists") + ": " + n(l.size) + " · " + tr("{n} videos").replace("{n}", n(l.sumOf { it.second.size })) +
+                    " (" + l.take(3).joinToString(", ") { "“" + it.first + "”" } + (if (l.size > 3) ", …" else "") + ")"
+            },
+            all.sumOf { it.songs.size }.takeIf { it > 0 }?.let { tr("Songs") + ": " + n(it) },
         )
-        done(true)
+        val from = found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
+        app.importAsk = ImportAsk(from, lines) { yes ->
+            app.importAsk = null
+            if (!yes) return@ImportAsk done(profile)
+            app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                var total: ImportResult? = null
+                val formats = LinkedHashSet<String>()
+                for ((_, p) in found) {
+                    val r = Transfer.merge(app.store, p)
+                    formats += r.format
+                    total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
+                }
+                val t = total
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (t == null) return@withContext done(profile)
+                    app.fillSubInfo()
+                    app.sync.importedLocally()
+                    app.toast(
+                        tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
+                            .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
+                            (if (t.videos > 0) ", " + tr("{n} videos").replace("{n}", "${t.videos}") else "") +
+                            (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
+                    )
+                    done(true)
+                }
+            }
+        }
         }
         }
     }
