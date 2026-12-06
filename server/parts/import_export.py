@@ -266,7 +266,7 @@ def ytlib_parse_import(text, name=""):
             out["format"] = "takeout-history"
             out["hist"] = hist
             return out
-    if data is None and not UCID.search(text):
+    if data is None and "<opml" not in text[:500].lower() and "<outline" not in text:
         pl = _takeout_playlist(text, name)
         if pl:
             out["format"] = "takeout-playlist"
@@ -320,14 +320,27 @@ def ytlib_import(b):
                 d["subs"][cid] = dict(s, at=now)
                 n["subs"] += 1
         have = {h["id"] for h in d["hist"]}
-        new_hist = [dict(h, at=h.get("at") or now) for h in p["hist"] if h["id"] not in have]
-        if new_hist:
-            d["hist"] = sorted(d["hist"] + list({h["id"]: h for h in new_hist}.values()),
+        by_id = {}
+        for h in p["hist"]:
+            vid = h["id"]
+            if vid in have:
+                continue
+            entry = dict(h, at=h.get("at") or now)
+            prev = by_id.get(vid)
+            if prev is None or entry["at"] > prev["at"]:
+                by_id[vid] = entry
+        if by_id:
+            d["hist"] = sorted(d["hist"] + list(by_id.values()),
                                key=lambda h: -(h.get("at") or 0))[:HIST_MAX]
-            n["hist"] = len(new_hist)
+            n["hist"] = len(by_id)
         for lst in ("wl", "likes"):
             ids = {x["id"] for x in d[lst]}
-            d[lst] = (d[lst] + [m for m in p[lst] if m["id"] not in ids])[:5000]
+            added = []
+            for m in p[lst]:
+                if m["id"] not in ids:
+                    ids.add(m["id"])
+                    added.append(m)
+            d[lst] = (d[lst] + added)[:5000]
         d["dislikes"] = list(dict.fromkeys(d["dislikes"] + p["dislikes"]))
         for k, v in p["pos"].items():
             if k not in d["pos"] or d["pos"][k][2] < v[2]:
