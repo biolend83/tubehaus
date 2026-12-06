@@ -36,7 +36,7 @@ On the TV, the phone, the PC and the iPad. Run it on your own server, or just in
 </div>
 
 > [!WARNING]
-> **TubeHaus has no coin or token, and never will.** $TUBEHAUS on pump.fun was made by someone else, without asking. Its creator fees were set to go to my GitHub account. If I take them, that is not an endorsement. Please don't buy it as a TubeHaus thing: it is not official, not an investment, and can fall to zero. I don't buy, sell or promote it. Anything that arrives this way goes to TubeHaus's servers and development.
+> **Do not buy $TUBEHAUS.** TubeHaus has no coin or token, and never will. $TUBEHAUS on pump.fun was made by someone else, without asking, and is not official. Its creator fees are registered to my GitHub account, but I will not claim them. I don't buy, sell or promote it, and I have no part in it. It is not an investment and can fall to zero at any time.
 
 ## At a glance
 
