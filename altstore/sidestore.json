@@ -37,6 +37,15 @@
       },
       "versions": [
         {
+          "version": "2.7.0",
+          "buildVersion": "64",
+          "date": "2026-12-06T15:00:55+00:00",
+          "localizedDescription": "2.7.0: custom feeds, Ask in search, sync phrase, pitch and fit modes, music playlists, and many fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa",
+          "size": 24801196,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.6.0",
           "buildVersion": "63",
           "date": "2026-12-04T14:16:38+00:00",
@@ -365,11 +374,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "2.6.0",
-      "versionDate": "2026-12-04T14:16:38+00:00",
-      "versionDescription": "2.6.0: library sync over Wi-Fi, screenshot and volume boost, mark as watched, and many fixes.",
-      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.6.0/TubeHaus-2.6.0-ipad.ipa",
-      "size": 24191204
+      "version": "2.7.0",
+      "versionDate": "2026-12-06T15:00:55+00:00",
+      "versionDescription": "2.7.0: custom feeds, Ask in search, sync phrase, pitch and fit modes, music playlists, and many fixes.",
+      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa",
+      "size": 24801196
     }
   ],
   "news": [],
