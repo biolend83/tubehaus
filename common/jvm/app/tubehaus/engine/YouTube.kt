@@ -62,14 +62,13 @@ object YouTube {
     @Volatile var force: String = ""
 
     /** the ways this device can play a video, for the player's menu */
-    val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "ANDROID_VR", "KIDS",
+    val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "KIDS",
         if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null)
 
     suspend fun stream(id: String): Stream {
         when (force) {
             "VISIONOS" -> return player(id, Clients.VISIONOS)
             "IOS_PRODUCER" -> return player(id, Clients.IOS_PRODUCER)
-            "ANDROID_VR" -> return player(id, Clients.ANDROID_VR)
             "KIDS" -> return player(id, Clients.KIDS)
             "SABR" -> if (Sabr.available) return sabr(id)
             "TV" -> if (Cipher.available) return tv(id)
@@ -118,8 +117,8 @@ object YouTube {
         var first: YtError? = null
         for (attempt in 0..1) {
             var walled = true
-            // Android VR's streams stop about a minute in: it waits until Kids, SABR and the TV client have had their turn
-            val (cutShort, whole) = Clients.PLAYERS.partition { it.name == "ANDROID_VR" }
+            // never Android VR: its streams stop about a minute in, a video cut short is worse than one that says it can't play
+            val whole = Clients.PLAYERS.filter { it.name != "ANDROID_VR" }
             for (c in whole) {
                 try {
                     return player(id, c)
@@ -143,13 +142,6 @@ object YouTube {
             }
             if (attempt == 0 && first?.kind != YtError.Kind.AGE && Cipher.available) {
                 try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
-            }
-            for (c in cutShort) {
-                try { return player(id, c) } catch (e: YtError) {
-                    if (first == null || first.kind == YtError.Kind.LOGIN) first = e
-                    if (e.kind == YtError.Kind.NETWORK) throw e
-                    if (e.kind != YtError.Kind.LOGIN) walled = false
-                }
             }
             // every client asked to sign in: the wall is on this visitor identity, so try a new one
             if (!walled || attempt == 1 || !InnerTube.reroll()) break
