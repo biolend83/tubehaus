@@ -4,19 +4,42 @@
 # whether you looped, liked, disliked or swiped away. That moves a score per channel and
 # per keyword (the video's tags, hashtags and genre). The next Shorts are picked from a few
 # candidate pools and ranked by those scores, with some room for new things.
+# With "Personal recommendations" switched on for an account, the same profile also learns from regular
+# videos (one signal per viewing, never from resume points) and orders Home (home_rec). Off by default.
 SHORTS = f"{STATE}/shorts.json"
 sh_lock = threading.Lock()
 sh_cand = {}                 # pool key -> (time, [items])
+home_tired = {}              # account's profile file -> what Home showed it and it passed over (home_rec); in memory
+                             # only, under sh_lock like the profile, so there is one lock and no order to keep
 SH_DECAY = 0.97              # per day: old tastes fade
 SH_CAP = 10.0                # an affinity never goes beyond +-10
 SH_SEEN_DAYS = 30            # a Short you've seen doesn't come back for this long
 SH_MAX_LEN = 180             # what counts as a Short among search results (seconds)
+REC_SKEW = 600               # seconds a device's clock may be behind: an event sent as it happens
+REC_SKEW_QUEUED = 120        # the same for events a page sends later from its queue
 
 
 def _sh_load():
     d = jload(_shorts_file(), {})
-    for k, v in (("ch", {}), ("kw", {}), ("seen", {}), ("names", {}), ("seeds", []), ("decayed", time.time())):
-        d.setdefault(k, v)
+    d = d if isinstance(d, dict) else {}
+    # learn: the account's "Learn from what I watch", home: its "Personal recommendations" (regular videos and
+    # Home too), resetAt: signals from before the last reset don't count, homeAt: when "home" was last switched on
+    # (a regular video watched before that doesn't count), ev: the last event ids, so none counts twice.
+    # A value of the wrong type (a file edited by hand, a broken write) starts over instead of failing every request.
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e12
+    for k in ("ch", "kw", "seen"):
+        d[k] = {t: v for t, v in d[k].items() if num(v)} if isinstance(d.get(k), dict) else {}
+    d["names"] = {c: v for c, v in d["names"].items() if isinstance(v, str)} if isinstance(d.get("names"), dict) else {}
+    for k in ("seeds", "ev"):
+        d[k] = [v for v in d[k] if isinstance(v, str)] if isinstance(d.get(k), list) else []
+    for k, v in (("learn", True), ("home", False)):
+        if not isinstance(d.get(k), bool):
+            d[k] = v
+    for k in ("resetAt", "homeAt"):
+        d[k] = int(d[k]) if num(d.get(k)) else 0
+    if not num(d.get("decayed")):
+        d["decayed"] = time.time()
     return d
 
 
@@ -59,42 +82,198 @@ def _sh_decay(d, now):
         d["decayed"] = now
 
 
-def shorts_signal(b):
+def _rec_engagement(kind, watched, length, liked=False, disliked=False):
+    """A Short as _sh_engagement; a regular video with a gentler curve (few watch one to the end)."""
+    if kind == "short":
+        return _sh_engagement(watched, length, liked, disliked)
+    watched, length = max(0.0, float(watched or 0)), max(0.0, float(length or 0))
+    if not length:          # length unknown: only the time watched
+        e = -0.8 if watched < 2 else 0.2 if watched < 120 else 0.6
+    else:
+        ratio = watched / max(1.0, length)
+        e = -0.8 if watched < 2 or ratio < 0.15 else 0.2 if ratio < 0.5 else 0.6 if ratio < 0.85 else 1.0
+    if liked:
+        e += 2.0
+    if disliked:
+        e -= 3.0
+    return e
+
+
+def _rec_num(x, cast=float):
+    try:
+        v = cast(float(x or 0))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return max(0, min(86400, v)) if v == v else 0
+
+
+def _rec_event(b, now):
+    """One viewing as a page or an app sends it, checked and cut to size; a text says what is wrong with it."""
+    if not isinstance(b, dict):
+        return "bad event"
+    if b.get("kind") not in ("long", "short"):
+        return "bad kind"
     vid = str(b.get("id", ""))
     if not re.fullmatch(r"[\w-]{11}", vid):
-        return 400, {"error": "bad id"}
-    cid = str(b.get("authorId") or "")
-    e = _sh_engagement(b.get("watched"), b.get("len"), bool(b.get("liked")), bool(b.get("disliked")))
-    toks = _sh_tokens(str(b.get("title") or ""), b.get("keywords") if isinstance(b.get("keywords"), list) else [],
-                      str(b.get("genre") or ""))
+        return "bad id"
+    ev, title, kws = b.get("ev"), b.get("title"), b.get("keywords")    # title and tags: text only, the rest is left out
+    try:
+        at = int(b["at"]) if b.get("at") is not None else int(now)
+    except (TypeError, ValueError, OverflowError):
+        at = int(now)
+    return {"kind": b["kind"], "id": vid, "at": int(now) if at > now + 300 else at,
+            "ev": ev if isinstance(ev, str) and re.fullmatch(r"[\w:.-]{1,64}", ev) else None,
+            "cid": str(b.get("authorId") or ""), "author": str(b.get("author") or "")[:100],
+            "title": title[:300] if isinstance(title, str) else "", "genre": str(b.get("genre") or "")[:40],
+            "keywords": [k for k in kws if isinstance(k, str)][:15] if isinstance(kws, list) else [],
+            "watched": _rec_num(b.get("watched")), "len": _rec_num(b.get("len"), int),
+            "liked": bool(b.get("liked")), "disliked": bool(b.get("disliked"))}
+
+
+def _rec_apply(d, x, now):
+    e = _rec_engagement(x["kind"], x["watched"], x["len"], x["liked"], x["disliked"])
+    toks = _sh_tokens(x["title"], x["keywords"], x["genre"])
+    if re.fullmatch(r"UC[\w-]{22}", x["cid"]):
+        d["ch"][x["cid"]] = max(-SH_CAP, min(SH_CAP, d["ch"].get(x["cid"], 0) + e))
+        d["names"][x["cid"]] = x["author"]
+    for t in toks:
+        d["kw"][t] = max(-SH_CAP, min(SH_CAP, d["kw"].get(t, 0) + e * 0.5))
+    if x["kind"] == "long":                           # a regular video: its title says more than its tags
+        for w in _rec_words(x["title"]):
+            if w not in toks:
+                d["kw"][w] = max(-SH_CAP, min(SH_CAP, d["kw"].get(w, 0) + e * 0.2))
+        return e
+    d["seen"][x["id"]] = int(now)
+    if e >= 1.0:                                  # watched to the end or liked: YouTube's next Shorts after it
+        d["seeds"] = ([x["id"]] + [v for v in d["seeds"] if v != x["id"]])[:5]
+    return e
+
+
+def _rec_trim(d):
+    if len(d["seen"]) > 3000:
+        for k in sorted(d["seen"], key=d["seen"].get)[:len(d["seen"]) - 3000]:
+            del d["seen"][k]
+    for table, keep in (("ch", 300), ("kw", 500)):
+        if len(d[table]) > keep:
+            d[table] = dict(sorted(d[table].items(), key=lambda kv: -abs(kv[1]))[:keep])
+    d["names"] = {k: v for k, v in d["names"].items() if k in d["ch"]}
+
+
+def _rec_when(d, x, now, one):
+    """When a viewing counts as watched, against the last reset (and for a regular video, switching Home on).
+    A device's clock can be a few minutes off: an event sent as it happens counts from now when its time is in
+    the future or just before that line; one sent later from a page's queue keeps its time, with less leeway."""
+    at, since = x["at"], max(d["resetAt"], d["homeAt"] if x["kind"] == "long" else 0)
+    if one:
+        return int(now) if at > now or since and since - REC_SKEW <= at < since else at
+    return since if since and since - REC_SKEW_QUEUED <= at < since else at
+
+
+def rec_signal(b):
+    """What a viewing says about your taste: one event or {"events": [...]} (up to 50, a page sends what it
+    couldn't before). A Short learns as always; a regular video only with "Personal recommendations" on."""
+    if not own_lib():
+        return 403, {"error": "Not available here"}
+    if not isinstance(b, dict):
+        return 400, {"error": "bad body"}
+    one = "events" not in b
+    evs = [b] if one else b["events"]
+    if not isinstance(evs, list) or len(evs) > 50:
+        return 400, {"error": "bad events"}
+    now = time.time()
+    xs = [_rec_event(x, now) for x in evs]
+    if one and isinstance(xs[0], str):
+        return 400, {"error": xs[0]}
+    n = {"applied": 0, "dup": 0, "skipped": 0}
+    with sh_lock:
+        d = _sh_load()
+        if not d["learn"]:
+            return 200, {"ok": True, "off": True}
+        _sh_decay(d, now)
+        for x in xs:
+            if not isinstance(x, str):
+                x["at"] = _rec_when(d, x, now, one)
+            if isinstance(x, str) or x["at"] < now - 30 * 86400 or x["at"] < d["resetAt"] \
+                    or x["kind"] == "long" and (not d["home"] or x["at"] < d["homeAt"]
+                                                or 0 < x["len"] <= SH_MAX_LEN):   # (a Short opened as a video)
+                n["skipped"] += 1
+            elif x["ev"] and x["ev"] in d["ev"]:
+                n["dup"] += 1
+            else:
+                if _rec_apply(d, x, now) > 0 and x["kind"] == "long":
+                    _home_untire(x)                   # opened and liked: Home's fatigue of it goes
+                n["applied"] += 1
+                if x["ev"]:
+                    d["ev"] = (d["ev"] + [x["ev"]])[-200:]
+        if n["applied"]:
+            _rec_trim(d)
+            jsave(_shorts_file(), d)
+    res = dict(n, ok=True)
+    if one and xs[0]["kind"] == "short":
+        x = xs[0]
+        res["score"] = _rec_engagement("short", x["watched"], x["len"], x["liked"], x["disliked"])
+    return 200, res
+
+
+def shorts_signal(b):
+    """The Shorts player's signal, as pages and apps from before rec_signal send it."""
+    b = b if isinstance(b, dict) else {}
+    keep = ("id", "authorId", "author", "title", "keywords", "genre", "watched", "len", "liked", "disliked")
+    code, r = rec_signal(dict({k: b.get(k) for k in keep}, kind="short"))
+    if code != 200 or r.get("off"):
+        return code, r
+    return 200, {"ok": True, "score": r["score"]}
+
+
+def _rec_state(d):
+    return {"learn": bool(d["learn"]), "home": bool(d["home"]),
+            "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]),
+                        "keywords": len([1 for s in d["kw"].values() if s > 0])}}
+
+
+def rec_get():
+    if not own_lib():
+        return 403, {"error": "Not available here"}
+    with sh_lock:
+        d = _sh_load()
+    return 200, _rec_state(d)
+
+
+def rec_set(b):
+    """The account's two switches: {"learn": bool, "home": bool}, either or both."""
+    if not own_lib():
+        return 403, {"error": "Not available here"}
+    if not isinstance(b, dict):
+        return 400, {"error": "bad body"}
+    new = {k: b[k] for k in ("learn", "home") if k in b}
+    if any(not isinstance(v, bool) for v in new.values()):
+        return 400, {"error": "bad value"}
+    with sh_lock:
+        d = _sh_load()
+        if any(d[k] != v for k, v in new.items()):
+            if new.get("home") and not d["home"]:
+                d["homeAt"] = int(time.time())
+            d.update(new)
+            jsave(_shorts_file(), d)
+            home_tired.pop(_shorts_file(), None)     # switched: Home's fatigue starts over
+    return 200, _rec_state(d)
+
+
+def rec_reset():
+    """Start learning from scratch; the switches stay, and signals from before now no longer count."""
+    if not own_lib():
+        return 403, {"error": "Not available here"}
     now = time.time()
     with sh_lock:
         d = _sh_load()
-        _sh_decay(d, now)
-        if re.fullmatch(r"UC[\w-]{22}", cid):
-            d["ch"][cid] = max(-SH_CAP, min(SH_CAP, d["ch"].get(cid, 0) + e))
-            d["names"][cid] = str(b.get("author") or "")[:100]
-        for t in toks:
-            d["kw"][t] = max(-SH_CAP, min(SH_CAP, d["kw"].get(t, 0) + e * 0.5))
-        d["seen"][vid] = int(now)
-        if e >= 1.0:                                  # watched to the end or liked: YouTube's next Shorts after it
-            d["seeds"] = ([vid] + [x for x in d["seeds"] if x != vid])[:5]
-        if len(d["seen"]) > 3000:
-            for k in sorted(d["seen"], key=d["seen"].get)[:len(d["seen"]) - 3000]:
-                del d["seen"][k]
-        for table, keep in (("ch", 300), ("kw", 500)):
-            if len(d[table]) > keep:
-                d[table] = dict(sorted(d[table].items(), key=lambda kv: -abs(kv[1]))[:keep])
-        d["names"] = {k: v for k, v in d["names"].items() if k in d["ch"]}
+        d.update(ch={}, kw={}, names={}, seen={}, seeds=[], ev=[], decayed=now, resetAt=int(now))
         jsave(_shorts_file(), d)
-    return 200, {"ok": True, "score": e}
+        home_tired.pop(_shorts_file(), None)
+    return 200, {"ok": True}
 
 
 def shorts_reset():
-    with sh_lock:
-        jsave(_shorts_file(), {})
-    sh_cand.clear()
-    return 200, {"ok": True}
+    return rec_reset()
 
 
 def _sh_item(v, src, tags=()):
@@ -119,8 +298,8 @@ def _sh_pool(key, ttl, fetch):
         log("shorts", f"pool {key[:40]} FAIL {repr(ex)[:80]}")
         items = c[1] if c else []
     sh_cand[key] = (time.time(), items)
-    if len(sh_cand) > 200:
-        for k in sorted(sh_cand, key=lambda k: sh_cand[k][0])[:50]:
+    if len(sh_cand) > 200:      # (Home's pools fill it from several threads)
+        for k, _ in sorted(list(sh_cand.items()), key=lambda kv: kv[1][0])[:50]:
             sh_cand.pop(k, None)
     return items
 

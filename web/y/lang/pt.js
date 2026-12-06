@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Inscrições",
  "예정된 라이브 방송이에요. {0} 시작해요": "É uma transmissão ao vivo agendada. Começa {0}",
  "곧 시작하는 라이브 방송이에요": "A transmissão ao vivo vai começar em instantes",
- "{0} Shorts 추천 초기화": "{0} Redefinir recomendações de Shorts",
- "Shorts 추천을 처음부터 다시 배울까요?": "Reaprender seus gostos de Shorts do zero?",
- "Shorts 추천을 초기화했어요": "Recomendações de Shorts redefinidas",
  "{0} 파일에서 가져오기": "{0} Importar de arquivo",
  "{0} 내보내기": "{0} Exportar",
  "데이터 내보내기": "Exportar seus dados",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Se você vir uma entrada que não reconhece, saia em todos os lugares e troque a senha. Quem souber a senha pode entrar de novo",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Sair em todos os dispositivos, TVs e apps, incluindo este?",
  "모두 로그아웃": "Sair de tudo",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Este código começou em outra rede, então um link sozinho não pode permiti-lo. Digite o código mostrado na tela do dispositivo"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Este código começou em outra rede, então um link sozinho não pode permiti-lo. Digite o código mostrado na tela do dispositivo",
+ "보는 영상에서 배우기": "Aprender com o que eu assisto",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Seus gostos ficam só neste servidor. Desligado: os Shorts também param de aprender",
+ "맞춤 추천": "Recomendações pessoais",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Também aprende com vídeos normais e ordena o Início pelos seus gostos. Vale em todos os dispositivos que usam esta biblioteca",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Aprendido: {0} canais · {1} temas",
+ "추천 초기화": "Redefinir recomendações",
+ "{0} 추천 초기화": "{0} Redefinir recomendações",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Reaprender seus gostos do zero? Isso vale em todos os dispositivos que usam esta biblioteca",
+ "추천을 초기화했어요": "Recomendações redefinidas",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "No modo calmo, o Início mostra só vídeos novos das suas inscrições"
 };

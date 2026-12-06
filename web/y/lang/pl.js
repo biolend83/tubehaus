@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Subskrypcje",
  "예정된 라이브 방송이에요. {0} 시작해요": "To zaplanowana transmisja na żywo. Rozpocznie się {0}",
  "곧 시작하는 라이브 방송이에요": "Ta transmisja na żywo zaraz się rozpocznie",
- "{0} Shorts 추천 초기화": "{0} Zresetuj rekomendacje Shorts",
- "Shorts 추천을 처음부터 다시 배울까요?": "Zacząć uczyć się Twojego gustu w Shorts od nowa?",
- "Shorts 추천을 초기화했어요": "Zresetowano rekomendacje Shorts",
  "{0} 파일에서 가져오기": "{0} Importuj z pliku",
  "{0} 내보내기": "{0} Eksportuj",
  "데이터 내보내기": "Eksportuj dane",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Jeśli widzisz logowanie, którego nie znasz, wyloguj się wszędzie i zmień hasło. Każdy, kto zna hasło, może zalogować się ponownie",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Wylogować ze wszystkich urządzeń, telewizorów i aplikacji, łącznie z tym?",
  "모두 로그아웃": "Wyloguj wszędzie",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Ten kod uruchomiono w innej sieci, więc sam link nie wystarczy. Wpisz kod widoczny na ekranie urządzenia"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Ten kod uruchomiono w innej sieci, więc sam link nie wystarczy. Wpisz kod widoczny na ekranie urządzenia",
+ "보는 영상에서 배우기": "Ucz się z tego, co oglądam",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Twój gust jest zapisany tylko na tym serwerze. Wyłączone: Shorts też przestają się uczyć",
+ "맞춤 추천": "Osobiste rekomendacje",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Uczy się też ze zwykłych filmów i układa stronę główną według Twojego gustu. Dotyczy wszystkich urządzeń korzystających z tej biblioteki",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Nauczone: kanały {0} · tematy {1}",
+ "추천 초기화": "Zresetuj rekomendacje",
+ "{0} 추천 초기화": "{0} Zresetuj rekomendacje",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Zacząć uczyć się Twojego gustu od nowa? Dotyczy to wszystkich urządzeń korzystających z tej biblioteki",
+ "추천을 초기화했어요": "Zresetowano rekomendacje",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "W trybie spokojnym strona główna pokazuje tylko nowe filmy z Twoich subskrypcji"
 };

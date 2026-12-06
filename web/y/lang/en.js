@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Subscriptions",
  "예정된 라이브 방송이에요. {0} 시작해요": "This is an upcoming live stream. It starts {0}",
  "곧 시작하는 라이브 방송이에요": "This live stream is about to start",
- "{0} Shorts 추천 초기화": "{0} Reset Shorts recommendations",
- "Shorts 추천을 처음부터 다시 배울까요?": "Start learning your Shorts taste from scratch?",
- "Shorts 추천을 초기화했어요": "Shorts recommendations reset",
  "{0} 파일에서 가져오기": "{0} Import from file",
  "{0} 내보내기": "{0} Export",
  "데이터 내보내기": "Export your data",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "If you see a sign-in you don't recognize, sign out everywhere and change your password. Anyone who knows the password can sign in again",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Sign out on every device, TV and app, this one included?",
  "모두 로그아웃": "Sign out everywhere",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "This code started on another network, so a link alone can't allow it. Type in the code shown on the device's screen"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "This code started on another network, so a link alone can't allow it. Type in the code shown on the device's screen",
+ "보는 영상에서 배우기": "Learn from what I watch",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Your taste is kept only on this server. Off: Shorts stop learning too",
+ "맞춤 추천": "Personal recommendations",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Also learns from regular videos and orders Home by your taste. Applies on every device that uses this library",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Learned: {0} channels · {1} topics",
+ "추천 초기화": "Reset recommendations",
+ "{0} 추천 초기화": "{0} Reset recommendations",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Start learning your taste from scratch? This applies on every device that uses this library",
+ "추천을 초기화했어요": "Recommendations reset",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "In Calm mode, Home shows only new videos from your subscriptions"
 };

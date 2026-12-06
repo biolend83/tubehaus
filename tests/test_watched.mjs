@@ -222,4 +222,13 @@ for (const badFlag of [null, "true", 1, 0]) {
   assert.throws(() => libPost("watched", { id: VID_WL, watched: badFlag }), (e) => e.status === 400);
 }
 
+// 9) Recommendations learn on the server only: nothing is kept in the browser library (#267)
+const beforeRec = storage.get("yt.library");
+assert.deepEqual(libPost("rec/sig", { kind: "long", id: VID_WL, watched: 300, len: 600 }), { ok: true });
+assert.deepEqual(libPost("rec/reset", {}), { ok: true });
+assert.deepEqual(libPost("rec", { home: true }), { ok: true });
+assert.equal(storage.get("yt.library"), beforeRec);
+assert.deepEqual(libQuery("rec", new URLSearchParams()), {});
+assert.equal("rec" in libGet(), false);
+
 console.log("watched state: ok");

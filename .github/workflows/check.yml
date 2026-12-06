@@ -41,6 +41,9 @@ jobs:
       - name: Watched state tests
         run: node tests/test_watched.mjs
 
+      - name: Home recommendation tests
+        run: node tests/test_home_rec.mjs
+
       - name: Link filter tests
         run: node tests/test_safe_href.mjs
 

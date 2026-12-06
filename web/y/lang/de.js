@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Abos",
  "예정된 라이브 방송이에요. {0} 시작해요": "Das ist ein geplanter Livestream. Er beginnt {0}",
  "곧 시작하는 라이브 방송이에요": "Der Livestream beginnt gleich",
- "{0} Shorts 추천 초기화": "{0} Shorts-Empfehlungen zurücksetzen",
- "Shorts 추천을 처음부터 다시 배울까요?": "Deinen Shorts-Geschmack von vorn lernen?",
- "Shorts 추천을 초기화했어요": "Shorts-Empfehlungen zurückgesetzt",
  "{0} 파일에서 가져오기": "{0} Aus Datei importieren",
  "{0} 내보내기": "{0} Exportieren",
  "데이터 내보내기": "Deine Daten exportieren",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Wenn du eine Anmeldung nicht kennst, melde dich überall ab und ändere dein Passwort. Wer das Passwort kennt, kann sich wieder anmelden",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Auf allen Geräten, Fernsehern und Apps abmelden, dieses eingeschlossen?",
  "모두 로그아웃": "Überall abmelden",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Dieser Code wurde in einem anderen Netzwerk gestartet, daher reicht ein Link nicht aus. Gib den Code ein, der auf dem Bildschirm des Geräts steht"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Dieser Code wurde in einem anderen Netzwerk gestartet, daher reicht ein Link nicht aus. Gib den Code ein, der auf dem Bildschirm des Geräts steht",
+ "보는 영상에서 배우기": "Aus dem lernen, was ich ansehe",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Dein Geschmack wird nur auf diesem Server gespeichert. Aus: Auch Shorts lernen nicht mehr",
+ "맞춤 추천": "Persönliche Empfehlungen",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Lernt auch aus normalen Videos und ordnet die Startseite nach deinem Geschmack. Gilt auf allen Geräten, die diese Bibliothek nutzen",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Gelernt: {0} Kanäle · {1} Themen",
+ "추천 초기화": "Empfehlungen zurücksetzen",
+ "{0} 추천 초기화": "{0} Empfehlungen zurücksetzen",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Deinen Geschmack von vorn lernen? Das gilt auf allen Geräten, die diese Bibliothek nutzen",
+ "추천을 초기화했어요": "Empfehlungen zurückgesetzt",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Im Ruhemodus zeigt die Startseite nur neue Videos deiner Abos"
 };

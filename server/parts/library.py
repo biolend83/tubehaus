@@ -186,9 +186,14 @@ def music_state_post(d, b):
 def ytlib_get():
     with yt_lock:
         d = _yt_load()
-    return {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
-            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"],
-            "blocked": d["blocked"]}
+    out = {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
+           "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"],
+           "blocked": d["blocked"]}
+    if own_lib():          # the recommendation switches of this library (shorts_rec)
+        with sh_lock:
+            s = _sh_load()
+        out["rec"] = {"learn": bool(s["learn"]), "home": bool(s["home"])}
+    return out
 
 
 def ytlib_post(path, b):

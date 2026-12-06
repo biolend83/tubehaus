@@ -76,6 +76,7 @@ export function libQuery(path, qs) {
     return { items: h.slice(o, o + n), total: h.length };
   }
   if (path === "pl") return plOf(d, qs.get("id")) || fail(404, "Playlist not found");
+  if (path === "rec") return {};      // recommendations learn on the server only
   return fail(404, "not found");
 }
 
@@ -160,7 +161,7 @@ export function libPost(path, b) {
       delHist(d, vid);
       Object.assign(res, { watched: false, pos: null });
     }
-  } else if (path === "shorts/sig" || path === "shorts/reset") {
+  } else if (path === "shorts/sig" || path === "shorts/reset" || path === "rec" || path === "rec/sig" || path === "rec/reset") {
     return res;                       // no learning on public instances
   } else fail(404, "not found");
   save(d);
