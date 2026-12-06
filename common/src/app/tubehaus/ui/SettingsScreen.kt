@@ -395,6 +395,13 @@ private fun SettingsRows(
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
             Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
         }
+        // the mini player: the bar above the tabs, or the video alone floating over the page (YouTube's), resizable
+        if (touch && !app.platform.tv) r.row("display", tr("Floating mini player") + " miniplayer mini player resize") {
+            Toggle(tr("Floating mini player"), tr("The video keeps playing in a small window over the page. Drag it, pinch or pull its corner to resize it"), s.miniFloat) { b -> set { it.copy(miniFloat = b) } }
+        }
+        if (!app.platform.tv) r.row("display", tr("Title under the mini player") + " miniplayer details") {
+            Toggle(tr("Title under the mini player"), tr("Off: the video alone, its buttons on it when tapped"), s.miniDetails) { b -> set { it.copy(miniDetails = b) } }
+        }
         if (touch) r.row("display", tr("Search box at the bottom") + tr("Within reach of your thumb")) {
             Toggle(tr("Search box at the bottom"), tr("Within reach of your thumb"), s.searchAtBottom) { b -> set { it.copy(searchAtBottom = b) } }
         }
@@ -489,8 +496,16 @@ private fun SettingsRows(
         if (app.near.available) r.row("player", tr("Nearby devices") + " remote tv handoff wifi cast") {
             Toggle(tr("Nearby devices"), tr("Find TubeHaus on your other devices on this Wi-Fi: carry on watching, send videos, use this as a remote"), s.nearby) { b -> set { it.copy(nearby = b) } }
         }
+        if (app.serverCast.available && (app.platform.tv || s.nearby)) r.row("player", tr("Videos from every account") + " send to tv cast server accounts family") {
+            Toggle(tr("Videos from every account"), tr("Everyone with an account on your TubeHaus server can send videos to this device, not only this account"),
+                app.serverCast.fromAll) { b -> set { it.copy(castFromAll = b) } }
+        }
         if (app.near.available && s.nearby) r.row("player", tr("Sync library") + " nearby devices wifi qr sync another device") {
             SItem(tr("Sync library"), tr("With another device on this Wi-Fi: both get everything either has, without a server")) { dialog = "libsync" }
+        }
+        if (app.near.available) r.row("player", tr("Sync phrase") + " passphrase sync devices no account") {
+            SItem(tr("Sync phrase"), if (s.syncPhrase.isEmpty()) tr("Off. Devices with the same phrase sync by themselves on this Wi-Fi, no account")
+                else tr("On: devices with the same phrase sync by themselves on this Wi-Fi")) { dialog = "phrase" }
         }
         if (app.near.available && s.nearAllowed.isNotEmpty()) r.row("player", tr("Forget allowed devices") + " nearby") {
             SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
@@ -622,6 +637,10 @@ private fun SettingsRows(
             }
         }
         // ------------------------------------------------------------------ home page: what Home shows (Home2.kt HOME_PARTS)
+        // the interests picked at the first start, changed any time (Discord: "only when the app was first launched")
+        r.row("home", tr("Your interests") + " interests topics change edit") {
+            SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
+        }
         r.row("home", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
         }
@@ -665,6 +684,27 @@ private fun SettingsRows(
         }
         r.row("integrations", tr("Show dislikes") + " Return YouTube Dislike") {
             Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
+        }
+        // extensions: tools fetched only when asked, from their own makers (on a computer: yt-dlp)
+        if (YtDlpExt.available(app)) {
+            r.group("integrations", tr("Extensions"))
+            r.row("integrations", "yt-dlp " + tr("Extensions") + " download extension plugin") {
+                LaunchedEffect(Unit) { YtDlpExt.check(app) }
+                val ver by YtDlpExt.version.collectAsState()
+                val busy by YtDlpExt.busy.collectAsState()
+                Column(Modifier.fillMaxWidth()) {
+                    SItem("yt-dlp", when {
+                        busy.isNotEmpty() -> busy
+                        ver == null -> "…"
+                        ver!!.isEmpty() -> tr("Not installed. Adds \"Download with yt-dlp\" to the video menu, in any quality yt-dlp offers. Downloaded from github.com/yt-dlp when you install it")
+                        else -> tr("Installed: {v}. \"Download with yt-dlp\" is in the video menu; files go to Downloads").replace("{v}", ver!!)
+                    }) { if (ver.isNullOrEmpty()) YtDlpExt.install(app) else YtDlpExt.update(app) }
+                    if (!ver.isNullOrEmpty()) Row(Modifier.padding(start = 12.dp)) {
+                        TextButton(onClick = { YtDlpExt.update(app) }, enabled = busy.isEmpty()) { Text(tr("Update")) }
+                        TextButton(onClick = { YtDlpExt.remove(app) }, enabled = busy.isEmpty()) { Text(tr("Remove")) }
+                    }
+                }
+            }
         }
         // ------------------------------------------------------------------ wellbeing
         r.row("wellbeing", tr("Watch time") + " stats statistics recap") {
@@ -795,6 +835,7 @@ private fun SettingsRows(
             )
         }
         "libsync" -> SyncLibraryDialog(app) { dialog = null }
+        "phrase" -> SyncPhraseDialog(app) { dialog = null }
         "export" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Export")) },

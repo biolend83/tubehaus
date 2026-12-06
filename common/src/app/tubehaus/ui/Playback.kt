@@ -44,6 +44,9 @@ class Playback(private val app: AppState) {
     /** the error is YouTube's age check, which needs a signed-in account: the player offers YouTube instead */
     var errorAge by mutableStateOf(false)
         private set
+    /** the error is YouTube's "sign in to confirm you're not a bot" for this network (a VPN, usually) */
+    var errorWall by mutableStateOf(false)
+        private set
     var loading by mutableStateOf(false)
         private set
     /** videos to play after this one (a playlist you started) */
@@ -66,7 +69,23 @@ class Playback(private val app: AppState) {
         else queue.firstOrNull() ?: round.firstOrNull()?.takeIf { loopList && round.size > 1 } ?: details?.related?.filterIsInstance<Video>()?.firstOrNull { !it.live && !it.short }
 
     /** the playlist or queue that was started, all of it: "Repeat playlist" (#91) starts it again after the last one */
-    private var round: List<Video> = emptyList()
+    var round by mutableStateOf<List<Video>>(emptyList())
+        private set
+    /** the list's videos before the one playing (a playlist opened in its middle, or played on from its start):
+     *  the video page lists them, so the earlier ones can be played again (Discord request) */
+    val passed: List<Video>
+        get() {
+            if (ownQueue || music) return emptyList()
+            val at = round.indexOfFirst { it.id == video?.id }
+            return if (at > 0) round.take(at) else emptyList()
+        }
+    /** one of [passed] (or any of the list): it plays, and the list goes on after it as before */
+    fun playFromList(v: Video) {
+        val at = round.indexOfFirst { it.id == v.id }
+        if (at < 0) return
+        open(v, round.drop(at + 1))
+        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(v.id)
+    }
     var loopList by mutableStateOf(false)
     /** the videos after [n]: the queue, or the whole list again when it starts over */
     private fun rest(n: Video): List<Video> =
@@ -118,6 +137,12 @@ class Playback(private val app: AppState) {
         private set
     /** full screen only: the picture fills the screen, its edges cut off (spread two fingers, or the menu); stays on from video to video until full screen ends */
     var fillScreen by mutableStateOf(false)
+    /** full screen: stretched to the screen instead (Fill screen's third choice) */
+    var stretch by mutableStateOf(false)
+    /** full screen: the picture forced into this shape (16:9, 4:3, as VLC offers); 0 = the video's own */
+    var aspect by mutableStateOf(0f)
+    /** the player's "Dim screen": 0 off, else how dark a black veil over the app is (1 = the screen looks off) */
+    var dim by mutableStateOf(0f)
     /** the sleep timer: when it pauses (epoch ms), [END] for the end of this video, 0 when off */
     var sleepAt by mutableStateOf(0L)
         private set
@@ -272,11 +297,11 @@ class Playback(private val app: AppState) {
         }
     }
 
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null) {
-        openVideo(v, newQueue, startSec, asSong = false)
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, earlier: List<Video> = emptyList()) {
+        openVideo(v, newQueue, startSec, asSong = false, earlier = earlier)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, earlier: List<Video> = emptyList()) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
@@ -293,13 +318,13 @@ class Playback(private val app: AppState) {
         when {
             asSong -> { round = emptyList(); loopList = false }
             // going on through the same list keeps all of it; another list replaces it
-            !mine && newQueue.isNotEmpty() -> if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) round = listOf(v) + queue
+            !mine && (newQueue.isNotEmpty() || earlier.isNotEmpty()) -> if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) round = earlier.filter { it.id != v.id } + v + queue
             mine -> if (round.none { it.id == v.id }) round = listOf(v) + queue else round = round + queue.filter { q -> round.none { it.id == q.id } }
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false }
         }
         stream = null
         details = null
-        error = null; errorAge = false
+        error = null; errorAge = false; errorWall = false
         loading = true
         watchedMs = 0
         prefetched = false
@@ -355,6 +380,7 @@ class Playback(private val app: AppState) {
                 start(s, startSec ?: if (asSong) null else store.position(v.id))
             } catch (e: YtError) {
                 errorAge = e.kind == YtError.Kind.AGE
+                errorWall = e.kind == YtError.Kind.LOGIN
                 error = when (e.kind) {
                     YtError.Kind.LOGIN -> tr(BOT_CHECK)
                     YtError.Kind.AGE -> tr("This video has an age check, and YouTube only shows it to a signed-in account. You can watch it on YouTube.")
@@ -548,7 +574,7 @@ class Playback(private val app: AppState) {
         finishCurrent()
         job?.cancel()
         player.stop()
-        video = null; stream = null; details = null; error = null; errorAge = false; queue = emptyList(); ownQueue = false
+        video = null; stream = null; details = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L

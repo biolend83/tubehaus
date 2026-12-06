@@ -301,7 +301,9 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
         out
     }
     if (words.isEmpty()) return
-    Heading(tr("Your interests"), edge)
+    Heading(tr("Your interests"), edge) {
+        androidx.compose.material3.TextButton(onClick = { app.go(Screen.Learned) }) { Text(tr("Edit")) }
+    }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (w in words) Text(
             "#$w", style = MaterialTheme.typography.labelLarge,

@@ -431,9 +431,9 @@ class Store(dir: Path) {
         }
     }
 
-    fun newPlaylist(title: String, first: Video?): String {
+    fun newPlaylist(title: String, first: Video?, music: Boolean = false): String {
         val id = "HP" + Random.nextBytes(8).hex()
-        lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now()))) }
+        lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now(), music))) }
         push("/yt/pl/new") { put("id", id); put("title", title.take(150)); first?.let { video(it.meta()) } }
         return id
     }

@@ -113,6 +113,7 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
 }
 
 private fun AppState.openSearch(t: String) {
+    searchRun++
     if (current is Screen.Search) stack[stack.size - 1] = Screen.Search(t) else go(Screen.Search(t))
 }
 

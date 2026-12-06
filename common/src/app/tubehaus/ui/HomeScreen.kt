@@ -217,7 +217,7 @@ fun ProfilePicker(app: AppState, changed: () -> Unit) {
 fun RegionPicker(app: AppState, changed: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
     var open by remember { mutableStateOf(false) }
-    val now = s.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
+    val now = InnerTube.region(s.region.ifEmpty { app.platform.deviceRegion() })
     Box {
         // a short chip: the globe and the two letters (the full name is in the menu)
         Chip(false, onClick = { open = true }, label = now, icon = Sym.Public.outline)
@@ -251,8 +251,13 @@ fun FeedOff(title: String, sub: String, actions: @Composable () -> Unit) {
 /** First start: a few topics give the recommender something to begin with. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TopicPicker(app: AppState, done: () -> Unit) {
-    val picked = remember { mutableStateListOf<String>() }
+fun TopicPicker(app: AppState, editing: Boolean = false, done: () -> Unit) {
+    // changing them later (Settings): the ones liked now start picked, and the ones unpicked are let go
+    val picked = remember {
+        mutableStateListOf<String>().apply {
+            if (editing) { val kw = app.store.taste.value.kw; addAll(app.rec.topics.filter { (kw[it.lowercase()] ?: 0.0) >= 1.0 }) }
+        }
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(24.dp),
@@ -260,7 +265,7 @@ fun TopicPicker(app: AppState, done: () -> Unit) {
         ) {
             val profile = app.store.settings.state.collectAsState().value.profile
             if (profile.isNotEmpty()) Box(Modifier.padding(bottom = 12.dp)) { ProfilePicker(app) { clearHome(); app.rec.clearCache() } }
-            Text(tr("What do you like to watch?"), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Text(tr(if (editing) "Your interests" else "What do you like to watch?"), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Text(
                 tr("Pick a few topics to start. Your recommendations are worked out on this device, from what you watch - nothing leaves it."),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -273,10 +278,13 @@ fun TopicPicker(app: AppState, done: () -> Unit) {
                 }
             }
             Button(
-                onClick = { Learn.pickTopics(app.store, picked.toList()); done() },
-                enabled = picked.isNotEmpty(), modifier = Modifier.padding(top = 24.dp),
-            ) { Text(tr("Continue")) }
-            OutlinedButton(onClick = { app.go(Screen.Settings) }, modifier = Modifier.padding(top = 8.dp), border = BorderStroke(0.dp, MaterialTheme.colorScheme.background)) {
+                onClick = {
+                    if (editing) Learn.setTopics(app.store, picked.toList(), app.rec.topics) else Learn.pickTopics(app.store, picked.toList())
+                    done()
+                },
+                enabled = editing || picked.isNotEmpty(), modifier = Modifier.padding(top = 24.dp),
+            ) { Text(tr(if (editing) "Save" else "Continue")) }
+            if (!editing) OutlinedButton(onClick = { app.go(Screen.Settings) }, modifier = Modifier.padding(top = 8.dp), border = BorderStroke(0.dp, MaterialTheme.colorScheme.background)) {
                 Text(tr("Import subscriptions from another app"))
             }
         }

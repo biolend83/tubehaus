@@ -443,7 +443,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
         }
         // Playlists: Watch later and Liked first, as YouTube puts them, then yours, then a new one
         item {
-            YouShelf(tr("Playlists"), tr("New playlist")) { newPlaylist() }
+            YouShelf(tr("Playlists")) { app.go(Screen.Playlists) }
             val lists = buildList {
                 add(Triple("wl", tr("Watch later"), lib.wl))
                 add(Triple("likes", tr("Liked videos"), lib.likes))
@@ -451,27 +451,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lists, key = { it.first }) { (id, title, items) ->
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                            // the stack behind, as YouTube draws a playlist
-                            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
-                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
-                            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh)) {
-                                val first = items.firstOrNull()
-                                if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
-                                else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
-                                    Modifier.align(Alignment.Center).size(32.dp), tint = c.onSurfaceVariant)
-                                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                                    .background(androidx.compose.ui.graphics.Color(0xB3000000)).padding(horizontal = 5.dp, vertical = 1.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Sym.PlaylistPlay.outline, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
-                                    Text("${items.size}", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 3.dp))
-                                }
-                            }
-                        }
-                        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                        Text(tr("Private") + " · " + tr("Playlist"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
-                    }
+                    PlaylistTile(app, id, title, items, Modifier.width(if (app.desk) 250.dp else 160.dp))
                 }
                 item(key = "new") {
                     Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { newPlaylist() }) {
@@ -493,6 +473,70 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             YouRow(Sym.Bolt.outline, tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
             YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
         }
+    }
+}
+
+/** every playlist at once, to look through or search when there are hundreds (#284) */
+@Composable
+fun PlaylistsScreen(app: AppState) {
+    val lib by app.store.lib.state.collectAsState()
+    var find by remember { mutableStateOf("") }
+    var newPl by remember { mutableStateOf(false) }
+    val lists = buildList {
+        add(Triple("wl", tr("Watch later"), lib.wl))
+        add(Triple("likes", tr("Liked videos"), lib.likes))
+        for ((id, pl) in lib.playlists.entries.sortedByDescending { it.value.updated }) add(Triple(id, pl.title, pl.items))
+    }.filter { find.isBlank() || it.second.contains(find.trim(), ignoreCase = true) }
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (app.desk) 220.dp else 150.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(key = "head", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Playlists"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                TextButton(onClick = { newPl = true }) { Text(tr("New playlist")) }
+            }
+        }
+        if (lib.playlists.size > 8) item(key = "find", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("Search playlists")) },
+                leadingIcon = { Icon(Sym.Search.outline, null) })
+        }
+        items(lists.size, key = { lists[it].first }) { i ->
+            val (id, title, items) = lists[i]
+            PlaylistTile(app, id, title, items, Modifier.fillMaxWidth())
+        }
+    }
+    if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
+}
+
+/** a playlist as YouTube draws one: its first picture with a stack behind it, the count, the name */
+@Composable
+private fun PlaylistTile(app: AppState, id: String, title: String, items: List<app.tubehaus.data.Meta>, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    val hide = app.store.settings.value.hideThumbs
+    Column(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            // the stack behind, as YouTube draws a playlist
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
+            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh)) {
+                val first = items.firstOrNull()
+                if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
+                else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
+                    Modifier.align(Alignment.Center).size(32.dp), tint = c.onSurfaceVariant)
+                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                    .background(androidx.compose.ui.graphics.Color(0xB3000000)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Sym.PlaylistPlay.outline, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
+                    Text("${items.size}", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 3.dp))
+                }
+            }
+        }
+        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(tr("Private") + " · " + tr("Playlist"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
     }
 }
 
@@ -761,7 +805,8 @@ fun NameDialog(title: String, initial: String, dismiss: () -> Unit, ok: (String)
 
 /** Save to playlist: tick the playlists the video should be in, or make a new one. */
 @Composable
-fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
+/** [music]: a song saved to one of the music playlists (Music's own), not the video ones */
+fun PlaylistPicker(v: Video, app: AppState, music: Boolean = false, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var making by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
@@ -781,7 +826,7 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
                 )
                 val f = find.trim()
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(lib.playlists.entries.filter { f.isEmpty() || it.value.title.contains(f, ignoreCase = true) }
+                    items(lib.playlists.entries.filter { (!music || it.value.music) && (f.isEmpty() || it.value.title.contains(f, ignoreCase = true)) }
                         .sortedByDescending { it.value.updated }, key = { it.key }) { (id, p) ->
                         val on = p.items.any { it.id == v.id }
                         Row(Modifier.fillMaxWidth().clickable { app.store.setInList(id, v, !on) }, verticalAlignment = Alignment.CenterVertically) {
@@ -794,7 +839,7 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = dismiss) { Text(tr("Done")) } },
     )
-    if (making) NameDialog(tr("New playlist"), "", { making = false }) { app.store.newPlaylist(it, v) }
+    if (making) NameDialog(tr("New playlist"), "", { making = false }) { app.store.newPlaylist(it, v, music) }
 }
 
 /**
@@ -812,6 +857,9 @@ fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
 private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
     app.platform.openTextFiles { files ->
         if (files.isEmpty()) return@openTextFiles done(false)
+        // read and merged away from the screen's thread: a big watch history (20,000 entries) froze the app
+        // until Android closed it
+        app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
         var total: ImportResult? = null
         val formats = LinkedHashSet<String>()
         var profile = false
@@ -825,9 +873,10 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
             total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
         }
         val t = total
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
         if (t == null) {
             if (!profile) app.toast(tr("Couldn't find anything to import in this file"))
-            return@openTextFiles done(profile)
+            return@withContext done(profile)
         }
         app.fillSubInfo()
         app.sync.importedLocally()
@@ -838,5 +887,7 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
                 (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
         )
         done(true)
+        }
+        }
     }
 }
