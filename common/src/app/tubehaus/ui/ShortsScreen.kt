@@ -36,9 +36,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -106,7 +108,7 @@ fun ShortsScreen(app: AppState) {
         loading = true
         try {
             val got = app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList())
-            // each Short once: the pager keys its pages by id, and the same key twice ends the app
+            // each Short once: the list keys its pages by id, and the same key twice ends the app
             val have = list.mapTo(HashSet()) { it.id }
             list.addAll(got.filter { it.id.isNotEmpty() && have.add(it.id) })
             error = if (list.isEmpty()) tr("No Shorts found") else null
@@ -121,7 +123,10 @@ fun ShortsScreen(app: AppState) {
         list.addAll(app.shortsNext.filter { it.id.isNotEmpty() && have.add(it.id) }); app.shortsNext = emptyList()
         if (list.size < 5) more()
     }
-    val pager = rememberPagerState { list.size }
+    // a list that stops at each Short, not Compose's VerticalPager: its pages added while it scrolls ended the app
+    // after a few Shorts on every platform (arraycopy: length -1 in createPagesAfterList, #312, #318)
+    val lazy = rememberLazyListState()
+    val pager = remember(lazy) { Pages(lazy) { list.size } }
     val streams = remember { mutableStateMapOf<String, Stream>() }
     val fetching = remember { HashMap<String, Deferred<Result<Stream>>>() }
     var current by remember { mutableStateOf<Video?>(null) }
@@ -207,10 +212,19 @@ fun ShortsScreen(app: AppState) {
         when {
             list.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
             list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-            else -> VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { list.getOrNull(it)?.id ?: "#$it" }) { page ->
-                val v = list[page]
-                ShortPage(app, v, streams[v.id], active = current?.id == v.id)
-            }
+            // the one player view sits behind the list, moved along with its Short's page: inside the list's
+            // items it crashed the app when a page was prefetched or reused (arraycopy -1 in LayoutNode.insertAt)
+            else -> { Box(Modifier.fillMaxSize().graphicsLayer {
+                val i = list.indexOfFirst { it.id == current?.id }
+                val at = lazy.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
+                translationY = at?.offset?.toFloat() ?: size.height * 2
+            }) { player.View(Modifier.fillMaxSize()) }
+            LazyColumn(Modifier.fillMaxSize(), state = lazy, userScrollEnabled = app.platform.touch,
+                flingBehavior = rememberSnapFlingBehavior(remember(lazy) { onePage(lazy) })) {
+                itemsIndexed(list, key = { _, v -> v.id }) { _, v ->
+                    Box(Modifier.fillParentMaxSize()) { ShortPage(app, v, streams[v.id], active = current?.id == v.id) }
+                }
+            } }
         }
         // opened from another page (a Short in search results, a channel): a way back besides Esc
         if (app.stack.size > 1) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp)) {
@@ -228,9 +242,29 @@ fun ShortsScreen(app: AppState) {
     }
 }
 
-/** One wheel notch is one Short (a free-scrolling pager would stop between two). */
-@OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.wheelPages(pager: PagerState, scope: CoroutineScope): Modifier = pointerInput(pager) {
+/** a swipe moves one Short on (or back), however fast: no run on through several */
+private fun onePage(lazy: LazyListState): SnapLayoutInfoProvider {
+    val base = SnapLayoutInfoProvider(lazy, SnapPosition.Start)
+    return object : SnapLayoutInfoProvider {
+        override fun calculateApproachOffset(velocity: Float, decayOffset: Float) = 0f
+        override fun calculateSnapOffset(velocity: Float) = base.calculateSnapOffset(velocity)
+    }
+}
+
+/** the Shorts list as pages: the one that fills most of the screen is the current one */
+private class Pages(val lazy: LazyListState, val count: () -> Int) {
+    val currentPage: Int by androidx.compose.runtime.derivedStateOf {
+        val i = lazy.firstVisibleItemIndex
+        val h = lazy.layoutInfo.viewportSize.height
+        if (h > 0 && lazy.firstVisibleItemScrollOffset > h / 2) i + 1 else i
+    }
+    val pageCount get() = count()
+    val isScrollInProgress get() = lazy.isScrollInProgress
+    suspend fun animateScrollToPage(page: Int) = lazy.animateScrollToItem(page.coerceIn(0, maxOf(0, count() - 1)))
+}
+
+/** One wheel notch is one Short (a free-scrolling list would stop between two). */
+private fun Modifier.wheelPages(pager: Pages, scope: CoroutineScope): Modifier = pointerInput(pager) {
     var last = 0L
     awaitPointerEventScope {
         while (true) {
@@ -323,8 +357,8 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     }
                 },
         ) {
-            if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-            if (mine) player.View(Modifier.fillMaxSize())
+            // the video plays behind the page (ShortsScreen): its picture only until it starts
+            if (!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0))) Img(v.thumb, Modifier.fillMaxSize())
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),

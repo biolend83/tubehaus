@@ -235,11 +235,18 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         // the groups stay: the server doesn't keep them
         // another profile than the main one keeps its own history: the server's is the main profile's
         val own = store.settings.value.profile.isNotEmpty()
+        // a list the server has nothing of while this device has some (a new account on the server, a server set up
+        // again) is kept here and sent up, never emptied: replacing it lost people's subscriptions and playlists (#311)
+        var kept = false
         if (store.queue.value.isEmpty()) {
             store.lib.update { cur ->
-                lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos)
+                fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
+                lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
+                    subs = keep(lib.subs, cur.subs) { it.isEmpty() }, playlists = keep(lib.playlists, cur.playlists) { it.isEmpty() },
+                    wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
             }
             store.lib.flushNow()
+            if (kept) runCatching { pushAll(base, store.settings.value) }
         }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()

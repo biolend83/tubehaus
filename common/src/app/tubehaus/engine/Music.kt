@@ -169,6 +169,16 @@ object Music {
             .filter { !it.live && !it.short && !it.members && (it.lengthSec == 0 || it.lengthSec in 60..900) }
             .map { it.song() }
 
+    /**
+     * the music video of a song: YouTube Music pairs a song ("IVE - Topic", only its album cover) with its
+     * official video, the Song/Video switch in its player. null when the song has none, or is a video already
+     */
+    suspend fun videoOf(videoId: String): String? {
+        val d = InnerTube.call("next", mapOf("videoId" to videoId, "isAudioOnly" to true), Clients.MUSIC)
+        val other = d.findFirst("counterpart")?.findFirst("videoId").str
+        return other?.takeIf { it != videoId }
+    }
+
     /** the radio of a song: about 25 songs like it, the song itself first */
     suspend fun radio(videoId: String): List<Song> = mix("RDAMVM$videoId", videoId)
 

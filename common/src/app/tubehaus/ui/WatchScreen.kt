@@ -28,9 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -101,7 +99,10 @@ fun WatchScreen(app: AppState) {
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
     // TV: the video plays on this page, beside what's next; OK on the video fills the screen
     // and Back comes back here (it used to fill the screen by itself, which got in the way)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // which list the mouse wheel moves: the list box or the page (WheelLatch)
+    val latch = remember { WheelLatch() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWheelLatch provides latch) {
+    BoxWithConstraints(Modifier.fillMaxSize().wheelLatch(latch)) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
         if (LocalLook.current == 3 && !app.platform.tv) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         val tablet = app.platform.touch
@@ -112,9 +113,7 @@ fun WatchScreen(app: AppState) {
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
         // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it
-        // the iPad lays it out the same way: details and comments under the video, up next beside it
-        val pc = app.platform.name == "ios"
-        val deskComments = (!tablet || pc) && !app.platform.tv && token != null && hasRelated
+        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -135,7 +134,7 @@ fun WatchScreen(app: AppState) {
             }
             // tablets and the desktop: the video and its details on the left; up next or the comments on the right
             Row(Modifier.fillMaxWidth().weight(1f)) {
-                if (tablet && !pc) {
+                if (tablet) {
                     // tablets: the video as large as the screen allows, with only its title under it;
                     // the description, buttons and channel move into the panel (Details)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp), verticalArrangement = Arrangement.Center) {
@@ -149,7 +148,7 @@ fun WatchScreen(app: AppState) {
                     var sorted by remember(token) { mutableStateOf(token) }
                     val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
-                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app, sideGestures = pc) } }
+                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app) } }
                         under(app, v, flush = true)
                         if (cp != null && token != null) {
                             item("chead") {
@@ -177,7 +176,7 @@ fun WatchScreen(app: AppState) {
                 val tabs = buildList {
                     if (hasRelated) add("next" to tr("Up next"))
                     if (token != null && !deskComments) add("comments" to tr("Comments"))
-                    if (tablet && !pc && set.underVideo != 2) add("details" to tr("Details"))
+                    if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it
                     if (hasCaptions && (isNotEmpty() || transcriptOpen)) add("transcript" to tr("Transcript"))
@@ -269,6 +268,7 @@ fun WatchScreen(app: AppState) {
                 }
             }
         }
+    }
     }
 }
 

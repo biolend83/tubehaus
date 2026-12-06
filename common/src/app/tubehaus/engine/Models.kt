@@ -38,6 +38,8 @@ data class Playlist(
     val thumb: String = "",
     val countText: String = "",
     val author: String = "",
+    /** a Mix (id "RD…"): the video YouTube makes it from, which it needs to list the Mix (YouTube.playlist) */
+    val seed: String = "",
 ) : Item
 
 data class Page<T>(val items: List<T>, val next: String? = null)

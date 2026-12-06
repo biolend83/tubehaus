@@ -207,7 +207,7 @@ fun TvApp(app: AppState) {
                         Screen.Notifications -> TvPage(tr("Notifications")) { NotificationsScreen(app) }
                         Screen.Perks -> TvPage(null) { PerksScreen(app) }
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
-                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title)
+                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title, cur.seed)
                         is Screen.Local -> TvPage(null) { LocalListScreen(app, cur.key) }
                         Screen.Downloads -> TvPage(tr("Downloads")) { DownloadsScreen(app) }
                         is Screen.Topic -> TopicScreen(app, cur.key)
@@ -226,6 +226,7 @@ fun TvApp(app: AppState) {
                 TvRail(app, root, rail, inRail, onFocus = { inRail = it }, toContent = { enterPending = true; enter++; runCatching { content.requestFocus() } })
             }
             SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+            app.importAsk?.let { ImportAskDialog(it) }
         }
     }
 }

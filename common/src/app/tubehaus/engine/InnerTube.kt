@@ -98,7 +98,7 @@ object Clients {
     /** YouTube's web player through [Sabr]: never called on InnerTube from here, the name marks streams it played */
     val WEB_SABR = Client("WEB_SABR", "2.20261119.01.00", 1, "")
     /** in the order the player tries them; replaced by the list on GitHub when there is a newer one (Remote) */
-    @Volatile var PLAYERS = listOf(VISIONOS, IOS_PRODUCER, ANDROID_VR)
+    @Volatile var PLAYERS = listOf(VISIONOS, IOS_PRODUCER)
 }
 
 object InnerTube {

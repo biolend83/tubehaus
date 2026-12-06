@@ -160,6 +160,8 @@ private fun lockup(v: JsonElement): Item? {
         thumb = bestImage(image),
         countText = badgeText,
         author = rows?.firstOrNull()?.firstOrNull() ?: "",
+        // a Mix starts from a video: the one a tap on it plays
+        seed = if (id.startsWith("RD")) v.at("rendererContext.commandContext.onTap.innertubeCommand.watchEndpoint.videoId").str ?: "" else "",
     )
 }
 
@@ -188,6 +190,7 @@ private fun playlistRenderer(v: JsonElement): Playlist? {
         bestImage(v.at("thumbnails")),
         v.at("videoCountText").text ?: v.at("videoCount").str ?: "",
         v.at("shortBylineText").text ?: v.at("longBylineText").text ?: "",
+        seed = if (id.startsWith("RD")) v.at("navigationEndpoint.watchEndpoint.videoId").str ?: "" else "",
     )
 }
 

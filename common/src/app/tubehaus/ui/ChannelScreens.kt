@@ -18,11 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -305,19 +302,19 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     val calm = app.store.settings.value.calm
     val thumbs = !app.store.settings.value.hideThumbs
     when (item) {
-        is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), queue.takeWhile { it.id != item.id }) }) {
+        is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize())
                 else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
             }
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (!calm && item.viewsText.isNotEmpty()) Text(item.viewsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), queue.takeWhile { it.id != item.id }) }) {
+        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
             if (thumbs) Thumb(item, app, Modifier.fillMaxWidth(), rounded = 12)
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(item.subline(calm, withAuthor = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        is Playlist -> Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Playlist(item.id, item.title)) }) {
+        is Playlist -> Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Playlist(item.id, item.title, item.seed)) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                 if (item.countText.isNotEmpty()) Row(
@@ -478,11 +475,11 @@ private fun InfoRow(icon: ImageVector, text: String, onClick: (() -> Unit)? = nu
 
 /** A playlist: Play all, Shuffle, keep a copy, share. */
 @Composable
-fun PlaylistScreen(app: AppState, id: String, title: String) {
+fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") {
     var head by remember { mutableStateOf<PlaylistPage?>(null) }
     val scope = rememberCoroutineScope()
     val pager = rememberPager(id, {
-        val p = YouTube.playlist(id)
+        val p = YouTube.playlist(id, seed)
         head = p
         Page(p.items.items, p.items.next)
     }, { YouTube.browseMore(it) })
@@ -497,8 +494,8 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                 title = head?.title ?: title,
                 line = listOf(head?.author ?: "", head?.countText ?: "").filter { it.isNotEmpty() }.joinToString(" · "),
                 enabled = videos.isNotEmpty(),
-                play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
-                shuffle = { val s = videos.shuffled(); app.watch(s[0], s.drop(1)) },
+                play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1), head?.title ?: title) } },
+                shuffle = { val s = videos.shuffled(); app.watch(s[0], s.drop(1), head?.title ?: title) },
                 panel = panel,
             ) {
                     PillButton(tr("Save to library"), Sym.LibraryAdd.outline, height = 36.dp, enabled = videos.isNotEmpty()) {
@@ -510,11 +507,14 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                         }
                         app.toast(tr("Saved to your playlists"))
                     }
-                    PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title, "https://www.youtube.com/playlist?list=$id") }
+                    PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title,
+                        // a Mix opens on YouTube from its video; a playlist page would say it can't be shown
+                        if (id.startsWith("RD") && videos.isNotEmpty()) "https://www.youtube.com/watch?v=${seed.ifEmpty { videos.first().id }}&list=$id"
+                        else "https://www.youtube.com/playlist?list=$id") }
             }
     }
     SplitList({ header(true) }) { inList ->
         ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, rows = true,
-            header = if (inList) ({ header(false) }) else null, playsOn = true)
+            header = if (inList) ({ header(false) }) else null, playsOn = true, listName = head?.title ?: title)
     }
 }

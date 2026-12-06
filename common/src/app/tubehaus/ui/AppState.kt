@@ -38,7 +38,8 @@ sealed interface Screen {
     data class Search(val query: String = "") : Screen
     data class Watch(val id: String) : Screen
     data class Channel(val id: String, val name: String = "") : Screen
-    data class Playlist(val id: String, val title: String = "") : Screen
+    /** [seed]: a Mix's video (engine.Playlist.seed), which YouTube needs to list it */
+    data class Playlist(val id: String, val title: String = "", val seed: String = "") : Screen
     /** a list kept on this device: "wl", "likes" or one of your playlists (HP...) */
     data class Local(val key: String) : Screen
     /** the subscribed channels, to remove some or all */
@@ -183,6 +184,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** a Wellbeing reminder on screen (a break, today's amount) */
     var reminder by mutableStateOf<String?>(null)
+    /** files picked to import: what they hold, on screen for a yes or no before anything is added (importFiles) */
+    var importAsk by mutableStateOf<ImportAsk?>(null)
     /** the one-time invitation to the Discord server is up */
     var discord by mutableStateOf(false)
     /**
@@ -380,8 +383,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var channelShorts: List<Video> = emptyList()
     var shortsNext: List<Video> = emptyList()
 
-    /** [earlier]: a list's videos before [v] when it was opened from the middle of one; the video page still offers them */
-    fun watch(v: Video, queue: List<Video> = emptyList(), earlier: List<Video> = emptyList()) {
+    /** [title]: the name of the list [queue] comes from, shown above it on the watch page; [before]: the videos ahead of
+     *  [v] in that list (one picked from the middle of it), there in the list's box too */
+    fun watch(v: Video, queue: List<Video> = emptyList(), title: String? = null, before: List<Video> = emptyList()) {
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
         // a Short plays upright in the Shorts player, as on YouTube, not in the wide video page
@@ -398,7 +402,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             if (current != Screen.Shorts) stack.add(Screen.Shorts)
             return
         }
-        playback.open(v, queue, earlier = earlier)
+        playback.open(v, queue, title = title, before = before)
         go(Screen.Watch(v.id))
     }
 

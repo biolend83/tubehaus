@@ -86,12 +86,15 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
         Column {
             val song = app.playback.song
             val open = { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable { if (bare && !shown) shown = true else open() }) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 if (song != null && !app.playback.withVideo) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     SongCover(song, Modifier.fillMaxHeight(), round = 0)
                 }
                 else if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
                 else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
+                // a clear layer over the picture: the phone's video view took the touches itself, so the small
+                // window couldn't be dragged by it; here a drag moves it and a tap opens or shows its buttons
+                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { if (bare && !shown) shown = true else open() })
                 if (st.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
                     Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(3.dp).background(Red))
                 }

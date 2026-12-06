@@ -79,7 +79,8 @@ private var introDone = false
  */
 @Composable
 internal fun OpeningIntro(app: AppState) {
-    if (introDone) return
+    // Settings → Display → Opening animation, off: the page at once (it is ready under the animation anyway)
+    if (introDone || app.store.settings.value.noIntro) return
     val word = "TubeHaus"
     val mark = remember { Animatable(0f) }
     val slide = remember { Animatable(0f) }
