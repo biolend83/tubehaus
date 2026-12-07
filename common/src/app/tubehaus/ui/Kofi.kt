@@ -9,6 +9,8 @@ import app.tubehaus.engine.Sys
 import app.tubehaus.data.Settings
 
 const val KOFI_URL = "https://ko-fi.com/tubehaus_official"
+/** the thank-you list (Settings → About), kept with the source so a new name needs no new version */
+const val SUPPORTERS_URL = "https://github.com/biolend83/tubehaus/blob/main/SUPPORTERS.md"
 private const val MONTH_MS = 30L * 24 * 3600 * 1000
 private const val LATER_MS = 2L * 24 * 3600 * 1000
 
