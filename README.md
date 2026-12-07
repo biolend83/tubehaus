@@ -1,3 +1,15 @@
+<div align="center">
+
+## 💖 Thank you, supporters
+
+TubeHaus is free for everyone, with nothing locked. Supporters keep it going, and get **new versions to try first**, **a monthly note on what's coming** and **their name right here**.
+
+**Supporters:** *be the first!* &nbsp;·&nbsp; [full list](SUPPORTERS.md)
+
+[![Support TubeHaus on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
+
+</div>
+
 > [!CAUTION]
 > # ⚠️ Beware of fake TubeHaus downloads
 > ## The only official TubeHaus is **[github.com/biolend83/tubehaus](https://github.com/biolend83/tubehaus)**
