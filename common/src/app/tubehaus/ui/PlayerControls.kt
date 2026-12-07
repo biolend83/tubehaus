@@ -197,7 +197,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val touch = app.platform.touch
     val player = app.player
     val st by player.state.collectAsState()
-    var shown by remember { mutableStateOf(true) }
+    // a video starts with its picture alone: the controls come when asked for (a tap, the mouse, a key), not on their own (#336)
+    var shown by remember { mutableStateOf(false) }
     // captions step up over the controls while they show, and back down after
     LaunchedEffect(shown) { player.setCaptionLift(shown) }
     var poke by remember { mutableIntStateOf(0) }          // any touch or mouse move restarts the hide timer
@@ -469,7 +470,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
                     }
                     fun single(o: Offset) {
-                        if (app.store.settings.value.tapToPause && o.x in w * 0.25f..w * 0.75f) { toggle(); shown = true; poke++ }
+                        if (app.store.settings.value.tapToPause && o.x in w * 0.25f..w * 0.75f) { toggle(); poke++ }   // pausing doesn't bring the controls (#336)
                         else { shown = !shown; poke++ }
                     }
                     awaitEachGesture {
@@ -635,7 +636,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         if (st.buffering && (!shown || !touch)) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = Color.White, strokeWidth = 3.dp)
         }
-        AnimatedVisibility(shown || st.ended || !st.playing && !touch, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(shown || st.ended || !st.playing && tv, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             if (touch) TouchOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, ::seekBy, { poke++ }, { settings = true })
             else MouseOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, settings, { settings = it; poke++ }, playFocus.takeIf { tv }) { inBar = it }
         }
