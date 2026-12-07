@@ -683,11 +683,12 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 // the mouse's side buttons go back and forward
                 androidx.compose.foundation.layout.Box(
                     androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
-                        // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278)
+                        // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278);
+                        // some mice send forward as X button 10, not 9, so it comes as 8
                         val linux = System.getProperty("os.name").orEmpty().startsWith("Linux")
                         when {
                             ev.button == PointerButton.Back || linux && ev.button?.index == 5 -> { state.back(); ev.changes.forEach { it.consume() } }
-                            ev.button == PointerButton.Forward || linux && ev.button?.index == 6 -> { state.forward(); ev.changes.forEach { it.consume() } }
+                            ev.button == PointerButton.Forward || linux && ev.button?.index in 6..7 -> { state.forward(); ev.changes.forEach { it.consume() } }
                             else -> {}
                         }
                     },
