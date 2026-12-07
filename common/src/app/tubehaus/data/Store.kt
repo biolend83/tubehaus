@@ -18,6 +18,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -83,6 +84,9 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
 
     fun flushNow() { trySave(flow.value) }
 
+    /** back to how it was before anything was kept, saved at once */
+    fun reset() { flow.value = empty; trySave(empty) }
+
     /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson) */
     fun copyTo(to: Path) {
         val text = storeJson.encodeToString(ser, flow.value)
@@ -128,6 +132,8 @@ class Store(dir: Path) {
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
     /** the taste profiles not in use, by name ("" = the main one); the one in use is [taste] (see rec/Profiles) */
     val profiles = JsonFile(dir / "profiles.json", MapSerializer(String.serializer(), Taste.serializer()), emptyMap(), scope)
+    /** the main profile's own taste, put away while it uses the account's on the server (data/RecSync); null: none */
+    val ownTaste = JsonFile(dir / "taste-own.json", Taste.serializer().nullable, null, scope)
     /** changes for the connected server, kept on disk until it has them */
     val queue = JsonFile(dir / "sync-queue.json", ListSerializer(SyncOp.serializer()), emptyList(), scope)
     /** channel id -> its picture, for cards whose list came without one (see channelAvatar) */
@@ -140,7 +146,7 @@ class Store(dir: Path) {
     private val base = dir
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
-        queue to "sync-queue.json", stats to "stats.json", music to "music.json")
+        queue to "sync-queue.json", stats to "stats.json", music to "music.json", ownTaste to "taste-own.json")
     private fun folder(id: String) = base / "people" / id
 
     /**
@@ -192,7 +198,7 @@ class Store(dir: Path) {
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        stats.flushNow(); music.flushNow()
+        stats.flushNow(); music.flushNow(); ownTaste.flushNow()
     }
 
     companion object {
@@ -233,6 +239,10 @@ class Store(dir: Path) {
         if (settings.value.historyOff) return
         music.update { it.copy(recent = (listOf(m) + it.recent.filter { r -> r.id != m.id }).take(200)) }
         push("/yt/mstate") { put("k", "recent"); put("item", songJson(m)) }
+    }
+
+    fun setLastWasMusic(on: Boolean) {
+        if (music.value.lastWasMusic != on) music.update { it.copy(lastWasMusic = on) }
     }
 
     // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
@@ -399,6 +409,17 @@ class Store(dir: Path) {
         music.update { it.copy(recent = emptyList(), searches = emptyList()) }
     }
 
+    /**
+     * Everything this person has here, gone: subscriptions, history, lists, what was learned, music and settings
+     * (the language, region and look stay). Only on this device: a connected server keeps its copy.
+     */
+    fun eraseAll() {
+        val keep = settings.value.let { Triple(it.lang, it.region, it.dark) }
+        for (f in listOf(lib, taste, profiles, ownTaste, queue, stats, music, avatars, settings)) f.reset()
+        settings.update { it.copy(lang = keep.first, region = keep.second, dark = keep.third) }
+        settings.flushNow()
+    }
+
     // ---------------------------------------------------------- lists
     fun inList(list: String, id: String): Boolean = when (list) {
         "wl" -> lib.value.wl.any { it.id == id }
@@ -434,7 +455,7 @@ class Store(dir: Path) {
     fun newPlaylist(title: String, first: Video?, music: Boolean = false): String {
         val id = "HP" + Random.nextBytes(8).hex()
         lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now(), music))) }
-        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); first?.let { video(it.meta()) } }
+        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); if (music) put("music", true); first?.let { video(it.meta()) } }
         return id
     }
 

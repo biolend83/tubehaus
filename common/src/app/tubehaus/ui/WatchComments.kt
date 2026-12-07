@@ -159,13 +159,19 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
     if (heading && !boxed) item(key = "upnext") { SectionTitle(tr("Up next")) }
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
+    val pages = pb.related
     val hidden = app.store.taste.value.hiddenChannels.toSet()
-    items(d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
+    items((pages?.items ?: d.related).filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
         when (it) {
             is Video -> if (big) VideoCard(it, app) else VideoRow(it, app, thumbWidth = thumb)
             is Playlist -> PlaylistRow(it, app)
             is Channel -> ChannelRow(it, app)
         }
+    }
+    // reaching the end asks for the next page: on the app's scope, so scrolling away doesn't end the list
+    if (pages?.next != null) item("relatedmore") {
+        LaunchedEffect(pages.items.size) { app.scope.launch { pages.loadMore() } }
+        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
     }
 }
 

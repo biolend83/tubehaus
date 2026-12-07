@@ -170,6 +170,8 @@ class MpvPlayer : VideoPlayer {
             // It was 500 + 100 MB: all of it sits in memory, and the app took 1.5 GB on a long video (#87)
             o("cache", "yes"); o("cache-secs", "300"); o("demuxer-readahead-secs", "300")
             o("demuxer-max-bytes", "150MiB"); o("demuxer-max-back-bytes", "50MiB")
+            // after a skip outside what is loaded: plays again once a quarter second is in, not a whole second (#337)
+            o("cache-pause-wait", "0.25")
             o("sub-auto", "no"); o("sub-font-size", "42")
             // captions as on YouTube: white on one see-through black box behind the lines (background-box; a box per
             // line overlaps the next one where two lines meet), else a box per line (opaque-box), else an outline

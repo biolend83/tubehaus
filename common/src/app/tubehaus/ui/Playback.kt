@@ -11,6 +11,8 @@ import app.tubehaus.engine.Chapter
 import app.tubehaus.engine.Storyboard
 import app.tubehaus.engine.chaptersIn
 import app.tubehaus.engine.Details
+import app.tubehaus.engine.Item
+import app.tubehaus.engine.Page
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
@@ -21,11 +23,15 @@ import app.tubehaus.engine.Music
 import app.tubehaus.engine.Song
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+data class MusicControlState(val music: Boolean = false, val shuffle: Boolean = false, val repeat: Int = 0)
 
 /**
  * What is playing: loads a video's streams and its watch page, resumes where you left off,
@@ -40,6 +46,12 @@ class Playback(private val app: AppState) {
     var stream by mutableStateOf<Stream?>(null)
         private set
     var details by mutableStateOf<Details?>(null)
+        private set
+    /**
+     * The related list, its first page from [details] and the next ones as its end comes into view (#328):
+     * YouTube puts most of its Mixes and playlists on the later pages. Up next stays with the first page.
+     */
+    var related by mutableStateOf<Pager<Item>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
     /** the error is YouTube's age check, which needs a signed-in account: the player offers YouTube instead */
@@ -92,8 +104,25 @@ class Playback(private val app: AppState) {
     var songAt by mutableStateOf(0)
         private set
     val song: Song? get() = if (music) songs.getOrNull(songAt) else null
+    private val _controls = MutableStateFlow(MusicControlState())
+    val controls: StateFlow<MusicControlState> = _controls
+    private fun emitControls() { _controls.value = MusicControlState(music, shuffle, repeat) }
+
+    private var repeatState by mutableStateOf(0)
     /** 0 off, 1 the whole queue, 2 this song */
-    var repeat by mutableStateOf(0)
+    var repeat: Int
+        get() = repeatState
+        set(value) {
+            val clamped = value.coerceIn(0, 2)
+            if (repeatState != clamped) {
+                repeatState = clamped
+                emitControls()
+            }
+        }
+
+    fun cycleRepeat() {
+        if (music) repeat = (repeat + 1) % 3
+    }
     var shuffle by mutableStateOf(false)
         private set
     /** the queue comes from a radio and grows by itself near its end */
@@ -316,6 +345,8 @@ class Playback(private val app: AppState) {
         upNext = null
         finishCurrent()
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
+        store.setLastWasMusic(asSong)
+        emitControls()
         withVideo = false
         mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
@@ -338,7 +369,7 @@ class Playback(private val app: AppState) {
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
-        details = null
+        details = null; related = null
         error = null; errorAge = false; errorWall = false
         loading = true
         watchedMs = 0
@@ -360,6 +391,7 @@ class Playback(private val app: AppState) {
                 try {
                     val d = Infos.get(app.scope, v.id)
                     if (video?.id == v.id) {
+                        related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
                         details = d
                         // a video opened from a link or a notification knows only its id; if it then won't play,
                         // this is where its title and channel come from
@@ -457,6 +489,7 @@ class Playback(private val app: AppState) {
         val set = store.settings.value
         val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
         val choice = captionChoice(s)
+        val activeSong = song
         player.load(
             s,
             PlayOptions(
@@ -472,8 +505,11 @@ class Playback(private val app: AppState) {
                 standbyCaption = choice?.first,
                 standbyTranslate = choice?.second,
                 volume = set.volume,
-                title = s.title, artist = s.author,
-                artwork = video?.thumbHigh ?: "",
+                title = activeSong?.title?.ifEmpty { s.title } ?: s.title,
+                artist = activeSong?.artist?.ifEmpty { s.author } ?: s.author,
+                album = activeSong?.album ?: "",
+                artwork = activeSong?.art?.ifEmpty { video?.thumbHigh ?: "" } ?: (video?.thumbHigh ?: ""),
+                music = music,
             ),
         )
         player.setSound(soundFor(set, s, music))
@@ -572,10 +608,11 @@ class Playback(private val app: AppState) {
         finishCurrent()
         job?.cancel()
         player.stop()
-        video = null; stream = null; details = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
+        video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
+        emitControls()
     }
 
     /** Next as pressed: the buttons, keys and media buttons (a video that ends or can't play goes on by [nextVideo]) */
@@ -639,6 +676,7 @@ class Playback(private val app: AppState) {
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
+        emitControls()
         playSongAt(i, startSec)
         // a single song: its radio follows it
         if (radio && l.size < 3) moreRadio()
@@ -651,6 +689,7 @@ class Playback(private val app: AppState) {
         val s = songs.getOrNull(i) ?: return
         songAt = i
         music = true
+        emitControls()
         store.rememberSong(s.meta())
         openVideo(s.video(), emptyList(), startSec, asSong = true)
         if (radio && songs.size - i <= 3) moreRadio()
@@ -684,6 +723,7 @@ class Playback(private val app: AppState) {
             val head = songs.take(songAt + 1)
             songs = head + songs.drop(songAt + 1).shuffled()
         }
+        emitControls()
     }
 
     /** the queue's songs after this one, to reorder or remove (the Up next list) */

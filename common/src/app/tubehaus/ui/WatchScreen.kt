@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -70,10 +71,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tubehaus.data.Store
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.ServerVideo
+import app.tubehaus.engine.Stream
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -126,11 +129,13 @@ fun WatchScreen(app: AppState) {
             val theater = theaterOn && !tablet
             val tallest = maxHeight * 0.78f
             Column(Modifier.fillMaxSize()) {
+            // the video's own shape (never taller than 16:9): a wide film fills the width without black bars (#327)
+            val ratio = streamRatio(pb.stream)
             // the video fits the height first, narrower with black at the sides in a wide window: at the full
             // width it stood out of this box above and below, and the row under it took the clicks meant
             // for the lower half of the player's buttons
             if (theater) Box(Modifier.fillMaxWidth().heightIn(max = tallest).background(Color.Black), contentAlignment = Alignment.Center) {
-                PlayerBox(app, size = Modifier.aspectRatio(16f / 9f, matchHeightConstraintsFirst = true))
+                PlayerBox(app, size = Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true))
             }
             // tablets and the desktop: the video and its details on the left; up next or the comments on the right
             Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -148,7 +153,9 @@ fun WatchScreen(app: AppState) {
                     var sorted by remember(token) { mutableStateOf(token) }
                     val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
-                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app) } }
+                        // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
+                        // with the player's buttons below the bottom edge (#327)
+                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
                         under(app, v, flush = true)
                         if (cp != null && token != null) {
                             item("chead") {
@@ -272,12 +279,22 @@ fun WatchScreen(app: AppState) {
     }
 }
 
+/**
+ * The player's shape on the watch page (#327): the video's own width to height, but never taller than 16:9.
+ * A film at 2.39:1 fills the width without black bars above and below, as on YouTube's website; 4:3 and
+ * upright videos keep 16:9 with black at the sides, as there. 16:9 until the stream's size is known.
+ */
+internal fun videoRatio(w: Int, h: Int): Float = if (w > 0 && h > 0) maxOf(16f / 9f, w.toFloat() / h) else 16f / 9f
+
+/** [videoRatio] of the stream playing (its first format that has a size); 16:9 without one */
+internal fun streamRatio(s: Stream?): Float = s?.video?.firstOrNull { it.width > 0 && it.height > 0 }.let { videoRatio(it?.width ?: 0, it?.height ?: 0) }
+
 @Composable
 internal fun PlayerBox(
     app: AppState, sideGestures: Boolean = false, onPull: ((Float) -> Unit)? = null, onPullEnd: ((Float) -> Unit)? = null,
     // in the phone's watch sheet: the sheet sizes the box (it shrinks into the mini player) and moves it
     sheet: Modifier? = null, controls: Boolean = true,
-    // the box's size in place of the full width at 16:9 (theater mode fits it to a height)
+    // the box's size in place of the full width at the video's shape (theater mode fits it to a height)
     size: Modifier? = null,
 ) {
     val pb = app.playback
@@ -297,7 +314,7 @@ internal fun PlayerBox(
         }
     }
     Box(
-        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(16f / 9f)).ambientGlow(glow).background(Color.Black)
+        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(streamRatio(pb.stream))).ambientGlow(glow).background(Color.Black)
             // touch screens: swipe the video down to keep it playing in the mini player and go back,
             // up to watch it full screen (#64)
             .pointerInput(touch, sheet != null) {
@@ -603,6 +620,19 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
 }
 
 /**
+ * Like ([like]) or dislike a video, or take it back when it already is: one cancels the other, and
+ * the first press tells the recommendations about the channel. Under the video and over it in full
+ * screen. true when it is now liked or disliked.
+ */
+fun vote(store: Store, v: Video, like: Boolean): Boolean {
+    val list = if (like) "likes" else "dislikes"
+    val on = !store.inList(list, v.id)
+    store.setInList(list, v, on)
+    if (on) Learn.nudgeChannel(store, v.channelId, v.author, if (like) 1.0 else -1.5)
+    return on
+}
+
+/**
  * The buttons under the video: like (with its count) and dislike in one pill, then watch later,
  * save, share, download and next, whichever Settings → Under the video keeps.
  */
@@ -633,8 +663,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
             Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
-                    app.store.setInList("likes", v, !liked)
-                    if (!liked) { Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0); pop(upPop) }
+                    if (vote(app.store, v, like = true)) pop(upPop)
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
                     // YouTube's count; where the channel hides it, the estimate
@@ -644,8 +673,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
                 Box(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
-                    app.store.setInList("dislikes", v, !disliked)
-                    if (!disliked) { Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5); pop(downPop) }
+                    if (vote(app.store, v, like = false)) pop(downPop)
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })

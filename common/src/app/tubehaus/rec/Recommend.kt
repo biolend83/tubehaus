@@ -2,6 +2,7 @@ package app.tubehaus.rec
 
 import app.tubehaus.patch.Patchable
 import app.tubehaus.data.Meta
+import app.tubehaus.data.RecSync
 import app.tubehaus.data.Store
 import app.tubehaus.data.Taste
 import app.tubehaus.data.storeJson
@@ -27,8 +28,9 @@ import kotlin.random.Random
 
 // The recommendation engine. It runs entirely on this device: it learns from what you watch,
 // how much of it, what you like, dislike, skip and hide, and keeps a score per channel and per
-// keyword (a video's tags and #hashtags). Nothing is sent anywhere; Settings shows everything
-// it learned and can wipe it.
+// keyword (a video's tags and #hashtags). Nothing is sent anywhere, unless you connect your own
+// TubeHaus server and switch on Personal recommendations for your account there (data/RecSync.kt).
+// Settings shows everything it learned and can wipe it.
 //
 // Home is built from candidate pools (videos related to what you watched, new uploads from
 // your subscriptions, searches for the words you like, topics you picked, channels that keep
@@ -46,7 +48,8 @@ private const val SHORT_MAX = 180       // seconds: what counts as a Short among
 private fun now() = Sys.nowMs() / 1000
 
 object Learn {
-    private val STOP = setOf("shorts", "short", "youtubeshorts", "viral", "fyp", "trending", "video", "youtube", "new", "official")
+    /** words that say nothing about a video (data/RecSync leaves them out of what the server learned too) */
+    internal val STOP = setOf("shorts", "short", "youtubeshorts", "viral", "fyp", "trending", "video", "youtube", "new", "official")
 
     /** Words that describe a video: its tags and the #hashtags in its title. */
     @Patchable
@@ -106,8 +109,8 @@ object Learn {
     }
 
     /** A search: its words count a little as an interest, now and at this time of day. */
-    /** "Don't learn from what I watch" (or history off): nothing is learned, from any screen (#153) */
-    private fun off(store: Store) = store.settings.value.learnOff || store.settings.value.historyOff
+    /** "Don't learn from what I watch" (or history off, or the account's switch while synced): nothing is learned, from any screen (#153) */
+    private fun off(store: Store) = store.settings.value.let { it.learnOff || it.historyOff || RecSync.paused(it) }
 
     fun searched(store: Store, q: String) {
         if (off(store)) return
@@ -119,7 +122,7 @@ object Learn {
             for (w in ws) kw[w] = minOf(4.0, maxOf(0.0, kw[w] ?: 0.0) + 0.6)
             val bt = (t.kwTime[b] ?: emptyMap()).toMutableMap()
             for (w in ws) bt[w] = minOf(4.0, (bt[w] ?: 0.0) + 0.4)
-            t.copy(kw = kw, kwTime = t.kwTime + (b to bt))
+            t.copy(kw = kw, kwTime = t.kwTime + (b to bt), searched = RecSync.searched(store.settings.value, t, kw, ws))
         }
     }
 
@@ -144,13 +147,17 @@ object Learn {
         if (days < 0.25) return if (t.decayed == 0L) t.copy(decayed = now()) else t
         val f = DECAY.pow(days)
         fun m(x: Map<String, Double>) = x.mapValues { it.value * f }.filterValues { abs(it) >= 0.05 }
-        return t.copy(ch = m(t.ch), kw = m(t.kw), kwTime = t.kwTime.mapValues { m(it.value) }, decayed = now())
+        return t.copy(ch = m(t.ch), kw = m(t.kw), kwTime = t.kwTime.mapValues { m(it.value) }, searched = m(t.searched), decayed = now())
     }
+
+    /** what is left of a score after [days] (data/RecSync ages what only this device keeps with it) */
+    internal fun fade(days: Double) = DECAY.pow(days)
 
     /** Learn from one viewing. [short]: also remember it as seen so it doesn't come back. */
     fun learn(store: Store, v: Video, keywords: List<String>, watched: Double, length: Double,
               liked: Boolean = false, disliked: Boolean = false, short: Boolean = false) {
         if (off(store)) return
+        RecSync.signal(store, v, keywords, watched, length, liked, disliked, short)
         val e = engagement(watched, length, liked, disliked)
         val toks = tokens(v.title, keywords)
         // the title's words count too, less than the tags (most videos found in lists have no tags)
@@ -417,6 +424,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
     )
 
     fun needsTopics(): Boolean {
+        // synced with the server's account: it learns them from what you watch on all your devices
+        if (RecSync.on(store.settings.value)) return false
         val t = store.taste.value
         val lib = store.lib.value
         // a new profile starts empty, whatever the library holds
