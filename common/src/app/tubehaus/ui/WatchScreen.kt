@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tubehaus.data.Store
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
@@ -603,6 +604,19 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
 }
 
 /**
+ * Like ([like]) or dislike a video, or take it back when it already is: one cancels the other, and
+ * the first press tells the recommendations about the channel. Under the video and over it in full
+ * screen. true when it is now liked or disliked.
+ */
+fun vote(store: Store, v: Video, like: Boolean): Boolean {
+    val list = if (like) "likes" else "dislikes"
+    val on = !store.inList(list, v.id)
+    store.setInList(list, v, on)
+    if (on) Learn.nudgeChannel(store, v.channelId, v.author, if (like) 1.0 else -1.5)
+    return on
+}
+
+/**
  * The buttons under the video: like (with its count) and dislike in one pill, then watch later,
  * save, share, download and next, whichever Settings → Under the video keeps.
  */
@@ -633,8 +647,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
             Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
-                    app.store.setInList("likes", v, !liked)
-                    if (!liked) { Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0); pop(upPop) }
+                    if (vote(app.store, v, like = true)) pop(upPop)
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
                     // YouTube's count; where the channel hides it, the estimate
@@ -644,8 +657,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
                 Box(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
-                    app.store.setInList("dislikes", v, !disliked)
-                    if (!disliked) { Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5); pop(downPop) }
+                    if (vote(app.store, v, like = false)) pop(downPop)
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })

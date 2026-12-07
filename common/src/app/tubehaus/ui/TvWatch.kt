@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
-import app.tubehaus.rec.Learn
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -343,10 +342,7 @@ fun TvWatch(app: AppState) {
                     if (v != null) {
                         val liked = lib.likes.any { it.id == v.id }
                         val saved = lib.wl.any { it.id == v.id }
-                        TvRoundButton(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), on = liked) {
-                            app.store.setInList("likes", v, !liked)
-                            if (!liked) Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0)
-                        }
+                        TvRoundButton(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), on = liked) { vote(app.store, v, like = true) }
                         TvRoundButton(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later"), on = saved) {
                             app.store.setInList("wl", v, !saved)
                             app.toast(tr(if (saved) "Removed from Watch later" else "Saved to Watch later"))
