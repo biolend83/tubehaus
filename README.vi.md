@@ -1,3 +1,15 @@
+<div align="center">
+
+## 💖 Thank you, supporters
+
+TubeHaus is free for everyone, with nothing locked. Supporters keep it going, and get **new versions to try first**, **a monthly note on what's coming** and **their name right here**.
+
+**Supporters:** *be the first!* &nbsp;·&nbsp; [full list](SUPPORTERS.md)
+
+[![Support TubeHaus on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
+
+</div>
+
 > [!CAUTION]
 > # ⚠️ Cẩn thận với các bản tải TubeHaus giả mạo
 > ## TubeHaus chính thức duy nhất là **[github.com/biolend83/tubehaus](https://github.com/biolend83/tubehaus)**
@@ -23,6 +35,7 @@ Trên TV, điện thoại, PC và iPad. Chạy nó trên máy chủ của riêng
 ![Docker: amd64 | arm64](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)
 [![Featured in selfh.st Weekly](https://img.shields.io/badge/featured%20in-selfh.st%20weekly-2ea44f)](https://selfh.st/weekly/2026-10-23/)
 [![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/GX88xUZMgm)
+[![Ko-fi](https://img.shields.io/badge/ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tubehaus_official)
 
 **[⬇ Tải ứng dụng](#tải-ứng-dụng)** &nbsp;·&nbsp; **[🖥️ Chạy máy chủ](#bắt-đầu-nhanh-docker)** &nbsp;·&nbsp; **[📖 Cách hoạt động](#cách-hoạt-động)** &nbsp;·&nbsp; **[❓ Câu hỏi thường gặp](#câu-hỏi-thường-gặp)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; [English](README.md) · [한국어](README.ko.md) · **Tiếng Việt**
 
