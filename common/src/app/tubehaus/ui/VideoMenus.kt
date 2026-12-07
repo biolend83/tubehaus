@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Sys
 import app.tubehaus.data.Watched
 import app.tubehaus.engine.YouTube
 import androidx.compose.runtime.collectAsState
@@ -124,8 +125,12 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
                 val lib by app.store.lib.state.collectAsState()
                 val inWl = lib.wl.any { it.id == v.id }
                 val watched = Watched.isWatched(lib, v.id)
+                // a TV remote's OK held to open it: the same press must not pick the first entry (Mark as watched, #321)
+                val openedAt = remember { Sys.nowMs() }
                 for (e in videoMenuEntries(v, app, extra, inWl, watched, app.ownList()) { pick = true }) {
-                    DropdownMenuItem(text = { Text(e.label) }, onClick = { open = false; e.act() })
+                    DropdownMenuItem(text = { Text(e.label) }, onClick = {
+                        if (!app.platform.tv || Sys.nowMs() - openedAt > 600) { open = false; e.act() }
+                    })
                 }
             }
         }
