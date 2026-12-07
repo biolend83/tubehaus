@@ -877,6 +877,8 @@ TubeHaus는 다른 이들의 작업 위에 서 있어요. [yt-dlp](https://githu
 
 ## 고마운 사람들
 
+**후원자** 분들이 [Ko-fi](https://ko-fi.com/tubehaus_official)로 TubeHaus를 이어가게 해 주세요 (앱은 계속 무료, 잠긴 기능 없음). 후원자는 새 버전을 먼저 써 보고 매달 개발 소식을 받아요. [SUPPORTERS.md](SUPPORTERS.md)
+
 코드, 번역, 테스트, 아이디어로 TubeHaus를 더 좋게 만들어 준 분들이에요.
 
 **코드와 디자인**
