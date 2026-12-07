@@ -38,8 +38,12 @@ def ytlib_export(fmt, d=None):
         xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<opml version="1.1">\n  <head><title>TubeHaus subscriptions</title></head>\n'
                '  <body>\n    <outline text="YouTube" title="YouTube">' + rows + '\n    </outline>\n  </body>\n</opml>\n')
         return f"subscriptions-{day}.opml", "text/x-opml; charset=utf-8", xml.encode()
-    body = {"format": "tubehaus-backup", "version": 1, "exported": int(time.time()), **d,
-            "shorts": {} if given else jload(_shorts_file(), {})}
+    sh = {}
+    if not given:
+        with sh_lock:
+            sh = jload(_shorts_file(), {})
+        sh = {k: v for k, v in sh.items() if k != "ev"} if isinstance(sh, dict) else {}   # (ev: only against counting twice)
+    body = {"format": "tubehaus-backup", "version": 1, "exported": int(time.time()), **d, "shorts": sh}
     return f"tubehaus-backup-{day}.json", "application/json", json.dumps(body, ensure_ascii=False).encode()
 
 
@@ -349,15 +353,39 @@ def ytlib_import(b):
             d["playlists"][pid] = {"title": pl["title"] or "Imported", "items": pl["items"][:5000], "updated": now}
             n["playlists"] += 1
         jsave(_ytlib_file(), d)
-    if p["shorts"] and not jload(_shorts_file(), {}).get("ch"):
-        with sh_lock:
-            jsave(_shorts_file(), p["shorts"])
+    got = _shorts_import(p["shorts"]) if p["shorts"] else None
+    if got:
+        with sh_lock:              # only into a profile that has learned no channel yet; its switches stay
+            d = _sh_load()
+            if not d["ch"]:
+                d.update(got)
+                jsave(_shorts_file(), d)
     untitled = list({x["id"] for x in p["hist"] + p["wl"] + p["likes"] + [i for pl in p["playlists"] for i in pl["items"]]
                      if not x.get("title")})
     n["videos"] = len(untitled)
     threading.Thread(target=_yt_import_fill, args=(bool(n["subs"]), untitled[:500], _uid()), daemon=True).start()
     log("import", f"{p['format']}: {n}", every=0)
     return 200, n
+
+
+def _shorts_import(s):
+    """What a backup's recommendation profile has learned, checked; None when there's nothing."""
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e12
+
+    def table(k):
+        return s.get(k) if isinstance(s.get(k), dict) else {}
+    ch = {k: max(-SH_CAP, min(SH_CAP, float(v))) for k, v in table("ch").items() if UCID.fullmatch(k) and num(v)}
+    kw = {k: max(-SH_CAP, min(SH_CAP, float(v))) for k, v in table("kw").items() if 1 <= len(k) <= 60 and num(v)}
+    seen = {k: int(v) for k, v in table("seen").items() if VID.fullmatch(k) and num(v)}
+    out = {"ch": dict(sorted(ch.items(), key=lambda kv: -abs(kv[1]))[:300]),
+           "kw": dict(sorted(kw.items(), key=lambda kv: -abs(kv[1]))[:500]),
+           "seen": dict(sorted(seen.items(), key=lambda kv: -kv[1])[:3000]),
+           "seeds": [v for v in s.get("seeds") or [] if isinstance(v, str) and VID.fullmatch(v)][:5]
+           if isinstance(s.get("seeds"), list) else [],
+           "decayed": float(s["decayed"]) if num(s.get("decayed")) else time.time()}
+    out["names"] = {k: v[:100] for k, v in table("names").items() if k in out["ch"] and isinstance(v, str)}
+    return out if out["ch"] or out["kw"] or out["seen"] else None
 
 
 def _yt_import_fill(new_subs, ids, owner=None):

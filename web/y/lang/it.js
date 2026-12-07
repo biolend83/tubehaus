@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Iscrizioni",
  "예정된 라이브 방송이에요. {0} 시작해요": "Questa è una diretta in programma. Inizia {0}",
  "곧 시작하는 라이브 방송이에요": "Questa diretta sta per iniziare",
- "{0} Shorts 추천 초기화": "{0} Azzera i consigli degli Shorts",
- "Shorts 추천을 처음부터 다시 배울까요?": "Ricominciare da zero a imparare i tuoi gusti sugli Shorts?",
- "Shorts 추천을 초기화했어요": "Consigli degli Shorts azzerati",
  "{0} 파일에서 가져오기": "{0} Importa da file",
  "{0} 내보내기": "{0} Esporta",
  "데이터 내보내기": "Esporta i tuoi dati",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Se vedi un accesso che non riconosci, esci ovunque e cambia la password. Chi conosce la password può accedere di nuovo",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Uscire da tutti i dispositivi, TV e app, compreso questo?",
  "모두 로그아웃": "Esci ovunque",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Questo codice è partito da un'altra rete, quindi un link da solo non basta. Digita il codice mostrato sullo schermo del dispositivo"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Questo codice è partito da un'altra rete, quindi un link da solo non basta. Digita il codice mostrato sullo schermo del dispositivo",
+ "보는 영상에서 배우기": "Impara da ciò che guardo",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "I tuoi gusti restano solo su questo server. Disattivato: anche gli Shorts smettono di imparare",
+ "맞춤 추천": "Consigli personali",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Impara anche dai video normali e ordina la Home secondo i tuoi gusti. Vale su tutti i dispositivi che usano questa libreria",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Appreso: {0} canali · {1} argomenti",
+ "추천 초기화": "Azzera i consigli",
+ "{0} 추천 초기화": "{0} Azzera i consigli",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Ricominciare da zero a imparare i tuoi gusti? Vale su tutti i dispositivi che usano questa libreria",
+ "추천을 초기화했어요": "Consigli azzerati",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "In modalità tranquilla, la Home mostra solo i nuovi video delle tue iscrizioni"
 };

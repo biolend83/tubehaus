@@ -22,7 +22,7 @@ import os as _os
 # test replacing ts.something replaces it for every part.
 PARTS = (
     "base", "video_cache", "hls", "logs_caches", "translate", "captions_ytdlp",
-    "live_pull", "warp", "library", "import_export", "shorts_rec", "topics",
+    "live_pull", "warp", "library", "import_export", "rec_words", "shorts_rec", "home_rec", "topics",
     "engine", "engine_text", "engine_video", "engine_tv", "engine_search_channels", "engine_playlists_comments",
     "engine_trending_cache", "googlevideo", "images", "music", "lyrics", "replayed_dearrow",
     "feed", "offline_save", "saved", "tv_party", "live_captions", "doctor",

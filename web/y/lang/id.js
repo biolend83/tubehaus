@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Langganan",
  "예정된 라이브 방송이에요. {0} 시작해요": "Ini siaran langsung terjadwal. Dimulai {0}",
  "곧 시작하는 라이브 방송이에요": "Siaran langsung akan segera dimulai",
- "{0} Shorts 추천 초기화": "{0} Atur ulang rekomendasi Shorts",
- "Shorts 추천을 처음부터 다시 배울까요?": "Pelajari ulang selera Shorts Anda dari awal?",
- "Shorts 추천을 초기화했어요": "Rekomendasi Shorts diatur ulang",
  "{0} 파일에서 가져오기": "{0} Impor dari file",
  "{0} 내보내기": "{0} Ekspor",
  "데이터 내보내기": "Ekspor data Anda",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Jika ada proses masuk yang tidak dikenal, keluar di semua tempat dan ganti kata sandi. Siapa pun yang tahu kata sandi bisa masuk lagi",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Keluar dari semua perangkat, TV, dan aplikasi, termasuk yang ini?",
  "모두 로그아웃": "Keluar semua",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Kode ini dimulai di jaringan lain, jadi tautan saja tidak bisa mengizinkannya. Ketik kode yang tampil di layar perangkat"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Kode ini dimulai di jaringan lain, jadi tautan saja tidak bisa mengizinkannya. Ketik kode yang tampil di layar perangkat",
+ "보는 영상에서 배우기": "Belajar dari yang saya tonton",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Selera Anda disimpan hanya di server ini. Mati: Shorts juga berhenti belajar",
+ "맞춤 추천": "Rekomendasi pribadi",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Juga belajar dari video biasa dan mengurutkan Beranda sesuai selera Anda. Berlaku di semua perangkat yang memakai pustaka ini",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Dipelajari: {0} saluran · {1} topik",
+ "추천 초기화": "Atur ulang rekomendasi",
+ "{0} 추천 초기화": "{0} Atur ulang rekomendasi",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Pelajari ulang selera Anda dari awal? Ini berlaku di semua perangkat yang memakai pustaka ini",
+ "추천을 초기화했어요": "Rekomendasi diatur ulang",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Dalam mode tenang, Beranda hanya menampilkan video baru dari langganan Anda"
 };

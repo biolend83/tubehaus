@@ -4,6 +4,7 @@ import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember
 import { loadPlaylist } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
+import { recOn, recTick, recDoneOnHide } from "./homerec.js";
 
 const W = {
   id: null, info: null, v: null,        // now playing
@@ -14,6 +15,7 @@ const W = {
   unwatchedAt: null,
   watchedLocked: false,
   watchedSession: new Set(),
+  sigId: null, sigT: 0, sigAt: 0, sigSent: false, sigOn: false,   // this viewing, for the account's recommendations
 };
 export const watchState = W;
 
@@ -52,6 +54,36 @@ function saveProgress(force) {
 addEventListener("pagehide", () => saveProgress("beacon"));
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveProgress("beacon"); });
 player.on.progress = (force) => saveProgress(force);
+
+// ---------------------------------------------------------------- what a regular video tells the recommendations (#267)
+// one signal per viewing, sent only when the account switched on "Personal recommendations" on this server.
+// Nothing is taken from the saved positions; Shorts send their own (shorts())
+let sigLast = 0;
+player.video.addEventListener("timeupdate", () => {
+  const t = player.video.currentTime, dt = t - sigLast;
+  sigLast = t;
+  if (player.mode === "shorts" || player.live || !W.sigId || player.info?.videoId !== W.sigId) return;
+  recTick(W, recOn(state.lib.rec), dt, Date.now());
+});
+function flushRecSig(beacon) {
+  const rec = state.lib.rec, id = W.id, info = W.info || {};
+  if (PUBLIC || !recOn(rec) || !W.sigOn || W.sigSent || !id || W.sigId !== id || !/^[\w-]{11}$/.test(id)) return;
+  if (info.liveNow || info.isUpcoming) return;
+  const liked = inList("likes", id), disliked = inList("dislikes", id);
+  if (W.sigT < 1 && !liked && !disliked) return;
+  W.sigSent = true;
+  const body = {
+    kind: "long", ev: `${id}:${W.sigAt}`, at: Math.floor(W.sigAt / 1000), id, authorId: info.authorId || "", author: info.author || "", title: info.title || "",
+    keywords: (Array.isArray(info.keywords) ? info.keywords : []).slice(0, 15), genre: info.genre || "", watched: Math.round(W.sigT),
+    len: info.lengthSeconds || 0, liked, disliked,
+  };
+  if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/p/yt/rec/sig", new Blob([JSON.stringify(body)], { type: "application/json" }));
+  else lib("rec/sig", { method: "POST", quiet: true, body }).catch(() => { });
+}
+addEventListener("pagehide", () => flushRecSig(true));
+// a tab in the background may still be playing, and a paused one may be watched on later: only an ended video is
+// done here. Otherwise pagehide, the end, the next video or closing the player send it (a discarded tab sends nothing)
+document.addEventListener("visibilitychange", () => { if (document.hidden && recDoneOnHide(player.video)) flushRecSig(true); });
 
 // ---------------------------------------------------------------- next / previous
 function nextItem() {
@@ -95,6 +127,7 @@ player.on.prev = () => {
 player.on.ended = () => {
   W.watchedSession.add(W.id);
   saveProgress(true);
+  flushRecSig();
   const n = nextItem();
   if (!n) return;
   const inList = !!W.pl || (queue.get().length && queue.get().some((x) => x.id === W.id));
@@ -160,6 +193,7 @@ export function expandMini() {
 }
 export function stopPlayer() {
   saveProgress(true);
+  flushRecSig();
   player.stop();
   player.mode = "default";
   player.root.classList.remove("mini", "shorts");
@@ -224,7 +258,9 @@ export async function watch(page, m, alive) {
   if (same) info = W.info;
   else {
     saveProgress(true);
+    flushRecSig();
     W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false;
+    W.sigId = id; W.sigT = 0; W.sigAt = Date.now(); W.sigSent = false; W.sigOn = recOn(state.lib.rec);
     player.next = null; player.hasPrev = false;
     try {
       // the full answer when it is here already (prefetched); else the quick one, so the video starts about half
@@ -810,6 +846,7 @@ export async function shorts(page, m, alive) {
     const nx = [...slides.keys()];
     nx.slice(nx.indexOf(id) + 1, nx.indexOf(id) + 3).forEach(prefetch);
     if (active !== s) return;
+    flushRecSig();   // a regular video that played until now
     W.id = id; W.info = info; W.v = remember([normVideo(info)])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null;
     player.next = null; player.hasPrev = false;
     await player.load(info, { start: 0 });

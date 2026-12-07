@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Kênh đăng ký",
  "예정된 라이브 방송이에요. {0} 시작해요": "Đây là buổi phát trực tiếp sắp diễn ra. Bắt đầu {0}",
  "곧 시작하는 라이브 방송이에요": "Buổi phát trực tiếp sắp bắt đầu",
- "{0} Shorts 추천 초기화": "{0} Đặt lại gợi ý Shorts",
- "Shorts 추천을 처음부터 다시 배울까요?": "Bắt đầu học lại sở thích Shorts từ đầu?",
- "Shorts 추천을 초기화했어요": "Đã đặt lại gợi ý Shorts",
  "{0} 파일에서 가져오기": "{0} Nhập từ tệp",
  "{0} 내보내기": "{0} Xuất",
  "데이터 내보내기": "Xuất dữ liệu của bạn",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Nếu thấy lần đăng nhập lạ, hãy đăng xuất mọi nơi và đổi mật khẩu. Ai biết mật khẩu vẫn có thể đăng nhập lại",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Đăng xuất khỏi mọi thiết bị, TV và ứng dụng, kể cả thiết bị này?",
  "모두 로그아웃": "Đăng xuất tất cả",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Mã này bắt đầu từ mạng khác nên chỉ một liên kết không thể cho phép. Hãy nhập mã hiển thị trên màn hình thiết bị"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Mã này bắt đầu từ mạng khác nên chỉ một liên kết không thể cho phép. Hãy nhập mã hiển thị trên màn hình thiết bị",
+ "보는 영상에서 배우기": "Học từ những gì tôi xem",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Sở thích của bạn chỉ được lưu trên máy chủ này. Tắt: Shorts cũng ngừng học",
+ "맞춤 추천": "Gợi ý cá nhân",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Học cả từ video thường và sắp xếp Trang chủ theo sở thích của bạn. Áp dụng trên mọi thiết bị dùng thư viện này",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Đã học: {0} kênh · {1} chủ đề",
+ "추천 초기화": "Đặt lại gợi ý",
+ "{0} 추천 초기화": "{0} Đặt lại gợi ý",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Bắt đầu học lại sở thích của bạn từ đầu? Áp dụng trên mọi thiết bị dùng thư viện này",
+ "추천을 초기화했어요": "Đã đặt lại gợi ý",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Ở chế độ thư giãn, Trang chủ chỉ hiện video mới từ các kênh bạn đăng ký"
 };

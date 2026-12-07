@@ -504,6 +504,442 @@ class ShortsRecommender(unittest.TestCase):
         self.assertEqual(ts._sh_load()["ch"], {})
 
 
+class RecProfile(unittest.TestCase):
+    """#267: one profile per account for Shorts and Home, with two switches; regular videos learn only from
+    their own signal (POST /yt/rec/sig), never from resume points."""
+    CAT, DOG = "UC" + "c" * 22, "UC" + "d" * 22
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts._yt_import_fill)
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
+        ts._yt_import_fill = lambda *a: None          # no network in tests
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+
+    def tearDown(self):
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts._yt_import_fill = self.saved
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+
+    def switch(self, **kw):
+        self.assertEqual(ts.rec_set(kw)[0], 200)
+
+    def long(self, vid="lllllllllll", watched=590, length=600, **kw):
+        b = {"kind": "long", "id": vid, "authorId": self.CAT, "author": "Cat", "title": "Cooking pasta at home",
+             "keywords": ["Pasta"], "watched": watched, "len": length}
+        b.update(kw)
+        return ts.rec_signal(b)
+
+    def short(self, vid="sssssssssss", **kw):
+        b = {"id": vid, "authorId": self.CAT, "author": "Cat", "title": "Cat #funny", "keywords": ["cat"],
+             "genre": "Pets", "watched": 30, "len": 30}
+        b.update(kw)
+        return b
+
+    def test_an_old_profile_loads_with_the_switches_at_their_defaults(self):
+        ts.jsave(ts.SHORTS, {"ch": {self.CAT: 2.0}, "kw": {}, "seen": {}, "names": {}, "seeds": [], "decayed": time.time()})
+        d = ts._sh_load()
+        self.assertEqual((d["learn"], d["home"], d["resetAt"], d["ev"]), (True, False, 0, []))
+        self.assertEqual(d["ch"], {self.CAT: 2.0})
+
+    def test_regular_videos_learn_only_with_personal_recommendations_on(self):
+        self.assertEqual(self.long(), (200, {"ok": True, "applied": 0, "dup": 0, "skipped": 1}))
+        self.assertEqual(ts._sh_load()["ch"], {})
+        self.switch(home=True)
+        self.assertEqual(self.long()[1]["applied"], 1)
+        d = ts._sh_load()
+        self.assertEqual(d["ch"][self.CAT], 1.0)
+        self.assertEqual(d["names"][self.CAT], "Cat")
+        self.assertEqual(d["kw"]["pasta"], 0.5)                    # a tag: half, as for Shorts
+        self.assertAlmostEqual(d["kw"]["cooking"], 0.2)            # a word of the title: less
+        self.assertNotIn("at", d["kw"])
+        self.assertEqual((d["seen"], d["seeds"]), ({}, []))        # what counts as watched is the library's
+
+    def test_engagement_of_regular_videos(self):
+        e = ts._rec_engagement
+        self.assertEqual([e("long", w, 600) for w in (1, 60, 200, 400, 590)], [-0.8, -0.8, 0.2, 0.6, 1.0])
+        self.assertEqual(e("long", 590, 600, liked=True), 3.0)
+        self.assertAlmostEqual(e("long", 200, 600, disliked=True), -2.8)
+        self.assertEqual([e("long", w, 0) for w in (1, 60, 600)], [-0.8, 0.2, 0.6])   # length unknown
+        self.assertEqual(e("short", 30, 30, liked=True), ts._sh_engagement(30, 30, True))
+
+    def test_shorts_learn_as_before_through_either_path(self):
+        e = ts._sh_engagement
+        self.assertEqual((e(1, 30), e(20, 30), e(30, 30), e(90, 30), e(30, 30, liked=True)), (-1.0, 0.3, 1.0, 2.0, 3.0))
+        b = self.short(liked=True)
+        self.assertEqual(ts.shorts_signal(b), (200, {"ok": True, "score": 3.0}))
+        old = ts._sh_load()
+        os.remove(ts.SHORTS)
+        code, r = ts.rec_signal(dict(b, kind="short"))
+        self.assertEqual((code, r["applied"], r["score"]), (200, 1, 3.0))
+        new = ts._sh_load()
+        for k in ("ch", "kw", "names", "seeds"):
+            self.assertEqual(old[k], new[k], k)
+        self.assertEqual(set(old["seen"]), {"sssssssssss"})
+        self.assertEqual(set(new["seen"]), {"sssssssssss"})
+        # the same limits as before: 300 channels, 500 words
+        ts.jsave(ts.SHORTS, {"ch": {"UC%022d" % i: 5.0 for i in range(300)},
+                             "kw": {"w%d" % i: 5.0 for i in range(500)}, "decayed": time.time()})
+        ts.shorts_signal(self.short())
+        d = ts._sh_load()
+        self.assertEqual((len(d["ch"]), len(d["kw"])), (300, 500))
+
+    def test_learn_off_stores_nothing(self):
+        self.switch(learn=False, home=True)
+        before = ts.jload(ts.SHORTS, {})
+        self.assertEqual(ts.shorts_signal(self.short()), (200, {"ok": True, "off": True}))
+        self.assertEqual(ts.rec_signal(dict(self.short(), kind="short")), (200, {"ok": True, "off": True}))
+        self.assertEqual(self.long(), (200, {"ok": True, "off": True}))
+        self.assertEqual(ts.jload(ts.SHORTS, {}), before)
+
+    def test_an_event_counts_once(self):
+        self.switch(home=True)
+        ev = {"kind": "long", "id": "lllllllllll", "ev": "lllllllllll:1700000000000", "authorId": self.CAT,
+              "watched": 590, "len": 600}
+        self.assertEqual(ts.rec_signal({"events": [ev, ev]}), (200, {"ok": True, "applied": 1, "dup": 1, "skipped": 0}))
+        self.assertEqual(ts.rec_signal(ev)[1]["dup"], 1)
+        self.assertEqual(ts._sh_load()["ch"][self.CAT], 1.0)
+
+    def test_only_the_last_200_event_ids_are_kept(self):
+        self.switch(home=True)
+        evs = [{"kind": "long", "id": "lllllllllll", "ev": "e%d" % i, "watched": 590, "len": 600} for i in range(205)]
+        for i in range(0, 205, 50):
+            self.assertEqual(ts.rec_signal({"events": evs[i:i + 50]})[0], 200)
+        d = ts._sh_load()
+        self.assertEqual(len(d["ev"]), 200)
+        self.assertEqual((d["ev"][0], d["ev"][-1]), ("e5", "e204"))
+
+    def test_when_an_event_happened(self):
+        self.switch(home=True)
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), homeAt=0))                       # (switched on long ago)
+        now = int(time.time())
+        self.assertEqual(self.long(at=now - 31 * 86400)[1]["skipped"], 1)            # too old
+        self.assertEqual(self.long(at=now - 86400)[1]["applied"], 1)
+        ts.rec_reset()
+        self.assertEqual(self.long(at=now - 3600)[1]["skipped"], 1)                  # from before the reset
+        d = ts._sh_load()
+        d["resetAt"] = now + 1000
+        ts.jsave(ts.SHORTS, d)
+        self.assertEqual(self.long(at=now + 10 ** 6)[1]["skipped"], 1)               # from the future: now
+        self.assertEqual(ts._sh_load()["ch"], {})
+
+    def test_nothing_watched_before_switching_home_on_counts(self):
+        self.switch(home=True)
+        on = ts._sh_load()["homeAt"]
+        self.assertGreater(on, 0)
+        self.assertEqual(self.long(at=on - 3600)[1]["skipped"], 1)        # started before: none of it counts
+        old = {"kind": "long", "id": "lllllllllll", "authorId": self.CAT, "watched": 590, "len": 600}
+        self.assertEqual(ts.rec_signal({"events": [dict(old, at=on - 3600, ev="a:1"), dict(old, at=on, ev="a:2")]})[1],
+                         {"ok": True, "applied": 1, "dup": 0, "skipped": 1})
+        self.assertEqual(ts._sh_load()["ch"], {self.CAT: 1.0})
+        self.assertEqual(ts.shorts_signal(self.short())[0], 200)          # Shorts learn as before
+        # only switching it on moves the time; learn, a reset or switching it off don't
+        d = ts._sh_load()
+        ts.jsave(ts.SHORTS, dict(d, homeAt=5))
+        self.switch(learn=False)
+        self.switch(learn=True)
+        ts.rec_reset()
+        self.switch(home=True)
+        self.assertEqual(ts._sh_load()["homeAt"], 5)
+        self.switch(home=False)
+        self.assertEqual(ts._sh_load()["homeAt"], 5)
+        self.switch(home=True)
+        self.assertGreaterEqual(ts._sh_load()["homeAt"], on)
+
+    def test_what_is_sent_is_checked(self):
+        self.switch(home=True)
+        ev = {"kind": "long", "id": "lllllllllll", "watched": 590, "len": 600}
+        self.assertEqual(ts.rec_signal({"events": [ev] * 51})[0], 400)
+        self.assertEqual(ts.rec_signal({"events": "x"})[0], 400)
+        self.assertEqual(ts.rec_signal(["x"])[0], 400)
+        self.assertEqual(ts.rec_signal(dict(ev, id="../etc/pass")), (400, {"error": "bad id"}))
+        self.assertEqual(ts.rec_signal(dict(ev, kind="music")), (400, {"error": "bad kind"}))
+        self.assertEqual(ts.rec_signal({"events": [dict(ev, id="bad"), dict(ev, kind="x"), 5, ev]}),
+                         (200, {"ok": True, "applied": 1, "dup": 0, "skipped": 3}))
+        for w in ("abc", None, [1], float("nan"), 10 ** 400):
+            self.assertEqual(ts.rec_signal(dict(ev, watched=w, len="x", at="soon", keywords="x", ev={}))[0], 200)
+        self.assertEqual(ts.rec_signal(dict(ev, len=120))[1]["skipped"], 1)          # a Short opened as a video
+
+    def test_only_text_counts_as_title_and_tags(self):
+        self.switch(home=True)
+        junk = [1, None, {"a": 1}, "cats"]
+        self.assertEqual(ts.shorts_signal(self.short(title={"a": 1}, keywords=junk, genre=""))[0], 200)
+        self.assertEqual(ts._sh_load()["kw"], {"cats": 0.5})
+        self.assertEqual(self.long(title=["Cooking pasta"], keywords=junk)[1]["applied"], 1)
+        self.assertEqual(ts._sh_load()["kw"], {"cats": 1.0})
+
+    def test_reset_keeps_the_switches(self):
+        self.switch(home=True)
+        self.long()
+        ts.shorts_signal(self.short(liked=True))
+        ts.rec_signal({"kind": "long", "id": "lllllllllll", "ev": "x:1", "len": 600, "watched": 1})
+        ts.sh_cand["kept"] = (time.time(), [])
+        self.addCleanup(ts.sh_cand.pop, "kept", None)
+        t = int(time.time())
+        self.assertEqual(ts.rec_reset(), (200, {"ok": True}))
+        d = ts._sh_load()
+        self.assertEqual((d["learn"], d["home"]), (True, True))
+        self.assertGreaterEqual(d["resetAt"], t)
+        self.assertEqual([d[k] for k in ("ch", "kw", "names", "seen", "seeds", "ev")], [{}, {}, {}, {}, [], []])
+        self.assertIn("kept", ts.sh_cand)                     # (the shared pools are no one's taste)
+        self.switch(learn=False)
+        self.long()
+        self.assertEqual(ts.shorts_reset(), (200, {"ok": True}))
+        self.assertEqual((ts._sh_load()["learn"], ts._sh_load()["home"]), (False, True))
+
+    def test_switches(self):
+        self.assertEqual(ts.rec_set({"home": "yes"}), (400, {"error": "bad value"}))
+        self.assertEqual(ts.rec_set({"learn": 1}), (400, {"error": "bad value"}))
+        self.assertEqual(ts.rec_set([True])[0], 400)
+        self.assertEqual(ts.rec_set({"other": 1}), (200, {"learn": True, "home": False,
+                                                         "learned": {"channels": 0, "keywords": 0}}))
+        self.assertFalse(os.path.exists(ts.SHORTS))
+        self.assertEqual(ts.rec_set({"home": True})[1]["home"], True)
+        self.assertEqual(ts.rec_set({"learn": False})[1], {"learn": False, "home": True,
+                                                           "learned": {"channels": 0, "keywords": 0}})
+        self.assertEqual(ts.rec_get()[1]["learn"], False)
+
+    def tired(self, **kw):
+        m = {"day": (2026, 12, 6), "ch": {self.CAT: 5, self.DOG: 2}, "kw": {"pasta": 4, "cooking": 3, "other": 1}}
+        m.update(kw)
+        ts.home_tired[ts.SHORTS] = m
+        self.addCleanup(ts.home_tired.pop, ts.SHORTS, None)
+        return m
+
+    def test_a_liked_video_is_no_longer_tired(self):
+        self.switch(home=True)
+        m = self.tired()
+        self.long(watched=1)                                       # clicked away: still tired
+        ts.shorts_signal(self.short(liked=True))                   # a Short doesn't count for Home
+        self.assertEqual((m["ch"], len(m["kw"])), ({self.CAT: 5, self.DOG: 2}, 3))
+        self.long()                                                # watched to the end: its channel and words go
+        self.assertEqual((m["ch"], m["kw"]), ({self.DOG: 2}, {"other": 1}))
+
+    def test_reset_and_switches_forget_what_home_showed(self):
+        self.switch(home=True)
+        self.tired()
+        self.assertEqual(ts.rec_reset()[0], 200)
+        self.assertNotIn(ts.SHORTS, ts.home_tired)
+        self.tired()
+        self.switch(home=True)                                     # no change: kept
+        self.assertIn(ts.SHORTS, ts.home_tired)
+        for kw in ({"home": False}, {"home": True}, {"learn": False}):
+            self.tired()
+            self.switch(**kw)
+            self.assertNotIn(ts.SHORTS, ts.home_tired, kw)
+
+    def test_learned_counts(self):
+        ts.jsave(ts.SHORTS, {"ch": {self.CAT: 1.0, self.DOG: -1.0}, "kw": {"a": 1.0, "b": 2.0, "c": -1.0}})
+        self.assertEqual(ts.rec_get(), (200, {"learn": True, "home": False, "learned": {"channels": 1, "keywords": 2}}))
+
+    def test_never_for_guests_or_public_visitors(self):
+        calls = (lambda: ts.rec_get(), lambda: ts.rec_set({"home": True}), lambda: ts.rec_reset(),
+                 lambda: ts.rec_signal(dict(self.short(), kind="short")), lambda: ts.shorts_signal(self.short()),
+                 lambda: ts.shorts_reset(), lambda: ts.home_next({}))
+        for acc, guests, public in ((False, False, True), (True, True, False)):
+            ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE = acc, guests, public
+            for f in calls:
+                self.assertEqual(f(), (403, {"error": "Not available here"}))
+            self.assertNotIn("rec", ts.ytlib_get())
+        self.assertFalse(os.path.exists(ts.SHORTS))
+
+    def test_each_account_learns_for_itself(self):
+        ts.ACCOUNTS = True
+        for u in ("rp_alice", "rp_bob"):
+            self.addCleanup(shutil.rmtree, os.path.join(ts.STATE, "users", u), True)
+        ts._req.user = "rp_bob"
+        self.switch(home=True)
+        bob = ts.jload(ts._shorts_file(), {})
+        ts._req.user = "rp_alice"
+        self.switch(home=True)
+        self.long()
+        self.assertEqual(ts._sh_load()["ch"][self.CAT], 1.0)
+        self.assertEqual(ts.jload(ts._shorts_file("rp_bob"), {}), bob)
+        self.assertFalse(os.path.exists(ts.SHORTS))
+
+    def test_the_library_tells_the_page_the_switches(self):
+        self.assertEqual(ts.ytlib_get()["rec"], {"learn": True, "home": False})
+        self.switch(home=True)
+        self.assertEqual(ts.ytlib_get()["rec"], {"learn": True, "home": True})
+
+    def test_backup_without_event_ids_and_import_keeps_the_switches(self):
+        self.switch(home=True)
+        ts.rec_signal({"kind": "long", "id": "lllllllllll", "ev": "x:1", "authorId": self.CAT, "len": 600, "watched": 590})
+        _, _, data = ts.ytlib_export("tubehaus")
+        sh = json.loads(data)["shorts"]
+        self.assertNotIn("ev", sh)
+        self.assertEqual((sh["home"], sh["ch"]), (True, {self.CAT: 1.0}))
+        # into a profile that learned nothing yet: only what was learned, checked
+        os.remove(ts.SHORTS)
+        ts.rec_reset()
+        self.switch(learn=False, home=True)
+        target = ts._sh_load()
+        backup = {"format": "tubehaus-backup", "subs": {self.DOG: {"name": "Dog"}}, "shorts": {
+            "ch": {self.CAT: 99, "bad": 1, self.DOG: "x"}, "kw": {"ok": 1, "": 2, "x" * 61: 1, "t": True},
+            "names": {self.CAT: "Cat" * 50, self.DOG: "Dog"}, "seen": {"aaaaaaaaaaa": 5, "bad": 1},
+            "seeds": ["aaaaaaaaaaa", 5], "learn": True, "home": False, "resetAt": 1, "homeAt": 1, "ev": ["a"],
+            "decayed": "x"}}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+        d = ts._sh_load()
+        self.assertEqual((d["ch"], d["kw"], d["seen"], d["seeds"]), ({self.CAT: 10.0}, {"ok": 1.0}, {"aaaaaaaaaaa": 5},
+                                                                       ["aaaaaaaaaaa"]))
+        self.assertEqual(d["names"], {self.CAT: ("Cat" * 50)[:100]})
+        self.assertEqual([d[k] for k in ("learn", "home", "resetAt", "homeAt", "ev")],
+                         [False, True, target["resetAt"], target["homeAt"], []])
+        self.assertIsInstance(d["decayed"], float)
+        # a profile that has learned something stays
+        backup["shorts"]["ch"] = {self.DOG: 5}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+        self.assertEqual(ts._sh_load()["ch"], {self.CAT: 10.0})
+
+
+    def test_a_device_clock_a_little_behind_still_counts(self):
+        self.switch(home=True)
+        on = ts._sh_load()["homeAt"]
+        # sent as it happens: a time up to 10 minutes before switching on, or in the future, is the server's now
+        self.assertEqual(self.long(at=on - 590)[1]["applied"], 1)
+        self.assertEqual(self.long(at=on - 610)[1]["skipped"], 1)
+        self.assertEqual(self.long(at=int(time.time()) + 200)[1]["applied"], 1)
+        ts.rec_reset()
+        r = ts._sh_load()["resetAt"]
+        self.assertEqual(self.long(at=r - 300)[1]["applied"], 1)
+        self.assertEqual(ts.rec_signal(dict(self.short(), kind="short", at=r - 300))[1]["applied"], 1)
+        self.assertEqual(ts.rec_signal(dict(self.short(), kind="short", at=r - 900))[1]["skipped"], 1)
+
+    def test_queued_events_keep_their_time_with_less_leeway(self):
+        self.switch(home=True)
+        on = ts._sh_load()["homeAt"]
+        old = {"kind": "long", "id": "lllllllllll", "authorId": self.CAT, "watched": 590, "len": 600}
+        # from a page's queue: its own time counts, 2 minutes of leeway before switching on
+        r = ts.rec_signal({"events": [dict(old, at=on - 100, ev="q:1"), dict(old, at=on - 300, ev="q:2"),
+                                      dict(old, at=on + 5, ev="q:3")]})[1]
+        self.assertEqual(r, {"ok": True, "applied": 2, "dup": 0, "skipped": 1})
+        ts.rec_reset()
+        reset = ts._sh_load()["resetAt"]
+        short = dict(self.short(), kind="short")
+        r = ts.rec_signal({"events": [dict(short, at=reset - 60, ev="q:4"), dict(short, at=reset - 200, ev="q:5")]})[1]
+        self.assertEqual(r, {"ok": True, "applied": 1, "dup": 0, "skipped": 1})
+        self.assertEqual(ts._sh_load()["ev"], ["q:4"])
+
+    def test_the_same_event_twice_in_one_batch_counts_once(self):
+        self.switch(home=True)
+        short = dict(self.short(), kind="short", ev="s:1")
+        long = {"kind": "long", "id": "lllllllllll", "ev": "l:1", "authorId": self.DOG, "watched": 590, "len": 600}
+        self.assertEqual(ts.rec_signal({"events": [short, long, short, long]}),
+                         (200, {"ok": True, "applied": 2, "dup": 2, "skipped": 0}))
+        d = ts._sh_load()
+        self.assertEqual((d["ch"][self.CAT], d["ch"][self.DOG], d["ev"]), (1.0, 1.0, ["s:1", "l:1"]))
+
+    def test_a_broken_profile_file_loads(self):
+        ts.jsave(ts.SHORTS, {"ch": ["x"], "kw": {"ok": 1.0, "bad": "x", "nan": None}, "seen": "x", "names": 5,
+                             "seeds": {"a": 1}, "ev": "abc", "resetAt": "123", "homeAt": [1], "learn": "yes", "home": 1,
+                             "decayed": "x"})
+        d = ts._sh_load()
+        self.assertEqual([d[k] for k in ("ch", "kw", "seen", "names", "seeds", "ev", "resetAt", "homeAt", "learn", "home")],
+                         [{}, {"ok": 1.0}, {}, {}, [], [], 0, 0, True, False])
+        self.assertIsInstance(d["decayed"], float)
+        ts.jsave(ts.SHORTS, dict(d, ev=["a", 5, None], seeds=["aaaaaaaaaaa", {}], resetAt=7.5, homeAt=True))
+        d = ts._sh_load()
+        self.assertEqual([d[k] for k in ("ev", "seeds", "resetAt", "homeAt")], [["a"], ["aaaaaaaaaaa"], 7, 0])
+        # and every request works on such a file
+        ts.jsave(ts.SHORTS, {"ch": "x", "kw": 1, "seen": {"aaaaaaaaaaa": "x"}, "ev": {}, "resetAt": "x", "homeAt": "x"})
+        self.assertEqual(ts.rec_get()[0], 200)
+        self.switch(home=True)
+        self.assertEqual(self.long()[1]["applied"], 1)
+        self.assertEqual(ts.shorts_signal(self.short())[0], 200)
+        self.assertEqual(ts.rec_reset()[0], 200)
+        ts.jsave(ts.SHORTS, ["not", "a", "profile"])
+        self.assertEqual(ts.rec_get(), (200, {"learn": True, "home": False, "learned": {"channels": 0, "keywords": 0}}))
+
+    def test_the_library_never_teaches(self):
+        """resume points, likes, dislikes and "watched" stay the library's: the profile is the same, byte for byte"""
+        self.switch(home=True)
+        self.long()
+        with open(ts.SHORTS, "rb") as fh:
+            before = fh.read()
+        vid = "lllllllllll"
+        meta = {"id": vid, "title": "Cooking pasta", "author": "Cat", "authorId": self.CAT, "len": 600}
+        for path, b in (("/api/p/yt/pos", {"id": vid, "t": 590, "len": 600, "meta": meta}),
+                        ("/api/p/yt/list", {"list": "likes", "on": True, "video": meta}),
+                        ("/api/p/yt/list", {"list": "dislikes", "on": True, "video": meta}),
+                        ("/api/p/yt/watched", {"id": vid, "watched": True, "meta": meta})):
+            self.assertEqual(ts.ytlib_post(path, b)[0], 200, path)
+        with open(ts.SHORTS, "rb") as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_without_accounts_one_profile_for_the_household(self):
+        self.switch(home=True)
+        for u in (None, "someone"):
+            ts._req.user = u
+            self.assertEqual(ts._shorts_file(), ts.SHORTS)
+            self.assertEqual(ts.ytlib_get()["rec"], {"learn": True, "home": True})
+            self.assertEqual(ts.rec_get()[1]["home"], True)
+        self.switch(learn=False)
+        ts._req.user = None
+        self.assertEqual(ts.ytlib_get()["rec"], {"learn": False, "home": True})
+
+    def test_the_first_account_takes_over_the_shared_profile(self):
+        self.switch(home=True)
+        ts.rec_reset()
+        self.long()
+        self.switch(learn=False)
+        with open(ts.SHORTS, "rb") as fh:
+            shared = fh.read()
+        ts.ACCOUNTS = True
+        self.addCleanup(shutil.rmtree, os.path.join(ts.STATE, "users", "rp_first"), True)
+        ts._take_shared_library("rp_first")
+        ts._req.user = "rp_first"
+        d, src = ts._sh_load(), json.loads(shared)
+        self.assertEqual([d[k] for k in ("learn", "home", "resetAt", "homeAt", "ch")],
+                         [False, True, src["resetAt"], src["homeAt"], {self.CAT: 1.0}])
+        self.assertGreater(d["resetAt"], 0)
+        self.assertEqual(ts.ytlib_get()["rec"], {"learn": False, "home": True})
+        with open(ts.SHORTS, "rb") as fh:
+            self.assertEqual(fh.read(), shared)
+
+
+class RecWords(unittest.TestCase):
+    """A title's words as the apps cut them (Learn.words in rec/Recommend.kt on the android-app branch), so the
+    same title gives the same keys on either side. The expected lists are what that Kotlin code returns (checked
+    with a line-by-line Java copy on the JVM): lowercase, #hashtags out, runs of Char.isLetterOrDigit, a Korean
+    particle cut off when 2 letters stay, GENERIC and STOP out, at least 2 chars, not all digits, distinct, 12."""
+
+    def test_english(self):
+        # Kotlin: [pasta, recipe] - best/2025/4k are GENERIC, official/video STOP, the hashtags are tokens already
+        self.assertEqual(ts._rec_words("The BEST Pasta Recipe 2025 | Official 4K #cooking #food video"), ["pasta", "recipe"])
+        # Kotlin: [ab, école, über] - "top", "1080p" GENERIC; "10", "123" and fullwidth "２０２４" all digits; a, b too short
+        self.assertEqual(ts._rec_words("Top 10 ２０２４ 123 1080p a b ab ÉCOLE Über"), ["ab", "école", "über"])
+        # Kotlin: the first 12 (one, two are GENERIC)
+        t = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen"
+        self.assertEqual(ts._rec_words(t), t.split()[2:])
+        self.assertEqual(ts._rec_words(""), [])
+        self.assertEqual(ts._rec_words(None), [])
+
+    def test_korean(self):
+        # Kotlin: [아이유, 요리, 브이로그] - "의" cut off
+        self.assertEqual(ts._rec_words("아이유의 요리 브이로그"), ["아이유", "요리", "브이로그"])
+        # Kotlin: [고양이, 키우, 책을, 읽어요] - 를/는 cut off, "책을" keeps its 을 (1 letter would stay), ㅋㅋ 공식 영상 GENERIC
+        self.assertEqual(ts._rec_words("고양이를 키우는 책을 읽어요 ㅋㅋ 공식 영상"), ["고양이", "키우", "책을", "읽어요"])
+        # Kotlin: [서울, 부산, 여행] - two-letter particles first
+        self.assertEqual(ts._rec_words("서울에서 부산까지 여행"), ["서울", "부산", "여행"])
+
+    def test_japanese_and_chinese(self):
+        # Kotlin: [猫の日常, vlog] - no spaces in Japanese: a run of letters is one word
+        self.assertEqual(ts._rec_words("猫の日常 vlog #ねこ"), ["猫の日常", "vlog"])
+        # Kotlin: [ラーメン, 食べ歩き, 東京] - ・ and 【】 are no letters; ー is one (Lm)
+        self.assertEqual(ts._rec_words("ラーメン・食べ歩き【東京】"), ["ラーメン", "食べ歩き", "東京"])
+        # Kotlin: [如何做红烧肉, 简单家常菜] - the fullwidth question mark ends a run
+        self.assertEqual(ts._rec_words("如何做红烧肉？简单家常菜"), ["如何做红烧肉", "简单家常菜"])
+
+    def test_where_python_and_kotlin_could_differ(self):
+        # Kotlin: [after] - its \s is ASCII only, so a hashtag runs on over a no-break space
+        self.assertEqual(ts._rec_words("#tag word after"), ["after"])
+        # Kotlin: [math, bold] - a letter past U+FFFF is two Chars, neither a letter
+        self.assertEqual(ts._rec_words("math\U0001d400bold"), ["math", "bold"])
+
+
 class ShortsLibrary(unittest.TestCase):
     """Shorts come from the library of whoever asks: guests and public visitors never get the shared one
     (the first account took it over, the file stays), blocked channels and disliked Shorts never come."""
@@ -547,6 +983,601 @@ class ShortsLibrary(unittest.TestCase):
         self.addCleanup(shutil.rmtree, os.path.join(ts.STATE, "users", "sl_anna"), True)
         ts.jsave(ts._ytlib_file(), self.LIB)
         self.assertEqual(self.ids(), {"subshort001", "popular0001"})
+
+
+class HomeRank(unittest.TestCase):
+    """#267: Home ordered by the account's scores. Subscriptions' uploads are never pushed out."""
+    SUB, SUB2, GRUMPY, LIKED, MEH, BLOCK = ("UC" + c * 22 for c in "abcdef")
+    NOW = 1_800_000_000
+
+    def view(self, **kw):
+        v = {"subs": {self.SUB, self.SUB2, self.GRUMPY}, "blocked": {self.BLOCK}, "skip": set(), "started": set(),
+             "recent": []}
+        v.update(kw)
+        return v
+
+    def item(self, vid, ch, src, days=1, **kw):
+        v = {"id": vid, "title": "", "author": "", "authorId": ch, "len": 600, "views": 1000,
+             "published": self.NOW - days * 86400, "src": src}
+        v.update(kw)
+        return v
+
+    def rank(self, pools, n=50, ch=None, kw=None, libv=None):
+        import random
+        return ts.home_rank({"ch": ch or {}, "kw": kw or {}}, libv or self.view(), pools, n, now=self.NOW,
+                            rnd=random.Random(1))
+
+    def ids(self, out):
+        return [v["id"] for v in out]
+
+    def test_what_never_comes(self):
+        hist = [{"id": "hist%07d" % i} for i in range(7)]
+        lib = {"subs": {self.SUB: {}}, "blocked": {self.BLOCK: "Blocked"}, "dislikes": ["disliked001"],
+               "pos": {"watched0001": [570, 600, 0], "halfway0001": [300, 600, 0], "bad": "x", "zero0000001": [5, 0, 0]},
+               "hist": hist}
+        libv = ts._home_view(lib)
+        self.assertEqual(libv["recent"], ["hist0000000", "hist0000001"])
+        self.assertEqual(libv["started"], {"halfway0001"})
+        pool = [self.item(v, self.LIKED, "rel") for v in
+                ("disliked001", "watched0001", "halfway0001") + tuple(h["id"] for h in hist)]
+        pool.append(self.item("blocked0001", self.BLOCK, "rel"))
+        self.assertEqual(set(self.ids(self.rank([pool], libv=libv))), {"halfway0001", "hist0000006"})
+        # Shorts never; streams and premieres only from subscriptions
+        it = ts._home_item
+        self.assertIsNone(it({"videoId": "short000001", "short": True}, "sub"))
+        self.assertIsNone(it({"videoId": "short000002", "lengthSeconds": 40}, "kw"))
+        self.assertIsNone(it({"videoId": "channel0001", "type": "channel"}, "kw"))
+        self.assertIsNone(it({"videoId": "../etc/pass"}, "rel"))
+        for k in ("liveNow", "isUpcoming"):
+            self.assertIsNone(it({"videoId": "stream00001", k: True}, "trend"))
+        self.assertTrue(it({"id": "stream00001", "live": True}, "sub")["live"])
+        self.assertEqual(it({"videoId": "long0000001", "lengthSeconds": "x", "published": None}, "rel")["len"], 0)
+
+    def test_subscriptions_stay_even_when_disliked_and_new_ones_come_first(self):
+        pool = [self.item("subnew00001", self.SUB, "sub"), self.item("grumpy00001", self.GRUMPY, "sub", views=10 ** 9),
+                self.item("subnew00002", self.SUB2, "sub", days=2), self.item("subold00001", self.SUB2, "sub", days=10),
+                self.item("other000001", self.MEH, "rel")]
+        out = self.ids(self.rank([pool], ch={self.GRUMPY: -5, self.MEH: -5, self.SUB2: 10}))
+        self.assertNotIn("other000001", out)                       # clicked away, not subscribed
+        # the week's uploads in the subscriptions' lane; an older one is one of the rest (the 3rd place)
+        self.assertEqual(out, ["subnew00002", "subnew00001", "subold00001", "grumpy00001"])
+
+    def test_two_subscriptions_then_one_of_the_rest(self):
+        subs = [self.item("sub%08d" % i, self.SUB, "sub", days=i + 1) for i in range(4)]
+        rest = [self.item("rel%08d" % i, "UC%022d" % i, "rel") for i in range(2)]
+        out = self.rank([subs, rest])
+        self.assertEqual([v["authorId"] == self.SUB for v in out], [True, True, False, True, True, False])
+        self.assertEqual([v["why"] for v in out], ["sub", "sub", "rel", "sub", "sub", "rel"])
+        # a lane that runs out leaves the rest to the other
+        self.assertEqual(len(self.rank([subs[:1], rest])), 3)
+        self.assertEqual(len(self.rank([[], rest])), 2)
+
+    def test_at_most_two_per_channel_and_every_4th_something_new(self):
+        out = self.rank([[self.item("liked%06d" % i, self.LIKED, "chan") for i in range(5)]])
+        self.assertEqual(len(out), 2)
+        rel = [self.item("rel%08d" % i, "UC%022d" % i, "rel", views=10 ** 6) for i in range(6)]
+        trend = [self.item("trend%06d" % i, "UC%022d" % (50 + i), "trend", views=0, days=30) for i in range(3)]
+        out = self.rank([rel, trend])
+        self.assertEqual([v["why"] for v in out[:4]], ["rel", "rel", "rel", "new"])
+        self.assertEqual(out[3]["src"], "trend")
+
+    def test_taste_lifts_a_video(self):
+        a = self.item("liked000001", self.LIKED, "rel")
+        b = self.item("neutral0001", self.MEH, "rel")
+        self.assertEqual(self.ids(self.rank([[b, a]], ch={self.LIKED: 5})), ["liked000001", "neutral0001"])
+        a = self.item("pasta000001", self.LIKED, "rel", title="Fresh pasta recipe")
+        b = self.item("random00001", self.MEH, "rel", title="Random clip of the day")
+        self.assertEqual(self.ids(self.rank([[b, a]], kw={"pasta": 5})), ["pasta000001", "random00001"])
+
+    def test_once_and_no_more_than_asked(self):
+        v = self.item("twice000001", self.LIKED, "rel")
+        self.assertEqual(self.ids(self.rank([[v], [dict(v, src="kw")], [v]])), ["twice000001"])
+        subs = [self.item("sub%08d" % i, self.SUB, "sub", days=10) for i in range(20)]
+        rest = [self.item("rel%08d" % i, "UC%022d" % i, "rel") for i in range(20)]
+        self.assertEqual(len(self.rank([subs, rest], n=5)), 5)
+
+    def test_n_never_cuts_this_weeks_uploads(self):
+        subs = [self.item("sub%08d" % i, "UC%022d" % i, "sub", days=3) for i in range(150)]
+        trend = [self.item("trend%06d" % i, "UC%022d" % (500 + i), "trend") for i in range(50)]
+        libv = self.view(subs={v["authorId"] for v in subs})
+        out = self.rank([subs, trend], n=120, libv=libv)
+        self.assertEqual(sum(v["src"] == "sub" for v in out), 150)
+        self.assertEqual(sum(v["src"] == "trend" for v in out), 40)           # the rest stops at n
+        self.assertEqual([v["src"] == "sub" for v in out[:6]], [True, True, False, True, True, False])
+
+    def test_a_subscriptions_upload_keeps_its_lane_when_also_related(self):
+        # the same video from related videos often has no date: the feed's copy says it is this week's
+        new = self.item("subnew00001", self.SUB, "sub", days=5)
+        rel = [dict(new, src="rel", published=0, views=10 ** 9)]
+        rel += [self.item("rel%08d" % i, "UC%022d" % i, "rel") for i in range(40)]
+        import random
+        for seed in range(100):
+            out = ts.home_rank({"ch": {}, "kw": {}}, self.view(), [[new], rel], 10, now=self.NOW,
+                               rnd=random.Random(seed))
+            self.assertEqual((out[0]["id"], out[0]["why"]), ("subnew00001", "sub"), seed)
+
+    def test_only_this_weeks_uploads_in_the_subscriptions_lane(self):
+        # as homeMix in pages.js: an upload younger than 7 days; an older one (or one without a date) is one of the rest
+        subs = [self.item("old%08d" % i, self.SUB, "sub", days=7 + i, views=10 ** 9) for i in range(3)]
+        subs += [self.item("new%08d" % i, self.SUB2, "sub", days=6.9) for i in range(2)]
+        subs.append(self.item("nodate00001", self.GRUMPY, "sub", published=0))
+        rel = [self.item("rel%08d" % i, "UC%022d" % i, "rel") for i in range(3)]
+        out = self.rank([subs, rel])
+        self.assertEqual(self.ids(out)[:2], ["new00000000", "new00000001"])
+        self.assertTrue(all(not v["id"].startswith("new") for v in out[2:]))
+        self.assertEqual(sum(v["id"].startswith("old") for v in out), 2)          # (at most two per channel there)
+        self.assertIn("nodate00001", self.ids(out))
+        # a new upload never falls out, an old one can
+        many = [self.item("rel%08d" % i, "UC%022d" % i, "rel", views=10 ** 9) for i in range(30)]
+        out = self.ids(self.rank([subs, many], n=12, ch={self.SUB: -9, self.GRUMPY: -9}))
+        self.assertEqual(out[:2], ["new00000000", "new00000001"])
+        self.assertFalse(any(v.startswith("old") for v in out))
+
+    def test_streams_of_subscriptions_come_first_in_the_feeds_order(self):
+        feed = [self.item("live0000001", self.SUB2, "sub", live=True, published=0),
+                self.item("live0000002", self.SUB, "sub", live=True, days=30),
+                self.item("new00000001", self.SUB, "sub", days=1, views=10 ** 9)]
+        self.assertEqual(self.ids(self.rank([feed], ch={self.SUB: 9})), ["live0000001", "live0000002", "new00000001"])
+
+    def test_at_most_three_of_a_channel_first_then_one_in_three(self):
+        subs = [self.item("sub%08d" % i, self.SUB, "sub", days=1 + i / 10) for i in range(6)]
+        rest = [self.item("rel%08d" % i, "UC%022d" % i, "rel") for i in range(8)]
+        out = self.rank([subs, rest])
+        # two of them, then one of the rest; past a channel's third upload one of them, then two of the rest
+        self.assertEqual("".join("S" if v["src"] == "sub" else "r" for v in out), "SSrSSrSrrSrrrr")
+        self.assertEqual(sum(v["src"] == "sub" for v in out), 6)                  # none falls out
+        # with a second channel: three of the first and the other's in the first part, the rest after
+        subs2 = [self.item("two%08d" % i, self.SUB2, "sub", days=2) for i in range(2)]
+        out = self.rank([subs + subs2, rest])
+        lane = [v["authorId"] for v in out if v["src"] == "sub"]
+        self.assertEqual((lane[:5].count(self.SUB), lane[:5].count(self.SUB2), lane[5:]), (3, 2, [self.SUB] * 3))
+        # n doesn't cut them either
+        self.assertEqual(sum(v["src"] == "sub" for v in self.rank([subs, rest], n=4)), 6)
+
+    def test_streams_come_first_and_dont_count_against_the_three(self):
+        feed = [self.item("live%07d" % i, self.SUB, "sub", live=True, published=0) for i in range(2)]
+        feed += [self.item("new%08d" % i, self.SUB, "sub", days=1 + i / 10) for i in range(4)]
+        rest = [self.item("rel%08d" % i, "UC%022d" % i, "rel") for i in range(6)]
+        out = self.rank([feed, rest])
+        self.assertEqual(self.ids(out)[:2], ["live0000000", "live0000001"])
+        # both streams and three uploads before the one-in-three part (counted, it would be "LLrUUrUrrUrr")
+        self.assertEqual("".join("L" if v.get("live") else "U" if v["src"] == "sub" else "r" for v in out),
+                         "LLrUUrUUrrrr")
+
+    def test_tired_only_lowers_what_you_like(self):
+        a = self.item("liked000001", self.LIKED, "rel")
+        b = self.item("neutral0001", self.MEH, "rel")
+        ch = {self.LIKED: 4, self.MEH: 1.5}
+        self.assertEqual(self.ids(self.rank([[b, a]], ch=ch)), ["liked000001", "neutral0001"])
+        tired = {"ch": {self.LIKED: 20}, "kw": {}}                     # 4 * 0.9 ** 20 = 0.49
+        self.assertEqual(self.ids(self.rank([[b, a]], ch=ch, libv=self.view(tired=tired))), ["neutral0001", "liked000001"])
+        p = self.item("pasta000001", self.MEH, "rel", tags=["pasta"])
+        r = self.item("random00001", self.MEH, "rel", tags=["random"])
+        kw = {"pasta": 5, "random": 2}
+        self.assertEqual(self.ids(self.rank([[r, p]], kw=kw)), ["pasta000001", "random00001"])
+        self.assertEqual(self.ids(self.rank([[r, p]], kw=kw, libv=self.view(tired={"ch": {}, "kw": {"pasta": 30}}))),
+                         ["random00001", "pasta000001"])
+        # what you don't like stays as it is, and a channel at -3 stays out however tired
+        spam = self.item("spam0000001", self.GRUMPY + "x", "rel", title="Spam clip", views=10 ** 9)
+        meh = self.item("meh00000001", "UC" + "m" * 22, "rel", views=0)
+        gone = self.item("gone0000001", self.MEH, "rel", views=10 ** 9)
+        pools, ch, kw = [[spam, meh, gone]], {self.MEH: -3, spam["authorId"]: -2.5}, {"spam": -8}
+        tired = {"ch": {self.MEH: 99, spam["authorId"]: 99}, "kw": {"spam": 99}}
+        self.assertEqual(self.ids(self.rank(pools, ch=ch, kw=kw, libv=self.view(tired=tired))),
+                         self.ids(self.rank(pools, ch=ch, kw=kw)))
+        self.assertEqual(self.ids(self.rank(pools, ch=ch, kw=kw)), ["meh00000001", "spam0000001"])
+
+    def test_home_tires_once_a_day_of_what_it_showed(self):
+        d = {"ch": {self.LIKED: 2, self.MEH: -1, "UC" + "x" * 22: 3}, "kw": {"pasta": 1, "boring": -1}}
+        items = [self.item("a%010d" % i, self.LIKED, "rel", title="Pasta night") for i in range(2)]
+        items += [self.item("b0000000001", self.MEH, "rel", title="Boring pasta")]
+        items += [self.item("c%010d" % i, "UC%022d" % i, "trend", title="Other") for i in range(21)]
+        items += [self.item("x0000000001", "UC" + "x" * 22, "rel", title="Pasta")]          # the 25th: not shown first
+        m = {"day": None, "ch": {}, "kw": {}}
+        ten = time.mktime((2026, 12, 6, 10, 0, 0, 0, 0, -1))                   # 10:00 here
+        ts._home_tire(m, d, items, ten)
+        self.assertEqual((m["ch"], m["kw"]), ({self.LIKED: 2}, {"pasta": 3}))      # only what you like, once per video
+        ts._home_tire(m, d, items, ten + 3 * 3600)                                 # the same day: nothing more
+        self.assertEqual((m["ch"], m["kw"]), ({self.LIKED: 2}, {"pasta": 3}))
+        ts._home_tire(m, d, items, time.mktime((2026, 12, 7, 9, 0, 0, 0, 0, -1)))
+        self.assertEqual((m["ch"], m["kw"]), ({self.LIKED: 4}, {"pasta": 6}))
+        d["ch"][self.LIKED] = -0.5                                                 # no longer liked: forgotten
+        ts._home_tire(m, d, items, time.mktime((2026, 12, 8, 9, 0, 0, 0, 0, -1)))
+        self.assertEqual((m["ch"], m["kw"]), ({}, {"pasta": 9}))
+
+    def test_items_keep_what_normvideo_reads(self):
+        v = {"videoId": "full0000001", "title": "T", "author": "A", "authorId": self.SUB, "lengthSeconds": 600,
+             "viewCount": 5, "published": 1, "publishedText": "1 day ago", "viewCountText": "5 views",
+             "authorThumbnails": [{"url": "/ggpht/x"}], "authorVerified": True, "description": "d" * 500,
+             "is4k": True, "hasCaptions": True, "isNew": True, "premiereTimestamp": 0, "index": 3, "other": 1}
+        for src in ("sub", "rel", "chan", "kw", "trend"):
+            x = ts._home_item(v, src)
+            self.assertEqual(set(x), {"id", "title", "author", "authorId", "len", "views", "published", "src",
+                                      "publishedText", "viewCountText", "authorThumbnails", "authorVerified",
+                                      "description", "is4k", "hasCaptions", "isNew"}, src)
+            self.assertEqual((x["description"], x["is4k"], x["hasCaptions"], x["isNew"]), ("d" * 300, True, True, True))
+        # a subscription's premiere: when it starts
+        p = ts._home_item({"videoId": "premiere001", "isUpcoming": True, "premiereTimestamp": self.NOW + 3600,
+                           "published": self.NOW + 3600}, "sub")
+        self.assertEqual((p["upcoming"], p["premiereTimestamp"]), (True, self.NOW + 3600))
+        self.assertEqual(ts._home_item({"videoId": "premiere001", "upcoming": True}, "sub")["upcoming"], True)
+        self.assertIsNone(ts._home_item({"videoId": "premiere001", "upcoming": True}, "rel"))
+        self.assertEqual(self.ids(self.rank([[p]])), ["premiere001"])
+
+
+class HomeEndpoint(unittest.TestCase):
+    """#267: GET /yt/home, only with both switches on; a slow pool doesn't hold Home up."""
+    SUB = "UC" + "s" * 22
+    HELPERS = ("_home_rel", "_home_chan", "_home_search", "_home_trend")
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts.yt_feed["updated"],
+                      [getattr(ts, h) for h in self.HELPERS])
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
+        ts.yt_feed["updated"] = time.time()                        # no feed refresh from here
+        self.calls = []
+        found = {"videoId": "search00001", "title": "Pasta", "author": "P", "authorId": "UC" + "p" * 22,
+                 "lengthSeconds": 600, "viewCount": 5, "published": 1, "publishedText": "1 day ago",
+                 "viewCountText": "5 views", "authorThumbnails": [{"url": "/ggpht/x"}], "authorVerified": True}
+        ts._home_rel = lambda vid, hl, region: self.calls.append(("rel", vid)) or []
+        ts._home_chan = lambda cid: self.calls.append(("chan", cid)) or []
+        ts._home_search = lambda q, hl, region: self.calls.append(("kw", q, region)) or [found]
+        ts._home_trend = lambda hl, region: self.calls.append(("trend", region)) or []
+        ts.sh_cand.clear()
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+        ts.jsave(ts.YTLIB, {"subs": {self.SUB: {"name": "Sub"}}, "hist": [{"id": "watched0001"}]})
+        ts.yt_feed["items"][self.SUB] = [{"id": "sub%08d" % i, "title": "Upload", "author": "Sub", "authorId": self.SUB,
+                                          "published": int(time.time()) - i * 1800, "views": 10, "len": 600,
+                                          "short": False} for i in range(250)]           # (all of this week)
+        ts.rec_set({"home": True})
+
+    def tearDown(self):
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts.yt_feed["updated"], helpers = self.saved
+        for h, f in zip(self.HELPERS, helpers):
+            setattr(ts, h, f)
+        ts.yt_feed["items"].pop(self.SUB, None)
+        ts.sh_cand.clear()
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+
+    def test_only_with_both_switches_on(self):
+        ts.rec_set({"home": False})
+        self.assertEqual(ts.home_next({}), (409, {"error": "off"}))
+        ts.rec_set({"home": True, "learn": False})
+        self.assertEqual(ts.home_next({}), (409, {"error": "off"}))
+        ts.rec_set({"learn": True})
+        code, r = ts.home_next({})
+        self.assertEqual((code, r["personal"], r["learned"]), (200, False, {"channels": 0, "keywords": 0}))
+
+    def test_a_slow_pool_doesnt_hold_home_up(self):
+        slow = threading.Event()
+        ts._home_trend = lambda hl, region: slow.wait(3) and []
+        t0 = time.time()
+        code, r = ts.home_next({"n": "10"})
+        self.assertLess(time.time() - t0, 2.5)
+        self.assertEqual(code, 200)
+        self.assertTrue(any(v["authorId"] == self.SUB for v in r["items"]))
+        slow.set()                                                  # it still fills its cache, for the next time
+        for _ in range(100):
+            if "htr:US:" in ts.sh_cand:
+                break
+            time.sleep(0.05)
+        self.assertIn("htr:US:", ts.sh_cand)
+
+    def test_device_settings_leave_pools_out(self):
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), ch={"UC" + "l" * 22: 5.0}, kw={"pasta": 3.0}))
+        code, r = ts.home_next({})
+        self.assertEqual(code, 200)
+        self.assertTrue(r["personal"])
+        self.assertEqual({c[0] for c in self.calls}, {"rel", "chan", "kw", "trend"})
+        self.assertIn(("rel", "watched0001"), self.calls)
+        ts.sh_cand.clear()
+        self.calls.clear()
+        ts.home_next({"rel": "0", "trend": "0"})
+        self.assertEqual({c[0] for c in self.calls}, {"chan", "kw"})
+
+    def test_parameters_are_checked(self):
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"pasta": 3.0}))
+        # n is for the rest (the week's uploads all come): five of them, and plenty that's popular
+        ts.yt_feed["items"][self.SUB] = ts.yt_feed["items"][self.SUB][:5]
+        trend = [{"videoId": "trend%06d" % i, "title": "T", "authorId": "UC%022d" % i, "lengthSeconds": 600}
+                 for i in range(300)]
+        ts._home_trend = lambda hl, region: self.calls.append(("trend", region)) or trend
+        code, r = ts.home_next({"n": "1000", "region": "us; x", "hl": "../x"})
+        self.assertEqual((code, len(r["items"])), (200, 200))
+        self.assertIn(("kw", "pasta", "US"), self.calls)
+        self.assertEqual([v["src"] for v in ts.home_next({"n": "0"})[1]["items"]], ["sub"] * 5)     # n=1
+        self.assertEqual(len(ts.home_next({"n": "x"})[1]["items"]), 120)
+
+    def test_home_tires_once_a_day_and_forgets_what_a_reset_drops(self):
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), ch={self.SUB: 2.0}))
+        self.assertEqual(ts.home_next({})[0], 200)
+        m = ts.home_tired[ts.SHORTS]
+        n = m["ch"][self.SUB]
+        self.assertGreater(n, 0)
+        ts.home_next({})                                    # again today: nothing more
+        self.assertEqual(m["ch"][self.SUB], n)
+        m["day"] = None                                     # (as if it were tomorrow)
+        ts.home_next({})
+        self.assertGreater(m["ch"][self.SUB], n)
+        rank = ts.home_rank                                 # a reset while Home is put together: not counted after
+        self.addCleanup(setattr, ts, "home_rank", rank)
+        ts.home_rank = lambda *a, **kw: (ts.rec_reset(), rank(*a, **kw))[1]
+        self.assertEqual(ts.home_next({})[0], 200)
+        self.assertNotIn(ts.SHORTS, ts.home_tired)
+        ts.home_rank = rank
+        ts.rec_set({"home": False})                         # off: none kept
+        self.assertEqual(ts.home_next({})[0], 409)
+        self.assertNotIn(ts.SHORTS, ts.home_tired)
+
+    def test_home_remembers_only_so_many_accounts(self):
+        keep = ts.HOME_TIRED_KEEP
+        self.addCleanup(setattr, ts, "HOME_TIRED_KEEP", keep)
+        ts.HOME_TIRED_KEEP = 3
+        for i in range(5):
+            ts.home_tired["/other/%d" % i] = {"day": None, "ch": {}, "kw": {}}
+        self.addCleanup(lambda: [ts.home_tired.pop(k, None) for k in list(ts.home_tired)])
+        self.assertEqual(ts.home_next({})[0], 200)
+        self.assertEqual(list(ts.home_tired), ["/other/3", "/other/4", ts.SHORTS])   # the oldest went
+
+    def test_items_have_what_the_page_reads(self):
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"pasta": 3.0}))
+        items = ts.home_next({"n": "200"})[1]["items"]
+        sub = next(v for v in items if v["src"] == "sub")
+        self.assertEqual(set(sub), {"id", "title", "author", "authorId", "len", "views", "published", "src", "why"})
+        self.assertEqual((sub["len"], sub["views"], sub["why"]), (600, 10, "sub"))
+        found = next(v for v in items if v["src"] == "kw")
+        self.assertEqual(found["tags"], ["pasta"])
+        self.assertEqual(found["authorThumbnails"], [{"url": "/ggpht/x"}])
+        self.assertTrue(found["authorVerified"])
+        self.assertEqual((found["publishedText"], found["viewCountText"], found["published"]), ("1 day ago", "5 views", 1))
+        self.assertIn(found["why"], ("kw", "new"))
+
+    def wait_idle(self):
+        for _ in range(100):
+            if not ts.home_busy:
+                return
+            time.sleep(0.05)
+        self.fail("home pools still busy")
+
+    def test_cached_pools_dont_wait_behind_slow_feeds(self):
+        liked = ["UC%022d" % i for i in range(4)]
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), ch={c: 5.0 for c in liked}, kw={"pasta": 3.0}))
+        slow = threading.Event()
+        ts._home_chan = lambda cid: self.calls.append(("chan", cid)) or slow.wait(5) and []
+        item = lambda vid, ch, src, tag=None: ts._home_item({"videoId": vid, "title": "x", "authorId": ch,
+                                                             "lengthSeconds": 600}, src, tag)
+        ts.sh_cand["hkw:US:pasta"] = (time.time(), [item("cachedkw001", "UC" + "k" * 22, "kw", "pasta")])
+        ts.sh_cand["htr:US:"] = (time.time(), [item("cachedtr001", "UC" + "t" * 22, "trend")])
+        ts.sh_cand["hch:" + liked[0]] = (time.time() - 7200, [item("oldchan0001", liked[0], "chan")])   # expired
+        try:
+            t0 = time.time()
+            code, r = ts.home_next({})
+            self.assertLess(time.time() - t0, 2.5)
+            self.assertEqual(code, 200)
+            ids = {v["id"] for v in r["items"]}
+            self.assertLessEqual({"cachedkw001", "cachedtr001", "oldchan0001"}, ids)   # (the old one while it fetches)
+            self.assertNotIn("kw", {c[0] for c in self.calls})
+            ts.home_next({})                                # a second request doesn't fetch the same feeds again
+            self.assertEqual(sorted(c[1] for c in self.calls if c[0] == "chan"), liked)
+        finally:
+            slow.set()
+            self.wait_idle()
+
+    def test_an_engine_error_keeps_what_the_pool_had(self):
+        rel, chan, search, trend = self.saved[5]
+        old_api = ts.eng_api
+        self.addCleanup(setattr, ts, "eng_api", old_api)
+        answer = [(502, {"error": "x"})]
+        ts.eng_api = lambda path, qs, hl="", gl="": answer[0]
+        old = [{"id": "kept0000001", "src": "rel"}]
+        for key, f in (("hrel:aaaaaaaaaaa", lambda: rel("aaaaaaaaaaa", "", "US")),
+                       ("hkw:US:pasta", lambda: search("pasta", "", "US")), ("htr:US:", lambda: trend("", "US"))):
+            ts.sh_cand[key] = (time.time() - 7200, old)
+            self.assertEqual(ts._sh_pool(key, 1800, f), old)
+            self.assertEqual(ts.sh_cand.pop(key)[1], old)
+        answer[0] = (200, [{"videoId": "found000001"}])
+        self.assertEqual(search("pasta", "", "US"), [{"videoId": "found000001"}])
+        answer[0] = (200, {"recommendedVideos": [{"videoId": "found000002"}]})
+        self.assertEqual(rel("aaaaaaaaaaa", "", "US"), [{"videoId": "found000002"}])
+
+
+class RecHttp(unittest.TestCase):
+    """#267 over real HTTP: each route reaches its own function (not ytlib_post), a page's sendBeacon too."""
+    CAT = "UC" + "c" * 22
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts.ytlib_post)
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+        self.posted, real = [], ts.ytlib_post
+        ts.ytlib_post = lambda path, b: self.posted.append(path) or real(path, b)
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.port = srv.server_port
+
+        def stop():
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.addCleanup(stop)
+
+    def tearDown(self):
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts.ytlib_post = self.saved
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+
+    def http(self, method, path, body=None, headers=None):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"Content-Type": "application/json"} if body is not None else {}
+        h.update(headers or {})
+        conn.request(method, path, None if body is None else json.dumps(body), h)
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        return r.status, json.loads(data or b"{}")
+
+    def test_the_routes(self):
+        off = {"learn": True, "home": False, "learned": {"channels": 0, "keywords": 0}}
+        self.assertEqual(self.http("GET", "/api/p/yt/rec"), (200, off))
+        self.assertEqual(self.http("GET", "/api/p/yt/home"), (409, {"error": "off"}))
+        self.assertEqual(self.http("POST", "/api/p/yt/rec", {"home": True}), (200, dict(off, home=True)))
+        self.assertEqual(self.http("POST", "/api/p/yt/rec", {"home": "on"}), (400, {"error": "bad value"}))
+        self.assertTrue(ts._sh_load()["home"])
+        # what a page sends with navigator.sendBeacon: a JSON Blob from its own origin
+        beacon = {"Origin": "http://127.0.0.1:%d" % self.port, "Sec-Fetch-Site": "same-origin",
+                  "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "empty"}
+        ev = {"kind": "long", "id": "lllllllllll", "ev": "b:1", "authorId": self.CAT, "author": "Cat",
+              "title": "Cooking pasta", "watched": 590, "len": 600}
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/sig", ev, beacon),
+                         (200, {"ok": True, "applied": 1, "dup": 0, "skipped": 0}))
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/sig", ev, beacon)[1]["dup"], 1)
+        self.assertEqual(ts._sh_load()["ch"], {self.CAT: 1.0})
+        # another site's page can't send one
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/sig", dict(ev, ev="b:2"),
+                                   {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(self.http("GET", "/api/p/yt/rec")[1]["learned"], {"channels": 1, "keywords": 2})
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/reset", {}), (200, {"ok": True}))
+        d = ts._sh_load()
+        self.assertEqual((d["ch"], d["home"]), ({}, True))
+        self.assertEqual(self.posted, [])
+        # (a library call still goes there)
+        self.assertEqual(self.http("POST", "/api/p/yt/pos", {"id": "lllllllllll", "t": 5, "len": 600})[0], 200)
+        self.assertEqual(self.posted, ["/api/p/yt/pos"])
+
+    def test_merge(self):
+        dog = "UC" + "d" * 22
+        b = {"ch": {self.CAT: 4.0, dog: -2.0}, "kw": {"pasta": 3.0}, "names": {self.CAT: "Cat", dog: "Dog"}}
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/merge", b), (409, {"error": "off"}))
+        self.assertEqual(self.http("POST", "/api/p/yt/rec", {"home": True})[0], 200)
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/merge", b),
+                         (200, {"ok": True, "added": {"channels": 2, "keywords": 1}}))
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/merge", b),
+                         (200, {"ok": True, "added": {"channels": 0, "keywords": 0}}))
+        d = ts._sh_load()
+        self.assertEqual((d["ch"], d["kw"], d["names"]), ({self.CAT: 2.0, dog: -1.0}, {"pasta": 1.5},
+                                                           {self.CAT: "Cat", dog: "Dog"}))
+        self.assertEqual(self.http("POST", "/api/p/yt/rec/merge", {"ch": {"nope": 1}}), (400, {"error": "bad ch"}))
+        self.assertEqual(self.http("GET", "/api/p/yt/rec")[1]["learned"], {"channels": 1, "keywords": 1})
+        self.assertEqual(self.posted, [])
+
+
+class RecMerge(unittest.TestCase):
+    """#267: an app's own scores come into the account's profile once it syncs; the server's profile wins."""
+    CAT, DOG, OWL = "UC" + "c" * 22, "UC" + "d" * 22, "UC" + "o" * 22
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None))
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
+        if os.path.exists(ts.SHORTS):
+            os.remove(ts.SHORTS)
+
+    def tearDown(self):
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = self.saved
+        if os.path.exists(ts.SHORTS):
+            os.remove(ts.SHORTS)
+
+    def profile(self, home=True, learn=True, **kw):
+        d = {"ch": {}, "kw": {}, "names": {}, "seen": {}, "seeds": [], "decayed": time.time(), "learn": learn,
+             "home": home}
+        d.update(kw)
+        ts.jsave(ts.SHORTS, d)
+
+    def test_only_what_the_server_lacks_comes_in_at_half(self):
+        self.profile(ch={self.CAT: 1.0}, kw={"pasta": -0.5}, names={self.CAT: "Cat"})
+        code, r = ts.rec_merge({"ch": {self.CAT: 9.0, self.DOG: 3.0}, "kw": {"pasta": 8.0, "cake": -4.0},
+                                "names": {self.CAT: "Other cat", self.DOG: "Dog", self.OWL: "Owl"}})
+        self.assertEqual((code, r), (200, {"ok": True, "added": {"channels": 1, "keywords": 1}}))
+        d = ts._sh_load()
+        self.assertEqual(d["ch"], {self.CAT: 1.0, self.DOG: 1.5})          # the server's own score stays
+        self.assertEqual(d["kw"], {"pasta": -0.5, "cake": -2.0})
+        self.assertEqual(d["names"], {self.CAT: "Cat", self.DOG: "Dog"})    # no name for a channel it doesn't have
+        self.assertEqual((d["learn"], d["home"]), (True, True))
+
+    def test_into_an_empty_profile_and_clamped(self):
+        self.profile()
+        code, r = ts.rec_merge({"ch": {self.CAT: 1e9, self.DOG: -30}, "kw": {"x": 25.5}})
+        self.assertEqual(r["added"], {"channels": 2, "keywords": 1})
+        d = ts._sh_load()
+        self.assertEqual(d["ch"], {self.CAT: ts.SH_CAP, self.DOG: -ts.SH_CAP})
+        self.assertEqual(d["kw"], {"x": ts.SH_CAP})
+        self.assertEqual(ts.rec_merge({}), (200, {"ok": True, "added": {"channels": 0, "keywords": 0}}))
+
+    def test_the_same_again_adds_nothing(self):
+        self.profile(ch={self.CAT: 2.0})
+        b = {"ch": {self.DOG: 2.0}, "kw": {"cake": 1.0}, "names": {self.DOG: "Dog"}}
+        self.assertEqual(ts.rec_merge(b)[1]["added"], {"channels": 1, "keywords": 1})
+        before = ts.jload(ts.SHORTS, {})
+        self.assertEqual(ts.rec_merge(b)[1]["added"], {"channels": 0, "keywords": 0})
+        self.assertEqual(ts.jload(ts.SHORTS, {}), before)
+
+    def test_the_profiles_limits_keep_the_strongest(self):
+        chans = ["UC" + "%022d" % i for i in range(300)]
+        self.profile(ch={c: 1.0 + i / 1000 for i, c in enumerate(chans)}, kw={"w%d" % i: 1.0 for i in range(500)},
+                     names={chans[0]: "First"})
+        strong, weak = "UC" + "s" * 22, "UC" + "w" * 22
+        b = {"ch": {strong: 8.0, weak: 0.4}, "kw": {"big": -6.0, "small": 0.2}, "names": {strong: "Strong", weak: "Weak"}}
+        self.assertEqual(ts.rec_merge(b)[1]["added"], {"channels": 1, "keywords": 1})
+        d = ts._sh_load()
+        self.assertEqual((len(d["ch"]), len(d["kw"])), (300, 500))
+        self.assertEqual(d["ch"][strong], 4.0)
+        self.assertNotIn(weak, d["ch"])
+        self.assertNotIn(chans[0], d["ch"])                                 # the server's weakest made room
+        self.assertEqual(d["names"], {strong: "Strong"})
+        self.assertEqual(d["kw"]["big"], -3.0)
+        self.assertNotIn("small", d["kw"])
+        before = ts.jload(ts.SHORTS, {})                                    # what was cut doesn't come back either
+        self.assertEqual(ts.rec_merge(b)[1]["added"], {"channels": 0, "keywords": 0})
+        self.assertEqual(ts.jload(ts.SHORTS, {}), before)
+
+    def test_a_full_table_keeps_the_servers_key_the_device_sent_too(self):
+        kws = dict({"w%d" % i: 3.0 for i in range(498)}, k=0.1, j=0.2)
+        self.profile(kw=kws)
+        b = {"kw": {"m": 8.0, "k": 4.0}}
+        self.assertEqual(ts.rec_merge(b)[1]["added"], {"channels": 0, "keywords": 1})
+        d = ts._sh_load()
+        self.assertEqual((len(d["kw"]), d["kw"]["m"], d["kw"]["k"]), (500, 4.0, 0.1))   # the server's k stays
+        self.assertNotIn("j", d["kw"])
+        before = ts.jload(ts.SHORTS, {})
+        self.assertEqual(ts.rec_merge(b)[1]["added"], {"channels": 0, "keywords": 0})
+        self.assertEqual(ts.jload(ts.SHORTS, {}), before)
+
+    def test_bad_input(self):
+        self.profile()
+        many = {"UC" + "%022d" % i: 1.0 for i in range(301)}
+        for b, err in (([], "bad body"), ({"ch": many}, "bad ch"), ({"kw": {"w%d" % i: 1 for i in range(501)}}, "bad kw"),
+                       ({"names": {k: "x" for k in many}}, "bad names"), ({"ch": {self.CAT: "1"}}, "bad ch"),
+                       ({"ch": {self.CAT: True}}, "bad ch"), ({"ch": {self.CAT: float("nan")}}, "bad ch"),
+                       ({"kw": {"x": float("inf")}}, "bad kw"), ({"ch": {self.CAT: 10 ** 400}}, "bad ch"),
+                       ({"kw": {"x": -10 ** 400}}, "bad kw"), ({"ch": {"UCshort": 1}}, "bad ch"),
+                       ({"kw": {"": 1}}, "bad kw"), ({"kw": {"x" * 61: 1}}, "bad kw"), ({"ch": [self.CAT]}, "bad ch"),
+                       ({"names": {self.CAT: 5}}, "bad names"), ({"names": {"cat": "Cat"}}, "bad names")):
+            self.assertEqual(ts.rec_merge(b), (400, {"error": err}), b if len(str(b)) < 200 else err)
+        self.assertEqual(ts._sh_load()["ch"], {})
+        self.assertEqual(ts.rec_merge({"names": {self.CAT: "x" * 300}, "ch": {self.CAT: 1}})[0], 200)
+        self.assertEqual(ts._sh_load()["names"][self.CAT], "x" * 100)
+
+    def test_off_and_not_here(self):
+        b = {"ch": {self.CAT: 2.0}}
+        for learn, home in ((True, False), (False, True), (False, False)):
+            self.profile(learn=learn, home=home)
+            self.assertEqual(ts.rec_merge(b), (409, {"error": "off"}))
+            self.assertEqual(ts._sh_load()["ch"], {})
+        self.profile()
+        ts.PUBLIC_MODE = True
+        self.assertEqual(ts.rec_merge(b), (403, {"error": "Not available here"}))
+        ts.PUBLIC_MODE, ts.ACCOUNTS, ts.GUESTS = False, True, True           # a guest on a server with accounts
+        self.assertEqual(ts.rec_merge(b), (403, {"error": "Not available here"}))
+        ts.ACCOUNTS, ts.GUESTS = False, False
+        self.assertEqual(ts._sh_load()["ch"], {})
 
 
 class ImportExport(unittest.TestCase):
@@ -716,7 +1747,9 @@ class PublicMode(unittest.TestCase):
         for m, p in (("GET", "/api/p/yt/lib"), ("POST", "/api/p/yt/sub"), ("POST", "/api/p/yt/pos"),
                      ("GET", "/api/p/yt/hist"), ("GET", "/api/p/yt/cast/devices"), ("POST", "/api/p/yt/cast/send"),
                      ("POST", "/api/p/yt/dl"), ("GET", "/api/p/yt/export"), ("POST", "/api/p/yt/shorts/sig"),
-                     ("GET", "/latest_version")):
+                     ("GET", "/latest_version"), ("GET", "/api/p/yt/home"), ("GET", "/api/p/yt/rec"),
+                     ("POST", "/api/p/yt/rec"), ("POST", "/api/p/yt/rec/sig"), ("POST", "/api/p/yt/rec/reset"),
+                     ("POST", "/api/p/yt/rec/merge")):
             self.assertTrue(b(m, p), (m, p))
         for m, p in (("GET", "/api/p/yt/feed"), ("GET", "/api/p/yt/shorts/next"), ("POST", "/api/p/yt/import"),
                      ("POST", "/api/p/yt/export"), ("GET", "/api/v1/videos/jNQXAC9IVRw"), ("GET", "/api/p/health"),
@@ -881,7 +1914,9 @@ class Guests(unittest.TestCase):
             self.assertEqual(self.needs(p, m), (False, None), (m, p))
         # the server's own library, downloads and casting still need an account
         for m, p in (("GET", "/api/p/yt/lib"), ("POST", "/api/p/yt/sub"), ("POST", "/api/p/yt/dl"),
-                     ("GET", "/api/p/yt/cast/devices")):
+                     ("GET", "/api/p/yt/cast/devices"), ("GET", "/api/p/yt/home"), ("GET", "/api/p/yt/rec"),
+                     ("POST", "/api/p/yt/rec"), ("POST", "/api/p/yt/rec/sig"), ("POST", "/api/p/yt/rec/reset"),
+                     ("POST", "/api/p/yt/rec/merge")):
             self.assertEqual(self.needs(p, m), (True, 401), (m, p))
             self.assertTrue(ts.public_blocked(m, p), (m, p))
 

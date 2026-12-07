@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Suscripciones",
  "예정된 라이브 방송이에요. {0} 시작해요": "Es una emisión en directo programada. Empieza {0}",
  "곧 시작하는 라이브 방송이에요": "La emisión en directo está a punto de empezar",
- "{0} Shorts 추천 초기화": "{0} Restablecer recomendaciones de Shorts",
- "Shorts 추천을 처음부터 다시 배울까요?": "¿Volver a aprender tus gustos de Shorts desde cero?",
- "Shorts 추천을 초기화했어요": "Recomendaciones de Shorts restablecidas",
  "{0} 파일에서 가져오기": "{0} Importar desde archivo",
  "{0} 내보내기": "{0} Exportar",
  "데이터 내보내기": "Exportar tus datos",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Si ves un inicio de sesión que no reconoces, cierra sesión en todas partes y cambia la contraseña. Quien conozca la contraseña puede volver a entrar",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "¿Cerrar sesión en todos los dispositivos, televisores y apps, incluido este?",
  "모두 로그아웃": "Cerrar sesión en todas partes",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Este código se inició en otra red, así que un enlace no basta para permitirlo. Escribe el código que aparece en la pantalla del dispositivo"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Este código se inició en otra red, así que un enlace no basta para permitirlo. Escribe el código que aparece en la pantalla del dispositivo",
+ "보는 영상에서 배우기": "Aprender de lo que veo",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Tus gustos se guardan solo en este servidor. Desactivado: los Shorts también dejan de aprender",
+ "맞춤 추천": "Recomendaciones personales",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "También aprende de los vídeos normales y ordena Inicio según tus gustos. Se aplica en todos los dispositivos que usan esta biblioteca",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Aprendido: {0} canales · {1} temas",
+ "추천 초기화": "Restablecer recomendaciones",
+ "{0} 추천 초기화": "{0} Restablecer recomendaciones",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "¿Volver a aprender tus gustos desde cero? Se aplica en todos los dispositivos que usan esta biblioteca",
+ "추천을 초기화했어요": "Recomendaciones restablecidas",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "En el modo calma, Inicio solo muestra vídeos nuevos de tus suscripciones"
 };

@@ -153,7 +153,7 @@ One switch turns YouTube back into a tool: Home shows only new videos from your 
 <td valign="top">
 
 **🧠 Shorts that learn, on your server**<br>
-How long you watched, looped, liked or swiped away becomes a score per channel and topic in a small file on your server. Every fourth Short is something new. Nothing leaves the server; reset it any time.
+How long you watched, looped, liked or swiped away becomes a score per channel and topic in a small file on your server. Every fourth Short is something new. The scores never leave the server; reset them any time. With *Personal recommendations* switched on for your account, the same profile also learns from regular videos and orders Home. Off by default.
 
 </td>
 </tr>
@@ -211,7 +211,7 @@ FreeTube and NewPipe are great, mature projects, and TubeHaus owes a lot to them
 | **Runs on** | Android phones and Android TV / Google TV, Windows, macOS, Linux, iPad/iPhone (sideloaded), and any browser through the server | Windows, macOS, Linux | Android phones and tablets |
 | **Looks like** | YouTube itself: same layout, same keyboard shortcuts | Its own design | Its own design |
 | **Google account** | Not needed | Not needed | Not needed |
-| **Home screen** | Recommendations learned on the device from what you watch, like, skip and hide; nothing leaves it | Subscriptions, trending and popular | Subscriptions feed and trending |
+| **Home screen** | Recommendations learned on the device from what you watch, like, skip and hide; nothing leaves it. On your own server, the web app can order Home by your account's scores (opt-in) | Subscriptions, trending and popular | Subscriptions feed and trending |
 | **One library on several devices** | Optional: connect the apps to your own TubeHaus server | Export and import a file | Export and import a file |
 | **SponsorBlock and DeArrow** | Both built in | Both built in | Not in the official app (the Tubular fork has SponsorBlock) |
 | **On a TV** | Made for the remote: a TV layout with arrow-key navigation | No TV version | Works, but made for phones |
@@ -786,7 +786,7 @@ YouTube changes things often. If videos suddenly stop playing, `docker compose p
 
 | Volume | Contents | Needed? |
 |---|---|---|
-| `tubehaus-data` | your library: subscriptions, history, resume points, playlists (`ytlib.json`), subtitle cache | **yes** |
+| `tubehaus-data` | your library: subscriptions, history, resume points, playlists (`ytlib.json`), recommendation scores (`shorts.json`), subtitle cache | **yes** |
 | `warp-data` | the WARP registration; a new one is created if it's missing | no |
 | `caddy-data` | HTTPS certificates; Caddy gets new ones if it's missing | no |
 
@@ -910,14 +910,14 @@ No, not since 1.6: the server asks YouTube itself. It answers in Invidious' API 
 <details>
 <summary><b>Where does the content come from? Does it store videos?</b></summary>
 
-Everything comes from YouTube. Nothing is stored except your library (subscriptions, history, playlists) and short-lived files for offline downloads.
+Everything comes from YouTube. Nothing is stored except your library (subscriptions, history, playlists), the recommendation scores if you use them, and short-lived files for offline downloads.
 
 </details>
 
 <details>
 <summary><b>Is there a recommendation algorithm?</b></summary>
 
-For Shorts, yes, and it runs entirely on your server (see *Shorts that learn* above). For regular videos you get your subscriptions feed, trending and topic pages, and YouTube's related list for each video. Nothing is learned by Google, since no Google account is involved.
+For Shorts, yes, and it runs entirely on your server (see *Shorts that learn* above). For regular videos you get your subscriptions feed, trending and topic pages, and YouTube's related list for each video by default. With *Personal recommendations* switched on in Settings → Home, your own server orders Home by the channel and topic scores it learned for your account. The switch is off by default and is per account; public instances and guests never learn, and you can reset the scores any time. Nothing is learned by Google, since no Google account is involved.
 
 </details>
 
@@ -979,7 +979,7 @@ Set `TUBEHAUS_PUBLIC=1` in `.env` (or `HT_PUBLIC_MODE=1` for a manual install). 
 
 - **Every visitor's library lives in their own browser.** The server stores nothing about its visitors, and visitors never see each other's data. A note in Settings tells them to export a backup now and then
 - **The server only does stateless work:** fetching feeds for the channels a browser sends, parsing imports and converting exports, and playing video
-- **Switched off:** send to TV and server-side downloads (they would be shared between strangers), and Shorts recommendations don't learn
+- **Switched off:** send to TV and server-side downloads (they would be shared between strangers), and recommendations don't learn (Shorts or Home)
 
 **Handling a crowd.** TubeHaus protects itself, and your YouTube access, when many people show up at once:
 
@@ -1126,6 +1126,7 @@ Each section starts with a `# ---------- ... ----------` comment; search for it 
 | `library` | Subscriptions, history, resume points, playlists (JSON files in `HT_STATE`) |
 | `import / export` | Getting your data in and out |
 | `Shorts recommendations` | Shorts ranked from what you watched, learned on this server only |
+| `Home recommendations` | Home ordered by an account's own scores, opt-in, learned on this server only |
 | `high-quality offline save` | Downloads 720p+ video and audio separately and merges them with ffmpeg |
 | `"send to TV"` | Screens long-poll for commands, a phone posts them |
 | `live captions` | whisper.cpp transcription of live streams |
@@ -1177,7 +1178,7 @@ This is the long version: what YouTube does to players that aren't its own, and 
 17. [The players, and why nothing is transcoded](#17-the-players-and-why-nothing-is-transcoded)
 18. [One file from two streams, without ffmpeg](#18-one-file-from-two-streams-without-ffmpeg)
 19. [Casting without Google's SDK](#19-casting-without-googles-sdk)
-20. [Recommendations that never leave the device](#20-recommendations-that-never-leave-the-device)
+20. [Recommendations without a cloud](#20-recommendations-without-a-cloud)
 21. [Knowing when it breaks](#21-knowing-when-it-breaks)
 22. [What doesn't work, honestly](#22-what-doesnt-work-honestly)
 
@@ -1559,14 +1560,14 @@ Casting usually means Google's Cast SDK (Android-only, closed-source, tied to Pl
 
 The casting code became its own library, [Castwire](https://github.com/biolend83/castwire), tested on real Google TVs.
 
-### 20. Recommendations that never leave the device
+### 20. Recommendations without a cloud
 
-The apps' Home feed and the server's Shorts are **learned locally**. There's no model in the cloud, and nothing is sent anywhere:
+The apps learn their Home feed **on the device**. The server learns Shorts and, when an account switches on *Personal recommendations*, Home in the web app. There's no model in the cloud. To find candidates the server asks YouTube, without an account: it searches for a few of your top topics and fetches the related list of what you watched last and the feeds of channels you like. The profile itself never leaves your server, and nothing goes to anyone else:
 
 - Each video you watch adds to a score for its **channel** and for each meaningful **word** of its title and keywords (split per language, so Korean, Japanese and English titles all work).
-- The weight depends on what you did: how much of it you watched, whether you looped it, liked or disliked it, hid it, or swiped away in two seconds. Time of day counts too, so what you watch in the evening shapes the evening's feed.
+- The weight depends on what you did: how much of it you watched, whether you looped it, liked or disliked it, hid it (apps), or swiped away in two seconds. In the apps time of day counts too, so what you watch in the evening shapes the evening's feed.
 - The feed mixes YouTube's related videos and your subscriptions' new uploads, ranked by those scores. Every fourth Short is deliberately something new, so the feed doesn't close in on itself.
-- The scores are a small file on the device (or your server, for Shorts). You can turn learning off and keep your history, or reset it.
+- The scores are a small file on the device, or on your server: `STATE/users/<name>/shorts.json` per account, or one `STATE/shorts.json` for the household on a server without accounts. *Learn from what I watch* turns learning off and keeps your history; *Reset recommendations* clears the scores on all of the account's devices. Regular videos are learned only from a signal the web app sends once per viewing, never from saved positions.
 
 ### 21. Knowing when it breaks
 
@@ -1734,6 +1735,11 @@ reached from the internet, put a login in front of it:
 A **public instance** (`HT_PUBLIC_MODE=1`) keeps every visitor's library in their own browser, and
 the server refuses the library, download and casting calls entirely. With `HT_ACCOUNTS=1`, people
 sign up with a user name and password before they can use it at all.
+
+**Recommendation scores** live per account in `STATE/users/<name>/shorts.json`, or in one shared
+`shorts.json` on a server without accounts. Whoever runs the server can read them, like the library.
+Public instances and guests store none. Deleting an account leaves its folder in place until it is
+removed by hand.
 
 ### What the server does to protect you
 

@@ -448,6 +448,10 @@ class H(BaseHTTPRequestHandler):
             return
         if p.endswith("/yt/shorts/next"):
             return self.send(200, shorts_next(self.qs()))
+        if p.endswith("/yt/home"):                   # Home ordered by the account's own scores (opt-in, home_rec)
+            return self.send(*home_next(self.qs()))
+        if p.endswith("/yt/rec"):
+            return self.send(*rec_get())
         if p.endswith("/yt/heat"):
             d = heat_page(self.qs())
             return self.send(400 if d.get("error") else 200, d)
@@ -687,8 +691,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(*ytlib_import(body))
         if p.endswith("/yt/shorts/sig"):
             return self.send(*shorts_signal(body))
+        if p.endswith("/yt/rec/sig"):
+            return self.send(*rec_signal(body))
+        if p.endswith("/yt/rec/reset"):
+            return self.send(*rec_reset())
+        if p.endswith("/yt/rec/merge"):                # what an app learned before it synced (opt-in, home_rec)
+            return self.send(*rec_merge(body))
+        if p.endswith("/yt/rec"):
+            return self.send(*rec_set(body))
         if p.endswith("/yt/shorts/reset"):
-            return self.send(*shorts_reset())
+            return self.send(*rec_reset())
         if p.endswith("/yt/tr"):                     # titles in the viewer's language (Settings -> Translate titles)
             return self.send(*titles_tr(body))
         if "/yt/" in p and "/api/p/" in p:

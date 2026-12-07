@@ -199,8 +199,8 @@ def _take_shared_library(user):
     """switching a server that was used without accounts: its library becomes the first account's"""
     if PUBLIC_MODE:
         return
-    for src, dst in ((YTLIB, _ytlib_file(user)), (SHORTS, _shorts_file(user))):
-        if os.path.exists(src) and not os.path.exists(dst):
-            with yt_lock:
+    for src, dst, lk in ((YTLIB, _ytlib_file(user), yt_lock), (SHORTS, _shorts_file(user), sh_lock)):
+        with lk:
+            if os.path.exists(src) and not os.path.exists(dst):
                 jsave(dst, jload(src, {}))
     log("auth", "first account: took over the shared library", every=0)

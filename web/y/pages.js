@@ -5,6 +5,8 @@ import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
 import { bgFallback } from "./avatars.js";
 import { LOCAL_SORTS, viewLimit, refineSearch, searchSourceSort } from "./search-filters.js";
+import { musicFilter, homeMusicFilter, withTimeout, serverHomeUsable, recRestart } from "./homerec.js";
+import { watchState } from "./watch.js";
 
 const grid = (cls = "") => `<div class="vgrid ${cls}"></div>`;
 const spinner = `<div class="loading"><div class="spinner"></div></div>`;
@@ -95,7 +97,7 @@ export async function home(page, m, alive) {
 
 // the logo on Home: Home again with fresh videos, as on YouTube (the old ones stay until the new ones are in)
 export function refreshHome() {
-  for (const k of ["/yt/feed", "/yt/hist", "/yt/topic", "/trending", "/api/v1/search?"]) dropCache(k);
+  for (const k of ["/yt/feed", "/yt/hist", "/yt/topic", "/yt/home", "/trending", "/api/v1/search?"]) dropCache(k);
   return refresh();
 }
 
@@ -136,10 +138,6 @@ export async function topicShelves(box, key, alive) {
   return true;
 }
 
-// a song rather than a video: a "- Topic" or VEVO channel, or a title that says it is one
-const MUSIC_TITLE = /official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm\/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio\]|뮤직\s*비디오|[[(]가사|歌詞|リリック/i;
-const isMusic = (v) => / - Topic$/.test(v.author) || /vevo/i.test(v.author) || /vevo/i.test(v.authorId) || MUSIC_TITLE.test(v.title);
-
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
@@ -147,6 +145,19 @@ function shuffle(a) {
 
 async function homeMix() {
   const S = settings, wantRel = S.homeRelated !== false, wantTrend = S.homeTrending !== false;
+  // the account's own order from this server, when switched on for it (#267); anything else: the mix below
+  if (!PUBLIC && state.lib.rec?.learn && state.lib.rec?.home) {
+    const r = await withTimeout(lib(`home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
+      { quiet: true, ttl: 120000 }), 2500);
+    if (serverHomeUsable(r)) {
+      let items = remember(r.items.map((x) => normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb })));
+      if (S.homeMusic === false) {
+        const f = await withTimeout(lib("feed", { ttl: 120000 }), 2500);   // most often in the cache already
+        items = homeMusicFilter(items, f?.items && feedNorm(f.items.filter((x) => !x.short)));
+      }
+      return items;
+    }
+  }
   const trendP = wantTrend ? api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 }).catch(() => []) : Promise.resolve([]);
   const [feed, hist] = await Promise.allSettled([
     lib("feed", { ttl: 120000 }),
@@ -173,13 +184,8 @@ async function homeMix() {
     shuffle(norm(trendVal || [])),
     feedItems.filter((v) => Date.now() / 1000 - v.published >= 7 * 86400),
   ].map((p) => p.filter((v) => !watched.has(v.id)));
-  if (S.homeMusic === false) {
-    // a channel whose recent uploads are mostly songs is a music channel: its other videos go too
-    const by = new Map();
-    for (const v of feedItems) { const c = by.get(v.authorId) || [0, 0]; c[0]++; if (isMusic(v)) c[1]++; by.set(v.authorId, c); }
-    const musicCh = new Set([...by].filter(([, [n, m]]) => n >= 3 && m / n >= 0.6).map(([id]) => id));
-    pools.forEach((p, k) => { pools[k] = p.filter((v) => !isMusic(v) && !musicCh.has(v.authorId)); });
-  }
+  // a channel whose recent uploads are mostly songs is a music channel: its other videos go too
+  if (S.homeMusic === false) pools.forEach((p, k) => { pools[k] = musicFilter(p, feedItems); });
   const out = [], seen = new Set();
   let added = true;
   while (added) {
@@ -720,7 +726,7 @@ export async function history(page, m, alive) {
   page.innerHTML = `<div class="histpage"><div class="hist-main" data-ctx="hist"><h2>${$t("시청 기록")}</h2><div class="results"></div></div>
     <aside class="hist-side"><form class="hs">${icon("search")}<input placeholder="${$t("시청 기록 검색")}"></form>
       <button class="side-btn clear">${$t("{0} 모든 시청 기록 지우기", icon("trash"))}</button>
-      <button class="side-btn shreset">${$t("{0} Shorts 추천 초기화", icon("shorts"))}</button></aside></div>`;
+      <button class="side-btn shreset">${$t("{0} 추천 초기화", icon("shorts"))}</button></aside></div>`;
   const box = $(".results", page);
   let off = 0, q = "";
   const groupName = (at) => {
@@ -754,9 +760,11 @@ export async function history(page, m, alive) {
     restart();
   };
   $(".shreset", page).onclick = async () => {
-    if (!(await confirmDialog($t("Shorts 추천을 처음부터 다시 배울까요?"), $t("{0} Shorts 추천 초기화", "").trim()))) return;
-    await lib("shorts/reset", { method: "POST", body: {} });
-    toast($t("Shorts 추천을 초기화했어요"));
+    if (!(await confirmDialog($t("추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요"), $t("{0} 추천 초기화", "").trim()))) return;
+    await lib("rec/reset", { method: "POST", body: {} });
+    recRestart(watchState, Date.now());   // what plays now counts from here on
+    dropCache("/yt/home");
+    toast($t("추천을 초기화했어요"));
   };
 }
 
@@ -854,6 +862,51 @@ export function hashtag(page, m) {
 }
 
 // ---------------------------------------------------------------- settings
+// the account's recommendation switches (#267): kept on this server for the account, so not in settings
+// (those are per device). Only when the server says it has them (state.lib.rec), never on public instances
+function recSettings(page) {
+  state.libReady.then(() => {
+    if (PUBLIC || !state.lib.rec) return;
+    const box = $("#sx-home .sx-rows", page);
+    if (!box) return;
+    const sw = (k, label, s) => `<label class="sx-row"><span class="sx-tx"><b>${label}</b><small>${s}</small></span><input type="checkbox" class="sw" data-rec="${k}"></label>`;
+    box.insertAdjacentHTML("beforeend", `
+      ${sw("learn", $t("보는 영상에서 배우기"), $t("취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요"))}
+      ${sw("home", $t("맞춤 추천"), $t("일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요"))}
+      <div class="sx-row"><span class="sx-tx"><b data-recn hidden></b></span><button class="pill ghost" data-recreset>${$t("추천 초기화")}</button></div>
+      ${settings.calm ? `<p class="sx-note">${$t("차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요")}</p>` : ""}`);
+    const learn = $('[data-rec="learn"]', box), home = $('[data-rec="home"]', box), n = $("[data-recn]", box);
+    const paint = () => {
+      learn.checked = !!state.lib.rec.learn;
+      home.checked = !!state.lib.rec.home;
+      home.disabled = !learn.checked;
+    };
+    const count = () => lib("rec", { quiet: true }).then((r) => {
+      n.textContent = $t("학습한 내용: 채널 {0}개 · 주제 {1}개", r.learned?.channels || 0, r.learned?.keywords || 0);
+      n.hidden = false;
+    }, () => { n.hidden = true; });
+    paint();
+    count();
+    for (const c of [learn, home]) c.addEventListener("change", async () => {
+      const k = c.dataset.rec;
+      try {
+        const r = await lib("rec", { method: "POST", body: { [k]: c.checked } });
+        state.lib.rec = { learn: !!r.learn, home: !!r.home };
+        dropCache("/yt/home");
+      } catch (e) { toast(e.message); }
+      paint();
+    });
+    $("[data-recreset]", box).onclick = async () => {
+      if (!(await confirmDialog($t("추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요"), $t("추천 초기화")))) return;
+      try { await lib("rec/reset", { method: "POST", body: {} }); } catch (e) { return toast(e.message); }
+      recRestart(watchState, Date.now());   // what plays now counts from here on
+      dropCache("/yt/home");
+      toast($t("추천을 초기화했어요"));
+      count();
+    };
+  });
+}
+
 export function settingsPage(page) {
   const S = settings;
   const sub = (t) => (t ? `<small>${t}</small>` : "");
@@ -958,6 +1011,7 @@ export function settingsPage(page) {
     if (!SERVER_VERSION) return;
     $(".sx-main", page)?.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="${releaseUrl(SERVER_VERSION)}" target="_blank" rel="noopener">${esc($t("튜브하우스"))} v${esc(SERVER_VERSION)}</a>`);
   });
+  recSettings(page);
   let cur = "", raf = 0, held = 0;
   const nav = $(".sx-nav nav", page);
   const mark = (id) => {

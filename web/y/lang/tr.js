@@ -582,9 +582,6 @@ export default {
  "구독 (메뉴)": "Abonelikler",
  "예정된 라이브 방송이에요. {0} 시작해요": "Bu, planlanmış bir canlı yayın. {0} başlayacak",
  "곧 시작하는 라이브 방송이에요": "Bu canlı yayın birazdan başlıyor",
- "{0} Shorts 추천 초기화": "{0} Shorts önerilerini sıfırla",
- "Shorts 추천을 처음부터 다시 배울까요?": "Shorts zevkinizi baştan öğrenmek istiyor musunuz?",
- "Shorts 추천을 초기화했어요": "Shorts önerileri sıfırlandı",
  "{0} 파일에서 가져오기": "{0} Dosyadan içe aktar",
  "{0} 내보내기": "{0} Dışa aktar",
  "데이터 내보내기": "Verilerinizi dışa aktarın",
@@ -860,5 +857,15 @@ export default {
  "모르는 로그인이 있으면 모든 기기에서 로그아웃하고 비밀번호를 바꾸세요. 비밀번호를 아는 사람은 다시 로그인할 수 있어요": "Tanımadığın bir giriş görürsen her yerden çıkış yap ve şifreni değiştir. Şifreyi bilen herkes yeniden girebilir",
  "이 기기를 포함한 모든 기기, TV, 앱에서 로그아웃할까요?": "Bu cihaz dahil tüm cihazlardan, TV'lerden ve uygulamalardan çıkış yapılsın mı?",
  "모두 로그아웃": "Hepsinden çık",
- "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Bu kod başka bir ağda başlatıldı, bu yüzden yalnızca bağlantıyla izin verilemez. Cihazın ekranındaki kodu yaz"
+ "다른 네트워크에서 시작된 코드라서 링크만으로는 허용할 수 없어요. 기기 화면에 보이는 코드를 직접 입력하세요": "Bu kod başka bir ağda başlatıldı, bu yüzden yalnızca bağlantıyla izin verilemez. Cihazın ekranındaki kodu yaz",
+ "보는 영상에서 배우기": "İzlediklerimden öğren",
+ "취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요": "Zevkiniz yalnızca bu sunucuda tutulur. Kapalı: Shorts da öğrenmeyi bırakır",
+ "맞춤 추천": "Kişisel öneriler",
+ "일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Normal videolardan da öğrenir ve Ana sayfayı zevkinize göre sıralar. Bu kitaplığı kullanan tüm cihazlarda geçerlidir",
+ "학습한 내용: 채널 {0}개 · 주제 {1}개": "Öğrenilen: {0} kanal · {1} konu",
+ "추천 초기화": "Önerileri sıfırla",
+ "{0} 추천 초기화": "{0} Önerileri sıfırla",
+ "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Zevkiniz baştan öğrenilsin mi? Bu, bu kitaplığı kullanan tüm cihazlarda geçerlidir",
+ "추천을 초기화했어요": "Öneriler sıfırlandı",
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Sakin modda Ana sayfa yalnızca aboneliklerinizin yeni videolarını gösterir"
 };
