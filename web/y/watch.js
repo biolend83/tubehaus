@@ -5,6 +5,7 @@ import { loadPlaylist } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
 import { recOn, recTick, recDoneOnHide } from "./homerec.js";
+import { videoAspect } from "./video-aspect.js";
 
 const W = {
   id: null, info: null, v: null,        // now playing
@@ -331,6 +332,7 @@ export async function watch(page, m, alive) {
     if (info.error) { player.showErr(info.error); return; }
   }
   W.info = info;
+  $(".watch", page).style.setProperty("--ar", videoAspect(info));   // a wide film: no black bars (#327)
   W.v = remember([normVideo(info)])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
   W.related = norm(info.recommendedVideos || []);
