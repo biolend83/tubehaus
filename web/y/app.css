@@ -730,6 +730,9 @@ body[data-route="shorts"] { overflow: hidden; }
 .b-set { position: relative; }
 .b-set[data-hd="HD"]::after, .b-set[data-hd="4K"]::after, .b-set[data-hd="8K"]::after { content: attr(data-hd); position: absolute; right: 7px; top: 9px; background: #f00; color: #fff; font-size: 8px; font-weight: 700; padding: 0 2px; border-radius: 2px; line-height: 11px; }
 .ytp.live .b-auto, .ytp.live .ytp-chap { display: none !important; }
+/* like / dislike: in fullscreen only, filled once pressed (#329); not where the bar has no room left for them */
+.ytp:not(.fs) :is(.b-like, .b-dis), .ytp:not(.vote) :is(.b-like, .b-dis) { display: none !important; }
+@container (max-width: 700px) { .ytp :is(.b-like, .b-dis) { display: none !important; } }
 .ytp-bar button[title]:hover::before { content: attr(title); position: absolute; bottom: 64px; background: rgba(28,28,28,.9); color: #fff; padding: 5px 9px; border-radius: 2px; font-size: 13px; white-space: nowrap; pointer-events: none; }
 .ytp-bar button { position: relative; }
 .ytp-r button[title]:last-child:hover::before { right: 4px; }
@@ -984,8 +987,8 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 html { scrollbar-color: var(--chip-h) transparent; }
 /* menu icons carry both shapes: outlined, filled for the page you are on */
 .ic.duo .f { display: none; }
-.act > .ic.duo .o { display: none; }
-.act > .ic.duo .f { display: inline; }
+.act > .ic.duo .o, .ytp-bar .on > .ic.duo .o { display: none; }
+.act > .ic.duo .f, .ytp-bar .on > .ic.duo .f { display: inline; }
 ::selection { background: var(--acc-soft); }
 
 /* header: see-through glass, a big pill search box */

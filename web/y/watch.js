@@ -8,6 +8,7 @@ import { recOn, recTick, recDoneOnHide } from "./homerec.js";
 
 const W = {
   id: null, info: null, v: null,        // now playing
+  vote: "",                             // its like / dislike: "likes" | "dislikes" | ""
   pl: null, plIndex: 0,                 // playlist context
   related: [],
   sentMeta: false,
@@ -157,6 +158,28 @@ player.on.mini = () => {
   else if (player.mode === "mini") expandMini();
 };
 player.on.ambient = () => $("#ambient")?.classList.toggle("off", !settings.ambient);
+
+// ---------------------------------------------------------------- like / dislike
+// the buttons under the video and the ones in the player's bar (fullscreen, #329) both come here
+const libVote = (id) => (inList("likes", id) ? "likes" : inList("dislikes", id) ? "dislikes" : "");
+function showVote() {
+  $(".w-info .like")?.classList.toggle("on", W.vote === "likes");
+  $(".w-info .dislike")?.classList.toggle("on", W.vote === "dislikes");
+  player.setVote(W.vote);
+}
+let voteN = 0;
+function vote(v, list) {
+  const on = W.vote !== list, other = list === "likes" ? "dislikes" : "likes", n = ++voteN;
+  if (on && W.vote === other) setList(other, v, false, true);
+  W.vote = on ? list : "";
+  showVote();
+  // not saved (the toast says why): back to what the library has, unless another video or a newer click came since
+  setList(list, v, on, list === "dislikes").then((ok) => {
+    if (!ok && n === voteN && W.id === v.id) { W.vote = libVote(v.id); showVote(); }
+  });
+}
+// the bar's buttons show W.vote, so they vote for W.v (the player may still be loading it)
+player.on.vote = (list) => { if (W.v && player.mode !== "shorts") vote(W.v, list); };
 function goWatch(href) {
   if (state.route === "watch") navigate(href, { replace: false });
   else if (player.mode === "mini") { navigate(href); }
@@ -262,6 +285,7 @@ export async function watch(page, m, alive) {
     W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false;
     W.sigId = id; W.sigT = 0; W.sigAt = Date.now(); W.sigSent = false; W.sigOn = recOn(state.lib.rec);
     player.next = null; player.hasPrev = false;
+    W.vote = ""; player.setVote(null);
     try {
       // the full answer when it is here already (prefetched); else the quick one, so the video starts about half
       // a second sooner, and the related videos and subscriber count are filled in when the full one arrives
@@ -364,6 +388,11 @@ export async function watch(page, m, alive) {
     const nx = nextItem();
     if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
   }).catch(() => { });
+  // like / dislike as the library has it (it can still be on its way when the app opened on this video)
+  await state.libReady;
+  if (!alive()) return;
+  W.vote = libVote(id);
+  player.setVote(W.vote);
   // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
   if (document.documentElement.classList.contains("tv")) {
     const nx = nextItem();
@@ -410,7 +439,7 @@ function renderInfo(page, info) {
   const box = $(".w-info", page);
   const v = W.v;
   const av = pickThumb(info.authorThumbnails, 88);
-  const liked = inList("likes", v.id), disliked = inList("dislikes", v.id);
+  const liked = W.vote === "likes", disliked = W.vote === "dislikes";
   const pub = epoch(info.published) ? new Date(epoch(info.published) * 1000) : null;
   const hashtags = (info.keywords || []).slice(0, 3);
   box.innerHTML = `
@@ -458,19 +487,8 @@ function renderInfo(page, info) {
     if (e.target.closest(".transcript")) { openPanel("transcript"); return; }
     if (desc.classList.contains("collapsed")) desc.classList.remove("collapsed");
   });
-  const likeB = $(".like", box), disB = $(".dislike", box);
-  likeB.onclick = () => {
-    const on = !likeB.classList.contains("on");
-    likeB.classList.toggle("on", on);
-    if (on && disB.classList.contains("on")) { disB.classList.remove("on"); setList("dislikes", v, false, true); }
-    setList("likes", v, on);
-  };
-  disB.onclick = () => {
-    const on = !disB.classList.contains("on");
-    disB.classList.toggle("on", on);
-    if (on && likeB.classList.contains("on")) { likeB.classList.remove("on"); setList("likes", v, false, true); }
-    setList("dislikes", v, on, true);
-  };
+  $(".like", box).onclick = () => vote(v, "likes");
+  $(".dislike", box).onclick = () => vote(v, "dislikes");
   $(".share", box).onclick = () => shareDialog(v);
   $(".cast", box).onclick = (e) => { const btn = e.currentTarget; import("./cast.js").then((m) => m.castTo(v, btn)); };
   const pty = $(".party", box);

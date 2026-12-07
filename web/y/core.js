@@ -81,6 +81,7 @@ export async function setList(list, v, on, quiet) {
       const name = list === "wl" ? $t("나중에 볼 동영상") : list === "likes" ? $t("좋아요 표시한 동영상") : state.lib.playlists[list]?.title;
       if (list !== "dislikes") toast(on ? `${$t("{0}에 저장됨", name)}` : `${$t("{0}에서 삭제됨", name)}`);
     }
+    return true;
   } catch (e) { toast(e.message); }
 }
 
