@@ -155,14 +155,27 @@ private fun lockup(v: JsonElement): Item? {
         )
     }
     // playlists, mixes, albums, podcasts: all open as a playlist
+    val kind = listKind(id, type)
     return Playlist(
         id = id, title = title,
         thumb = bestImage(image),
         countText = badgeText,
-        author = rows?.firstOrNull()?.firstOrNull() ?: "",
+        // a Mix has no owner: its first row only says "Playlist"
+        author = if (kind == Playlist.Kind.MIX) "" else rows?.firstOrNull()?.firstOrNull() ?: "",
         // a Mix starts from a video: the one a tap on it plays
         seed = if (id.startsWith("RD")) v.at("rendererContext.commandContext.onTap.innertubeCommand.watchEndpoint.videoId").str ?: "" else "",
+        kind = kind,
     )
+}
+
+/**
+ * An album ("OLAK…", or what YouTube types as one), a Mix ("RD…" made from a video, a channel or a genre;
+ * "RDCLAK…" are YouTube Music's own playlists), else a playlist.
+ */
+internal fun listKind(id: String, type: String = ""): Playlist.Kind = when {
+    type == "LOCKUP_CONTENT_TYPE_ALBUM" || id.startsWith("OLAK") -> Playlist.Kind.ALBUM
+    id.startsWith("RD") && !id.startsWith("RDCLAK") -> Playlist.Kind.MIX
+    else -> Playlist.Kind.PLAYLIST
 }
 
 private fun shortsLockup(v: JsonElement): Video? {
@@ -191,6 +204,7 @@ private fun playlistRenderer(v: JsonElement): Playlist? {
         v.at("videoCountText").text ?: v.at("videoCount").str ?: "",
         v.at("shortBylineText").text ?: v.at("longBylineText").text ?: "",
         seed = if (id.startsWith("RD")) v.at("navigationEndpoint.watchEndpoint.videoId").str ?: "" else "",
+        kind = listKind(id),
     )
 }
 

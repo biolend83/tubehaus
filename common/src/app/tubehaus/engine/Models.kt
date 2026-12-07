@@ -40,7 +40,11 @@ data class Playlist(
     val author: String = "",
     /** a Mix (id "RD…"): the video YouTube makes it from, which it needs to list the Mix (YouTube.playlist) */
     val seed: String = "",
-) : Item
+    /** what YouTube calls it, for its label (#328): a Mix and an album open like any playlist */
+    val kind: Kind = Kind.PLAYLIST,
+) : Item {
+    enum class Kind { PLAYLIST, MIX, ALBUM }
+}
 
 data class Page<T>(val items: List<T>, val next: String? = null)
 
