@@ -716,6 +716,14 @@ private fun SettingsRows(
                 }
             }
         }
+        // the highlight is jumped to, never skipped: only shown or not (#350)
+        r.row("integrations", tr("Jump to the highlight") + " SponsorBlock highlight") {
+            Box(Modifier.padding(start = 24.dp).alpha(if (s.sponsor) 1f else 0.4f)) {
+                Toggle(tr("Jump to the highlight"), "", SponsorBlock.HIGHLIGHT !in s.sponsorIgnore, enabled = s.sponsor) { b ->
+                    set { it.copy(sponsorIgnore = if (b) it.sponsorIgnore - SponsorBlock.HIGHLIGHT else (it.sponsorIgnore + SponsorBlock.HIGHLIGHT).distinct()) }
+                }
+            }
+        }
         r.group("integrations", tr("Titles and votes"))
         // DeArrow: no clickbait; its thumbnails can be switched off on their own
         r.row("integrations", "DeArrow clickbait " + tr("Titles and thumbnails people chose instead of clickbait (dearrow.ajay.app). Only 4 characters of a hash are sent, not the video")) {
