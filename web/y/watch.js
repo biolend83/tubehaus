@@ -1,6 +1,6 @@
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName } from "./util.js";
-import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
+import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -12,6 +12,7 @@ const W = {
   vote: "",                             // its like / dislike: "likes" | "dislikes" | ""
   pl: null, plIndex: 0,                 // playlist context
   related: [],
+  lists: [], relMore: null, relSeq: 0,  // mixes, albums and playlists beside the related videos; the token of their next page
   sentMeta: false,
   lastSave: 0,
   unwatchedAt: null,
@@ -258,6 +259,7 @@ export async function watch(page, m, alive) {
   if (!id || !/^[\w-]{11}$/.test(id)) return navigate("/", { replace: true });
   const listId = sp.get("list");
   const index = Math.max(1, +sp.get("index") || 1) - 1;
+  const seed = sp.has("index") ? "" : id;     // a mix opened from its first video (the related list's links)
   const tParam = sp.get("t") ? parseT(sp.get("t").replace(/s$/, "")) : null;
   mini().classList.remove("show");
   player.root.classList.remove("mini", "shorts");
@@ -309,7 +311,7 @@ export async function watch(page, m, alive) {
       // rest; the next one starts after a moment (#138)
       if (listId && !up && !soon && e.status !== 500 && e.status !== 502) {      // not when the server or YouTube is down
         let pl = null;
-        try { pl = listId === "QUEUE" ? { id: "QUEUE", videos: queue.get().map(normVideo) } : await loadPlaylist(listId); } catch { }
+        try { pl = listId === "QUEUE" ? { id: "QUEUE", videos: queue.get().map(normVideo) } : await loadPlaylist(listId, seed); } catch { }
         if (!alive()) return;
         const at = pl ? pl.videos.findIndex((x) => x.id === id) : -1;
         const i = (at >= 0 ? at : index) + 1;
@@ -336,13 +338,14 @@ export async function watch(page, m, alive) {
   W.v = remember([normVideo(info)])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
   W.related = norm(info.recommendedVideos || []);
+  W.lists = info.recommendedLists || []; W.relMore = info.relatedContinuation;
   document.title = info.title + " - " + siteName();
 
   // playlist context
   W.pl = null;
   queue.started(W.v, listId === "QUEUE");
   if (listId) {
-    try { W.pl = await loadPlaylist(listId); } catch { }
+    try { W.pl = await loadPlaylist(listId, seed); } catch { }
     if (W.pl) {
       let i = W.pl.videos.findIndex((x) => x.id === id);
       if (i < 0) i = Math.min(index, W.pl.videos.length - 1);
@@ -381,6 +384,7 @@ export async function watch(page, m, alive) {
     if (!alive() || W.id !== id || !f || f.error) return;
     W.info = f;
     W.related = norm(f.recommendedVideos || []);
+    W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
     player.next = nextItem()?.v || null;
     player.setIcons();
@@ -540,9 +544,46 @@ function renderRelated(page) {
   if (settings.calm) { box.innerHTML = ""; return; }
   const chips = [...new Set([$t("전체"), W.info.author, $t("관련 콘텐츠")])];
   box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` +
-    W.related.map((v) => card(v, "compact")).join("");
+    relatedCards(W.related, W.lists);
   box.querySelector(".autosw input").onchange = (e) => { settings.autoplay = e.target.checked; player.setIcons(); };
   fillProgress(box);
+  // the next pages as the list scrolls into view (most mixes and playlists come there); autoplay keeps to the first
+  const seq = ++W.relSeq, id = W.id;
+  let tok = W.relMore;
+  box.parentElement.querySelectorAll(":scope > .sentinel").forEach((s) => s.remove());
+  if (tok) infinite(box, async () => {
+    if (seq !== W.relSeq) return false;
+    const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 600000 });
+    if (seq !== W.relSeq) return false;
+    const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
+    box.insertAdjacentHTML("beforeend", relatedCards(norm(r.recommendedVideos || []), r.recommendedLists || [], seen));
+    fillProgress(box);
+    tok = r.continuation;
+    return !!tok;
+  });
+}
+
+// the related videos with the mixes, albums and playlists where YouTube puts them (index: after that many videos)
+function relatedCards(videos, lists, seen = new Set()) {
+  let out = "", i = 0;
+  const one = (key, html) => { if (seen.has(key)) return; seen.add(key); out += html; };
+  videos.forEach((v, n) => {
+    for (; i < lists.length && lists[i].index <= n; i++) one(lists[i].playlistId, listCard(lists[i]));
+    one(v.id, card(v, "compact"));
+  });
+  for (; i < lists.length; i++) one(lists[i].playlistId, listCard(lists[i]));
+  return out;
+}
+
+// a mix plays from its first video with its list beside it; an album or a playlist opens on its page
+function listCard(p) {
+  const mix = p.kind === "mix";
+  if (!p.playlistId || (mix && !/^[\w-]{11}$/.test(p.seed || ""))) return "";
+  const href = mix ? `/watch?v=${p.seed}&list=${encodeURIComponent(p.playlistId)}` : `/playlist?list=${encodeURIComponent(p.playlistId)}`;
+  const img = p.playlistThumbnail ? p.playlistThumbnail.replace(/^https?:\/\/[^/]+(?=\/vi\/)/, "") : mix ? thumb(p.seed) : "";
+  const kind = mix ? $t("믹스") : p.kind === "album" ? $t("음반") : $t("플레이리스트");
+  return `<div class="card compact pl" data-list="${esc(p.playlistId)}"><a href="${esc(href)}" data-nav class="th stack">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ""}<span class="dur">${!mix && p.videoCount ? $t("{0}동영상 {1}개", icon("playlists"), +p.videoCount) : icon("playlists") + esc(kind)}</span></a>
+    <div class="tx"><a href="${esc(href)}" data-nav class="t" title="${esc(p.title)}">${esc(p.title)}</a><span class="by">${esc([p.author, kind].filter(Boolean).join(" • "))}</span>${mix ? "" : `<a href="${esc(href)}" data-nav class="s">${$t("전체 재생목록 보기")}</a>`}</div></div>`;
 }
 
 // the queue changed (Play next, Add to queue): the next-video button, and the queue's panel when it's showing, follow it

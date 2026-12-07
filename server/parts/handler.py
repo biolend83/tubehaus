@@ -559,7 +559,7 @@ class H(BaseHTTPRequestHandler):
             return self.stream()
         if p == "/companion/sabr":
             return self.sabr_stream()
-        if "/api/v1/videos/" in p:
+        if "/api/v1/videos/" in p and not p.endswith("/related"):
             return self.videos_api()
         if p.endswith("/latest_version"):
             return self.download()

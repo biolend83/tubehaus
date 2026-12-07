@@ -457,7 +457,7 @@ export async function channel(page, m, alive) {
 const fmtSubCount = (n) => (n == null ? "?" : fmtShort(+n));
 
 // ---------------------------------------------------------------- playlist
-export async function loadPlaylist(id) {
+export async function loadPlaylist(id, seed) {
   // WL / LL / my playlists (HP…) / YouTube playlists (PL…, RD… mixes)
   if (id === "WL" || id === "LL") {
     await state.libReady;
@@ -473,7 +473,9 @@ export async function loadPlaylist(id) {
     return { id, mine: true, title: p.title, author: $t("나"), updated: p.updated, videos: remember(p.items.map(normVideo)) };
   }
   if (/^RD/.test(id)) {
-    const p = await api(`/api/v1/mixes/${id}`, { ttl: 600000 });
+    // the video a mix (RDEM…, RDGMEM…) was last started from, so its later videos load the same mix, after a reload too
+    try { if (seed) sessionStorage.setItem("yt.mix." + id, seed); else seed = sessionStorage.getItem("yt.mix." + id); } catch { }
+    const p = await api(`/api/v1/mixes/${id}${seed ? `?seed=${seed}` : ""}`, { ttl: 600000 });
     return { id, title: p.title || $t("믹스"), author: "YouTube", videos: norm(p.videos || []) };
   }
   const p = await api(`/api/v1/playlists/${id}`, { ttl: 600000 });

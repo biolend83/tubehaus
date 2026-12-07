@@ -103,8 +103,9 @@ def _video(vid, title, author="", author_id="", length=0, views_text="", publish
             "liveNow": live, "isUpcoming": upcoming, "short": short, "authorThumbnails": avatar or []}
 
 
-def topic_item(kind, v):
-    """One item of a browse answer as Invidious would give it, or None (ads, channels, oddities)."""
+def topic_item(kind, v, lists=False):
+    """One item of a browse answer as Invidious would give it, or None (ads, channels, oddities).
+    lists: a video's related list, which also keeps albums and mixes, each with its "kind" (and a mix its "seed")"""
     if kind in ("videoRenderer", "gridVideoRenderer", "compactVideoRenderer"):
         vid = v.get("videoId")
         if not isinstance(vid, str) or not re.fullmatch(r"[\w-]{11}", vid):
@@ -150,14 +151,24 @@ def topic_item(kind, v):
             stats = rows[-1] if rows else []
             return _video(cid_, title, author, ids[0] if ids else "", _secs(badge), stats[0] if stats else "",
                           stats[1] if len(stats) > 1 else "", live, False, False, _thumbs(_dig(meta, "image", "decoratedAvatarViewModel", "avatar", "avatarViewModel", "image") or {}))
-        if ctype in ("LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_PODCAST") and re.fullmatch(r"(PL|OLAK|RDCLAK)[\w-]+", cid_):
+        # a mix next to a video: it plays from its first video, which YouTube names (RD + that video's id, or not)
+        seed = lists and re.fullmatch(r"RD[\w-]+", cid_) and not cid_.startswith("RDCLAK") and (
+            _dig(v, "rendererContext", "commandContext", "onTap", "innertubeCommand", "watchEndpoint", "videoId") or cid_[2:])
+        if ctype in ("LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_PODCAST") + (("LOCKUP_CONTENT_TYPE_ALBUM",) if lists else ()) and (
+                re.fullmatch(r"(PL|OLAK|RDCLAK)[\w-]+", cid_) or seed and re.fullmatch(r"[\w-]{11}", seed)):
             # a playlist (an album, a chart): it opens on the playlist page. Mixes ("stations") are left
-            # out: they are made for one listener on YouTube and don't open as a playlist
+            # out: they are made for one listener on YouTube and don't open as a playlist (except next to
+            # a video, where they open as a mix, /api/v1/mixes, as YouTube shows them there)
             th = _thumbs(_dig(v, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel", "image") or {})
             count = re.sub(r"\D", "", badge or "")
-            return {"type": "playlist", "playlistId": cid_, "title": title, "author": owner,
-                    "authorId": ids[0] if ids else "", "videoCount": int(count) if count else None,
-                    "playlistThumbnail": th[-1]["url"] if th else ""}
+            it = {"type": "playlist", "playlistId": cid_, "title": title, "author": owner,
+                  "authorId": ids[0] if ids else "", "videoCount": int(count) if count else None,
+                  "playlistThumbnail": th[-1]["url"] if th else ""}
+            if lists:
+                it["kind"] = "mix" if seed else "album" if ctype == "LOCKUP_CONTENT_TYPE_ALBUM" else "playlist"
+                if seed:
+                    it["seed"] = seed
+            return it
         return None
     if kind == "shortsLockupViewModel":
         vid = _dig(v, "onTap", "innertubeCommand", "reelWatchEndpoint", "videoId")

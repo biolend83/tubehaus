@@ -52,6 +52,8 @@ jobs:
 
       - name: Video aspect tests
         run: node tests/test_video_aspect.mjs
+      - name: Mix seed tests
+        run: node tests/test_mix_seed.mjs
 
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py

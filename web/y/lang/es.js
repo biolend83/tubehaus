@@ -867,5 +867,7 @@ export default {
  "{0} 추천 초기화": "{0} Restablecer recomendaciones",
  "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "¿Volver a aprender tus gustos desde cero? Se aplica en todos los dispositivos que usan esta biblioteca",
  "추천을 초기화했어요": "Recomendaciones restablecidas",
- "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "En el modo calma, Inicio solo muestra vídeos nuevos de tus suscripciones"
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "En el modo calma, Inicio solo muestra vídeos nuevos de tus suscripciones",
+ "음반": "Álbum",
+ "플레이리스트": "Lista"
 };

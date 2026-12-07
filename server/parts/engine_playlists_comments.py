@@ -48,8 +48,10 @@ def eng_playlist(plid, qs, hl, gl):
             "updated": 0, "isListed": True, "videos": videos}
 
 
-def eng_mix(mid, hl, gl):
-    vid = mid[2:] if len(mid) == 13 and VID_RE.fullmatch(mid[2:]) else mid[-11:]
+def eng_mix(mid, hl, gl, seed=""):
+    """/api/v1/mixes/<id>?seed=: a mix from the video it starts with: the one in RD<video>, else seed (other mixes,
+    RDEM…, RDGMEM…: the related list names it), else the end of the id as a guess (YouTube mostly answers that too)"""
+    vid = mid[2:] if len(mid) == 13 and VID_RE.fullmatch(mid[2:]) else seed if VID_RE.fullmatch(seed or "") else mid[-11:]
     body = {"playlistId": mid}
     if VID_RE.fullmatch(vid):
         body["videoId"] = vid

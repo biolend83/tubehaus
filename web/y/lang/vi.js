@@ -867,5 +867,7 @@ export default {
  "{0} 추천 초기화": "{0} Đặt lại gợi ý",
  "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Bắt đầu học lại sở thích của bạn từ đầu? Áp dụng trên mọi thiết bị dùng thư viện này",
  "추천을 초기화했어요": "Đã đặt lại gợi ý",
- "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Ở chế độ thư giãn, Trang chủ chỉ hiện video mới từ các kênh bạn đăng ký"
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Ở chế độ thư giãn, Trang chủ chỉ hiện video mới từ các kênh bạn đăng ký",
+ "음반": "Album",
+ "플레이리스트": "Danh sách phát"
 };

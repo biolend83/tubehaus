@@ -867,5 +867,7 @@ export default {
  "{0} 추천 초기화": "{0} Azzera i consigli",
  "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Ricominciare da zero a imparare i tuoi gusti? Vale su tutti i dispositivi che usano questa libreria",
  "추천을 초기화했어요": "Consigli azzerati",
- "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "In modalità tranquilla, la Home mostra solo i nuovi video delle tue iscrizioni"
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "In modalità tranquilla, la Home mostra solo i nuovi video delle tue iscrizioni",
+ "음반": "Album",
+ "플레이리스트": "Playlist"
 };

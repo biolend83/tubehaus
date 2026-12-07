@@ -867,5 +867,7 @@ export default {
  "{0} 추천 초기화": "{0} Empfehlungen zurücksetzen",
  "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Deinen Geschmack von vorn lernen? Das gilt auf allen Geräten, die diese Bibliothek nutzen",
  "추천을 초기화했어요": "Empfehlungen zurückgesetzt",
- "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Im Ruhemodus zeigt die Startseite nur neue Videos deiner Abos"
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Im Ruhemodus zeigt die Startseite nur neue Videos deiner Abos",
+ "음반": "Album",
+ "플레이리스트": "Playlist"
 };

@@ -867,5 +867,7 @@ export default {
  "{0} 추천 초기화": "{0} Atur ulang rekomendasi",
  "추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요": "Pelajari ulang selera Anda dari awal? Ini berlaku di semua perangkat yang memakai pustaka ini",
  "추천을 초기화했어요": "Rekomendasi diatur ulang",
- "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Dalam mode tenang, Beranda hanya menampilkan video baru dari langganan Anda"
+ "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Dalam mode tenang, Beranda hanya menampilkan video baru dari langganan Anda",
+ "음반": "Album",
+ "플레이리스트": "Playlist"
 };
