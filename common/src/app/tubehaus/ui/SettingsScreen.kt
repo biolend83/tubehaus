@@ -533,6 +533,10 @@ private fun SettingsRows(
             SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
         }
         r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
+        if (!app.platform.tv) r.row("player", tr("Progress line under the video") + " seek bar red line hidden controls") {
+            Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
+                progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
+        }
         if (android && !app.platform.tv) r.row("player", tr("Ambient mode")) {
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
             if (!app.platform.touch && !app.platform.tv)

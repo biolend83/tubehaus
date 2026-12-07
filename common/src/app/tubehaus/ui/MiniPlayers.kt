@@ -86,7 +86,8 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
         Column {
             val song = app.playback.song
             val open = { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+            // the video's shape as on the watch page: a wide film without black bars above and below (#327)
+            Box(Modifier.fillMaxWidth().aspectRatio(streamRatio(app.playback.stream)).background(Color.Black)) {
                 if (song != null && !app.playback.withVideo) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     SongCover(song, Modifier.fillMaxHeight(), round = 0)
                 }

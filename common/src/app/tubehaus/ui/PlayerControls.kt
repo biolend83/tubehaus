@@ -181,6 +181,13 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
 /** the speeds the player offers */
 val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
 
+/**
+ * The thin progress line under the video while its controls are hidden (#327): as set in Settings → Player, and
+ * by default ([on] null) only on touch screens, as YouTube's app; with a mouse it hides with the controls, as on
+ * YouTube's website (the pointer was off the video most of the time, so the line was always there).
+ */
+internal fun progressLine(on: Boolean?, touch: Boolean): Boolean = on ?: touch
+
 /** brightness the swipe works in (what the eye sees, gamma 2.2) and the screen's own value */
 private fun perceived(b: Float) = b.coerceIn(0f, 1f).toDouble().pow(1 / 2.2).toFloat()
 private fun actual(p: Float) = p.coerceIn(0f, 1f).toDouble().pow(2.2).toFloat().coerceAtLeast(0.004f)
@@ -651,8 +658,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             if (upNext != null) held = upNext
             held?.let { UpNextCard(app, it, fullscreen) }
         }
-        // a thin progress line while the controls are hidden (not in full screen)
-        if (!shown && !fullscreen && st.durationMs > 0 && st.playing) {
+        // a thin progress line while the controls are hidden (not in full screen); by default only on touch screens (#327)
+        if (!shown && !fullscreen && st.durationMs > 0 && st.playing && progressLine(prefs.progressLine, touch)) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF))) {
                 // live at the edge: full, as the seek bar shows it
                 val atEdge = app.playback.video?.live == true && st.durationMs - st.positionMs < 30_000

@@ -285,6 +285,9 @@ data class Settings(
     val noNeon: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
+    /** the thin progress line under the video while its controls are hidden; null is the default, on for a touch
+     *  screen (YouTube's app) and off with a mouse (YouTube's website) (ui/PlayerControls.kt progressLine, #327) */
+    val progressLine: Boolean? = null,
     /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
     val dearrow: Boolean = true,
     val dearrowThumbs: Boolean = true,
