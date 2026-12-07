@@ -18,6 +18,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -128,6 +129,8 @@ class Store(dir: Path) {
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
     /** the taste profiles not in use, by name ("" = the main one); the one in use is [taste] (see rec/Profiles) */
     val profiles = JsonFile(dir / "profiles.json", MapSerializer(String.serializer(), Taste.serializer()), emptyMap(), scope)
+    /** the main profile's own taste, put away while it uses the account's on the server (data/RecSync); null: none */
+    val ownTaste = JsonFile(dir / "taste-own.json", Taste.serializer().nullable, null, scope)
     /** changes for the connected server, kept on disk until it has them */
     val queue = JsonFile(dir / "sync-queue.json", ListSerializer(SyncOp.serializer()), emptyList(), scope)
     /** channel id -> its picture, for cards whose list came without one (see channelAvatar) */
@@ -140,7 +143,7 @@ class Store(dir: Path) {
     private val base = dir
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
-        queue to "sync-queue.json", stats to "stats.json", music to "music.json")
+        queue to "sync-queue.json", stats to "stats.json", music to "music.json", ownTaste to "taste-own.json")
     private fun folder(id: String) = base / "people" / id
 
     /**
@@ -192,7 +195,7 @@ class Store(dir: Path) {
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        stats.flushNow(); music.flushNow()
+        stats.flushNow(); music.flushNow(); ownTaste.flushNow()
     }
 
     companion object {
