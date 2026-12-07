@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -502,7 +500,7 @@ fun PlaylistsScreen(app: AppState) {
         add(Triple("likes", tr("Liked videos"), lib.likes))
         for ((id, pl) in lib.playlists.entries.sortedByDescending { it.value.updated }) add(Triple(id, pl.title, pl.items))
     }.filter { find.isBlank() || it.second.contains(find.trim(), ignoreCase = true) }
-    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+    LazyVerticalGrid(
         androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (app.desk) 220.dp else 150.dp),
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),

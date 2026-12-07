@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.layout
@@ -46,7 +45,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.draw.clip
-import app.tubehaus.rec.Learn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -182,6 +180,13 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
 
 /** the speeds the player offers */
 val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
+
+/**
+ * The thin progress line under the video while its controls are hidden (#327): as set in Settings → Player, and
+ * by default ([on] null) only on touch screens, as YouTube's app; with a mouse it hides with the controls, as on
+ * YouTube's website (the pointer was off the video most of the time, so the line was always there).
+ */
+internal fun progressLine(on: Boolean?, touch: Boolean): Boolean = on ?: touch
 
 /** brightness the swipe works in (what the eye sees, gamma 2.2) and the screen's own value */
 private fun perceived(b: Float) = b.coerceIn(0f, 1f).toDouble().pow(1 / 2.2).toFloat()
@@ -653,8 +658,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             if (upNext != null) held = upNext
             held?.let { UpNextCard(app, it, fullscreen) }
         }
-        // a thin progress line while the controls are hidden (not in full screen)
-        if (!shown && !fullscreen && st.durationMs > 0 && st.playing) {
+        // a thin progress line while the controls are hidden (not in full screen); by default only on touch screens (#327)
+        if (!shown && !fullscreen && st.durationMs > 0 && st.playing && progressLine(prefs.progressLine, touch)) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF))) {
                 // live at the edge: full, as the seek bar shows it
                 val atEdge = app.playback.video?.live == true && st.durationMs - st.positionMs < 30_000
@@ -752,23 +757,22 @@ private fun TouchOverlay(
 private fun FullscreenActions(app: AppState, poke: () -> Unit) {
     val v = app.playback.video ?: return
     val lib by app.store.lib.state.collectAsState()
-    val liked = lib.likes.any { it.id == v.id }
-    val disliked = v.id in lib.dislikes
     val saved = lib.wl.any { it.id == v.id }
     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Bar(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like")) {
-            app.store.setInList("likes", v, !liked)
-            if (!liked) Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0)
-            poke()
-        }
-        Bar(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike")) {
-            app.store.setInList("dislikes", v, !disliked)
-            if (!disliked) Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5)
-            poke()
-        }
+        VoteBars(app, v, poke)
         Bar(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved); poke() }
         Bar(Sym.Share.outline, tr("Share")) { app.share(v.title, app.videoLink(v.id)) }
     }
+}
+
+/** like and dislike over the video in full screen, filled while on: the same as the buttons under it */
+@Composable
+private fun VoteBars(app: AppState, v: Video, poke: () -> Unit = {}) {
+    val lib by app.store.lib.state.collectAsState()
+    val liked = lib.likes.any { it.id == v.id }
+    val disliked = v.id in lib.dislikes
+    Bar(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like")) { vote(app.store, v, like = true); poke() }
+    Bar(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike")) { vote(app.store, v, like = false); poke() }
 }
 
 /** brightness or volume while it is swiped: the number, a bar that fills upward, the icon */
@@ -938,6 +942,8 @@ private fun MouseOverlay(
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }
                 // the right-hand buttons: when the window is too narrow, the leftmost ones go into a ⋮ menu first
                 val right = mutableListOf<@Composable () -> Unit>()
+                // full screen: like and dislike without leaving it (#329)
+                if (fullscreen) app.playback.video?.let { v -> right += { VoteBars(app, v) } }
                 if (st.speed != 1f && !app.store.settings.value.btnSpeed) right += { Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp)) }
                 // the computer's own: speed, screenshot, picture, volume boost (each one switched on in Settings)

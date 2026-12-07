@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.SponsorBlock
+import app.tubehaus.engine.Music as MusicVideo
 import app.tubehaus.engine.Sys
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +11,8 @@ import app.tubehaus.engine.Chapter
 import app.tubehaus.engine.Storyboard
 import app.tubehaus.engine.chaptersIn
 import app.tubehaus.engine.Details
+import app.tubehaus.engine.Item
+import app.tubehaus.engine.Page
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
@@ -43,6 +46,12 @@ class Playback(private val app: AppState) {
     var stream by mutableStateOf<Stream?>(null)
         private set
     var details by mutableStateOf<Details?>(null)
+        private set
+    /**
+     * The related list, its first page from [details] and the next ones as its end comes into view (#328):
+     * YouTube puts most of its Mixes and playlists on the later pages. Up next stays with the first page.
+     */
+    var related by mutableStateOf<Pager<Item>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
     /** the error is YouTube's age check, which needs a signed-in account: the player offers YouTube instead */
@@ -120,6 +129,9 @@ class Playback(private val app: AppState) {
     private var radio = false
     /** "Watch video" in music: this song with its picture */
     var withVideo by mutableStateOf(false)
+    /** with [withVideo]: the song's own music video, when YouTube Music pairs one with it */
+    private var mvStream: Stream? = null
+    private var mvJob: kotlinx.coroutines.Job? = null
     /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
     var soundOnly by mutableStateOf(false)
         private set
@@ -336,6 +348,7 @@ class Playback(private val app: AppState) {
         store.setLastWasMusic(asSong)
         emitControls()
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
         countedStart = false
         video = v
@@ -356,7 +369,7 @@ class Playback(private val app: AppState) {
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
-        details = null
+        details = null; related = null
         error = null; errorAge = false; errorWall = false
         loading = true
         watchedMs = 0
@@ -378,6 +391,7 @@ class Playback(private val app: AppState) {
                 try {
                     val d = Infos.get(app.scope, v.id)
                     if (video?.id == v.id) {
+                        related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
                         details = d
                         // a video opened from a link or a notification knows only its id; if it then won't play,
                         // this is where its title and channel come from
@@ -466,7 +480,7 @@ class Playback(private val app: AppState) {
     }
 
     fun replay(posMs: Long, autoplay: Boolean = true) {
-        val s = stream ?: return
+        val s = (if (withVideo) mvStream else null) ?: stream ?: return
         endHandled = false
         start(s, posMs / 1000, autoplay)
     }
@@ -594,7 +608,7 @@ class Playback(private val app: AppState) {
         finishCurrent()
         job?.cancel()
         player.stop()
-        video = null; stream = null; details = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
+        video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
@@ -656,14 +670,14 @@ class Playback(private val app: AppState) {
 
     // ------------------------------------------------------------------ music
     /** plays [list] from [at] as music; [radio]: when it runs low, songs like the last one are added */
-    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false) {
+    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false, startSec: Long? = null) {
         if (list.isEmpty()) return
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
         emitControls()
-        playSongAt(i)
+        playSongAt(i, startSec)
         // a single song: its radio follows it
         if (radio && l.size < 3) moreRadio()
     }
@@ -671,13 +685,13 @@ class Playback(private val app: AppState) {
     /** one song, then songs like it */
     fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
 
-    fun playSongAt(i: Int) {
+    fun playSongAt(i: Int, startSec: Long? = null) {
         val s = songs.getOrNull(i) ?: return
         songAt = i
         music = true
         emitControls()
         store.rememberSong(s.meta())
-        openVideo(s.video(), emptyList(), null, asSong = true)
+        openVideo(s.video(), emptyList(), startSec, asSong = true)
         if (radio && songs.size - i <= 3) moreRadio()
     }
 
@@ -802,13 +816,24 @@ class Playback(private val app: AppState) {
     fun showVideo() {
         if (!music || withVideo) return
         withVideo = true
-        replay(player.state.value.positionMs)
+        val v = video ?: return
+        val pos = player.state.value.positionMs
+        // the music video when the song has one; else the song's own picture (often just its cover)
+        mvJob?.cancel()
+        mvJob = app.scope.launch {
+            val mv = try { MusicVideo.videoOf(v.id) } catch (_: Exception) { null }
+            val s = mv?.let { try { Streams.get(app.scope, it) } catch (_: Exception) { null } }
+            if (video?.id != v.id || !withVideo) return@launch
+            mvStream = s
+            replay(if (s != null) player.state.value.positionMs.coerceAtLeast(pos) else pos)
+        }
     }
 
     /** music: back to the song alone after [showVideo], from where it is (the sound only when that is set) */
     fun hideVideo() {
         if (!music || !withVideo) return
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         replay(player.state.value.positionMs, autoplay = player.state.value.playing)
     }
 

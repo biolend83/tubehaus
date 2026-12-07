@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -569,7 +567,8 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
     val side = minOf(maxWidth - 48.dp, maxHeight - (if (phone) 470.dp else 340.dp), 400.dp).coerceAtLeast(140.dp)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (pb.withVideo) {
-            Box(Modifier.widthIn(max = side * 16f / 9f).fillMaxWidth().aspectRatio(16f / 9f).then(cover).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.Black)
+            val ratio = streamRatio(pb.stream)
+            Box(Modifier.widthIn(max = side * ratio).fillMaxWidth().aspectRatio(ratio).then(cover).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.Black)
                 .tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Watch(s.id)) }) {
                 if (st.videoId == s.id) app.player.View(Modifier.fillMaxSize())
             }

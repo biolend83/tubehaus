@@ -39,10 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -214,12 +212,19 @@ fun ShortsScreen(app: AppState) {
         when {
             list.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
             list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy, userScrollEnabled = app.platform.touch,
+            // the one player view sits behind the list, moved along with its Short's page: inside the list's
+            // items it crashed the app when a page was prefetched or reused (arraycopy -1 in LayoutNode.insertAt)
+            else -> { Box(Modifier.fillMaxSize().graphicsLayer {
+                val i = list.indexOfFirst { it.id == current?.id }
+                val at = lazy.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
+                translationY = at?.offset?.toFloat() ?: size.height * 2
+            }) { player.View(Modifier.fillMaxSize()) }
+            LazyColumn(Modifier.fillMaxSize(), state = lazy, userScrollEnabled = app.platform.touch,
                 flingBehavior = rememberSnapFlingBehavior(remember(lazy) { onePage(lazy) })) {
                 itemsIndexed(list, key = { _, v -> v.id }) { _, v ->
                     Box(Modifier.fillParentMaxSize()) { ShortPage(app, v, streams[v.id], active = current?.id == v.id) }
                 }
-            }
+            } }
         }
         // opened from another page (a Short in search results, a channel): a way back besides Esc
         if (app.stack.size > 1) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp)) {
@@ -352,8 +357,8 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     }
                 },
         ) {
-            if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-            if (mine) player.View(Modifier.fillMaxSize())
+            // the video plays behind the page (ShortsScreen): its picture only until it starts
+            if (!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0))) Img(v.thumb, Modifier.fillMaxSize())
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),
@@ -377,7 +382,9 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000)))))
             val author = s?.author?.ifEmpty { null } ?: info?.author?.ifEmpty { null } ?: v.author
             val cid = s?.channelId?.ifEmpty { null } ?: info?.channelId?.ifEmpty { null } ?: v.channelId
-            val avatar = info?.avatar?.ifEmpty { null } ?: if (cid.isNotEmpty()) channelAvatar(app, cid, v.avatar) else ""
+            // channelAvatar on every pass: called on one side of ?: only, its group came and went with the details,
+            // and a page the list took back for another Short then ended the app (#312)
+            val avatar = channelAvatar(app, cid, info?.avatar?.ifEmpty { null } ?: v.avatar)
             // the top: search and the menu at the right, as YouTube's
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 4.dp, end = 4.dp)) {
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search"), tint = Color.White, modifier = Modifier.size(26.dp)) }

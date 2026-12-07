@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Playlist
 import app.tubehaus.engine.Video
+import app.tubehaus.engine.song
 import kotlinx.coroutines.launch
 
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
@@ -160,7 +161,8 @@ fun PlaylistRow(p: Playlist, app: AppState) {
         }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(p.author, tr("Playlist")).filter { it.isNotEmpty() }.joinToString(" · "),
+            val kind = when (p.kind) { Playlist.Kind.MIX -> tr("Mix"); Playlist.Kind.ALBUM -> tr("Album"); else -> tr("Playlist") }
+            Text(listOf(p.author, kind).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -325,10 +327,17 @@ fun ResumeCard(app: AppState) {
     val v = resumeVideo(app) ?: return
     val p = app.store.lib.state.collectAsState().value.pos[v.id] ?: return
     val phone = LocalCompact.current
+    // left playing as a song (the last song played is this one): it goes on as music, in the Music tab
+    val go = {
+        if (app.store.music.value.recent.firstOrNull()?.id == v.id) {
+            app.playback.playSongs(listOf(v.song()), 0, radio = true, startSec = p[0])
+            app.go(Screen.NowPlaying)
+        } else app.watch(v)
+    }
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
             .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(RoundedCornerShape(18.dp)) { app.watch(v) }.padding(10.dp),
+            .tvClickable(RoundedCornerShape(18.dp)) { go() }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
@@ -338,7 +347,7 @@ fun ResumeCard(app: AppState) {
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            androidx.compose.material3.FilledTonalButton(onClick = { app.watch(v) }, modifier = Modifier.padding(top = 8.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = { go() }, modifier = Modifier.padding(top = 8.dp)) {
                 Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
                 Text(tr("Continue"), Modifier.padding(start = 6.dp))
             }

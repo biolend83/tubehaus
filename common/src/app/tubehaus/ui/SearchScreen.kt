@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -191,7 +189,7 @@ fun SearchScreen(app: AppState, initial: String) {
         }
         LaunchedEffect(pager) { if (!pager.started) pager.load() }
         val gridState = remember(pager) {
-            if (pager === memo?.pager) androidx.compose.foundation.lazy.grid.LazyGridState(memo.index, memo.offset) else androidx.compose.foundation.lazy.grid.LazyGridState()
+            if (pager === memo?.pager) gridState(memo.index, memo.offset) else gridState()
         }
         // kept as it scrolls, not only when the page goes: when opening a result rebuilds this page in the same frame
         // (a phone's watch sheet coming up), the new page reads the memo before the old one is gone, and the

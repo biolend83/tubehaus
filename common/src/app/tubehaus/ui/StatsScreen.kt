@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.DayStats
+import app.tubehaus.data.RecSync
+import app.tubehaus.data.Settings
 import app.tubehaus.data.WatchStats
 import app.tubehaus.engine.Sys
 
@@ -83,6 +84,11 @@ private fun DayStats.total() = video + music
 /** one month added up, for the recap */
 class MonthSum(val month: String, val video: Long, val music: Long, val started: Int, val days: Int,
                val topChannels: List<Pair<String, Long>>, val topArtists: List<Pair<String, Long>>)
+
+/** where watch time goes: nowhere, or (synced with the server's account) how long each video was watched, to it */
+fun watchTimeNote(s: Settings) =
+    if (RecSync.on(s)) tr("Watch time is counted on this device only. How long you watched each video goes to your own TubeHaus server for your recommendations, nowhere else. Pausing watch history pauses both.")
+    else tr("Watch time is counted on this device only and is never sent anywhere. Pausing watch history pauses it too.")
 
 fun monthSums(st: WatchStats): List<MonthSum> =
     st.days.entries.groupBy { it.key.take(7) }.map { (m, ds) ->
@@ -181,7 +187,7 @@ fun StatsScreen(app: AppState) {
             }
             if (st.days.isEmpty()) item { Empty(tr("Nothing counted yet. Watch time shows up here as you watch and listen.")) }
             item {
-                Text(tr("Watch time is counted on this device only and is never sent anywhere. Pausing watch history pauses it too."),
+                Text(watchTimeNote(app.store.settings.value),
                     Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 TextButton(onClick = { app.go(Screen.SettingsPage("wellbeing")) }) { Text(tr("Break reminders")) }
             }

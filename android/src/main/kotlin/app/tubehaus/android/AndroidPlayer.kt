@@ -180,7 +180,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // Settings → Read further ahead: up to 20 minutes, with up to 400 MB for it (150 MB on a TV: many have little memory)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(60_000, if (longBuffer) 1_200_000 else 300_000, 1_500, 3_000)
+                // starts as soon as the first piece arrives (a quarter second), not after 1.5 s of it
+                .setBufferDurationsMs(60_000, if (longBuffer) 1_200_000 else 300_000, 250, 3_000)
                 .setBackBuffer(if (weak) 5_000 else 30_000, true)
                 .apply {
                     val third = (heap / 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
