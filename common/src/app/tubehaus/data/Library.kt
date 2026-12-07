@@ -413,4 +413,6 @@ data class MusicData(
     val saved: List<SongMeta> = emptyList(),
     /** the songs saved before that list (2.2.0) moved into it */
     val savedSorted: Boolean = false,
+    /** true when the last playback session was Music (for Android Auto playback resumption) */
+    val lastWasMusic: Boolean = false,
 )
