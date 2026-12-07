@@ -1,0 +1,477 @@
+package app.tubehaus.data
+
+import app.tubehaus.engine.HttpError
+import app.tubehaus.engine.Net
+import app.tubehaus.engine.ServerVideo
+import app.tubehaus.engine.Video
+import app.tubehaus.engine.at
+import app.tubehaus.engine.bool
+import app.tubehaus.engine.long
+import app.tubehaus.engine.str
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import app.tubehaus.engine.Sys
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+/**
+ * Optional: keeps the library in step with a TubeHaus server (the self-hosted web version), so
+ * the phone, the TV, the computer and the web share subscriptions, history and playlists.
+ *
+ * The server is the source of truth. A change made here goes to it within seconds (and waits in
+ * a queue while offline, see [Store.queue]); the server's library is fetched each time the app
+ * opens and every five minutes, which also brings over what other devices changed or removed.
+ * Nothing here runs unless the user connects a server in Settings. With Personal recommendations on for the
+ * account, what the recommenders learn is shared with it too (RecSync).
+ */
+class ServerSync(private val store: Store, private val scope: CoroutineScope) {
+    /** what Settings shows: null while not connected, "" when the last sync worked, else why it didn't */
+    val problem = MutableStateFlow<String?>(null)
+    /** when the server's library last arrived, epoch ms */
+    val syncedAt = MutableStateFlow(0L)
+
+    private val mutex = Mutex()
+    private val kick = Channel<Unit>(Channel.CONFLATED)
+
+    val connected get() = normalize(store.settings.value.server) != null
+
+    init {
+        store.onQueued = { kick.trySend(Unit) }
+        useSettings(store.settings.value)
+        scope.launch { store.settings.state.collect(::useSettings) }
+        scope.launch {
+            while (true) {
+                // a change: send it a little later, so a burst (a playing video saves its position
+                // every few seconds) goes together; with nothing to send, look at the server every 5 minutes
+                val changed = withTimeoutOrNull(300_000) { kick.receive(); delay(15_000) } != null
+                if (connected) runCatching { sync(pull = !changed) }
+            }
+        }
+    }
+
+    private fun savedBase(s: Settings): String? {
+        val base = normalize(s.server)
+        if (base == null && s.server.isNotEmpty()) problem.value = "address"
+        return base
+    }
+
+    private fun useSettings(s: Settings) {
+        val base = savedBase(s).orEmpty()
+        ServerVideo.set(base, s.serverUser, s.serverPass, s.serverToken)
+        ServerVideo.playVia = s.serverPlayback
+        Net.setCustomCerts(s.serverCerts, base)
+    }
+
+    /** now, in the background: when the app comes to the front, after an import, "Sync now" */
+    fun refreshSoon() {
+        if (connected) scope.launch { runCatching { sync() } }
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun basic(userPass: String) = Base64.encode(userPass.encodeToByteArray())
+
+    private fun headers(s: Settings = store.settings.value): Map<String, String> = buildMap {
+        put("Accept", "application/json")
+        if (s.serverToken.isNotEmpty()) {
+            put("Authorization", "Bearer ${s.serverToken}")
+        } else if (s.serverUser.isNotEmpty()) {
+            put("Authorization", "Basic " + basic("${s.serverUser}:${s.serverPass}"))
+        }
+    }
+
+    /** the server's address and this device's sign-in to it, for its other calls (send to TV); null while not connected */
+    fun endpoint(): Pair<String, Map<String, String>>? {
+        val s = store.settings.value
+        val base = normalize(s.server) ?: return null
+        return base to headers(s)
+    }
+
+    /** sends the changes that are waiting, then (if [pull]) takes the server's library */
+    suspend fun sync(pull: Boolean = true) = mutex.withLock {
+        val base = savedBase(store.settings.value) ?: return@withLock
+        try {
+            flush(base)
+            if (pull) pull(base)
+            problem.value = ""
+        } catch (e: Exception) {
+            problem.value = reason(e)
+            throw e
+        }
+    }
+
+    private suspend fun flush(base: String) {
+        while (true) {
+            val op = store.queue.value.firstOrNull() ?: return
+            val answer = try {
+                Net.post("$base/api/p${op.path}", op.body.toString(), headers())
+            } catch (e: HttpError) {
+                // the server refused this one change (a playlist deleted elsewhere, an old server without
+                // that endpoint): drop it rather than block everything after it; a login or server problem stops here
+                // (a recommendation signal a server can't take, a public one's 403 too; a reset waits on a 403 like the library)
+                if (e.code !in 400..499 || e.code == 401 || e.code == 429 || e.code == 403 && op.path != RecSync.SIG) throw e
+                null
+            }
+            if (op.path == RecSync.RESET && answer != null) RecSync.resetSent(store)
+            if (op.path == "/yt/pl/new" && answer != null) {
+                // older servers choose the playlist ID themselves: follow theirs
+                val mine = op.body["id"].str
+                val theirs = runCatching { storeJson.parseToJsonElement(answer).at("id").str }.getOrNull()
+                if (mine != null && theirs != null && theirs != mine) store.renamePlaylistId(mine, theirs)
+            }
+            store.queue.update { q -> q - op }
+        }
+    }
+
+    /**
+     * Marks [v] as [watched] or not watched.
+     * On a connected server (main profile), waits for server confirmation via `POST /api/p/yt/watched`
+     * (falling back to `/api/p/yt/pos` or `/api/p/yt/hist/del` only on 404 from an older server) before
+     * updating local state and clearing queued watch ops for [v.id], preventing false success or sync
+     * resurrection. Returns null on success, or an error code on failure.
+     */
+    suspend fun setWatched(v: Video, watched: Boolean): String? {
+        if (!Watched.isValidVideoId(v.id)) return "badId"
+        if (!connected || store.settings.value.profile.isNotEmpty()) {
+            store.applyWatchedLocal(v, watched)
+            return null
+        }
+        return mutex.withLock {
+            val base = savedBase(store.settings.value)
+            if (base == null || store.settings.value.profile.isNotEmpty()) {
+                store.applyWatchedLocal(v, watched)
+                return@withLock null
+            }
+            val curLib = store.lib.value
+            val oldHist = curLib.hist.firstOrNull { it.id == v.id }
+            val oldPos = curLib.pos[v.id]
+            val (resolvedLen, posLen) = Watched.resolveLength(v.meta(), oldHist, oldPos)
+            val mergedMeta = Watched.mergeHistoryMeta(oldHist, v.meta(), v.id, 0L)
+                .let { if (resolvedLen > 0 && it.len <= 0) it.copy(len = resolvedLen) else it }
+            val metaJson by lazy { storeJson.encodeToJsonElement(Meta.serializer(), mergedMeta) }
+            val body = buildJsonObject {
+                put("id", v.id)
+                put("watched", watched)
+                if (watched) put("meta", metaJson)
+            }
+            try {
+                val answer = Net.post("$base/api/p/yt/watched", body.toString(), headers())
+                val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+                if (obj == null || obj["watched"] != JsonPrimitive(watched)) {
+                    problem.value = "notTubeHaus"
+                    return@withLock "notTubeHaus"
+                }
+                val serverPos = if (watched) {
+                    val arr = obj["pos"] as? JsonArray
+                    val t = arr?.getOrNull(0)?.long
+                    val len = arr?.getOrNull(1)?.long
+                    if (t != null && len != null && len > 0L) t to len else null
+                } else null
+                store.dropQueuedWatchOps(v.id)
+                store.applyWatchedLocal(v, watched, serverPos)
+                problem.value = ""
+                null
+            } catch (e: HttpError) {
+                if (e.code != 404) {
+                    val r = reason(e)
+                    problem.value = r
+                    return@withLock r
+                }
+                setWatchedLegacy(base, v, watched, posLen, metaJson)
+            } catch (e: Exception) {
+                val r = reason(e)
+                problem.value = r
+                r
+            }
+        }
+    }
+
+    private suspend fun setWatchedLegacy(
+        base: String,
+        v: Video,
+        watched: Boolean,
+        posLen: Long,
+        metaJson: kotlinx.serialization.json.JsonElement,
+    ): String? {
+        val (endpoint, payload) = if (watched) {
+            "/api/p/yt/pos" to buildJsonObject {
+                put("id", v.id)
+                put("t", posLen)
+                put("len", posLen)
+                put("meta", metaJson)
+            }
+        } else {
+            "/api/p/yt/hist/del" to buildJsonObject { put("id", v.id) }
+        }
+        return try {
+            val answer = Net.post("$base$endpoint", payload.toString(), headers())
+            val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+            if (obj == null || obj["ok"] != JsonPrimitive(true)) {
+                problem.value = "notTubeHaus"
+                return "notTubeHaus"
+            }
+            store.dropQueuedWatchOps(v.id)
+            store.applyWatchedLocal(v, watched, if (watched) posLen to posLen else null)
+            problem.value = ""
+            null
+        } catch (e: Exception) {
+            val r = reason(e)
+            problem.value = r
+            r
+        }
+    }
+
+    private suspend fun pull(base: String) {
+        val asOf = RecSync.answers()
+        val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
+        val lib = storeJson.decodeFromString(Library.serializer(), text)
+        // a change made while it was on its way goes first; the next sync brings it back
+        // the groups stay: the server doesn't keep them
+        // another profile than the main one keeps its own history: the server's is the main profile's
+        val own = store.settings.value.profile.isNotEmpty()
+        // a list the server has nothing of while this device has some (a new account on the server, a server set up
+        // again) is kept here and sent up, never emptied: replacing it lost people's subscriptions and playlists (#311)
+        var kept = false
+        if (store.queue.value.isEmpty()) {
+            store.lib.update { cur ->
+                fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
+                lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
+                    subs = keep(lib.subs, cur.subs) { it.isEmpty() },
+                    playlists = keep(mergeServerPlaylists(lib.playlists, cur.playlists), cur.playlists) { it.isEmpty() },
+                    wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
+            }
+            store.lib.flushNow()
+            if (kept) runCatching { pushAll(base, store.settings.value) }
+        }
+        // this device's taste just went to the account: read it again at once, to take what the server made of it
+        if (RecSync.pulled(store, base, headers(), RecSync.shorts(text), asOf)) return pull(base)
+        // whose account it is, once (connected before the app knew to ask), so that signing in again keeps its state
+        if (store.settings.value.recHome && store.settings.value.recAccount == null)
+            account(base, store.settings.value)?.let { a -> store.settings.update { it.copy(recAccount = a) } }
+        pullMusic(base)
+        syncedAt.value = Sys.nowMs()
+    }
+
+    private var musicSent = false
+
+    /** the music tab's lists: this device's go up once (the server keeps its own first), then the server's come down;
+     *  an older server without them is left alone */
+    private suspend fun pullMusic(base: String) {
+        try {
+            if (!musicSent) {
+                musicSent = true
+                val m = store.music.value
+                if (m.recent.isNotEmpty() || m.liked.isNotEmpty() || m.opened.isNotEmpty() || m.searches.isNotEmpty())
+                    Net.post("$base/api/p/yt/mstate", store.musicLists().toString(), headers())
+            }
+            val o = storeJson.parseToJsonElement(Net.get("$base/api/p/yt/mstate", headers())) as? JsonObject ?: return
+            if (store.queue.value.none { it.path == "/yt/mstate" }) store.takeServerMusic(o)
+        } catch (e: HttpError) {
+            if (e.code == 401 || e.code == 403) throw e
+        }
+    }
+
+    /** the whole library to the server, which merges it with its own (adds, never removes) */
+    private suspend fun pushAll(base: String, s: Settings) {
+        val l = store.lib.value
+        if (l.subs.isEmpty() && l.hist.isEmpty() && l.wl.isEmpty() && l.likes.isEmpty() && l.playlists.isEmpty()) return
+        val text = Transfer.exportFile(l, "tubehaus").second.decodeToString()
+        val body = buildJsonObject { put("text", text) }
+        try {
+            Net.post("$base/api/p/yt/import", body.toString(), headers(s))
+        } catch (e: HttpError) {
+            if (e.code != 400) throw e     // 400: nothing the server didn't have already
+        }
+    }
+
+    /** after importing a file here: send it all over, then take the merged library back */
+    fun importedLocally() {
+        if (!connected) return
+        scope.launch {
+            runCatching {
+                mutex.withLock {
+                    val s = store.settings.value
+                    savedBase(s)?.let { pushAll(it, s) }
+                }
+                sync()
+            }
+        }
+    }
+
+    /**
+     * Checks the server, merges this device's library into it, then takes the merged library.
+     * Returns null when it worked, or a short reason: "address", "login", "public", "notTubeHaus", "cert", "network: <why>".
+     */
+    suspend fun connect(address: String, user: String, pass: String): String? {
+        val base = normalize(address) ?: return "address"
+        // the certificates the user added vouch for this address from the first request on (not only once it is saved)
+        Net.setCustomCerts(store.settings.value.serverCerts, base)
+        return connectAs(base, store.settings.value.copy(server = base, serverUser = user.trim(), serverPass = pass, serverToken = ""))
+    }
+
+    /**
+     * Signing in on the server's own page in the browser, for single sign-on (Authentik, ...): the
+     * server gives a code, [show] opens its page (and shows the code to check), someone signed in
+     * there presses Allow, and this device gets a sign-in of its own. Ten minutes at most.
+     */
+    suspend fun connectInBrowser(address: String, name: String, show: (url: String, code: String) -> Unit): String? {
+        val base = normalize(address) ?: return "address"
+        Net.setCustomCerts(store.settings.value.serverCerts, base)
+        val h = try {
+            storeJson.parseToJsonElement(Net.get("$base/api/p/health", mapOf("Accept" to "application/json"))) as JsonObject
+        } catch (e: Exception) {
+            return reason(e)
+        }
+        if (h["ok"] != JsonPrimitive(true)) return "notTubeHaus"
+        if (!h.at("app_sign_in").bool) return "noBrowserSignIn"
+        val start = try {
+            storeJson.parseToJsonElement(Net.post("$base/api/p/auth/app/start", buildJsonObject { put("name", name) }.toString(),
+                mapOf("Accept" to "application/json", "Content-Type" to "application/json"))) as JsonObject
+        } catch (e: Exception) {
+            return if (e is HttpError && e.code == 404) "noBrowserSignIn" else reason(e)
+        }
+        val code = start.at("code").str.orEmpty()
+        show(base + start.at("path").str.orEmpty(), code.take(4) + "-" + code.drop(4))
+        val token = withTimeoutOrNull(600_000) {
+            var t = ""
+            while (t.isEmpty()) {
+                delay(2500)
+                val r = try {
+                    storeJson.parseToJsonElement(Net.get("$base/api/p/auth/app/poll?c=$code", mapOf("Accept" to "application/json"))) as JsonObject
+                } catch (e: Exception) {
+                    if (e is HttpError && e.code == 404) return@withTimeoutOrNull ""
+                    continue
+                }
+                t = r.at("token").str.orEmpty()
+            }
+            t
+        }
+        if (token.isNullOrEmpty()) return "expired"
+        return connectAs(base, store.settings.value.copy(server = base, serverUser = "", serverPass = "", serverToken = token))
+    }
+
+    private suspend fun connectAs(base: String, s: Settings): String? {
+        val health = try {
+            Net.get("$base/api/p/health", headers(s))
+        } catch (e: Exception) {
+            return reason(e)
+        }
+        val h = runCatching { storeJson.parseToJsonElement(health) as JsonObject }.getOrNull()
+            // a web page instead of JSON: not TubeHaus, or a login page the app can't fill in
+            ?: return "notTubeHaus"
+        if (h["ok"] != JsonPrimitive(true)) return "notTubeHaus"
+        // public instances keep libraries in each visitor's browser, not on the server
+        if (h.at("public").bool) return "public"
+        return mutex.withLock {
+            try {
+                val who = account(base, s)
+                // the same account again (its sign-in ran out, a new password): what waits for it (a "Start over",
+                // viewings) still goes, and its recommendation state stays; nothing of another server's or account's
+                val same = who != null && who == store.settings.value.recAccount && normalize(store.settings.value.server) == base
+                pushAll(base, s)
+                store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") } else emptyList() }
+                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who) }
+                if (!same) RecSync.restore(store)
+                // (one the server can't take now waits, and the account's taste with it: RecSync.pulled)
+                runCatching { flush(base) }
+                pull(base)
+                problem.value = ""
+                null
+            } catch (e: Exception) {
+                reason(e)
+            }
+        }
+    }
+
+    /** the account [s] signs in to, as the server's /api/p/auth/me names it: "" on a server without accounts; null when it can't tell */
+    private suspend fun account(base: String, s: Settings): String? = runCatching {
+        val o = storeJson.parseToJsonElement(Net.get("$base/api/p/auth/me", headers(s))) as JsonObject
+        if (o["accounts"] == JsonPrimitive(false)) "" else (o["user"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    }.getOrNull()
+
+    /** another person on this device: their server (or none), nothing of the last one's sync state */
+    fun personChanged() {
+        val s = store.settings.value
+        problem.value = if (s.server.isEmpty()) null else ""
+        useSettings(s)
+        syncedAt.value = 0
+    }
+
+    /** this device keeps its copy of the library and goes back to being on its own */
+    fun disconnect() {
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", recHome = false, recLearn = true, recMerged = false, recAccount = null) }
+        RecSync.restore(store)
+        store.queue.update { emptyList() }
+        problem.value = null
+        syncedAt.value = 0
+    }
+
+    private fun reason(e: Exception) = when {
+        e is HttpError && (e.code == 401 || e.code == 403) -> "login"
+        e is HttpError && e.code == 404 -> "notTubeHaus"
+        e is kotlinx.serialization.SerializationException -> "notTubeHaus"
+        // the server's certificate isn't one the device (or the certificates added for it) trusts
+        causes(e).any { c -> c::class.simpleName.orEmpty().let { "SSLHandshake" in it || "CertPath" in it || "CertificateException" in it } ||
+            c.message.orEmpty().let { "Trust anchor" in it || "certification path" in it || "not trusted" in it } } -> "cert"
+        // what went wrong, shown under the message (a name that doesn't resolve, a refused connection, a timeout)
+        else -> "network: " + causes(e).last().let { (it::class.simpleName ?: "") + (it.message?.let { m -> ": " + m.take(140) } ?: "") }
+    }
+
+    private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
+
+    companion object {
+        internal fun mergeServerPlaylists(
+            server: Map<String, PlaylistData>,
+            local: Map<String, PlaylistData>,
+        ): Map<String, PlaylistData> = server.mapValues { (id, pl) ->
+            if (!pl.music && local[id]?.music == true) pl.copy(music = true) else pl
+        }
+
+        private val addressPattern = Regex("""https?://(?:\[([0-9a-fA-F:.]+)\]|[^/\[\]?#:]+)(?::([0-9]+))?(?:[/?#].*)?""")
+        private val hextet = Regex("[0-9a-fA-F]{1,4}")
+        private val octet = Regex("0|[1-9][0-9]{0,2}")
+
+        // A full IPv6 address occupies eight 16-bit groups. A single :: fills one or more groups.
+        private fun validIpv6(literal: String): Boolean {
+            val sides = literal.split("::")
+            if (sides.size > 2) return false
+            val groups = sides.filter { it.isNotEmpty() }.flatMap { it.split(':') }
+            var count = groups.size
+            for ((i, group) in groups.withIndex()) {
+                if (hextet.matches(group)) continue
+                // An IPv4 tail occupies the last two groups, even in a compressed address.
+                if (i != groups.lastIndex || !literal.endsWith(group)) return false
+                val bytes = group.split('.')
+                if (bytes.size != 4 || bytes.any { !octet.matches(it) || it.toInt() > 255 }) return false
+                count++
+            }
+            return if (sides.size == 2) count < 8 else count == 8
+        }
+
+        /** "tube.example.com" or "https://tube.example.com/" → "https://tube.example.com"; null when it isn't an address */
+        fun normalize(raw: String): String? {
+            val address = raw.trim().trimEnd('/')
+            if (address.isEmpty() || ' ' in address) return null
+            val scheme = address.substringBefore("://", missingDelimiterValue = "").lowercase()
+            val u = when (scheme) {
+                "http", "https" -> scheme + address.substring(scheme.length)
+                else -> "https://$address"
+            }
+            val match = addressPattern.matchEntire(u) ?: return null
+            val literal = match.groups[1]?.value
+            val port = match.groups[2]?.value
+            if (port != null && (port.toIntOrNull() ?: 0) !in 1..65535) return null
+            return u.takeIf { literal == null || validIpv6(literal) }
+        }
+    }
+}

@@ -32,7 +32,8 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * The server is the source of truth. A change made here goes to it within seconds (and waits in
  * a queue while offline, see [Store.queue]); the server's library is fetched each time the app
  * opens and every five minutes, which also brings over what other devices changed or removed.
- * Nothing here runs unless the user connects a server in Settings.
+ * Nothing here runs unless the user connects a server in Settings. With Personal recommendations on for the
+ * account, what the recommenders learn is shared with it too (RecSync).
  */
 class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     /** what Settings shows: null while not connected, "" when the last sync worked, else why it didn't */
@@ -117,9 +118,11 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             } catch (e: HttpError) {
                 // the server refused this one change (a playlist deleted elsewhere, an old server without
                 // that endpoint): drop it rather than block everything after it; a login or server problem stops here
-                if (e.code !in 400..499 || e.code == 401 || e.code == 403 || e.code == 429) throw e
+                // (a recommendation signal a server can't take, a public one's 403 too; a reset waits on a 403 like the library)
+                if (e.code !in 400..499 || e.code == 401 || e.code == 429 || e.code == 403 && op.path != RecSync.SIG) throw e
                 null
             }
+            if (op.path == RecSync.RESET && answer != null) RecSync.resetSent(store)
             if (op.path == "/yt/pl/new" && answer != null) {
                 // older servers choose the playlist ID themselves: follow theirs
                 val mine = op.body["id"].str
@@ -229,6 +232,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     }
 
     private suspend fun pull(base: String) {
+        val asOf = RecSync.answers()
         val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
         val lib = storeJson.decodeFromString(Library.serializer(), text)
         // a change made while it was on its way goes first; the next sync brings it back
@@ -242,12 +246,18 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             store.lib.update { cur ->
                 fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
                 lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
-                    subs = keep(lib.subs, cur.subs) { it.isEmpty() }, playlists = keep(lib.playlists, cur.playlists) { it.isEmpty() },
+                    subs = keep(lib.subs, cur.subs) { it.isEmpty() },
+                    playlists = keep(mergeServerPlaylists(lib.playlists, cur.playlists), cur.playlists) { it.isEmpty() },
                     wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
             }
             store.lib.flushNow()
             if (kept) runCatching { pushAll(base, store.settings.value) }
         }
+        // this device's taste just went to the account: read it again at once, to take what the server made of it
+        if (RecSync.pulled(store, base, headers(), RecSync.shorts(text), asOf)) return pull(base)
+        // whose account it is, once (connected before the app knew to ask), so that signing in again keeps its state
+        if (store.settings.value.recHome && store.settings.value.recAccount == null)
+            account(base, store.settings.value)?.let { a -> store.settings.update { it.copy(recAccount = a) } }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
     }
@@ -364,9 +374,16 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         if (h.at("public").bool) return "public"
         return mutex.withLock {
             try {
+                val who = account(base, s)
+                // the same account again (its sign-in ran out, a new password): what waits for it (a "Start over",
+                // viewings) still goes, and its recommendation state stays; nothing of another server's or account's
+                val same = who != null && who == store.settings.value.recAccount && normalize(store.settings.value.server) == base
                 pushAll(base, s)
-                store.queue.update { emptyList() }
-                store.settings.update { s }
+                store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") } else emptyList() }
+                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who) }
+                if (!same) RecSync.restore(store)
+                // (one the server can't take now waits, and the account's taste with it: RecSync.pulled)
+                runCatching { flush(base) }
                 pull(base)
                 problem.value = ""
                 null
@@ -375,6 +392,12 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             }
         }
     }
+
+    /** the account [s] signs in to, as the server's /api/p/auth/me names it: "" on a server without accounts; null when it can't tell */
+    private suspend fun account(base: String, s: Settings): String? = runCatching {
+        val o = storeJson.parseToJsonElement(Net.get("$base/api/p/auth/me", headers(s))) as JsonObject
+        if (o["accounts"] == JsonPrimitive(false)) "" else (o["user"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    }.getOrNull()
 
     /** another person on this device: their server (or none), nothing of the last one's sync state */
     fun personChanged() {
@@ -386,7 +409,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
-        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "") }
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", recHome = false, recLearn = true, recMerged = false, recAccount = null) }
+        RecSync.restore(store)
         store.queue.update { emptyList() }
         problem.value = null
         syncedAt.value = 0
@@ -406,6 +430,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
 
     companion object {
+        internal fun mergeServerPlaylists(
+            server: Map<String, PlaylistData>,
+            local: Map<String, PlaylistData>,
+        ): Map<String, PlaylistData> = server.mapValues { (id, pl) ->
+            if (!pl.music && local[id]?.music == true) pl.copy(music = true) else pl
+        }
+
         private val addressPattern = Regex("""https?://(?:\[([0-9a-fA-F:.]+)\]|[^/\[\]?#:]+)(?::([0-9]+))?(?:[/?#].*)?""")
         private val hextet = Regex("[0-9a-fA-F]{1,4}")
         private val octet = Regex("0|[1-9][0-9]{0,2}")

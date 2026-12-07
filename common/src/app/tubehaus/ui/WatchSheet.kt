@@ -91,9 +91,10 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
         val w = constraints.maxWidth.toFloat()
         val miniH = with(d) { MINI_H.toPx() }
         val miniW = miniH * 16f / 9f
-        // a 4:3 video fills the phone's width with a taller box, as YouTube's app (#222); wide and upright ones keep 16:9
+        // a 4:3 video fills the phone's width with a taller box, as YouTube's app (#222), a wider film a flatter one
+        // without black bars above and below (#327); upright ones keep 16:9
         val frame = pb.stream?.video?.firstOrNull { it.width > 0 && it.height > 0 }
-        val ratio = frame?.let { s -> (s.width.toFloat() / s.height).takeIf { it >= 1f }?.coerceIn(4f / 3f, 16f / 9f) } ?: (16f / 9f)
+        val ratio = frame?.let { s -> (s.width.toFloat() / s.height).takeIf { it >= 1f }?.coerceAtLeast(4f / 3f) } ?: (16f / 9f)
         val videoH = w / ratio
         val side = with(d) { MINI_SIDE.toPx() }
         val radius = with(d) { MINI_R.toPx() }

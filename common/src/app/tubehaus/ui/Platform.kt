@@ -202,7 +202,10 @@ data class PlayOptions(
     /** for the system media controls */
     val title: String = "",
     val artist: String = "",
+    val album: String = "",
     val artwork: String = "",
+    /** true when playing a song from Music (clean song metadata, music media type and audio attributes) */
+    val music: Boolean = false,
 )
 
 interface VideoPlayer {

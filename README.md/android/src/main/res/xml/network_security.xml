@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- plain http is allowed: the phone's own SABR server (Sabr.kt) answers only on 127.0.0.1, and a home TubeHaus
+     server to sync with is often just http://192.168.x.x:port on the home network (#161). Everything the app asks
+     YouTube for is https in the code itself -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

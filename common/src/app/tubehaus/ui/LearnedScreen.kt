@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.tubehaus.data.RecSync
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
 import kotlin.math.abs
@@ -47,6 +48,8 @@ fun LearnedScreen(app: AppState) {
     var addingTopic by remember { mutableStateOf(false) }
     // the first start's topics, picked again (they add to what was learned, nothing is lost)
     var picking by remember { mutableStateOf(false) }
+    // synced with the server's account: what is shown comes from it, and the next sync would undo a change made here
+    val synced = RecSync.on(st)
     if (picking) { TopicPicker(app) { picking = false; app.rec.clearCache() }; return }
     Narrow {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -98,7 +101,9 @@ fun LearnedScreen(app: AppState) {
                 Column(Modifier.padding(16.dp)) {
                     Text(tr("What TubeHaus learned about you"), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        tr("Worked out on this device from what you watch, how much of it, and what you like, skip or hide. Old tastes fade by themselves. Nothing here is sent anywhere."),
+                        if (synced) tr("Learned on {s} from what you watch on all your devices, and kept there. Old tastes fade by themselves. Start over clears it there too.")
+                            .replace("{s}", st.server.substringAfter("://"))
+                        else tr("Worked out on this device from what you watch, how much of it, and what you like, skip or hide. Old tastes fade by themselves. Nothing here is sent anywhere."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
                     )
                     TextButton(onClick = { confirm = true }) { Text(tr("Start over")) }
@@ -108,13 +113,12 @@ fun LearnedScreen(app: AppState) {
             val ch = t.ch.entries.sortedByDescending { it.value }
             if (ch.isEmpty()) item { Empty(tr("Nothing yet")) }
             items(ch.take(100), key = { "c" + it.key }) { (cid, score) ->
-                Score(t.names[cid] ?: cid, score, onClick = { app.go(Screen.Channel(cid, t.names[cid] ?: "")) }) {
-                    app.store.taste.update { x -> x.copy(ch = x.ch - cid) }
-                }
+                Score(t.names[cid] ?: cid, score, onClick = { app.go(Screen.Channel(cid, t.names[cid] ?: "")) },
+                    remove = if (synced) null else { { app.store.taste.update { x -> x.copy(ch = x.ch - cid) } } })
             }
             item { SectionTitle(tr("Topics")) }
             // an interest of your own: it counts as strongly liked from the start
-            item {
+            if (!synced) item {
                 Row(Modifier.padding(horizontal = 8.dp)) {
                     TextButton(onClick = { addingTopic = true }) { Text(tr("Add a topic")) }
                     TextButton(onClick = { picking = true }) { Text(tr("Pick your interests")) }
@@ -123,7 +127,7 @@ fun LearnedScreen(app: AppState) {
             val kw = t.kw.entries.sortedByDescending { it.value }
             if (kw.isEmpty()) item { Empty(tr("Nothing yet")) }
             items(kw.take(150), key = { "k" + it.key }) { (k, score) ->
-                Score(k, score, onClick = null) { app.store.taste.update { x -> x.copy(kw = x.kw - k) } }
+                Score(k, score, onClick = null, remove = if (synced) null else { { app.store.taste.update { x -> x.copy(kw = x.kw - k) } } })
             }
             if (t.hiddenChannels.isNotEmpty()) {
                 item { SectionTitle(tr("Channels you hid")) }
@@ -164,13 +168,13 @@ fun LearnedScreen(app: AppState) {
         onDismissRequest = { confirm = false },
         title = { Text(tr("Forget everything TubeHaus learned?")) },
         text = { Text(tr("Your subscriptions, history and playlists stay.")) },
-        confirmButton = { TextButton(onClick = { Learn.reset(app.store); app.rec.clearCache(); confirm = false }) { Text(tr("Start over")) } },
+        confirmButton = { TextButton(onClick = { Learn.reset(app.store); RecSync.reset(app.store); app.rec.clearCache(); confirm = false }) { Text(tr("Start over")) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
     )
 }
 
 @Composable
-private fun Score(label: String, score: Double, onClick: (() -> Unit)?, remove: () -> Unit) {
+private fun Score(label: String, score: Double, onClick: (() -> Unit)?, remove: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -179,7 +183,7 @@ private fun Score(label: String, score: Double, onClick: (() -> Unit)?, remove: 
         Box(Modifier.width(100.dp).height(6.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
             Box(Modifier.fillMaxWidth((abs(score) / 10).toFloat().coerceIn(0.02f, 1f)).height(6.dp).background(if (score >= 0) Blue else Red))
         }
-        TextButton(onClick = remove) { Text(tr("Forget")) }
+        if (remove != null) TextButton(onClick = remove) { Text(tr("Forget")) }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 }

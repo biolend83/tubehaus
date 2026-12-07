@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import app.tubehaus.data.RecSync
 import app.tubehaus.data.Settings
 import app.tubehaus.data.Transfer
 import androidx.compose.foundation.layout.Arrangement
@@ -532,6 +533,10 @@ private fun SettingsRows(
             SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
         }
         r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
+        if (!app.platform.tv) r.row("player", tr("Progress line under the video") + " seek bar red line hidden controls") {
+            Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
+                progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
+        }
         if (android && !app.platform.tv) r.row("player", tr("Ambient mode")) {
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
             if (!app.platform.touch && !app.platform.tv)
@@ -639,6 +644,18 @@ private fun SettingsRows(
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
         r.row("focus", tr("Shorts from the same channel")) { Toggle(tr("Shorts from the same channel"), tr("A Short opened on a channel goes on with that channel's Shorts"), s.shortsSameChannel) { b -> set { it.copy(shortsSameChannel = b) } } }
         r.row("focus", tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
+        r.row("focus", tr("Hide videos with these words") + " filter block keyword mute words channel") {
+            // a word per comma; a video whose title or channel has one is left out of every list but your own
+            var text by remember { mutableStateOf(s.blockWords.joinToString(", ")) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("Hide videos with these words"), style = MaterialTheme.typography.bodyLarge)
+                Text(tr("Separated by commas. A video whose title or channel has one of them is left out of Home, Subscriptions, search and related videos"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(text, { t ->
+                    text = t.take(2000)
+                    set { it.copy(blockWords = text.split(',').map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
+                }, Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        }
         r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
         // immersive mode: what is left under the video, down to just the player
         r.group("focus", tr("Immersive mode"))
@@ -660,7 +677,9 @@ private fun SettingsRows(
         // ------------------------------------------------------------------ home page: what Home shows (Home2.kt HOME_PARTS)
         // the interests picked at the first start, changed any time (Discord: "only when the app was first launched")
         r.row("home", tr("Your interests") + " interests topics change edit") {
-            SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
+            // synced with the server's account: picked topics would last only until the next sync, so it says where they come from
+            if (RecSync.on(s)) SItem(tr("Your interests"), tr("Your server learns them from what you watch on all your devices")) { app.go(Screen.Learned) }
+            else SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
         }
         r.row("home", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
@@ -754,17 +773,27 @@ private fun SettingsRows(
             SItem(tr("Kids mode"), tr("Only the channels you pick, a daily time limit, and a PIN to leave it")) { dialog = "kids" }
         }
         r.row("wellbeing", tr("Watch time")) {
-            Note(tr("Watch time is counted on this device only and is never sent anywhere. Pausing watch history pauses it too."))
+            Note(watchTimeNote(s))
         }
         // ------------------------------------------------------------------ data
         r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
-        r.row("data", tr("Don't learn from what I watch")) { Toggle(tr("Don't learn from what I watch"), tr("History stays, but nothing goes into what TubeHaus learned about you"), s.learnOff) { b -> set { it.copy(learnOff = b) } } }
+        r.row("data", tr("Don't learn from what I watch")) {
+            // synced with the server's account: its "Learn from what I watch" goes with it (said only when it is off there)
+            val synced = RecSync.on(s)
+            Toggle(tr("Don't learn from what I watch"),
+                if (synced && !s.recLearn) tr("History stays, and your server stops learning too") else tr("History stays, but nothing goes into what TubeHaus learned about you"),
+                s.learnOff || synced && !s.recLearn) { b ->
+                set { it.copy(learnOff = b) }
+                if (synced) app.scope.launch { if (!RecSync.set(app.store, app.sync, learn = !b)) app.toast(tr("Couldn't change it on the server")) }
+            }
+        }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
         r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
         r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
         r.row("data", tr("Manage subscriptions")) { SItem(tr("Manage subscriptions"), tr("Remove channels, or all of them")) { app.go(Screen.ManageSubs) } }
         r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
+        r.row("data", tr("Erase everything") + " reset wipe delete all data start over") { SItem(tr("Erase everything"), tr("Subscriptions, history, playlists, what TubeHaus learned and settings, on this device")) { dialog = "erase" } }
         r.group("data", tr("People on this device"))
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
         r.group("data", tr("TubeHaus server"))
@@ -833,7 +862,9 @@ private fun SettingsRows(
         }
         r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
         r.row("about", "TubeHaus version") {
-            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
+            SItem("TubeHaus $VERSION",
+                if (RecSync.on(s)) tr("It talks to YouTube directly, with no tracking. Your library and recommendations are shared only with your own TubeHaus server, and Home is still worked out on this device.")
+                else tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
                 app.platform.openExternal("https://github.com/biolend83/tubehaus/tree/android-app")
             }
         }
@@ -912,6 +943,13 @@ private fun SettingsRows(
             title = { Text(tr("Clear all watch history?")) },
             text = { Text(tr("Resume points are cleared too. This can't be undone.")) },
             confirmButton = { TextButton(onClick = { app.store.clearHistory(); dialog = null }) { Text(tr("Clear")) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
+        )
+        "erase" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Erase everything?")) },
+            text = { Text(tr("TubeHaus starts over as if it was just installed. Export a backup first if you may want it back. This can't be undone.")) },
+            confirmButton = { TextButton(onClick = { app.store.eraseAll(); dialog = null; app.toast(tr("Done")) }) { Text(tr("Erase")) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
         )
     }
