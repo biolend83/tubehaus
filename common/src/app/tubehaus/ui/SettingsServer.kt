@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.RecSync
+import app.tubehaus.data.Settings
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 
@@ -49,13 +52,31 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
             else -> tr("Syncing…")
         }
         SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")), status, open)
-        Toggle(tr("Play videos through the server"), tr("Off: videos come straight from YouTube to this device, and the server keeps only your library in sync"), s.serverPlayback) { b ->
+        Toggle(tr("Play videos through the server"),
+            if (RecSync.on(s)) tr("Off: videos come straight from YouTube to this device, and the server keeps your library and recommendations in sync")
+            else tr("Off: videos come straight from YouTube to this device, and the server keeps only your library in sync"), s.serverPlayback) { b ->
             app.store.settings.update { it.copy(serverPlayback = b) }
         }
+        RecItems(app, s)
         SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
             app.sync.refreshSoon()
         }
         SItem(tr("Disconnect"), tr("This device keeps its copy of the library")) { app.sync.disconnect() }
+    }
+}
+
+/** the account's Personal recommendations, on a server that has them (an older one: nothing shown) */
+@Composable
+private fun RecItems(app: AppState, s: Settings) {
+    var rec by remember { mutableStateOf<JsonObject?>(null) }
+    LaunchedEffect(s.server) { rec = RecSync.get(app.store, app.sync) }
+    if (rec == null) return
+    // only the main profile belongs to the account, as its history does
+    val main = s.profile.isEmpty()
+    Toggle(tr("Personal recommendations"),
+        if (main) tr("Learned on your server from what you watch on all your devices, and used here too. Off: this device learns on its own")
+        else tr("Only with the main profile"), s.recHome, enabled = main) { b ->
+        app.scope.launch { if (!RecSync.set(app.store, app.sync, home = b)) app.toast(tr("Couldn't change it on the server")) }
     }
 }
 

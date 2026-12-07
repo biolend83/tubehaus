@@ -68,6 +68,10 @@ data class Taste(
     val hiddenChannels: List<String> = emptyList(),
     /** keyword -> affinity by the time it was watched ("wdm" weekday morning ... "wen" weekend night) */
     val kwTime: Map<String, Map<String, Double>> = emptyMap(),
+    /** while synced with your server's account: the words you searched for here, which it doesn't learn (data/RecSync) */
+    val searched: Map<String, Double> = emptyMap(),
+    /** while synced: when the account last started over, as of the last sync (-1: not synced yet) */
+    val resetAt: Long = -1,
     /**
      * A profile waiting in store.profiles: its own watch history and resume points (the one in use has them in
      * the library). ownHist false: put away before profiles had their own, so it takes the history as it is.
@@ -171,6 +175,8 @@ data class Settings(
     val uploadAlerts: Boolean = true,
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
+    /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
+    val blockWords: List<String> = emptyList(),
     /** the computer: the window stays over the other windows, not only in picture in picture */
     val onTop: Boolean = false,
     /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
@@ -222,6 +228,13 @@ data class Settings(
     val serverToken: String = "",
     /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
     val serverPlayback: Boolean = true,
+    /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
+    val recHome: Boolean = false,
+    val recLearn: Boolean = true,
+    /** this device's own taste went to the account once (or there was nothing to send) since recHome came on */
+    val recMerged: Boolean = false,
+    /** whose these are: the account as the server names it ("" on one without accounts); null while not known */
+    val recAccount: String? = null,
     /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */
@@ -274,6 +287,9 @@ data class Settings(
     val noNeon: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
+    /** the thin progress line under the video while its controls are hidden; null is the default, on for a touch
+     *  screen (YouTube's app) and off with a mouse (YouTube's website) (ui/PlayerControls.kt progressLine, #327) */
+    val progressLine: Boolean? = null,
     /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
     val dearrow: Boolean = true,
     val dearrowThumbs: Boolean = true,
@@ -399,4 +415,6 @@ data class MusicData(
     val saved: List<SongMeta> = emptyList(),
     /** the songs saved before that list (2.2.0) moved into it */
     val savedSorted: Boolean = false,
+    /** true when the last playback session was Music (for Android Auto playback resumption) */
+    val lastWasMusic: Boolean = false,
 )

@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Sys
 import app.tubehaus.data.Watched
 import app.tubehaus.engine.YouTube
 import androidx.compose.runtime.collectAsState
@@ -47,8 +48,13 @@ fun AppState.dismissed(v: Video): Boolean {
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
     val hideWatched = store.settings.state.collectAsState().value.hideWatched
     val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
-    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]))
+    val words = store.settings.state.collectAsState().value.blockWords
+    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]) || blockedBy(words, v))
 }
+
+/** the video's title or channel has one of [words] (Hide videos with these words), case left aside */
+fun blockedBy(words: List<String>, v: Video): Boolean =
+    words.isNotEmpty() && words.any { w -> w.isNotBlank() && (v.title.contains(w, true) || v.author.contains(w, true)) }
 
 /** a resume point [t, length] (seconds) at the end, or within its last 30 s: the video was watched (Hide watched videos) */
 fun seenToEnd(p: List<Long>?): Boolean {
@@ -124,8 +130,12 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
                 val lib by app.store.lib.state.collectAsState()
                 val inWl = lib.wl.any { it.id == v.id }
                 val watched = Watched.isWatched(lib, v.id)
+                // a TV remote's OK held to open it: the same press must not pick the first entry (Mark as watched, #321)
+                val openedAt = remember { Sys.nowMs() }
                 for (e in videoMenuEntries(v, app, extra, inWl, watched, app.ownList()) { pick = true }) {
-                    DropdownMenuItem(text = { Text(e.label) }, onClick = { open = false; e.act() })
+                    DropdownMenuItem(text = { Text(e.label) }, onClick = {
+                        if (!app.platform.tv || Sys.nowMs() - openedAt > 600) { open = false; e.act() }
+                    })
                 }
             }
         }

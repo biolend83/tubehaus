@@ -161,7 +161,8 @@ fun PlaylistRow(p: Playlist, app: AppState) {
         }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(p.author, tr("Playlist")).filter { it.isNotEmpty() }.joinToString(" · "),
+            val kind = when (p.kind) { Playlist.Kind.MIX -> tr("Mix"); Playlist.Kind.ALBUM -> tr("Album"); else -> tr("Playlist") }
+            Text(listOf(p.author, kind).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
