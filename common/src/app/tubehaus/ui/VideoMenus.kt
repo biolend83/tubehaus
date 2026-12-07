@@ -48,8 +48,13 @@ fun AppState.dismissed(v: Video): Boolean {
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
     val hideWatched = store.settings.state.collectAsState().value.hideWatched
     val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
-    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]))
+    val words = store.settings.state.collectAsState().value.blockWords
+    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]) || blockedBy(words, v))
 }
+
+/** the video's title or channel has one of [words] (Hide videos with these words), case left aside */
+fun blockedBy(words: List<String>, v: Video): Boolean =
+    words.isNotEmpty() && words.any { w -> w.isNotBlank() && (v.title.contains(w, true) || v.author.contains(w, true)) }
 
 /** a resume point [t, length] (seconds) at the end, or within its last 30 s: the video was watched (Hide watched videos) */
 fun seenToEnd(p: List<Long>?): Boolean {

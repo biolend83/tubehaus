@@ -84,6 +84,9 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
 
     fun flushNow() { trySave(flow.value) }
 
+    /** back to how it was before anything was kept, saved at once */
+    fun reset() { flow.value = empty; trySave(empty) }
+
     /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson) */
     fun copyTo(to: Path) {
         val text = storeJson.encodeToString(ser, flow.value)
@@ -404,6 +407,17 @@ class Store(dir: Path) {
         // what was watched when goes too, and the music tab's recent songs
         stats.update { WatchStats() }
         music.update { it.copy(recent = emptyList(), searches = emptyList()) }
+    }
+
+    /**
+     * Everything this person has here, gone: subscriptions, history, lists, what was learned, music and settings
+     * (the language, region and look stay). Only on this device: a connected server keeps its copy.
+     */
+    fun eraseAll() {
+        val keep = settings.value.let { Triple(it.lang, it.region, it.dark) }
+        for (f in listOf(lib, taste, profiles, ownTaste, queue, stats, music, avatars, settings)) f.reset()
+        settings.update { it.copy(lang = keep.first, region = keep.second, dark = keep.third) }
+        settings.flushNow()
     }
 
     // ---------------------------------------------------------- lists

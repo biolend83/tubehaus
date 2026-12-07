@@ -644,6 +644,18 @@ private fun SettingsRows(
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
         r.row("focus", tr("Shorts from the same channel")) { Toggle(tr("Shorts from the same channel"), tr("A Short opened on a channel goes on with that channel's Shorts"), s.shortsSameChannel) { b -> set { it.copy(shortsSameChannel = b) } } }
         r.row("focus", tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
+        r.row("focus", tr("Hide videos with these words") + " filter block keyword mute words channel") {
+            // a word per comma; a video whose title or channel has one is left out of every list but your own
+            var text by remember { mutableStateOf(s.blockWords.joinToString(", ")) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("Hide videos with these words"), style = MaterialTheme.typography.bodyLarge)
+                Text(tr("Separated by commas. A video whose title or channel has one of them is left out of Home, Subscriptions, search and related videos"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(text, { t ->
+                    text = t.take(2000)
+                    set { it.copy(blockWords = text.split(',').map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
+                }, Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        }
         r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
         // immersive mode: what is left under the video, down to just the player
         r.group("focus", tr("Immersive mode"))
@@ -781,6 +793,7 @@ private fun SettingsRows(
         r.row("data", tr("Manage subscriptions")) { SItem(tr("Manage subscriptions"), tr("Remove channels, or all of them")) { app.go(Screen.ManageSubs) } }
         r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
+        r.row("data", tr("Erase everything") + " reset wipe delete all data start over") { SItem(tr("Erase everything"), tr("Subscriptions, history, playlists, what TubeHaus learned and settings, on this device")) { dialog = "erase" } }
         r.group("data", tr("People on this device"))
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
         r.group("data", tr("TubeHaus server"))
@@ -930,6 +943,13 @@ private fun SettingsRows(
             title = { Text(tr("Clear all watch history?")) },
             text = { Text(tr("Resume points are cleared too. This can't be undone.")) },
             confirmButton = { TextButton(onClick = { app.store.clearHistory(); dialog = null }) { Text(tr("Clear")) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
+        )
+        "erase" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Erase everything?")) },
+            text = { Text(tr("TubeHaus starts over as if it was just installed. Export a backup first if you may want it back. This can't be undone.")) },
+            confirmButton = { TextButton(onClick = { app.store.eraseAll(); dialog = null; app.toast(tr("Done")) }) { Text(tr("Erase")) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
         )
     }

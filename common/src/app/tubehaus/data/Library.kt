@@ -175,6 +175,8 @@ data class Settings(
     val uploadAlerts: Boolean = true,
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
+    /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
+    val blockWords: List<String> = emptyList(),
     /** the computer: the window stays over the other windows, not only in picture in picture */
     val onTop: Boolean = false,
     /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
