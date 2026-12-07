@@ -1675,11 +1675,40 @@ class ImportExport(unittest.TestCase):
         self.assertEqual(self.parse(it, "Big nomi - video.csv")["playlists"][0]["title"], "Big nomi")
         self.assertEqual(self.parse(it, "Live - Roma.csv")["playlists"][0]["title"], "Live - Roma")
         old = ("Playlist Id,Channel Id,Time Created,Time Updated,Title,Description,Visibility\n"
-               "PLabc,UCx,2020-01-01 00:00:00 UTC,2020-01-01 00:00:00 UTC,Road trip,,Private\n\n"
+               f"PLabc,{self.A},2020-01-01 00:00:00 UTC,2020-01-01 00:00:00 UTC,Road trip,,Private\n\n"
                "Video Id,Time Added\ndQw4w9WgXcQ,2020-07-15 12:34:56 UTC\n")
         p = self.parse(old, "whatever.csv")
+        self.assertEqual(p["format"], "takeout-playlist")
         self.assertEqual(p["playlists"][0]["title"], "Road trip")
         self.assertEqual(p["playlists"][0]["items"][0]["at"], 1594816496)
+
+    def test_import_deduplicates_rewatched_history_keeping_newest(self):
+        import json
+        takeout = json.dumps([
+            {"header": "YouTube", "title": "Watched Me at the zoo",
+             "titleUrl": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+             "time": "2025-06-01T12:00:00.000Z"},
+            {"header": "YouTube", "title": "Watched Other video",
+             "titleUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+             "time": "2024-06-01T12:00:00.000Z"},
+            {"header": "YouTube", "title": "Watched Me at the zoo",
+             "titleUrl": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+             "time": "2023-01-01T00:00:00.000Z"},
+        ])
+        code, n = ts.ytlib_import({"text": takeout})
+        self.assertEqual(code, 200)
+        self.assertEqual(n["hist"], 2)
+        lib = ts._yt_load()
+        self.assertEqual([h["id"] for h in lib["hist"]], ["jNQXAC9IVRw", "dQw4w9WgXcQ"])
+        self.assertEqual(lib["hist"][0]["at"], ts._yt_parse_ts("2025-06-01T12:00:00.000Z"))
+
+    def test_import_deduplicates_wl_and_likes_within_file(self):
+        csv_text = ("Video ID,Playlist Video Creation Timestamp\n"
+                    "dQw4w9WgXcQ,2024-01-02T03:04:05+00:00\n"
+                    "dQw4w9WgXcQ,2024-01-03T03:04:05+00:00\n")
+        code, _ = ts.ytlib_import({"text": csv_text, "name": "Watch later-videos.csv"})
+        self.assertEqual(code, 200)
+        self.assertEqual(len(ts.ytlib_get()["wl"]), 1)
 
     def test_opml(self):
         p = self.parse('<?xml version="1.0"?><opml version="1.1"><body><outline text="YouTube">'
