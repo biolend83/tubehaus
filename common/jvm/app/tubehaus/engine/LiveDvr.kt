@@ -29,13 +29,24 @@ object LiveDvr {
         if (!text.startsWith("#EXTM3U")) return null
         val port = Sabr.port()
         val out = StringBuilder()
+        fun local(u: String): String {
+            val k = Integer.toHexString(u.hashCode()) + Integer.toHexString(u.length)
+            media.getOrPut(k) { Media(u) }.used = System.currentTimeMillis()
+            return "http://127.0.0.1:$port/dvr/m?k=$k"
+        }
         for (line in text.lines()) {
             out.append(
-                if (line.startsWith("http")) {
-                    val k = Integer.toHexString(line.hashCode()) + Integer.toHexString(line.length)
-                    media.getOrPut(k) { Media(line) }.used = System.currentTimeMillis()
-                    "http://127.0.0.1:$port/dvr/m?k=$k"
-                } else line,
+                when {
+                    line.startsWith("http") -> local(line)
+                    // the sound in lists of its own (#EXT-X-MEDIA:...,URI="..."): lengthened the same way, or the picture's
+                    // list starts hours before the sound's and the two never meet (live streams loading forever, 2.7.0)
+                    line.startsWith("#EXT-X-MEDIA:") && line.contains("URI=\"http") -> {
+                        val a = line.indexOf("URI=\"") + 5
+                        val b = line.indexOf('"', a)
+                        if (b > a) line.substring(0, a) + local(line.substring(a, b)) + line.substring(b) else line
+                    }
+                    else -> line
+                },
             ).append('\n')
         }
         sweep()
