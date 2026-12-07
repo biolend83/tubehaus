@@ -13,4 +13,12 @@ Names are added only with your OK: leave your name public on Ko-fi, or say in yo
 
 ## Supporters
 
-*Be the first!*
+- Sebastian Horst
+- Slakesnake
+- Shivank
+- IndieSupporter8274
+- ClouddancerCH
+- Clint Olson
+- Buzzd
+- ciccio
+- and everyone who gave anonymously
