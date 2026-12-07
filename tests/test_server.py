@@ -3717,10 +3717,18 @@ class Engine(unittest.TestCase):
                           ("Transmisja odbyła się 47 minut temu", 47 * 60),
                           ("20 ore fa", 20 * 3600), ("1 ora fa", 3600), ("1 giorno fa", 86400), ("Trasmesso in streaming 2 giorni fa", 2 * 86400),
                           ("2 settimane fa", 14 * 86400), ("3 mesi fa", 90 * 86400), ("1 anno fa", 365 * 86400),
-                          ("2 h fa", 7200), ("1 g fa", 86400), ("2 gg fa", 2 * 86400), ("1 settimana fa", 7 * 86400), ("2 sett fa", 14 * 86400)):
+                          ("2 h fa", 7200), ("1 g fa", 86400), ("2 gg fa", 2 * 86400), ("1 settimana fa", 7 * 86400), ("2 sett fa", 14 * 86400),
+                          # hl=ar (#348): one and two have no digit, 11 and up take the singular
+                          ("قبل 6 ساعات", 6 * 3600), ("قبل ساعة واحدة", 3600), ("قبل ساعتين", 7200), ("قبل 20 ساعة", 20 * 3600),
+                          ("منذ يومين", 2 * 86400), ("قبل يوم واحد", 86400), ("قبل 3 أيام", 3 * 86400), ("قبل 15 يومًا", 15 * 86400),
+                          ("قبل 45 دقيقة", 45 * 60), ("قبل 5 دقائق", 300), ("قبل دقيقتين", 120), ("قبل 30 ثانية", 30),
+                          ("قبل أسبوع واحد", 7 * 86400), ("قبل أسبوعين", 14 * 86400), ("قبل 3 أسابيع", 21 * 86400),
+                          ("قبل شهر واحد", 30 * 86400), ("قبل شهرين", 60 * 86400), ("قبل 4 أشهر", 120 * 86400), ("قبل 11 شهرًا", 330 * 86400),
+                          ("قبل سنة واحدة", 365 * 86400), ("قبل سنتين", 2 * 365 * 86400), ("قبل 5 سنوات", 5 * 365 * 86400),
+                          ("قبل عامين", 2 * 365 * 86400), ("تم البث المباشر قبل 3 ساعات", 3 * 3600)):
             self.assertEqual(now - ts.eng_ago(text, now), sec, text)
         self.assertEqual(ts.eng_ago("214M views"), 0)
-        for text in ("3 settembre 2024", "1 settore", "2 giornali"):     # Italian words that start like a unit
+        for text in ("3 settembre 2024", "1 settore", "2 giornali", "6.5 ألف مشاهدة", "قبل الظهر"):     # Italian words that start like a unit
             self.assertEqual(ts.eng_ago(text, now), 0, text)
 
     def test_search_filters(self):
