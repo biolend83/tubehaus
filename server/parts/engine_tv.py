@@ -242,7 +242,20 @@ def _fmt(f):
                                  "isDefault": bool(t.get("audioIsDefault"))}
     if f.get("quality") and kind == "video" and "audioQuality" in f:     # a muxed one (formatStreams)
         out["quality"] = f["quality"]
+    if f.get("isDrc") is True:     # a SABR URL (/companion/sabr) has no readable drc=1 tag
+        out["isDrc"] = True
     return out
+
+
+def _non_drc_first(fs):
+    """the formats with a URL, without YouTube's "stable volume" (isDrc) copies, except a DRC copy whose itag and audio
+    track have no regular copy (some uploads have only DRC audio): hls.py and dash_mpd prefer the regular copies"""
+    fs = [f for f in fs if f.get("url")]
+
+    def key(f):     # the track from audioTrack, else from the xtags (lang=, acont=) of the URL or the format
+        return f.get("itag"), _atrack(f)["id"]
+    plain = {key(f) for f in fs if not f.get("isDrc")}
+    return [f for f in fs if not f.get("isDrc") or key(f) not in plain]
 
 
 def _storyboards(spec, vid):
@@ -410,7 +423,7 @@ def eng_video(vid, hl="", gl="", fast=False):
         if len(eng_caps) > 1000:
             for k in sorted(eng_caps, key=lambda k: eng_caps[k][0])[:200]:
                 eng_caps.pop(k, None)
-    adaptive = [_fmt(f) for f in sd.get("adaptiveFormats") or [] if f.get("url") and not f.get("isDrc")]
+    adaptive = [_fmt(f) for f in _non_drc_first(sd.get("adaptiveFormats") or [])]
     muxed = [_fmt(f) for f in sd.get("formats") or [] if f.get("url")]
     if client != "WEB_SABR":
         gv_remember(vid, client, adaptive + muxed)

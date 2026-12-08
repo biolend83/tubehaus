@@ -52,11 +52,17 @@ def _iso3(lang):
 
 
 def _ytdl_track_url(vid, itag, track):
-    """YouTube's address of one audio stream: this itag in this audio track (dub, description, ...)"""
+    """YouTube's address of one audio stream: this itag in this audio track (dub, description, ...); its "stable
+    volume" (DRC) copy only when the track has no regular one"""
+    drc = None
     for f in _video_json(vid).get("adaptiveFormats") or []:
         t = _atrack(f) if str(f.get("itag")) == str(itag) and f.get("url") else None
-        if t and t["id"] == track and not t["drc"]:
-            return f["url"]
+        if t and t["id"] == track:
+            if not t["drc"]:
+                return f["url"]
+            drc = drc or f["url"]
+    if drc:
+        return drc
     raise IOError("That audio track isn't there any more")
 
 

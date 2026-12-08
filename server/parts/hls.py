@@ -34,9 +34,12 @@ def _companion_url(url):
 
 def _atrack(f):
     """an audio format's track: {"id", "lang", "kind" (original, dubbed, dubbed-auto, descriptive), "orig", "drc", "name"}.
-    From audioTrack when YouTube gives it, else from the stream's xtags (acont=dubbed:lang=ko, drc=1 = stable volume)."""
+    From audioTrack when YouTube gives it, else from the stream's xtags (acont=dubbed:lang=ko, drc=1 = stable volume;
+    isDrc too, as a SABR URL has no readable tags)."""
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query)
-    x = dict(p.split("=", 1) for p in (q.get("xtags") or [""])[0].split(":") if "=" in p) or _xtags(f.get("xtags"))
+    raw = (q.get("xtags") or [""])[0]
+    # readable tags (acont=dubbed:lang=ko), else base64 ones (a SABR URL's; the "=" of their padding isn't a tag)
+    x = dict(p.split("=", 1) for p in raw.split(":") if "=" in p.rstrip("=")) or _xtags(raw) or _xtags(f.get("xtags") or "")
     t = f.get("audioTrack") or {}
     tid = t.get("id") or ""
     lang = x.get("lang") or tid.split(".")[0]
@@ -47,7 +50,7 @@ def _atrack(f):
     kind = x.get("acont") or ("original" if tid.endswith(".4") else "dubbed" if tid.endswith(".3") else
                               "original" if dflt else "dubbed" if t else "")
     return {"id": tid or ("%s.%s" % (lang, kind) if lang else ""), "lang": lang, "kind": kind,
-            "orig": kind == "original" or not lang, "drc": x.get("drc") == "1",
+            "orig": kind == "original" or not lang, "drc": x.get("drc") == "1" or f.get("isDrc") is True,
             "name": t.get("displayName") or ""}
 
 
@@ -127,16 +130,17 @@ def _hls_formats(d):
     _fill_ranges(d)
     fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
     video = [f for f in fs if (f.get("type") or "").startswith("video/mp4") and 'codecs="avc1' in f["type"]]
-    best = {}
+    best, drc_best = {}, {}
     for f in fs:
         if not (f.get("type") or "").startswith("audio/mp4"):
             continue
         t = _atrack(f)
-        if t["drc"]:
-            continue
         k = (t["lang"], t["kind"])
-        if k not in best or int(f.get("bitrate") or 0) > int(best[k].get("bitrate") or 0):
-            best[k] = f
+        target = drc_best if t["drc"] else best
+        if k not in target or int(f.get("bitrate") or 0) > int(target[k].get("bitrate") or 0):
+            target[k] = f
+    for k, f in drc_best.items():
+        best.setdefault(k, f)
     audio = sorted(best.values(), key=lambda f: not _atrack(f)["orig"])
     return video, audio
 
@@ -245,8 +249,8 @@ def dash_mpd(vid):
     if not fs:
         raise ValueError("no streams")
     esc = lambda s: str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
-    sets = {}                                  # (kind, mime, track) -> [formats], in YouTube's order
-    seen = set()
+    sets, drc_sets = {}, {}                    # (kind, mime, track) -> [formats], in YouTube's order
+    seen, drc_seen = set(), set()
     hdr = lambda f: "vp9.2" in (f.get("type") or "") or "BT2020" in str(f.get("colorInfo") or "")
     sdr_h = {f.get("size") for f in fs if (f.get("type") or "").startswith("video/") and not hdr(f)}
     for f in fs:
@@ -257,13 +261,18 @@ def dash_mpd(vid):
         if kind == "video" and hdr(f) and f.get("size") in sdr_h:   # HDR stays only where it's the sole one (often 8K)
             continue
         tr = _atrack(f) if kind == "audio" else {}
-        if tr.get("drc"):                      # YouTube's "stable volume" copy
-            continue
         key = (str(f.get("itag")), tr.get("id") or "")
+        if tr.get("drc"):                      # YouTube's "stable volume" copy: keep only as fallback
+            if key not in drc_seen:
+                drc_seen.add(key)
+                drc_sets.setdefault((kind, mime, tr.get("id") or ""), []).append(f)
+            continue
         if key in seen:                        # (when the copy isn't marked: the second one of an itag)
             continue
         seen.add(key)
         sets.setdefault((kind, mime, tr.get("id") or ""), []).append(f)
+    for gkey, group in drc_sets.items():
+        sets.setdefault(gkey, group)
     out = ['<?xml version="1.0" encoding="utf-8"?>',
            '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT1.500S" profiles="urn:mpeg:dash:profile:isoff-main:2011" '
            'type="static" mediaPresentationDuration="PT%dS"><Period>' % int(d.get("lengthSeconds") or 0)]
@@ -305,11 +314,13 @@ def _hls_media_build(vid, itag):
     cands = [f for f in d.get("adaptiveFormats") or [] if str(f.get("itag")) == num and f.get("index") and f.get("url")]
     if cands and (cands[0].get("type") or "").startswith("audio/"):
         tr = lambda f: _atrack(f)
-        cands = [f for f in cands if not tr(f)["drc"]] or cands
         if lang:
             cands = [f for f in cands if tr(f)["lang"] == lang and (tr(f)["kind"] == "descriptive") == ad] or cands
-        else:
-            cands.sort(key=lambda f: not tr(f)["orig"])
+        else:       # the bare reference is the original track (hls_master's default), even when its only copy is DRC
+            cands.sort(key=lambda f: (not tr(f)["orig"], tr(f)["drc"]))
+            first = tr(cands[0])
+            cands = [f for f in cands if (tr(f)["lang"], tr(f)["kind"]) == (first["lang"], first["kind"])]
+        cands = [f for f in cands if not tr(f)["drc"]] or cands     # within the track: a DRC copy only when it's the sole one
     f = cands[0] if cands else None
     if not f:
         raise ValueError("no such format")

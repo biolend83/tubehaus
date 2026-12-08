@@ -15,6 +15,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 
 STATE = tempfile.mkdtemp(prefix="tubehaus-test-")
 os.environ.update(HT_STATE=STATE, HT_YT_PROXY="", HT_WARP_ROTATE="0")
@@ -5257,6 +5258,177 @@ class HlsMasterWarmup(unittest.TestCase):
         self.assertEqual(len(errs), 1)
         self.assertEqual(len(calls), 1)
 
+
+class DrcAudioFallbackTest(unittest.TestCase):
+    def setUp(self):
+        self._old_video_json = ts._video_json
+
+    def tearDown(self):
+        ts._video_json = self._old_video_json
+
+    @staticmethod
+    def _fmt(itag, mime, url, bitrate=128000, size=None, audio_track=None):
+        f = {
+            "itag": itag,
+            "type": mime,
+            "url": url,
+            "init": "0-100",
+            "index": "101-200",
+            "bitrate": bitrate,
+        }
+        if size:
+            f["size"] = size
+        if audio_track:
+            f["audioTrack"] = audio_track
+        return f
+
+    def test_hls_and_dash_fall_back_to_drc_when_only_drc_audio_exists(self):
+        video = self._fmt("137", 'video/mp4; codecs="avc1.640028"', "https://rr1.googlevideo.com/videoplayback?itag=137", bitrate=2000000, size="1920x1080")
+        drc_audio = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=drc%3D1", bitrate=128000)
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [video, drc_audio]}
+
+        vids, auds = ts._hls_formats(ts._video_json("drc00000001"))
+        self.assertEqual(len(vids), 1)
+        self.assertEqual(len(auds), 1)
+        self.assertEqual(auds[0]["itag"], "140")
+
+        mpd = ts.dash_mpd("drc00000001")
+        self.assertIn('contentType="audio"', mpd)
+        self.assertIn('id="140"', mpd)
+
+    def test_hls_and_dash_prefer_non_drc_when_both_exist(self):
+        video = self._fmt("137", 'video/mp4; codecs="avc1.640028"', "https://rr1.googlevideo.com/videoplayback?itag=137", bitrate=2000000, size="1920x1080")
+        plain = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&plain=1", bitrate=128000)
+        drc_higher = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=drc%3D1", bitrate=256000)
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [video, drc_higher, plain]}
+
+        _, auds = ts._hls_formats(ts._video_json("drc00000002"))
+        self.assertEqual(len(auds), 1)
+        self.assertIn("plain=1", auds[0]["url"])
+
+        mpd = ts.dash_mpd("drc00000002")
+        self.assertIn("plain=1", mpd)
+        self.assertNotIn("drc%3D1", mpd)
+
+    def test_hls_media_keeps_the_requested_language_when_its_only_copy_is_drc(self):
+        en = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Doriginal%3Alang%3Den")
+        ko = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Ddubbed%3Alang%3Dko%3Adrc%3D1")
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [en, ko]}
+
+        class Resp:
+            def read(self):
+                return b"sidx"
+
+        old_open, old_sidx = ts.gv_open, ts._sidx
+        ts.gv_open = lambda url, rng=None, timeout=60: Resp()
+        ts._sidx = lambda b: ([(1000, 5.0)], 0)
+        try:
+            text = ts._hls_media_build("drc00000003", "140-ko")
+            en_text = ts._hls_media_build("drc00000003", "140-en")
+        finally:
+            ts.gv_open, ts._sidx = old_open, old_sidx
+            with ts.hls_lk:
+                for k in [k for k in ts.hls_cache if k[0] == "drc00000003"]:
+                    del ts.hls_cache[k]
+        self.assertIn("lang%3Dko", text)
+        self.assertNotIn("lang%3Den", text)
+        self.assertIn("lang%3Den", en_text)
+
+    def test_eng_video_keeps_drc_audio_only_without_a_regular_copy(self):
+        def raw(itag, mime, url, drc=False):
+            return {"itag": itag, "mimeType": mime, "url": url, "bitrate": 128000, "isDrc": drc,
+                    "initRange": {"start": "0", "end": "100"}, "indexRange": {"start": "101", "end": "200"}}
+
+        formats = [
+            raw(137, 'video/mp4; codecs="avc1.640028"', "https://rr1.googlevideo.com/videoplayback?itag=137"),
+            raw(140, 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&plain=1"),
+            raw(140, 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=drc%3D1", True),
+            raw(251, 'audio/webm; codecs="opus"', "https://rr1.googlevideo.com/videoplayback?itag=251&xtags=drc%3D1", True),
+        ]
+        saved = (ts.it_call, ts.eng_player, dict(ts.eng_futs), dict(ts.eng_caps), ts._sabr["ok"])
+        ts.eng_futs.clear()
+        ts._sabr["ok"] = False
+        ts.eng_player = lambda _vid: ({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "Sample"},
+                                       "streamingData": {"adaptiveFormats": formats}}, "IOS_PRODUCER")
+        ts.it_call = lambda *a, **k: {}
+        try:
+            out = ts.eng_video("drc00000004")
+        finally:
+            ts.it_call, ts.eng_player = saved[0], saved[1]
+            ts.eng_futs.clear()
+            ts.eng_futs.update(saved[2])
+            ts.eng_caps.clear()
+            ts.eng_caps.update(saved[3])
+            ts._sabr["ok"] = saved[4]
+        audio = [(f["itag"], f["url"]) for f in out["adaptiveFormats"] if f["type"].startswith("audio/")]
+        self.assertEqual([a[0] for a in audio], ["140", "251"])
+        self.assertIn("plain=1", audio[0][1])
+
+    def test_drc_only_language_survives_without_audio_track_ids(self):
+        # no audioTrack: the language is only in the URL's xtags; a regular English 140 must not hide a DRC-only Korean 140
+        en = {"itag": 140, "mimeType": 'audio/mp4; codecs="mp4a.40.2"',
+              "url": "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Doriginal%3Alang%3Den"}
+        ko = {"itag": 140, "mimeType": 'audio/mp4; codecs="mp4a.40.2"', "isDrc": True,
+              "url": "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Ddubbed%3Alang%3Dko%3Adrc%3D1"}
+        en_drc = dict(ko, url="https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Doriginal%3Alang%3Den%3Adrc%3D1")
+        self.assertEqual(ts._non_drc_first([en, en_drc, ko]), [en, ko])
+
+    def test_sabr_drc_copy_stays_drc_after_fmt(self):
+        # a SABR format's URL is /companion/sabr?..., with no readable drc=1: isDrc must survive _fmt for _atrack
+        raw = {"itag": 251, "mimeType": 'audio/webm; codecs="opus"', "isDrc": True, "bitrate": 160000,
+               "url": "/companion/sabr?v=drc00000005&itag=251"}
+        self.assertTrue(ts._atrack(ts._fmt(raw))["drc"])
+        self.assertFalse(ts._atrack(ts._fmt(dict(raw, isDrc=False)))["drc"])
+
+    @staticmethod
+    def _b64_xtags(**kv):
+        # a format's xtags as YouTube sends them on SABR: url-safe base64 of {1: {1: key, 2: value}} entries
+        def field(n, b):
+            return bytes([n << 3 | 2, len(b)]) + b
+        raw = b"".join(field(1, field(1, k.encode()) + field(2, v.encode())) for k, v in kv.items())
+        return base64.urlsafe_b64encode(raw).decode()
+
+    def test_sabr_url_with_padded_base64_xtags_keeps_its_language(self):
+        x = self._b64_xtags(acont="dubbed", lang="ko")
+        self.assertTrue(x.endswith("="))
+        raw = {"itag": 140, "mimeType": 'audio/mp4; codecs="mp4a.40.2"', "isDrc": True, "xtags": x,
+               "url": "/companion/sabr?" + urllib.parse.urlencode({"v": "drc00000006", "itag": 140, "xtags": x})}
+        t = ts._atrack(ts._fmt(raw))
+        self.assertEqual((t["lang"], t["kind"], t["drc"]), ("ko", "dubbed", True))
+
+    def test_bare_hls_reference_serves_the_drc_only_original_not_a_dub(self):
+        orig = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "/companion/sabr?v=drc00000007&itag=140")
+        orig["isDrc"] = True
+        dub = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Ddubbed%3Alang%3Dko")
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [dub, orig]}
+
+        class Resp:
+            def read(self):
+                return b"sidx"
+
+        old_open, old_sidx = ts.gv_open, ts._sidx
+        ts.gv_open = lambda url, rng=None, timeout=60: Resp()
+        ts._sidx = lambda b: ([(1000, 5.0)], 0)
+        try:
+            text = ts._hls_media_build("drc00000007", "140")
+        finally:
+            ts.gv_open, ts._sidx = old_open, old_sidx
+            with ts.hls_lk:
+                for k in [k for k in ts.hls_cache if k[0] == "drc00000007"]:
+                    del ts.hls_cache[k]
+        self.assertIn("/companion/sabr?v=drc00000007", text)
+        self.assertNotIn("lang%3Dko", text)
+
+    def test_saving_a_drc_only_track_uses_its_drc_copy(self):
+        en = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Doriginal%3Alang%3Den")
+        ko = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Ddubbed%3Alang%3Dko%3Adrc%3D1")
+        ko_plain = dict(ko, url="https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Ddubbed%3Alang%3Dko&plain=1")
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [en, ko]}
+        self.assertEqual(ts._ytdl_track_url("drc00000008", "140", "ko.dubbed"), ko["url"])
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [en, ko, ko_plain]}
+        self.assertEqual(ts._ytdl_track_url("drc00000008", "140", "ko.dubbed"), ko_plain["url"])
+        with self.assertRaises(IOError):
+            ts._ytdl_track_url("drc00000008", "140", "fr.dubbed")
 
 
 class ImgProxyTest(unittest.TestCase):
