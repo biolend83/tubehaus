@@ -53,7 +53,11 @@ import androidx.compose.ui.unit.dp
 /** The bar above the tabs while a video plays and you look at something else. */
 /** The desktop's mini player: the playing video, small, over the page; a click goes back to it. */
 @Composable
-internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
+internal fun FloatingPlayer(
+    app: AppState, move: (Offset, IntSize) -> Unit,
+    /** let go after a drag: where it settles (tucked at a side, closed when pulled down); null keeps it where it is */
+    release: ((IntSize) -> Unit)? = null, docked: Boolean = false, undock: (IntSize) -> Unit = {},
+) {
     val v = app.playback.video ?: return
     val st by app.player.state.collectAsState()
     val set by app.store.settings.state.collectAsState()
@@ -70,16 +74,25 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(shown, st.playing) { if (shown && st.playing) { kotlinx.coroutines.delay(3000); shown = false } }
     val dens = androidx.compose.ui.platform.LocalDensity.current
+    var moved by remember { mutableStateOf(false) }
     Surface(
         // drag it anywhere by the picture or the title; a click (no drag) still opens the video; two fingers resize it
         Modifier.width(widthDp.dp).onSizeChanged { size = it }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     if (zoom != 1f) widthDp = (widthDp * zoom).coerceIn(minW, maxW)
-                    move(pan, size)
+                    if (pan != Offset.Zero) { moved = true; move(pan, size) }
                 }
             }
-            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed }); keep() } },
+            .pointerInput(release) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false); moved = false
+                    do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
+                    keep()
+                    if (moved) release?.invoke(size)
+                }
+            }
+            .graphicsLayer { alpha = if (docked) 0.85f else 1f },
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp,
     ) {
@@ -95,7 +108,7 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
                 else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
                 // a clear layer over the picture: the phone's video view took the touches itself, so the small
                 // window couldn't be dragged by it; here a drag moves it and a tap opens or shows its buttons
-                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { if (bare && !shown) shown = true else open() })
+                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { if (docked) undock(size) else if (bare && !shown) shown = true else open() })
                 if (st.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
                     Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(3.dp).background(Red))
                 }

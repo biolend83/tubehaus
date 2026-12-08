@@ -41,6 +41,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
@@ -317,10 +318,42 @@ internal fun Shell(app: AppState) {
     var floatAt by remember { mutableStateOf(Offset.Zero) }
     var floatArea by remember { mutableStateOf(IntSize.Zero) }
     val floatMargin = with(LocalDensity.current) { 32.dp.toPx() }
+    // touch screens, as YouTube's: pushed past a side it tucks in there with a strip showing (a tap brings it
+    // back); pulled down past the bottom it closes. It glides to where it ends up instead of jumping.
+    var floatDocked by remember { mutableStateOf(false) }
+    val floatScope = rememberCoroutineScope()
+    val floatEdge = with(LocalDensity.current) { 16.dp.toPx() }
+    val floatPeek = with(LocalDensity.current) { 36.dp.toPx() }
+    val glideFloat = { to: Offset ->
+        floatScope.launch {
+            androidx.compose.animation.core.animate(Offset.VectorConverter, floatAt, to, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { v, _ -> floatAt = v }
+        }
+        Unit
+    }
     val moveFloat = { d: Offset, card: IntSize ->
         val maxX = (floatArea.width - card.width - floatMargin).coerceAtLeast(0f)
         val maxY = (floatArea.height - card.height - floatMargin).coerceAtLeast(0f)
-        floatAt = Offset((floatAt.x + d.x).coerceIn(-maxX, 0f), (floatAt.y + d.y).coerceIn(-maxY, 0f))
+        if (app.platform.touch) {
+            val w = card.width.toFloat()
+            floatAt = Offset((floatAt.x + d.x).coerceIn(floatPeek - floatArea.width + floatEdge, w + floatEdge - floatPeek), (floatAt.y + d.y).coerceIn(-maxY, card.height.toFloat()))
+        } else floatAt = Offset((floatAt.x + d.x).coerceIn(-maxX, 0f), (floatAt.y + d.y).coerceIn(-maxY, 0f))
+    }
+    val settleFloat = { card: IntSize ->
+        val maxX = (floatArea.width - card.width - floatMargin).coerceAtLeast(0f)
+        val maxY = (floatArea.height - card.height - floatMargin).coerceAtLeast(0f)
+        val w = card.width.toFloat()
+        val y = floatAt.y.coerceIn(-maxY, 0f)
+        when {
+            floatAt.y > card.height * 0.45f -> { floatDocked = false; app.playback.close(); floatAt = Offset(floatAt.x.coerceIn(-maxX, 0f), 0f) }
+            floatAt.x > w * 0.3f -> { floatDocked = true; glideFloat(Offset(w + floatEdge - floatPeek, y)) }
+            floatAt.x < -maxX - w * 0.3f -> { floatDocked = true; glideFloat(Offset(floatPeek - floatArea.width + floatEdge, y)) }
+            else -> { floatDocked = false; glideFloat(Offset(floatAt.x.coerceIn(-maxX, 0f), y)) }
+        }
+    }
+    val undockFloat = { card: IntSize ->
+        val maxX = (floatArea.width - card.width - floatMargin).coerceAtLeast(0f)
+        floatDocked = false
+        glideFloat(Offset(if (floatAt.x > 0f) 0f else -maxX, floatAt.y))
     }
     // touch screens: the tabs (bottom on phones, the side rail on tablets) and the top bar slide away
     // while scrolling down and come back scrolling up
@@ -542,7 +575,7 @@ internal fun Shell(app: AppState) {
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).offset { IntOffset(floatAt.x.roundToInt(), floatAt.y.roundToInt()) },
                     enter = fadeIn(tween(Motion.MEDIUM)) + scaleIn(tween(Motion.MEDIUM, easing = Motion.emphasizedIn), initialScale = 0.9f),
                     exit = fadeOut(tween(Motion.SHORT)) + scaleOut(tween(Motion.SHORT), targetScale = 0.9f),
-                ) { FloatingPlayer(app, moveFloat) }
+                ) { FloatingPlayer(app, moveFloat, if (app.platform.touch) settleFloat else null, floatDocked, undockFloat) }
               }
             }
         }

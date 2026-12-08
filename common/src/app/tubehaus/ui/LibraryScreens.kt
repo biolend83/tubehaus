@@ -666,6 +666,7 @@ fun LocalListScreen(app: AppState, key: String) {
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var clean by remember { mutableStateOf(false) }
+    var empty by remember { mutableStateOf(false) }
     val all = items.map { it.video() }
     // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
     val watched = all.filter { v ->
@@ -732,6 +733,10 @@ fun LocalListScreen(app: AppState, key: String) {
                     if (watched.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Remove watched videos")) }, onClick = {
                         menu = false; clean = true
                     })
+                    // a list filled by mistake (an import into Watch later) is emptied at once, not one video at a time
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Remove all videos")) }, onClick = {
+                        menu = false; empty = true
+                    })
                 }
             }
         }
@@ -765,6 +770,13 @@ fun LocalListScreen(app: AppState, key: String) {
         title = { Text(tr("Delete this playlist?")) },
         confirmButton = { TextButton(onClick = { delete = false; app.back(); app.store.deletePlaylist(key) }) { Text(tr("Delete")) } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text(tr("Cancel")) } },
+    )
+    if (empty) AlertDialog(
+        onDismissRequest = { empty = false },
+        title = { Text(tr("Remove all {n} videos from this list?").replace("{n}", "${all.size}")) },
+        text = { Text(tr("The list stays, empty. This can't be undone.")) },
+        confirmButton = { TextButton(onClick = { empty = false; all.forEach { app.store.setInList(key, it, false) } }) { Text(tr("Remove")) } },
+        dismissButton = { TextButton(onClick = { empty = false }) { Text(tr("Cancel")) } },
     )
     if (clean) AlertDialog(
         onDismissRequest = { clean = false },
