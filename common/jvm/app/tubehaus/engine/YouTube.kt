@@ -109,7 +109,9 @@ object YouTube {
     private suspend fun device(id: String): Stream {
         // the front door first: the web player's own way (SABR, a real browser's token) once its page is up; it
         // starts in the background after the first video, so that one never waits for it
+        var sabrAsked = false
         if (Sabr.first && Sabr.warm) {
+            sabrAsked = true
             // not a live stream: the usual clients' live playlists go back hours, live SABR keeps only the last minute
             try { sabr(id).let { if (!it.live) return it } } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e; if (e.kind == YtError.Kind.OTHER || e.kind == YtError.Kind.LOGIN) Sabr.cool() }  // a video that isn't there (ended live, removed, private) says nothing about the page
             catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; Sabr.cool() }
@@ -136,8 +138,9 @@ object YouTube {
             if (attempt == 0 && first?.kind != YtError.Kind.AGE) {
                 try { return player(id, Clients.KIDS) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e }
             }
-            // then SABR, YouTube's web player way with its own web token, before the TV client (whose links wait behind an ad)
-            if (attempt == 0 && first?.kind != YtError.Kind.AGE && Sabr.available) {
+            // then SABR, YouTube's web player way with its own web token, before the TV client (whose links wait behind an ad);
+            // an age check too: on a video other sites may show, the page asks as the embedded player (yt-dlp's web_embedded)
+            if (attempt == 0 && Sabr.available && (first?.kind != YtError.Kind.AGE || !sabrAsked)) {
                 try { return sabr(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
             }
             if (attempt == 0 && first?.kind != YtError.Kind.AGE && Cipher.available) {

@@ -227017,17 +227017,72 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
     const cfg = (k3) => (html.match(new RegExp(`"${k3}":"([^"]+)"`)) || [])[1];
     const m2 = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s);
     if (!m2) throw new Error("no player answer on the watch page");
-    const d2 = JSON.parse(m2[1]);
+    let d2 = JSON.parse(m2[1]);
+    const out = { at: Date.now(), d: d2, ver: cfg("INNERTUBE_CLIENT_VERSION"), cn: 1, jsUrl: cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1] };
+    const ps = d2.playabilityStatus || {};
+    if (ps.status === "LOGIN_REQUIRED" && ps.playableInEmbed !== false) {
+      try {
+        const e2 = await embedded(vid, hl, gl);
+        if (e2) {
+          Object.assign(out, e2);
+          d2 = e2.d;
+        }
+      } catch (err) {
+      }
+    }
     const sd = d2.streamingData || {};
     const ustreamer = d2.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
-    const out = { at: Date.now(), d: d2, ver: cfg("INNERTUBE_CLIENT_VERSION") };
     if (d2.playabilityStatus?.status === "OK" && sd.serverAbrStreamingUrl && ustreamer) {
-      out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1], forbidden.get(vid) || 0);
+      out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, out.jsUrl, forbidden.get(vid) || 0);
       out.ustreamer = ustreamer;
     }
     sessions.set(vid, out);
     if (sessions.size > 30) sessions.delete(sessions.keys().next().value);
     return out;
+  }
+  async function embedded(vid, hl, gl) {
+    const html = await (await fetch(`/embed/${vid}?html5=1&hl=${encodeURIComponent(hl || "en")}`, { credentials: "omit" })).text();
+    const c3 = {};
+    for (const m2 of html.matchAll(/ytcfg\.set\(({.+?})\);/gs)) try {
+      Object.assign(c3, JSON.parse(m2[1]));
+    } catch (e2) {
+    }
+    const pc = c3.WEB_PLAYER_CONTEXT_CONFIGS?.WEB_PLAYER_CONTEXT_CONFIG_ID_EMBEDDED_PLAYER || {};
+    const ver = c3.INNERTUBE_CONTEXT?.client?.clientVersion || c3.INNERTUBE_CLIENT_VERSION || "1.20260708.01.00";
+    const visitorData = c3.VISITOR_DATA || c3.INNERTUBE_CONTEXT?.client?.visitorData || "";
+    const jsUrl = c3.PLAYER_JS_URL || pc.jsUrl;
+    if (!jsUrl) return null;
+    let sts = c3.STS;
+    if (!sts) sts = +((await playerJs(jsUrl)).match(/(?:signatureTimestamp|sts)\s*:\s*(\d{5})/) || [])[1] || void 0;
+    const pot = await (await getMinter()).m.mintAsWebsafeString(vid);
+    const body = {
+      context: { client: {
+        hl: hl || "en",
+        gl: gl || "US",
+        visitorData,
+        clientName: "WEB_EMBEDDED_PLAYER",
+        clientVersion: ver,
+        platform: "DESKTOP",
+        originalUrl: `https://www.youtube.com/embed/${vid}`
+      }, thirdParty: { embedUrl: "https://www.reddit.com/" } },
+      videoId: vid,
+      contentCheckOk: true,
+      racyCheckOk: true,
+      playbackContext: { contentPlaybackContext: {
+        html5Preference: "HTML5_PREF_WANTS",
+        signatureTimestamp: sts,
+        ...pc.encryptedHostFlags ? { encryptedHostFlags: pc.encryptedHostFlags } : {}
+      } },
+      serviceIntegrityDimensions: { poToken: pot }
+    };
+    const d2 = await (await fetch("/youtubei/v1/player?prettyPrint=false", {
+      method: "POST",
+      credentials: "omit",
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", "X-Goog-Visitor-Id": visitorData, "X-Youtube-Client-Name": "56", "X-Youtube-Client-Version": ver }
+    })).json();
+    if (d2.playabilityStatus?.status !== "OK") return null;
+    return { d: d2, ver, cn: 56, jsUrl, embed: true };
   }
   function osOf(ua) {
     let m2;
@@ -227271,7 +227326,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
       selectedCaptionFormatIds: [],
       videoPlaybackUstreamerConfig: P4.ustreamer,
       streamerContext: {
-        clientInfo: { clientName: 1, clientVersion: P4.s.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
+        clientInfo: { clientName: P4.s.cn || 1, clientVersion: P4.s.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
         playbackCookie: P4.cookie,
         unsentSabrContexts,
         sabrContexts,
@@ -227525,11 +227580,11 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
     },
     /** a caption file whose address wants a token: its text, or "" */
     async caption(vid, url) {
-      const ver = sessions.get(vid)?.ver || "2.20261119.01.00";
+      const ver = sessions.get(vid)?.ver || "2.20261119.01.00", cl = sessions.get(vid)?.embed ? "WEB_EMBEDDED_PLAYER" : "WEB";
       for (let i3 = 0; i3 < 4; i3++) {
         const m2 = await getMinter();
         const pot = await m2.m.mintAsWebsafeString(vid);
-        const r4 = await fetch(url + "&potc=1&pot=" + encodeURIComponent(pot) + "&c=WEB&cver=" + encodeURIComponent(ver), { credentials: "omit" });
+        const r4 = await fetch(url + "&potc=1&pot=" + encodeURIComponent(pot) + "&c=" + cl + "&cver=" + encodeURIComponent(ver), { credentials: "omit" });
         const t2 = await r4.text();
         if (r4.ok && t2.length > 60) {
           m2.good = true;
@@ -227558,7 +227613,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
           formats,
           serverAbrStreamingUrl: s2.sabrUrl,
           videoPlaybackUstreamerConfig: s2.ustreamer,
-          clientInfo: { clientName: 1, clientVersion: s2.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
+          clientInfo: { clientName: s2.cn || 1, clientVersion: s2.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
           poToken: await m2.m.mintAsWebsafeString(vid),
           callbacks: {
             onMintPoToken: async () => (await getMinter()).m.mint(vid),
@@ -227699,7 +227754,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
           formats,
           serverAbrStreamingUrl: s2.sabrUrl,
           videoPlaybackUstreamerConfig: s2.ustreamer,
-          clientInfo: { clientName: 1, clientVersion: s2.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
+          clientInfo: { clientName: s2.cn || 1, clientVersion: s2.ver, ...globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent) },
           poToken: await m2.m.mintAsWebsafeString(vid),
           callbacks: {
             onMintPoToken: async () => (await getMinter()).m.mint(vid),
