@@ -1,7 +1,6 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.YouTube
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.layout
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
@@ -301,11 +300,22 @@ private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose
 private fun SheetRow(icon: ImageVector, label: String, value: String, onClick: () -> Unit) {
     SheetLine(onClick) { focused ->
         Icon(icon, null, tint = if (LocalSegmented.current && !focused) accent else androidx.compose.material3.LocalContentColor.current)
-        Text(label, Modifier.weight(1f).padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
-        // the value stays on one line and gives way first (a long audio track name squeezed the label, #70)
-        Text(value, Modifier.padding(start = 12.dp).widthIn(max = 170.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (focused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
+        // the label keeps its width; the value sits at the end or, when both don't fit, goes under it
+        // (a long audio track name squeezed the label, #70; the computer's narrow menu cut it to "Qual")
+        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f).padding(start = 20.dp), horizontalArrangement = APART,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value.isNotEmpty()) Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (focused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+}
+
+/** label and value at the two ends, at least 12 dp apart (a value on a line of its own starts under the label) */
+private val APART = object : Arrangement.Horizontal {
+    override val spacing = 12.dp
+    override fun androidx.compose.ui.unit.Density.arrange(totalSize: Int, sizes: IntArray, layoutDirection: androidx.compose.ui.unit.LayoutDirection, outPositions: IntArray) =
+        with(Arrangement.SpaceBetween) { arrange(totalSize, sizes, layoutDirection, outPositions) }
 }
 
 @Composable
