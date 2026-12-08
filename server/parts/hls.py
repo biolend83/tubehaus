@@ -311,10 +311,10 @@ def _hls_media_build(vid, itag):
     cands = [f for f in d.get("adaptiveFormats") or [] if str(f.get("itag")) == num and f.get("index") and f.get("url")]
     if cands and (cands[0].get("type") or "").startswith("audio/"):
         tr = lambda f: _atrack(f)
-        cands = [f for f in cands if not tr(f)["drc"]] or cands
         if lang:
             cands = [f for f in cands if tr(f)["lang"] == lang and (tr(f)["kind"] == "descriptive") == ad] or cands
-        else:
+        cands = [f for f in cands if not tr(f)["drc"]] or cands     # within the track: a DRC copy only when it's the sole one
+        if not lang:
             cands.sort(key=lambda f: not tr(f)["orig"])
     f = cands[0] if cands else None
     if not f:

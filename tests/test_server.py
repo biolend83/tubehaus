@@ -5301,6 +5301,60 @@ class DrcAudioFallbackTest(unittest.TestCase):
         self.assertIn("plain=1", mpd)
         self.assertNotIn("drc%3D1", mpd)
 
+    def test_hls_media_keeps_the_requested_language_when_its_only_copy_is_drc(self):
+        en = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Doriginal%3Alang%3Den")
+        ko = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Ddubbed%3Alang%3Dko%3Adrc%3D1")
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [en, ko]}
+
+        class Resp:
+            def read(self):
+                return b"sidx"
+
+        old_open, old_sidx = ts.gv_open, ts._sidx
+        ts.gv_open = lambda url, rng=None, timeout=60: Resp()
+        ts._sidx = lambda b: ([(1000, 5.0)], 0)
+        try:
+            text = ts._hls_media_build("drc00000003", "140-ko")
+            en_text = ts._hls_media_build("drc00000003", "140-en")
+        finally:
+            ts.gv_open, ts._sidx = old_open, old_sidx
+            with ts.hls_lk:
+                for k in [k for k in ts.hls_cache if k[0] == "drc00000003"]:
+                    del ts.hls_cache[k]
+        self.assertIn("lang%3Dko", text)
+        self.assertNotIn("lang%3Den", text)
+        self.assertIn("lang%3Den", en_text)
+
+    def test_eng_video_keeps_drc_audio_only_without_a_regular_copy(self):
+        def raw(itag, mime, url, drc=False):
+            return {"itag": itag, "mimeType": mime, "url": url, "bitrate": 128000, "isDrc": drc,
+                    "initRange": {"start": "0", "end": "100"}, "indexRange": {"start": "101", "end": "200"}}
+
+        formats = [
+            raw(137, 'video/mp4; codecs="avc1.640028"', "https://rr1.googlevideo.com/videoplayback?itag=137"),
+            raw(140, 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&plain=1"),
+            raw(140, 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=drc%3D1", True),
+            raw(251, 'audio/webm; codecs="opus"', "https://rr1.googlevideo.com/videoplayback?itag=251&xtags=drc%3D1", True),
+        ]
+        saved = (ts.it_call, ts.eng_player, dict(ts.eng_futs), dict(ts.eng_caps), ts._sabr["ok"])
+        ts.eng_futs.clear()
+        ts._sabr["ok"] = False
+        ts.eng_player = lambda _vid: ({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "Sample"},
+                                       "streamingData": {"adaptiveFormats": formats}}, "IOS_PRODUCER")
+        ts.it_call = lambda *a, **k: {}
+        try:
+            out = ts.eng_video("drc00000004")
+        finally:
+            ts.it_call, ts.eng_player = saved[0], saved[1]
+            ts.eng_futs.clear()
+            ts.eng_futs.update(saved[2])
+            ts.eng_caps.clear()
+            ts.eng_caps.update(saved[3])
+            ts._sabr["ok"] = saved[4]
+        audio = [(f["itag"], f["url"]) for f in out["adaptiveFormats"] if f["type"].startswith("audio/")]
+        self.assertEqual([a[0] for a in audio], ["140", "251"])
+        self.assertIn("plain=1", audio[0][1])
+
 
 class ImgProxyTest(unittest.TestCase):
     def test_proxy_in_environment_goes_through_pic(self):
