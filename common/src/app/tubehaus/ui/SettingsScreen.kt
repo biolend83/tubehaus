@@ -379,6 +379,9 @@ private fun SettingsRows(
             if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards") {
                 Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
             }
+            if (app.platform.touch && !app.platform.tv) r.row("display", tr("Compact list") + " small rows grid cards density") {
+                Toggle(tr("Compact list"), tr("Videos as small rows, the picture beside the title, so more fit on the screen"), s.compactList) { b -> set { it.copy(compactList = b) } }
+            }
             if (app.platform.touch && !app.platform.tv) r.row("display", tr("Big cards under the video") + " related next list") {
                 Toggle(tr("Big cards under the video"), tr("What comes next as big pictures, not a list"), s.relatedCards) { b -> set { it.copy(relatedCards = b) } }
             }
@@ -499,6 +502,9 @@ private fun SettingsRows(
         // the player's touch gestures, one switch each (#57), and full screen when a phone turns sideways (#58)
         if (touch) r.row("player", tr("Double-tap to skip") + " gestures seek") {
             Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
+        }
+        if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
+            Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }
         }
         if (touch) r.row("player", tr("Swipe for brightness and volume") + " gestures") {
             Toggle(tr("Swipe for brightness and volume"), tr("In full screen, swipe up or down on the left for brightness, on the right for volume"), s.swipeGestures) { b -> set { it.copy(swipeGestures = b) } }

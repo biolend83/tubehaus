@@ -115,6 +115,10 @@ data class Settings(
     /** player gestures on touch screens, each its own switch (#57): double-tap the sides to skip 10 s; swipe for brightness and volume */
     val doubleTapSeek: Boolean = true,
     val swipeGestures: Boolean = true,
+    /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
+    val swipeSeek: Boolean = true,
+    /** the audio track picked last when it was not the original: a video that has it starts in it (#355); "" = original */
+    val audioLang: String = "",
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */
     val haptics: Boolean = true,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
@@ -241,6 +245,8 @@ data class Settings(
     val textScale: Float = 1f,
     /** search results as a grid of cards on wide screens (a list by default) */
     val searchGrid: Boolean = false,
+    /** phones: videos in the feeds as small rows (the picture beside its title), not one full-width card each (#342) */
+    val compactList: Boolean = false,
     /** Android: hide the status and navigation bars everywhere, not only in full screen */
     val hideBars: Boolean = false,
     /** phones: the bottom tabs slide away while scrolling down and come back scrolling up */

@@ -152,6 +152,9 @@ fun ItemGrid(
     listName: String? = null,
 ) {
     val look = LocalLook.current
+    // Settings → Compact list (#342): a phone's lists of cards become rows
+    val rows = rows || LocalCompact.current && app.platform.touch && !app.platform.tv &&
+        app.store.settings.state.collectAsState().value.compactList
     val scope = rememberCoroutineScope()
     if (onEnd != null) {
         LaunchedEffect(state, items.size) {

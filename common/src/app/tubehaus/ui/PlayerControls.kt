@@ -304,6 +304,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val prefs by app.store.settings.state.collectAsState()
     val dtap = !touch || prefs.doubleTapSeek
     val swipe = prefs.swipeGestures
+    val swipeSeek = prefs.swipeSeek
     // the mouse: on the outer box, so moving over the buttons counts too
     BoxWithConstraints(
         Modifier.fillMaxSize()
@@ -401,8 +402,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 }
                 // swiped sideways: the whole width is a minute and a half (less in a short video), a tick
                 // every five seconds; it jumps there when the finger lifts
-                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true) {
-                    if (!touch || app.playback.video?.live == true) return@pointerInput
+                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, swipeSeek) {
+                    if (!touch || !swipeSeek || app.playback.video?.live == true) return@pointerInput
                     var base = 0L; var travel = 0f; var lastTick = 0L
                     detectHorizontalDragGestures(
                         onDragStart = {

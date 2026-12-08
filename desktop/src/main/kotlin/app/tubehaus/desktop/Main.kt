@@ -471,7 +471,7 @@ private fun startApp() {
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         platform.window = ws
-        // closing the window while something plays keeps TubeHaus in the tray, still playing (Windows)
+        // closing the window keeps TubeHaus in the tray when Settings → Close button minimizes to the tray is on (Windows)
         var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(!startInTray) }
         val quit = {
             val max = ws.placement == WindowPlacement.Maximized
@@ -527,8 +527,8 @@ private fun startApp() {
             Background.trim()
         }
         AppWindow(state, platform, ws, "TubeHaus", visible = shown, onQuit = quit) {
-            // to the tray while something plays, or always when Settings says so
-            if (isWindows && (state.store.settings.value.closeToTray || state.player.state.value.playing)) shown = false else quit()
+            // to the tray only when Settings says so; otherwise the close button quits, playing or not (#344)
+            if (isWindows && state.store.settings.value.closeToTray) shown = false else quit()
         }
         if (isWindows) AppTray(state, platform, title = "TubeHaus", onOpen = { shown = true }, onQuit = quit)
         for (x in extras) androidx.compose.runtime.key(x) {

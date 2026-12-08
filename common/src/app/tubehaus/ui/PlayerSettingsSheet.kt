@@ -182,7 +182,13 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             for (h in st.heights.sortedDescending()) Pick("${h}p", st.height == h) { player.setHeight(h); dismiss() }
         }
         "a" -> for ((lang, name) in st.audioTracks) {
-            Pick(name, st.audioTrack == lang) { player.setAudioTrack(lang); dismiss() }
+            Pick(name, st.audioTrack == lang) {
+                player.setAudioTrack(lang)
+                // remembered for the next videos (#355): a dubbed track is kept, the original clears it
+                val original = app.playback.stream?.audio?.firstOrNull { it.audioDefault }?.audioLang
+                app.store.settings.update { it.copy(audioLang = if (lang == original) "" else lang) }
+                dismiss()
+            }
         }
         // a TV keeps the plain list (a slider is hard with a remote); elsewhere YouTube's speed sheet
         "s" -> if (app.platform.tv) for (x in SPEEDS) {

@@ -143,8 +143,9 @@ fun TvWatch(app: AppState) {
         }
     }
     // the controls fade away after a while of playing untouched
-    LaunchedEffect(shown, poke, st.playing, settings, scrub, nextOpen, comments) {
-        if (shown && st.playing && !settings && !comments && scrub == null && !nextOpen) {
+    // the playlist picker sits in the bar: open, the bar stays, or a name being typed went with it (#359)
+    LaunchedEffect(shown, poke, st.playing, settings, scrub, nextOpen, comments, pickList) {
+        if (shown && st.playing && !settings && !comments && scrub == null && !nextOpen && !pickList) {
             delay(5000)
             shown = false
         }

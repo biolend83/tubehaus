@@ -105,7 +105,7 @@ fun monthName(m: String): String {
     // the year first where the language puts it first: 2026년 11월, 2026年11月
     return when (L.lang) {
         "ko" -> m.take(4) + "년 " + name
-        "ja", "zh" -> m.take(4) + "年" + name
+        "ja", "zh", "zh-TW" -> m.take(4) + "年" + name
         else -> name + " " + m.take(4)
     }
 }

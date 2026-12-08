@@ -239,7 +239,9 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
 @Composable
 private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
     val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) && !it.short }.distinctBy { it.id }
-    val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
+    val prefs = app.store.settings.state.collectAsState().value
+    val shorts = "shorts" !in prefs.homeHidden
+    val compact = prefs.compactList
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
@@ -255,7 +257,10 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
             item(key = "head") { header() }
             for ((i, v) in videos.withIndex()) {
                 if (i == 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
-                item(key = v.id, contentType = 0) { VideoCard(v, app, videos) }
+                item(key = v.id, contentType = if (compact) 1 else 0) {
+                    if (compact) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { VideoRow(v, app, videos, thumbWidth = 160.dp) }
+                    else VideoCard(v, app, videos)
+                }
             }
             if (videos.size <= 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
             if (loading) item(key = "busy") { Busy() }
