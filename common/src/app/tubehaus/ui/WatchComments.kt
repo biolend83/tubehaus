@@ -141,9 +141,14 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
         if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
         items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
         if (pager.next != null) item("more") {
-            // reaching the end asks for the next page
-            LaunchedEffect(pager.items.size) { pager.loadMore() }
+            // reaching the end asks for the next page (again after a page that brought nothing new)
+            LaunchedEffect(pager.items.size, pager.next) { pager.loadMore() }
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+        } else if (pager.failed != null) item("retry") {
+            // a page that didn't load doesn't end the comments: tap for it again
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { pager.retry() }) { Text(tr("Try again")) }
+            }
         }
     }
 }
@@ -170,7 +175,7 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     }
     // reaching the end asks for the next page: on the app's scope, so scrolling away doesn't end the list
     if (pages?.next != null) item("relatedmore") {
-        LaunchedEffect(pages.items.size) { app.scope.launch { pages.loadMore() } }
+        LaunchedEffect(pages.items.size, pages.next) { app.scope.launch { pages.loadMore() } }
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
     }
 }

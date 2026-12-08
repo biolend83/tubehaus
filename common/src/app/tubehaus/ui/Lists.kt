@@ -114,9 +114,16 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
             items.addAll(p.items.filter { idOf(it) !in have })
             next = p.next.takeIf { it != t && p.items.isNotEmpty() }
         } catch (e: Exception) {
-            next = null
+            // the list ends here, but the page can be asked for again ([retry])
+            failed = t; next = null
         } finally { loading = false }
     }
+
+    /** the next page's token when asking for it failed: a list can offer to try again */
+    var failed by mutableStateOf<String?>(null)
+        private set
+
+    fun retry() { failed?.let { next = it; failed = null } }
 }
 
 @Composable
