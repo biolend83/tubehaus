@@ -52,6 +52,10 @@ jobs:
 
       - name: Video aspect tests
         run: node tests/test_video_aspect.mjs
+
+      - name: Playback speed tests
+        run: node tests/test_speed.mjs
+
       - name: Mix seed tests
         run: node tests/test_mix_seed.mjs
 
