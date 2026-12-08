@@ -127,6 +127,12 @@ libmpv on Windows, macOS and Linux, AVPlayer on iOS. Details for iOS are on the
 - **Android TV / Google TV** — the same APK. In the *Downloader* app, enter the code **3155410**
   (or the address `aftv.news/3155410`): it always gives the newest version. Or use *Send Files to TV*; TubeHaus then shows on the TV's home screen. Settings → *TV mode* turns the
   TV layout on for boxes that don't say they are a TV.
+- **Android Auto** — included in the same Android APK (audio playback, browse Home, Subscriptions,
+  Library and Music, search and voice play). Because TubeHaus is installed outside the Play Store,
+  Android Auto hides it until you enable *Unknown sources*: on your phone open
+  Settings → *Connected devices* → *Connection preferences* → *Android Auto* (or search for
+  *Android Auto* in Settings), scroll down and tap *Version* 10 times to unlock developer settings,
+  then open the ⋮ menu → *Developer settings* and turn on *Unknown sources*.
 - **Windows 10/11** — [the installer](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0.msi) or [setup .exe](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-win-x64-setup.exe), or a
   [portable .zip](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-win-x64-portable.zip) that needs no install; on Windows on ARM, the
   [ARM .zip](https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-win-arm64-portable.zip) (beta, mpv built in). Windows may warn that the publisher is unknown, because the installer
