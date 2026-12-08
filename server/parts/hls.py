@@ -127,16 +127,17 @@ def _hls_formats(d):
     _fill_ranges(d)
     fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
     video = [f for f in fs if (f.get("type") or "").startswith("video/mp4") and 'codecs="avc1' in f["type"]]
-    best = {}
+    best, drc_best = {}, {}
     for f in fs:
         if not (f.get("type") or "").startswith("audio/mp4"):
             continue
         t = _atrack(f)
-        if t["drc"]:
-            continue
         k = (t["lang"], t["kind"])
-        if k not in best or int(f.get("bitrate") or 0) > int(best[k].get("bitrate") or 0):
-            best[k] = f
+        target = drc_best if t["drc"] else best
+        if k not in target or int(f.get("bitrate") or 0) > int(target[k].get("bitrate") or 0):
+            target[k] = f
+    for k, f in drc_best.items():
+        best.setdefault(k, f)
     audio = sorted(best.values(), key=lambda f: not _atrack(f)["orig"])
     return video, audio
 
@@ -245,8 +246,8 @@ def dash_mpd(vid):
     if not fs:
         raise ValueError("no streams")
     esc = lambda s: str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
-    sets = {}                                  # (kind, mime, track) -> [formats], in YouTube's order
-    seen = set()
+    sets, drc_sets = {}, {}                    # (kind, mime, track) -> [formats], in YouTube's order
+    seen, drc_seen = set(), set()
     hdr = lambda f: "vp9.2" in (f.get("type") or "") or "BT2020" in str(f.get("colorInfo") or "")
     sdr_h = {f.get("size") for f in fs if (f.get("type") or "").startswith("video/") and not hdr(f)}
     for f in fs:
@@ -257,13 +258,18 @@ def dash_mpd(vid):
         if kind == "video" and hdr(f) and f.get("size") in sdr_h:   # HDR stays only where it's the sole one (often 8K)
             continue
         tr = _atrack(f) if kind == "audio" else {}
-        if tr.get("drc"):                      # YouTube's "stable volume" copy
-            continue
         key = (str(f.get("itag")), tr.get("id") or "")
+        if tr.get("drc"):                      # YouTube's "stable volume" copy: keep only as fallback
+            if key not in drc_seen:
+                drc_seen.add(key)
+                drc_sets.setdefault((kind, mime, tr.get("id") or ""), []).append(f)
+            continue
         if key in seen:                        # (when the copy isn't marked: the second one of an itag)
             continue
         seen.add(key)
         sets.setdefault((kind, mime, tr.get("id") or ""), []).append(f)
+    for gkey, group in drc_sets.items():
+        sets.setdefault(gkey, group)
     out = ['<?xml version="1.0" encoding="utf-8"?>',
            '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT1.500S" profiles="urn:mpeg:dash:profile:isoff-main:2011" '
            'type="static" mediaPresentationDuration="PT%dS"><Period>' % int(d.get("lengthSeconds") or 0)]

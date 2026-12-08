@@ -5250,6 +5250,57 @@ class HlsMasterWarmup(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class DrcAudioFallbackTest(unittest.TestCase):
+    def setUp(self):
+        self._old_video_json = ts._video_json
+
+    def tearDown(self):
+        ts._video_json = self._old_video_json
+
+    @staticmethod
+    def _fmt(itag, mime, url, bitrate=128000, size=None, audio_track=None):
+        f = {
+            "itag": itag,
+            "type": mime,
+            "url": url,
+            "init": "0-100",
+            "index": "101-200",
+            "bitrate": bitrate,
+        }
+        if size:
+            f["size"] = size
+        if audio_track:
+            f["audioTrack"] = audio_track
+        return f
+
+    def test_hls_and_dash_fall_back_to_drc_when_only_drc_audio_exists(self):
+        video = self._fmt("137", 'video/mp4; codecs="avc1.640028"', "https://rr1.googlevideo.com/videoplayback?itag=137", bitrate=2000000, size="1920x1080")
+        drc_audio = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=drc%3D1", bitrate=128000)
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [video, drc_audio]}
+
+        vids, auds = ts._hls_formats(ts._video_json("drc00000001"))
+        self.assertEqual(len(vids), 1)
+        self.assertEqual(len(auds), 1)
+        self.assertEqual(auds[0]["itag"], "140")
+
+        mpd = ts.dash_mpd("drc00000001")
+        self.assertIn('contentType="audio"', mpd)
+        self.assertIn('id="140"', mpd)
+
+    def test_hls_and_dash_prefer_non_drc_when_both_exist(self):
+        video = self._fmt("137", 'video/mp4; codecs="avc1.640028"', "https://rr1.googlevideo.com/videoplayback?itag=137", bitrate=2000000, size="1920x1080")
+        plain = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&plain=1", bitrate=128000)
+        drc_higher = self._fmt("140", 'audio/mp4; codecs="mp4a.40.2"', "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=drc%3D1", bitrate=256000)
+        ts._video_json = lambda vid: {"videoId": vid, "lengthSeconds": 120, "adaptiveFormats": [video, drc_higher, plain]}
+
+        _, auds = ts._hls_formats(ts._video_json("drc00000002"))
+        self.assertEqual(len(auds), 1)
+        self.assertIn("plain=1", auds[0]["url"])
+
+        mpd = ts.dash_mpd("drc00000002")
+        self.assertIn("plain=1", mpd)
+        self.assertNotIn("drc%3D1", mpd)
+
 
 class ImgProxyTest(unittest.TestCase):
     def test_proxy_in_environment_goes_through_pic(self):
