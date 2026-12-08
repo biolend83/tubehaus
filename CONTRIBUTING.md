@@ -17,6 +17,9 @@ Labels for where a change belongs (`android`, `tv`, `desktop`, `ios`, `appletv`,
 `translation`) are added for you: from the platform you pick in the issue form, and from the files a pull
 request touches.
 
+Everything open is on the [triage board](https://github.com/users/biolend83/projects/1), one column per step.
+New issues and pull requests are added to it by themselves.
+
 ### What the labels mean
 
 - `needs-triage`: nobody has looked yet. The triage team answers within 48 hours
