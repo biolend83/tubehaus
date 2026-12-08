@@ -95,6 +95,10 @@ jobs:
             ./gradlew --no-daemon :desktop:packageReleaseMsi :desktop:packageReleaseExe :desktop:createReleaseDistributable
             cp "$(find $out/msi -name '*.msi' | head -1)" "TubeHaus-$ver.msi"
             cp "$(find $out/exe -name '*.exe' | head -1)" "TubeHaus-$ver-win-x64-setup.exe"
+            # desktop/wix/main.wxs must be in both installers, or an update can delete the folder TubeHaus is in
+            for f in "TubeHaus-$ver.msi" "TubeHaus-$ver-win-x64-setup.exe"; do
+              grep -a -q ThForgetFolderAgain "$f" || { echo "$f was built without desktop/wix/main.wxs"; exit 1; }
+            done
           else
             ./gradlew --no-daemon :desktop:createReleaseDistributable
           fi
