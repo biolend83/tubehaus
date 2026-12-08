@@ -22,4 +22,7 @@ Names are added only with your OK: leave your name public on Ko-fi, or say in yo
 - Buzzd
 - ciccio
 - Chris Borowski
+- Frieder
+- RedScho
+- Jhvn T
 - and everyone who gave anonymously
