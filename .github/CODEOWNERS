@@ -1,0 +1,12 @@
+# Area reviewers: GitHub asks them to review pull requests that touch their files (CONTRIBUTING.md, Roles).
+# The maintainer reviews everything until an area has its own reviewer; add them after the maintainer on a line.
+*                    @biolend83
+/web/                @biolend83
+/web/y/lang/         @biolend83
+/server/             @biolend83
+/Dockerfile*         @biolend83
+/docker-compose.yml  @biolend83
+/services/           @biolend83
+/deploy/             @biolend83
+/packaging/          @biolend83
+/tv-apps/            @biolend83

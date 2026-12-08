@@ -16,3 +16,6 @@ documentation:
 ci:
   - changed-files:
       - any-glob-to-any-file: [".github/**", "tests/**", "scripts/**"]
+tv:
+  - changed-files:
+      - any-glob-to-any-file: "tv-apps/**"

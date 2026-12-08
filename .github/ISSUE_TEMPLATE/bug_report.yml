@@ -1,7 +1,32 @@
 name: Bug report
 description: Something doesn't work as it should
-labels: [bug]
+labels: [bug, needs-triage]
 body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Which TubeHaus?
+      description: Pick every one where it happens
+      multiple: true
+      options:
+        - Android app (phone or tablet)
+        - Android TV app
+        - Windows app
+        - macOS app
+        - Linux app
+        - iPhone / iPad app
+        - Apple TV app
+        - Web app / server (docker)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The app's Settings → About, or the server's image tag
+      placeholder: e.g. 2.7.0
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
@@ -12,13 +37,12 @@ body:
   - type: dropdown
     id: setup
     attributes:
-      label: How do you run TubeHaus?
+      label: How do you run the server? (web app / server only)
       options:
+        - I use an app, not the server
         - docker compose (this repo)
         - Manual setup
         - An app store (Umbrel, CasaOS, TrueNAS, Unraid)
-    validations:
-      required: true
   - type: input
     id: device
     attributes:

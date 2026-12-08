@@ -1,7 +1,25 @@
 name: Feature request
 description: Suggest an idea
-labels: [enhancement]
+labels: [enhancement, needs-decision]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Feature ideas are decided in one batch each week. Once this gets `accepted`, a pull request is welcome; please wait for that before building it (see CONTRIBUTING.md).
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Which TubeHaus?
+      multiple: true
+      options:
+        - Android app (phone or tablet)
+        - Android TV app
+        - Windows app
+        - macOS app
+        - Linux app
+        - iPhone / iPad app
+        - Apple TV app
+        - Web app / server (docker)
   - type: textarea
     id: idea
     attributes:

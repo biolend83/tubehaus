@@ -1,6 +1,6 @@
 ## What does this change?
 
-<!-- Fixes #123, if there is an issue -->
+<!-- Fixes #123, if there is an issue. A new feature needs an issue labelled `accepted` first (CONTRIBUTING.md) -->
 
 ## How did you test it?
 
