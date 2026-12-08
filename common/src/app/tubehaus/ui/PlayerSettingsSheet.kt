@@ -182,7 +182,13 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             for (h in st.heights.sortedDescending()) Pick("${h}p", st.height == h) { player.setHeight(h); dismiss() }
         }
         "a" -> for ((lang, name) in st.audioTracks) {
-            Pick(name, st.audioTrack == lang) { player.setAudioTrack(lang); dismiss() }
+            Pick(name, st.audioTrack == lang) {
+                player.setAudioTrack(lang)
+                // remembered for the next videos (#355): a dubbed track is kept, the original clears it
+                val original = app.playback.stream?.audio?.firstOrNull { it.audioDefault }?.audioLang
+                app.store.settings.update { it.copy(audioLang = if (lang == original) "" else lang) }
+                dismiss()
+            }
         }
         // a TV keeps the plain list (a slider is hard with a remote); elsewhere YouTube's speed sheet
         "s" -> if (app.platform.tv) for (x in SPEEDS) {
@@ -268,7 +274,7 @@ private val LocalSegmented = androidx.compose.runtime.compositionLocalOf { false
 @Composable
 private fun SheetGroup(app: AppState, content: @Composable () -> Unit) {
     if (!app.platform.touch || app.platform.tv) { content(); return }
-    Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(Round(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         androidx.compose.runtime.CompositionLocalProvider(LocalSegmented provides true) { content() }
     }
 }
@@ -282,7 +288,7 @@ private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose
     val seg = LocalSegmented.current
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (focused) cs.surface else androidx.compose.material3.LocalContentColor.current) {
         Row(
-            Modifier.fillMaxWidth().then(if (seg) Modifier.clip(RoundedCornerShape(6.dp)) else Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)))
+            Modifier.fillMaxWidth().then(if (seg) Modifier.clip(Round(6.dp)) else Modifier.padding(horizontal = 8.dp).clip(Round(12.dp)))
                 .background(if (focused) cs.onSurface else if (seg) cs.surfaceContainerHigh else Color.Transparent)
                 .clickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 14.dp),

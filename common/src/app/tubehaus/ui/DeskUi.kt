@@ -202,8 +202,8 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
             Box(
                 Modifier.width(64.dp).fillMaxHeight()
                     // the shape drawn by the background (smooth); the clip only bounds the click's ripple
-                    .background(c.surfaceContainerHigh, RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp))
-                    .clip(RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp))
+                    .background(c.surfaceContainerHigh, Round(topEnd = 20.dp, bottomEnd = 20.dp))
+                    .clip(Round(topEnd = 20.dp, bottomEnd = 20.dp))
                     .clickable { if (text.isBlank()) runCatching { focus.requestFocus() } else submit(text) },
                 contentAlignment = Alignment.Center,
             ) { Icon(Sym.Search.outline, tr("Search"), Modifier.size(22.dp)) }
@@ -212,8 +212,8 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
             Popup(offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.roundToPx() }),
                 onDismissRequest = { open = false }, properties = PopupProperties(focusable = false)) {
                 Column(
-                    Modifier.widthIn(min = 360.dp, max = 640.dp).clip(RoundedCornerShape(12.dp))
-                        .background(c.surfaceContainer).border(1.dp, c.outlineVariant, RoundedCornerShape(12.dp))
+                    Modifier.widthIn(min = 360.dp, max = 640.dp).clip(Round(12.dp))
+                        .background(c.surfaceContainer).border(1.dp, c.outlineVariant, Round(12.dp))
                         .padding(vertical = 8.dp),
                 ) {
                     rows.forEachIndexed { i, (s, isRecent) ->
@@ -226,7 +226,7 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
                             Text(s, Modifier.weight(1f).padding(start = 14.dp), fontSize = 15.sp, fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (isRecent) Text(tr("Remove"), color = c.primary, fontSize = 12.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                                modifier = Modifier.clip(Round(6.dp)).clickable {
                                     app.store.settings.update { st -> st.copy(recentSearches = st.recentSearches - s) }
                                 }.padding(horizontal = 6.dp, vertical = 4.dp))
                         }
@@ -299,7 +299,7 @@ private fun GuideRow(selected: Boolean, onClick: () -> Unit, content: @Composabl
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Row(
-        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().height(40.dp).clip(Round(10.dp))
             .background(c.onSurface.copy(alpha = if (selected) 0.10f else if (hovered) 0.06f else 0f))
             .hoverable(hover).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, content = content,
@@ -348,8 +348,8 @@ fun DeskShorts(app: AppState, edge: Dp) {
             val n = (maxWidth / 200.dp).toInt().coerceIn(2, 8).coerceAtMost(list.size)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (v in list.take(n)) {
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).warmOnPress(app, v).tvClickable(RoundedCornerShape(12.dp)) { app.watch(v) }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(c.surfaceContainer)) {
+                    Column(Modifier.weight(1f).clip(Round(12.dp)).warmOnPress(app, v).tvClickable(Round(12.dp)) { app.watch(v) }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp)).background(c.surfaceContainer)) {
                             Img(v.thumb, Modifier.fillMaxSize())
                         }
                         Text(titleOf(v, app), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, maxLines = 2,

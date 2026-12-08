@@ -109,8 +109,10 @@ fun TopTabs(app: AppState, rail: Boolean = false) {
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         if (onHome) {
-            Chip(!app.discover, onClick = { HomeCtl.show(false) }, label = tr("All"))
-            Chip(app.discover, onClick = { HomeCtl.show(true) }, label = tr("Discover"), icon = Sym.Explore.outline)
+            val mode = homeMode(app)
+            Chip(mode == 0, onClick = { HomeCtl.show(0) }, label = tr("All"))
+            Chip(mode == 2, onClick = { HomeCtl.show(2) }, label = tr("New to you"), icon = Sym.Bolt.outline)
+            Chip(mode == 1, onClick = { HomeCtl.show(1) }, label = tr("Discover"), icon = Sym.Explore.outline)
         }
         screens.forEachIndexed { i, (s, label) -> TopTab(i == open, label) { app.go(s) } }
         if (discover) Box {

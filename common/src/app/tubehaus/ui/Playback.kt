@@ -226,7 +226,7 @@ class Playback(private val app: AppState) {
             return
         }
         // the highlight: offered in the first 20 seconds, while it is still ahead
-        val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
+        val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
         // a part jumped into (or played again after Undo) keeps its button
         skippable = seg?.takeIf { it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
     }
@@ -298,6 +298,8 @@ class Playback(private val app: AppState) {
         }
     }
 
+    private var audioLangFor: String? = null
+
     init {
         app.scope.launch {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
@@ -315,6 +317,12 @@ class Playback(private val app: AppState) {
                     next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.scope, n.id) }
                 }
                 sponsorCheck(s)
+                // the audio language picked before (#355), once per video, when this one has it
+                val al = store.settings.value.audioLang
+                if (al.isNotEmpty() && audioLangFor != v.id && s.audioTracks.size > 1) {
+                    audioLangFor = v.id
+                    if (s.audioTrack != al && s.audioTracks.any { it.first == al }) player.setAudioTrack(al)
+                }
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
                 countTime(v, s.playing, now)
@@ -518,18 +526,20 @@ class Playback(private val app: AppState) {
     /** the sound settings changed: the video playing now hears them at once */
     fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
 
-    private fun lang() = store.settings.value.lang.ifEmpty { "en" }
+    // YouTube names Traditional Chinese captions and their translation zh-Hant (#360)
+    private fun lang() = store.settings.value.lang.ifEmpty { "en" }.let { if (it == "zh-TW") "zh-Hant" else it }
 
     /** the track in [want], else one that YouTube can translate into it */
     /** what the captions button shows: the track in your caption language, or YouTube's translation into it */
     fun captionChoice(s: Stream? = stream): Pair<Caption, String?>? {
         val want = store.settings.value.captionLang.ifEmpty { lang() }
         val c = pickCaption(s?.captions ?: return null, want) ?: return null
-        return c to want.takeIf { c.lang.substringBefore('-') != it && s.client != "offline" }
+        return c to want.takeIf { c.lang.substringBefore('-') != it && !c.lang.equals(it, ignoreCase = true) && s.client != "offline" }
     }
 
     fun pickCaption(list: List<Caption>, want: String): Caption? =
-        list.firstOrNull { it.lang.substringBefore('-') == want && !it.auto }
+        list.firstOrNull { it.lang.equals(want, ignoreCase = true) && !it.auto }
+            ?: list.firstOrNull { it.lang.substringBefore('-') == want && !it.auto }
             ?: list.firstOrNull { it.lang.substringBefore('-') == want }
             ?: list.firstOrNull { !it.auto } ?: list.firstOrNull()
 

@@ -303,7 +303,7 @@ fun NearbyAsk(app: AppState) {
     val on = s.nearby
     LaunchedEffect(on) { app.near.sync(on) }
     // through the server: a TV connected to one always waits there for videos, another device when Nearby devices is on
-    LaunchedEffect(on, s.server, s.serverUser, s.serverPass, s.serverToken, s.castFromAll) {
+    LaunchedEffect(on, s.server, s.serverUser, s.serverPass, s.serverToken, s.serverHeaders, s.castFromAll) {
         app.serverCast.receive(app.serverCast.available && (app.platform.tv || on))
     }
     val ask = app.near.asking ?: return
@@ -332,11 +332,11 @@ fun NearbyBanner(app: AppState) {
     for (d in playing.take(2)) {
         val now = d.now ?: continue
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 0.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 0.dp, vertical = 6.dp).clip(Round(20.dp))
                 .background(c.surfaceContainerHigh).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Img(Video(now.id, now.title).thumb, Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(12.dp)))
+            Img(Video(now.id, now.title).thumb, Modifier.size(96.dp, 54.dp).clip(Round(12.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(kindIcon(d.kind).outline, null, Modifier.size(15.dp), tint = accent)
@@ -404,7 +404,7 @@ fun SendToDialog(app: AppState, v: Video, close: () -> Unit) {
             Column {
                 if (list.isEmpty()) Text(tr("No other TubeHaus found on this Wi-Fi. Open TubeHaus there and turn on Nearby devices in its settings."))
                 for (d in list) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvClickable(RoundedCornerShape(12.dp)) {
+                    Modifier.fillMaxWidth().clip(Round(12.dp)).tvClickable(Round(12.dp)) {
                         app.near.sendVideo(d, v, app.player.state.value.positionMs); close()
                     }.padding(vertical = 10.dp, horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -476,7 +476,7 @@ fun SyncLibraryDialog(app: AppState, close: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
                 if (list.isEmpty()) Text(tr("No other TubeHaus found on this Wi-Fi. Open TubeHaus there and turn on Nearby devices in its settings."))
                 for (d in list) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvClickable(RoundedCornerShape(12.dp)) {
+                    Modifier.fillMaxWidth().clip(Round(12.dp)).tvClickable(Round(12.dp)) {
                         app.near.syncLibrary(d); close()
                     }.padding(vertical = 10.dp, horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,

@@ -76,7 +76,7 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                 val all = s?.captions ?: emptyList()
                 if (cap != null) Box {
                     Text(cap.name + (to?.let { t -> " → " + (LANGS.firstOrNull { it.first == t }?.second ?: t) } ?: "") + if (all.size > 1) " ▾" else "",
-                        Modifier.then(if (all.size > 1) Modifier.tvClickable(RoundedCornerShape(6.dp)) { langs = true } else Modifier),
+                        Modifier.then(if (all.size > 1) Modifier.tvClickable(Round(6.dp)) { langs = true } else Modifier),
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
                     DropdownMenu(langs, onDismissRequest = { langs = false }) {
                         for (x in all) DropdownMenuItem(text = { Text(x.name) }, onClick = { langs = false; picked = x })
@@ -103,7 +103,7 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
         }
         OutlinedTextField(
             q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            singleLine = true, shape = RoundedCornerShape(24.dp),
+            singleLine = true, shape = Round(24.dp),
             placeholder = { Text(tr("Search the transcript")) },
             leadingIcon = { Icon(Sym.Search.outline, null) },
             trailingIcon = if (q.isNotEmpty()) ({ IconButton(onClick = { q = "" }) { Icon(Sym.Close.fill, tr("Clear")) } }) else null,
@@ -132,12 +132,12 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                         val now = i == cur
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                                .background(if (now) c.secondaryContainer else c.background.copy(alpha = 0f), RoundedCornerShape(10.dp))
-                                .tvClickable(RoundedCornerShape(10.dp)) { app.player.seekTo(line.startMs); app.player.play() }
+                                .background(if (now) c.secondaryContainer else c.background.copy(alpha = 0f), Round(10.dp))
+                                .tvClickable(Round(10.dp)) { app.player.seekTo(line.startMs); app.player.play() }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                         ) {
                             Box(Modifier.width(64.dp)) {
-                                Text(durationMs(line.startMs), Modifier.background(c.surfaceVariant, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                Text(durationMs(line.startMs), Modifier.background(c.surfaceVariant, Round(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                             }
                             Text(highlight(line.text, term), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,

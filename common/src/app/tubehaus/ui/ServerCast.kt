@@ -202,7 +202,7 @@ fun ServerScreenRows(app: AppState, pick: (ServerScreen) -> Unit) {
     val screens by app.serverCast.screens.collectAsState()
     for (d in screens) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvClickable(RoundedCornerShape(12.dp)) { pick(d) }.padding(vertical = 10.dp, horizontal = 6.dp),
+            Modifier.fillMaxWidth().clip(Round(12.dp)).tvClickable(Round(12.dp)) { pick(d) }.padding(vertical = 10.dp, horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon((if (d.tv) Sym.LiveTv else Sym.GridView).outline, null)

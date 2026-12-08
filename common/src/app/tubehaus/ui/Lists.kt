@@ -152,6 +152,9 @@ fun ItemGrid(
     listName: String? = null,
 ) {
     val look = LocalLook.current
+    // Settings → Compact list (#342): a phone's lists of cards become rows
+    val rows = rows || LocalCompact.current && app.platform.touch && !app.platform.tv &&
+        app.store.settings.state.collectAsState().value.compactList
     val scope = rememberCoroutineScope()
     if (onEnd != null) {
         LaunchedEffect(state, items.size) {
@@ -165,7 +168,8 @@ fun ItemGrid(
     val hideWatched = app.store.settings.state.collectAsState().value.hideWatched
     val pos = if (hideWatched && !own) app.store.lib.state.collectAsState().value.pos else emptyMap()
     val words = app.store.settings.state.collectAsState().value.blockWords
-    val list = items.distinctBy { it.id }.filter { own || !(it is Video && (it.id in dismissed || hideWatched && seenToEnd(pos[it.id]) || blockedBy(words, it))) }
+    val slop = aiSlopSet(app)
+    val list = items.distinctBy { it.id }.filter { own || !(it is Video && (it.id in dismissed || hideWatched && seenToEnd(pos[it.id]) || blockedBy(words, it) || it.channelId in slop)) }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
     val first = remember { FocusRequester() }
@@ -261,7 +265,7 @@ fun Skeleton(rows: Boolean = false, wide: Boolean = false) {
     )
     val grey = MaterialTheme.colorScheme.surfaceContainer
     val light = MaterialTheme.colorScheme.surfaceContainerHighest
-    fun Modifier.bone(shape: Shape = RoundedCornerShape(6.dp)) = this.clip(shape).background(grey).drawBehind {
+    fun Modifier.bone(shape: Shape = Round(6.dp)) = this.clip(shape).background(grey).drawBehind {
         val w = size.width
         val x = -0.5f * w + sweep * 2f * w
         drawRect(Brush.horizontalGradient(listOf(Color.Transparent, light, Color.Transparent), startX = x - w * 0.3f, endX = x + w * 0.3f))
@@ -278,13 +282,13 @@ fun Skeleton(rows: Boolean = false, wide: Boolean = false) {
         ) {
             items(12) {
                 if (rows) Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Box(Modifier.width(thumb).aspectRatio(16f / 9f).bone(RoundedCornerShape(if (big) 18.dp else 12.dp)))
+                    Box(Modifier.width(thumb).aspectRatio(16f / 9f).bone(Round(if (big) 18.dp else 12.dp)))
                     Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
                         Box(Modifier.fillMaxWidth(0.9f).height(16.dp).bone())
                         Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.5f).height(12.dp).bone())
                     }
                 } else Column(Modifier.padding(horizontal = if (phone) 12.dp else 0.dp).padding(bottom = if (phone) 22.dp else 32.dp)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).bone(RoundedCornerShape(16.dp)))
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).bone(Round(16.dp)))
                     Row(Modifier.padding(top = 12.dp, end = 12.dp)) {
                         Box(Modifier.size(36.dp).bone(CircleShape))
                         Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
@@ -300,7 +304,7 @@ fun Skeleton(rows: Boolean = false, wide: Boolean = false) {
 
 /** a grey stand-in with a light sweeping across it, for what is still loading (see [Skeleton]) */
 @Composable
-fun Modifier.bone(shape: Shape = RoundedCornerShape(6.dp)): Modifier {
+fun Modifier.bone(shape: Shape = Round(6.dp)): Modifier {
     val sweep by rememberInfiniteTransition().animateFloat(
         0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
     )
@@ -317,7 +321,7 @@ fun Modifier.bone(shape: Shape = RoundedCornerShape(6.dp)): Modifier {
 @Composable
 fun BoneVideo(big: Boolean, thumb: Dp = 168.dp) {
     if (big) Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).bone(RoundedCornerShape(0.dp)))
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).bone(Round(0.dp)))
         Row(Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {
             Box(Modifier.size(36.dp).bone(CircleShape))
             Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
@@ -326,7 +330,7 @@ fun BoneVideo(big: Boolean, thumb: Dp = 168.dp) {
             }
         }
     } else Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Box(Modifier.width(thumb).aspectRatio(16f / 9f).bone(RoundedCornerShape(12.dp)))
+        Box(Modifier.width(thumb).aspectRatio(16f / 9f).bone(Round(12.dp)))
         Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
             Box(Modifier.fillMaxWidth(0.9f).height(14.dp).bone())
             Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.5f).height(11.dp).bone())

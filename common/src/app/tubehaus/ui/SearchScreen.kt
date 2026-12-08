@@ -295,7 +295,7 @@ private fun SearchShorts(app: AppState, list: List<Video>) {
         Text("Shorts", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = edge, bottom = 10.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list, key = { it.id }) { v ->
-                val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                val shape = Round(14.dp)
                 androidx.compose.foundation.layout.Box(
                     Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
                 ) {

@@ -151,7 +151,7 @@ fun Logo(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         // the computer: the house on its dark rounded square, as the app's icon in the taskbar and on the .exe
         val p = LocalPlatform.current
-        if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
+        if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(Round(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
             HouseMark(Modifier.fillMaxSize().padding(4.dp))
         }
         else HouseMark(Modifier.size(width = 26.dp, height = 22.dp))

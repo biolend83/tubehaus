@@ -115,6 +115,10 @@ data class Settings(
     /** player gestures on touch screens, each its own switch (#57): double-tap the sides to skip 10 s; swipe for brightness and volume */
     val doubleTapSeek: Boolean = true,
     val swipeGestures: Boolean = true,
+    /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
+    val swipeSeek: Boolean = true,
+    /** the audio track picked last when it was not the original: a video that has it starts in it (#355); "" = original */
+    val audioLang: String = "",
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */
     val haptics: Boolean = true,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
@@ -177,6 +181,8 @@ data class Settings(
     val hideWatched: Boolean = false,
     /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
     val blockWords: List<String> = emptyList(),
+    /** AiSList's AI-made channels left out of Home, search and related videos (engine/AiSlop.kt) */
+    val aiSlop: Boolean = false,
     /** the computer: the window stays over the other windows, not only in picture in picture */
     val onTop: Boolean = false,
     /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
@@ -220,12 +226,18 @@ data class Settings(
     val hideRelated: Boolean = false,
     /** phones: what comes next under the video as big cards (as YouTube's app), not rows with a small picture */
     val relatedCards: Boolean = false,
+    /** how round the corners are, in percent of the usual: 0 square ... 200 twice as round (Theme.Corners) */
+    val corners: Int = 100,
+    /** the chip Home opens on: 0 All, 1 Discover, 2 New to you */
+    val homeStart: Int = 0,
     /** a TubeHaus server the library syncs with ("" = none, see ServerSync), and its login if it has one */
     val server: String = "",
     val serverUser: String = "",
     val serverPass: String = "",
     /** a sign-in from the server's page in the browser (single sign-on), used instead of a password */
     val serverToken: String = "",
+    /** extra headers for every request to the server, one "Name: value" a line (a proxy's own sign-in, as Cloudflare Access) */
+    val serverHeaders: String = "",
     /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
     val serverPlayback: Boolean = true,
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
@@ -241,6 +253,8 @@ data class Settings(
     val textScale: Float = 1f,
     /** search results as a grid of cards on wide screens (a list by default) */
     val searchGrid: Boolean = false,
+    /** phones: videos in the feeds as small rows (the picture beside its title), not one full-width card each (#342) */
+    val compactList: Boolean = false,
     /** Android: hide the status and navigation bars everywhere, not only in full screen */
     val hideBars: Boolean = false,
     /** phones: the bottom tabs slide away while scrolling down and come back scrolling up */

@@ -58,7 +58,7 @@ import androidx.compose.foundation.clickable
 /** a song's cover, square; a video's picture has black bars above and below, which are cut off */
 @Composable
 fun SongCover(s: Song, modifier: Modifier = Modifier, round: Int = 6) {
-    Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(round.dp))) {
+    Box(modifier.aspectRatio(1f).clip(Round(round.dp))) {
         if (s.art.isNotEmpty()) Img(s.art, Modifier.fillMaxSize())
         else Img(s.cover, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.34f; scaleY = 1.34f })
     }
@@ -73,7 +73,7 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
     val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().background(if (playing) c.secondaryContainer else c.background.copy(alpha = 0f))
-            .tvClickable(RoundedCornerShape(8.dp), onLongClick = { menu = true }, onClick = onClick)
+            .tvClickable(Round(8.dp), onLongClick = { menu = true }, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -128,8 +128,8 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
 @Composable
 private fun CardTile(c: MusicCard, onClick: () -> Unit) {
     val round = c.kind == "artist"
-    Column(Modifier.width(160.dp).tvClickable(RoundedCornerShape(18.dp), onClick = onClick).padding(6.dp)) {
-        Img(c.art, Modifier.fillMaxWidth().aspectRatio(1f).clip(if (round) CircleShape else RoundedCornerShape(16.dp)))
+    Column(Modifier.width(160.dp).tvClickable(Round(18.dp), onClick = onClick).padding(6.dp)) {
+        Img(c.art, Modifier.fillMaxWidth().aspectRatio(1f).clip(if (round) CircleShape else Round(16.dp)))
         Text(c.title, Modifier.padding(top = 6.dp).fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             textAlign = if (round) TextAlign.Center else null)
         if (c.subtitle.isNotEmpty()) Text(c.subtitle, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -277,8 +277,8 @@ fun MusicLibraryScreen(app: AppState) {
                     Modifier.fillMaxWidth().tvClickable { if (songs.isEmpty()) app.go(Screen.Local(id)) else app.playback.playSongs(songs, 0) }.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    songs.firstOrNull()?.let { SongCover(it, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))) }
-                        ?: Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.QueueMusic.outline, null) }
+                    songs.firstOrNull()?.let { SongCover(it, Modifier.size(48.dp).clip(Round(8.dp))) }
+                        ?: Box(Modifier.size(48.dp).clip(Round(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.QueueMusic.outline, null) }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(pl.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(tr("{n} songs").replace("{n}", "${songs.size}"), style = MaterialTheme.typography.bodySmall,
@@ -418,8 +418,8 @@ private fun MusicHome(app: AppState, recent: List<Song>, opened: List<MusicCard>
         item {
             HomeSection(tr("Music videos on YouTube"))
             Row(
-                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-                    .tvClickable(RoundedCornerShape(20.dp)) { app.go(Screen.Topic("Music")) }.padding(16.dp),
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    .tvClickable(Round(20.dp)) { app.go(Screen.Topic("Music")) }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Sym.MusicVideo.outline, null, tint = accent)
@@ -483,7 +483,7 @@ private fun SpeedDial(app: AppState, recent: List<Song>) {
 
 @Composable
 private fun DialTile(app: AppState, s: Song?, recent: List<Song>) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = Round(18.dp)
     val list = recent.take(100)
     Box(
         Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)

@@ -80,7 +80,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier
     val phone = LocalCompact.current
     val bleed = phone && LocalPlatform.current.touch
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
-        .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue, before = earlier) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
+        .warmOnPress(app, v).tvClickable(Round(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue, before = earlier) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
@@ -109,7 +109,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
     Row(
-        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(Round(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
@@ -128,7 +128,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
 @Composable
 fun ChannelRow(c: Channel, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().tvClickable(Round(16.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // the picture at the start (it sat alone in the middle of a thumbnail's width)
@@ -145,14 +145,14 @@ fun ChannelRow(c: Channel, app: AppState) {
 @Composable
 fun PlaylistRow(p: Playlist, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title, p.seed)) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().tvClickable(Round(16.dp)) { app.go(Screen.Playlist(p.id, p.title, p.seed)) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // with thumbnails off the box stays (it carries the video count) but is left plain
-        Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
+        Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(Round(12.dp))) {
             if (!app.store.settings.value.hideThumbs) Img(p.thumb, Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
             Row(
-                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xB3000000), Round(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Sym.PlaylistPlay.outline, null, tint = Color.White, modifier = Modifier.size(14.dp))
@@ -240,7 +240,7 @@ fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (LocalCompact.current) { VideoCard(v, app, queue); return }
     if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = Round(24.dp)
     val c = MaterialTheme.colorScheme
     val calm = app.store.settings.value.calm
     Column(
@@ -276,7 +276,7 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val (progress, watched) = rememberWatchUi(app, v.id)
     val phone = LocalCompact.current
     val calm = app.store.settings.value.calm
-    val shape = RoundedCornerShape(26.dp)
+    val shape = Round(26.dp)
     Box(
         // a phone: the picture as it is; a computer: a wide banner cut from it, so it doesn't fill the window
         Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 5.dp).padding(bottom = 18.dp, top = 4.dp)
@@ -288,7 +288,7 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
         if (watched) WatchedBadge(tv = LocalPlatform.current.tv)
         val label = v.badge()
         if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(if (v.live) Red else Color(0xB3000000), RoundedCornerShape(6.dp))
+            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(if (v.live) Red else Color(0xB3000000), Round(6.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp))
         Column(Modifier.align(Alignment.BottomStart).padding(start = if (phone) 18.dp else 28.dp, end = 56.dp, bottom = if (phone) 16.dp else 24.dp)
             .widthIn(max = 720.dp)) {
@@ -336,8 +336,8 @@ fun ResumeCard(app: AppState) {
     }
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(RoundedCornerShape(18.dp)) { go() }.padding(10.dp),
+            .clip(Round(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .tvClickable(Round(18.dp)) { go() }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)

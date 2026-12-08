@@ -170,7 +170,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         if (h != null && h.banner.isNotEmpty()) {
             val phone = LocalCompact.current
             Img(h.banner, Modifier.padding(start = if (phone) 12.dp else 24.dp, end = if (phone) 12.dp else 24.dp, top = if (phone) 8.dp else 16.dp)
-                .fillMaxWidth().aspectRatio(6.2f).clip(RoundedCornerShape(if (phone) 18.dp else 24.dp)))
+                .fillMaxWidth().aspectRatio(6.2f).clip(Round(if (phone) 18.dp else 24.dp)))
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             // a tap on the picture shows it big (Discord: "Channel refresh")
@@ -302,23 +302,23 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     val calm = app.store.settings.value.calm
     val thumbs = !app.store.settings.value.hideThumbs
     when (item) {
-        is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
-            Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))) {
+        is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(Round(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
+            Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize())
                 else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
             }
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (!calm && item.viewsText.isNotEmpty()) Text(item.viewsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
+        } else Column(Modifier.width(220.dp).tvClickable(Round(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
             if (thumbs) Thumb(item, app, Modifier.fillMaxWidth(), rounded = 12)
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(item.subline(calm, withAuthor = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        is Playlist -> Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Playlist(item.id, item.title, item.seed)) }) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
+        is Playlist -> Column(Modifier.width(220.dp).tvClickable(Round(12.dp)) { app.go(Screen.Playlist(item.id, item.title, item.seed)) }) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                 if (item.countText.isNotEmpty()) Row(
-                    Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp),
+                    Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xB3000000), Round(6.dp)).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Sym.PlaylistPlay.outline, null, tint = Color.White, modifier = Modifier.size(14.dp))
@@ -327,7 +327,7 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
             }
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
-        is Channel -> Column(Modifier.width(110.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Channel(item.id, item.name)) },
+        is Channel -> Column(Modifier.width(110.dp).tvClickable(Round(12.dp)) { app.go(Screen.Channel(item.id, item.name)) },
             horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(item.avatar, 88)
             Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -361,7 +361,7 @@ private fun PostCard(app: AppState, p: Post) {
     var cut by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(vertical = 12.dp),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Round(12.dp)).padding(vertical = 12.dp),
     ) {
         Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(p.avatar, 32)
@@ -374,16 +374,16 @@ private fun PostCard(app: AppState, p: Post) {
             if (cut && !whole) Text(tr("Read more"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp).clickable { whole = true })
         }
-        if (p.images.size == 1) Img(p.images[0], Modifier.padding(horizontal = 14.dp).padding(top = 10.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)))
+        if (p.images.size == 1) Img(p.images[0], Modifier.padding(horizontal = 14.dp).padding(top = 10.dp).fillMaxWidth().aspectRatio(1f).clip(Round(10.dp)))
         else if (p.images.size > 1) LazyRow(Modifier.padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(p.images) { Img(it, Modifier.size(260.dp).clip(RoundedCornerShape(10.dp))) }
+            items(p.images) { Img(it, Modifier.size(260.dp).clip(Round(10.dp))) }
         }
         p.video?.let { Box(Modifier.padding(top = 8.dp)) { VideoRow(it, app) } }
         p.playlist?.let { Box(Modifier.padding(top = 8.dp)) { PlaylistRow(it, app) } }
         if (p.poll.isNotEmpty()) Column(Modifier.padding(horizontal = 14.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (p.pollVotes.isNotEmpty()) Text(p.pollVotes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (c in p.poll) Text(c, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Round(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp))
         }
         Row(Modifier.padding(horizontal = 6.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!calm && p.likes.isNotEmpty()) {
@@ -414,7 +414,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
         try { info = YouTube.channelAbout(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = true }
     }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)) {
+        shape = Round(topStart = 12.dp, topEnd = 12.dp)) {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             item {
                 Text(h.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
@@ -422,7 +422,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
                 if (desc.isNotEmpty()) {
                     Heading(tr("Description"))
                     SelectableInSheet(app) {
-                        LinkedText(desc, app, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(14.dp))
+                        LinkedText(desc, app, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, Round(12.dp)).padding(14.dp))
                     }
                 }
                 if (info == null && h.aboutToken != null && !failed) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

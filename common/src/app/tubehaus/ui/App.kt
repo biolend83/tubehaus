@@ -3,6 +3,8 @@ package app.tubehaus.ui
 import androidx.compose.foundation.gestures.detectTapGestures
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.AiSlop
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,6 +43,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
@@ -127,6 +130,10 @@ fun App(app: AppState) {
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
+    // Hide AI-made channels: AiSList's lists, from the kept copy, fetched again once a day
+    LaunchedEffect(settings.aiSlop) {
+        if (settings.aiSlop) withContext(Sys.IO) { AiSlop.ensure(app.platform.cacheDir / "aislist") }
+    }
     PlayerExtrasEffects(app)
     setSingletonImageLoaderFactory { ctx ->
         ImageLoader.Builder(ctx)
@@ -138,7 +145,7 @@ fun App(app: AppState) {
             .build()
     }
     key(lang, settings.tvMode) {
-        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
+        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme, corners = settings.corners) {
             val bg = MaterialTheme.colorScheme.background
             LaunchedEffect(bg) { app.platform.titleBar(bg) }
             val tv = app.platform.tv
@@ -317,10 +324,42 @@ internal fun Shell(app: AppState) {
     var floatAt by remember { mutableStateOf(Offset.Zero) }
     var floatArea by remember { mutableStateOf(IntSize.Zero) }
     val floatMargin = with(LocalDensity.current) { 32.dp.toPx() }
+    // touch screens, as YouTube's: pushed past a side it tucks in there with a strip showing (a tap brings it
+    // back); pulled down past the bottom it closes. It glides to where it ends up instead of jumping.
+    var floatDocked by remember { mutableStateOf(false) }
+    val floatScope = rememberCoroutineScope()
+    val floatEdge = with(LocalDensity.current) { 16.dp.toPx() }
+    val floatPeek = with(LocalDensity.current) { 36.dp.toPx() }
+    val glideFloat = { to: Offset ->
+        floatScope.launch {
+            androidx.compose.animation.core.animate(Offset.VectorConverter, floatAt, to, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { v, _ -> floatAt = v }
+        }
+        Unit
+    }
     val moveFloat = { d: Offset, card: IntSize ->
         val maxX = (floatArea.width - card.width - floatMargin).coerceAtLeast(0f)
         val maxY = (floatArea.height - card.height - floatMargin).coerceAtLeast(0f)
-        floatAt = Offset((floatAt.x + d.x).coerceIn(-maxX, 0f), (floatAt.y + d.y).coerceIn(-maxY, 0f))
+        if (app.platform.touch) {
+            val w = card.width.toFloat()
+            floatAt = Offset((floatAt.x + d.x).coerceIn(floatPeek - floatArea.width + floatEdge, w + floatEdge - floatPeek), (floatAt.y + d.y).coerceIn(-maxY, card.height.toFloat()))
+        } else floatAt = Offset((floatAt.x + d.x).coerceIn(-maxX, 0f), (floatAt.y + d.y).coerceIn(-maxY, 0f))
+    }
+    val settleFloat = { card: IntSize ->
+        val maxX = (floatArea.width - card.width - floatMargin).coerceAtLeast(0f)
+        val maxY = (floatArea.height - card.height - floatMargin).coerceAtLeast(0f)
+        val w = card.width.toFloat()
+        val y = floatAt.y.coerceIn(-maxY, 0f)
+        when {
+            floatAt.y > card.height * 0.45f -> { floatDocked = false; app.playback.close(); floatAt = Offset(floatAt.x.coerceIn(-maxX, 0f), 0f) }
+            floatAt.x > w * 0.3f -> { floatDocked = true; glideFloat(Offset(w + floatEdge - floatPeek, y)) }
+            floatAt.x < -maxX - w * 0.3f -> { floatDocked = true; glideFloat(Offset(floatPeek - floatArea.width + floatEdge, y)) }
+            else -> { floatDocked = false; glideFloat(Offset(floatAt.x.coerceIn(-maxX, 0f), y)) }
+        }
+    }
+    val undockFloat = { card: IntSize ->
+        val maxX = (floatArea.width - card.width - floatMargin).coerceAtLeast(0f)
+        floatDocked = false
+        glideFloat(Offset(if (floatAt.x > 0f) 0f else -maxX, floatAt.y))
     }
     // touch screens: the tabs (bottom on phones, the side rail on tablets) and the top bar slide away
     // while scrolling down and come back scrolling up
@@ -491,7 +530,7 @@ internal fun Shell(app: AppState) {
                           val k = 1f - 0.1f * peek
                           scaleX = k; scaleY = k
                           translationX += (if (app.backFromRight) -1f else 1f) * 20.dp.toPx() * peek
-                          shape = RoundedCornerShape(28.dp * peek); clip = true
+                          shape = Round(28.dp * peek); clip = true
                       }
                       val rest = 1f - shown.value
                       alpha = shown.value
@@ -542,7 +581,7 @@ internal fun Shell(app: AppState) {
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).offset { IntOffset(floatAt.x.roundToInt(), floatAt.y.roundToInt()) },
                     enter = fadeIn(tween(Motion.MEDIUM)) + scaleIn(tween(Motion.MEDIUM, easing = Motion.emphasizedIn), initialScale = 0.9f),
                     exit = fadeOut(tween(Motion.SHORT)) + scaleOut(tween(Motion.SHORT), targetScale = 0.9f),
-                ) { FloatingPlayer(app, moveFloat) }
+                ) { FloatingPlayer(app, moveFloat, if (app.platform.touch) settleFloat else null, floatDocked, undockFloat) }
               }
             }
         }
@@ -591,7 +630,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     // a capsule floating over the bottom edge (Android and iPhone alike), a shade lighter than the page with a
     // hairline round it; the mini player above it has the same sides and colour, so the two read as one
     val apple = app.platform.name == "ios"
-    val shape = RoundedCornerShape(BAR_R)
+    val shape = Round(BAR_R)
     Column(Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(start = BAR_SIDE, end = BAR_SIDE, top = 4.dp, bottom = 8.dp)) {
         Box(
             Modifier.fillMaxWidth().height(if (apple) 58.dp else 62.dp)
@@ -689,7 +728,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
 @Composable
 private fun SmallRailItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier.width(72.dp).clip(Round(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)

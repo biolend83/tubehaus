@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
  * the room: it gets a teal frame and grows a little. Elsewhere this does nothing.
  */
 @Composable
-fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp)): Modifier {
+fun Modifier.tvFocus(shape: Shape = Round(12.dp)): Modifier {
     if (!LocalPlatform.current.tv) return this
     var on by remember { mutableStateOf(false) }
     val grow by animateFloatAsState(if (on) 1.04f else 1f, tween(Motion.SHORT, easing = Motion.standard))
@@ -91,7 +91,7 @@ object NewWindow { var next = false }
  * it (no ripple), quickly in and slowly out.
  */
 @Composable
-fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: (() -> Unit)? = null, sink: Float = 0.97f, onClick: () -> Unit): Modifier {
+fun Modifier.tvClickable(shape: Shape = Round(12.dp), onLongClick: (() -> Unit)? = null, sink: Float = 0.97f, onClick: () -> Unit): Modifier {
     if (!LocalPlatform.current.tv) {
         val touch = remember { MutableInteractionSource() }
         val pressed by touch.collectIsPressedAsState()
@@ -153,7 +153,7 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
     val c = MaterialTheme.colorScheme
     // YouTube's chips: rounded rectangles (a TV keeps the pills, easier to see from the sofa)
     val tvChip = LocalPlatform.current.tv
-    val shape = if (tvChip) RoundedCornerShape(50) else RoundedCornerShape(8.dp)
+    val shape = if (tvChip) Round(50) else Round(8.dp)
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
@@ -196,7 +196,7 @@ fun BackHook(app: AppState, enabled: Boolean, onBack: () -> Unit) {
 fun Segment(first: Boolean, last: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val big = 24.dp
     val small = 6.dp
-    val shape = RoundedCornerShape(if (first) big else small, if (first) big else small, if (last) big else small, if (last) big else small)
+    val shape = Round(if (first) big else small, if (first) big else small, if (last) big else small, if (last) big else small)
     Box(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
 }
 

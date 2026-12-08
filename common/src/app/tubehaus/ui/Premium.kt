@@ -110,8 +110,8 @@ fun BoxScope.JumpAheadPill(app: AppState, trigger: Int) {
         exit = fadeOut(tween(Motion.SHORT)) + slideOutHorizontally(tween(Motion.SHORT)) { it / 3 },
         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 72.dp)) {
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Color(0xCC000000))
-                .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(50))
+            Modifier.clip(Round(50)).background(Color(0xCC000000))
+                .border(1.dp, Color(0x40FFFFFF), Round(50))
                 .clickable {
                     val t = to ?: return@clickable
                     app.player.seekTo(t)
@@ -159,7 +159,7 @@ fun BoxScope.LockLayer(app: AppState) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Sym.Lock.fill, tr("Unlock"), Modifier.size(30.dp), tint = Color.White) }
                 Text(tr("Screen locked. Tap the lock to unlock"), color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000))
+                    modifier = Modifier.padding(top = 10.dp).clip(Round(50)).background(Color(0x99000000))
                         .padding(horizontal = 12.dp, vertical = 5.dp))
             }
         }
@@ -317,7 +317,7 @@ fun smartOff(app: AppState) {
 fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
     val s by app.store.settings.state.collectAsState()
     val c = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(modifier.fillMaxWidth().clip(Round(16.dp)).background(c.surfaceContainer).padding(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.Downloading.outline, null, Modifier.size(22.dp)) }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -367,7 +367,7 @@ fun PerksScreen(app: AppState) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(20.dp))
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(Round(20.dp))
                         .background(Brush.linearGradient(listOf(Color(0xFF8E0E1F), Red, Color(0xFFFF6A3D))))
                         .padding(22.dp),
                 ) {
@@ -414,7 +414,7 @@ fun PerksScreen(app: AppState) {
 private fun Perk(icon: ImageVector, title: String, sub: String, on: Boolean? = null, go: (() -> Unit)? = null, set: ((Boolean) -> Unit)? = null) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer)
+        Modifier.fillMaxWidth().clip(Round(16.dp)).background(c.surfaceContainer)
             .let { m -> when { go != null -> m.clickable(onClick = go); on != null && set != null -> m.clickable { set(!on) }; else -> m } }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -457,7 +457,7 @@ internal fun HoldHint(held: Boolean, modifier: Modifier) {
         Text(
             tr("Slide left or right to change speed"),
             color = Color.White, fontSize = 12.sp,
-            modifier = Modifier.background(Color(0x66000000), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.background(Color(0x66000000), Round(50)).padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }

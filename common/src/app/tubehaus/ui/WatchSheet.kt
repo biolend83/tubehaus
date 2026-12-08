@@ -182,10 +182,10 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                     translationX = swipe.value
                     alpha = ((f.value - 0.6f) / 0.4f).coerceIn(0f, 1f) * fade()
                     shadowElevation = 6.dp.toPx() * alpha
-                    shape = RoundedCornerShape(MINI_R); clip = true
+                    shape = Round(MINI_R); clip = true
                 }
                 .background(c.surfaceContainerHigh)
-                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(MINI_R))
+                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), Round(MINI_R))
                 .drag().clickable(enabled = mini) { app.go(Screen.Watch(v.id)) },
         ) {
             val st by app.player.state.collectAsState()
@@ -213,7 +213,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                 // in from the side and its left corners rounding as it folds into the floating card
                 p.placeWithLayer((side * k).toInt(), (top + (miniTop - top) * k).toInt()) {
                     translationX = swipe.value; alpha = fade()
-                    if (k > 0f) { shape = RoundedCornerShape(topStart = radius * k, bottomStart = radius * k); clip = true }
+                    if (k > 0f) { shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = radius * k * Corners.k, bottomStart = radius * k * Corners.k); clip = true }
                 }
             }
         }

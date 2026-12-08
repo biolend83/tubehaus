@@ -105,7 +105,7 @@ fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.de
     Column(Modifier.fillMaxSize()) {
         // a phone: a small grip on top, as YouTube's sheet; the header drags the panel down
         if (handle != Modifier) Box(Modifier.fillMaxWidth().then(handle).padding(top = 8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline))
+            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(Round(2.dp)).background(MaterialTheme.colorScheme.outline))
         }
         Row(Modifier.fillMaxWidth().then(handle).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // YouTube's count takes in the replies, which sit under their comments: said so, or the list looks short
@@ -181,7 +181,7 @@ internal fun CommentsTeaser(token: String, count: String = "", open: () -> Unit)
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
     val first = pager.items.firstOrNull()
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(Round(18.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .tvClickable(onClick = open).padding(12.dp),
     ) {
@@ -214,7 +214,8 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
             }
             val translated = app.translations.shownText(c.id)
-            SelectionContainer { Text(translated ?: c.text, style = MaterialTheme.typography.bodyMedium) }
+            // as YouTube: a time like 3:25 jumps there in the video, addresses and #tags open
+            SelectionContainer { LinkedText(translated ?: c.text, app, style = MaterialTheme.typography.bodyMedium, onTime = { t -> app.player.seekTo(t * 1000L) }) }
             // as YouTube: Translate and the likes right under the text, then the replies as a small blue
             // button with an arrow that turns when they open (a full-height text button left a gap above)
             val lang = L.lang
@@ -239,15 +240,16 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
                     Text(c.likes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
                 }
             }
-            if (c.replies > 0 && c.repliesToken != null) {
+            // a thread YouTube only says "View replies" for (no number) has replies too
+            if (c.repliesToken != null) {
                 val turn by androidx.compose.animation.core.animateFloatAsState(if (showReplies) -90f else 90f, tween(Motion.SHORT))
                 Row(
-                    Modifier.padding(top = 4.dp).clip(RoundedCornerShape(18.dp)).clickable { showReplies = !showReplies }
+                    Modifier.padding(top = 4.dp).clip(Round(18.dp)).clickable { showReplies = !showReplies }
                         .padding(start = 4.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Sym.ChevronRight.outline, null, Modifier.size(18.dp).graphicsLayer { rotationZ = turn }, tint = Blue)
-                    Text(tr("{n} replies").replace("{n}", "${c.replies}"), color = Blue, style = MaterialTheme.typography.labelLarge,
+                    Text(if (c.replies > 0) tr("{n} replies").replace("{n}", "${c.replies}") else tr("View replies"), color = Blue, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(start = 6.dp))
                 }
             }
@@ -295,7 +297,7 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
     // saved, not just remembered: the page drops the box when it scrolls it away and makes it again when it comes back
     var open by rememberSaveable { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = Round(12.dp)
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {

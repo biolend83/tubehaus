@@ -59,7 +59,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 // The quieter look of music apps: soft grey boxes with big round corners instead of
 // lines and outlines, pill-shaped buttons, icons in circles.
 
-private val PillShape = RoundedCornerShape(50)
+private val PillShape = Round(50)
 
 /** a pill-shaped button: grey, or [filled] with the text colour (the main action, such as Play all) */
 @Composable
@@ -109,7 +109,7 @@ fun GroupLabel(text: String) = SectionLabel(text, Modifier.padding(start = 4.dp)
 @Composable
 fun RowGroup(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)),
+        modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(Round(24.dp)),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
     )
@@ -123,8 +123,8 @@ fun GroupRow(
 ) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.surfaceContainer)
-            .tvClickable(RoundedCornerShape(6.dp), onClick = onClick).padding(horizontal = 18.dp, vertical = if (sub.isEmpty()) 18.dp else 12.dp),
+        Modifier.fillMaxWidth().clip(Round(6.dp)).background(c.surfaceContainer)
+            .tvClickable(Round(6.dp), onClick = onClick).padding(horizontal = 18.dp, vertical = if (sub.isEmpty()) 18.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(24.dp), tint = accent)
@@ -141,7 +141,7 @@ fun GroupRow(
 @Composable
 fun ShelfTitle(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onMore: (() -> Unit)? = null, end: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().then(if (onMore != null) Modifier.tvClickable(RoundedCornerShape(12.dp), onClick = onMore) else Modifier)
+        Modifier.fillMaxWidth().then(if (onMore != null) Modifier.tvClickable(Round(12.dp), onClick = onMore) else Modifier)
             .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -193,10 +193,10 @@ fun ListHeader(
 ) {
     if (panel) {
         // as YouTube's website: a tall card with the cover's colours, soft, behind the cover and the words
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
+        Box(Modifier.fillMaxSize().clip(Round(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
             Backdrop(cover.ifEmpty { null }, Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                     if (cover.isNotEmpty()) Img(cover, Modifier.fillMaxSize())
                     else Icon(Sym.PlaylistPlay.outline, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -223,7 +223,7 @@ fun ListHeader(
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
         val wide = maxWidth > 700.dp
         val pic: @Composable (Modifier) -> Unit = { m ->
-            Box(m.aspectRatio(16f / 9f).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            Box(m.aspectRatio(16f / 9f).clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                 if (cover.isNotEmpty()) Img(cover, Modifier.fillMaxSize())
                 else Icon(Sym.PlaylistPlay.outline, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }

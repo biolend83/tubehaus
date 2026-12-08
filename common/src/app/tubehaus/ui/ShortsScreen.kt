@@ -373,7 +373,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
             for ((n, at) in hearts.toList()) androidx.compose.runtime.key(n) { Heart(at, n) { hearts.removeAll { it.first == n } } }
             AnimatedVisibility(fast, Modifier.align(Alignment.TopCenter).padding(top = 56.dp), enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT))) {
                 Text("2x  ▸▸", color = Color.White, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
+                    modifier = Modifier.background(Color(0x99000000), Round(50)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
             // a soft shade at the top and the bottom, as YouTube's, so the white words and buttons read on any picture
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp)
@@ -406,7 +406,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
             // the bottom left: the channel with its Subscribe button, then the title (tap for all of it)
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 76.dp, bottom = 18.dp)) {
                 if (author.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }
+                    Row(Modifier.clip(Round(50)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }
                         .padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (avatar.isNotEmpty()) Avatar(avatar, 32) else Box(Modifier.size(32.dp).background(Color(0x55FFFFFF), CircleShape))
                         Text("@" + author.removePrefix("@"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1,
@@ -415,7 +415,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     if (cid.isNotEmpty()) {
                         val subbed = cid in lib.subs
                         Text(tr(if (subbed) "Subscribed" else "Subscribe"), color = if (subbed) Color.White else Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                            modifier = Modifier.padding(start = 4.dp).clip(Round(50))
                                 .background(if (subbed) Color(0x40FFFFFF) else Color.White)
                                 .clickable {
                                     haptic.performHapticFeedback(if (subbed) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
@@ -438,7 +438,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 if (!app.store.settings.value.hideComments) RoundAction(Sym.Comment.outline, tr("Comments"), info?.commentsCount?.ifEmpty { null }) { comments = true }
                 RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtube.com/shorts/${v.id}") }
                 // the channel's picture last, a rounded square, as YouTube puts the sound's there
-                if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(Round(10.dp))
                     .background(Color(0x33FFFFFF)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }) {
                     Img(avatar, Modifier.fillMaxSize())
                 }

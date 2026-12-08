@@ -155,7 +155,7 @@ fun WatchScreen(app: AppState) {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
                         // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
                         // with the player's buttons below the bottom edge (#327)
-                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
+                        if (!theater) item { Box(Modifier.clip(Round(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
                         under(app, v, flush = true)
                         if (cp != null && token != null) {
                             item("chead") {
@@ -466,7 +466,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             }
         } else {
             // the title and one quiet line under it; either opens the description
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
+            Column(Modifier.fillMaxWidth().clip(Round(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
                 if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -495,7 +495,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         // a computer opens the description in place, as YouTube's website does (a sheet from the bottom
         // in the middle of a wide window looked like a phone's); "Show less" folds it back
         if (desk && (line.isNotEmpty() || desc.isNotEmpty())) Column(
-            Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().padding(top = 14.dp).clip(Round(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .let { if (open) it else it.clickable { open = true } }
                 .animateContentSize(tween(Motion.MEDIUM, easing = Motion.standard))
@@ -512,7 +512,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
                     }
                     ChapterCards(app, Modifier.padding(top = 20.dp)) {}
                     Text(tr("Show less"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 16.dp).clip(RoundedCornerShape(6.dp)).clickable { open = false }.padding(vertical = 2.dp))
+                        modifier = Modifier.padding(top = 16.dp).clip(Round(6.dp)).clickable { open = false }.padding(vertical = 2.dp))
                 }
             }
         }
@@ -525,7 +525,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
 private fun DescriptionSheet(app: AppState, v: Video, viewsText: String, onClose: () -> Unit) {
     // open all the way at once, as the player's settings sheet does
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+        shape = Round(topStart = 24.dp, topEnd = 24.dp)) {
         DescriptionBody(app, v, viewsText, onClose)
     }
 }
@@ -538,7 +538,7 @@ internal fun DescriptionPanel(app: AppState, v: Video, handle: Modifier, onClose
     Column(Modifier.fillMaxSize()) {
         // the same small grip as the comments' panel; the header drags it down
         Box(Modifier.fillMaxWidth().then(handle).padding(top = 8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline))
+            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(Round(2.dp)).background(MaterialTheme.colorScheme.outline))
         }
         Row(Modifier.fillMaxWidth().then(handle).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Description"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -561,7 +561,7 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                 // the title can be copied too, as the description under it (#72)
                 SelectableInSheet(app) { Text(v.title, style = MaterialTheme.typography.titleLarge) }
                 if (v.author.isNotEmpty()) Row(
-                    Modifier.padding(vertical = 12.dp).clip(RoundedCornerShape(8.dp))
+                    Modifier.padding(vertical = 12.dp).clip(Round(8.dp))
                         .clickable { onClose(); if (v.channelId.isNotEmpty()) app.go(Screen.Channel(v.channelId, v.author)) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -575,10 +575,10 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                     d?.publishedText?.takeIf { it.isNotEmpty() }?.let { it to tr("Uploaded") },
                 )
                 // each in a card of its own, side by side as one segmented group
-                if (stats.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp)),
+                if (stats.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(IntrinsicSize.Min).clip(Round(20.dp)),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for ((big, small) in stats) Column(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        Modifier.weight(1f).fillMaxHeight().clip(Round(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 8.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
@@ -590,7 +590,7 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                 if (desc.isNotEmpty()) SelectableInSheet(app) {
                     LinkedText(desc, app,
                         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 32.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(16.dp),
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, Round(20.dp)).padding(16.dp),
                         onTime = { s -> app.player.seekTo(s * 1000L); if (closeOnTime) onClose() })
                 }
             }
@@ -609,8 +609,8 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
         Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chapters) { c ->
-                Column(Modifier.width(160.dp).clip(RoundedCornerShape(8.dp)).clickable { app.player.seekTo(c.startMs); after() }) {
-                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.width(160.dp).clip(Round(8.dp)).clickable { app.player.seekTo(c.startMs); after() }) {
+                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(8.dp)))
                     Text(c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     Text(durationMs(c.startMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
@@ -659,10 +659,10 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     }
     LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (has("likes")) item {
-          Box(Modifier.clip(RoundedCornerShape(20.dp))) {
+          Box(Modifier.clip(Round(20.dp))) {
             Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
+                Row(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
                     if (vote(app.store, v, like = true)) pop(upPop)
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
@@ -672,7 +672,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
-                Box(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
+                Box(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
                     if (vote(app.store, v, like = false)) pop(downPop)
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -715,7 +715,7 @@ private fun DownloadChip(app: AppState, v: Video) {
 @Composable
 private fun ActionChip(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
-        Modifier.height(40.dp).tvClickable(RoundedCornerShape(20.dp), sink = 0.94f, onClick = onClick).clip(RoundedCornerShape(20.dp))
+        Modifier.height(40.dp).tvClickable(Round(20.dp), sink = 0.94f, onClick = onClick).clip(Round(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
