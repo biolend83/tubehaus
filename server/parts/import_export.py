@@ -138,8 +138,9 @@ def _takeout_playlist(text, name):
     if not title:
         base = re.sub(r"\.[^.]*$", "", re.split(r"[\\/]", str(name or ""))[-1])
         low = base.lower()
-        title = next((base[:-len(t)] for s in _TAKEOUT_SUFFIXES for t in (s, " - " + s[1:]) if low.endswith(t)), base)
-        title = next((title[len(p):] for p in _TAKEOUT_PREFIXES if title.startswith(p) and title[len(p):].strip()), title)
+        title = next((base[:-len(t)] for s in _TAKEOUT_SUFFIXES for t in (s, " - " + s[1:]) if low.endswith(t)), None)
+        if title is None:       # no suffix: the prefix style, where the playlist name follows "videos"
+            title = next((base[len(p):] for p in _TAKEOUT_PREFIXES if base.startswith(p) and base[len(p):].strip()), base)
     return title.strip()[:150], items
 
 

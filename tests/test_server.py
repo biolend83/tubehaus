@@ -1676,6 +1676,8 @@ class ImportExport(unittest.TestCase):
         # an Arabic account's Takeout: "videos" comes before the name
         self.assertEqual(len(self.parse(new, "فيديوهات Watch later.csv")["wl"]), 1)
         self.assertEqual(self.parse(new, "فيديوهات Cats.csv")["playlists"][0]["title"], "Cats")
+        self.assertEqual(self.parse(new, "فيديوهات Cats-videos.csv")["playlists"][0]["title"], "فيديوهات Cats")
+        self.assertEqual(len(self.parse(new, "فيديوهات Watch later-videos.csv")["wl"]), 0)
         self.assertEqual(self.parse(it, "Big nomi - video.csv")["playlists"][0]["title"], "Big nomi")
         self.assertEqual(self.parse(it, "Live - Roma.csv")["playlists"][0]["title"], "Live - Roma")
         old = ("Playlist Id,Channel Id,Time Created,Time Updated,Title,Description,Visibility\n"
