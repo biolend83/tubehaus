@@ -37,7 +37,9 @@ def _atrack(f):
     From audioTrack when YouTube gives it, else from the stream's xtags (acont=dubbed:lang=ko, drc=1 = stable volume;
     isDrc too, as a SABR URL has no readable tags)."""
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query)
-    x = dict(p.split("=", 1) for p in (q.get("xtags") or [""])[0].split(":") if "=" in p) or _xtags(f.get("xtags"))
+    raw = (q.get("xtags") or [""])[0]
+    # readable tags (acont=dubbed:lang=ko), else base64 ones (a SABR URL's; the "=" of their padding isn't a tag)
+    x = dict(p.split("=", 1) for p in raw.split(":") if "=" in p.rstrip("=")) or _xtags(raw) or _xtags(f.get("xtags") or "")
     t = f.get("audioTrack") or {}
     tid = t.get("id") or ""
     lang = x.get("lang") or tid.split(".")[0]
@@ -314,9 +316,11 @@ def _hls_media_build(vid, itag):
         tr = lambda f: _atrack(f)
         if lang:
             cands = [f for f in cands if tr(f)["lang"] == lang and (tr(f)["kind"] == "descriptive") == ad] or cands
+        else:       # the bare reference is the original track (hls_master's default), even when its only copy is DRC
+            cands.sort(key=lambda f: (not tr(f)["orig"], tr(f)["drc"]))
+            first = tr(cands[0])
+            cands = [f for f in cands if (tr(f)["lang"], tr(f)["kind"]) == (first["lang"], first["kind"])]
         cands = [f for f in cands if not tr(f)["drc"]] or cands     # within the track: a DRC copy only when it's the sole one
-        if not lang:
-            cands.sort(key=lambda f: not tr(f)["orig"])
     f = cands[0] if cands else None
     if not f:
         raise ValueError("no such format")
