@@ -44,11 +44,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -202,8 +204,11 @@ fun ColumnScope.SpeedPicker(start: Float, pick: (Float) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (v in SPEED_CHIPS) Chip(kotlin.math.abs(x - v) < 0.01f, { put(v) }, if (v == 1f) tr("Normal") else speedText(v))
     }
-    if (x > 2f) Text(tr("Above 2x the sound may skip on some devices"), style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    // always laid out, so the dialog or the menu keeps its size and place when the speed crosses 2x;
+    // seen, and read out, only above 2x
+    Text(tr("Above 2x the sound may skip on some devices"), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            .let { if (x > 2f) it else it.alpha(0f).clearAndSetSemantics {} })
 }
 
 /** the player's speed page: the speed as [SpeedPicker], then the pitch */
@@ -215,13 +220,17 @@ fun ColumnScope.SpeedPage(app: AppState) {
     if (app.player.canPitch) {
         fun pitch(v: Float) { app.pitch = v.coerceIn(-12f, 12f); app.player.setPitch(app.pitch) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Pitch"), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleSmall)
+            Text(tr("Pitch"), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             RoundStep("−", tr("Lower")) { pitch(app.pitch - 1f) }
             Text((if (app.pitch > 0) "+" else "") + app.pitch.roundToInt(), Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             RoundStep("+", tr("Higher")) { pitch(app.pitch + 1f) }
-            if (app.pitch != 0f) Box(Modifier.padding(start = 8.dp)) { Chip(false, { pitch(0f) }, tr("Normal")) }
         }
+        // the reset sits under the row and is always there, chosen at 0 as "Normal" among the speeds: beside
+        // the row it squeezed the label to "Pit/ch" in the computer's narrow menu, and coming and going it
+        // changed the menu's height, which moved − and + away from under the pointer
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Chip(app.pitch == 0f, { pitch(0f) }, tr("Normal")) }
     }
 }
 
