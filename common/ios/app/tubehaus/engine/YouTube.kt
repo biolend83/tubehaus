@@ -54,7 +54,7 @@ object YouTube {
     suspend fun stream(id: String): Stream {
         // a test copy that plays everything the SABR way: no other client, no server
         if (Sabr.only && Sabr.available) return Sabr.stream(id)
-        if (!ServerVideo.on) return device(id)
+        if (!ServerVideo.plays) return device(id)
         return try {
             ServerVideo.streamHls(id)
         } catch (e: YtError) {
