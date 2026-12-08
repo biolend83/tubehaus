@@ -44,7 +44,7 @@ fun FrameWindowScope.MacMenuBar(state: AppState, platform: DesktopPlatform, ws: 
             Item(tr("Home"), shortcut = KeyShortcut(Key.One, meta = true), onClick = { state.go(Screen.Home) })
             Item(tr("Subscriptions"), shortcut = KeyShortcut(Key.Two, meta = true), onClick = { state.go(Screen.Subs) })
             Item(tr("Library"), shortcut = KeyShortcut(Key.Three, meta = true), onClick = { state.go(Screen.Library) })
-            Item(tr("Music"), shortcut = KeyShortcut(Key.Four, meta = true), onClick = { state.go(Screen.Music) })
+            if (!settings.hideMusicTab) Item(tr("Music"), shortcut = KeyShortcut(Key.Four, meta = true), onClick = { state.go(Screen.Music) })
             Separator()
             Item(tr("Search"), shortcut = KeyShortcut(Key.F, meta = true), onClick = { state.go(Screen.Search()) })
             Item(tr("History"), shortcut = KeyShortcut(Key.Y, meta = true), onClick = { state.go(Screen.History) })
