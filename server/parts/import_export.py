@@ -55,6 +55,7 @@ def _yt_parse_ts(s):
 
 
 _TAKEOUT_SUFFIXES = ("-videos", "-video", "-동영상", "-vidéos", "-vídeos", "-videó", "-動画", "-视频", "-影片", "-видео", "-filmy")
+_TAKEOUT_PREFIXES = ("فيديوهات ",)     # Arabic Takeout puts "videos" before the playlist name
 _TAKEOUT_LIKED = {"liked videos", "좋아요 표시한 동영상", "vidéos j'aime", "videos que me gustan", "mag ich-videos", "高く評価した動画"}
 _TAKEOUT_LATER = {"watch later", "나중에 볼 동영상", "à regarder plus tard", "ver más tarde", "später ansehen", "後で見る"}
 
@@ -138,6 +139,7 @@ def _takeout_playlist(text, name):
         base = re.sub(r"\.[^.]*$", "", re.split(r"[\\/]", str(name or ""))[-1])
         low = base.lower()
         title = next((base[:-len(t)] for s in _TAKEOUT_SUFFIXES for t in (s, " - " + s[1:]) if low.endswith(t)), base)
+        title = next((title[len(p):] for p in _TAKEOUT_PREFIXES if title.startswith(p) and title[len(p):].strip()), title)
     return title.strip()[:150], items
 
 
