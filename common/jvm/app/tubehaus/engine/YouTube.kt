@@ -601,15 +601,16 @@ object YouTube {
 
     /** "3 days ago" / "3일 전" → seconds; null when it can't be read */
     fun ago(text: String): Long? {
-        val m = Regex("(\\d+)\\s*(second|minute|hour|day|week|month|year|초|분|시간|일|주|개월|달|년)", RegexOption.IGNORE_CASE).find(text) ?: return null
+        // also the short spellings YouTube uses in some lists ("5 min ago", "2 hr", "3 wk", "1 mo", "2 yr")
+        val m = Regex("(\\d+)\\s*(second|sec|minute|min|hour|hr|day|week|wk|month|mo|year|yr|초|분|시간|일|주|개월|달|년)", RegexOption.IGNORE_CASE).find(text) ?: return null
         val n = m.groupValues[1].toLong()
         val unit = when (m.groupValues[2].lowercase()) {
-            "second", "초" -> 1L
-            "minute", "분" -> 60L
-            "hour", "시간" -> 3600L
+            "second", "sec", "초" -> 1L
+            "minute", "min", "분" -> 60L
+            "hour", "hr", "시간" -> 3600L
             "day", "일" -> 86400L
-            "week", "주" -> 7 * 86400L
-            "month", "개월", "달" -> 30 * 86400L
+            "week", "wk", "주" -> 7 * 86400L
+            "month", "mo", "개월", "달" -> 30 * 86400L
             else -> 365 * 86400L
         }
         return n * unit

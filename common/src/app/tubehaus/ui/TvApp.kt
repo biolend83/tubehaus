@@ -309,7 +309,7 @@ private fun RailItem(icon: Symbol, label: String, selected: Boolean, open: Boole
     }
     Row(
         modifier.padding(vertical = 2.dp).height(44.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(Round(22.dp))
             .background(if (focused) Color.White else Color.Transparent)
             .clickable(src, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp),
@@ -361,7 +361,7 @@ private fun WhoTile(letter: String, name: String, locked: Boolean, modifier: Mod
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Column(
-        modifier.width(150.dp).clip(RoundedCornerShape(20.dp)).clickable(src, indication = null, onClick = onClick).padding(12.dp),
+        modifier.width(150.dp).clip(Round(20.dp)).clickable(src, indication = null, onClick = onClick).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

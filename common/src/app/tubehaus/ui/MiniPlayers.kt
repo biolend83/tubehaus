@@ -93,7 +93,7 @@ internal fun FloatingPlayer(
                 }
             }
             .graphicsLayer { alpha = if (docked) 0.85f else 1f },
-        shape = RoundedCornerShape(12.dp),
+        shape = Round(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp,
     ) {
         Column {
@@ -131,7 +131,7 @@ internal fun FloatingPlayer(
                         widthDp = (widthDp - with(dens) { d.x.toDp().value }).coerceIn(minW, maxW)
                     }
                 }) {
-                    Box(Modifier.padding(5.dp).size(10.dp).background(Color(0x99FFFFFF), RoundedCornerShape(topStart = 10.dp)))
+                    Box(Modifier.padding(5.dp).size(10.dp).background(Color(0x99FFFFFF), Round(topStart = 10.dp)))
                 }
             }
             if (!bare) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,15 +199,15 @@ internal fun MiniPlayer(app: AppState) {
         }
         // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
-        .shadow(6.dp, RoundedCornerShape(14.dp))
-        .clip(RoundedCornerShape(14.dp))
+        .shadow(6.dp, Round(14.dp))
+        .clip(Round(14.dp))
         .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
       CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
         Row(
-            Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
+            Modifier.fillMaxWidth().tvClickable(Round(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(RoundedCornerShape(8.dp)))
+            if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(Round(8.dp)))
             // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
             else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
                 if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
@@ -232,7 +232,7 @@ internal fun MiniPlayer(app: AppState) {
         // a song: a thin white line along the bottom inside the card; a video: the red one across it
         if (st.durationMs > 0) {
             val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
-            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
+            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(Round(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
                 Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
             } else Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
                 Box(Modifier.fillMaxWidth(at).height(2.dp).background(Red))

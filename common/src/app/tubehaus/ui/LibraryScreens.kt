@@ -180,7 +180,7 @@ fun SubsScreen(app: AppState) {
                     }
                     // YouTube's "All" at the end of the row: every channel, to manage
                     if (app.platform.touch) Text(tr("All"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.ManageSubs) }
+                        modifier = Modifier.clip(Round(8.dp)).clickable { app.go(Screen.ManageSubs) }
                             .padding(horizontal = 14.dp, vertical = 10.dp))
                 }
                 if (group == null) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -446,7 +446,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.watch(v) }) {
+                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { app.watch(v) }) {
                         if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
                         Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -467,8 +467,8 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
                     PlaylistTile(app, id, title, items, Modifier.width(if (app.desk) 250.dp else 160.dp))
                 }
                 item(key = "new") {
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { newPlaylist() }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { newPlaylist() }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(Round(8.dp))
                             .background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                             Icon(Sym.Add.outline, null, Modifier.size(32.dp))
                         }
@@ -530,17 +530,17 @@ fun PlaylistsScreen(app: AppState) {
 private fun PlaylistTile(app: AppState, id: String, title: String, items: List<app.tubehaus.data.Meta>, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     val hide = app.store.settings.value.hideThumbs
-    Column(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+    Column(modifier.clip(Round(8.dp)).clickable { app.go(Screen.Local(id)) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             // the stack behind, as YouTube draws a playlist
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
-            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh)) {
+                .clip(Round(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
+            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(Round(8.dp)).background(c.surfaceContainerHigh)) {
                 val first = items.firstOrNull()
                 if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
                 else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
                     Modifier.align(Alignment.Center).size(32.dp), tint = c.onSurfaceVariant)
-                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(Round(4.dp))
                     .background(androidx.compose.ui.graphics.Color(0xB3000000)).padding(horizontal = 5.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Sym.PlaylistPlay.outline, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
@@ -559,8 +559,8 @@ private fun YouShelf(title: String, action: String = tr("View all"), onAll: () -
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         Text(action, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(50))
+            modifier = Modifier.clip(Round(50))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Round(50))
                 .clickable(onClick = onAll).padding(horizontal = 12.dp, vertical = 6.dp))
     }
 }
@@ -582,7 +582,7 @@ private fun RecapCard(app: AppState) {
     val st by app.store.stats.state.collectAsState()
     val m = monthSums(st).firstOrNull { it.month == Sys.today().take(7) }
     val c = MaterialTheme.colorScheme
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    val shape = Round(24.dp)
     Row(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).fillMaxWidth().clip(shape)
             .background(c.surfaceContainer)

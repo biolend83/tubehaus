@@ -496,7 +496,7 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
                     if (board != null && !app.store.settings.value.hideThumbs) {
                         val fr = board.frame(scrub, dur)
                         val bh = w * board.height / maxOf(1, board.width)
-                        Box(Modifier.size(w, bh).clip(RoundedCornerShape(8.dp)).border(2.dp, Color.White, RoundedCornerShape(8.dp))) {
+                        Box(Modifier.size(w, bh).clip(Round(8.dp)).border(2.dp, Color.White, Round(8.dp))) {
                             AsyncImage(
                                 fr.url, null, contentScale = ContentScale.FillBounds,
                                 modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -512,14 +512,14 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
         }
         if (live) {
             Text(tr("LIVE"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(Red, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                modifier = Modifier.background(Red, Round(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.CenterStart) {
             val buf = if (dur > 0) (st.bufferedMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
-            Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h)).background(Color(0x4DFFFFFF)))
-            Box(Modifier.fillMaxWidth(buf).height(h).clip(RoundedCornerShape(h)).background(Color(0x66FFFFFF)))
-            Box(Modifier.fillMaxWidth(f).height(h).clip(RoundedCornerShape(h)).background(Red))
+            Box(Modifier.fillMaxWidth().height(h).clip(Round(h)).background(Color(0x4DFFFFFF)))
+            Box(Modifier.fillMaxWidth(buf).height(h).clip(Round(h)).background(Color(0x66FFFFFF)))
+            Box(Modifier.fillMaxWidth(f).height(h).clip(Round(h)).background(Red))
             // the chapters' gaps
             for (c in app.playback.chapters.drop(1)) if (dur > 0) {
                 Box(Modifier.offset(x = maxWidth * (c.startMs.toFloat() / dur)).width(3.dp).height(h).background(Color(0xCC000000)))
@@ -559,7 +559,7 @@ private fun TvPill(label: String, on: Boolean, modifier: Modifier = Modifier, on
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Box(
-        modifier.padding(top = 5.dp).height(44.dp).clip(RoundedCornerShape(22.dp))
+        modifier.padding(top = 5.dp).height(44.dp).clip(Round(22.dp))
             .background(if (focused) Color.White else if (on) Color(0x33FFFFFF) else Color(0x4DFFFFFF))
             .combinedClickable(src, indication = null, onClick = onClick).padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center,
@@ -574,7 +574,7 @@ private fun TvChannelChip(name: String, pic: String, subs: String, onClick: () -
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Row(
-        Modifier.padding(top = 5.dp, end = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp))
+        Modifier.padding(top = 5.dp, end = 12.dp).height(44.dp).clip(Round(22.dp))
             .background(if (focused) Color.White else Color.Transparent)
             .combinedClickable(src, indication = null, onClick = onClick).padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

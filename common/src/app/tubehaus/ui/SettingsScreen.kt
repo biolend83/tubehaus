@@ -128,7 +128,7 @@ private fun TvSettingsScreen(app: AppState) {
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                singleLine = true, shape = RoundedCornerShape(26.dp),
+                singleLine = true, shape = Round(26.dp),
                 placeholder = { Text(tr("Search settings...")) },
                 leadingIcon = { Icon(Sym.Search.outline, null) },
                 trailingIcon = if (q.isNotEmpty()) ({ IconButton(onClick = { q = "" }) { Icon(Sym.Close.fill, tr("Clear")) } }) else null,
@@ -243,7 +243,7 @@ private fun NavPills(all: List<Cat>, at: String, go: (String) -> Unit) {
 @Composable
 private fun NavButton(k: Cat, on: Boolean, pill: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(if (pill) 18.dp else 12.dp)
+    val shape = Round(if (pill) 18.dp else 12.dp)
     val bg by animateColorAsState(if (on) accentSoft else if (pill) c.surfaceContainer else Color.Transparent, tween(Motion.SHORT))
     Row(
         (if (pill) Modifier.height(36.dp) else Modifier.fillMaxWidth().height(44.dp))
@@ -261,11 +261,11 @@ private fun NavButton(k: Cat, on: Boolean, pill: Boolean, onClick: () -> Unit) {
 private fun CatCard(icon: Symbol, title: String, sub: String, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer)
-            .tvClickable(RoundedCornerShape(16.dp), onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clip(Round(16.dp)).background(c.surfaceContainer)
+            .tvClickable(Round(16.dp), onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Teal.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(42.dp).clip(Round(12.dp)).background(Teal.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             Icon(icon.outline, null, Modifier.size(24.dp), tint = if (c.background.luminance() < 0.5f) Teal else Color(0xFF0F766E))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -341,7 +341,7 @@ private fun Piece(tv: Boolean, first: Boolean, last: Boolean, content: @Composab
 @Composable
 private fun CatHead(icon: Symbol, title: String) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(Round(11.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
             Icon(icon.outline, null, Modifier.size(20.dp), tint = accent)
         }
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, modifier = Modifier.padding(start = 12.dp))
@@ -378,6 +378,11 @@ private fun SettingsRows(
             }
             if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards") {
                 Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
+            }
+            if (!app.platform.tv) r.row("display", tr("Corners") + " round rounded square shape radius") {
+                val steps = listOf("0" to tr("Square"), "50" to tr("Less round"), "100" to tr("Normal"), "150" to tr("Rounder"), "200" to tr("Round"))
+                val now = steps.minBy { kotlin.math.abs(it.first.toInt() - s.corners) }.first
+                Seg(tr("Corners"), now, steps) { c -> set { it.copy(corners = c.toInt()) } }
             }
             if (app.platform.touch && !app.platform.tv) r.row("display", tr("Compact list") + " small rows grid cards density") {
                 Toggle(tr("Compact list"), tr("Videos as small rows, the picture beside the title, so more fit on the screen"), s.compactList) { b -> set { it.copy(compactList = b) } }
@@ -638,6 +643,9 @@ private fun SettingsRows(
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
         r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
         r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b, dimWatched = it.dimWatched && !b) } } }
+        if (!s.homeOff) r.row("focus", tr("Home opens on") + " home start default chip discover new") {
+            Seg(tr("Home opens on"), "${s.homeStart}", listOf("0" to tr("All"), "2" to tr("New to you"), "1" to tr("Discover"))) { c -> set { it.copy(homeStart = c.toInt()) } }
+        }
         r.row("focus", tr("Turn off the home feed")) { Toggle(tr("Turn off the home feed"), tr("Home becomes a search page"), s.homeOff) { b -> set { it.copy(homeOff = b) } } }
         r.row("focus", tr("Fade watched videos")) { Toggle(tr("Fade watched videos"), tr("In Subscriptions, videos you've watched are drawn faded"), s.dimWatched) { b -> set { it.copy(dimWatched = b, hideWatched = it.hideWatched && !b) } } }
         r.row("focus", tr("Group feeds: last 30 days")) { Toggle(tr("Group feeds: last 30 days"), tr("A subscription group shows the last 30 days instead of 7"), s.groupDays >= 30) { b -> set { it.copy(groupDays = if (b) 30 else 7) } } }

@@ -108,6 +108,10 @@ object Net {
     /** The desktop player uses the same origin and path checks as the HTTP client. */
     fun serverAuth(url: String): String? = url.toHttpUrlOrNull()?.let(::serverAuth)
 
+    /** the server's extra headers (Settings → TubeHaus server) for [url], when it is on the server */
+    fun serverExtra(url: String): Map<String, String> =
+        url.toHttpUrlOrNull()?.let { u -> ServerVideo.extraFor(u.toString()) { it.toHttpUrlOrNull()?.toString() } } ?: emptyMap()
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -116,9 +120,13 @@ object Net {
         // the connected TubeHaus server's login, on requests to the server only (its streams, captions)
         .addInterceptor { chain ->
             val req = chain.request()
-            if (req.header("Authorization") != null) return@addInterceptor chain.proceed(req)
-            val auth = serverAuth(req.url)
-            chain.proceed(if (auth != null) req.newBuilder().header("Authorization", auth).build() else req)
+            val extra = serverExtra(req.url.toString()).filterKeys { req.header(it) == null }
+            val auth = if (req.header("Authorization") != null) null else serverAuth(req.url)
+            if (auth == null && extra.isEmpty()) return@addInterceptor chain.proceed(req)
+            val b = req.newBuilder()
+            extra.forEach { (k, v) -> b.header(k, v) }
+            if (auth != null) b.header("Authorization", auth)
+            chain.proceed(b.build())
         }
         // subtitles arrive cleaned (Vtt): the player never sees YouTube's repeated lines
         .addInterceptor { chain ->

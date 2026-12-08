@@ -127,14 +127,14 @@ fun StatsScreen(app: AppState) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             item { Text(tr("Watch time"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp)) }
             item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 6.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth().clip(Round(20.dp, 20.dp, 6.dp, 6.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     StatTile(tr("Today"), hm(st.days[today]?.total() ?: 0), Modifier.weight(1f))
                     StatTile(tr("Last 7 days"), hm(week), Modifier.weight(1f))
                     StatTile(tr("A day on average"), hm(week / 7), Modifier.weight(1f))
                 }
             }
             item {
-                Column(Modifier.padding(top = 2.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp, 6.dp, 20.dp, 20.dp)).background(c.surfaceContainer).padding(14.dp)) {
+                Column(Modifier.padding(top = 2.dp).fillMaxWidth().clip(Round(6.dp, 6.dp, 20.dp, 20.dp)).background(c.surfaceContainer).padding(14.dp)) {
                     Text(tr("The last two weeks"), style = MaterialTheme.typography.titleSmall)
                     val max = last14.maxOf { st.days[it]?.total() ?: 0 }.coerceAtLeast(60)
                     Row(Modifier.fillMaxWidth().height(140.dp).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
@@ -148,7 +148,7 @@ fun StatsScreen(app: AppState) {
                                 val total = (m + v).coerceIn(0f, 1f)
                                 if (total > 0f) Column(
                                     Modifier.fillMaxWidth().fillMaxHeight(total).heightIn(min = 4.dp)
-                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
+                                        .clip(Round(topStart = 4.dp, topEnd = 4.dp)),
                                 ) {
                                     if (m > 0) Box(Modifier.fillMaxWidth().weight(m).background(Teal))
                                     if (v > 0) Box(Modifier.fillMaxWidth().weight(v).background(Red))
@@ -163,8 +163,8 @@ fun StatsScreen(app: AppState) {
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(Red)); Text(" " + tr("Videos") + "   ", style = MaterialTheme.typography.bodySmall)
-                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(Teal)); Text(" " + tr("Music"), style = MaterialTheme.typography.bodySmall)
+                        Box(Modifier.size(10.dp).clip(Round(3.dp)).background(Red)); Text(" " + tr("Videos") + "   ", style = MaterialTheme.typography.bodySmall)
+                        Box(Modifier.size(10.dp).clip(Round(3.dp)).background(Teal)); Text(" " + tr("Music"), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -197,7 +197,7 @@ fun StatsScreen(app: AppState) {
 
 @Composable
 private fun StatTile(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 14.dp, vertical = 14.dp)) {
+    Column(modifier.clip(Round(6.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 14.dp, vertical = 14.dp)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(label, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
     }
@@ -205,13 +205,13 @@ private fun StatTile(label: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun TopLine(name: String, sec: Long, max: Long, color: Color = Red, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(8.dp), onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp)) {
+    Column(Modifier.fillMaxWidth().tvClickable(Round(8.dp), onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp)) {
         Row {
             Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(hm(sec), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            Box(Modifier.fillMaxWidth((sec.toFloat() / max.coerceAtLeast(1)).coerceIn(0.02f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(6.dp).clip(Round(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            Box(Modifier.fillMaxWidth((sec.toFloat() / max.coerceAtLeast(1)).coerceIn(0.02f, 1f)).height(6.dp).clip(Round(3.dp)).background(color))
         }
     }
 }
@@ -219,7 +219,7 @@ private fun TopLine(name: String, sec: Long, max: Long, color: Color = Red, onCl
 @Composable
 private fun MonthCard(m: MonthSum, st: WatchStats) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(14.dp)) {
+    Column(Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(Round(16.dp)).background(c.surfaceContainer).padding(14.dp)) {
         Text(monthName(m.month), style = MaterialTheme.typography.titleMedium)
         Text(tr("{t} in all · {v} videos, {m} music").replace("{t}", hm(m.video + m.music)).replace("{v}", hm(m.video)).replace("{m}", hm(m.music)),
             style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)

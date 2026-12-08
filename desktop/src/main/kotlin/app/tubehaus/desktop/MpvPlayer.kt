@@ -544,7 +544,9 @@ class MpvPlayer : VideoPlayer {
         set("pause", if (opts.autoplay) "no" else "yes")
         set("force-media-title", opts.title.ifEmpty { s.title })
         // a live stream from the connected server is opened by mpv itself and needs the server's login
-        set("http-header-fields", Net.serverAuth(url)?.let { "Authorization: $it" } ?: "")
+        // (and its extra headers) as a list: a comma would split a header, so one with a comma is left out
+        val fields = Net.serverExtra(url).map { "${it.key}: ${it.value}" } + listOfNotNull(Net.serverAuth(url)?.let { "Authorization: $it" })
+        set("http-header-fields", fields.filter { ',' !in it }.joinToString(","))
         // live: two segments behind the edge (FFmpeg starts three back)
         cmd("set", "demuxer-lavf-o", if (s.live) "live_start_index=-2" else "")
         cmd("loadfile", url, "replace")

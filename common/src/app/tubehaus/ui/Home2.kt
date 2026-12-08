@@ -309,7 +309,7 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (w in words) Text(
             "#$w", style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(accentSoft).clickable { app.go(Screen.Search(w)) }
+            modifier = Modifier.clip(Round(50)).background(accentSoft).clickable { app.go(Screen.Search(w)) }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
@@ -334,7 +334,7 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(bottom = 22.dp)) {
         items(list, key = { it.id }) { v ->
-            val shape = RoundedCornerShape(12.dp)
+            val shape = Round(12.dp)
             Box(Modifier.width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
                 Img(v.thumb, Modifier.fillMaxSize())
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC000000))))
@@ -395,7 +395,7 @@ private fun Picks(app: AppState, heroes: List<Video>, pager: PagerState, edge: a
 @Composable
 private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
     val phone = LocalCompact.current
-    val shape = RoundedCornerShape(if (phone) 24.dp else 30.dp)
+    val shape = Round(if (phone) 24.dp else 30.dp)
     val calm = app.store.settings.value.calm
     Box(
         Modifier.fillMaxWidth().aspectRatio(if (phone) 16f / 9f else 2.5f).clip(shape)
@@ -409,7 +409,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
         ))
         Column(Modifier.align(Alignment.BottomStart).padding(start = if (phone) 16.dp else 36.dp, end = 16.dp, bottom = if (phone) 14.dp else 32.dp).widthIn(max = 620.dp)) {
             Text(tr("Today's pick") + "  ${i + 1}/$count", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x40FFFFFF)).padding(horizontal = 9.dp, vertical = 3.dp))
+                modifier = Modifier.clip(Round(50)).background(Color(0x40FFFFFF)).padding(horizontal = 9.dp, vertical = 3.dp))
             Text(titleOf(v, app), color = Color.White, fontSize = if (phone) 18.sp else 32.sp, lineHeight = if (phone) 23.sp else 38.sp,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp))
@@ -425,7 +425,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
                     Text(tr("Play"), fontWeight = FontWeight.Bold)
                 }
                 if (v.channelId.isNotEmpty()) Row(
-                    Modifier.padding(start = 14.dp).clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF))
+                    Modifier.padding(start = 14.dp).clip(Round(50)).background(Color(0x33FFFFFF))
                         .clickable { app.go(Screen.Channel(v.channelId, v.author)) }.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -454,7 +454,7 @@ private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: an
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(videos, key = { it.id }) { v ->
-            Column(Modifier.width(cardW).clip(RoundedCornerShape(20.dp)).tvClickable(RoundedCornerShape(20.dp)) { app.watch(v) }) {
+            Column(Modifier.width(cardW).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
                 Thumb(v, app, Modifier.fillMaxWidth(), rounded = 20)
                 Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))

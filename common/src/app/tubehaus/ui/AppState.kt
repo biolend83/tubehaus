@@ -122,7 +122,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** full screen on a wide screen: the comments beside the video */
     var fsComments by mutableStateOf(false)
     /** Home shows things outside what you usually watch */
-    var discover by mutableStateOf(false)
+    var discover by mutableStateOf(store.settings.value.homeStart == 1)
+    /** Home leaves out subscribed channels and what was watched ("New to you", as YouTube's chip) */
+    var newToYou by mutableStateOf(store.settings.value.homeStart == 2)
 
     /** the library shared with a TubeHaus server, when one is connected in Settings */
     val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope) }
@@ -311,6 +313,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
      *  video opened from its Shorts or Videos tab lands on the same tab */
     val channelTabs = mutableMapOf<String, String?>()
 
+    /** the pages each tab was left on (Library → a playlist, say), opened again when that tab is chosen */
+    private val tabPages = mutableMapOf<Screen, List<Screen>>()
+
     fun go(s: Screen) {
         ahead.clear()
         // a channel opened anew starts on its first tab
@@ -318,7 +323,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         if (s in TABS) {
             if (stack.size == 1 && stack[0] == s) { reselect++; return }
             lastMove = 0
-            stack.clear(); stack.add(s)
+            val from = stack[0]
+            // its own tab again: back to the top of it. Another: this one's pages wait for the way back,
+            // and that one opens on the page it was left on (as YouTube's app)
+            if (from == s) tabPages.remove(s)
+            else if (from in TABS) tabPages[from] = stack.filter { it !is Screen.Watch }
+            val saved = if (from == s) null else tabPages.remove(s)?.takeIf { it.size > 1 && it[0] == s }
+            stack.clear()
+            if (saved != null) stack.addAll(saved) else stack.add(s)
             return
         }
         lastMove = 1
@@ -373,6 +385,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         playback.close()
         store.switchPerson(id)
         sync.personChanged()
+        tabPages.clear()
         stack.clear(); stack.add(homeRoot)
         sync.refreshSoon()
     }

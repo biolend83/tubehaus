@@ -224,12 +224,18 @@ data class Settings(
     val hideRelated: Boolean = false,
     /** phones: what comes next under the video as big cards (as YouTube's app), not rows with a small picture */
     val relatedCards: Boolean = false,
+    /** how round the corners are, in percent of the usual: 0 square ... 200 twice as round (Theme.Corners) */
+    val corners: Int = 100,
+    /** the chip Home opens on: 0 All, 1 Discover, 2 New to you */
+    val homeStart: Int = 0,
     /** a TubeHaus server the library syncs with ("" = none, see ServerSync), and its login if it has one */
     val server: String = "",
     val serverUser: String = "",
     val serverPass: String = "",
     /** a sign-in from the server's page in the browser (single sign-on), used instead of a password */
     val serverToken: String = "",
+    /** extra headers for every request to the server, one "Name: value" a line (a proxy's own sign-in, as Cloudflare Access) */
+    val serverHeaders: String = "",
     /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
     val serverPlayback: Boolean = true,
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */

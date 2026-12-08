@@ -139,7 +139,7 @@ fun App(app: AppState) {
             .build()
     }
     key(lang, settings.tvMode) {
-        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
+        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme, corners = settings.corners) {
             val bg = MaterialTheme.colorScheme.background
             LaunchedEffect(bg) { app.platform.titleBar(bg) }
             val tv = app.platform.tv
@@ -524,7 +524,7 @@ internal fun Shell(app: AppState) {
                           val k = 1f - 0.1f * peek
                           scaleX = k; scaleY = k
                           translationX += (if (app.backFromRight) -1f else 1f) * 20.dp.toPx() * peek
-                          shape = RoundedCornerShape(28.dp * peek); clip = true
+                          shape = Round(28.dp * peek); clip = true
                       }
                       val rest = 1f - shown.value
                       alpha = shown.value
@@ -624,7 +624,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     // a capsule floating over the bottom edge (Android and iPhone alike), a shade lighter than the page with a
     // hairline round it; the mini player above it has the same sides and colour, so the two read as one
     val apple = app.platform.name == "ios"
-    val shape = RoundedCornerShape(BAR_R)
+    val shape = Round(BAR_R)
     Column(Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(start = BAR_SIDE, end = BAR_SIDE, top = 4.dp, bottom = 8.dp)) {
         Box(
             Modifier.fillMaxWidth().height(if (apple) 58.dp else 62.dp)
@@ -722,7 +722,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
 @Composable
 private fun SmallRailItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier.width(72.dp).clip(Round(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)

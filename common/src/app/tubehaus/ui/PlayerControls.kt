@@ -616,7 +616,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         AnimatedVisibility(scrub != null, enter = fadeIn(tween(Motion.SHORT)) + androidx.compose.animation.scaleIn(initialScale = 0.92f),
             exit = fadeOut(tween(Motion.SHORT)) + androidx.compose.animation.scaleOut(targetScale = 0.94f), modifier = Modifier.align(Alignment.Center)) {
             val (to, by) = lastScrub
-            Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x8F000000)).padding(horizontal = 22.dp, vertical = 12.dp),
+            Column(Modifier.clip(Round(20.dp)).background(Color(0x8F000000)).padding(horizontal = 22.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(durationMs(to), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text((if (by < 0) "-" else "+") + durationMs(abs(by)), color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -626,7 +626,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         AnimatedVisibility(fast != null, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT)),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
             Row(
-                Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp),
+                Modifier.background(Color(0x99000000), Round(50)).padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(speedLabel(holdSpeed), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -649,7 +649,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             LaunchedEffect(zoomNote) { showNote = true; delay(1100); showNote = false }
             androidx.compose.animation.AnimatedVisibility(showNote, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.MEDIUM)), modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)) {
                 Text(tr(if (pbz.fillScreen) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
+                    modifier = Modifier.clip(Round(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }
         // ended with a suggestion next: it is counted down, and can be stopped or started now
@@ -787,7 +787,7 @@ private fun LevelHud(kind: String, level: Float, tall: Boolean) {
         else -> Sym.VolumeUp.fill
     }
     Column(
-        Modifier.width(52.dp).clip(RoundedCornerShape(26.dp)).background(Color(0x8A000000)).padding(vertical = 14.dp),
+        Modifier.width(52.dp).clip(Round(26.dp)).background(Color(0x8A000000)).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("${(level * 100).toInt()}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -1071,7 +1071,7 @@ private fun TimeText(app: AppState, st: PlayerState, dragging: Float?, toLive: (
         )
         if (chapter != null && chapter.title.isNotEmpty()) Text(
             " • " + chapter.title + " ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(4.dp)).clickable { app.chaptersOpen = true },
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp).clip(Round(4.dp)).clickable { app.chaptersOpen = true },
         )
     }
 }
@@ -1093,7 +1093,7 @@ internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)))
+                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(Round(6.dp)))
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(durationMs(c.startMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

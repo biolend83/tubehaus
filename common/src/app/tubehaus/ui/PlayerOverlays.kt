@@ -235,7 +235,7 @@ internal fun KeysDialog(close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for ((k, what) in keys) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(k, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.width(110.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp, vertical = 3.dp))
+                        modifier = Modifier.width(110.dp).clip(Round(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp, vertical = 3.dp))
                     Text(tr(what), modifier = Modifier.padding(start = 14.dp))
                 }
             }

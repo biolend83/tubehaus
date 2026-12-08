@@ -249,7 +249,7 @@ fun CastDialog(app: AppState) {
                 for (d in devices) {
                     val on = c.link?.device?.id == d.id
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { c.connect(d) }.padding(horizontal = 4.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clip(Round(8.dp)).clickable { c.connect(d) }.padding(horizontal = 4.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (on) Sym.Cast.fill else Sym.Cast.outline, null, Modifier.size(24.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

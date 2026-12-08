@@ -141,7 +141,7 @@ fun HistoryScreen(app: AppState) {
             }
             // paused: said plainly at the top, with the way back
             if (set.historyOff) item(key = "paused") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(Round(12.dp))
                     .background(c.surfaceContainerHigh).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Sym.Pause.outline, null, Modifier.size(20.dp), tint = c.onSurfaceVariant)
@@ -228,7 +228,7 @@ fun NotifBell(app: AppState) {
         }
         if (n > 0) Box(
             Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 4.dp).height(16.dp).widthIn(min = 16.dp)
-                .clip(RoundedCornerShape(8.dp)).background(Red).padding(horizontal = 4.dp),
+                .clip(Round(8.dp)).background(Red).padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(if (n > 9) "9+" else "$n", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
