@@ -171,7 +171,7 @@ fun BoxScope.LockLayer(app: AppState) {
 /** the speeds offered as chips under the slider, as YouTube's speed sheet */
 private val SPEED_CHIPS = listOf(1f, 1.25f, 1.5f, 2f, 3f)
 
-private fun speedText(x: Float): String {
+internal fun speedText(x: Float): String {
     val r = (x * 100).roundToInt() / 100f
     val s = if (r == r.toInt().toFloat()) "${r.toInt()}.0" else r.toString().trimEnd('0')
     return s + "x"
@@ -179,16 +179,16 @@ private fun speedText(x: Float): String {
 
 /**
  * The speed page of the player's settings, as YouTube's newer sheet: the speed in big type, − and +
- * in steps of 0.05, a slider from 0.25x to 4x, and the usual speeds as chips.
+ * in steps of 0.05, a slider from 0.25x to 4x, and the usual speeds as chips. Settings' Default speed
+ * offers the same, from [start] (#367).
  */
 @Composable
-fun ColumnScope.SpeedPage(app: AppState) {
-    val st by app.player.state.collectAsState()
-    var x by remember { mutableStateOf(st.speed) }
+fun ColumnScope.SpeedPicker(start: Float, pick: (Float) -> Unit) {
+    var x by remember { mutableStateOf(start) }
     fun put(v: Float) {
         val r = ((v.coerceIn(0.25f, 4f) * 20).roundToInt() / 20f)
         x = r
-        app.playback.setSpeed(r)
+        pick(r)
     }
     Text(speedText(x), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
         modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
@@ -204,6 +204,13 @@ fun ColumnScope.SpeedPage(app: AppState) {
     }
     if (x > 2f) Text(tr("Above 2x the sound may skip on some devices"), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+}
+
+/** the player's speed page: the speed as [SpeedPicker], then the pitch */
+@Composable
+fun ColumnScope.SpeedPage(app: AppState) {
+    val st by app.player.state.collectAsState()
+    SpeedPicker(st.speed) { app.playback.setSpeed(it) }
     // the pitch, in semitones, apart from the speed
     if (app.player.canPitch) {
         fun pitch(v: Float) { app.pitch = v.coerceIn(-12f, 12f); app.player.setPitch(app.pitch) }

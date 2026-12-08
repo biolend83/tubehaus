@@ -318,9 +318,9 @@ data class Settings(
     val skipVersion: String = "",
     /** the version last opened: when the app opens on a newer one, it shows what's new */
     val seenVersion: String = "",
-    /** the speed you chose for a channel (id -> speed): its videos start at it */
+    /** the speed you chose for a channel (id -> speed): its videos start at it while [speedPerChannel] is on */
     val channelSpeed: Map<String, Float> = emptyMap(),
-    /** a speed changed while watching is kept for that channel (else it becomes the speed of every video) */
+    /** a speed changed while watching is kept for that channel (else it's for that video only; [speed] changes only in Settings) */
     val speedPerChannel: Boolean = true,
     /** the video codec the player prefers: "" automatic, "h264", "vp9" or "av1" */
     val codec: String = "",
