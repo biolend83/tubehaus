@@ -386,7 +386,8 @@ export class Player {
 
   play() {
     const p = this.video.play();
-    if (p) p.catch(() => {
+    if (p) p.catch((err) => {
+      if (err && err.name === "AbortError") return;
       // if autoplay with sound is blocked, start muted and say so
       // (this mute is not saved; one tap on the video lifts it)
       if (!this.video.muted) {
