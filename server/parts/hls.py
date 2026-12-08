@@ -34,7 +34,8 @@ def _companion_url(url):
 
 def _atrack(f):
     """an audio format's track: {"id", "lang", "kind" (original, dubbed, dubbed-auto, descriptive), "orig", "drc", "name"}.
-    From audioTrack when YouTube gives it, else from the stream's xtags (acont=dubbed:lang=ko, drc=1 = stable volume)."""
+    From audioTrack when YouTube gives it, else from the stream's xtags (acont=dubbed:lang=ko, drc=1 = stable volume;
+    isDrc too, as a SABR URL has no readable tags)."""
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query)
     x = dict(p.split("=", 1) for p in (q.get("xtags") or [""])[0].split(":") if "=" in p) or _xtags(f.get("xtags"))
     t = f.get("audioTrack") or {}
@@ -47,7 +48,7 @@ def _atrack(f):
     kind = x.get("acont") or ("original" if tid.endswith(".4") else "dubbed" if tid.endswith(".3") else
                               "original" if dflt else "dubbed" if t else "")
     return {"id": tid or ("%s.%s" % (lang, kind) if lang else ""), "lang": lang, "kind": kind,
-            "orig": kind == "original" or not lang, "drc": x.get("drc") == "1",
+            "orig": kind == "original" or not lang, "drc": x.get("drc") == "1" or f.get("isDrc") is True,
             "name": t.get("displayName") or ""}
 
 

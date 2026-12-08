@@ -5355,6 +5355,22 @@ class DrcAudioFallbackTest(unittest.TestCase):
         self.assertEqual([a[0] for a in audio], ["140", "251"])
         self.assertIn("plain=1", audio[0][1])
 
+    def test_drc_only_language_survives_without_audio_track_ids(self):
+        # no audioTrack: the language is only in the URL's xtags; a regular English 140 must not hide a DRC-only Korean 140
+        en = {"itag": 140, "mimeType": 'audio/mp4; codecs="mp4a.40.2"',
+              "url": "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Doriginal%3Alang%3Den"}
+        ko = {"itag": 140, "mimeType": 'audio/mp4; codecs="mp4a.40.2"', "isDrc": True,
+              "url": "https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Ddubbed%3Alang%3Dko%3Adrc%3D1"}
+        en_drc = dict(ko, url="https://rr1.googlevideo.com/videoplayback?itag=140&xtags=acont%3Doriginal%3Alang%3Den%3Adrc%3D1")
+        self.assertEqual(ts._non_drc_first([en, en_drc, ko]), [en, ko])
+
+    def test_sabr_drc_copy_stays_drc_after_fmt(self):
+        # a SABR format's URL is /companion/sabr?..., with no readable drc=1: isDrc must survive _fmt for _atrack
+        raw = {"itag": 251, "mimeType": 'audio/webm; codecs="opus"', "isDrc": True, "bitrate": 160000,
+               "url": "/companion/sabr?v=drc00000005&itag=251"}
+        self.assertTrue(ts._atrack(ts._fmt(raw))["drc"])
+        self.assertFalse(ts._atrack(ts._fmt(dict(raw, isDrc=False)))["drc"])
+
 
 class ImgProxyTest(unittest.TestCase):
     def test_proxy_in_environment_goes_through_pic(self):

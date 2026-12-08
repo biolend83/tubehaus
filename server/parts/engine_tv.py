@@ -242,6 +242,8 @@ def _fmt(f):
                                  "isDefault": bool(t.get("audioIsDefault"))}
     if f.get("quality") and kind == "video" and "audioQuality" in f:     # a muxed one (formatStreams)
         out["quality"] = f["quality"]
+    if f.get("isDrc") is True:     # a SABR URL (/companion/sabr) has no readable drc=1 tag
+        out["isDrc"] = True
     return out
 
 
@@ -249,7 +251,9 @@ def _non_drc_first(fs):
     """the formats with a URL, without YouTube's "stable volume" (isDrc) copies, except a DRC copy whose itag and audio
     track have no regular copy (some uploads have only DRC audio): hls.py and dash_mpd prefer the regular copies"""
     fs = [f for f in fs if f.get("url")]
-    key = lambda f: (f.get("itag"), (f.get("audioTrack") or {}).get("id") or "")
+
+    def key(f):     # the track from audioTrack, else from the xtags (lang=, acont=) of the URL or the format
+        return f.get("itag"), _atrack(f)["id"]
     plain = {key(f) for f in fs if not f.get("isDrc")}
     return [f for f in fs if not f.get("isDrc") or key(f) not in plain]
 
