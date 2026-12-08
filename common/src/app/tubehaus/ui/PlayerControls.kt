@@ -110,12 +110,21 @@ fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean 
 /** < and > by the character typed, whatever the keyboard layout (and AltGr) puts it on. True when it was one. */
 fun playerSpeedChar(app: AppState, ch: Int): Boolean {
     val d = when (ch) { '<'.code -> -1; '>'.code -> 1; else -> return false }
-    val st = app.player.state.value
-    if (st.videoId == null) return false
-    val i = SPEEDS.indexOfFirst { it >= st.speed - 0.01f }.let { if (it < 0) SPEEDS.size - 1 else it }
-    val x = SPEEDS[(i + d).coerceIn(0, SPEEDS.size - 1)]
-    app.playback.setSpeed(x); app.toast(if (x == 1f) tr("Normal") else "${x}x")
+    if (app.player.state.value.videoId == null) return false
+    val x = askSpeed(app) { speedKeyStep(it, d) }
+    app.toast(if (x == 1f) tr("Normal") else "${x}x")
     return true
+}
+
+/** sets the speed a step asks for, from the one last asked for while the player catches up (see [nextSpeedAsk]) */
+internal fun askSpeed(app: AppState, step: (Float) -> Float): Float =
+    askSpeed(app.player, app.speedAsk, Sys.nowMs(), step, app.playback::setSpeed).also { app.speedAsk = it }.speed
+
+/** the same for [player], after [last]: [set] sets the speed through [player], once (Playback.setSpeed in the app) */
+internal fun askSpeed(player: SwitchPlayer, last: SpeedAsk?, nowMs: Long, step: (Float) -> Float, set: (Float) -> Unit): SpeedAsk {
+    val a = nextSpeedAsk(player.state.value.speed, last, nowMs, player.speedSets, step)
+    set(a.speed)
+    return a
 }
 
 /** Keyboard shortcuts while a video is on screen (YouTube's). True when the key was used. */
@@ -131,9 +140,8 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         if (app.casting.link == null) app.store.settings.update { it.copy(volume = v) }
     }
     fun speedStep(d: Int) {
-        val i = SPEEDS.indexOfFirst { it >= st.speed - 0.01f }.let { if (it < 0) SPEEDS.size - 1 else it }
-        val x = SPEEDS[(i + d).coerceIn(0, SPEEDS.size - 1)]
-        app.playback.setSpeed(x); app.toast(if (x == 1f) tr("Normal") else "${x}x")
+        val x = askSpeed(app) { speedKeyStep(it, d) }
+        app.toast(if (x == 1f) tr("Normal") else "${x}x")
     }
     if (shift) when (key) {
         // Shift + / (that is ?): the list of keys
@@ -180,6 +188,36 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
 
 /** the speeds the player offers */
 val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
+
+/** < and > from [from]: the next of [SPEEDS] up or down */
+internal fun speedKeyStep(from: Float, d: Int): Float {
+    val i = SPEEDS.indexOfFirst { it >= from - 0.01f }.let { if (it < 0) SPEEDS.size - 1 else it }
+    return SPEEDS[(i + d).coerceIn(0, SPEEDS.size - 1)]
+}
+
+/**
+ * A speed asked for by a key, the wheel or the speed button at [atMs], the ones the run of steps went through, and
+ * the player's count of speeds set ([SwitchPlayer.speedSets]) with this one set.
+ */
+internal class SpeedAsk(val speed: Float, val atMs: Long, val trail: List<Float>, val sets: Long)
+
+/** how long after a step the player may still report a speed from before it */
+internal const val SPEED_CATCH_UP_MS = 1500L
+
+/**
+ * The next speed asked for, by [step] from where it starts. The player reports a new speed a moment after it is
+ * asked for (the hop to the main thread, ExoPlayer, a TV), so a quick second press read the old one and landed on
+ * the same step: while [playing] is still one of the run's own speeds and nothing else set one since ([sets]), the
+ * step goes on from the one [last] asked for. A speed set since (the menu, the slider, a new video) or one the run
+ * never asked for (another device) is where it starts.
+ */
+internal fun nextSpeedAsk(playing: Float, last: SpeedAsk?, nowMs: Long, sets: Long, step: (Float) -> Float): SpeedAsk {
+    val from = last?.takeIf {
+        sets == it.sets && nowMs - it.atMs in 0 until SPEED_CATCH_UP_MS && it.trail.any { t -> abs(t - playing) < 0.01f }
+    }
+    val x = step(from?.speed ?: playing)
+    return SpeedAsk(x, nowMs, if (from != null) (from.trail + x).distinct() else listOf(playing, x).distinct(), sets + 1)
+}
 
 /**
  * The thin progress line under the video while its controls are hidden (#327): as set in Settings → Player, and

@@ -260,6 +260,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val serverCast by lazy { ServerCast(this) }
     /** the player in use: this device's own, or a TV's while casting */
     val player by lazy { SwitchPlayer(platform.player, scope) }
+    /** the speed < and >, the wheel over the speed button and its click last asked for, while the player catches up to it */
+    internal var speedAsk: SpeedAsk? = null
     val casting by lazy { Casting(this) }
     val playback = Playback(this)
     /** videos saved to watch without internet */
