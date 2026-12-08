@@ -942,51 +942,57 @@ private fun MouseOverlay(
                 if (player.hasVolume) Volume(app, st)
                 Spacer(Modifier.width(8.dp))
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }
-                // the right-hand buttons: when the window is too narrow, the leftmost ones go into a ⋮ menu first
-                val right = mutableListOf<@Composable () -> Unit>()
+                // the right-hand buttons: when the window is too narrow, the leftmost ones go into a ⋮ menu first.
+                // Each has its own key, so one that comes or goes (the speed pill) doesn't make the ones after it
+                // new: the settings menu stays open on its page when a pick there changes the speed
+                val right = mutableListOf<BarItem>()
                 // full screen: like and dislike without leaving it (#329)
-                if (fullscreen) app.playback.video?.let { v -> right += { VoteBars(app, v) } }
-                if (st.speed != 1f && !app.store.settings.value.btnSpeed) right += { Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                if (fullscreen) app.playback.video?.let { v -> right += BarItem("votes") { VoteBars(app, v) } }
+                if (st.speed != 1f && !app.store.settings.value.btnSpeed) right += BarItem("speedPill") { Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp)) }
                 // the computer's own: speed, screenshot, picture, volume boost (each one switched on in Settings)
                 right += playerExtraButtons(app, st)
-                right += { CastButton(app, iconSize = 26) }
+                right += BarItem("cast") { CastButton(app, iconSize = 26) }
                 // as on YouTube's website: Autoplay just left of captions
-                right += { AutoplaySwitch(app) }
-                right += { CaptionsButton(app, st) {} }
+                right += BarItem("autoplay") { AutoplaySwitch(app) }
+                right += BarItem("captions") { CaptionsButton(app, st) {} }
                 // the computer: picture in picture, the window made small over the others (not while full screen)
                 if (app.platform.canPip && !fullscreen && app.casting.link == null)
-                    right += { Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() } }
-                right += { Box {
+                    right += BarItem("pip") { Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() } }
+                right += BarItem("settings") { Box {
                     Bar(Sym.Settings.fill, tr("Settings")) { setSettings(!settings) }
                     DropdownMenu(settings, { setSettings(false) }) {
                         Column(Modifier.width(260.dp)) { SettingsPages(app) { setSettings(false) } }
                     }
                 } }
                 // theater mode (T): the video across the window, the rest under it; only on the video's own page
-                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) right += {
+                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) right += BarItem("theater") {
                     val theater = app.store.settings.state.collectAsState().value.theater
                     Bar(if (theater) Sym.WidthNormal.fill else Sym.WidthWide.fill, tr(if (theater) "Default view" else "Theater mode")) {
                         app.store.settings.update { it.copy(theater = !it.theater) }
                     }
                 }
-                right += { FullscreenButton(app, fullscreen) }
+                right += BarItem("fullscreen") { FullscreenButton(app, fullscreen) }
                 OverflowRow(right, Modifier.weight(1f))
             }
         }
     }
 }
 
+/** a button of the video's bar, under a key of its own among the others (not "more" or "probe") */
+class BarItem(val key: String, val content: @Composable () -> Unit)
+
 /**
  * Buttons right-aligned in the space left; what doesn't fit goes, leftmost first, into a ⋮ menu
  * (the buttons themselves, in a dark strip, so each keeps its own wheel, menus and state).
+ * Each button is composed under its key, not its place, so the others keep their state when one comes or goes.
  */
 @Composable
-private fun OverflowRow(items: List<@Composable () -> Unit>, modifier: Modifier) {
+internal fun OverflowRow(items: List<BarItem>, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     androidx.compose.ui.layout.SubcomposeLayout(modifier) { c ->
         val loose = c.copy(minWidth = 0, minHeight = 0)
-        val ps = items.mapIndexed { i, it -> subcompose(i) { it() }.map { m -> m.measure(loose) } }
+        val ps = items.map { b -> subcompose(b.key) { b.content() }.map { m -> m.measure(loose) } }
         val ws = ps.map { l -> l.sumOf { it.width } }
         var first = 0
         var more: List<androidx.compose.ui.layout.Placeable> = emptyList()
@@ -998,7 +1004,7 @@ private fun OverflowRow(items: List<@Composable () -> Unit>, modifier: Modifier)
                 Box {
                     Bar(Sym.MoreVert.fill, tr("More")) { open = !open }
                     DropdownMenu(open, { open = false }, containerColor = Color(0xF0202020)) {
-                        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { hidden.forEach { it() } }
+                        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { hidden.forEach { androidx.compose.runtime.key(it.key) { it.content() } } }
                     }
                 }
             }.map { it.measure(loose) }
