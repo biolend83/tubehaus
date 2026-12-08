@@ -1,0 +1,18 @@
+android:
+  - changed-files:
+      - any-glob-to-any-file: "android/**"
+desktop:
+  - changed-files:
+      - any-glob-to-any-file: "desktop/**"
+engine-check:
+  - changed-files:
+      - any-glob-to-any-file: ["common/src/app/tubehaus/engine/**", "common/jvm/**", "common/sabr/**", "common/ejs/**"]
+translation:
+  - changed-files:
+      - any-glob-to-any-file: "common/src/app/tubehaus/ui/Strings.kt"
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md", "docs/**"]
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ".github/**"
