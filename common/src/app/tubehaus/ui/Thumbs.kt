@@ -85,7 +85,7 @@ fun Video.badge(): String {
 /** The line under a title; with thumbnails switched off it starts with the length they would show. */
 @Composable
 fun Video.details(app: AppState, calm: Boolean): String =
-    listOf(badge().takeIf { app.store.settings.value.hideThumbs } ?: "", subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
+    listOf(if (aiMarked(app, channelId)) tr("AI-made") else "", badge().takeIf { app.store.settings.value.hideThumbs } ?: "", subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /**
  * A channel's picture for a card whose list came without one (YouTube leaves it out of many lists):

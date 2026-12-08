@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.AiSlop
 import app.tubehaus.data.Watched
 import app.tubehaus.engine.YouTube
 import androidx.compose.runtime.collectAsState
@@ -49,7 +50,31 @@ fun AppState.dismissed(v: Video): Boolean {
     val hideWatched = store.settings.state.collectAsState().value.hideWatched
     val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
     val words = store.settings.state.collectAsState().value.blockWords
-    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]) || blockedBy(words, v))
+    val slop = aiSlopSet(this)
+    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]) || blockedBy(words, v) || v.channelId in slop)
+}
+
+/**
+ * Hide AI-made channels on: AiSList's blocklist, less the channels you subscribe to (FreeTube leaves
+ * subscriptions alone too), and nothing while Subscriptions is open. Empty when the setting is off.
+ */
+@Composable
+fun aiSlopSet(app: AppState): Set<String> {
+    val on = app.store.settings.state.collectAsState().value.aiSlop
+    val block = aiBlock()
+    if (!on || app.current == Screen.Subs || block.isEmpty()) return emptySet()
+    val subs = app.store.lib.state.collectAsState().value.subs
+    return if (subs.keys.none { it in block }) block else block - subs.keys
+}
+
+@Composable
+private fun aiBlock(): Set<String> = AiSlop.block.collectAsState().value
+
+/** a channel on AiSList's warnlist (or its blocklist, shown where it isn't hidden), with Hide AI-made channels on */
+@Composable
+fun aiMarked(app: AppState, channelId: String): Boolean {
+    if (channelId.isEmpty() || !app.store.settings.state.collectAsState().value.aiSlop) return false
+    return channelId in AiSlop.warn.collectAsState().value || channelId in aiBlock()
 }
 
 /** the video's title or channel has one of [words] (Hide videos with these words), case left aside */

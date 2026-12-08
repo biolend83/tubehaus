@@ -3,6 +3,8 @@ package app.tubehaus.ui
 import androidx.compose.foundation.gestures.detectTapGestures
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.AiSlop
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -128,6 +130,10 @@ fun App(app: AppState) {
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
+    // Hide AI-made channels: AiSList's lists, from the kept copy, fetched again once a day
+    LaunchedEffect(settings.aiSlop) {
+        if (settings.aiSlop) withContext(Sys.IO) { AiSlop.ensure(app.platform.cacheDir / "aislist") }
+    }
     PlayerExtrasEffects(app)
     setSingletonImageLoaderFactory { ctx ->
         ImageLoader.Builder(ctx)

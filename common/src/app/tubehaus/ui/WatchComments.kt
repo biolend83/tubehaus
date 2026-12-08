@@ -214,7 +214,8 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
             }
             val translated = app.translations.shownText(c.id)
-            SelectionContainer { Text(translated ?: c.text, style = MaterialTheme.typography.bodyMedium) }
+            // as YouTube: a time like 3:25 jumps there in the video, addresses and #tags open
+            SelectionContainer { LinkedText(translated ?: c.text, app, style = MaterialTheme.typography.bodyMedium, onTime = { t -> app.player.seekTo(t * 1000L) }) }
             // as YouTube: Translate and the likes right under the text, then the replies as a small blue
             // button with an arrow that turns when they open (a full-height text button left a gap above)
             val lang = L.lang

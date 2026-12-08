@@ -181,6 +181,8 @@ data class Settings(
     val hideWatched: Boolean = false,
     /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
     val blockWords: List<String> = emptyList(),
+    /** AiSList's AI-made channels left out of Home, search and related videos (engine/AiSlop.kt) */
+    val aiSlop: Boolean = false,
     /** the computer: the window stays over the other windows, not only in picture in picture */
     val onTop: Boolean = false,
     /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
