@@ -24,13 +24,15 @@ def eng_count(text):
     return int(re.sub(r"\D", "", num) or 0)
 
 
-_AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye|सेकंड|সেকেন্ড|giây|sekund", 1),
-              (r"minute|min|분|分|minuto|минут|хв|menit|dakika|मिनट|মিনিট|phút", 60),
-              (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat|घंट|ঘণ্টা|giờ|godz|or[ae]$|h$", 3600),
-              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün|दिन|দিন|ngày|dzie|dni|giorn[oi]|gg?$", 86400),
-              (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|सप्ताह|हफ़्त|সপ্তাহ|tuần|tydz|tygod|settiman|sett$", 7 * 86400),
-              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi", 30 * 86400),
-              (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl|वर्ष|साल|বছর|năm|rok|lat", 365 * 86400)]
+_AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye|सेकंड|সেকেন্ড|giây|sekund|ثاني|ثوان", 1),
+              (r"minute|min|분|分|minuto|минут|хв|menit|dakika|मिनट|মিনিট|phút|دقيق|دقائق", 60),
+              (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat|घंट|ঘণ্টা|giờ|godz|ساع|or[ae]$|h$", 3600),
+              (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün|दिन|দিন|ngày|dzie|dni|giorn[oi]|يوم|أيام|ايام|gg?$", 86400),
+              (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|सप्ताह|हफ़्त|সপ্তাহ|tuần|tydz|tygod|settiman|أسبوع|أسابيع|اسبوع|اسابيع|sett$", 7 * 86400),
+              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi|شهر|أشهر|اشهر", 30 * 86400),
+              (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl|वर्ष|साल|বছর|năm|rok|lat|سن|عام|أعوام|اعوام", 365 * 86400)]
+# Arabic writes one and two without a digit: "قبل ساعة واحدة" (an hour ago), "منذ يومين" (two days ago)
+_AR_AGO = re.compile(r"(?:قبل|منذ)\s+(\S+)")
 
 
 def eng_ago(text, now=None):
@@ -38,9 +40,14 @@ def eng_ago(text, now=None):
     if not isinstance(text, str):
         return 0
     m = re.search(r"(\d+)\s*([^\d\s,.]+)", text)
-    if not m:
-        return 0
-    n, word = int(m.group(1)), m.group(2).lower()
+    if m:
+        n, word = int(m.group(1)), m.group(2).lower()
+    else:
+        m = _AR_AGO.search(text)
+        if not m:
+            return 0
+        word = m.group(1)
+        n = 2 if re.search(r"(?:ين|ان)$", word) else 1     # the dual: يومين, ساعتين, شهرين
     if word == "год" and "тому" in text:  # Ukrainian "5 год тому" is hours; Russian "1 год назад" a year
         return int((now or time.time()) - n * 3600)
     for pat, sec in _AGO_UNITS:
