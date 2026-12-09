@@ -558,6 +558,9 @@ private fun SettingsRows(
         if (android) r.row("player", tr("Background play")) {
             Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
         }
+        if (android && !app.platform.tv) r.row("player", tr("Picture in picture when leaving the app") + " pip floating window small") {
+            Toggle(tr("Picture in picture when leaving the app"), tr("Off: leaving the app doesn't make the video a small window"), s.pipOnLeave) { b -> set { it.copy(pipOnLeave = b) } }
+        }
         if (android && !app.platform.tv) r.row("player", tr("Keep playing after swiping the app away") + " background recent close") {
             Toggle(tr("Keep playing after swiping the app away"), tr("Off: swiping TubeHaus away from recent apps stops the video and closes it"), s.playAfterSwipe) { b -> set { it.copy(playAfterSwipe = b) } }
         }

@@ -161,7 +161,9 @@ class MainActivity : ComponentActivity() {
             kotlinx.coroutines.flow.combine(
                 state.player.state.map { it.playing }.distinctUntilChanged(),
                 androidx.compose.runtime.snapshotFlow { listOf(state.playback.video?.id, state.playback.music, state.playback.withVideo, state.casting.link != null) },
-            ) { _, _ -> }.collect { if (Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) } }
+                // and the setting for it (#385)
+                state.store.settings.state.map { it.pipOnLeave to it.backgroundPlay }.distinctUntilChanged(),
+            ) { _, _, _ -> }.collect { if (Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) } }
         }
         setContent {
             // not the bottom: the pages run under the clear navigation bar and keep their own last rows above it
@@ -341,8 +343,9 @@ class MainActivity : ComponentActivity() {
         (!state.playback.music || state.playback.withVideo) && pipOnLeave()
 
     /** a TV goes small on leaving only with Background play on: off, a TV's own menus (Philips' picture settings,
-     *  which count as leaving) put the video in a corner and its settings couldn't be changed for TubeHaus (#207) */
-    private fun pipOnLeave() = !state.platform.tv || state.store.settings.value.backgroundPlay
+     *  which count as leaving) put the video in a corner and its settings couldn't be changed for TubeHaus (#207);
+     *  a phone or tablet unless it's switched off in Settings (#385) */
+    private fun pipOnLeave() = state.store.settings.value.let { if (state.platform.tv) it.backgroundPlay else it.pipOnLeave }
 
     @androidx.annotation.RequiresApi(26)
     private fun pipParams(): PictureInPictureParams {
