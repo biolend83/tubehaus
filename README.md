@@ -535,10 +535,11 @@ Already running nginx, Traefik or another Caddy? See [Running behind your own re
 ### Phones, tablets and TVs
 
 - **Phones and tablets:** open the address in the browser and choose *Add to Home Screen* (*Install*
-  in Chrome); it opens full screen like an app. In Chrome, installing needs HTTPS: a domain or
-  sslip.io, or [Tailscale serve](#2-over-a-vpn-tailscale-or-wireguard). Over plain HTTP such as
-  `http://192.168.1.10:8080`, Chrome only creates a shortcut that opens in a browser tab. Safari on
-  iPhone and iPad adds it as an app over plain HTTP too.
+  in Chrome); it opens full screen like an app. Chrome on Android installs only over HTTPS: a domain
+  or sslip.io, or [Tailscale serve](#2-over-a-vpn-tailscale-or-wireguard) (or `http://localhost:8080`
+  on the phone that runs the server with Termux). Over plain HTTP such as `http://192.168.1.10:8080`,
+  it only creates a shortcut that opens in a browser tab. On iPhone and iPad, Safari and Chrome add
+  it as an app over plain HTTP too.
 - **TVs:** the TV's browser works with a remote. Videos can also be sent from a phone to a TV that
   has TubeHaus open (*Cast* in the player). With accounts, a TV signs in with a code from your phone
   instead of a password ([how](#signing-in-on-a-tv-or-another-device)).
@@ -979,7 +980,7 @@ No. There is no telemetry. The only outside requests are YouTube (from the serve
 <details>
 <summary><b>How do phones and TVs connect?</b></summary>
 
-It's a web app: open your address in the browser, or use "Add to Home Screen" to install it like an app (in Chrome this needs HTTPS; over plain HTTP Chrome only makes a shortcut). TV browsers get a TV mode with remote-control navigation. Or use the [TubeHaus apps](#get-the-app), on their own or connected to your server.
+It's a web app: open your address in the browser, or use "Add to Home Screen" to install it like an app (Chrome on Android needs HTTPS or `localhost` for this; over plain HTTP it only makes a shortcut, while iPhone and iPad add it as an app either way). TV browsers get a TV mode with remote-control navigation. Or use the [TubeHaus apps](#get-the-app), on their own or connected to your server.
 
 </details>
 
