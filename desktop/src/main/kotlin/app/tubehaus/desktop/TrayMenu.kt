@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,9 +39,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ApplicationScope
@@ -192,28 +195,33 @@ private fun TrayMenu(state: AppState, platform: DesktopPlatform, at: IntOffset, 
         dispose = { it.dispose() },
         update = { w -> if (!w.isFocused) { w.toFront(); w.requestFocus() } },
     ) {
-        TubeTheme(settings.dark, null, platform.font, look = settings.look, night = settings.nightTheme) {
-            val c = MaterialTheme.colorScheme
-            Box(Modifier.fillMaxSize().padding(8.dp)) {
-                Column(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(c.surfaceContainer)
-                        .border(1.dp, c.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(vertical = 8.dp, horizontal = 6.dp),
-                ) {
-                    if (loaded) {
-                        Column(Modifier.fillMaxWidth().height(HEAD_H.dp).padding(horizontal = 10.dp), verticalArrangement = Arrangement.Center) {
-                            Text(nowTitle.orEmpty(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!nowBy.isNullOrEmpty()) Text(nowBy, fontSize = 12.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // the menu is a window of its own, outside App: it mirrors in Arabic like the rest of the app (#390)
+        CompositionLocalProvider(
+            LocalLayoutDirection provides if (settings.lang == "ar") LayoutDirection.Rtl else LocalLayoutDirection.current,
+        ) {
+            TubeTheme(settings.dark, null, platform.font, look = settings.look, night = settings.nightTheme) {
+                val c = MaterialTheme.colorScheme
+                Box(Modifier.fillMaxSize().padding(8.dp)) {
+                    Column(
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(c.surfaceContainer)
+                            .border(1.dp, c.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(vertical = 8.dp, horizontal = 6.dp),
+                    ) {
+                        if (loaded) {
+                            Column(Modifier.fillMaxWidth().height(HEAD_H.dp).padding(horizontal = 10.dp), verticalArrangement = Arrangement.Center) {
+                                Text(nowTitle.orEmpty(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (!nowBy.isNullOrEmpty()) Text(nowBy, fontSize = 12.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Divider()
+                            MenuRow(Sym.SkipPrevious.fill, tr("Previous")) { pb.previous() }
+                            MenuRow(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play")) {
+                                if (st.playing) state.player.pause() else state.player.play()
+                            }
+                            MenuRow(Sym.SkipNext.fill, tr("Next"), enabled = pb.canNext) { pb.skipNext() }
                         }
+                        MenuRow(Sym.Home.outline, tr("Open TubeHaus"), onClick = onOpen)
                         Divider()
-                        MenuRow(Sym.SkipPrevious.fill, tr("Previous")) { pb.previous() }
-                        MenuRow(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play")) {
-                            if (st.playing) state.player.pause() else state.player.play()
-                        }
-                        MenuRow(Sym.SkipNext.fill, tr("Next"), enabled = pb.canNext) { pb.skipNext() }
+                        MenuRow(Sym.Close.fill, tr("Quit"), onClick = onQuit)
                     }
-                    MenuRow(Sym.Home.outline, tr("Open TubeHaus"), onClick = onOpen)
-                    Divider()
-                    MenuRow(Sym.Close.fill, tr("Quit"), onClick = onQuit)
                 }
             }
         }
