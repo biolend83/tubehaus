@@ -87,6 +87,7 @@ import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.exp
+import kotlin.math.roundToInt
 
 /*
  * The TubeHaus 1.5 home (Settings → Design → TubeHaus 1.5): a few picks large across the top, turning
@@ -145,15 +146,22 @@ private fun blurredOnce(s: AsyncImagePainter.State): AsyncImagePainter.State =
     (s as? AsyncImagePainter.State.Success)?.let { ok -> blurOnce(ok.painter)?.let { ok.copy(painter = BitmapPainter(it)) } } ?: s
 
 /**
- * [Backdrop]'s picture 8 times larger and blurred, once: what blur(48.dp) shows on the watch page (about 5 of
- * these pixels), as the weighted average of shifted copies, across and then down; null without a size
+ * [Backdrop]'s picture at 32×24, eight times larger and blurred, once: what blur(48.dp) shows on the watch page
+ * (about 5 of these pixels), as the weighted average of shifted copies, across and then down; null without a size.
+ * Coil may hand over a bigger picture it already holds for the same address (a thumbnail shown before): it is
+ * first drawn to the size that just fills 32×24 in its own aspect (at most 128 a side), so it costs and looks
+ * about the same as the small one.
  */
 internal fun blurOnce(p: Painter): ImageBitmap? {
     val px = p.intrinsicSize
     if (!px.isSpecified || px.minDimension < 1f) return null
-    fun bitmap(paint: DrawScope.() -> Unit) = ImageBitmap(px.width.toInt() * 8, px.height.toInt() * 8).also {
+    val fill = maxOf(32f / px.width, 24f / px.height)
+    val sw = (px.width * fill).roundToInt().coerceIn(1, 128)
+    val sh = (px.height * fill).roundToInt().coerceIn(1, 128)
+    fun bitmap(w: Int, h: Int, paint: DrawScope.() -> Unit) = ImageBitmap(w, h).also {
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(it), Size(it.width.toFloat(), it.height.toFloat()), paint)
     }
+    fun bitmap(paint: DrawScope.() -> Unit) = bitmap(sw * 8, sh * 8, paint)
     // each copy over the last with its weight / the weights so far gives the weighted average; the shader repeats
     // the edge pixels, so every copy covers the whole picture and the edges stay solid (as blur(48.dp) clamps them)
     fun pass(src: ImageBitmap, across: Boolean) = bitmap {
@@ -165,7 +173,8 @@ internal fun blurOnce(p: Painter): ImageBitmap? {
             translate(by.x, by.y) { drawRect(brush, topLeft = -by, size = size, alpha = w / sum) }
         }
     }
-    return pass(pass(bitmap { with(p) { draw(size) } }, across = true), across = false)
+    val small = bitmap(sw, sh) { with(p) { draw(size) } }
+    return pass(pass(bitmap { with(BitmapPainter(small)) { draw(size) } }, across = true), across = false)
 }
 
 private const val PICK_MS = 7000L

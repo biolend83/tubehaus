@@ -57,5 +57,24 @@ class BlurOnceTest {
     }
 
     @Test
+    fun aBiggerPictureFromTheCacheGetsTheSameSizeAndSoftness() {
+        // a thumbnail Coil already holds for the address (320×240, 1280×720) instead of the 32×24 asked for
+        fun wide(w: Int, h: Int) = ImageBitmap(w, h).also {
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(it), Size(w.toFloat(), h.toFloat())) {
+                drawRect(Color.Black, size = Size(w / 2f, h.toFloat()))
+                drawRect(Color.White, topLeft = Offset(w / 2f, 0f), size = Size(w / 2f, h.toFloat()))
+            }
+        }
+        val big = blurOnce(BitmapPainter(wide(320, 240)))!!
+        assertEquals(256, big.width); assertEquals(192, big.height)
+        val hd = blurOnce(BitmapPainter(wide(1280, 720)))!!
+        assertEquals(344, hd.width); assertEquals(192, hd.height)
+        // as soft as the 32×24 one: the same spread around the edge between the halves
+        val small = blurOnce(BitmapPainter(picture(Color.Black, Color.White)))!!.toPixelMap()
+        val px = big.toPixelMap()
+        for (x in 120..136) assertEquals("x=$x", small[x, 96].red, px[x, 96].red, 0.03f)
+    }
+
+    @Test
     fun noSizeNoBlur() = assertNull(blurOnce(ColorPainter(Color.Red)))
 }
