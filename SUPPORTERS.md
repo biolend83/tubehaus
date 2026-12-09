@@ -27,4 +27,7 @@ Names are added only with your OK: leave your name public on Ko-fi, or say in yo
 - Jhvn T
 - SkyfaR
 - billi379b
+- füsi
+- Juju-956701
+- Tacco
 - and everyone who gave anonymously
