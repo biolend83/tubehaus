@@ -309,6 +309,10 @@ data class Settings(
     /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
     val dearrow: Boolean = true,
     val dearrowThumbs: Boolean = true,
+    /** your own AI for asking about a video (#314): an OpenAI-style chat address, its key and model; "" = off (engine/AiAssist.kt) */
+    val aiUrl: String = "",
+    val aiKey: String = "",
+    val aiModel: String = "",
     /** the dislike count under a video (Return YouTube Dislike's estimate) */
     val showDislikes: Boolean = true,
     /** SponsorBlock: the parts people marked in videos; the kinds in [sponsorCats] are skipped by themselves */

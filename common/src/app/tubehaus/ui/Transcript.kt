@@ -66,6 +66,9 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
     }
     // a word tapped in "at a glance" arrives already searched for
     var q by remember { mutableStateOf(pb.transcriptSearch.also { pb.transcriptSearch = "" }) }
+    // Ask AI (#314): with an AI set up, the panel can turn into a conversation about the video
+    val aiOn = app.store.settings.state.collectAsState().value.aiUrl.isNotBlank()
+    var ai by remember(s?.id) { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -99,8 +102,13 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                     }
                 }
             }
+            if (aiOn && (lines?.isNotEmpty() == true || ai)) IconButton(onClick = { ai = !ai }) {
+                Icon(if (ai) Sym.Sparkle.fill else Sym.Sparkle.outline, tr("Ask AI"), tint = if (ai) c.primary else androidx.compose.ui.graphics.Color.Unspecified)
+            }
             if (onClose != null) IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
         }
+        val talk = lines
+        if (ai && talk != null) { AiPanel(app, s?.id ?: "", s?.title ?: "", talk); return@Column }
         OutlinedTextField(
             q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             singleLine = true, shape = Round(24.dp),

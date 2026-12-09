@@ -759,6 +759,25 @@ private fun SettingsRows(
         r.row("integrations", tr("Show dislikes") + " Return YouTube Dislike") {
             Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
         }
+        // your own AI, asked about a video from its transcript (#314)
+        r.group("integrations", tr("AI assistant"))
+        r.row("integrations", tr("AI assistant") + " ai llm openai ollama gemini chatgpt summary summarize ask") {
+            var url by remember { mutableStateOf(s.aiUrl) }
+            var key by remember { mutableStateOf(s.aiKey) }
+            var model by remember { mutableStateOf(s.aiModel) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("AI assistant"), style = MaterialTheme.typography.bodyLarge)
+                Text(tr("Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true, label = { Text(tr("Address")) }, placeholder = { Text("https://api.openai.com/v1") })
+                OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true, label = { Text(tr("API key (if it needs one)")) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true, label = { Text(tr("Model")) }, placeholder = { Text("gpt-4o-mini, gemini-2.5-flash, llama3.2…") })
+            }
+        }
         // extensions: tools fetched only when asked, from their own makers (on a computer: yt-dlp)
         if (YtDlpExt.available(app)) {
             r.group("integrations", tr("Extensions"))

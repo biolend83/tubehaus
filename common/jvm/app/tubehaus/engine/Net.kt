@@ -165,10 +165,12 @@ object Net {
         }
     }
 
-    suspend fun post(url: String, body: String, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
+    /** [waitSec]: how long the answer may take to start, for one that's worked out first (an AI's, #314) */
+    suspend fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), waitSec: Long = 0): String = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(url).post(body.toRequestBody(JSON))
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r ->
+        val c = if (waitSec > 0) client.newBuilder().readTimeout(waitSec, TimeUnit.SECONDS).build() else client
+        c.newCall(b.build()).execute().use { r ->
             val text = r.body?.string() ?: ""
             if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
             text
