@@ -15,13 +15,27 @@ export function isTV() {
   return /Android/i.test(UA) && !/Mobile/i.test(UA) && matchMedia("(pointer: none)").matches && screen.width >= 960;
 }
 
+// fields where the arrow keys belong to the field: text boxes (caret). Drop-downs and sliders keep left/right too.
+const TEXTY = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=reset]):not([type=file]):not([type=color]):not([type=image]), textarea";
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([type=hidden]), select, [data-tvfocus]';
 function visible(el) {
+  const box = boxOf(el);
+  if (box !== el) return visible(box);
   const r = el.getBoundingClientRect();
   if (r.width < 4 || r.height < 4) return false;
   const cs = getComputedStyle(el);
   return cs.visibility !== "hidden" && cs.display !== "none" && cs.opacity !== "0";
 }
+// a tick-box drawn by its <label> (the input itself is invisible): the label is what the eye and the remote see
+function boxOf(el) {
+  if (el.matches?.("input[type=checkbox], input[type=radio]")) {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    if (r.width < 4 || r.height < 4 || cs.opacity === "0") return el.closest("label") || el;
+  }
+  return el;
+}
+const rectOf = (el) => boxOf(el).getBoundingClientRect();
 function scope() {
   // stay inside an open dialog, popup or menu
   if ($("#modal")?.classList.contains("show")) return $("#modal");
@@ -45,20 +59,23 @@ function candidates() {
   });
 }
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-function move(dir) {
+function move(dir, from) {
   const list = candidates();
   if (!list.length) return false;
-  let cur = document.activeElement;
+  // "from": the element the key was pressed in (text box, drop-down), so the search starts there
+  let cur = from || document.activeElement;
   if (!cur || cur === document.body || !list.includes(cur)) {
-    const first = list.find((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }) || list[0];
+    const inView = (el) => { const r = rectOf(el); return r.top >= 0 && r.bottom <= innerHeight; };
+    // nothing focused yet: start in the page itself (settings, lists), not on the header's search box
+    const first = list.find((el) => el.closest("#page") && inView(el)) || list.find(inView) || list[0];
     focusEl(first);
     return true;
   }
-  const a = cur.getBoundingClientRect(), ac = mid(a);
+  const a = rectOf(cur), ac = mid(a);
   let best = null, bestScore = Infinity;
   for (const el of list) {
     if (el === cur) continue;
-    const b = el.getBoundingClientRect(), bc = mid(b);
+    const b = rectOf(el), bc = mid(b);
     let along, across;
     if (dir === "right") { if (b.left < a.right - 8) continue; along = b.left - a.right; across = Math.abs(bc.y - ac.y); }
     else if (dir === "left") { if (b.right > a.left + 8) continue; along = a.left - b.right; across = Math.abs(bc.y - ac.y); }
@@ -74,9 +91,9 @@ function move(dir) {
 }
 function focusEl(el) {
   el.focus({ preventScroll: true });
-  const r = el.getBoundingClientRect();
+  const r = rectOf(el);
   // scroll it to about the middle (so the header does not cover it)
-  if (r.top < 80 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  if (r.top < 80 || r.bottom > innerHeight - 40) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
   const id = el.closest("[data-vid]")?.dataset.vid;
   if (id) prefetch(id);
 }
@@ -188,7 +205,8 @@ export function initTV() {
     const k = e.key;
     const isConfirm = k === "Enter" || k === "Accept" || k === "Select";
     if (!isConfirm) clearHold();
-    const typing = e.target.closest?.("input,textarea,select");
+    const field = e.target.closest?.("input,textarea,select");
+    const typing = !!field && field.matches(TEXTY);
     // Back button (remotes deliver Back differently per browser; Samsung Tizen sends key code 10009, LG webOS 461)
     if (k === "GoBack" || k === "BrowserBack" || k === "XF86Back" || k === "Escape" || (k === "Backspace" && !typing) || e.keyCode === 10009 || e.keyCode === 461) {
       e.preventDefault(); e.stopImmediatePropagation();
@@ -206,10 +224,18 @@ export function initTV() {
     if (media && player.info) { e.preventDefault(); e.stopImmediatePropagation(); media(); return; }
 
     const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
-    if (typing) {
-      // search box: up/down leaves it (left/right moves between letters)
-      if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); e.target.blur(); move(arrows[k]); }
+    if (field && (typing || field.matches("select, input[type=range]"))) {
+      // text box, drop-down, slider: left/right stay with the field (caret, value); up/down walk on from this very field
+      if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); move(arrows[k], field); }
       return;
+    }
+    // channel up/down (LG remote) and page up/down scroll a long page such as the settings
+    if (k === "PageDown" || k === "PageUp" || e.keyCode === 427 || e.keyCode === 428) {
+      if (state.route !== "watch" && !document.body.classList.contains("tvfull")) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        scrollBy({ top: (k === "PageUp" || e.keyCode === 427 ? -1 : 1) * innerHeight * 0.8, behavior: "smooth" });
+        return;
+      }
     }
     // the remote's menu (≡) button: card overflow menu when a card is focused, else player settings menu
     if (k === "ContextMenu" || k === "Menu" || e.keyCode === 457) {
@@ -272,7 +298,7 @@ export function initTV() {
       }
       return;
     }
-    if (isConfirm && !e.repeat && t?.matches?.("[data-tvfocus]")) { e.preventDefault(); t.click(); }
+    if (isConfirm && !e.repeat && t?.matches?.("[data-tvfocus], input[type=checkbox], input[type=radio]")) { e.preventDefault(); t.click(); }
   }, true);
 
   // first focus after a page change: watch page = the player, elsewhere = the first video
@@ -296,7 +322,8 @@ export function initTV() {
     setTimeout(() => {
       if (state.route === "watch") { player.root.focus({ preventScroll: true }); return; }
       if (state.route === "shorts") { player.root.focus({ preventScroll: true }); return; }
-      const first = candidates().find((el) => el.closest(".card"));
+      const list = candidates();
+      const first = list.find((el) => el.closest(".card")) || (state.route === "settings" ? list.find((el) => el.closest("#page")) : null);
       if (first && (!document.activeElement || document.activeElement === document.body)) focusEl(first);
     }, 350);
   });

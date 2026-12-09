@@ -1960,3 +1960,8 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .grp-row input { width: 18px; height: 18px; }
 .grp-add { display: flex; gap: 8px; }
 .grp-add input { flex: 1; min-width: 0; }
+
+/* TV: a tick-box or switch drawn by its label shows the focus on the label (the input itself is invisible) */
+html.tv .sx-cat:focus-within, html.tv .grp-row:focus-within, html.tv .chk:focus-within { outline: 4px solid #3ea6ff; outline-offset: 3px; border-radius: 12px; }
+html.tv .sx-cat input:focus, html.tv .grp-row input:focus { outline: none; }
+html.tv .sx-row:focus-within { background: rgba(62,166,255,.12); border-radius: 12px; }
