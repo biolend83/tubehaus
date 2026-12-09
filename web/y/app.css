@@ -120,6 +120,9 @@ html.no-logo .logo { display: none !important; }
 .loading, .sentinel { display: flex; justify-content: center; padding: 32px; }
 .spinner { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--fg2); animation: spin 1s linear infinite; margin: auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* the infinite-scroll spinner waits below every list: it turns only while the next page loads (core.js infinite) */
+.sentinel .spinner { animation-play-state: paused; }
+.sentinel.busy .spinner { animation-play-state: running; }
 .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 80px 20px; text-align: center; color: var(--fg2); }
 .empty .ic { width: 96px; height: 96px; color: var(--fg3); }
 .empty p { margin: 0; font-size: 16px; max-width: 460px; line-height: 1.5; }
