@@ -258,7 +258,7 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
             }
             group("Upload date", listOf(0 to "Any time", 1 to "Last hour", 2 to "Today", 3 to "This week", 4 to "This month", 5 to "This year"), o.date) { set(o.copy(date = it)) }
             group("Duration", listOf(0 to "Any length", 1 to "Under 4 minutes", 3 to "4 - 20 minutes", 2 to "Over 20 minutes"), o.duration) { set(o.copy(duration = it)) }
-            group("Features", listOf(0 to "Any", 1 to "Live"), if (o.live) 1 else 0) { set(o.copy(live = it == 1)) }
+            group("Features", listOf(0 to "Any", 1 to "Live", 4 to "HD", 5 to "Captions", 14 to "4K"), if (o.live) 1 else o.feature) { set(o.copy(live = it == 1, feature = if (it > 1) it else 0)) }
             // the last two are done here: a "most viewed" list turned around would never reach the little-watched videos,
             // so YouTube is asked by relevance
             group("Sort by", listOf(0 to "Relevance", 2 to "Upload date", 3 to "View count", 1 to "Rating", 11 to "Fewest views", 12 to "Oldest first"),
