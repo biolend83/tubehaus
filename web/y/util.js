@@ -109,6 +109,14 @@ const DEFAULTS = {
 };
 let SET = {};
 try { SET = JSON.parse(localStorage.getItem("yt.settings") || "{}"); } catch { }
+// the speed used to count only with "remember playback speed" on, and stayed when that was turned off; now it's the
+// default speed of every video (#367), so one kept from back then goes back to normal, once
+try {
+  if (localStorage.getItem("yt.defaultSpeed") == null) {
+    if (SET.speed != null && !SET.rememberSpeed) { delete SET.speed; localStorage.setItem("yt.settings", JSON.stringify(SET)); }
+    localStorage.setItem("yt.defaultSpeed", "1");
+  }
+} catch { }
 // nothing set in this browser yet: the server's defaults for new devices apply once they arrive (#245)
 let FIRST = true;
 try { FIRST = localStorage.getItem("yt.settings") == null; } catch { }

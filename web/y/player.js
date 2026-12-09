@@ -1,13 +1,13 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
-import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept } from "./util.js";
+import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
+import { SPEEDS, startRate, isPick, readPick } from "./speed.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const SB_CATS = {
   sponsor: [$t("스폰서"), "#00d400"], selfpromo: [$t("자체 홍보"), "#ffff00"], interaction: [$t("구독·좋아요 요청"), "#cc00ff"],
   intro: [$t("인트로"), "#00ffff"], outro: [$t("엔딩"), "#0202ed"], preview: [$t("미리보기·요약"), "#008fd6"],
@@ -262,6 +262,11 @@ export class Player {
   // ------------------------------------------------------------ load
   async load(info, { start = 0, autoplay = true } = {}) {
     this.snd?.level(info.loudnessDb ?? NaN);
+    this.rateLoading = true;   // loading resets the rate: no pick until this video's speed is set (below)
+    this.root.classList.remove("held2x");   // and a hold for 2x ends: letting go doesn't put the old video's speed on this one
+    // the server's defaults for a new device (the default speed among them, #367) are in before the start speed is
+    // picked below; kept() waits for them too, a live stream doesn't ask it
+    await modeReady;
     // iPhone and iPad: the device's own player (HLS) instead of Shaka. Shaka runs on ManagedMediaSource there, which starts
     // with a black picture (on iPadOS Chrome it stays black), has no Picture-in-Picture over other apps and no AirPlay
     // kept on the server (#126): the browser's own player plays that one file (Safari can't play a WebM one)
@@ -332,7 +337,14 @@ export class Player {
         }
       }
     }
-    this.video.playbackRate = settings.rememberSpeed ? (+settings.speed || 1) : (+sessionStorage.getItem("yt.speed") || 1);
+    // the default speed, or the one picked for this same video in this tab (#367); the default rate too,
+    // so a reset by the media element lands on it
+    // (storage that can't be read, blocked or turned off, just has no pick)
+    let pick = null;
+    try { pick = readPick(sessionStorage.getItem("yt.speed")); } catch { }
+    this.rate = startRate(info.videoId, settings.speed, pick);
+    this.rateLoading = false;
+    this.video.defaultPlaybackRate = this.video.playbackRate = this.rate;
     this.startAudio();
     if (!native) {
       await this.rateTracks();
@@ -919,9 +931,12 @@ export class Player {
       this.setIcons();
     });
     v.addEventListener("ratechange", () => {
-      if (this.root.classList.contains("held2x")) return;   // held down for 2x: not a speed to keep
-      sessionStorage.setItem("yt.speed", v.playbackRate);
-      if (settings.rememberSpeed) settings.speed = v.playbackRate;
+      // held down for 2x, still loading or a late event for the rate the load set: not a speed to keep
+      if (!this.info || !isPick(v.playbackRate, this.rate, { loading: this.rateLoading, held: this.root.classList.contains("held2x") })) return;
+      this.rate = v.playbackRate;
+      // for this video only; with "remember playback speed" it becomes the default speed too
+      try { sessionStorage.setItem("yt.speed", JSON.stringify({ id: this.info.videoId, r: this.rate })); } catch { }
+      if (settings.rememberSpeed) settings.speed = this.rate;
     });
     v.addEventListener("ended", () => {
       if (v.loop) return;
@@ -1049,7 +1064,8 @@ export class Player {
     const letGo = () => {
       clearTimeout(holdT); holdT = null;
       if (held === null) return;
-      v.playbackRate = held; held = null;
+      if (this.root.classList.contains("held2x")) v.playbackRate = held;   // not when a new video ended the hold
+      held = null;
       this.root.classList.remove("held2x");
       swallow = true; setTimeout(() => { swallow = false; }, 400);
     };
@@ -1060,7 +1076,7 @@ export class Player {
       clearTimeout(holdT);
       holdT = setTimeout(() => {
         holdT = null;
-        if (sw?.on || v.paused || v.playbackRate >= 2) return;
+        if (sw?.on || v.paused || v.playbackRate >= 2 || this.rateLoading) return;
         held = v.playbackRate; v.playbackRate = 2;
         this.root.classList.add("held2x"); this.flash("2x ▸▸"); navigator.vibrate?.(10);
       }, 500);
