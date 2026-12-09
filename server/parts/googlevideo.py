@@ -80,7 +80,10 @@ class _GvResp:
         except Exception:
             self.close()
             raise
-        if self.r.isclosed() and not self.done:
+        # the whole body read: Python before 3.12 (the Docker image has 3.11) leaves an answer read with read1 open
+        # at its end, so the connection never went back to the pool and every chunk paid for a new TLS connection
+        if not self.done and (self.r.isclosed() or self.r.length == 0):
+            self.r.close()
             self.done = True
             if self.r.will_close:
                 self.c.close()
