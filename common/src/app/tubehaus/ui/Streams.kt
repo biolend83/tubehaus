@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.Details
+import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.YouTube
@@ -87,25 +88,30 @@ object Infos {
     private val done = LinkedHashMap<String, Pair<Long, Details>>()
     private val going = HashMap<String, Deferred<Details>>()
 
+    /** the page is in the app's language (its title too, #384): one kept per language */
+    private fun key(id: String) = InnerTube.hl + " " + id
+
     private fun request(scope: CoroutineScope, id: String): Deferred<Details> = run {
-        going[id]?.takeIf { it.isActive }?.let { return it }
+        val k = key(id)
+        going[k]?.takeIf { it.isActive }?.let { return it }
         scope.async {
             try {
                 YouTube.details(id).also { d ->
-                    done.remove(id); done[id] = Sys.nowMs() to d
+                    done.remove(k); done[k] = Sys.nowMs() to d
                     while (done.size > KEEP) done.remove(done.keys.first())
                 }
-            } finally { going.remove(id) }
-        }.also { going[id] = it }
+            } finally { going.remove(k) }
+        }.also { going[k] = it }
     }
 
     suspend fun get(scope: CoroutineScope, id: String): Details {
-        done[id]?.let { (at, d) -> if (Sys.nowMs() - at < 30 * 60_000L) return d else done.remove(id) }
+        val k = key(id)
+        done[k]?.let { (at, d) -> if (Sys.nowMs() - at < 30 * 60_000L) return d else done.remove(k) }
         return request(scope, id).await()
     }
 
     fun prefetch(scope: CoroutineScope, id: String) {
-        val kept = done[id]
+        val kept = done[key(id)]
         if (kept != null && Sys.nowMs() - kept.first < 30 * 60_000L) return
         request(scope, id).invokeOnCompletion { }
     }

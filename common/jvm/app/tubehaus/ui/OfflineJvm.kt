@@ -12,6 +12,7 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
+import app.tubehaus.engine.shownTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -215,12 +216,12 @@ class Offline(private val app: AppState) {
         val aSize = fetch(v.id, audio, File(dir, aName)) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
-        val oneName = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(video)}"
+        val oneName = "${v.id}/${fileName(shownTitle(null, v.title, s.title), v.id)}.${ext(video)}"
         Mux.join(File(dir, vName), File(dir, aName), File(dir, oneName))
         File(dir, vName).delete(); File(dir, aName).delete()
         val size = File(dir, oneName).length()
         return SavedVideo(
-            id = v.id, title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
+            id = v.id, title = shownTitle(null, v.title, s.title), author = s.author.ifEmpty { v.author },
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
             video = saved(video, size, oneName).copy(init = null, index = null), audio = saved(audio, size, oneName).copy(init = null, index = null), at = System.currentTimeMillis() / 1000,
             audioName = if (track != null && audio.audioTrack == track) audio.audioTrackName ?: audio.audioLang ?: "" else "",
@@ -236,13 +237,13 @@ class Offline(private val app: AppState) {
         val main = usable.filter { it.audioDefault }.ifEmpty { usable }
         val audio = near(main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }, audioKbps) ?: error(tr("This video can't be downloaded"))
         val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
-        val name = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(audio)}"
+        val name = "${v.id}/${fileName(shownTitle(null, v.title, s.title), v.id)}.${ext(audio)}"
         val total = audio.contentLength.coerceAtLeast(1)
         val size = fetch(v.id, audio, File(dir, name)) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         val f = saved(audio, size, name).copy(init = null, index = null)
         return SavedVideo(
-            id = v.id, title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
+            id = v.id, title = shownTitle(null, v.title, s.title), author = s.author.ifEmpty { v.author },
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
             video = f, audio = f, at = System.currentTimeMillis() / 1000,
         )

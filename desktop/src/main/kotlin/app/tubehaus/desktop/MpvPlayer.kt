@@ -635,6 +635,12 @@ class MpvPlayer : VideoPlayer {
     override fun setZoom(on: Boolean) { set("panscan", if (on) "1.0" else "0.0") }
     override fun setStretch(on: Boolean) { set("keepaspect", if (on) "no" else "yes") }
     override fun setAspect(ratio: Float) { set("video-aspect-override", if (ratio > 0f) ratio.toString() else "-1") }
+    override fun setTitle(title: String) {
+        if (title.isEmpty() || title == opts.title) return
+        opts = opts.copy(title = title)
+        set("force-media-title", title)
+    }
+
     override fun setLoop(on: Boolean) { opts = opts.copy(loop = on); set("loop-file", if (on) "inf" else "no") }
 
     /** loudness matching, the equalizer and effects: mpv's audio filters (FFmpeg's) */
