@@ -598,6 +598,8 @@ private class TypingKeys : PlatformTextInputInterceptor {
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onQuit: () -> Unit, onClose: () -> Unit) {
         val keys = androidx.compose.runtime.remember { TypingKeys() }
+        // minimized or in the tray: nobody sees the video, so its frames aren't painted (mpv plays on, see MpvPlayer.hidden)
+        androidx.compose.runtime.LaunchedEffect(visible, ws.isMinimized) { platform.mpv.hidden = !visible || ws.isMinimized }
         Window(
             // the close button of picture in picture only closes it: the window comes back as it was
             onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
