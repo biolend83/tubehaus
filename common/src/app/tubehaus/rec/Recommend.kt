@@ -389,7 +389,14 @@ class Feed(private val store: Store) {
         return top + items.filter { it.id !in ids }.map { if (it.id in on && !it.live) it.copy(live = true) else it }
     }
 
-    fun cached(): List<Video> = cache.values.flatMap { it.second }.sortedByDescending { it.publishedAt }
+    /** the subscriptions' videos from the last full read ([all]); empty before one. The cache also holds single
+     *  channels read on their own (Home's picks, smart downloads), and those alone once stood in for the whole
+     *  feed: Subscriptions, Home and the bell showed one channel's videos until a restart (#383) */
+    fun cached(): List<Video> {
+        if (updated == 0L) return emptyList()
+        val subs = store.lib.value.subs
+        return cache.entries.filter { it.key in subs }.flatMap { it.value.second }.sortedByDescending { it.publishedAt }
+    }
 }
 
 private data class Cand(val v: Video, val src: String, val tag: String? = null)
