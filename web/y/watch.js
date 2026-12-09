@@ -383,6 +383,13 @@ export async function watch(page, m, alive) {
   if (info.partial && full) full.then((f) => {
     if (!alive() || W.id !== id || !f || f.error) return;
     W.info = f;
+    // the quick answer can come before the watch page, with the title the video was uploaded with; the full one has
+    // it in the app's language (#384)
+    if (f.title && f.title !== info.title) {
+      W.v.title = f.title;
+      document.title = f.title + " - " + siteName();
+      if (player.info?.videoId === id) { player.info.title = f.title; player.mediaSession(); }
+    }
     W.related = norm(f.recommendedVideos || []);
     W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
