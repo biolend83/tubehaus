@@ -194,7 +194,8 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
-        if (progress != null) {
+        // how much was watched fills from the left in every language, as the player's bar and the time beside it (#390)
+        if (progress != null) TimeLtr {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
                 Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Red))
             }
