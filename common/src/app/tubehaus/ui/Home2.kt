@@ -54,22 +54,39 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Item
 import app.tubehaus.engine.Video
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.exp
 
 /*
  * The TubeHaus 1.5 home (Settings → Design → TubeHaus 1.5): a few picks large across the top, turning
@@ -107,16 +124,48 @@ fun Backdrop(url: String?, modifier: Modifier = Modifier) {
     val ctx = LocalPlatformContext.current
     val bg = MaterialTheme.colorScheme.background
     val dark = bg.luminance() < 0.5f
+    // the computer would draw the blur again for every frame of a playing video (on the CPU where there's no GPU:
+    // 10 fps at 1080p); there the picture is blurred once instead, when it arrives (blurredOnce)
+    val desk = LocalPlatform.current.name == "desktop"
     Box(modifier) {
         Crossfade(url, animationSpec = tween(900), modifier = Modifier.matchParentSize()) { u ->
             // a picture a few pixels wide, stretched: soft by itself where blur isn't drawn (older Android)
             if (u != null) AsyncImage(
                 ImageRequest.Builder(ctx).data(u).size(32, 24).build(), null,
-                Modifier.fillMaxSize().blur(48.dp), contentScale = ContentScale.Crop, alpha = if (dark) 0.62f else 0.42f,
+                if (desk) Modifier.fillMaxSize() else Modifier.fillMaxSize().blur(48.dp),
+                transform = if (desk) ::blurredOnce else AsyncImagePainter.DefaultTransform, contentScale = ContentScale.Crop,
+                alpha = if (dark) 0.62f else 0.42f,
             )
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.15f), 0.5f to bg.copy(alpha = 0.6f), 1f to bg)))
     }
+}
+
+private fun blurredOnce(s: AsyncImagePainter.State): AsyncImagePainter.State =
+    (s as? AsyncImagePainter.State.Success)?.let { ok -> blurOnce(ok.painter)?.let { ok.copy(painter = BitmapPainter(it)) } } ?: s
+
+/**
+ * [Backdrop]'s picture 8 times larger and blurred, once: what blur(48.dp) shows on the watch page (about 5 of
+ * these pixels), as the weighted average of shifted copies, across and then down; null without a size
+ */
+internal fun blurOnce(p: Painter): ImageBitmap? {
+    val px = p.intrinsicSize
+    if (!px.isSpecified || px.minDimension < 1f) return null
+    fun bitmap(paint: DrawScope.() -> Unit) = ImageBitmap(px.width.toInt() * 8, px.height.toInt() * 8).also {
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(it), Size(it.width.toFloat(), it.height.toFloat()), paint)
+    }
+    // each copy over the last with its weight / the weights so far gives the weighted average; the shader repeats
+    // the edge pixels, so every copy covers the whole picture and the edges stay solid (as blur(48.dp) clamps them)
+    fun pass(src: ImageBitmap, across: Boolean) = bitmap {
+        val brush = ShaderBrush(ImageShader(src, TileMode.Clamp, TileMode.Clamp))
+        var sum = 0f
+        for (d in -10..10 step 2) {
+            val w = exp(-d * d / 50f).also { sum += it }
+            val by = if (across) Offset(d.toFloat(), 0f) else Offset(0f, d.toFloat())
+            translate(by.x, by.y) { drawRect(brush, topLeft = -by, size = size, alpha = w / sum) }
+        }
+    }
+    return pass(pass(bitmap { with(p) { draw(size) } }, across = true), across = false)
 }
 
 private const val PICK_MS = 7000L
