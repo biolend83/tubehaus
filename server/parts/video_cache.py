@@ -32,6 +32,11 @@ def vid_store(key, code, body):
         if len(vid_cache) > VID_KEEP:
             for k, _ in sorted(vid_cache.items(), key=lambda kv: kv[1][0])[:len(vid_cache) - VID_KEEP]:
                 vid_cache.pop(k, None)
+    if dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(key).query)).get("fast") != "1":
+        # a ?fast=1 for it looks here first (handler.py): YouTube's answers the two share (eng_futs) aren't needed any more
+        with eng_futs_lk:
+            for k in [k for k in eng_futs if k[0] == d["videoId"]]:
+                del eng_futs[k]
     return d
 
 
@@ -158,7 +163,10 @@ def vid_bg(key, prefetch_from=None, hl=""):
             if hot:
                 continue
             time.sleep(1.0)      # a human clicking, not a crawler
-            vid_fetch(k)
+            with vid_lk:         # warmed meanwhile, by another click's warming or the click itself
+                hot = k in vid_cache
+            if not hot:
+                vid_fetch_once(k)     # or being warmed right now: shared, as clicks share it
             warmed += 1
         if warmed:
             log("videos", "prefetched %d recommended" % warmed, every=300)

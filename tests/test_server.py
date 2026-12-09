@@ -4734,6 +4734,58 @@ class MemoryCaches(unittest.TestCase):
         self.assertEqual(set(ts.api_cache), {"stale but served"})
         self.assertEqual(set(ts.vid_cache), {"new"})
 
+    def test_youtubes_answers_for_a_video_go_once_its_full_answer_is_cached(self):
+        # ?fast=1 and the full answer share the three requests to YouTube; once the full one is in vid_cache, where a
+        # ?fast=1 looks first, they go. A fast or live answer keeps them (30 s), and mem_gc drops them once older than that
+        saved = ts.eng_player, dict(ts.eng_futs), dict(ts.eng_caps), ts._sabr["ok"]
+        live = []
+        ts.eng_player = lambda vid: ({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "Hold Up", "isLive": bool(live)},
+                                      "streamingData": {"adaptiveFormats": []}}, "ANDROID_VR")
+        ts.it_call = lambda endpoint, body, *a, **kw: {}          # put back by tearDown
+        ts._sabr["ok"] = False
+        path = "/api/v1/videos/futsTest-01"
+        ts.eng_futs.clear()
+        try:
+            ts.vid_fetch(path + "?fast=1")
+            self.assertEqual([k[0] for k in ts.eng_futs], ["futsTest-01"])
+            ts.vid_fetch(path)
+            self.assertIn(path, ts.vid_cache)
+            self.assertEqual(ts.eng_futs, {})
+            live.append(1)
+            ts.vid_fetch(path + "?hl=de")
+            self.assertNotIn(path + "?hl=de", ts.vid_cache)
+            key = next(iter(ts.eng_futs))
+            self.assertEqual(key[:2], ("futsTest-01", "de"))
+            ts.eng_futs[key] = ts.eng_futs[key][:3] + (time.time() - 31,)
+            ts.mem_gc()
+            self.assertEqual(ts.eng_futs, {})
+        finally:
+            ts.eng_player = saved[0]
+            ts.eng_futs.clear()
+            ts.eng_futs.update(saved[1])
+            ts.eng_caps.clear()
+            ts.eng_caps.update(saved[2])
+            ts._sabr["ok"] = saved[3]
+
+    def test_warming_skips_a_video_warmed_while_it_waited(self):
+        # several clicks' warmings can pick the same related video: the one that waited its second finds it cached
+        first, second = "/api/v1/videos/warmTest-01", "/api/v1/videos/warmTest-02"
+        fetched = []
+
+        class Clock:                                               # during the wait before the first: another warming lands
+            def sleep(self, s):
+                ts.vid_cache.setdefault(first, (time.time(), 200, b"{}"))
+
+            def __getattr__(self, name):
+                return getattr(time, name)
+        saved = ts.time, ts.vid_fetch
+        ts.time, ts.vid_fetch = Clock(), fetched.append
+        try:
+            ts.vid_bg(None, {"recommendedVideos": [{"videoId": first[-11:]}, {"videoId": second[-11:]}]})
+        finally:
+            ts.time, ts.vid_fetch = saved
+        self.assertEqual(fetched, [second])
+
     @unittest.skipUnless(platform.libc_ver()[0] == "glibc", "glibc only")
     def test_malloc_trim_found_on_glibc(self):
         self.assertIsNotNone(ts._malloc_trim)
