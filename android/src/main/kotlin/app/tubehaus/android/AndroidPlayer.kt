@@ -533,6 +533,17 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sync()
     }
 
+    override fun setTitle(title: String) {
+        if (title.isEmpty() || title == opts.title) return
+        opts = opts.copy(title = title)
+        // a SABR video plays from a source of its own, which would start over for a new item: it keeps its title
+        if (sabr != null) return
+        val cur = exo.currentMediaItem ?: return
+        if (cur.mediaId != stream?.id) return
+        // the library's sources take an item with only new metadata as it plays (media3 1.2+)
+        exo.replaceMediaItem(exo.currentMediaItemIndex, cur.buildUpon().setMediaMetadata(cur.mediaMetadata.buildUpon().setTitle(title).build()).build())
+    }
+
     private fun item(s: Stream): MediaItem {
         val artUri = ArtProvider.uriFor(ctx, s.id, opts.artwork)
             ?: opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)

@@ -161,10 +161,10 @@ object ServerVideo {
             put("v", kotlinx.serialization.json.JsonPrimitive(pic.itag.toString()))
             put("a", kotlinx.serialization.json.JsonPrimitive(snd.itag.toString()))
             put("ext", kotlinx.serialization.json.JsonPrimitive(if (webm) "webm" else "mp4"))
-            put("name", kotlinx.serialization.json.JsonPrimitive(s.title.ifEmpty { v.id }.take(120)))
+            put("name", kotlinx.serialization.json.JsonPrimitive(shownTitle(null, v.title, s.title).ifEmpty { v.id }.take(120)))
             put("keep", kotlinx.serialization.json.JsonPrimitive(true))
             put("meta", kotlinx.serialization.json.buildJsonObject {
-                put("title", kotlinx.serialization.json.JsonPrimitive(s.title))
+                put("title", kotlinx.serialization.json.JsonPrimitive(shownTitle(null, v.title, s.title)))
                 put("author", kotlinx.serialization.json.JsonPrimitive(s.author))
                 put("authorId", kotlinx.serialization.json.JsonPrimitive(s.channelId))
                 put("len", kotlinx.serialization.json.JsonPrimitive(s.lengthSec))

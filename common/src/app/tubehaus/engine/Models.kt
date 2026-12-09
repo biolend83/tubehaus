@@ -168,6 +168,14 @@ data class Details(
     val heat: Heat = Heat(),
 )
 
+/**
+ * The title to show for a video. YouTube puts a title into the app's language (hl) on the watch page
+ * ([Details.title]) and in its lists, as the YouTube app shows it; the player response keeps the one the
+ * video was uploaded with, so it comes last (#384)
+ */
+fun shownTitle(watchPage: String?, list: String, player: String): String =
+    watchPage?.takeIf { it.isNotBlank() } ?: list.ifBlank { player }
+
 /** A chapter of a video: its title, where it starts and its picture. */
 data class Chapter(val title: String, val startMs: Long, val thumb: String = "")
 

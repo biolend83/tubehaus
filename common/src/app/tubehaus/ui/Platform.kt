@@ -224,6 +224,9 @@ interface VideoPlayer {
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
     fun setLoop(on: Boolean)
+    /** the title for the notification, the media keys and the cast, when the watch page brings one in the app's
+     *  language after the video started (#384); players that can't change it keep the one [load] gave */
+    fun setTitle(title: String) {}
     /** the sound's pitch moves, in semitones (0 = as it is), apart from the speed; kept for the next videos too */
     val canPitch: Boolean get() = false
     fun setPitch(semitones: Float) {}

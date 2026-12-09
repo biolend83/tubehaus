@@ -10,6 +10,7 @@ import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Chapter
 import app.tubehaus.engine.Storyboard
 import app.tubehaus.engine.chaptersIn
+import app.tubehaus.engine.shownTitle
 import app.tubehaus.engine.Details
 import app.tubehaus.engine.Item
 import app.tubehaus.engine.Page
@@ -401,13 +402,16 @@ class Playback(private val app: AppState) {
                     if (video?.id == v.id) {
                         related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
                         details = d
-                        // a video opened from a link or a notification knows only its id; if it then won't play,
-                        // this is where its title and channel come from
+                        // its title is in the app's language (#384); a video opened from a link or a notification knows
+                        // only its id, and if it then won't play, this is also where its channel comes from
                         video?.let { cur ->
-                            if (cur.title.isEmpty() || cur.author.isEmpty()) video = cur.copy(
-                                title = cur.title.ifEmpty { d.title }, author = cur.author.ifEmpty { d.author },
+                            val title = shownTitle(d.title, cur.title, "")
+                            if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
+                                title = title, author = cur.author.ifEmpty { d.author },
                                 channelId = cur.channelId.ifEmpty { d.channelId },
                             )
+                            // the notification and the cast got the title known when it started
+                            if (song == null && stream?.id == v.id) player.setTitle(title)
                         }
                         Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
                     }
@@ -425,9 +429,10 @@ class Playback(private val app: AppState) {
                     return@launch
                 }
                 stream = s
-                // the player response knows the exact title, channel and length
+                // the player response knows the exact channel and length; its title is the uploaded one, so the
+                // watch page's or the list's (in the app's language) comes first (#384)
                 video = v.copy(
-                    title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
+                    title = shownTitle(details?.title, v.title, s.title), author = s.author.ifEmpty { v.author },
                     channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
@@ -513,7 +518,7 @@ class Playback(private val app: AppState) {
                 standbyCaption = choice?.first,
                 standbyTranslate = choice?.second,
                 volume = set.volume,
-                title = activeSong?.title?.ifEmpty { s.title } ?: s.title,
+                title = activeSong?.title?.ifEmpty { s.title } ?: shownTitle(null, video?.takeIf { it.id == s.id }?.title ?: "", s.title),
                 artist = activeSong?.artist?.ifEmpty { s.author } ?: s.author,
                 album = activeSong?.album ?: "",
                 artwork = activeSong?.art?.ifEmpty { video?.thumbHigh ?: "" } ?: (video?.thumbHigh ?: ""),
