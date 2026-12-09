@@ -286,6 +286,12 @@ eng_futs = {}             # (video, hl, gl) -> (streams, details, watch page fut
 eng_futs_lk = threading.Lock()
 
 
+def eng_title(vd, primary):
+    """the title as YouTube shows it in the asked language (hl): the watch page's (next) is in it, as in YouTube's
+    lists; the player's (videoDetails) is the one the video was uploaded with, so it is only the fallback (#384)"""
+    return _txt(primary.get("title")) or vd.get("title") or ""
+
+
 def eng_video(vid, hl="", gl="", fast=False):
     """/api/v1/videos/<id>: the streams (a player client), the details (WEB's player) and the watch page (next), at once.
     fast: without waiting for the watch page (YouTube takes about half a second more for it): no related videos and
@@ -431,7 +437,7 @@ def eng_video(vid, hl="", gl="", fast=False):
     desc = vd.get("shortDescription") or _txt(meta.get("description")) or ""
     author_id = vd.get("channelId") or ""
     out = {
-        "type": "video", "title": vd.get("title") or _txt(primary.get("title")), "videoId": vid, "aiMade": False,
+        "type": "video", "title": eng_title(vd, primary), "videoId": vid, "aiMade": False,
         "videoThumbnails": _vthumbs(vid), "storyboards": _storyboards(_dig(d, "storyboards", "playerStoryboardSpecRenderer", "spec"), vid),
         "description": desc, "descriptionHtml": eng_text_html(secondary.get("attributedDescription")) or html_escape(desc),
         "published": published, "publishedText": rel_text,

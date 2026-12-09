@@ -61,6 +61,18 @@ class ClientDefaults(unittest.TestCase):
             ts._setting_value("HT_CLIENT_DEFAULTS", "{nope")
 
 
+class LocalizedTitle(unittest.TestCase):
+    def test_watch_page_title_comes_before_the_uploaded_one(self):
+        vd = {"title": "Sonic tiene cosas que NO tienen ningún sentido"}
+        primary = {"title": {"runs": [{"text": "أشياء في Sonic لا منطق لها"}]}}
+        self.assertEqual(ts.eng_title(vd, primary), "أشياء في Sonic لا منطق لها")
+
+    def test_uploaded_title_when_the_watch_page_has_none(self):
+        vd = {"title": "Sonic tiene cosas que NO tienen ningún sentido"}
+        self.assertEqual(ts.eng_title(vd, {}), vd["title"])
+        self.assertEqual(ts.eng_title({}, {}), "")
+
+
 class AgeGateAndSabrFallback(unittest.TestCase):
     def test_age_gate_matches_the_word_only(self):
         self.assertTrue(ts.age_gated("Sign in to confirm your age"))
