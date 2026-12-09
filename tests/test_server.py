@@ -4786,6 +4786,24 @@ class MemoryCaches(unittest.TestCase):
             ts.time, ts.vid_fetch = saved
         self.assertEqual(fetched, [second])
 
+    def test_warming_reuses_an_answer_cached_before_it_took_the_fetch(self):
+        # another warming can finish between this one's look into vid_cache and its turn to fetch: the look that
+        # decides is the one under the lock that picks who fetches, so the finished answer is used, not fetched again
+        key = "/api/v1/videos/warmTest-03"
+        fetched = []
+        ts.vid_cache[key] = (time.time() - 10 * 3600, 200, b'{"videoId": "warmTest-03"}')
+        saved = ts.vid_fetch
+        ts.vid_fetch = lambda k: fetched.append(k) or (200, b"{}")
+        try:
+            self.assertEqual(ts.vid_fetch_once(key, cached_ok=True), (200, b'{"videoId": "warmTest-03"}'))
+            self.assertEqual(fetched, [])
+            ts.vid_fetch_once(key)                                   # a click (or HLS) with an old entry still fetches
+            self.assertEqual(fetched, [key])
+            self.assertNotIn(key, ts.vid_wait)
+        finally:
+            ts.vid_fetch = saved
+            ts.vid_cache.pop(key, None)
+
     @unittest.skipUnless(platform.libc_ver()[0] == "glibc", "glibc only")
     def test_malloc_trim_found_on_glibc(self):
         self.assertIsNotNone(ts._malloc_trim)

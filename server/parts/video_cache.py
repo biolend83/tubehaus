@@ -80,9 +80,13 @@ def exact_published(d):
     return exact if exact and 0 <= exact - pub < 2 * 86400 else None
 
 
-def vid_fetch_once(key):
-    """Many viewers clicking the same uncached video at once: one YouTube round trip, shared."""
+def vid_fetch_once(key, cached_ok=False):
+    """Many viewers clicking the same uncached video at once: one YouTube round trip, shared. cached_ok: an answer
+    already in vid_cache, at any age, will do (warming), checked under the same lock that picks who fetches."""
     with vid_lk:
+        hit = vid_cache.get(key) if cached_ok else None
+        if hit:
+            return hit[1], hit[2]
         ev = vid_wait.get(key)
         mine = ev is None
         if mine:
@@ -163,10 +167,8 @@ def vid_bg(key, prefetch_from=None, hl=""):
             if hot:
                 continue
             time.sleep(1.0)      # a human clicking, not a crawler
-            with vid_lk:         # warmed meanwhile, by another click's warming or the click itself
-                hot = k in vid_cache
-            if not hot:
-                vid_fetch_once(k)     # or being warmed right now: shared, as clicks share it
+            # warmed meanwhile (by another click's warming or the click itself) or being warmed right now: shared
+            vid_fetch_once(k, cached_ok=True)
             warmed += 1
         if warmed:
             log("videos", "prefetched %d recommended" % warmed, every=300)
