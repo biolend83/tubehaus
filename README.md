@@ -384,6 +384,24 @@ curl -fsSL https://raw.githubusercontent.com/biolend83/tubehaus/main/deploy/term
 
 It installs Python, Caddy and Node.js, starts TubeHaus on port 8080 and prints the address to open from the other devices (or to enter in the apps' Settings → TubeHaus server). Run the same line again to update. With [Termux:Boot](https://f-droid.org/packages/com.termux.boot/) it starts again after the phone restarts. There is no WARP client on a phone, so YouTube sees the phone's own connection; let Termux run without battery limits in Android's settings.
 
+### In a Proxmox LXC container (no Docker)
+
+On a Proxmox VE host, this makes an unprivileged Debian 12 container (2 cores, 1 GB RAM, 8 GB disk) and installs TubeHaus in it. Run it in the host's shell:
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/biolend83/tubehaus/main/deploy/proxmox.sh)"
+```
+
+In a container you already have (Proxmox, Incus/LXD), or on any Debian 12/13 or Ubuntu 22.04+ machine, run this as root instead:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/biolend83/tubehaus/main/deploy/lxc.sh | bash
+```
+
+It installs Python, Caddy, Deno and yt-dlp, runs TubeHaus as a systemd service on port 8080, and prints the address. Run the same line again to update. Settings live in `/etc/tubehaus.env`, logs in `journalctl -u tubehaus`.
+
+YouTube sees your own connection by default. Put `TUBEHAUS_WARP=1` before `bash` to send it through Cloudflare WARP, as the Docker image does. `proxmox.sh` then passes `/dev/net/tun` into the container for it. `proxmox.sh` also takes `CTID`, `STORAGE`, `DISK`, `CORES`, `RAM`, `BRIDGE` and `CT_HOSTNAME`.
+
 ## Manual setup
 
 <details>
