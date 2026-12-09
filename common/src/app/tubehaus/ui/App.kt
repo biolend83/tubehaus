@@ -311,7 +311,9 @@ internal fun Shell(app: AppState) {
     // and is what the rest of the shell lays out (WatchSheet)
     val miniFloat = app.store.settings.state.collectAsState().value.miniFloat
     val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && app.playback.song == null && !miniFloat
-    val cur = if (sheet && now is Screen.Watch) app.stack.lastOrNull { it !is Screen.Watch } ?: Screen.Home else now
+    val shortsOver = compact && app.platform.touch && !app.platform.tv && now is Screen.Shorts && app.stack.size > 1
+    val cur = if (sheet && now is Screen.Watch || shortsOver) app.stack.lastOrNull { it !is Screen.Watch && it != now } ?: Screen.Home else now
+    val depth = app.stack.lastIndexOf(cur) + 1
     var barPx by remember { mutableStateOf(0) }
     // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
     // a computer keeps it on the search page too: its search box is the one in the bar, as on YouTube's website
@@ -400,9 +402,22 @@ internal fun Shell(app: AppState) {
         if (now is Screen.Shorts) app.playback.close()
     }
     val dens = LocalDensity.current
+    // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
+    val edge = remember { Animatable(0f) }
+    val edgeScope = rememberCoroutineScope()
+    val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && !app.fullscreen
+    val backSwipe = Modifier.edgeSwipe({ edgeScope.launch { edge.snapTo(it) } }) { go ->
+        edgeScope.launch {
+            if (go) {
+                edge.animateTo(1f, tween(Motion.SHORT, easing = Motion.out))
+                app.back()
+                edge.snapTo(0f)
+            } else edge.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 500f))
+        }
+    }
     Box(Modifier.fillMaxSize().onSizeChanged { shellWidth = with(dens) { it.width.toDp() } }) {
     Scaffold(
-        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size, tabs = !railShown) } },
+        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = depth, tabs = !railShown) } },
         bottomBar = {
             Column {
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
@@ -478,7 +493,7 @@ internal fun Shell(app: AppState) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
               // the side menu's pages: their tabs at the top of the page, beside the menu, not across the top bar
               // (where the menu's column had an empty strip beside them)
-              if (railShown && showTop && cur.underHome() && cur != Screen.Subs && (if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) == 1) TopTabs(app, rail = true)
+              if (railShown && showTop && cur.underHome() && cur != Screen.Subs && depth == 1) TopTabs(app, rail = true)
               // with no top bar on the watch page (a TV): the folded menu's button sits in a slim row above the video
               if (railCollapsed && cur is Screen.Watch && !app.platform.touch && !showTop) {
                   IconButton(onClick = unfold, modifier = Modifier.padding(start = 4.dp).size(36.dp)) { Icon(Sym.Menu.fill, tr("Menu")) }
@@ -486,10 +501,6 @@ internal fun Shell(app: AppState) {
               Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { floatArea = it }) {
                 NearbyAsk(app)
                 AutoSaveRunner(app)
-                // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
-                val edge = remember { Animatable(0f) }
-                val edgeScope = rememberCoroutineScope()
-                val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && cur !is Screen.Watch && cur !is Screen.Shorts
                 key(cur) {
                   // a new page fades in: going forward it slides in from the right, going back from the
                   // left, a tab settles from a touch smaller (not the watch page or Shorts: a video
@@ -497,33 +508,8 @@ internal fun Shell(app: AppState) {
                   val move = remember { app.lastMove }
                   val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts) 1f else 0f) }
                   LaunchedEffect(Unit) { shown.animateTo(1f, if (move == 0) tween(400, easing = Motion.out) else tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) }
-                  Box(Modifier.fillMaxSize().then(if (swipeBack) Modifier.pointerInput(Unit) {
-                      val edgeW = 22.dp.toPx()
-                      awaitEachGesture {
-                          val down = awaitFirstDown(requireUnconsumed = false)
-                          if (down.position.x > edgeW) return@awaitEachGesture
-                          var x = 0f
-                          val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                          while (true) {
-                              val e = awaitPointerEvent()
-                              val ch = e.changes.firstOrNull { it.id == down.id } ?: break
-                              if (!ch.pressed) break
-                              x = (x + ch.position.x - ch.previousPosition.x).coerceAtLeast(0f)
-                              vt.addPosition(ch.uptimeMillis, ch.position)
-                              ch.consume()
-                              edgeScope.launch { edge.snapTo(x) }
-                          }
-                          val fling = vt.calculateVelocity().x
-                          edgeScope.launch {
-                              if (x > size.width / 3f || fling > 900f) {
-                                  edge.animateTo(size.width.toFloat(), tween(Motion.SHORT, easing = Motion.out))
-                                  app.back()
-                                  edge.snapTo(0f)
-                              } else edge.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 500f))
-                          }
-                      }
-                  } else Modifier).graphicsLayer {
-                      translationX = edge.value
+                  Box(Modifier.fillMaxSize().then(if (swipeBack && !shortsOver) backSwipe else Modifier).graphicsLayer {
+                      translationX = if (shortsOver) 0f else edge.value * size.width
                       // Android's predictive back: the page draws in a little and leans away from the edge being swiped
                       val peek = if (app.stack.size > 1) app.backPeek else 0f
                       if (peek > 0f) {
@@ -587,7 +573,37 @@ internal fun Shell(app: AppState) {
         }
     }
     if (sheet && cur !is Screen.Shorts) WatchSheet(app, expanded = now is Screen.Watch, barPx = barPx)
+    if (shortsOver) Box(Modifier.fillMaxSize().padding(bottom = with(dens) { barPx.toDp() })
+        .then(if (swipeBack) backSwipe else Modifier).graphicsLayer { translationX = edge.value * size.width }) { ShortsScreen(app) }
     if (guideOver && deskBar) GuideOverlay(app, cur, root, tabs(app, phone = false)) { guideOver = false }
+    }
+}
+
+internal fun Modifier.edgeSwipe(move: (Float) -> Unit, end: (go: Boolean) -> Unit) = pointerInput(Unit) {
+    val edgeW = 22.dp.toPx()
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.isConsumed || down.position.x > edgeW) return@awaitEachGesture
+        var x = 0f
+        var y = 0f
+        var mine = false
+        val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+        while (true) {
+            val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            if (!ch.pressed) break
+            x = (x + ch.position.x - ch.previousPosition.x).coerceAtLeast(0f)
+            y += ch.position.y - ch.previousPosition.y
+            vt.addPosition(ch.uptimeMillis, ch.position)
+            if (!mine) {
+                if (ch.isConsumed || kotlin.math.abs(y) > maxOf(x, slop)) return@awaitEachGesture
+                if (x <= slop) continue
+                mine = true
+            }
+            ch.consume()
+            move(x / size.width)
+        }
+        if (mine) end(x > size.width / 3f || vt.calculateVelocity().x > 900f)
     }
 }
 
