@@ -372,7 +372,10 @@ fun TvWatch(app: AppState) {
                     Text(tr("Up next"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, top = 22.dp, bottom = 6.dp))
                     TvPinned(lead = 56.dp) {
                         LazyRow(
-                            Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false },
+                            Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false }
+                                // up: back to play/pause, wherever the card is; the row runs in the app's direction (its first card
+                                // on the right in Arabic) while the buttons run left to right, so straight up met Subscribe (#390)
+                                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) { runCatching { playFocus.requestFocus() }; true } else false },
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(start = 56.dp, end = 120.dp, top = 8.dp, bottom = 8.dp),
                         ) {
