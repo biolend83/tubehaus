@@ -31,7 +31,8 @@ img { display: block; }
 [dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }
 /* ...except narrow titles cut off after two lines: lined up against their own end, Chromium draws the "…" past the
    edge, so a cut English title under Arabic would look complete; these start on their own side, as on YouTube. (The
-   wide search rows keep lining up: their titles rarely need two lines, and on the far side they'd stand apart.) */
+   wide search rows keep lining up: their titles rarely need two lines, and on the far side they'd stand apart; stacked
+   on the phone they don't, see there.) */
 .card:not(.row) .t, .plp-it .t, .h2-c b, .m-card:not(.artist) > b { text-align: start; }
 .ic { width: 24px; height: 24px; fill: currentColor; flex: none; }
 .ic.sm { width: 18px; height: 18px; }
@@ -841,7 +842,8 @@ body[data-route="shorts"] { overflow: hidden; }
   .vgrid { row-gap: 24px; }
   .card.row { flex-direction: column; gap: 8px; margin-bottom: 24px; }
   .card.row > .th, .row-pl .card.pl .th { width: 100%; }
-  .card.row .t { font-size: 16px; line-height: 22px; }
+  /* stacked on the phone the title is as wide as the card and cut after two lines: start it on its own side (see the top) */
+  .card.row .t { font-size: 16px; line-height: 22px; text-align: start; }
   .card.row.slim { flex-direction: row; }
   .card.row.slim > .th { width: 140px; }
   .card.chan { flex-wrap: wrap; }

@@ -636,7 +636,8 @@ async function loadLyrics() {
     }
     // each line in its own direction, set here rather than found by the browser, so the sung part fills from where
     // the line starts and the line grows from that side: an Arabic song under any interface, an English one under Arabic
-    const dir = (w) => (/^[^\p{L}]*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u.test(w) ? "rtl" : "ltr");
+    // (by the first letter: a digit before it, Arabic-Indic or not, says nothing about the line)
+    const dir = (w) => (/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u.test(w.match(/\p{L}/u)?.[0] || "") ? "rtl" : "ltr");
     box.innerHTML = `<div class="ly ${d.synced ? "synced" : ""}">${d.synced ? '<div class="ly-pad"></div>' : ""}${d.lines.map(([ms, w]) =>
       w ? `<p class="ly-line" dir="${dir(w)}"${d.synced ? ` data-ms="${ms}"` : ""}><span>${esc(w)}</span></p>` : `<p class="ly-gap">${d.synced ? "♪" : ""}</p>`).join("")}${d.synced ? '<div class="ly-pad"></div>' : ""}
       <div class="ly-src">${$t("가사 제공: {0}", "LRCLIB")}</div></div>`;
