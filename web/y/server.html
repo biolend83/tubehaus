@@ -29,7 +29,7 @@
   .chk small { display: block; color: var(--fg2); font-size: 12px; }
   .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
   @media (max-width: 480px) { .modes { grid-template-columns: 1fr; } }
-  .mode { text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  .mode { text-align: start; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .mode b { display: block; font-size: 15px; }
   .mode span { display: block; color: var(--fg2); font-size: 13px; margin-top: 2px; }
   .mode.on { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
@@ -39,6 +39,7 @@
   .err { color: #d93025; font-size: 14px; min-height: 20px; margin-top: 12px; }
   .ok { color: #188038; }
   .fixed { color: var(--fg2); font-size: 12px; font-weight: 400; margin-left: 6px; }
+  [dir="rtl"] .fixed { margin-left: 0; margin-right: 6px; }
   .links .row { display: grid; grid-template-columns: 1fr 2fr auto; gap: 6px; margin-top: 6px; }
   .links .row button { width: 42px; }
   code { background: var(--soft); padding: 1px 6px; border-radius: 6px; font-size: 13px; word-break: break-all; }
@@ -193,9 +194,9 @@
         <label class="f" for="HT_NAME">${$t("서버 이름 (비우면 TubeHaus)")}${fx("HT_NAME")}</label>
         <input id="HT_NAME" maxlength="600" value="${esc(V.HT_NAME)}"${dis("HT_NAME")}>
         <label class="f" for="HT_LOGO">${$t("로고 그림 주소 (비우면 집 모양)")}${fx("HT_LOGO")}</label>
-        <input id="HT_LOGO" maxlength="500" placeholder="https://…/logo.png" value="${esc(V.HT_LOGO)}"${dis("HT_LOGO")}>
+        <input id="HT_LOGO" dir="ltr" maxlength="500" placeholder="https://…/logo.png" value="${esc(V.HT_LOGO)}"${dis("HT_LOGO")}>
         <label class="f" for="HT_CLIENT_DEFAULTS">${$t("새 기기 기본 설정 (비우면 없음)")}${fx("HT_CLIENT_DEFAULTS")}</label>
-        <textarea id="HT_CLIENT_DEFAULTS" maxlength="20000" spellcheck="false" style="height:84px;padding:8px 12px;font-family:monospace;font-size:12px" placeholder="{&quot;theme&quot;:&quot;dark&quot;}"${dis("HT_CLIENT_DEFAULTS")}>${esc(V.HT_CLIENT_DEFAULTS)}</textarea>
+        <textarea id="HT_CLIENT_DEFAULTS" dir="ltr" maxlength="20000" spellcheck="false" style="height:84px;padding:8px 12px;font-family:monospace;font-size:12px" placeholder="{&quot;theme&quot;:&quot;dark&quot;}"${dis("HT_CLIENT_DEFAULTS")}>${esc(V.HT_CLIENT_DEFAULTS)}</textarea>
 
         <h2>${$t("누가 쓰나요")}</h2>
         <label class="chk"><input id="HT_ACCOUNTS" type="checkbox"${on("HT_ACCOUNTS")}${dis("HT_ACCOUNTS")}><span>${$t("계정으로 로그인")}${fx("HT_ACCOUNTS")}<small>${$t("한 사람에 계정 하나씩, 구독과 기록이 따로예요.")}</small></span></label>
@@ -256,7 +257,7 @@
         <h2>${$t("SSO (OpenID Connect)")}</h2>
         <p class="hint">${$t("계정으로 로그인할 때, 내 인증 서버(Authentik, Authelia, Keycloak 등)로도 로그인해요. 그쪽 리디렉션 주소: {0}", `<code>${esc(location.origin)}/api/p/auth/oidc/callback</code>`)}</p>
         <label class="f" for="HT_OIDC_ISSUER">${$t("발급자 주소")}${fx("HT_OIDC_ISSUER")}</label>
-        <input id="HT_OIDC_ISSUER" placeholder="https://auth.example.com/application/o/tubehaus/" value="${esc(V.HT_OIDC_ISSUER)}"${dis("HT_OIDC_ISSUER")}>
+        <input id="HT_OIDC_ISSUER" dir="ltr" placeholder="https://auth.example.com/application/o/tubehaus/" value="${esc(V.HT_OIDC_ISSUER)}"${dis("HT_OIDC_ISSUER")}>
         <label class="f" for="HT_OIDC_CLIENT_ID">${$t("클라이언트 ID")}${fx("HT_OIDC_CLIENT_ID")}</label>
         <input id="HT_OIDC_CLIENT_ID" value="${esc(V.HT_OIDC_CLIENT_ID)}"${dis("HT_OIDC_CLIENT_ID")}>
         <label class="f" for="HT_OIDC_CLIENT_SECRET">${$t("클라이언트 비밀")}${fx("HT_OIDC_CLIENT_SECRET")}</label>
@@ -270,7 +271,7 @@
       </form>`;
     const drawLinks = () => {
       $("links").innerHTML = links.map((l, i) => `<div class="row"><input data-i="${i}" data-k="name" placeholder="${esc($t("이름"))}" value="${esc(typeof l.name === "string" ? l.name : JSON.stringify(l.name || ""))}"${dis("HT_LINKS")}>
-        <input data-i="${i}" data-k="url" placeholder="https://" value="${esc(l.url)}"${dis("HT_LINKS")}><button type="button" class="ghost" data-del="${i}"${dis("HT_LINKS")}>✕</button></div>`).join("");
+        <input data-i="${i}" data-k="url" dir="ltr" placeholder="https://" value="${esc(l.url)}"${dis("HT_LINKS")}><button type="button" class="ghost" data-del="${i}"${dis("HT_LINKS")}>✕</button></div>`).join("");
     };
     drawLinks();
     $("links").oninput = (e) => { const t = e.target; if (t.dataset.i != null) links[+t.dataset.i][t.dataset.k] = t.value; };

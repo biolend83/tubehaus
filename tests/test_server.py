@@ -3712,7 +3712,10 @@ class Engine(unittest.TestCase):
                         ("No views", 0), ("조회수 1.5억회", 150000000), ("1,5 mil visualizações", 1500),
                         ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
                         ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000),
-                        ("12.616 visualizzazioni", 12616), ("7,5K visualizzazioni", 7500), ("1,1\xa0Mln di visualizzazioni", 1100000)):
+                        ("12.616 visualizzazioni", 12616), ("7,5K visualizzazioni", 7500), ("1,1\xa0Mln di visualizzazioni", 1100000),
+                        # hl=ar, also in Arabic-Indic digits
+                        ("25 مليون مشاهدة", 25000000), ("717 ألف مشترك", 717000), ("1.2 مليار مشاهدة", 1200000000),
+                        ("3 آلاف مشاهدة", 3000), ("١٫٢ ألف مشاهدة", 1200), ("٨٥٠ مشاهدة", 850), ("1,234 مشاهدة", 1234)):
             self.assertEqual(ts.eng_count(text), n, text)
         self.assertIsNone(ts.eng_count(""))
 

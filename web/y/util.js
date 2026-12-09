@@ -378,7 +378,7 @@ export function linkify(text) {
   return esc(text)
     .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
     .replace(/(^|\s)((?:\d{1,2}:)?\d{1,2}:\d{2})(?=\s|$)/g, (m, s, t) => `${s}<a href="#" data-seek="${parseT(t)}">${t}</a>`)
-    .replace(/(^|\s)#([\p{L}\p{N}_]+)/gu, (m, s, tag) => `${s}<a href="/hashtag/${encodeURIComponent(tag)}" data-nav>#${tag}</a>`)
+    .replace(/(^|\s)#([\p{L}\p{N}_]+)/gu, (m, s, tag) => `${s}<a href="/hashtag/${encodeURIComponent(tag)}" data-nav dir="auto">#${tag}</a>`)
     .replace(/\n/g, "<br>");
 }
 

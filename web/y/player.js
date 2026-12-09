@@ -175,7 +175,7 @@ export class Player {
   <div class="ytp-swipe"><b></b><span></span></div>
   <button class="ytp-skipbtn"></button>
   <button class="ytp-unmute">${icon("mute")}<span>${$t("소리 켜기")}</span></button>
-  <div class="ytp-top"><div class="ytp-title"></div></div>
+  <div class="ytp-top"><div class="ytp-title" dir="auto"></div></div>
   <div class="ytp-center">
     <button class="c-prev">${icon("prev")}</button><button class="c-play">${icon("play")}</button><button class="c-next">${icon("next")}</button>
   </div>
@@ -186,7 +186,7 @@ export class Player {
     <div class="ytp-prog">
       <svg class="ytp-heat" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div class="ytp-segs"></div><div class="ytp-sbmarks"></div><div class="ytp-scrub"></div>
-      <div class="ytp-tip"><div class="ytp-tipimg"></div><div class="ytp-tipsb"></div><div class="ytp-tipchap"></div><div class="ytp-tiptime"></div></div>
+      <div class="ytp-tip"><div class="ytp-tipimg"></div><div class="ytp-tipsb"></div><div class="ytp-tipchap" dir="auto"></div><div class="ytp-tiptime"></div></div>
     </div>
     <div class="ytp-bar">
       <div class="ytp-l">
@@ -758,7 +758,8 @@ export class Player {
     if (lines.length > 3) lines = lines.slice(-3);
     box.style.setProperty("--cs", settings.capSize / 100);
     box.style.setProperty("--cb", settings.capBg / 100);
-    box.innerHTML = lines.map((l) => `<span>${esc(l)}</span>`).join("<br>");
+    // each line in its own direction: an English line in an Arabic interface (or the other way round) keeps its "!" where it belongs
+    box.innerHTML = lines.map((l) => `<span dir="auto">${esc(l)}</span>`).join("<br>");
   }
 
   // ------------------------------------------------------------ storyboards (seek previews)
@@ -1494,7 +1495,8 @@ export class Player {
       }
       const ch = this.chapters.find((c) => v.currentTime >= c.start && v.currentTime < c.end);
       const cb = this.q(".ytp-chap");
-      const txt = ch ? `• ${ch.title}` : "";
+      // the title isolated in its own direction (U+2068 … U+2069): an Arabic one keeps its "?" at its end in the left-to-right bar
+      const txt = ch ? `• \u2068${ch.title}\u2069` : "";
       if (cb.dataset.t !== txt) { cb.dataset.t = txt; cb.innerHTML = txt ? `${esc(txt)} ${icon("right")}` : ""; }
       this.sponsorCheck();
       if (this.sleepAt > 0 && Date.now() > this.sleepAt) { this.sleepAt = 0; v.pause(); toast($t("수면 타이머: 재생을 멈췄어요")); }

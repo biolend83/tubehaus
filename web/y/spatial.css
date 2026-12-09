@@ -121,3 +121,9 @@ html.spatial.spatial-light:not(.tv) .card:hover .th { box-shadow: 0 10px 26px rg
 @media (prefers-reduced-transparency: reduce) {
   html.spatial.spatial-light:not(.tv) { --bg2: rgba(255, 255, 255, .96); --pop: #fff; }
 }
+
+/* right to left (Arabic): the search box, the rail and the drawer on the other side (see the end of app.css) */
+html[dir="rtl"].spatial:not(.tv) .sbox { border-radius: 0 20px 20px 0; }
+html[dir="rtl"].spatial:not(.tv) .sbtn { border-radius: 20px 0 0 20px; }
+html[dir="rtl"].spatial:not(.tv) #mguide { left: auto; right: 12px; }
+html[dir="rtl"].spatial:not(.tv) #guide { left: auto; right: 8px; transform: translateX(calc(100% + 16px)); }

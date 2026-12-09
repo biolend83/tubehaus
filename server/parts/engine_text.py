@@ -2,15 +2,20 @@
 # ---- numbers and times in YouTube's texts, in the languages it writes them in ----
 _MULT = {"k": 1e3, "m": 1e6, "b": 1e9, "천": 1e3, "만": 1e4, "억": 1e8, "千": 1e3, "万": 1e4, "萬": 1e4, "亿": 1e8, "億": 1e8,
          "mil": 1e3, "mio": 1e6, "mln": 1e6, "mrd": 1e9, "tys": 1e3, "тыс": 1e3, "тис": 1e3, "млн": 1e6, "млрд": 1e9, "lakh": 1e5, "crore": 1e7,
-         "jt": 1e6, "rb": 1e3, "bin": 1e3, "mn": 1e6, "md": 1e9}
-_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|тис|млн|млрд|jt|rb|bin|mn|md|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
+         "jt": 1e6, "rb": 1e3, "bin": 1e3, "mn": 1e6, "md": 1e9,
+         "ألف": 1e3, "آلاف": 1e3, "مليون": 1e6, "ملايين": 1e6, "مليار": 1e9, "مليارات": 1e9}
+_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|тис|млн|млрд|jt|rb|bin|mn|md|ألف|آلاف|مليون|ملايين|مليارات|مليار|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
+
+# hl=ar writes "25 مليون مشاهدة" (25M views), "717 ألف مشترك" (717K subscribers); some regions in Arabic-Indic digits
+# with their own decimal and thousands marks ("١٫٢ ألف")
+_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")
 
 
 def eng_count(text):
     """'1.2M views' / '조회수 79만회' / '1,234 views' / '12万回視聴' -> a number; None when there is none"""
     if not isinstance(text, str) or not text.strip():
         return None
-    m = _NUM.search(text.replace(" ", " "))
+    m = _NUM.search(text.replace(" ", " ").translate(_AR_DIGITS))
     if not m:
         return 0 if re.search(r"(?i)\bno\b|없음", text) else None
     num, suf = m.group(1), (m.group(2) or "").lower()

@@ -6,7 +6,7 @@ import { LANG } from "./i18n.js";
 
 const SEL = ".card[data-vid] a.t, .card.pl a.t, h1.w-title, .ytp-title, #mini .mp-t";
 const OWN = { ko: /\p{Script=Hangul}/gu, ja: /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/gu, zh: /\p{Script=Han}/gu,
-  ru: /\p{Script=Cyrillic}/gu, uk: /\p{Script=Cyrillic}/gu, hi: /\p{Script=Devanagari}/gu, bn: /\p{Script=Bengali}/gu }[LANG];
+  ru: /\p{Script=Cyrillic}/gu, uk: /\p{Script=Cyrillic}/gu, hi: /\p{Script=Devanagari}/gu, bn: /\p{Script=Bengali}/gu, ar: /\p{Script=Arabic}/gu }[LANG];
 const LETTER = /\p{L}/gu, LATIN = /\p{Script=Latin}/gu;
 const count = (re, t) => (t.match(re) || []).length;
 

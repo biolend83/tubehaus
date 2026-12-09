@@ -27,6 +27,7 @@ export function kofiMaybe() {
         <button class="pill ghost" data-k="never">${T[4]}</button>
         <button class="pill ghost" data-k="later">${T[3]}</button>
         <button class="pill" data-k="go">${T[2]}</button></div>`, { cls: "narrow", onClose: () => seen(false) });
+    if (!ko) { box.lang = "en"; box.dir = "ltr"; }   // English in an Arabic interface still reads left to right
     box.querySelector('[data-k="go"]').onclick = () => { window.open(URL_, "_blank", "noopener"); later = false; close(); };
     box.querySelector('[data-k="later"]').onclick = () => close();
     box.querySelector('[data-k="never"]').onclick = () => { later = false; seen(true); close(); };

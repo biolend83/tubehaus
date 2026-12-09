@@ -105,7 +105,7 @@ export async function glance(box, info) {
     <div class="gl-kw">${a.keywords.map((k) => `<button class="chip" data-kw="${esc(k)}">#${esc(k)}</button>`).join("")}</div>
     <div class="gl-mo">${a.moments.map((m, i) => `<button class="gl-it${i ? " gl-x" : ""}" data-s="${m.s}"><em>${fmtTime(m.s)}</em><span>${esc(m.text)}</span></button>`).join("")}</div>
     ${made ? `<small class="gl-sub gl-x">${$t("이 영상에 챕터 {0}개를 만들었어요. 재생 막대에 보여요", a.chapters.length)}</small>
-    <div class="gl-mo gl-x">${a.chapters.map((c) => `<button class="gl-it" data-s="${c.start}"><em>${fmtTime(c.start)}</em><span>${esc(c.title)}</span></button>`).join("")}</div>` : ""}
+    <div class="gl-mo gl-x">${a.chapters.map((c) => `<button class="gl-it" data-s="${c.start}"><em>${fmtTime(c.start)}</em><span dir="auto">${esc(c.title)}</span></button>`).join("")}</div>` : ""}
     <div class="gl-find gl-x"><input type="search" placeholder="${$t("영상에서 찾기")}" aria-label="${$t("영상에서 찾기")}"><div class="gl-hits"></div></div>
   </section>`;
   const sec = $(".glance", box), input = $(".gl-find input", box), hits = $(".gl-hits", box);

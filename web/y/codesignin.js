@@ -236,7 +236,8 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
   };
   // a remote's arrows move between the buttons (TV browsers and their launchers don't all do that themselves)
   box.addEventListener("keydown", (e) => {
-    const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+    const left = document.documentElement.dir === "rtl" ? 1 : -1;   // right to left the buttons run the other way
+    const step = { ArrowUp: -1, ArrowLeft: left, ArrowDown: 1, ArrowRight: -left }[e.key];
     if (!step) return;
     const bs = [...box.querySelectorAll("button:not([disabled])")];
     const i = bs.indexOf(document.activeElement);
