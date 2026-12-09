@@ -498,8 +498,10 @@ cổng 80 và 443 phải mở.
 
 ### Điện thoại, máy tính bảng và TV
 
-- **Điện thoại và máy tính bảng:** mở địa chỉ trong trình duyệt và chọn *Add to Home Screen*; nó
-  mở toàn màn hình như một ứng dụng.
+- **Điện thoại và máy tính bảng:** mở địa chỉ trong trình duyệt và chọn *Add to Home Screen* (*Install*
+  trong Chrome); nó mở toàn màn hình như một ứng dụng. Cài đặt cần HTTPS: một tên miền hoặc sslip.io,
+  hoặc Tailscale serve. Với HTTP thường như `http://192.168.1.10:8080`, Chrome chỉ tạo một lối tắt mở
+  trong một tab trình duyệt.
 - **TV:** trình duyệt của TV hoạt động với điều khiển từ xa. Video cũng có thể được gửi từ điện thoại lên một TV
   đang mở TubeHaus (*Cast* trong trình phát).
 - **Các ứng dụng TubeHaus** (Android, Windows, macOS, Linux, iPad) không cần máy chủ này chút nào: chúng
@@ -920,7 +922,7 @@ Không. Không có telemetry. Các yêu cầu ra ngoài duy nhất là YouTube (
 <details>
 <summary><b>Điện thoại và TV kết nối thế nào?</b></summary>
 
-Nó là một ứng dụng web: mở địa chỉ của bạn trong trình duyệt, hoặc dùng "Add to Home Screen" để cài nó như một ứng dụng. Trình duyệt TV nhận một chế độ TV với điều hướng bằng điều khiển từ xa. Hoặc dùng [các ứng dụng TubeHaus](#tải-ứng-dụng), độc lập hoặc kết nối tới máy chủ của bạn.
+Nó là một ứng dụng web: mở địa chỉ của bạn trong trình duyệt, hoặc dùng "Add to Home Screen" để cài nó như một ứng dụng (cần HTTPS; với HTTP thường thì chỉ là một lối tắt). Trình duyệt TV nhận một chế độ TV với điều hướng bằng điều khiển từ xa. Hoặc dùng [các ứng dụng TubeHaus](#tải-ứng-dụng), độc lập hoặc kết nối tới máy chủ của bạn.
 
 </details>
 
