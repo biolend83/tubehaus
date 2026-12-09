@@ -152,7 +152,10 @@ fun WatchScreen(app: AppState) {
                     val sorts = pb.details?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
                     var sorted by remember(token) { mutableStateOf(token) }
                     val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+                    // a scroll bar on each of the two columns (#371)
+                    val mainList = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LazyColumn(Modifier.weight(1f).let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
+                        contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
                         // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
                         // with the player's buttons below the bottom edge (#327)
                         if (!theater) item { Box(Modifier.clip(Round(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
@@ -200,7 +203,12 @@ fun WatchScreen(app: AppState) {
                             shown == "comments" && token != null -> Comments(app, token)
                             shown == "details" -> LazyColumn(Modifier.fillMaxSize()) { item { Info(app, v) } }
                             shown == "transcript" -> TranscriptPanel(app, if (tabs.size == 1) ({ transcriptOpen = false }) else null)
-                            else -> LazyColumn(Modifier.fillMaxSize()) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                            else -> {
+                                val sideList = androidx.compose.foundation.lazy.rememberLazyListState()
+                                val bar = !app.platform.touch
+                                LazyColumn(Modifier.fillMaxSize().let { if (bar) it.scrollBar(sideList) else it }, state = sideList,
+                                    contentPadding = PaddingValues(end = if (bar) BAR_ROOM else 0.dp)) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                            }
                         }
                     }
                 }
