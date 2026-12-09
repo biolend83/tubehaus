@@ -83,11 +83,14 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     }
 
     private val p get() = target.value
-    override fun load(s: Stream, o: PlayOptions) = p.load(s, o)
+    /** counts the speeds set (and the videos loaded at their start speed), so a quick run of < and > knows when something else set a speed */
+    var speedSets = 0L
+        private set
+    override fun load(s: Stream, o: PlayOptions) { speedSets++; p.load(s, o) }
     override fun play() = p.play()
     override fun pause() = p.pause()
     override fun seekTo(ms: Long) = p.seekTo(ms)
-    override fun setSpeed(x: Float) = p.setSpeed(x)
+    override fun setSpeed(x: Float) { speedSets++; p.setSpeed(x) }
     override fun setHeight(h: Int) = p.setHeight(h)
     override fun plays(f: app.tubehaus.engine.Format) = p.plays(f)
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)
