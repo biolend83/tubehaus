@@ -59,22 +59,22 @@ private val LOOKS = listOf(
  */
 @Composable
 fun PlayerExtras(app: AppState, st: PlayerState, iconSize: Int = 26) {
-    playerExtraButtons(app, st, iconSize).forEach { it() }
+    playerExtraButtons(app, st, iconSize).forEach { androidx.compose.runtime.key(it.key) { it.content() } }
 }
 
 /** the same buttons one by one, so a narrow bar can move them into its ⋮ menu one at a time */
 @Composable
-fun playerExtraButtons(app: AppState, st: PlayerState, iconSize: Int = 26): List<@Composable () -> Unit> {
+fun playerExtraButtons(app: AppState, st: PlayerState, iconSize: Int = 26): List<BarItem> {
     if (app.platform.tv || app.casting.link != null) return emptyList()
     val set by app.store.settings.state.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
     val p = app.player
     return buildList {
         // speed: phones have it in the settings sheet and under a held finger already
-        if (set.btnSpeed && !app.platform.touch) add { SpeedButton(app, st) }
-        if (set.btnShot && p.canScreenshot) add { ShotButton(app, iconSize) }
-        if (set.btnPicture && p.canPicture) add { PictureButton(app, set.picture, iconSize, accent) }
-        if (set.btnBoost && p.canBoost) add { BoostButton(app, iconSize, accent) }
+        if (set.btnSpeed && !app.platform.touch) add(BarItem("speed") { SpeedButton(app, st) })
+        if (set.btnShot && p.canScreenshot) add(BarItem("shot") { ShotButton(app, iconSize) })
+        if (set.btnPicture && p.canPicture) add(BarItem("picture") { PictureButton(app, set.picture, iconSize, accent) })
+        if (set.btnBoost && p.canBoost) add(BarItem("boost") { BoostButton(app, iconSize, accent) })
     }
 }
 
