@@ -14,6 +14,6 @@
   "shortcuts": [
     { "name": "Subscriptions", "url": "/feed/subscriptions" },
     { "name": "History", "url": "/feed/history" },
-    { "name": "나중에 볼 동영상", "url": "/playlist?list=WL" }
+    { "name": "Watch later", "url": "/playlist?list=WL" }
   ]
 }
