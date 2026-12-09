@@ -946,6 +946,12 @@ export async function shorts(page, m, alive) {
       if (cur?.id === id) cur.info = f;
       if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
       if (f.title) W.v.title = f.title;
+      // the player too, and the lock screen: it started with the title the video was uploaded with
+      if (f.title && player.info?.videoId === id && player.info.title !== f.title) {
+        player.info.title = f.title;
+        player.q(".ytp-title").textContent = f.title;
+        player.mediaSession();
+      }
       fill(f);
     }, () => { });
     s.querySelector(".like").classList.toggle("on", inList("likes", id));

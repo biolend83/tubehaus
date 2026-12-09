@@ -18,7 +18,9 @@ def _video_json(vid):
         # the streams are the same in every language (?hl=): any full copy will do, the newest. Else the quick one
         # (?fast=1, the same streams without the watch page), so the player's list of qualities doesn't wait for
         # YouTube's watch page when the player started on the quick answer
-        hits = [("fast=1" not in k, h) for k, h in vid_cache.items() if k.split("?")[0] == key and now - h[0] < VID_STALE]
+        # (not an answer cut down to some ?fields=: it may have no streams at all)
+        hits = [("fast=1" not in k, h) for k, h in vid_cache.items()
+                if k.split("?")[0] == key and "fields" not in urllib.parse.parse_qs(urllib.parse.urlsplit(k).query) and now - h[0] < VID_STALE]
         hit = max(hits, key=lambda x: (x[0], x[1][0]), default=(False, None))[1]
     code, body = (hit[1], hit[2]) if hit else vid_fetch_once(key)
     if code != 200:

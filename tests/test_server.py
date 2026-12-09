@@ -179,6 +179,12 @@ class StreamsFromQuickAnswer(unittest.TestCase):
         self.put("?hl=en&fast=1", 0, partial=True)
         self.assertTrue(ts._video_json(self.vid)["partial"])
 
+    def test_answer_cut_to_fields_is_not_used(self):
+        # ?fields= keeps only some keys: the streams may be gone, so the streams are asked for again
+        self.put("?fast=1&fields=videoId%2Ctitle", 0, partial=True)
+        ts.vid_fetch_once = lambda key: (200, json.dumps(dict(videoId=self.vid, fetched=True)).encode())
+        self.assertTrue(ts._video_json(self.vid)["fetched"])
+
 
 class Loudness(unittest.TestCase):
     def test_perceptual_over_target(self):
