@@ -4,7 +4,7 @@
 
 TubeHaus는 모두에게 무료이고 잠긴 기능이 없어요. 후원자 분들이 TubeHaus를 이어가게 해 주세요. 후원자는 **새 버전을 먼저 써 보고**, **매달 개발 소식을 받고**, **바로 여기에 이름이 올라가요**.
 
-**후원자:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · 이름 없이 후원해 주신 분들 &nbsp;·&nbsp; [전체 명단](SUPPORTERS.md)
+**후원자:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · **SkyfaR** · **billi379b** · 이름 없이 후원해 주신 분들 &nbsp;·&nbsp; [전체 명단](SUPPORTERS.md)
 
 [![Ko-fi에서 TubeHaus 후원하기](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
 

@@ -25,4 +25,6 @@ Names are added only with your OK: leave your name public on Ko-fi, or say in yo
 - Frieder
 - RedScho
 - Jhvn T
+- SkyfaR
+- billi379b
 - and everyone who gave anonymously
