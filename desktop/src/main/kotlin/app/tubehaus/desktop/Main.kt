@@ -513,7 +513,10 @@ private fun startApp() {
                 val top = f.isAlwaysOnTop
                 f.isAlwaysOnTop = true
                 f.toFront()
-                f.requestFocus()
+                // the keyboard to the page inside, not to the frame: with the frame itself holding it, every
+                // key (the player's too) did nothing until a click. A window that has it already gives it
+                // back to the page by itself
+                if (!f.isFocused) (f.mostRecentFocusOwner ?: f).requestFocus()
                 f.isAlwaysOnTop = top
             }
         }
