@@ -449,7 +449,6 @@ private fun SettingsRows(
             SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
         }
         // ------------------------------------------------------------------ player
-        val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
             androidx.compose.foundation.layout.Column {
             Toggle(tr("Pause when leaving the video page"), tr("No mini player: the video pauses"), s.leaveVideo == 1) { b -> set { it.copy(leaveVideo = if (b) 1 else 0) } }
@@ -459,8 +458,11 @@ private fun SettingsRows(
         r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
             SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
         }
+        // the speeds the player offers (#367): its slider and chips, on a TV its list (with a speed set before, too)
         r.row("player", tr("Default speed") + " speed") {
-            Choice(tr("Default speed"), if (s.speed == 1f) tr("Normal") else "${s.speed}x", speeds.map { "$it" to if (it == 1f) tr("Normal") else "${it}x" }) { c -> set { it.copy(speed = c.toFloat()) } }
+            val now = if (s.speed == 1f) tr("Normal") else speedText(s.speed)
+            if (app.platform.tv) Choice(tr("Default speed"), now, (SPEEDS + s.speed).distinct().sorted().map { "$it" to if (it == 1f) tr("Normal") else speedText(it) }) { c -> set { it.copy(speed = c.toFloat()) } }
+            else SItem(tr("Default speed"), now) { dialog = "speed" }
         }
         r.row("player", tr("Remember the speed for each channel") + " speed") {
             Toggle(tr("Remember the speed for each channel"), tr("A speed you pick while watching is kept for that channel's videos"), s.speedPerChannel) { b -> set { it.copy(speedPerChannel = b) } }
@@ -965,6 +967,12 @@ private fun SettingsRows(
             confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
         )
         "server" -> ServerDialog(app) { dialog = null }
+        "speed" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Default speed")) },
+            text = { Column { SpeedPicker(s.speed) { x -> set { it.copy(speed = x) } } } },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Done")) } },
+        )
         "clear" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Clear all watch history?")) },

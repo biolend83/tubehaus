@@ -19,6 +19,7 @@ import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
 import app.tubehaus.rec.Learn
 import app.tubehaus.data.SongMeta
+import app.tubehaus.data.Settings
 import app.tubehaus.engine.Music
 import app.tubehaus.engine.Song
 import kotlinx.coroutines.Job
@@ -135,6 +136,8 @@ class Playback(private val app: AppState) {
     /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
     var soundOnly by mutableStateOf(false)
         private set
+    /** the speed picked in the player for the video playing: it keeps it when it plays again (#367) */
+    private var picked: SpeedPick? = null
 
     /** A-B repeat: the part between [abA] and [abB] (ms) plays over and over; -1 when not set */
     var abA by mutableStateOf(-1L)
@@ -359,6 +362,8 @@ class Playback(private val app: AppState) {
         mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
         countedStart = false
+        // another video starts at its own speed; the same one again keeps the one picked for it
+        if (picked?.id != v.id) picked = null
         video = v
         // a queue made by hand (#59) keeps going when another video is opened on the way, and as it plays;
         // a playlist's list replaces it
@@ -504,7 +509,7 @@ class Playback(private val app: AppState) {
                 startMs = (startSec ?: 0) * 1000,
                 maxHeight = cap,
                 autoplay = autoplay,
-                speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
+                speed = if (music) 1f else startSpeed(set, video?.channelId.orEmpty().ifEmpty { s.channelId }, video?.id ?: s.id, picked),
                 audioOnly = (music && set.musicAudioOnly && !withVideo) || (!music && soundOnly),
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
                 audioQuality = set.audioQuality,
@@ -622,6 +627,7 @@ class Playback(private val app: AppState) {
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
+        picked = null
         emitControls()
     }
 
@@ -647,22 +653,15 @@ class Playback(private val app: AppState) {
     }
 
     // ------------------------------------------------------------------ speed per channel
-    /** the speed this channel's videos start at: the one you chose for it, else your usual speed */
-    fun speedFor(channelId: String): Float {
-        val set = store.settings.value
-        return set.channelSpeed[channelId] ?: set.speed
-    }
-
-    /** the speed picked in the player: kept for this channel (or for everything, by Settings) */
+    /** the speed picked in the player: for this video, and kept for its channel when Settings says so;
+     *  the Default speed changes only in Settings (#367) */
     fun setSpeed(x: Float) {
         player.setSpeed(x)
         if (music) return
-        val cid = video?.channelId.orEmpty()
-        store.settings.update { set ->
-            if (set.speedPerChannel && cid.isNotEmpty()) {
-                set.copy(channelSpeed = if (x == set.speed) set.channelSpeed - cid else set.channelSpeed + (cid to x))
-            } else set.copy(speed = x)
-        }
+        val v = video
+        picked = speedPick(v, player.state.value.videoId, x) ?: return
+        val cid = v?.channelId.orEmpty()
+        store.settings.update { keepSpeedPick(it, cid, x) }
     }
 
     // ------------------------------------------------------------------ A-B repeat
@@ -913,6 +912,27 @@ internal fun shouldSavePlaybackPosition(
     }
     return true
 }
+
+/** a speed picked in the player for the video [id] */
+internal data class SpeedPick(val id: String, val speed: Float)
+
+/** a speed [x] picked while [v] is open and [playingId] plays: for [v], or nothing while [v] still loads
+ *  and the last video plays on (#367) */
+internal fun speedPick(v: Video?, playingId: String?, x: Float): SpeedPick? =
+    v?.takeIf { it.id == playingId }?.let { SpeedPick(it.id, x) }
+
+/** Settings after a speed [x] is picked for a video of [channelId] ("" when not known yet): kept for the channel
+ *  when Settings says so (none when it's the Default speed), else for that video only (#367) */
+internal fun keepSpeedPick(set: Settings, channelId: String, x: Float): Settings =
+    if (!set.speedPerChannel || channelId.isEmpty()) set
+    else set.copy(channelSpeed = if (x == set.speed) set.channelSpeed - channelId else set.channelSpeed + (channelId to x))
+
+/** the speed the video [id] of [channelId] starts at: the one [picked] for it (played again), else the one
+ *  chosen for its channel (when Settings keeps them), else the Default speed */
+internal fun startSpeed(set: Settings, channelId: String, id: String, picked: SpeedPick?): Float =
+    picked?.takeIf { it.id == id }?.speed
+        ?: set.channelSpeed[channelId]?.takeIf { set.speedPerChannel }
+        ?: set.speed
 
 /** the quality cap [q] (1080 for 1080p; 0: none) as a frame height for [s]: a quality names a picture's short
  *  side, so a vertical one (a Short at 1080p is 1080x1920) may be as tall as its shape makes it */
