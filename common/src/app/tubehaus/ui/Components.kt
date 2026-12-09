@@ -245,6 +245,9 @@ internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
         val job = scope.launch {
             delay(HOVER_WAIT_MS)
             val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
+            // only a video that's there to watch: an upcoming stream or premiere (live, no length, no formats yet)
+            // left the preview player hanging, and with it the whole window (#362)
+            if (s.live || s.lengthSec <= 0 || s.video.isEmpty()) return@launch
             val set = app.store.settings.value
             pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
         }
