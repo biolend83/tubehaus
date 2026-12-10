@@ -282,7 +282,8 @@ def ytlib_post(path, b):
         elif path.endswith("/yt/pl/del"):
             d["playlists"].pop(str(b.get("id")), None)
         elif path.endswith("/yt/pl/move"):          # the apps reorder a playlist one video at a time
-            pl = d["playlists"].get(str(b.get("id")))
+            # Watch later is put in order the same way
+            pl = {"items": d["wl"]} if b.get("id") == "wl" else d["playlists"].get(str(b.get("id")))
             if not pl:
                 return 404, {"error": "Playlist not found"}
             try:
@@ -292,8 +293,9 @@ def ytlib_post(path, b):
             if not (0 <= i < len(pl["items"]) and 0 <= j < len(pl["items"])):
                 return 400, {"error": "bad position"}
             pl["items"].insert(j, pl["items"].pop(i))
-            pl["updated"] = now
-            res["playlist"] = _pl_summary(pl)
+            if b.get("id") != "wl":
+                pl["updated"] = now
+                res["playlist"] = _pl_summary(pl)
         elif path.endswith("/yt/pl/rename"):
             pl = d["playlists"].get(str(b.get("id")))
             if not pl:
