@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -263,7 +265,9 @@ private suspend fun smartWanted(app: AppState): List<Video> {
     val n = app.store.settings.value.smartCount.coerceIn(1, 50)
     val watched = lib.hist.mapTo(HashSet()) { it.id }
     val out = LinkedHashMap<String, Video>()
-    for (m in lib.wl) {
+    // Watch later, or the playlist chosen instead (back to Watch later if that playlist is gone)
+    val list = app.store.settings.value.smartList.takeIf { it != "wl" }?.let { lib.playlists[it]?.items } ?: lib.wl
+    for (m in list) {
         if (out.size >= n) break
         val v = m.video()
         if (v.live || watchedToEnd(lib.pos[v.id])) continue
@@ -349,6 +353,19 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
             })
         }
         if (s.smartDownloads) {
+            // which list it keeps ready: Watch later or one of your playlists
+            val lib by app.store.lib.state.collectAsState()
+            val lists = listOf("wl" to tr("Watch later")) + lib.playlists.entries.filter { !it.value.music }.map { it.key to it.value.title }
+            if (lists.size > 1) {
+                Text(tr("Which list"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                val cur = s.smartList.takeIf { k -> lists.any { it.first == k } } ?: "wl"
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((k, title) in lists) Chip(cur == k, {
+                        app.store.settings.update { it.copy(smartList = k) }
+                        app.scope.launchSmart(app)
+                    }, title)
+                }
+            }
             Text(tr("How many videos"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (n in SMART_COUNTS) Chip(s.smartCount == n, {

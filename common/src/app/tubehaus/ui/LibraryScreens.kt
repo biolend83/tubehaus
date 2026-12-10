@@ -932,9 +932,19 @@ fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
 /** files picked to import, read but not added yet: [from] their names, [lines] what they hold; [answer] adds them or not */
 class ImportAsk(val from: String, val lines: List<String>, val answer: (Boolean) -> Unit)
 
+/** a whole Google Takeout folder at once: every file in it that TubeHaus can use, each known by the folder it sits in */
+fun importTakeoutFolder(app: AppState) = app.platform.openFolderFiles { files ->
+    if (files.isEmpty()) return@openFolderFiles
+    importRead(app, files, "folder") {}
+}
+
 private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
-    app.platform.openTextFiles { files ->
-        if (files.isEmpty()) return@openTextFiles done(false)
+    app.platform.openTextFiles { files -> importRead(app, files, takeout, done) }
+}
+
+private fun importRead(app: AppState, files: List<Pair<String, String>>, takeout: String?, done: (Boolean) -> Unit) {
+    run {
+        if (files.isEmpty()) return done(false)
         // read and merged away from the screen's thread: a big watch history (20,000 entries) froze the app
         // until Android closed it
         app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -945,7 +955,11 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
         for ((name, text) in files) {
             // a taste profile someone exported lands next to the other profiles
             if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
-            val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
+            val p = when (takeout) {
+                null -> Transfer.parse(text, name)
+                "folder" -> Transfer.takeoutFile(name, text)
+                else -> Transfer.takeout(takeout, text, name)
+            }
             if (p.videosNotSubs) videosNotSubs = true
             if (p.format == null || p.empty) continue
             found += name to p
@@ -971,7 +985,7 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
             },
             all.sumOf { it.songs.size }.takeIf { it > 0 }?.let { tr("Songs") + ": " + n(it) },
         )
-        val from = found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
+        val from = if (takeout == "folder") "Google Takeout" else found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
         app.importAsk = ImportAsk(from, lines) { yes ->
             app.importAsk = null
             if (!yes) return@ImportAsk done(profile)

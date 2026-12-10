@@ -172,6 +172,26 @@ class DesktopPlatform : Platform {
         done(runCatching { File(d.directory, f).readText() }.getOrNull())
     }
 
+    // a whole Google Takeout: its folder, or the .zip Google hands out as it is
+    override val canOpenFolderFiles: Boolean get() = !tv
+    override fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) {
+        val ch = javax.swing.JFileChooser(File(home, "Downloads")).apply {
+            fileSelectionMode = javax.swing.JFileChooser.FILES_AND_DIRECTORIES
+            dialogTitle = "Google Takeout"
+        }
+        if (ch.showOpenDialog(frame) != javax.swing.JFileChooser.APPROVE_OPTION) return done(emptyList())
+        val picked = ch.selectedFile ?: return done(emptyList())
+        fun wanted(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("csv", "json", "html")
+        val files = runCatching {
+            if (picked.isFile && picked.name.endsWith(".zip", true)) java.util.zip.ZipFile(picked).use { z ->
+                z.entries().asSequence().filter { !it.isDirectory && wanted(it.name) }.take(2000)
+                    .map { e -> e.name to z.getInputStream(e).bufferedReader().readText() }.toList()
+            } else picked.walkTopDown().maxDepth(8).filter { it.isFile && wanted(it.name) }.take(2000)
+                .map { f -> f.relativeTo(picked).path to f.readText() }.toList()
+        }.getOrDefault(emptyList())
+        done(files)
+    }
+
     override fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
         val d = FileDialog(frame, "Open", FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }
         done(d.files.mapNotNull { f -> runCatching { f.name to f.readText() }.getOrNull() })

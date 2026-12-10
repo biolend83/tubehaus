@@ -93,6 +93,7 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var started = false
+    private var empty = 0
 
     suspend fun load() {
         if (loading) return
@@ -113,7 +114,10 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
             val p = more(t)
             val have = items.map(::idOf).toHashSet()
             items.addAll(p.items.filter { idOf(it) !in have })
-            next = p.next.takeIf { it != t && p.items.isNotEmpty() }
+            // a page with nothing on it but the way on (YouTube's comments do this now and then) doesn't end the
+            // list; three in a row do, so a list that only ever answers with empty pages can't go round forever
+            empty = if (p.items.isEmpty()) empty + 1 else 0
+            next = p.next.takeIf { it != t && empty < 3 }
         } catch (e: Exception) {
             // the list ends here, but the page can be asked for again ([retry])
             failed = t; next = null

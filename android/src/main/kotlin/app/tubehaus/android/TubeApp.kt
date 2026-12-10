@@ -205,6 +205,8 @@ class AndroidPlatform(private val app: Application) : Platform {
         activity?.openTextFile(done) ?: done(null)
     }
 
+    override val canOpenFolderFiles: Boolean get() = !isTv
+    override fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) { activity?.openFolderFiles(done) ?: done(emptyList()) }
     override fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
         activity?.openTextFiles(done) ?: done(emptyList())
     }

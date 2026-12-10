@@ -222,6 +222,8 @@ data class Settings(
     /** keep Watch later and new subscription videos downloaded, [smartCount] of them */
     val smartDownloads: Boolean = false,
     val smartCount: Int = 5,
+    /** the list smart downloads keeps ready: "wl" (Watch later) or one of your playlists' ids (Discord) */
+    val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
     val smartIds: List<String> = emptyList(),
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */

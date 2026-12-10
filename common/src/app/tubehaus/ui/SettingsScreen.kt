@@ -988,6 +988,11 @@ private fun SettingsRows(
             text = {
                 // the files Takeout makes (YouTube and YouTube Music), with the English names; in other languages they're named alike
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    // the whole Takeout at once, each file known by its folder (Discord)
+                    if (app.platform.canOpenFolderFiles) Column(Modifier.fillMaxWidth().clickable { dialog = null; importTakeoutFolder(app) }.padding(vertical = 10.dp)) {
+                        Text(tr("Whole Takeout folder"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Pick the Takeout folder: subscriptions, history and playlists in it all come in"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     for ((kind, label, file) in listOf(
                         Triple("subs", tr("Subscriptions"), "subscriptions.csv"),
                         Triple("history", tr("History"), "watch-history.html / .json"),

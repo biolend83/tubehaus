@@ -73,6 +73,9 @@ interface Platform {
     fun openTextFile(done: (String?) -> Unit)
     /** lets the user pick one file or several; calls [done] with each one's name and text (none when cancelled) */
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) = openTextFile { t -> done(if (t == null) emptyList() else listOf("" to t)) }
+    /** a folder picked (a Google Takeout): its .csv, .json and .html files, in its folders too, as (path under it, text) */
+    val canOpenFolderFiles: Boolean get() = false
+    fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) { done(emptyList()) }
     fun setFullscreen(on: Boolean)
     /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
     fun fullscreenPortrait(portrait: Boolean) {}

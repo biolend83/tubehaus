@@ -126,6 +126,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** a whole Takeout folder: what to tell with its files once it is picked */
+    private var pendingTree: ((List<Pair<String, String>>) -> Unit)? = null
+    private val treeOpener = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val done = pendingTree ?: return@registerForActivityResult
+        pendingTree = null
+        if (uri == null) return@registerForActivityResult done(emptyList())
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val files = runCatching { treeFiles(uri) }.onFailure { android.util.Log.w("TubeHaus", "takeout folder", it) }.getOrDefault(emptyList())
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(files) }
+        }
+    }
+
+    /** the .csv, .json and .html files under a picked folder (its folders too), as (path under it, text); through the picker's own access, no storage permission */
+    private fun treeFiles(tree: android.net.Uri): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        fun walk(docId: String, path: String, depth: Int) {
+            if (depth > 8 || out.size > 2000) return
+            val kids = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            val cols = arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME, android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val rows = ArrayList<Triple<String, String, String>>()
+            contentResolver.query(kids, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) rows += Triple(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: "")
+            }
+            for ((id, name, mime) in rows) {
+                val p = if (path.isEmpty()) name else "$path/$name"
+                if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) walk(id, p, depth + 1)
+                else if (name.substringAfterLast('.', "").lowercase() in setOf("csv", "json", "html"))
+                    out += p to (runCatching { readText(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)) }.getOrNull() ?: "")
+            }
+        }
+        walk(android.provider.DocumentsContract.getTreeDocumentId(tree), "", 0)
+        return out
+    }
+
+    fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) {
+        pendingTree = done
+        runCatching { treeOpener.launch(null) }.onFailure { pendingTree = null; done(emptyList()) }
+    }
+
     /**
      * A picked file as text. Takeout's watch history (an HTML page that can be hundreds of MB) is read a
      * piece at a time with only its video entries kept, so it fits in a phone's memory (#110).

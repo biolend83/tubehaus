@@ -3,6 +3,7 @@ package app.tubehaus.ui
 import app.tubehaus.engine.Dislikes
 import app.tubehaus.engine.Details
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
@@ -177,16 +178,24 @@ fun WatchScreen(app: AppState) {
                             if (cp.items.isEmpty() && cp.loading) items(4) { BoneComment() }
                             if (cp.items.isEmpty() && cp.started && !cp.loading) item { Empty(tr("No comments")) }
                             items(cp.items, key = { "c" + it.id }) { CommentView(app, it) }
+                            // keyed on the token too: a page that brought nothing new still asks for the one after (Discord: the
+                            // comments stopped early); a page that failed offers to try again instead of ending them
                             if (cp.next != null) item("cmore") {
-                                LaunchedEffect(cp.items.size) { cp.loadMore() }
+                                LaunchedEffect(cp.items.size, cp.next) { cp.loadMore() }
                                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                            } else if (cp.failed != null) item("cretry") {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    TextButton(onClick = { cp.retry() }) { Text(tr("Try again")) }
+                                }
                             }
                         }
                     }
                 }
                 val tabs = buildList {
                     if (hasRelated) add("next" to tr("Up next"))
-                    if (token != null && !deskComments) add("comments" to tr("Comments"))
+                    // with the count, as the phone's panel has it (Discord: a tablet never showed it)
+                    if (token != null && !deskComments) add("comments" to (pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty()
+                        .takeIf { it.isNotEmpty() && !set.calm }?.let { tr("Comments") + " " + it } ?: tr("Comments")))
                     if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it
