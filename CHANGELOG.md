@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.8.0 — 2026-12-10
+
+### Added
+- **Incognito:** watch without adding to history or recommendations; **live time shift** to rewind a live stream; a **frame-rate choice** in the player
+- **Search suggestions** as full rows; **Play all** on a channel
+- **Web in Arabic**, right to left with the player left to right (#398); the web app opens in the browser's language without the Korean shell first (#393)
+- **Default speed** setting; a speed picked while watching is for that video only (#367)
+- **Watch later** can be reordered from the apps
+- **LXC and Proxmox** install scripts (#238); docs for the full-server backup, the apps' server playback, and the home Compose doctor through the server's proxy (#419)
+
+### Fixed
+- **Shorts start sooner**, and video chunks reuse connections (#394); YouTube's answers are freed once a video's full answer is cached (#405); the web app does no work while idle (#403)
+- **Video titles** in the asked language, as YouTube shows them (#384)
+- **HLS/DASH** falls back to DRC audio when there is no other copy (#357)
+- **TV web:** the remote reaches every setting (#381)
+- **Web player:** an interrupted play() no longer starts muted (#366); full titles on up to three lines (#396)
+- **Takeout import:** Arabic file names (#363); the manifest loads behind basic auth (#406)
+- The Termux script's quoting; no menu on hold for 2x
+
 ## v2.7.0 — 2026-12-06
 
 ### Added
