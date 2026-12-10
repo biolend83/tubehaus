@@ -494,13 +494,17 @@ class Store(dir: Path) {
     }
 
     fun movePlaylistItem(id: String, from: Int, to: Int) {
-        val n = lib.value.playlists[id]?.items?.size ?: return
+        val n = (if (id == "wl") lib.value.wl.size else lib.value.playlists[id]?.items?.size) ?: return
         if (from !in 0 until n || to !in 0 until n) return
         moveHere(id, from, to)
         push("/yt/pl/move") { put("id", id); put("from", from); put("to", to) }
     }
 
     private fun moveHere(id: String, from: Int, to: Int) = lib.update { l ->
+        // Watch later in your own order too (Discord)
+        if (id == "wl") return@update l.wl.toMutableList().let { w ->
+            if (from !in w.indices || to !in w.indices) l else { w.add(to, w.removeAt(from)); l.copy(wl = w) }
+        }
         val pl = l.playlists[id] ?: return@update l
         val items = pl.items.toMutableList()
         if (from !in items.indices || to !in items.indices) return@update l

@@ -115,8 +115,9 @@ fun WatchScreen(app: AppState) {
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
-        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it
-        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated
+        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it,
+        // and with Settings' "Beside the video: Comments" they're a tab there, shown first (Discord: it did nothing here)
+        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated && set.sideTab != "comments"
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false

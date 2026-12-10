@@ -138,7 +138,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
             val scope = rememberCoroutineScope()
-            val pager = rememberPager(Triple(id, tab, query), {
+            val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
             }, { YouTube.browseMore(it) })
@@ -146,7 +146,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
-                pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() },
+                pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() },
                 rows = kind in ROW_TABS,
                 header = {
                     Column {

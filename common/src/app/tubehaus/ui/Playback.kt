@@ -168,6 +168,8 @@ class Playback(private val app: AppState) {
     var stretch by mutableStateOf(false)
     /** full screen: the picture forced into this shape (16:9, 4:3, as VLC offers); 0 = the video's own */
     var aspect by mutableStateOf(0f)
+    /** the picture chosen in full screen for this video: back in full screen it comes back; a new video starts from Settings' */
+    var fitFor: Pair<String, String>? = null
     /** the player's "Dim screen": 0 off, else how dark a black veil over the app is (1 = the screen looks off) */
     var dim by mutableStateOf(0f)
     /** the sleep timer: when it pauses (epoch ms), [END] for the end of this video, 0 when off */

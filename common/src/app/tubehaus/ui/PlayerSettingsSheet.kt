@@ -233,9 +233,9 @@ private val CAPTION_LANGS = (LANGS + listOf(
 
 private fun langName(code: String) = CAPTION_LANGS.firstOrNull { it.first == code }?.second ?: code
 
-private val FITS = listOf("fit" to "Best fit", "zoom" to "Zoom to fill", "stretch" to "Stretch to fill", "16:9" to "16:9", "4:3" to "4:3")
+internal val FITS = listOf("fit" to "Best fit", "zoom" to "Zoom to fill", "stretch" to "Stretch to fill", "16:9" to "16:9", "4:3" to "4:3")
 
-private fun fitKey(pb: Playback) = when {
+internal fun fitKey(pb: Playback) = when {
     pb.aspect > 0f -> if (pb.aspect > 1.5f) "16:9" else "4:3"
     pb.stretch -> "stretch"
     pb.fillScreen -> "zoom"
@@ -245,7 +245,8 @@ private fun fitKey(pb: Playback) = when {
 @Composable
 private fun fitName(pb: Playback) = tr(FITS.first { it.first == fitKey(pb) }.second)
 
-private fun setFit(pb: Playback, key: String) {
+internal fun setFit(pb: Playback, key: String, remember: Boolean = true) {
+    if (remember) pb.video?.id?.let { pb.fitFor = it to key }
     pb.fillScreen = key == "zoom"
     pb.stretch = key == "stretch"
     pb.aspect = when (key) { "16:9" -> 16f / 9f; "4:3" -> 4f / 3f; else -> 0f }

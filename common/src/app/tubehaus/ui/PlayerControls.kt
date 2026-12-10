@@ -395,7 +395,11 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         // full screen on a phone: two fingers spread fill the screen with the picture, pinched fit it back
         val pbz = app.playback
         // off when full screen ends; by the app's state, not this player's: the page's own player under the full-screen one is never full screen
-        LaunchedEffect(app.fullscreen) { if (!app.fullscreen) { pbz.fillScreen = false; pbz.stretch = false; pbz.aspect = 0f } }
+        // full screen starts with the picture last chosen for this video in full screen, else Settings' (a new video too)
+        LaunchedEffect(app.fullscreen, pbz.video?.id) {
+            if (!app.fullscreen) { pbz.fillScreen = false; pbz.stretch = false; pbz.aspect = 0f }
+            else setFit(pbz, pbz.fitFor?.takeIf { it.first == pbz.video?.id }?.second ?: app.store.settings.value.fitDefault, remember = false)
+        }
         LaunchedEffect(pbz.fillScreen) { player.setZoom(pbz.fillScreen) }
         LaunchedEffect(pbz.stretch) { player.setStretch(pbz.stretch) }
         LaunchedEffect(pbz.aspect) { player.setAspect(pbz.aspect) }
@@ -418,7 +422,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                                 if (!decided && (scale > 1.12f || scale < 0.88f)) {
                                     decided = true
                                     val want = scale > 1f
-                                    if (want != pbz.fillScreen) { pbz.fillScreen = want; zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
+                                    if (want != pbz.fillScreen) { setFit(pbz, if (want) "zoom" else "fit"); zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
                                 }
                             }
                         } while (e.changes.any { it.pressed })
@@ -759,6 +763,14 @@ private fun TouchOverlay(
             if (app.platform.canPip && app.casting.link == null)
                 IconButton(onClick = { app.platform.startPip() }) { Icon(Sym.Pip.outline, tr("Picture in picture"), tint = Color.White) }
             CastButton(app) { poke() }
+            // full screen: one tap between fitting the picture and filling the screen (Settings' choice, else stretched)
+            if (fullscreen && app.platform.touch) {
+                val fit = fitKey(app.playback) == "fit"
+                IconButton(onClick = {
+                    val d = app.store.settings.value.fitDefault
+                    setFit(app.playback, if (fit) (if (d != "fit") d else "stretch") else "fit"); poke()
+                }) { Icon(if (fit) Sym.WidthWide.outline else Sym.WidthNormal.outline, tr(if (fit) "Fill screen" else "Best fit"), tint = Color.White) }
+            }
             CaptionsButton(app, st) { poke() }
             IconButton(onClick = openSettings) { Icon(Sym.Settings.outline, tr("Settings"), tint = Color.White) }
         }

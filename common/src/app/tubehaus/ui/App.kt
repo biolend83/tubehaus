@@ -658,9 +658,14 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     // hairline round it; the mini player above it has the same sides and colour, so the two read as one
     val apple = app.platform.name == "ios"
     val shape = Round(BAR_R)
-    Column(Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(start = BAR_SIDE, end = BAR_SIDE, top = 4.dp, bottom = 8.dp)) {
+    // Material's own bar: flat, full width, on the bottom edge, the open tab in a coloured pill
+    val m3 = !apple && app.store.settings.state.collectAsState().value.phoneBar == "m3"
+    Column(if (m3) Modifier.fillMaxWidth().background(c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)
+        else Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(start = BAR_SIDE, end = BAR_SIDE, top = 4.dp, bottom = 8.dp)) {
+        CompositionLocalProvider(LocalM3Bar provides m3) {
         Box(
-            Modifier.fillMaxWidth().height(if (apple) 58.dp else 62.dp)
+            if (m3) Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 4.dp)
+            else Modifier.fillMaxWidth().height(if (apple) 58.dp else 62.dp)
                 .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(shape).background(c.surfaceContainerHigh.copy(alpha = 0.97f))
                 .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), shape)
@@ -701,8 +706,12 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                 }
             }
         }
+        }
     }
 }
+
+/** the phone's bar is Material's flat one (Settings → Tab bar) */
+private val LocalM3Bar = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
  * One tab of the phone's bar. Pressed as in YouTube's app: a grey circle swells behind the icon, which
@@ -722,6 +731,8 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
     val apple = LocalPlatform.current.name == "ios"
     val pill by animateFloatAsState(if (sel) 1f else 0f,
         if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
+    val m3 = LocalM3Bar.current
+    val pillInk = if (m3) c.secondaryContainer else ink
     Column(
         Modifier.weight(1f).fillMaxHeight()
             .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = {
@@ -731,22 +742,22 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
     ) {
         // the open tab sits in a plain grey pill that grows in; pressing one shades it the same way
         Box(
-            Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
-                val a = maxOf(pill.coerceIn(0f, 1f) * 0.14f, shade)
+            Modifier.size(width = if (m3) 64.dp else 56.dp, height = 32.dp.takeIf { m3 } ?: 30.dp).drawBehind {
+                val a = if (m3) maxOf(pill.coerceIn(0f, 1f), shade) else maxOf(pill.coerceIn(0f, 1f) * 0.14f, shade)
                 if (a > 0.005f) {
                     val p = pill.coerceIn(0f, 1.1f)
-                    val w = size.width * (if (shade > pill * 0.14f) 1f else 0.7f + 0.3f * p)
-                    drawRoundRect(ink.copy(alpha = a), topLeft = Offset((size.width - w) / 2, 0f),
+                    val w = size.width * (if (shade > pill * (if (m3) 1f else 0.14f)) 1f else 0.7f + 0.3f * p)
+                    drawRoundRect((if (m3 && pill < 0.05f) ink else pillInk).copy(alpha = a.coerceAtMost(1f)), topLeft = Offset((size.width - w) / 2, 0f),
                         size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
                 }
             },
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
-                tint = if (sel) c.onSurface else c.onSurfaceVariant)
+                tint = if (sel) (if (m3) c.onSecondaryContainer else c.onSurface) else c.onSurfaceVariant)
         }
-        Text(t.label, fontSize = if (apple) 10.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
-            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else 3.dp, start = 2.dp, end = 2.dp))
+        Text(t.label, fontSize = if (apple) 10.sp else if (m3) 12.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
+            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else if (m3) 4.dp else 3.dp, start = 2.dp, end = 2.dp))
     }
 }
 

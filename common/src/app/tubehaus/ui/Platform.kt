@@ -128,6 +128,8 @@ interface Platform {
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
     /** desktop: shows a folder in the file manager */
     fun openFolder(path: String) {}
+    /** Android: a file saved or removed in a folder of the user's, told to the gallery and music apps (they see it at once) */
+    fun mediaChanged(path: String) {}
 
     /** Android: the system's VPN settings, where a VPN app can leave TubeHaus out (split tunnelling) */
     val canVpnSettings: Boolean get() = false

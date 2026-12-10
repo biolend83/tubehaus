@@ -103,6 +103,8 @@ data class Settings(
     val fpsPref: String = "",
     /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */
     val homeFocused: Boolean = false,
+    /** full screen's picture when it starts: "fit", "zoom", "stretch", "16:9", "4:3" (Discord: a default, not the menu each time) */
+    val fitDefault: String = "fit",
     val autoplay: Boolean = true,
     /** Next and Previous by a video's chapters (an album's tracks): Next twice within [chapterDoubleMs] goes on to the
      *  next video; Previous more than [chapterBackMs] into a chapter goes back to its start, nearer it to the one before */
@@ -281,6 +283,8 @@ data class Settings(
     val bufferMb: Int = 0,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",
+    /** phones: the tab bar floating as a capsule (""), or Material's, flat across the bottom edge ("m3", Discord) */
+    val phoneBar: String = "",
     /** phones: the search box at the bottom, within reach of a thumb */
     val searchAtBottom: Boolean = false,
     /** the desktop's theater mode: the video across the window, its details and the side panel under it (T) */

@@ -415,6 +415,10 @@ private fun SettingsRows(
         if (android) r.row("display", tr("Hide system bars")) {
             Toggle(tr("Hide system bars"), tr("Hide the status and navigation bars everywhere. Swipe from the edge to see them."), s.hideBars) { b -> set { it.copy(hideBars = b) } }
         }
+        if (app.platform.touch && app.platform.name != "ios") r.row("display", tr("Tab bar") + " navigation bottom material floating") {
+            Choice(tr("Tab bar"), tr(if (s.phoneBar == "m3") "Material" else "Floating"),
+                listOf("" to tr("Floating"), "m3" to tr("Material"))) { c -> set { it.copy(phoneBar = c) } }
+        }
         r.row("display", tr("Beside the video") + tr("Comments") + tr("Up next")) {
             Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
                 listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
@@ -459,6 +463,9 @@ private fun SettingsRows(
             SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
         }
         // the speeds the player offers (#367): its slider and chips, on a TV its list (with a speed set before, too)
+        if (app.platform.touch) r.row("player", tr("Full screen picture") + " fit fill stretch zoom aspect") {
+            Choice(tr("Full screen picture"), tr(FITS.firstOrNull { it.first == s.fitDefault }?.second ?: "Best fit"), FITS.map { it.first to tr(it.second) }) { c -> set { it.copy(fitDefault = c) } }
+        }
         r.row("player", tr("Default speed") + " speed") {
             val now = if (s.speed == 1f) tr("Normal") else speedText(s.speed)
             if (app.platform.tv) Choice(tr("Default speed"), now, (SPEEDS + s.speed).distinct().sorted().map { "$it" to if (it == 1f) tr("Normal") else speedText(it) }) { c -> set { it.copy(speed = c.toFloat()) } }

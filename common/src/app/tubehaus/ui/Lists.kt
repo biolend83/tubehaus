@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -131,6 +132,24 @@ fun <T> rememberPager(key: Any?, first: suspend () -> Page<T>, more: suspend (St
     val p = remember(key) { Pager(first, more) }
     LaunchedEffect(key) { if (!p.started) p.load() }
     return p
+}
+
+/** [rememberPager], kept in [kept] past the page: Back to it shows what was loaded, not a new first page */
+@Composable
+fun <T> rememberKeptPager(kept: MutableMap<Any, Any>, key: Any, first: suspend () -> Page<T>, more: suspend (String) -> Page<T>): Pager<T> {
+    @Suppress("UNCHECKED_CAST")
+    val p = remember(key) { (kept[key] as? Pager<T>) ?: Pager(first, more).also { kept[key] = it } }
+    LaunchedEffect(key) { if (!p.started) p.load() }
+    return p
+}
+
+/** a grid's scroll kept in [kept] under [key] (as [rememberKeptPager]) */
+@Composable
+fun rememberKeptGridState(kept: MutableMap<Any, Any>, key: Any): LazyGridState {
+    val at = kept["scroll" to key] as? Pair<*, *>
+    val st = remember(key) { LazyGridState((at?.first as? Int) ?: 0, (at?.second as? Int) ?: 0) }
+    DisposableEffect(st) { onDispose { kept["scroll" to key] = st.firstVisibleItemIndex to st.firstVisibleItemScrollOffset } }
+    return st
 }
 
 /** A responsive list of items: one column on a phone, a grid of cards on a wide window. */

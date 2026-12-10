@@ -114,7 +114,11 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
 
 private fun AppState.openSearch(t: String) {
     searchRun++
-    if (current is Screen.Search) stack[stack.size - 1] = Screen.Search(t) else go(Screen.Search(t))
+    val cur = current
+    if (!(cur is Screen.Search && cur.query == t)) searchMemos.remove(t)
+    // other words than the page shows: a page of their own, so Back returns to the last results
+    if (cur is Screen.Search && (cur.query.isEmpty() || cur.query == t)) { searchAgain = t to searchRun; stack[stack.size - 1] = Screen.Search(t) }
+    else go(Screen.Search(t))
 }
 
 /**
