@@ -53,7 +53,11 @@ import androidx.compose.ui.unit.dp
 /** The bar above the tabs while a video plays and you look at something else. */
 /** The desktop's mini player: the playing video, small, over the page; a click goes back to it. */
 @Composable
-internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
+internal fun FloatingPlayer(
+    app: AppState, move: (Offset, IntSize) -> Unit,
+    /** let go after a drag: where it settles (tucked at a side, closed when pulled down); null keeps it where it is */
+    release: ((IntSize) -> Unit)? = null, docked: Boolean = false, undock: (IntSize) -> Unit = {},
+) {
     val v = app.playback.video ?: return
     val st by app.player.state.collectAsState()
     val set by app.store.settings.state.collectAsState()
@@ -70,41 +74,55 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(shown, st.playing) { if (shown && st.playing) { kotlinx.coroutines.delay(3000); shown = false } }
     val dens = androidx.compose.ui.platform.LocalDensity.current
+    var moved by remember { mutableStateOf(false) }
     Surface(
         // drag it anywhere by the picture or the title; a click (no drag) still opens the video; two fingers resize it
         Modifier.width(widthDp.dp).onSizeChanged { size = it }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     if (zoom != 1f) widthDp = (widthDp * zoom).coerceIn(minW, maxW)
-                    move(pan, size)
+                    if (pan != Offset.Zero) { moved = true; move(pan, size) }
                 }
             }
-            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed }); keep() } },
-        shape = RoundedCornerShape(12.dp),
+            .pointerInput(release) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false); moved = false
+                    do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
+                    keep()
+                    if (moved) release?.invoke(size)
+                }
+            }
+            .graphicsLayer { alpha = if (docked) 0.85f else 1f },
+        shape = Round(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp,
     ) {
         Column {
             val song = app.playback.song
             val open = { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable { if (bare && !shown) shown = true else open() }) {
+            // the video's shape as on the watch page: a wide film without black bars above and below (#327)
+            Box(Modifier.fillMaxWidth().aspectRatio(streamRatio(app.playback.stream)).background(Color.Black)) {
                 if (song != null && !app.playback.withVideo) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     SongCover(song, Modifier.fillMaxHeight(), round = 0)
                 }
                 else if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
                 else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-                if (st.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
+                // a clear layer over the picture: the phone's video view took the touches itself, so the small
+                // window couldn't be dragged by it; here a drag moves it and a tap opens or shows its buttons
+                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { if (docked) undock(size) else if (bare && !shown) shown = true else open() })
+                // the line fills from the left and previous sits left of next in every language, as on the player (#390)
+                if (st.durationMs > 0) TimeLtr { Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
                     Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(3.dp).background(Red))
-                }
+                } }
                 if (bare && shown) Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
                     CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
                         IconButton(onClick = { app.playback.close() }, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Sym.Close.fill, tr("Close")) }
-                        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                        TimeLtr { Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
                             if (song != null) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
                             IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(36.dp))
                             }
                             if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
-                        }
+                        } }
                     }
                 }
                 // the corner to pull: up and left grows it (it sits in the bottom right corner)
@@ -114,7 +132,7 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
                         widthDp = (widthDp - with(dens) { d.x.toDp().value }).coerceIn(minW, maxW)
                     }
                 }) {
-                    Box(Modifier.padding(5.dp).size(10.dp).background(Color(0x99FFFFFF), RoundedCornerShape(topStart = 10.dp)))
+                    Box(Modifier.padding(5.dp).size(10.dp).background(Color(0x99FFFFFF), Round(topStart = 10.dp)))
                 }
             }
             if (!bare) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -122,11 +140,13 @@ internal fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
                     Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
-                IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                    Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
-                }
-                if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+                TimeLtr { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
+                    IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+                        Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
+                    }
+                    if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+                } }
                 IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
             }
         }
@@ -182,15 +202,15 @@ internal fun MiniPlayer(app: AppState) {
         }
         // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
-        .shadow(6.dp, RoundedCornerShape(14.dp))
-        .clip(RoundedCornerShape(14.dp))
+        .shadow(6.dp, Round(14.dp))
+        .clip(Round(14.dp))
         .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
       CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
         Row(
-            Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
+            Modifier.fillMaxWidth().tvClickable(Round(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(RoundedCornerShape(8.dp)))
+            if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(Round(8.dp)))
             // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
             else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
                 if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
@@ -213,9 +233,10 @@ internal fun MiniPlayer(app: AppState) {
             if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
         }
         // a song: a thin white line along the bottom inside the card; a video: the red one across it
-        if (st.durationMs > 0) {
+        // filling from the left in every language, as the seek bar (#390)
+        if (st.durationMs > 0) TimeLtr {
             val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
-            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
+            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(Round(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
                 Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
             } else Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
                 Box(Modifier.fillMaxWidth(at).height(2.dp).background(Red))

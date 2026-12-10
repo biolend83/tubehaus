@@ -209,13 +209,13 @@ fun SmartCard(app: AppState, v: Video) {
     if (a.moments.isEmpty() && a.keywords.isEmpty()) return
     val c = MaterialTheme.colorScheme
     val tint = accent
-    val shape = RoundedCornerShape(20.dp)
+    val shape = Round(20.dp)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(shape)
             .background(Brush.linearGradient(listOf(tint.copy(alpha = 0.20f), c.surfaceContainer, c.surfaceContainer)))
             .padding(16.dp),
     ) {
-        Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(Round(10.dp)).clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Icon(Sym.Psychology.outline, null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(tr("This video at a glance"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
@@ -226,7 +226,7 @@ fun SmartCard(app: AppState, v: Video) {
         if (a.keywords.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (k in a.keywords.take(if (open) 8 else 5)) Text(
                 "#$k", style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(c.surfaceContainerHighest)
+                modifier = Modifier.clip(Round(50)).background(c.surfaceContainerHighest)
                     .clickable { pb.transcriptSearch = k; pb.transcriptAsked = true }.padding(horizontal = 10.dp, vertical = 5.dp),
             )
         }
@@ -237,7 +237,7 @@ fun SmartCard(app: AppState, v: Video) {
             if (open) Text(tr("Key moments"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             for (m in shown) Row(verticalAlignment = Alignment.Top) {
                 Text(durationMs(m.ms), style = MaterialTheme.typography.labelMedium, color = c.onPrimary, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(tint).clickable { app.player.seekTo(m.ms); app.player.play() }
+                    modifier = Modifier.clip(Round(6.dp)).background(tint).clickable { app.player.seekTo(m.ms); app.player.play() }
                         .padding(horizontal = 6.dp, vertical = 2.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(m.text, style = MaterialTheme.typography.bodySmall, maxLines = if (open) 4 else 2, overflow = TextOverflow.Ellipsis,
@@ -248,7 +248,7 @@ fun SmartCard(app: AppState, v: Video) {
         if (open && lines.isNotEmpty()) {
             OutlinedTextField(
                 find, { find = it }, singleLine = true, label = { Text(tr("Find in this video")) },
-                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                shape = Round(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
             val q = find.trim()
             if (q.length >= 2) {
@@ -258,7 +258,7 @@ fun SmartCard(app: AppState, v: Video) {
                 else {
                     Text(tr("Said {n} times").replace("{n}", "${hits.size}"), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
-                    for (h in hits.take(8)) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    for (h in hits.take(8)) Row(Modifier.fillMaxWidth().clip(Round(8.dp))
                         .clickable { app.player.seekTo(h.startMs); app.player.play() }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
                         Text(durationMs(h.startMs), style = MaterialTheme.typography.labelMedium, color = tint, fontWeight = FontWeight.Bold,
                             modifier = Modifier.width(52.dp))

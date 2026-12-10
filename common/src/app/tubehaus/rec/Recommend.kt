@@ -2,6 +2,7 @@ package app.tubehaus.rec
 
 import app.tubehaus.patch.Patchable
 import app.tubehaus.data.Meta
+import app.tubehaus.data.RecSync
 import app.tubehaus.data.Store
 import app.tubehaus.data.Taste
 import app.tubehaus.data.storeJson
@@ -27,8 +28,9 @@ import kotlin.random.Random
 
 // The recommendation engine. It runs entirely on this device: it learns from what you watch,
 // how much of it, what you like, dislike, skip and hide, and keeps a score per channel and per
-// keyword (a video's tags and #hashtags). Nothing is sent anywhere; Settings shows everything
-// it learned and can wipe it.
+// keyword (a video's tags and #hashtags). Nothing is sent anywhere, unless you connect your own
+// TubeHaus server and switch on Personal recommendations for your account there (data/RecSync.kt).
+// Settings shows everything it learned and can wipe it.
 //
 // Home is built from candidate pools (videos related to what you watched, new uploads from
 // your subscriptions, searches for the words you like, topics you picked, channels that keep
@@ -46,7 +48,8 @@ private const val SHORT_MAX = 180       // seconds: what counts as a Short among
 private fun now() = Sys.nowMs() / 1000
 
 object Learn {
-    private val STOP = setOf("shorts", "short", "youtubeshorts", "viral", "fyp", "trending", "video", "youtube", "new", "official")
+    /** words that say nothing about a video (data/RecSync leaves them out of what the server learned too) */
+    internal val STOP = setOf("shorts", "short", "youtubeshorts", "viral", "fyp", "trending", "video", "youtube", "new", "official")
 
     /** Words that describe a video: its tags and the #hashtags in its title. */
     @Patchable
@@ -106,8 +109,8 @@ object Learn {
     }
 
     /** A search: its words count a little as an interest, now and at this time of day. */
-    /** "Don't learn from what I watch" (or history off): nothing is learned, from any screen (#153) */
-    private fun off(store: Store) = store.settings.value.learnOff || store.settings.value.historyOff
+    /** "Don't learn from what I watch" (or history off, or the account's switch while synced): nothing is learned, from any screen (#153) */
+    private fun off(store: Store) = store.incognito.value || store.settings.value.let { it.learnOff || it.historyOff || RecSync.paused(it) }
 
     fun searched(store: Store, q: String) {
         if (off(store)) return
@@ -119,7 +122,7 @@ object Learn {
             for (w in ws) kw[w] = minOf(4.0, maxOf(0.0, kw[w] ?: 0.0) + 0.6)
             val bt = (t.kwTime[b] ?: emptyMap()).toMutableMap()
             for (w in ws) bt[w] = minOf(4.0, (bt[w] ?: 0.0) + 0.4)
-            t.copy(kw = kw, kwTime = t.kwTime + (b to bt))
+            t.copy(kw = kw, kwTime = t.kwTime + (b to bt), searched = RecSync.searched(store.settings.value, t, kw, ws))
         }
     }
 
@@ -144,13 +147,17 @@ object Learn {
         if (days < 0.25) return if (t.decayed == 0L) t.copy(decayed = now()) else t
         val f = DECAY.pow(days)
         fun m(x: Map<String, Double>) = x.mapValues { it.value * f }.filterValues { abs(it) >= 0.05 }
-        return t.copy(ch = m(t.ch), kw = m(t.kw), kwTime = t.kwTime.mapValues { m(it.value) }, decayed = now())
+        return t.copy(ch = m(t.ch), kw = m(t.kw), kwTime = t.kwTime.mapValues { m(it.value) }, searched = m(t.searched), decayed = now())
     }
+
+    /** what is left of a score after [days] (data/RecSync ages what only this device keeps with it) */
+    internal fun fade(days: Double) = DECAY.pow(days)
 
     /** Learn from one viewing. [short]: also remember it as seen so it doesn't come back. */
     fun learn(store: Store, v: Video, keywords: List<String>, watched: Double, length: Double,
               liked: Boolean = false, disliked: Boolean = false, short: Boolean = false) {
         if (off(store)) return
+        RecSync.signal(store, v, keywords, watched, length, liked, disliked, short)
         val e = engagement(watched, length, liked, disliked)
         val toks = tokens(v.title, keywords)
         // the title's words count too, less than the tags (most videos found in lists have no tags)
@@ -382,7 +389,14 @@ class Feed(private val store: Store) {
         return top + items.filter { it.id !in ids }.map { if (it.id in on && !it.live) it.copy(live = true) else it }
     }
 
-    fun cached(): List<Video> = cache.values.flatMap { it.second }.sortedByDescending { it.publishedAt }
+    /** the subscriptions' videos from the last full read ([all]); empty before one. The cache also holds single
+     *  channels read on their own (Home's picks, smart downloads), and those alone once stood in for the whole
+     *  feed: Subscriptions, Home and the bell showed one channel's videos until a restart (#383) */
+    fun cached(): List<Video> {
+        if (updated == 0L) return emptyList()
+        val subs = store.lib.value.subs
+        return cache.entries.filter { it.key in subs }.flatMap { it.value.second }.sortedByDescending { it.publishedAt }
+    }
 }
 
 private data class Cand(val v: Video, val src: String, val tag: String? = null)
@@ -417,6 +431,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
     )
 
     fun needsTopics(): Boolean {
+        // synced with the server's account: it learns them from what you watch on all your devices
+        if (RecSync.on(store.settings.value)) return false
         val t = store.taste.value
         val lib = store.lib.value
         // a new profile starts empty, whatever the library holds
@@ -463,14 +479,16 @@ class Recommender(private val store: Store, private val feed: Feed) {
         }.sortedByDescending { it.value.size }.take(3).map { it.key }
         val nearPools = neighbours.map { cid -> async { pool("near:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.take(6).map { Cand(it, "near") } } } }
         cands += kwPools.awaitAll().flatten() + chPools.awaitAll().flatten() + nearPools.awaitAll().flatten()
-        if (cands.size < 30) {
+        // Settings → Focused Home (#410): only what's close to what you watch, no starter topics to fill it up
+        val focused = store.settings.value.homeFocused && (liked.isNotEmpty() || lib.subs.isNotEmpty())
+        if (cands.size < 30 && !(focused && cands.isNotEmpty())) {
             // a profile of its own stays on its words; the main one may wander into any topic
-            val any = Profiles.active(store).isEmpty() || liked.isEmpty()
+            val any = (Profiles.active(store).isEmpty() || liked.isEmpty()) && !focused
             val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList())).distinct().take(4)
             cands += seeds.map { q -> async { pool("seed:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
         }
         for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
-        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false).also { shown(it) }
+        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false, focused = focused).also { shown(it) }
     }
 
     /** where Home's videos came from (subscriptions, related, a liked word...), for the 2.0 home's rows */
@@ -510,7 +528,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         rank(cands.filter { it.v.id !in seen }, n, skip, t, emptyMap(), shorts = true)
     }
 
-    private fun rank(items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean): List<Video> {
+    private fun rank(items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean, focused: Boolean = false): List<Video> {
         val lib = store.lib.value
         val hiddenV = t.hiddenVideos.toSet() + lib.dislikes + skip
         val hiddenC = t.hiddenChannels.toSet()
@@ -550,6 +568,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val kw = (toks.sumOf { t.kw[it] ?: 0.0 } + 0.5 * ws.sumOf { t.kw[it] ?: 0.0 }) / sqrt(n)
             val ctx = (toks + ws).sumOf { nowKw[it] ?: 0.0 } / sqrt(n)
             if (mature && c.src == "pop" && kw <= 0.05 && (t.ch[v.channelId] ?: 0.0) <= 0.0) lower += 0.35
+            // focused: nothing popular that has nothing to do with you
+            if (focused && c.src == "pop" && kw <= 0.05 && (t.ch[v.channelId] ?: 0.0) <= 0.0) continue
             // its topic, for the limit per topic: the search word that found it, else its strongest liked word
             topicOf[v.id] = c.tag?.lowercase() ?: (toks + ws).filter { (t.kw[it] ?: 0.0) > 0.5 }.maxByOrNull { t.kw[it] ?: 0.0 }
             val fresh = v.publishedAt > 0 && now() - v.publishedAt < 3 * 86400
@@ -583,7 +603,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
             if (words.any { alike(it, w) }) return false
             // at most three of one topic in the first twenty, so one interest can't fill the page
             val topic = topicOf[v.id]
-            if (topic != null && out.size < 20 && (perTopic[topic] ?: 0) >= 3) return false
+            if (!focused && topic != null && out.size < 20 && (perTopic[topic] ?: 0) >= 3) return false
             if (topic != null) perTopic[topic] = (perTopic[topic] ?: 0) + 1
             words += w
             out += v; ids += v.id
@@ -592,7 +612,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         }
         for ((_, c) in ranked) {
             if (out.size >= n) break
-            if (out.size % 5 == 4) {        // every 5th slot: something new
+            if (!focused && out.size % 5 == 4) {        // every 5th slot: something new (not in a focused Home)
                 while (explore.isNotEmpty()) if (take(explore.removeAt(explore.size - 1))) break
                 if (out.size >= n) break
             }

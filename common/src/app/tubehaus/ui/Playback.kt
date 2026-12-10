@@ -1,6 +1,8 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.FrameRate
 import app.tubehaus.engine.SponsorBlock
+import app.tubehaus.engine.Music as MusicVideo
 import app.tubehaus.engine.Sys
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,22 +11,30 @@ import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Chapter
 import app.tubehaus.engine.Storyboard
 import app.tubehaus.engine.chaptersIn
+import app.tubehaus.engine.shownTitle
 import app.tubehaus.engine.Details
+import app.tubehaus.engine.Item
+import app.tubehaus.engine.Page
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
 import app.tubehaus.rec.Learn
 import app.tubehaus.data.SongMeta
+import app.tubehaus.data.Settings
 import app.tubehaus.engine.Music
 import app.tubehaus.engine.Song
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+data class MusicControlState(val music: Boolean = false, val shuffle: Boolean = false, val repeat: Int = 0)
 
 /**
  * What is playing: loads a video's streams and its watch page, resumes where you left off,
@@ -39,6 +49,12 @@ class Playback(private val app: AppState) {
     var stream by mutableStateOf<Stream?>(null)
         private set
     var details by mutableStateOf<Details?>(null)
+        private set
+    /**
+     * The related list, its first page from [details] and the next ones as its end comes into view (#328):
+     * YouTube puts most of its Mixes and playlists on the later pages. Up next stays with the first page.
+     */
+    var related by mutableStateOf<Pager<Item>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
     /** the error is YouTube's age check, which needs a signed-in account: the player offers YouTube instead */
@@ -69,23 +85,12 @@ class Playback(private val app: AppState) {
         else queue.firstOrNull() ?: round.firstOrNull()?.takeIf { loopList && round.size > 1 } ?: details?.related?.filterIsInstance<Video>()?.firstOrNull { !it.live && !it.short }
 
     /** the playlist or queue that was started, all of it: "Repeat playlist" (#91) starts it again after the last one */
-    var round by mutableStateOf<List<Video>>(emptyList())
+    private var round by mutableStateOf<List<Video>>(emptyList())
+    /** that list, for the watch page's list box: the videos already played in it stay there, above the one playing */
+    val list: List<Video> get() = round
+    /** that list's name (a playlist's, a Mix's), "" when it has none: a queue made by hand, a list from a page */
+    var listTitle by mutableStateOf("")
         private set
-    /** the list's videos before the one playing (a playlist opened in its middle, or played on from its start):
-     *  the video page lists them, so the earlier ones can be played again (Discord request) */
-    val passed: List<Video>
-        get() {
-            if (ownQueue || music) return emptyList()
-            val at = round.indexOfFirst { it.id == video?.id }
-            return if (at > 0) round.take(at) else emptyList()
-        }
-    /** one of [passed] (or any of the list): it plays, and the list goes on after it as before */
-    fun playFromList(v: Video) {
-        val at = round.indexOfFirst { it.id == v.id }
-        if (at < 0) return
-        open(v, round.drop(at + 1))
-        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(v.id)
-    }
     var loopList by mutableStateOf(false)
     /** the videos after [n]: the queue, or the whole list again when it starts over */
     private fun rest(n: Video): List<Video> =
@@ -102,17 +107,39 @@ class Playback(private val app: AppState) {
     var songAt by mutableStateOf(0)
         private set
     val song: Song? get() = if (music) songs.getOrNull(songAt) else null
+    private val _controls = MutableStateFlow(MusicControlState())
+    val controls: StateFlow<MusicControlState> = _controls
+    private fun emitControls() { _controls.value = MusicControlState(music, shuffle, repeat) }
+
+    private var repeatState by mutableStateOf(0)
     /** 0 off, 1 the whole queue, 2 this song */
-    var repeat by mutableStateOf(0)
+    var repeat: Int
+        get() = repeatState
+        set(value) {
+            val clamped = value.coerceIn(0, 2)
+            if (repeatState != clamped) {
+                repeatState = clamped
+                emitControls()
+            }
+        }
+
+    fun cycleRepeat() {
+        if (music) repeat = (repeat + 1) % 3
+    }
     var shuffle by mutableStateOf(false)
         private set
     /** the queue comes from a radio and grows by itself near its end */
     private var radio = false
     /** "Watch video" in music: this song with its picture */
     var withVideo by mutableStateOf(false)
+    /** with [withVideo]: the song's own music video, when YouTube Music pairs one with it */
+    private var mvStream: Stream? = null
+    private var mvJob: kotlinx.coroutines.Job? = null
     /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
     var soundOnly by mutableStateOf(false)
         private set
+    /** the speed picked in the player for the video playing: it keeps it when it plays again (#367) */
+    private var picked: SpeedPick? = null
 
     /** A-B repeat: the part between [abA] and [abB] (ms) plays over and over; -1 when not set */
     var abA by mutableStateOf(-1L)
@@ -141,6 +168,8 @@ class Playback(private val app: AppState) {
     var stretch by mutableStateOf(false)
     /** full screen: the picture forced into this shape (16:9, 4:3, as VLC offers); 0 = the video's own */
     var aspect by mutableStateOf(0f)
+    /** the picture chosen in full screen for this video: back in full screen it comes back; a new video starts from Settings' */
+    var fitFor: Pair<String, String>? = null
     /** the player's "Dim screen": 0 off, else how dark a black veil over the app is (1 = the screen looks off) */
     var dim by mutableStateOf(0f)
     /** the sleep timer: when it pauses (epoch ms), [END] for the end of this video, 0 when off */
@@ -182,7 +211,7 @@ class Playback(private val app: AppState) {
         if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
         val pos = st.positionMs
         // where parts overlap, one skipped by itself wins
-        val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && pos >= it.startMs && pos < it.endMs - 300 }
+        val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && pos >= it.startMs && pos < it.endMs - 300 }
         val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
         val before = lastSponsorPos
         lastSponsorPos = pos
@@ -204,7 +233,7 @@ class Playback(private val app: AppState) {
             return
         }
         // the highlight: offered in the first 20 seconds, while it is still ahead
-        val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
+        val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
         // a part jumped into (or played again after Undo) keeps its button
         skippable = seg?.takeIf { it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
     }
@@ -229,6 +258,23 @@ class Playback(private val app: AppState) {
             chapterCache.second
         }.orEmpty().ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
     private var chapterCache: Pair<String, List<Chapter>> = "" to emptyList()
+
+    // ------------------------------------------------------------------ Next and Previous by chapters
+    /** Settings → Player → "Next and Previous by chapters", and the video has chapters to go by */
+    val byChapters: Boolean get() = !music && store.settings.value.chapterSkip && chapters.size > 1
+    /** Next has somewhere to go: a video or song after this one, or a chapter */
+    val canNext: Boolean get() = next != null || byChapters
+    /** the last press of Next, for "pressed twice quickly" */
+    private var nextPressAt = 0L
+    /** the last jump to a chapter: the video, where to and when (the player may report the old place for a moment) */
+    private var jumped = Triple("", 0L, 0L)
+
+    private fun chapterPos(now: Long): Long {
+        val (id, to, at) = jumped
+        return if (id == video?.id && now - at < 1500) to else player.state.value.positionMs
+    }
+
+    private fun jump(ms: Long, now: Long) { jumped = Triple(video?.id ?: "", ms, now); player.seekTo(ms) }
 
     /** the pictures the seek bar shows while dragging */
     val storyboard: Storyboard?
@@ -259,6 +305,8 @@ class Playback(private val app: AppState) {
         }
     }
 
+    private var audioLangFor: String? = null
+
     init {
         app.scope.launch {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
@@ -276,6 +324,12 @@ class Playback(private val app: AppState) {
                     next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.scope, n.id) }
                 }
                 sponsorCheck(s)
+                // the audio language picked before (#355), once per video, when this one has it
+                val al = store.settings.value.audioLang
+                if (al.isNotEmpty() && audioLangFor != v.id && s.audioTracks.size > 1) {
+                    audioLangFor = v.id
+                    if (s.audioTrack != al && s.audioTracks.any { it.first == al }) player.setAudioTrack(al)
+                }
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
                 countTime(v, s.playing, now)
@@ -295,18 +349,25 @@ class Playback(private val app: AppState) {
         }
     }
 
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, earlier: List<Video> = emptyList()) {
-        openVideo(v, newQueue, startSec, asSong = false, earlier = earlier)
+    /** [title]: the name of the list [newQueue] comes from (a new list takes it; null keeps the one going on);
+     *  [before]: that list's videos ahead of [v], when it was picked from the middle of it */
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, before: List<Video> = emptyList()) {
+        openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, earlier: List<Video> = emptyList()) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList()) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
+        store.setLastWasMusic(asSong)
+        emitControls()
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
         countedStart = false
+        // another video starts at its own speed; the same one again keeps the one picked for it
+        if (picked?.id != v.id) picked = null
         video = v
         // a queue made by hand (#59) keeps going when another video is opened on the way, and as it plays;
         // a playlist's list replaces it
@@ -314,14 +375,18 @@ class Playback(private val app: AppState) {
         queue = (if (mine && newQueue.isEmpty()) queue else newQueue).filter { it.id != v.id }
         ownQueue = mine && queue.isNotEmpty()
         when {
-            asSong -> { round = emptyList(); loopList = false }
+            asSong -> { round = emptyList(); loopList = false; listTitle = "" }
             // going on through the same list keeps all of it; another list replaces it
-            !mine && (newQueue.isNotEmpty() || earlier.isNotEmpty()) -> if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) round = earlier.filter { it.id != v.id } + v + queue
+            // the whole list, the videos ahead of this one too (picked from the middle of it, or its last one)
+            !mine && (newQueue.isNotEmpty() || before.isNotEmpty()) ->
+                if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } } && before.all { b -> round.any { it.id == b.id } })) {
+                    round = before.filter { it.id != v.id } + v + queue; listTitle = title ?: ""
+                } else if (title != null) listTitle = title
             mine -> if (round.none { it.id == v.id }) round = listOf(v) + queue else round = round + queue.filter { q -> round.none { it.id == q.id } }
-            round.none { it.id == v.id } -> { round = emptyList(); loopList = false }
+            round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
-        details = null
+        details = null; related = null
         error = null; errorAge = false; errorWall = false
         loading = true
         watchedMs = 0
@@ -336,20 +401,25 @@ class Playback(private val app: AppState) {
         job = app.scope.launch {
             if (store.settings.value.sponsor) launch {
                 val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
-                if (video?.id == v.id) segments = s
+                val ignore = store.settings.value.sponsorIgnore
+                if (video?.id == v.id) segments = s.filter { it.category !in ignore }
             }
             launch {
                 try {
                     val d = Infos.get(app.scope, v.id)
                     if (video?.id == v.id) {
+                        related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
                         details = d
-                        // a video opened from a link or a notification knows only its id; if it then won't play,
-                        // this is where its title and channel come from
+                        // its title is in the app's language (#384); a video opened from a link or a notification knows
+                        // only its id, and if it then won't play, this is also where its channel comes from
                         video?.let { cur ->
-                            if (cur.title.isEmpty() || cur.author.isEmpty()) video = cur.copy(
-                                title = cur.title.ifEmpty { d.title }, author = cur.author.ifEmpty { d.author },
+                            val title = shownTitle(d.title, cur.title, "")
+                            if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
+                                title = title, author = cur.author.ifEmpty { d.author },
                                 channelId = cur.channelId.ifEmpty { d.channelId },
                             )
+                            // the notification and the cast got the title known when it started
+                            if (song == null && stream?.id == v.id) player.setTitle(title)
                         }
                         Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
                     }
@@ -367,9 +437,10 @@ class Playback(private val app: AppState) {
                     return@launch
                 }
                 stream = s
-                // the player response knows the exact title, channel and length
+                // the player response knows the exact channel and length; its title is the uploaded one, so the
+                // watch page's or the list's (in the app's language) comes first (#384)
                 video = v.copy(
-                    title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
+                    title = shownTitle(details?.title, v.title, s.title), author = s.author.ifEmpty { v.author },
                     channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
@@ -387,7 +458,7 @@ class Playback(private val app: AppState) {
                 if ((e.kind == YtError.Kind.AGE || e.kind == YtError.Kind.UNAVAILABLE) && queue.isNotEmpty()) {
                     error = (error ?: "") + "\n" + tr("Moving on to the next video")
                     val at = v.id
-                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) skipNext() }
+                    app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) nextVideo() }
                 }
             } catch (e: Exception) {
                 // a cancellation from inside (a timeout) while this video is still the one wanted is no reason
@@ -430,7 +501,7 @@ class Playback(private val app: AppState) {
     }
 
     fun replay(posMs: Long, autoplay: Boolean = true) {
-        val s = stream ?: return
+        val s = (if (withVideo) mvStream else null) ?: stream ?: return
         endHandled = false
         start(s, posMs / 1000, autoplay)
     }
@@ -439,13 +510,15 @@ class Playback(private val app: AppState) {
         val set = store.settings.value
         val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
         val choice = captionChoice(s)
+        val activeSong = song
         player.load(
-            s,
+            // Settings → Frame rate (#411): the tracks it allows under the limit
+            if (music || set.fpsPref.isEmpty()) s else s.copy(video = FrameRate.filter(s.video, cap, set.fpsPref)),
             PlayOptions(
                 startMs = (startSec ?: 0) * 1000,
                 maxHeight = cap,
                 autoplay = autoplay,
-                speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
+                speed = if (music) 1f else startSpeed(set, video?.channelId.orEmpty().ifEmpty { s.channelId }, video?.id ?: s.id, picked),
                 audioOnly = (music && set.musicAudioOnly && !withVideo) || (!music && soundOnly),
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
                 audioQuality = set.audioQuality,
@@ -454,8 +527,11 @@ class Playback(private val app: AppState) {
                 standbyCaption = choice?.first,
                 standbyTranslate = choice?.second,
                 volume = set.volume,
-                title = s.title, artist = s.author,
-                artwork = video?.thumbHigh ?: "",
+                title = activeSong?.title?.ifEmpty { s.title } ?: shownTitle(null, video?.takeIf { it.id == s.id }?.title ?: "", s.title),
+                artist = activeSong?.artist?.ifEmpty { s.author } ?: s.author,
+                album = activeSong?.album ?: "",
+                artwork = activeSong?.art?.ifEmpty { video?.thumbHigh ?: "" } ?: (video?.thumbHigh ?: ""),
+                music = music,
             ),
         )
         player.setSound(soundFor(set, s, music))
@@ -464,18 +540,20 @@ class Playback(private val app: AppState) {
     /** the sound settings changed: the video playing now hears them at once */
     fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
 
-    private fun lang() = store.settings.value.lang.ifEmpty { "en" }
+    // YouTube names Traditional Chinese captions and their translation zh-Hant (#360)
+    private fun lang() = store.settings.value.lang.ifEmpty { "en" }.let { if (it == "zh-TW") "zh-Hant" else it }
 
     /** the track in [want], else one that YouTube can translate into it */
     /** what the captions button shows: the track in your caption language, or YouTube's translation into it */
     fun captionChoice(s: Stream? = stream): Pair<Caption, String?>? {
         val want = store.settings.value.captionLang.ifEmpty { lang() }
         val c = pickCaption(s?.captions ?: return null, want) ?: return null
-        return c to want.takeIf { c.lang.substringBefore('-') != it && s.client != "offline" }
+        return c to want.takeIf { c.lang.substringBefore('-') != it && !c.lang.equals(it, ignoreCase = true) && s.client != "offline" }
     }
 
     fun pickCaption(list: List<Caption>, want: String): Caption? =
-        list.firstOrNull { it.lang.substringBefore('-') == want && !it.auto }
+        list.firstOrNull { it.lang.equals(want, ignoreCase = true) && !it.auto }
+            ?: list.firstOrNull { it.lang.substringBefore('-') == want && !it.auto }
             ?: list.firstOrNull { it.lang.substringBefore('-') == want }
             ?: list.firstOrNull { !it.auto } ?: list.firstOrNull()
 
@@ -528,7 +606,7 @@ class Playback(private val app: AppState) {
 
     private fun learnNow() {
         val v = video ?: return
-        if (learned || app.store.settings.value.historyOff || app.store.settings.value.learnOff) return
+        if (learned || app.store.noHistory || app.store.settings.value.learnOff) return
         learned = true
         val len = (v.lengthSec.takeIf { it > 0 } ?: (player.state.value.durationMs / 1000).toInt()).toDouble()
         Learn.learn(
@@ -554,36 +632,45 @@ class Playback(private val app: AppState) {
         finishCurrent()
         job?.cancel()
         player.stop()
-        video = null; stream = null; details = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
+        video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
+        picked = null
+        emitControls()
     }
 
+    /** Next as pressed: the buttons, keys and media buttons (a video that ends or can't play goes on by [nextVideo]) */
     fun skipNext() {
         if (music) { if (songAt + 1 < songs.size) playSongAt(songAt + 1) else if (repeat == 1 && songs.isNotEmpty()) playSongAt(0); return }
+        // by chapters: the next one; pressed again quickly, or in the last chapter, the next video (and again, the one after)
+        val now = Sys.nowMs()
+        val quick = now - nextPressAt <= store.settings.value.chapterDoubleMs
+        nextPressAt = now
+        if (byChapters && (!quick || next == null)) {
+            val pos = chapterPos(now)
+            chapters.firstOrNull { it.startMs > pos + 500 }?.let { jump(it.startMs, now); return }
+        }
+        nextVideo()
+    }
+
+    /** the next video, whatever chapters are left in this one */
+    fun nextVideo() {
         val n = next ?: return
         open(n, rest(n))
         if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
     }
 
     // ------------------------------------------------------------------ speed per channel
-    /** the speed this channel's videos start at: the one you chose for it, else your usual speed */
-    fun speedFor(channelId: String): Float {
-        val set = store.settings.value
-        return set.channelSpeed[channelId] ?: set.speed
-    }
-
-    /** the speed picked in the player: kept for this channel (or for everything, by Settings) */
+    /** the speed picked in the player: for this video, and kept for its channel when Settings says so;
+     *  the Default speed changes only in Settings (#367) */
     fun setSpeed(x: Float) {
         player.setSpeed(x)
         if (music) return
-        val cid = video?.channelId.orEmpty()
-        store.settings.update { set ->
-            if (set.speedPerChannel && cid.isNotEmpty()) {
-                set.copy(channelSpeed = if (x == set.speed) set.channelSpeed - cid else set.channelSpeed + (cid to x))
-            } else set.copy(speed = x)
-        }
+        val v = video
+        picked = speedPick(v, player.state.value.videoId, x) ?: return
+        val cid = v?.channelId.orEmpty()
+        store.settings.update { keepSpeedPick(it, cid, x) }
     }
 
     // ------------------------------------------------------------------ A-B repeat
@@ -601,13 +688,14 @@ class Playback(private val app: AppState) {
 
     // ------------------------------------------------------------------ music
     /** plays [list] from [at] as music; [radio]: when it runs low, songs like the last one are added */
-    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false) {
+    fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false, startSec: Long? = null) {
         if (list.isEmpty()) return
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
-        playSongAt(i)
+        emitControls()
+        playSongAt(i, startSec)
         // a single song: its radio follows it
         if (radio && l.size < 3) moreRadio()
     }
@@ -615,17 +703,33 @@ class Playback(private val app: AppState) {
     /** one song, then songs like it */
     fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
 
-    fun playSongAt(i: Int) {
+    fun playSongAt(i: Int, startSec: Long? = null) {
         val s = songs.getOrNull(i) ?: return
         songAt = i
         music = true
+        emitControls()
         store.rememberSong(s.meta())
-        openVideo(s.video(), emptyList(), null, asSong = true)
+        openVideo(s.video(), emptyList(), startSec, asSong = true)
         if (radio && songs.size - i <= 3) moreRadio()
     }
 
     fun previous() {
-        if (!music) { player.seekTo(0); return }
+        if (!music) {
+            // by chapters: more than the set time into one, back to its start; nearer its start, the one before
+            if (byChapters) {
+                val now = Sys.nowMs()
+                val ch = chapters
+                val pos = chapterPos(now)
+                val at = ch.indexOfLast { it.startMs <= pos + 500 }
+                jump(when {
+                    at < 0 -> 0L
+                    at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
+                    else -> ch[at - 1].startMs
+                }, now)
+                return
+            }
+            player.seekTo(0); return
+        }
         // as music players do: a song more than a few seconds in starts over, else the one before
         if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)
     }
@@ -637,6 +741,7 @@ class Playback(private val app: AppState) {
             val head = songs.take(songAt + 1)
             songs = head + songs.drop(songAt + 1).shuffled()
         }
+        emitControls()
     }
 
     /** the queue's songs after this one, to reorder or remove (the Up next list) */
@@ -729,13 +834,24 @@ class Playback(private val app: AppState) {
     fun showVideo() {
         if (!music || withVideo) return
         withVideo = true
-        replay(player.state.value.positionMs)
+        val v = video ?: return
+        val pos = player.state.value.positionMs
+        // the music video when the song has one; else the song's own picture (often just its cover)
+        mvJob?.cancel()
+        mvJob = app.scope.launch {
+            val mv = try { MusicVideo.videoOf(v.id) } catch (_: Exception) { null }
+            val s = mv?.let { try { Streams.get(app.scope, it) } catch (_: Exception) { null } }
+            if (video?.id != v.id || !withVideo) return@launch
+            mvStream = s
+            replay(if (s != null) player.state.value.positionMs.coerceAtLeast(pos) else pos)
+        }
     }
 
     /** music: back to the song alone after [showVideo], from where it is (the sound only when that is set) */
     fun hideVideo() {
         if (!music || !withVideo) return
         withVideo = false
+        mvJob?.cancel(); mvStream = null
         replay(player.state.value.positionMs, autoplay = player.state.value.playing)
     }
 
@@ -805,6 +921,27 @@ internal fun shouldSavePlaybackPosition(
     }
     return true
 }
+
+/** a speed picked in the player for the video [id] */
+internal data class SpeedPick(val id: String, val speed: Float)
+
+/** a speed [x] picked while [v] is open and [playingId] plays: for [v], or nothing while [v] still loads
+ *  and the last video plays on (#367) */
+internal fun speedPick(v: Video?, playingId: String?, x: Float): SpeedPick? =
+    v?.takeIf { it.id == playingId }?.let { SpeedPick(it.id, x) }
+
+/** Settings after a speed [x] is picked for a video of [channelId] ("" when not known yet): kept for the channel
+ *  when Settings says so (none when it's the Default speed), else for that video only (#367) */
+internal fun keepSpeedPick(set: Settings, channelId: String, x: Float): Settings =
+    if (!set.speedPerChannel || channelId.isEmpty()) set
+    else set.copy(channelSpeed = if (x == set.speed) set.channelSpeed - channelId else set.channelSpeed + (channelId to x))
+
+/** the speed the video [id] of [channelId] starts at: the one [picked] for it (played again), else the one
+ *  chosen for its channel (when Settings keeps them), else the Default speed */
+internal fun startSpeed(set: Settings, channelId: String, id: String, picked: SpeedPick?): Float =
+    picked?.takeIf { it.id == id }?.speed
+        ?: set.channelSpeed[channelId]?.takeIf { set.speedPerChannel }
+        ?: set.speed
 
 /** the quality cap [q] (1080 for 1080p; 0: none) as a frame height for [s]: a quality names a picture's short
  *  side, so a vertical one (a Short at 1080p is 1080x1920) may be as tall as its shape makes it */

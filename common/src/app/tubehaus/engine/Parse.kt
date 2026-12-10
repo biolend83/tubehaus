@@ -21,23 +21,36 @@ private val VIEWS = Regex("(?i)\\bviews?\\b|\\bwatching\\b|조회수|시청 ?중
 /** "3 days ago", "3일 전", "Streamed 2 weeks ago" */
 private val AGO = Regex("(?i)\\bago\\b|전\$|^streamed|스트리밍|^il y a|^há |назад|тому\$|पहले|yang lalu|önce|আগে|前\$|^hace |^vor ")
 
-/** Every item below [root], in order, without duplicates. */
-fun parseItems(root: JsonElement?): List<Item> {
+/**
+ * Every item below [root], in order, without duplicates. [sections] (search results): a video in one of
+ * YouTube's titled shelves of its own suggestions carries that title ([Video.section]); a shelf of Shorts doesn't count.
+ */
+fun parseItems(root: JsonElement?, sections: Boolean = false): List<Item> {
     if (root == null) return emptyList()
     val out = LinkedHashMap<String, Item>()
-    fun walk(e: JsonElement) {
+    fun walk(e: JsonElement, section: String) {
         when (e) {
             is JsonObject -> for ((k, v) in e) {
                 if (k in ITEM_KEYS) {
-                    parseItem(k, v)?.let { if (it.id !in out) out[it.id] = it }
-                } else if (k !in NOISE && k != "continuationItemRenderer") walk(v)
+                    parseItem(k, v)?.let { if (it.id !in out) out[it.id] = if (section.isNotEmpty() && it is Video && !it.short) it.copy(section = section) else it }
+                } else if (sections && k == "shelfRenderer") {
+                    walk(v, searchShelfTitle(v) ?: section)
+                } else if (k !in NOISE && k != "continuationItemRenderer") walk(v, section)
             }
-            is JsonArray -> for (x in e) walk(x)
+            is JsonArray -> for (x in e) walk(x, section)
             else -> {}
         }
     }
-    walk(root)
+    walk(root, "")
     return out.values.toList()
+}
+
+/** a search shelf's title when it is a list of YouTube's suggestions (not Shorts, not untitled) */
+private fun searchShelfTitle(v: JsonElement): String? {
+    val t = v.at("title").text?.trim().orEmpty()
+    if (t.isEmpty()) return null
+    if (v.findAll("reelItemRenderer").isNotEmpty() || v.findAll("shortsLockupViewModel").isNotEmpty()) return null
+    return t
 }
 
 /** The last "load more" token below [root] (the one that continues this list). */
@@ -155,12 +168,27 @@ private fun lockup(v: JsonElement): Item? {
         )
     }
     // playlists, mixes, albums, podcasts: all open as a playlist
+    val kind = listKind(id, type)
     return Playlist(
         id = id, title = title,
         thumb = bestImage(image),
         countText = badgeText,
-        author = rows?.firstOrNull()?.firstOrNull() ?: "",
+        // a Mix has no owner: its first row only says "Playlist"
+        author = if (kind == Playlist.Kind.MIX) "" else rows?.firstOrNull()?.firstOrNull() ?: "",
+        // a Mix starts from a video: the one a tap on it plays
+        seed = if (id.startsWith("RD")) v.at("rendererContext.commandContext.onTap.innertubeCommand.watchEndpoint.videoId").str ?: "" else "",
+        kind = kind,
     )
+}
+
+/**
+ * An album ("OLAK…", or what YouTube types as one), a Mix ("RD…" made from a video, a channel or a genre;
+ * "RDCLAK…" are YouTube Music's own playlists), else a playlist.
+ */
+internal fun listKind(id: String, type: String = ""): Playlist.Kind = when {
+    type == "LOCKUP_CONTENT_TYPE_ALBUM" || id.startsWith("OLAK") -> Playlist.Kind.ALBUM
+    id.startsWith("RD") && !id.startsWith("RDCLAK") -> Playlist.Kind.MIX
+    else -> Playlist.Kind.PLAYLIST
 }
 
 private fun shortsLockup(v: JsonElement): Video? {
@@ -188,6 +216,8 @@ private fun playlistRenderer(v: JsonElement): Playlist? {
         bestImage(v.at("thumbnails")),
         v.at("videoCountText").text ?: v.at("videoCount").str ?: "",
         v.at("shortBylineText").text ?: v.at("longBylineText").text ?: "",
+        seed = if (id.startsWith("RD")) v.at("navigationEndpoint.watchEndpoint.videoId").str ?: "" else "",
+        kind = listKind(id),
     )
 }
 

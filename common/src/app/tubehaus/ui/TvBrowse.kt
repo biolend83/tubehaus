@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -114,11 +112,11 @@ internal fun TvCard(
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                .let { if (focused) it.border(3.dp, Color.White, RoundedCornerShape(12.dp)) else it },
+                .let { if (focused) it.border(3.dp, Color.White, Round(12.dp)) else it },
         ) {
             if (app.store.settings.value.hideThumbs) {
                 val (_, watched) = rememberWatchUi(app, v.id)
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(Round(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                     Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (watched) WatchedBadge(tv = true)
                 }
@@ -145,7 +143,7 @@ private fun TvMoreTile(label: String, width: Dp, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Box(
-        Modifier.width(width).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+        Modifier.width(width).aspectRatio(16f / 9f).clip(Round(12.dp))
             .background(if (focused) Color.White else MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(src, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -300,7 +298,7 @@ fun TvHome(app: AppState) {
         } catch (_: Exception) {
         } finally { more = false }
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = rememberLazyListState()
     LaunchedEffect(listState, shelves.size) {
         androidx.compose.runtime.snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (shelves.isNotEmpty() && last >= shelves.size - 2) loadMore()
@@ -389,7 +387,7 @@ private fun TvSearchPill(app: AppState, modifier: Modifier) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Row(
-        modifier.height(44.dp).widthIn(min = 260.dp).clip(RoundedCornerShape(22.dp))
+        modifier.height(44.dp).widthIn(min = 260.dp).clip(Round(22.dp))
             .background(if (focused) Color.White else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
             .combinedClickable(src, indication = null) { app.go(Screen.Search()) }
             .padding(horizontal = 18.dp),

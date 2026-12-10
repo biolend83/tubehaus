@@ -117,6 +117,9 @@ class AndroidPlatform(private val app: Application) : Platform {
     override val cacheDir: Path = app.cacheDir.toOkioPath()
     /** the Downloads page's Change opens Android's folder picker (an SD card too) */
     override val canChooseDownloads: Boolean get() = !isTv
+    override fun mediaChanged(path: String) {
+        runCatching { android.media.MediaScannerConnection.scanFile(app, arrayOf(path), null, null) }
+    }
     override fun pickFolder(start: String, done: (String?) -> Unit) { activity?.pickFolder(done) ?: done(null) }
     /** a TV says so by its UI mode (Android TV, Google TV) or the leanback feature */
     private val isTv: Boolean by lazy {
@@ -202,6 +205,8 @@ class AndroidPlatform(private val app: Application) : Platform {
         activity?.openTextFile(done) ?: done(null)
     }
 
+    override val canOpenFolderFiles: Boolean get() = !isTv
+    override fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) { activity?.openFolderFiles(done) ?: done(emptyList()) }
     override fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
         activity?.openTextFiles(done) ?: done(emptyList())
     }

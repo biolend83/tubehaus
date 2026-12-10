@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,7 +77,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     LaunchedEffect(expanded) { if (!held) f.animateTo(if (expanded) 0f else 1f, settle) }
     // the mini player swiped sideways
     val swipe = remember(v.id) { Animatable(0f) }
-    val list = remember(v.id) { androidx.compose.foundation.lazy.LazyListState() }
+    val list = remember(v.id) { listState() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val d = androidx.compose.ui.platform.LocalDensity.current
     // the app's root already keeps clear of the status bar (safe drawing padding) except in full screen:
@@ -88,13 +87,18 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(d)
     val full by remember { androidx.compose.runtime.derivedStateOf { f.value < 0.02f } }
     val mini by remember { androidx.compose.runtime.derivedStateOf { f.value > 0.98f } }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val edgeBack = app.platform.name == "ios" && expanded && !app.fullscreen
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (edgeBack) Modifier.edgeSwipe({ held = true; scope.launch { f.snapTo(it) } }) { go ->
+        held = false
+        if (go) app.back(hooks = false) else scope.launch { f.animateTo(0f, settle) }
+    } else Modifier)) {
         val w = constraints.maxWidth.toFloat()
         val miniH = with(d) { MINI_H.toPx() }
         val miniW = miniH * 16f / 9f
-        // a 4:3 video fills the phone's width with a taller box, as YouTube's app (#222); wide and upright ones keep 16:9
+        // a 4:3 video fills the phone's width with a taller box, as YouTube's app (#222), a wider film a flatter one
+        // without black bars above and below (#327); upright ones keep 16:9
         val frame = pb.stream?.video?.firstOrNull { it.width > 0 && it.height > 0 }
-        val ratio = frame?.let { s -> (s.width.toFloat() / s.height).takeIf { it >= 1f }?.coerceIn(4f / 3f, 16f / 9f) } ?: (16f / 9f)
+        val ratio = frame?.let { s -> (s.width.toFloat() / s.height).takeIf { it >= 1f }?.coerceAtLeast(4f / 3f) } ?: (16f / 9f)
         val videoH = w / ratio
         val side = with(d) { MINI_SIDE.toPx() }
         val radius = with(d) { MINI_R.toPx() }
@@ -182,10 +186,10 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                     translationX = swipe.value
                     alpha = ((f.value - 0.6f) / 0.4f).coerceIn(0f, 1f) * fade()
                     shadowElevation = 6.dp.toPx() * alpha
-                    shape = RoundedCornerShape(MINI_R); clip = true
+                    shape = Round(MINI_R); clip = true
                 }
                 .background(c.surfaceContainerHigh)
-                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(MINI_R))
+                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), Round(MINI_R))
                 .drag().clickable(enabled = mini) { app.go(Screen.Watch(v.id)) },
         ) {
             val st by app.player.state.collectAsState()
@@ -199,9 +203,10 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                 }
                 IconButton(onClick = { pb.close() }) { Icon(Sym.Close.fill, tr("Close")) }
             }
-            if (st.durationMs > 0) Box(Modifier.fillMaxWidth().height(2.dp).background(c.outlineVariant)) {
+            // fills from the left in every language, as the seek bar (#390)
+            if (st.durationMs > 0) TimeLtr { Box(Modifier.fillMaxWidth().height(2.dp).background(c.outlineVariant)) {
                 Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(Red))
-            }
+            } }
         }
         // the video: its size and place for this frame, worked out while laying out (nothing recomposes)
         val box = Modifier.layout { m, _ ->
@@ -213,7 +218,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                 // in from the side and its left corners rounding as it folds into the floating card
                 p.placeWithLayer((side * k).toInt(), (top + (miniTop - top) * k).toInt()) {
                     translationX = swipe.value; alpha = fade()
-                    if (k > 0f) { shape = RoundedCornerShape(topStart = radius * k, bottomStart = radius * k); clip = true }
+                    if (k > 0f) { shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = radius * k * Corners.k, bottomStart = radius * k * Corners.k); clip = true }
                 }
             }
         }

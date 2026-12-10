@@ -16,7 +16,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
 
 // The look of the TubeHaus web app 1.0 (web/y/app.css, "Flow look"): one calm background, soft grey
@@ -128,13 +131,28 @@ private fun type(f: FontFamily?): Typography {
     )
 }
 
+/**
+ * Settings → Display → Corners: every rounded corner in the app times [k], from square (0) to
+ * twice as round (2); a pill (50%) stays a pill unless the corners are square.
+ */
+object Corners {
+    var k by androidx.compose.runtime.mutableFloatStateOf(1f)
+}
+
+fun Round(size: Dp): RoundedCornerShape = RoundedCornerShape(size * Corners.k)
+fun Round(percent: Int): RoundedCornerShape = RoundedCornerShape(if (Corners.k == 0f) 0 else percent)
+fun Round(topStart: Dp = 0.dp, topEnd: Dp = 0.dp, bottomEnd: Dp = 0.dp, bottomStart: Dp = 0.dp): RoundedCornerShape {
+    val k = Corners.k
+    return RoundedCornerShape(topStart * k, topEnd * k, bottomEnd * k, bottomStart * k)
+}
+
 /** rounder everything: menus 16, cards 18, sheets and dialogs 24 */
-private val shapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+private fun shapes() = Shapes(
+    extraSmall = Round(12.dp),
+    small = Round(14.dp),
+    medium = Round(18.dp),
+    large = Round(24.dp),
+    extraLarge = Round(24.dp),
 )
 
 /**
@@ -153,7 +171,9 @@ object Motion {
 }
 
 @Composable
-fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: FontFamily? = null, look: Int = 0, night: Int = 2, content: @Composable () -> Unit) {
+fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: FontFamily? = null, look: Int = 0, night: Int = 2,
+              corners: Int = 100, content: @Composable () -> Unit) {
+    (corners.coerceIn(0, 200) / 100f).let { if (Corners.k != it) Corners.k = it }
     // 0 follow the system, 1 light, 2 dark, 3 black (pure black for AMOLED screens),
     // 4 the wallpaper's colours (Material You, Android 12+), light or dark with the system
     val darkOn = when (mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
@@ -169,6 +189,7 @@ fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: F
     }
     val typography = androidx.compose.runtime.remember(font) { type(font) }
     androidx.compose.runtime.CompositionLocalProvider(LocalLook provides look) {
+        val shapes = androidx.compose.runtime.remember(Corners.k) { shapes() }
         MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
     }
 }

@@ -38,7 +38,7 @@ object UploadAlerts {
     private const val NOTIFY_ID = 4712
     private const val EVERY_MS = 15 * 60_000L
     private const val MAX_AGE_SEC = 2 * 86400L
-    /** the uploads already seen, so each is told once; kept small */
+    /** besides what the feeds list now, this many uploads seen before are remembered, so each is told once */
     private const val KEEP = 600
 
     /** asked at each start; a job already there is left as it is */
@@ -65,14 +65,25 @@ object UploadAlerts {
         if (all.isEmpty()) return false
         val file = seenFile(ctx)
         val first = !file.exists()
-        val seen = if (first) LinkedHashSet() else LinkedHashSet(file.readLines().filter { it.isNotBlank() })
-        val muted = set.bellMuted.toSet()
-        val from = Sys.nowMs() / 1000 - MAX_AGE_SEC
-        val fresh = all.filter { it.id !in seen && !it.short && it.channelId !in muted && it.publishedAt > from }
-        seen += all.map { it.id }
-        file.writeText(seen.toList().takeLast(KEEP).joinToString("\n"))
+        val seen = if (first) emptyList() else file.readLines().filter { it.isNotBlank() }
+        val (fresh, keep) = step(seen, all, set.bellMuted.toSet(), Sys.nowMs() / 1000 - MAX_AGE_SEC)
+        file.writeText(keep.joinToString("\n"))
         if (!first && fresh.isNotEmpty() && !onScreen()) notify(ctx, fresh)
         return true
+    }
+
+    /**
+     * One look, without Android: the uploads to tell (not seen before, no Short, not muted, newer than [from]) and
+     * the uploads to remember for the next look. What the feeds list now goes last, so it is never the part let go
+     * while it is still there: a stream live for days (whose time is when it was first seen, so it always looks
+     * new) was among the first remembered and the first let go, and came back as news again and again.
+     */
+    internal fun step(seen: Collection<String>, all: List<Video>, muted: Set<String>, from: Long): Pair<List<Video>, List<String>> {
+        val known = seen.toHashSet()
+        val fresh = all.filter { it.id !in known && !it.short && it.channelId !in muted && it.publishedAt > from }.distinctBy { it.id }
+        val now = all.mapTo(LinkedHashSet()) { it.id }
+        val keep = (seen.filter { it !in now } + now).takeLast(now.size + KEEP)
+        return fresh to keep
     }
 
     /** TubeHaus is the app in front */

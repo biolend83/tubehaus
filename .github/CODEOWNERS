@@ -1,0 +1,7 @@
+# Area reviewers: GitHub asks them to review pull requests that touch their files (CONTRIBUTING.md on main, Roles).
+# The maintainer reviews everything until an area has its own reviewer; add them after the maintainer on a line.
+*                                   @biolend83
+/android/                           @biolend83
+/desktop/                           @biolend83
+/common/src/app/tubehaus/engine/    @biolend83
+/common/src/app/tubehaus/ui/Strings.kt  @biolend83

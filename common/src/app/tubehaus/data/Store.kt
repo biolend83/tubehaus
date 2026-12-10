@@ -18,6 +18,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -83,6 +84,9 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
 
     fun flushNow() { trySave(flow.value) }
 
+    /** back to how it was before anything was kept, saved at once */
+    fun reset() { flow.value = empty; trySave(empty) }
+
     /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson) */
     fun copyTo(to: Path) {
         val text = storeJson.encodeToString(ser, flow.value)
@@ -126,8 +130,17 @@ class Store(dir: Path) {
     val lib = JsonFile(dir / "library.json", Library.serializer(), Library(), scope)
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
+    /**
+     * Incognito (#416): until it's switched off or the app closes, nothing watched or searched is remembered
+     * (history, resume points, watch time, recommendations); subscribing, likes and playlists still work
+     */
+    val incognito = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** history paused in Settings, or incognito */
+    val noHistory: Boolean get() = settings.value.historyOff || incognito.value
     /** the taste profiles not in use, by name ("" = the main one); the one in use is [taste] (see rec/Profiles) */
     val profiles = JsonFile(dir / "profiles.json", MapSerializer(String.serializer(), Taste.serializer()), emptyMap(), scope)
+    /** the main profile's own taste, put away while it uses the account's on the server (data/RecSync); null: none */
+    val ownTaste = JsonFile(dir / "taste-own.json", Taste.serializer().nullable, null, scope)
     /** changes for the connected server, kept on disk until it has them */
     val queue = JsonFile(dir / "sync-queue.json", ListSerializer(SyncOp.serializer()), emptyList(), scope)
     /** channel id -> its picture, for cards whose list came without one (see channelAvatar) */
@@ -140,7 +153,7 @@ class Store(dir: Path) {
     private val base = dir
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
-        queue to "sync-queue.json", stats to "stats.json", music to "music.json")
+        queue to "sync-queue.json", stats to "stats.json", music to "music.json", ownTaste to "taste-own.json")
     private fun folder(id: String) = base / "people" / id
 
     /**
@@ -192,7 +205,7 @@ class Store(dir: Path) {
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        stats.flushNow(); music.flushNow()
+        stats.flushNow(); music.flushNow(); ownTaste.flushNow()
     }
 
     companion object {
@@ -214,7 +227,7 @@ class Store(dir: Path) {
     // ---------------------------------------------------------- watch time
     /** [sec] more seconds of [v] played today; music counts by artist, videos by channel */
     fun addWatch(v: Video, sec: Long, music: Boolean, started: Boolean = false) {
-        if (settings.value.historyOff || (sec <= 0 && !started)) return
+        if (noHistory || (sec <= 0 && !started)) return
         val day = Sys.today()
         stats.update { s ->
             val d = s.days[day] ?: DayStats()
@@ -230,9 +243,13 @@ class Store(dir: Path) {
 
     // ---------------------------------------------------------- music
     fun rememberSong(m: SongMeta) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         music.update { it.copy(recent = (listOf(m) + it.recent.filter { r -> r.id != m.id }).take(200)) }
         push("/yt/mstate") { put("k", "recent"); put("item", songJson(m)) }
+    }
+
+    fun setLastWasMusic(on: Boolean) {
+        if (music.value.lastWasMusic != on) music.update { it.copy(lastWasMusic = on) }
     }
 
     // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
@@ -264,13 +281,13 @@ class Store(dir: Path) {
 
     fun rememberMusicSearch(q: String) {
         val t = q.trim()
-        if (t.isEmpty() || settings.value.historyOff) return
+        if (t.isEmpty() || noHistory) return
         music.update { it.copy(searches = (listOf(t) + it.searches.filter { s -> !s.equals(t, true) }).take(20)) }
         push("/yt/mstate") { put("k", "searches"); put("item", buildJsonObject { put("id", t) }) }
     }
 
     fun rememberCard(c: CardMeta) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         music.update { it.copy(opened = (listOf(c) + it.opened.filter { o -> o.id != c.id }).take(40)) }
         push("/yt/mstate") { put("k", "opened"); put("item", cardJson(c)) }
     }
@@ -347,7 +364,7 @@ class Store(dir: Path) {
     fun isWatched(id: String): Boolean = Watched.isWatched(lib.value, id)
 
     fun savePosition(v: Video, seconds: Long, length: Long) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         val t = now()
         lib.update { l ->
             val pos = Watched.trimPos(l.pos + (v.id to listOf(seconds, length, t)))
@@ -399,6 +416,17 @@ class Store(dir: Path) {
         music.update { it.copy(recent = emptyList(), searches = emptyList()) }
     }
 
+    /**
+     * Everything this person has here, gone: subscriptions, history, lists, what was learned, music and settings
+     * (the language, region and look stay). Only on this device: a connected server keeps its copy.
+     */
+    fun eraseAll() {
+        val keep = settings.value.let { Triple(it.lang, it.region, it.dark) }
+        for (f in listOf(lib, taste, profiles, ownTaste, queue, stats, music, avatars, settings)) f.reset()
+        settings.update { it.copy(lang = keep.first, region = keep.second, dark = keep.third) }
+        settings.flushNow()
+    }
+
     // ---------------------------------------------------------- lists
     fun inList(list: String, id: String): Boolean = when (list) {
         "wl" -> lib.value.wl.any { it.id == id }
@@ -434,7 +462,7 @@ class Store(dir: Path) {
     fun newPlaylist(title: String, first: Video?, music: Boolean = false): String {
         val id = "HP" + Random.nextBytes(8).hex()
         lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now(), music))) }
-        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); first?.let { video(it.meta()) } }
+        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); if (music) put("music", true); first?.let { video(it.meta()) } }
         return id
     }
 
@@ -466,13 +494,17 @@ class Store(dir: Path) {
     }
 
     fun movePlaylistItem(id: String, from: Int, to: Int) {
-        val n = lib.value.playlists[id]?.items?.size ?: return
+        val n = (if (id == "wl") lib.value.wl.size else lib.value.playlists[id]?.items?.size) ?: return
         if (from !in 0 until n || to !in 0 until n) return
         moveHere(id, from, to)
         push("/yt/pl/move") { put("id", id); put("from", from); put("to", to) }
     }
 
     private fun moveHere(id: String, from: Int, to: Int) = lib.update { l ->
+        // Watch later in your own order too (Discord)
+        if (id == "wl") return@update l.wl.toMutableList().let { w ->
+            if (from !in w.indices || to !in w.indices) l else { w.add(to, w.removeAt(from)); l.copy(wl = w) }
+        }
         val pl = l.playlists[id] ?: return@update l
         val items = pl.items.toMutableList()
         if (from !in items.indices || to !in items.indices) return@update l

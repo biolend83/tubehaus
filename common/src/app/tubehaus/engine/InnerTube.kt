@@ -83,7 +83,7 @@ object Clients {
     val TV = Client(
         "TVHTML5", "5.20260707", 7,
         "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
-        mapOf("osName" to "Tizen", "osVersion" to "2.4.0", "deviceMake" to "Samsung", "deviceModel" to "SmartTV"),
+        mapOf("osName" to "Tizen", "osVersion" to "2.4.0", "deviceMake" to "Samsung", "deviceModel" to "UKS9800"),
     )
     /**
      * YouTube Kids for Android: it serves only what YouTube Kids allows, but those with plain links
@@ -98,7 +98,7 @@ object Clients {
     /** YouTube's web player through [Sabr]: never called on InnerTube from here, the name marks streams it played */
     val WEB_SABR = Client("WEB_SABR", "2.20261119.01.00", 1, "")
     /** in the order the player tries them; replaced by the list on GitHub when there is a newer one (Remote) */
-    @Volatile var PLAYERS = listOf(VISIONOS, IOS_PRODUCER, ANDROID_VR)
+    @Volatile var PLAYERS = listOf(VISIONOS, IOS_PRODUCER)
 }
 
 object InnerTube {

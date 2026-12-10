@@ -95,7 +95,8 @@ private object HomeCache {
 
 /** what the chips over the home feed (drawn with the top tabs, one row) ask the feed to do */
 object HomeCtl {
-    var show: (Boolean) -> Unit = {}
+    /** 0 All, 1 Discover, 2 New to you */
+    var show: (Int) -> Unit = {}
     var fresh: () -> Unit = {}
     var changed: () -> Unit = {}
 }
@@ -125,18 +126,24 @@ fun HomeScreen(app: AppState) {
         loading = true; error = null
         try {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
-            val got = if (app.discover) app.rec.discover(40, skip) else app.rec.home(40, skip)
+            val got = if (app.discover) app.rec.discover(40, skip)
+                else if (app.newToYou) newToYou(app, skip)
+                else app.rec.home(40, skip)
             if (!more) HomeCache.items.clear()
+            val before = HomeCache.items.size
             HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
+            // a focused Home ran out of what's close to you: say so, Discover is the way further
+            if (more && HomeCache.items.size == before && app.store.settings.value.homeFocused && !app.discover && !app.newToYou)
+                app.toast(tr("That's everything close to what you watch. Discover has more"))
             HomeCache.at = Sys.nowMs()
-            if (!more && !app.discover) app.saveHomeSnap(HomeCache.items.toList())
+            if (!more && !app.discover && !app.newToYou) app.saveHomeSnap(HomeCache.items.toList())
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
     }
     LaunchedEffect(Unit) {
         // the app just opened: the last Home at once, while the fresh one loads (HomeCache.at stays 0, so it does)
-        if (HomeCache.items.isEmpty() && HomeCache.at == 0L && !app.discover) {
+        if (HomeCache.items.isEmpty() && HomeCache.at == 0L && !app.discover && !app.newToYou) {
             val last = app.readHomeSnap()
             if (HomeCache.items.isEmpty()) HomeCache.items.addAll(last)
         }
@@ -144,9 +151,9 @@ fun HomeScreen(app: AppState) {
     }
     // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
     HomeCtl.fresh = { app.rec.clearCache(); scope.launch { load(false) }; Unit }
-    HomeCtl.show = { discover ->
-        if (app.discover == discover) HomeCtl.fresh()
-        else { app.discover = discover; HomeCache.items.clear(); scope.launch { load(false) } }
+    HomeCtl.show = { mode ->
+        if (homeMode(app) == mode) HomeCtl.fresh()
+        else { app.discover = mode == 1; app.newToYou = mode == 2; HomeCache.items.clear(); scope.launch { load(false) } }
     }
     HomeCtl.changed = { HomeCache.items.clear(); app.rec.clearCache(); scope.launch { load(false) } }
     when {
@@ -163,7 +170,17 @@ fun HomeScreen(app: AppState) {
                 if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                else ResumeCard(app)
+                else if (app.newToYou) Text(tr("Only channels you aren't subscribed to, and nothing you've watched."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                else {
+                    if (app.store.settings.state.collectAsState().value.homeFocused) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Focused: only what's close to what you watch"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { HomeCtl.show(1) }) { Text(tr("Discover")) }
+                    }
+                    ResumeCard(app)
+                }
                 NearbyBanner(app)
             },
         )
@@ -171,6 +188,30 @@ fun HomeScreen(app: AppState) {
 }
 
 fun profileLabel(name: String) = name.ifEmpty { tr("Main") }
+
+fun homeMode(app: AppState) = if (app.discover) 1 else if (app.newToYou) 2 else 0
+
+/**
+ * The home feed without subscribed channels and without anything watched: a few rounds of it,
+ * since a feed built on your taste is mostly those, until there are enough (or nothing new comes).
+ */
+internal suspend fun newToYou(app: AppState, skip: Set<String>): List<Video> {
+    val lib = app.store.lib.value
+    val seen = HashSet<String>(skip).apply { lib.hist.forEach { add(it.id) }; addAll(lib.pos.keys) }
+    val out = ArrayList<Video>()
+    repeat(4) {
+        val got = app.rec.home(40, seen)
+        if (got.isEmpty()) return out
+        for (v in got) {
+            if (!seen.add(v.id)) continue
+            if (v.channelId.isNotEmpty() && v.channelId in lib.subs) continue
+            if (app.store.isWatched(v.id)) continue
+            out.add(v)
+        }
+        if (out.size >= 24) return out
+    }
+    return out
+}
 
 /** Imports a profile file; shows what it was added as, or returns null (nothing said) when it isn't one. */
 fun importProfile(app: AppState, text: String): String? =
@@ -339,7 +380,7 @@ fun Welcome(app: AppState) {
             )) {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, Round(12.dp))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Text(name, style = MaterialTheme.typography.titleSmall)

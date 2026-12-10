@@ -73,6 +73,9 @@ interface Platform {
     fun openTextFile(done: (String?) -> Unit)
     /** lets the user pick one file or several; calls [done] with each one's name and text (none when cancelled) */
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) = openTextFile { t -> done(if (t == null) emptyList() else listOf("" to t)) }
+    /** a folder picked (a Google Takeout): its .csv, .json and .html files, in its folders too, as (path under it, text) */
+    val canOpenFolderFiles: Boolean get() = false
+    fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) { done(emptyList()) }
     fun setFullscreen(on: Boolean)
     /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
     fun fullscreenPortrait(portrait: Boolean) {}
@@ -128,6 +131,8 @@ interface Platform {
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
     /** desktop: shows a folder in the file manager */
     fun openFolder(path: String) {}
+    /** Android: a file saved or removed in a folder of the user's, told to the gallery and music apps (they see it at once) */
+    fun mediaChanged(path: String) {}
 
     /** Android: the system's VPN settings, where a VPN app can leave TubeHaus out (split tunnelling) */
     val canVpnSettings: Boolean get() = false
@@ -202,7 +207,10 @@ data class PlayOptions(
     /** for the system media controls */
     val title: String = "",
     val artist: String = "",
+    val album: String = "",
     val artwork: String = "",
+    /** true when playing a song from Music (clean song metadata, music media type and audio attributes) */
+    val music: Boolean = false,
 )
 
 interface VideoPlayer {
@@ -221,6 +229,9 @@ interface VideoPlayer {
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
     fun setLoop(on: Boolean)
+    /** the title for the notification, the media keys and the cast, when the watch page brings one in the app's
+     *  language after the video started (#384); players that can't change it keep the one [load] gave */
+    fun setTitle(title: String) {}
     /** the sound's pitch moves, in semitones (0 = as it is), apart from the speed; kept for the next videos too */
     val canPitch: Boolean get() = false
     fun setPitch(semitones: Float) {}

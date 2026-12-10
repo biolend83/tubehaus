@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
@@ -302,6 +301,8 @@ fun savedSongIds(app: AppState): Set<String> {
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
 @Composable
 fun DownloadsScreen(app: AppState) {
+    // ones deleted in the gallery or a file app since: off the list
+    androidx.compose.runtime.LaunchedEffect(Unit) { app.offline.prune() }
     val saved by app.offline.saved.collectAsState()
     val songs = savedSongIds(app)
     val items = saved.items.values.filter { it.id !in songs }.sortedByDescending { it.at }

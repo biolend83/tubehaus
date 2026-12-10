@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -80,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
-import app.tubehaus.rec.Learn
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -108,7 +106,7 @@ fun TvWatch(app: AppState) {
     // the comments, in a panel from the right as the settings (#214)
     var comments by remember { mutableStateOf(false) }
     var pickList by remember { mutableStateOf(false) }
-    val commentsList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val commentsList = rememberLazyListState()
     val commentsFocus = remember { FocusRequester() }
     val commentsButton = remember { FocusRequester() }
     var nextOpen by remember { mutableStateOf(false) }
@@ -145,8 +143,9 @@ fun TvWatch(app: AppState) {
         }
     }
     // the controls fade away after a while of playing untouched
-    LaunchedEffect(shown, poke, st.playing, settings, scrub, nextOpen, comments) {
-        if (shown && st.playing && !settings && !comments && scrub == null && !nextOpen) {
+    // the playlist picker sits in the bar: open, the bar stays, or a name being typed went with it (#359)
+    LaunchedEffect(shown, poke, st.playing, settings, scrub, nextOpen, comments, pickList) {
+        if (shown && st.playing && !settings && !comments && scrub == null && !nextOpen && !pickList) {
             delay(5000)
             shown = false
         }
@@ -191,7 +190,7 @@ fun TvWatch(app: AppState) {
     fun reveal(to: Int = 1) { shown = true; poke++; want = to }
     fun toggle() {
         when {
-            st.ended -> if (pb.next != null) pb.skipNext() else { player.seekTo(0); player.play() }
+            st.ended -> if (pb.next != null) pb.nextVideo() else { player.seekTo(0); player.play() }
             st.playing -> player.pause()
             else -> player.play()
         }
@@ -324,7 +323,9 @@ fun TvWatch(app: AppState) {
                         }
                     },
                 )
-                Row(
+                // under the time bar as on the phone: left to right in every language, play first under the bar's
+                // start; the remote's left and right go by what is on screen, so they follow (#390)
+                TimeLtr { Row(
                     Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp)
                         .onPreviewKeyEvent { e ->
                             // down from the buttons opens the row of videos up next
@@ -337,24 +338,21 @@ fun TvWatch(app: AppState) {
                         tr(if (st.ended) "Replay" else if (st.playing) "Pause" else "Play"), Modifier.focusRequester(playFocus)) {
                         if (st.ended) { player.seekTo(0); player.play() } else toggle()
                     }
-                    if (pb.next != null) TvRoundButton(Sym.SkipNext.fill, tr("Next")) { pb.skipNext() }
+                    if (pb.canNext) TvRoundButton(Sym.SkipNext.fill, tr("Next")) { pb.skipNext() }
                     if (!pb.stream?.captions.isNullOrEmpty()) TvRoundButton(
                         if (st.captions != null) Sym.ClosedCaption.fill else Sym.ClosedCaptionOff.outline, tr("Captions"), on = st.captions != null,
                     ) { toggleCaptions(app, st) }
                     if (v != null) {
                         val liked = lib.likes.any { it.id == v.id }
                         val saved = lib.wl.any { it.id == v.id }
-                        TvRoundButton(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), on = liked) {
-                            app.store.setInList("likes", v, !liked)
-                            if (!liked) Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0)
-                        }
+                        TvRoundButton(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), on = liked) { vote(app.store, v, like = true) }
                         TvRoundButton(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later"), on = saved) {
                             app.store.setInList("wl", v, !saved)
                             app.toast(tr(if (saved) "Removed from Watch later" else "Saved to Watch later"))
                         }
                         // into one of your playlists (or a new one)
                         TvRoundButton(Sym.LibraryAdd.outline, tr("Save to playlist")) { pickList = true }
-                        if (pickList) PlaylistPicker(v, app) { pickList = false }
+                        if (pickList) AppDirection { PlaylistPicker(v, app) { pickList = false } }
                     }
                     val token = pb.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
                     if (token != null) TvRoundButton(Sym.Comment.outline, tr("Comments"), Modifier.focusRequester(commentsButton), on = comments) { settings = false; comments = !comments }
@@ -369,12 +367,15 @@ fun TvWatch(app: AppState) {
                         val subbed = cid in lib.subs
                         TvPill(tr(if (subbed) "Subscribed" else "Subscribe"), subbed) { app.store.subscribe(cid, name, pic, !subbed) }
                     }
-                }
+                } }
                 if (nextOpen && upNext.isNotEmpty()) {
                     Text(tr("Up next"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, top = 22.dp, bottom = 6.dp))
                     TvPinned(lead = 56.dp) {
                         LazyRow(
-                            Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false },
+                            Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false }
+                                // up: back to play/pause, wherever the card is; the row runs in the app's direction (its first card
+                                // on the right in Arabic) while the buttons run left to right, so straight up met Subscribe (#390)
+                                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) { runCatching { playFocus.requestFocus() }; true } else false },
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(start = 56.dp, end = 120.dp, top = 8.dp, bottom = 8.dp),
                         ) {
@@ -485,7 +486,9 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
     val pos = scrub ?: st.positionMs
     val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
     val h by animateDpAsState(if (focused) 8.dp else 4.dp, tween(Motion.SHORT))
-    Column(
+    // time runs left to right in every language, as on the phone's bar (#283): in Arabic it filled from the right, and
+    // the remote's right (forward) moved the mark left (#390)
+    TimeLtr { Column(
         modifier.fillMaxWidth()
             .onKeyEvent { e -> e.type == KeyEventType.KeyDown && onKey(e.key) }
             .focusable(interactionSource = src),
@@ -500,7 +503,7 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
                     if (board != null && !app.store.settings.value.hideThumbs) {
                         val fr = board.frame(scrub, dur)
                         val bh = w * board.height / maxOf(1, board.width)
-                        Box(Modifier.size(w, bh).clip(RoundedCornerShape(8.dp)).border(2.dp, Color.White, RoundedCornerShape(8.dp))) {
+                        Box(Modifier.size(w, bh).clip(Round(8.dp)).border(2.dp, Color.White, Round(8.dp))) {
                             AsyncImage(
                                 fr.url, null, contentScale = ContentScale.FillBounds,
                                 modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -516,14 +519,14 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
         }
         if (live) {
             Text(tr("LIVE"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(Red, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                modifier = Modifier.background(Red, Round(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.CenterStart) {
             val buf = if (dur > 0) (st.bufferedMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
-            Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h)).background(Color(0x4DFFFFFF)))
-            Box(Modifier.fillMaxWidth(buf).height(h).clip(RoundedCornerShape(h)).background(Color(0x66FFFFFF)))
-            Box(Modifier.fillMaxWidth(f).height(h).clip(RoundedCornerShape(h)).background(Red))
+            Box(Modifier.fillMaxWidth().height(h).clip(Round(h)).background(Color(0x4DFFFFFF)))
+            Box(Modifier.fillMaxWidth(buf).height(h).clip(Round(h)).background(Color(0x66FFFFFF)))
+            Box(Modifier.fillMaxWidth(f).height(h).clip(Round(h)).background(Red))
             // the chapters' gaps
             for (c in app.playback.chapters.drop(1)) if (dur > 0) {
                 Box(Modifier.offset(x = maxWidth * (c.startMs.toFloat() / dur)).width(3.dp).height(h).background(Color(0xCC000000)))
@@ -535,7 +538,7 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
             Spacer(Modifier.weight(1f))
             if (dur > 0) Text(durationMs(dur), color = Color(0xCCFFFFFF), fontSize = 15.sp)
         }
-    }
+    } }
 }
 
 /** a round button on the player: white with a black icon when the remote is on it, its name below */
@@ -563,7 +566,7 @@ private fun TvPill(label: String, on: Boolean, modifier: Modifier = Modifier, on
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Box(
-        modifier.padding(top = 5.dp).height(44.dp).clip(RoundedCornerShape(22.dp))
+        modifier.padding(top = 5.dp).height(44.dp).clip(Round(22.dp))
             .background(if (focused) Color.White else if (on) Color(0x33FFFFFF) else Color(0x4DFFFFFF))
             .combinedClickable(src, indication = null, onClick = onClick).padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center,
@@ -578,7 +581,7 @@ private fun TvChannelChip(name: String, pic: String, subs: String, onClick: () -
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Row(
-        Modifier.padding(top = 5.dp, end = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp))
+        Modifier.padding(top = 5.dp, end = 12.dp).height(44.dp).clip(Round(22.dp))
             .background(if (focused) Color.White else Color.Transparent)
             .combinedClickable(src, indication = null, onClick = onClick).padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

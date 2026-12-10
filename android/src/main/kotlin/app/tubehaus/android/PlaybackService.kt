@@ -31,12 +31,21 @@ class PlaybackService : MediaLibraryService() {
         )
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) })
         val car = CarLibrary(this)
-        session = MediaLibrarySession.Builder(this, CarPlayer(this, tube.platform.androidPlayer.exo, car), car).setSessionActivity(open).build()
-        // the notification's heart follows what plays and what is liked, wherever it was changed
+        val carPlayer = CarPlayer(this, tube.platform.androidPlayer.exo, car)
+        session = MediaLibrarySession.Builder(this, carPlayer, car).setSessionActivity(open).build()
+        // the car and notification controls follow what plays, what is liked, and music shuffle/repeat
         val app = tube.state
         scope.launch {
-            combine(app.player.state.map { it.videoId }.distinctUntilChanged(), app.store.lib.state.map { l -> l.likes.map { it.id } }.distinctUntilChanged()) { _, _ -> car.liked() }
-                .distinctUntilChanged().collect { session?.setMediaButtonPreferences(listOf(car.likeButton())) }
+            combine(
+                app.player.state.map { it.videoId }.distinctUntilChanged(),
+                app.store.lib.state.map { l -> l.likes.map { it.id } }.distinctUntilChanged(),
+                app.store.music.state.map { m -> m.liked.map { it.id } }.distinctUntilChanged(),
+                app.playback.controls,
+            ) { _, _, _, ctrl -> car.liked() to ctrl }
+                .distinctUntilChanged().collect {
+                    carPlayer.notifyMusicControlsChanged()
+                    session?.setMediaButtonPreferences(car.mediaButtons())
+                }
         }
     }
 

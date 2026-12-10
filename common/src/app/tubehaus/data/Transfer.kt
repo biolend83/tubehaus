@@ -39,6 +39,8 @@ data class Imported(
     val groups: List<Pair<String, List<String>>> = emptyList(),
     /** YouTube Music's library (Takeout's "music library songs.csv"): the music tab's Liked songs (#199) */
     val songs: List<SongMeta> = emptyList(),
+    /** picked as subscriptions, but the file is a list of videos: nothing taken (it used to subscribe to their channels) */
+    val videosNotSubs: Boolean = false,
 ) {
     val empty get() = subs.isEmpty() && hist.isEmpty() && playlists.isEmpty() && wl.isEmpty() && likes.isEmpty() && songs.isEmpty()
 }
@@ -193,11 +195,57 @@ object Transfer {
         return out.append("</body></html>").toString()
     }
 
-    /** Whether [first] looks like a Google Takeout watch history CSV rather than JSON, HTML or playlist CSV. */
+    /** Whether [first] looks like a Google Takeout watch history CSV rather than JSON, HTML or playlist CSV. A list
+     *  of videos with no dates (a liked list someone made) isn't one: read whole, it goes where its name says */
     fun looksLikeHistoryCsv(first: String): Boolean {
         val s = first.trimStart('\uFEFF').trimStart()
         if (s.isEmpty() || s[0] == '{' || s[0] == '[' || s[0] == '<') return false
-        return "youtube.com/watch?" in s
+        return "youtube.com/watch?" in s && hasDates(s)
+    }
+
+    /** the header of the compact copy [takeoutHistoryCsvCells] makes of a watch history CSV */
+    private const val HISTORY_CELLS_HEAD = "Video title,Video URL,Channel,Channel URL"
+    private val YEAR = Regex("""(?<!\d)(?:19|20)\d{2}(?!\d)""")
+
+    /** a column of dates ("Dec 1, 2026", "2026-12-01", "01.12.2026"), as a watch history has (when each was watched),
+     *  in most of the first 60 rows: a year and another number, in a short cell that isn't a link */
+    private fun hasDates(text: String): Boolean {
+        val rows = ArrayList<List<String>>()
+        var pending: String? = text
+        forEachCsvRecord({ pending?.also { pending = null } }) { r -> rows += r; rows.size < 61 }
+        val body = rows.drop(1).filter { r -> r.any { it.isNotEmpty() } }
+        if (body.isEmpty()) return false
+        fun date(c: String) = c.length <= 40 && "://" !in c && YEAR.containsMatchIn(c) && Regex("""\d""").containsMatchIn(YEAR.replace(c, ""))
+        return (0 until body.maxOf { it.size }).any { col -> body.count { r -> r.getOrNull(col)?.let(::date) == true } * 2 > body.size }
+    }
+
+    /** a list of videos (watch links, or a column of video IDs): never a list of subscriptions, whatever channels are in it */
+    private fun videoList(text: String): Boolean {
+        if ("youtube.com/watch?" in text || "youtu.be/" in text) return true
+        val rows = text.lineSequence().drop(1).take(50).map(::csvCells).filter { r -> r.any { it.isNotEmpty() } }.toList()
+        if (rows.isEmpty()) return false
+        return (0 until rows.maxOf { it.size }).any { col -> rows.count { r -> r.getOrNull(col)?.let { VID.matches(it) } == true } * 2 > rows.size }
+    }
+
+    /** a file's name without its folder, extension and Takeout's "-videos" */
+    private fun baseName(name: String): String {
+        val b = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
+        return (TAKEOUT_SUFFIXES.firstOrNull { b.endsWith(it, true) }?.let { b.dropLast(it.length) } ?: b).trim()
+    }
+
+    /**
+     * A list of videos that isn't a watch history (no dates): a liked list someone made, a playlist from another tool.
+     * Its file's name says which: liked videos, Watch later, or else a playlist of that name. Never history (every
+     * video would count as watched) nor subscriptions (every video's channel was subscribed to).
+     */
+    private fun videoListAs(name: String, items: List<Meta>): Imported {
+        val base = baseName(name)
+        val words = base.lowercase().replace('-', ' ').replace('_', ' ')
+        return when {
+            LIKED.any { it in words } || Regex("""\blike[sd]?\b""").containsMatchIn(words) -> Imported("video-list", likes = items)
+            LATER.any { it in words } -> Imported("video-list", wl = items)
+            else -> Imported("video-list", playlists = listOf(base.ifEmpty { "Imported" }.take(150) to items))
+        }
     }
 
     /** Reads RFC 4180 CSV records across arbitrary text chunks ([next] returns null at EOF) until [onRecord] returns false. */
@@ -325,7 +373,7 @@ object Transfer {
      * compact 4-column CSV [parse] reads as usual. Returns empty when no watched videos are present.
      */
     fun takeoutHistoryCsvCells(next: () -> String?): String {
-        val out = StringBuilder("Video title,Video URL,Channel,Channel URL\n")
+        val out = StringBuilder(HISTORY_CELLS_HEAD + "\n")
         var n = 0
         scanHistoryCsv(next) { _, title, url, channel, channelUrl ->
             out.append(csv(title)).append(',').append(url).append(',').append(csv(channel)).append(',').append(channelUrl).append('\n')
@@ -431,6 +479,8 @@ object Transfer {
         val none = Imported(null)
         return when (kind) {
             "subs" -> {
+                // a list of videos has channels in it too: those are the videos' channels, not subscriptions
+                if (videoList(text)) return Imported(null, videosNotSubs = true)
                 val subs = LinkedHashMap<String, Sub>()
                 for (line in text.lineSequence()) {
                     val cells = csvCells(line)
@@ -443,14 +493,18 @@ object Transfer {
             "history" -> parse(text, name).let { if (it.hist.isEmpty()) none else Imported("takeout-history", hist = it.hist) }
             "music" -> songs(text).let { if (it.songs.isEmpty()) none else it }
             else -> {
-                val items = takeoutVideos(text)
+                // a list with watch links (titles and channels beside them, as other tools write it): the videos from the
+                // links; read as Takeout's columns, a title or channel name of 11 letters passed for a video's ID
+                val links = "youtube.com/watch?" in text
+                val items = if (links) takeoutHistoryCsv(text) else takeoutVideos(text)
                 if (items.isEmpty()) none else when (kind) {
                     "liked" -> Imported("takeout-liked", likes = items)
                     "later" -> Imported("takeout-later", wl = items)
                     else -> {
-                        // the playlist's name: the older files' Title row, else the file's name without Takeout's "-videos"
+                        // the playlist's name: the older files' Title row, else the file's name without Takeout's "-videos";
+                        // a list with watch links has a Title column of the videos' titles, so its name is the file's
                         val rows = text.lineSequence().take(2).map(::csvCells).toList()
-                        var title = rows.first().indexOfFirst { it.equals("Title", true) }.takeIf { it >= 0 }?.let { rows.getOrNull(1)?.getOrNull(it) } ?: ""
+                        var title = if (links) "" else rows.first().indexOfFirst { it.equals("Title", true) }.takeIf { it >= 0 }?.let { rows.getOrNull(1)?.getOrNull(it) } ?: ""
                         if (title.isEmpty()) {
                             val base = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
                             title = TAKEOUT_SUFFIXES.firstOrNull { base.endsWith(it, true) }?.let { base.dropLast(it.length) } ?: base
@@ -459,6 +513,47 @@ object Transfer {
                     }
                 }
             }
+        }
+    }
+
+    // the folders of a Takeout, in the languages it is most often made in (English first): what each holds
+    private val SUBS_DIRS = listOf("subscri", "구독", "suscrip", "abonn", "abo", "inscri", "登録", "подпис", "订阅", "訂閱")
+    private val HIST_DIRS = listOf("history", "기록", "historial", "historique", "verlauf", "histórico", "履歴", "истори", "记录", "記錄")
+    private val LIST_DIRS = listOf("playlist", "재생목록", "listas", "lista", "再生リスト", "плейлист", "播放列表", "播放清單")
+    private val MUSIC_DIRS = listOf("music", "음악", "música", "musique", "musik", "音楽", "музык", "音乐", "音樂")
+    private val SEARCH = listOf("search", "검색", "búsqueda", "recherche", "such", "pesquisa", "検索", "поиск", "搜索", "搜尋")
+
+    /**
+     * One file of a whole Takeout folder picked at once (Discord: no picking each file in its folder): [path] is
+     * where it sits under that folder, whose names say what it is, in English and the other common languages;
+     * format = null for what isn't for TubeHaus (comments, channel data, searches, your own uploads).
+     */
+    fun takeoutFile(path: String, raw: String): Imported {
+        val parts = path.replace('\\', '/').lowercase().split('/').filter { it.isNotEmpty() }
+        val file = parts.lastOrNull() ?: return Imported(null)
+        val ext = file.substringAfterLast('.', "")
+        if (ext !in setOf("csv", "json", "html")) return Imported(null)
+        val dirs = parts.dropLast(1)
+        // only the folder the file is in: the one above is "YouTube and YouTube Music", which would match music for all
+        val parent = dirs.lastOrNull() ?: ""
+        fun inDir(keys: List<String>) = keys.any { it in parent }
+        val base = baseName(file).lowercase()
+        val none = Imported(null)
+        // the name as written, for a playlist's title
+        val named = path.replace('\\', '/').substringAfterLast('/')
+        return when {
+            SEARCH.any { it in file } -> none
+            inDir(SUBS_DIRS) && ext == "csv" -> takeout("subs", raw, file)
+            inDir(HIST_DIRS) -> takeout("history", raw, file)
+            // the music library's songs (its uploads and the like go by)
+            inDir(MUSIC_DIRS) && ext == "csv" && !inDir(LIST_DIRS) -> songs(raw).takeIf { it.songs.isNotEmpty() } ?: none
+            inDir(LIST_DIRS) && ext == "csv" -> {
+                // the folder's own list of the playlists (named as the folder, or playlists.csv): their names only, no videos
+                if (base == parent || base == baseName(parent).lowercase() || base == "playlists") return none
+                val words = base.replace('-', ' ').replace('_', ' ')
+                takeout(when { LIKED.any { it in words } -> "liked"; LATER.any { it in words } -> "later"; else -> "playlist" }, raw, named)
+            }
+            else -> none
         }
     }
 
@@ -623,8 +718,13 @@ object Transfer {
             return Imported(if (subs.isEmpty()) null else "opml", subs)
         }
         if (data == null && "youtube.com/watch?" in text) {
-            val hist = takeoutHistoryCsv(text)
-            if (hist.isNotEmpty()) return Imported("takeout-history", hist = hist)
+            val list = takeoutHistoryCsv(text)
+            if (list.isNotEmpty()) {
+                // a watch history has the date each was watched (Takeout's CSV; the phone's compact copy of it, made
+                // while reading, starts with its own header); any other list of videos goes where its name says
+                return if (text.startsWith(HISTORY_CELLS_HEAD) || hasDates(text)) Imported("takeout-history", hist = list)
+                else videoListAs(name, list)
+            }
         }
         if (data == null) takeoutSongs(text)?.let { return Imported("takeout-music", songs = it) }
         if (data == null && !UCID.containsMatchIn(text)) takeoutPlaylist(text, name)?.let { (title, items) ->
@@ -634,7 +734,7 @@ object Transfer {
                 else -> Imported("takeout-playlist", playlists = listOf(title to items))
             }
         }
-        if (UCID.containsMatchIn(text)) {
+        if (UCID.containsMatchIn(text) && !videoList(text)) {
             for (line in text.lineSequence()) {
                 val cells = line.split(',').map { it.trim().trim('"') }
                 val cid = cells.firstOrNull { UCID.matches(it) } ?: UCID.find(line)?.value ?: continue

@@ -36,9 +36,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -75,6 +77,7 @@ import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
+import app.tubehaus.engine.shownTitle
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -106,7 +109,7 @@ fun ShortsScreen(app: AppState) {
         loading = true
         try {
             val got = app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList())
-            // each Short once: the pager keys its pages by id, and the same key twice ends the app
+            // each Short once: the list keys its pages by id, and the same key twice ends the app
             val have = list.mapTo(HashSet()) { it.id }
             list.addAll(got.filter { it.id.isNotEmpty() && have.add(it.id) })
             error = if (list.isEmpty()) tr("No Shorts found") else null
@@ -121,7 +124,10 @@ fun ShortsScreen(app: AppState) {
         list.addAll(app.shortsNext.filter { it.id.isNotEmpty() && have.add(it.id) }); app.shortsNext = emptyList()
         if (list.size < 5) more()
     }
-    val pager = rememberPagerState { list.size }
+    // a list that stops at each Short, not Compose's VerticalPager: its pages added while it scrolls ended the app
+    // after a few Shorts on every platform (arraycopy: length -1 in createPagesAfterList, #312, #318)
+    val lazy = rememberLazyListState()
+    val pager = remember(lazy) { Pages(lazy) { list.size } }
     val streams = remember { mutableStateMapOf<String, Stream>() }
     val fetching = remember { HashMap<String, Deferred<Result<Stream>>>() }
     var current by remember { mutableStateOf<Video?>(null) }
@@ -176,7 +182,7 @@ fun ShortsScreen(app: AppState) {
                 if (current?.id != v.id) return@collect
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
-                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = s.title, artist = s.author, artwork = v.thumb))
+                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
@@ -207,10 +213,19 @@ fun ShortsScreen(app: AppState) {
         when {
             list.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
             list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-            else -> VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { list.getOrNull(it)?.id ?: "#$it" }) { page ->
-                val v = list[page]
-                ShortPage(app, v, streams[v.id], active = current?.id == v.id)
-            }
+            // the one player view sits behind the list, moved along with its Short's page: inside the list's
+            // items it crashed the app when a page was prefetched or reused (arraycopy -1 in LayoutNode.insertAt)
+            else -> { Box(Modifier.fillMaxSize().graphicsLayer {
+                val i = list.indexOfFirst { it.id == current?.id }
+                val at = lazy.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
+                translationY = at?.offset?.toFloat() ?: size.height * 2
+            }) { player.View(Modifier.fillMaxSize()) }
+            LazyColumn(Modifier.fillMaxSize(), state = lazy, userScrollEnabled = app.platform.touch,
+                flingBehavior = rememberSnapFlingBehavior(remember(lazy) { onePage(lazy) })) {
+                itemsIndexed(list, key = { _, v -> v.id }) { _, v ->
+                    Box(Modifier.fillParentMaxSize()) { ShortPage(app, v, streams[v.id], active = current?.id == v.id) }
+                }
+            } }
         }
         // opened from another page (a Short in search results, a channel): a way back besides Esc
         if (app.stack.size > 1) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp)) {
@@ -228,9 +243,29 @@ fun ShortsScreen(app: AppState) {
     }
 }
 
-/** One wheel notch is one Short (a free-scrolling pager would stop between two). */
-@OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.wheelPages(pager: PagerState, scope: CoroutineScope): Modifier = pointerInput(pager) {
+/** a swipe moves one Short on (or back), however fast: no run on through several */
+private fun onePage(lazy: LazyListState): SnapLayoutInfoProvider {
+    val base = SnapLayoutInfoProvider(lazy, SnapPosition.Start)
+    return object : SnapLayoutInfoProvider {
+        override fun calculateApproachOffset(velocity: Float, decayOffset: Float) = 0f
+        override fun calculateSnapOffset(velocity: Float) = base.calculateSnapOffset(velocity)
+    }
+}
+
+/** the Shorts list as pages: the one that fills most of the screen is the current one */
+private class Pages(val lazy: LazyListState, val count: () -> Int) {
+    val currentPage: Int by androidx.compose.runtime.derivedStateOf {
+        val i = lazy.firstVisibleItemIndex
+        val h = lazy.layoutInfo.viewportSize.height
+        if (h > 0 && lazy.firstVisibleItemScrollOffset > h / 2) i + 1 else i
+    }
+    val pageCount get() = count()
+    val isScrollInProgress get() = lazy.isScrollInProgress
+    suspend fun animateScrollToPage(page: Int) = lazy.animateScrollToItem(page.coerceIn(0, maxOf(0, count() - 1)))
+}
+
+/** One wheel notch is one Short (a free-scrolling list would stop between two). */
+private fun Modifier.wheelPages(pager: Pages, scope: CoroutineScope): Modifier = pointerInput(pager) {
     var last = 0L
     awaitPointerEventScope {
         while (true) {
@@ -323,8 +358,8 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     }
                 },
         ) {
-            if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
-            if (mine) player.View(Modifier.fillMaxSize())
+            // the video plays behind the page (ShortsScreen): its picture only until it starts
+            if (!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0))) Img(v.thumb, Modifier.fillMaxSize())
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),
@@ -339,7 +374,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
             for ((n, at) in hearts.toList()) androidx.compose.runtime.key(n) { Heart(at, n) { hearts.removeAll { it.first == n } } }
             AnimatedVisibility(fast, Modifier.align(Alignment.TopCenter).padding(top = 56.dp), enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT))) {
                 Text("2x  ▸▸", color = Color.White, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
+                    modifier = Modifier.background(Color(0x99000000), Round(50)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
             // a soft shade at the top and the bottom, as YouTube's, so the white words and buttons read on any picture
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp)
@@ -348,7 +383,9 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000)))))
             val author = s?.author?.ifEmpty { null } ?: info?.author?.ifEmpty { null } ?: v.author
             val cid = s?.channelId?.ifEmpty { null } ?: info?.channelId?.ifEmpty { null } ?: v.channelId
-            val avatar = info?.avatar?.ifEmpty { null } ?: if (cid.isNotEmpty()) channelAvatar(app, cid, v.avatar) else ""
+            // channelAvatar on every pass: called on one side of ?: only, its group came and went with the details,
+            // and a page the list took back for another Short then ended the app (#312)
+            val avatar = channelAvatar(app, cid, info?.avatar?.ifEmpty { null } ?: v.avatar)
             // the top: search and the menu at the right, as YouTube's
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 4.dp, end = 4.dp)) {
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search"), tint = Color.White, modifier = Modifier.size(26.dp)) }
@@ -370,7 +407,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
             // the bottom left: the channel with its Subscribe button, then the title (tap for all of it)
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 76.dp, bottom = 18.dp)) {
                 if (author.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }
+                    Row(Modifier.clip(Round(50)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }
                         .padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (avatar.isNotEmpty()) Avatar(avatar, 32) else Box(Modifier.size(32.dp).background(Color(0x55FFFFFF), CircleShape))
                         Text("@" + author.removePrefix("@"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1,
@@ -379,7 +416,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     if (cid.isNotEmpty()) {
                         val subbed = cid in lib.subs
                         Text(tr(if (subbed) "Subscribed" else "Subscribe"), color = if (subbed) Color.White else Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                            modifier = Modifier.padding(start = 4.dp).clip(Round(50))
                                 .background(if (subbed) Color(0x40FFFFFF) else Color.White)
                                 .clickable {
                                     haptic.performHapticFeedback(if (subbed) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
@@ -388,7 +425,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                                 .padding(horizontal = 14.dp, vertical = 7.dp))
                     }
                 }
-                Text(s?.title?.ifEmpty { null } ?: v.title, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
+                Text(shownTitle(info?.title, v.title, s?.title ?: ""), color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
                     maxLines = if (more) 6 else 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 10.dp).clickable(interactionSource = null, indication = null) { more = !more })
                 val views = info?.viewsText?.ifEmpty { null } ?: v.viewsText
@@ -402,7 +439,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 if (!app.store.settings.value.hideComments) RoundAction(Sym.Comment.outline, tr("Comments"), info?.commentsCount?.ifEmpty { null }) { comments = true }
                 RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtube.com/shorts/${v.id}") }
                 // the channel's picture last, a rounded square, as YouTube puts the sound's there
-                if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(Round(10.dp))
                     .background(Color(0x33FFFFFF)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }) {
                     Img(avatar, Modifier.fillMaxSize())
                 }

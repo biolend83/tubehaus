@@ -19,6 +19,11 @@ data class Video(
     val avatar: String = "",
     /** for the channel's paying members only (the "Members only" badge): it won't play without their account */
     val members: Boolean = false,
+    /**
+     * Search (#409): the title of YouTube's own suggestion section it came in ("People also watched",
+     * "For you"...), apart from the results for the words; "" for those
+     */
+    val section: String = "",
 ) : Item {
     val thumb: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
     val thumbHigh: String get() = "https://i.ytimg.com/vi/$id/maxresdefault.jpg"
@@ -38,7 +43,13 @@ data class Playlist(
     val thumb: String = "",
     val countText: String = "",
     val author: String = "",
-) : Item
+    /** a Mix (id "RD…"): the video YouTube makes it from, which it needs to list the Mix (YouTube.playlist) */
+    val seed: String = "",
+    /** what YouTube calls it, for its label (#328): a Mix and an album open like any playlist */
+    val kind: Kind = Kind.PLAYLIST,
+) : Item {
+    enum class Kind { PLAYLIST, MIX, ALBUM }
+}
 
 data class Page<T>(val items: List<T>, val next: String? = null)
 
@@ -161,6 +172,14 @@ data class Details(
     /** YouTube's "Most replayed" wave over the seek bar */
     val heat: Heat = Heat(),
 )
+
+/**
+ * The title to show for a video. YouTube puts a title into the app's language (hl) on the watch page
+ * ([Details.title]) and in its lists, as the YouTube app shows it; the player response keeps the one the
+ * video was uploaded with, so it comes last (#384)
+ */
+fun shownTitle(watchPage: String?, list: String, player: String): String =
+    watchPage?.takeIf { it.isNotBlank() } ?: list.ifBlank { player }
 
 /** A chapter of a video: its title, where it starts and its picture. */
 data class Chapter(val title: String, val startMs: Long, val thumb: String = "")

@@ -3,6 +3,7 @@ package app.tubehaus.ui
 import app.tubehaus.engine.Dislikes
 import app.tubehaus.engine.Details
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
@@ -28,9 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -50,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -72,10 +72,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tubehaus.data.Store
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.ServerVideo
+import app.tubehaus.engine.Stream
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -101,7 +103,10 @@ fun WatchScreen(app: AppState) {
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
     // TV: the video plays on this page, beside what's next; OK on the video fills the screen
     // and Back comes back here (it used to fill the screen by itself, which got in the way)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // which list the mouse wheel moves: the list box or the page (WheelLatch)
+    val latch = remember { WheelLatch() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWheelLatch provides latch) {
+    BoxWithConstraints(Modifier.fillMaxSize().wheelLatch(latch)) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
         if (LocalLook.current == 3 && !app.platform.tv) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         val tablet = app.platform.touch
@@ -111,8 +116,9 @@ fun WatchScreen(app: AppState) {
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
-        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it
-        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated
+        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it,
+        // and with Settings' "Beside the video: Comments" they're a tab there, shown first (Discord: it did nothing here)
+        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated && set.sideTab != "comments"
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -125,11 +131,13 @@ fun WatchScreen(app: AppState) {
             val theater = theaterOn && !tablet
             val tallest = maxHeight * 0.78f
             Column(Modifier.fillMaxSize()) {
+            // the video's own shape (never taller than 16:9): a wide film fills the width without black bars (#327)
+            val ratio = streamRatio(pb.stream)
             // the video fits the height first, narrower with black at the sides in a wide window: at the full
             // width it stood out of this box above and below, and the row under it took the clicks meant
             // for the lower half of the player's buttons
             if (theater) Box(Modifier.fillMaxWidth().heightIn(max = tallest).background(Color.Black), contentAlignment = Alignment.Center) {
-                PlayerBox(app, size = Modifier.aspectRatio(16f / 9f, matchHeightConstraintsFirst = true))
+                PlayerBox(app, size = Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true))
             }
             // tablets and the desktop: the video and its details on the left; up next or the comments on the right
             Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -146,8 +154,13 @@ fun WatchScreen(app: AppState) {
                     val sorts = pb.details?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
                     var sorted by remember(token) { mutableStateOf(token) }
                     val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
-                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(12.dp))) { PlayerBox(app) } }
+                    // a scroll bar on each of the two columns (#371)
+                    val mainList = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LazyColumn(Modifier.weight(1f).let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
+                        contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+                        // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
+                        // with the player's buttons below the bottom edge (#327)
+                        if (!theater) item { Box(Modifier.clip(Round(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
                         under(app, v, flush = true)
                         if (cp != null && token != null) {
                             item("chead") {
@@ -165,16 +178,24 @@ fun WatchScreen(app: AppState) {
                             if (cp.items.isEmpty() && cp.loading) items(4) { BoneComment() }
                             if (cp.items.isEmpty() && cp.started && !cp.loading) item { Empty(tr("No comments")) }
                             items(cp.items, key = { "c" + it.id }) { CommentView(app, it) }
+                            // keyed on the token too: a page that brought nothing new still asks for the one after (Discord: the
+                            // comments stopped early); a page that failed offers to try again instead of ending them
                             if (cp.next != null) item("cmore") {
-                                LaunchedEffect(cp.items.size) { cp.loadMore() }
+                                LaunchedEffect(cp.items.size, cp.next) { cp.loadMore() }
                                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                            } else if (cp.failed != null) item("cretry") {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    TextButton(onClick = { cp.retry() }) { Text(tr("Try again")) }
+                                }
                             }
                         }
                     }
                 }
                 val tabs = buildList {
                     if (hasRelated) add("next" to tr("Up next"))
-                    if (token != null && !deskComments) add("comments" to tr("Comments"))
+                    // with the count, as the phone's panel has it (Discord: a tablet never showed it)
+                    if (token != null && !deskComments) add("comments" to (pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty()
+                        .takeIf { it.isNotEmpty() && !set.calm }?.let { tr("Comments") + " " + it } ?: tr("Comments")))
                     if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it
@@ -192,7 +213,12 @@ fun WatchScreen(app: AppState) {
                             shown == "comments" && token != null -> Comments(app, token)
                             shown == "details" -> LazyColumn(Modifier.fillMaxSize()) { item { Info(app, v) } }
                             shown == "transcript" -> TranscriptPanel(app, if (tabs.size == 1) ({ transcriptOpen = false }) else null)
-                            else -> LazyColumn(Modifier.fillMaxSize()) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                            else -> {
+                                val sideList = androidx.compose.foundation.lazy.rememberLazyListState()
+                                val bar = !app.platform.touch
+                                LazyColumn(Modifier.fillMaxSize().let { if (bar) it.scrollBar(sideList) else it }, state = sideList,
+                                    contentPadding = PaddingValues(end = if (bar) BAR_ROOM else 0.dp)) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                            }
                         }
                     }
                 }
@@ -268,14 +294,25 @@ fun WatchScreen(app: AppState) {
             }
         }
     }
+    }
 }
+
+/**
+ * The player's shape on the watch page (#327): the video's own width to height, but never taller than 16:9.
+ * A film at 2.39:1 fills the width without black bars above and below, as on YouTube's website; 4:3 and
+ * upright videos keep 16:9 with black at the sides, as there. 16:9 until the stream's size is known.
+ */
+internal fun videoRatio(w: Int, h: Int): Float = if (w > 0 && h > 0) maxOf(16f / 9f, w.toFloat() / h) else 16f / 9f
+
+/** [videoRatio] of the stream playing (its first format that has a size); 16:9 without one */
+internal fun streamRatio(s: Stream?): Float = s?.video?.firstOrNull { it.width > 0 && it.height > 0 }.let { videoRatio(it?.width ?: 0, it?.height ?: 0) }
 
 @Composable
 internal fun PlayerBox(
     app: AppState, sideGestures: Boolean = false, onPull: ((Float) -> Unit)? = null, onPullEnd: ((Float) -> Unit)? = null,
     // in the phone's watch sheet: the sheet sizes the box (it shrinks into the mini player) and moves it
     sheet: Modifier? = null, controls: Boolean = true,
-    // the box's size in place of the full width at 16:9 (theater mode fits it to a height)
+    // the box's size in place of the full width at the video's shape (theater mode fits it to a height)
     size: Modifier? = null,
 ) {
     val pb = app.playback
@@ -295,7 +332,7 @@ internal fun PlayerBox(
         }
     }
     Box(
-        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(16f / 9f)).ambientGlow(glow).background(Color.Black)
+        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(streamRatio(pb.stream))).ambientGlow(glow).background(Color.Black)
             // touch screens: swipe the video down to keep it playing in the mini player and go back,
             // up to watch it full screen (#64)
             .pointerInput(touch, sheet != null) {
@@ -447,7 +484,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             }
         } else {
             // the title and one quiet line under it; either opens the description
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
+            Column(Modifier.fillMaxWidth().clip(Round(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
                 if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -476,7 +513,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         // a computer opens the description in place, as YouTube's website does (a sheet from the bottom
         // in the middle of a wide window looked like a phone's); "Show less" folds it back
         if (desk && (line.isNotEmpty() || desc.isNotEmpty())) Column(
-            Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().padding(top = 14.dp).clip(Round(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .let { if (open) it else it.clickable { open = true } }
                 .animateContentSize(tween(Motion.MEDIUM, easing = Motion.standard))
@@ -493,7 +530,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
                     }
                     ChapterCards(app, Modifier.padding(top = 20.dp)) {}
                     Text(tr("Show less"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 16.dp).clip(RoundedCornerShape(6.dp)).clickable { open = false }.padding(vertical = 2.dp))
+                        modifier = Modifier.padding(top = 16.dp).clip(Round(6.dp)).clickable { open = false }.padding(vertical = 2.dp))
                 }
             }
         }
@@ -506,7 +543,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
 private fun DescriptionSheet(app: AppState, v: Video, viewsText: String, onClose: () -> Unit) {
     // open all the way at once, as the player's settings sheet does
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+        shape = Round(topStart = 24.dp, topEnd = 24.dp)) {
         DescriptionBody(app, v, viewsText, onClose)
     }
 }
@@ -519,7 +556,7 @@ internal fun DescriptionPanel(app: AppState, v: Video, handle: Modifier, onClose
     Column(Modifier.fillMaxSize()) {
         // the same small grip as the comments' panel; the header drags it down
         Box(Modifier.fillMaxWidth().then(handle).padding(top = 8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline))
+            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(Round(2.dp)).background(MaterialTheme.colorScheme.outline))
         }
         Row(Modifier.fillMaxWidth().then(handle).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Description"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -542,7 +579,7 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                 // the title can be copied too, as the description under it (#72)
                 SelectableInSheet(app) { Text(v.title, style = MaterialTheme.typography.titleLarge) }
                 if (v.author.isNotEmpty()) Row(
-                    Modifier.padding(vertical = 12.dp).clip(RoundedCornerShape(8.dp))
+                    Modifier.padding(vertical = 12.dp).clip(Round(8.dp))
                         .clickable { onClose(); if (v.channelId.isNotEmpty()) app.go(Screen.Channel(v.channelId, v.author)) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -556,10 +593,10 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                     d?.publishedText?.takeIf { it.isNotEmpty() }?.let { it to tr("Uploaded") },
                 )
                 // each in a card of its own, side by side as one segmented group
-                if (stats.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp)),
+                if (stats.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(IntrinsicSize.Min).clip(Round(20.dp)),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for ((big, small) in stats) Column(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        Modifier.weight(1f).fillMaxHeight().clip(Round(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 8.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
@@ -571,7 +608,7 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                 if (desc.isNotEmpty()) SelectableInSheet(app) {
                     LinkedText(desc, app,
                         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 32.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(16.dp),
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, Round(20.dp)).padding(16.dp),
                         onTime = { s -> app.player.seekTo(s * 1000L); if (closeOnTime) onClose() })
                 }
             }
@@ -590,14 +627,27 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
         Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chapters) { c ->
-                Column(Modifier.width(160.dp).clip(RoundedCornerShape(8.dp)).clickable { app.player.seekTo(c.startMs); after() }) {
-                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.width(160.dp).clip(Round(8.dp)).clickable { app.player.seekTo(c.startMs); after() }) {
+                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(8.dp)))
                     Text(c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     Text(durationMs(c.startMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
     }
+}
+
+/**
+ * Like ([like]) or dislike a video, or take it back when it already is: one cancels the other, and
+ * the first press tells the recommendations about the channel. Under the video and over it in full
+ * screen. true when it is now liked or disliked.
+ */
+fun vote(store: Store, v: Video, like: Boolean): Boolean {
+    val list = if (like) "likes" else "dislikes"
+    val on = !store.inList(list, v.id)
+    store.setInList(list, v, on)
+    if (on) Learn.nudgeChannel(store, v.channelId, v.author, if (like) 1.0 else -1.5)
+    return on
 }
 
 /**
@@ -627,12 +677,11 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     }
     LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (has("likes")) item {
-          Box(Modifier.clip(RoundedCornerShape(20.dp))) {
+          Box(Modifier.clip(Round(20.dp))) {
             Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
-                    app.store.setInList("likes", v, !liked)
-                    if (!liked) { Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0); pop(upPop) }
+                Row(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
+                    if (vote(app.store, v, like = true)) pop(upPop)
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
                     // YouTube's count; where the channel hides it, the estimate
@@ -641,9 +690,8 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
-                Box(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
-                    app.store.setInList("dislikes", v, !disliked)
-                    if (!disliked) { Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5); pop(downPop) }
+                Box(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
+                    if (vote(app.store, v, like = false)) pop(downPop)
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })
@@ -685,7 +733,7 @@ private fun DownloadChip(app: AppState, v: Video) {
 @Composable
 private fun ActionChip(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
-        Modifier.height(40.dp).tvClickable(RoundedCornerShape(20.dp), sink = 0.94f, onClick = onClick).clip(RoundedCornerShape(20.dp))
+        Modifier.height(40.dp).tvClickable(Round(20.dp), sink = 0.94f, onClick = onClick).clip(Round(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

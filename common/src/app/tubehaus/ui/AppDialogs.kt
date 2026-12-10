@@ -101,6 +101,24 @@ internal fun CrashDialog(app: AppState, report: String) {
     )
 }
 
+/** files picked to import: what they hold, added only on Import (a file read as the wrong kind shows here first) */
+@Composable
+internal fun ImportAskDialog(ask: ImportAsk) {
+    AlertDialog(
+        onDismissRequest = { ask.answer(false) },
+        title = { Text(tr("Import")) },
+        text = {
+            Column {
+                Text(ask.from, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 12.dp))
+                for (l in ask.lines) Text(l, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 2.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { ask.answer(true) }) { Text(tr("Import")) } },
+        dismissButton = { TextButton(onClick = { ask.answer(false) }) { Text(tr("Cancel")) } },
+    )
+}
+
 /** Settings → Wellbeing: time for a break, or today's amount reached */
 @Composable
 internal fun ReminderDialog(app: AppState, msg: String) {

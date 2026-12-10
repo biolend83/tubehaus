@@ -29,10 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateListOf
 import app.tubehaus.engine.Sys
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -57,22 +54,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Item
 import app.tubehaus.engine.Video
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.exp
+import kotlin.math.roundToInt
 
 /*
  * The TubeHaus 1.5 home (Settings → Design → TubeHaus 1.5): a few picks large across the top, turning
@@ -110,16 +125,56 @@ fun Backdrop(url: String?, modifier: Modifier = Modifier) {
     val ctx = LocalPlatformContext.current
     val bg = MaterialTheme.colorScheme.background
     val dark = bg.luminance() < 0.5f
+    // the computer would draw the blur again for every frame of a playing video (on the CPU where there's no GPU:
+    // 10 fps at 1080p); there the picture is blurred once instead, when it arrives (blurredOnce)
+    val desk = LocalPlatform.current.name == "desktop"
     Box(modifier) {
         Crossfade(url, animationSpec = tween(900), modifier = Modifier.matchParentSize()) { u ->
             // a picture a few pixels wide, stretched: soft by itself where blur isn't drawn (older Android)
             if (u != null) AsyncImage(
                 ImageRequest.Builder(ctx).data(u).size(32, 24).build(), null,
-                Modifier.fillMaxSize().blur(48.dp), contentScale = ContentScale.Crop, alpha = if (dark) 0.62f else 0.42f,
+                if (desk) Modifier.fillMaxSize() else Modifier.fillMaxSize().blur(48.dp),
+                transform = if (desk) ::blurredOnce else AsyncImagePainter.DefaultTransform, contentScale = ContentScale.Crop,
+                alpha = if (dark) 0.62f else 0.42f,
             )
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.15f), 0.5f to bg.copy(alpha = 0.6f), 1f to bg)))
     }
+}
+
+private fun blurredOnce(s: AsyncImagePainter.State): AsyncImagePainter.State =
+    (s as? AsyncImagePainter.State.Success)?.let { ok -> blurOnce(ok.painter)?.let { ok.copy(painter = BitmapPainter(it)) } } ?: s
+
+/**
+ * [Backdrop]'s picture at 32×24, eight times larger and blurred, once: what blur(48.dp) shows on the watch page
+ * (about 5 of these pixels), as the weighted average of shifted copies, across and then down; null without a size.
+ * Coil may hand over a bigger picture it already holds for the same address (a thumbnail shown before): it is
+ * first drawn to the size that just fills 32×24 in its own aspect (at most 128 a side), so it costs and looks
+ * about the same as the small one.
+ */
+internal fun blurOnce(p: Painter): ImageBitmap? {
+    val px = p.intrinsicSize
+    if (!px.isSpecified || px.minDimension < 1f) return null
+    val fill = maxOf(32f / px.width, 24f / px.height)
+    val sw = (px.width * fill).roundToInt().coerceIn(1, 128)
+    val sh = (px.height * fill).roundToInt().coerceIn(1, 128)
+    fun bitmap(w: Int, h: Int, paint: DrawScope.() -> Unit) = ImageBitmap(w, h).also {
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(it), Size(it.width.toFloat(), it.height.toFloat()), paint)
+    }
+    fun bitmap(paint: DrawScope.() -> Unit) = bitmap(sw * 8, sh * 8, paint)
+    // each copy over the last with its weight / the weights so far gives the weighted average; the shader repeats
+    // the edge pixels, so every copy covers the whole picture and the edges stay solid (as blur(48.dp) clamps them)
+    fun pass(src: ImageBitmap, across: Boolean) = bitmap {
+        val brush = ShaderBrush(ImageShader(src, TileMode.Clamp, TileMode.Clamp))
+        var sum = 0f
+        for (d in -10..10 step 2) {
+            val w = exp(-d * d / 50f).also { sum += it }
+            val by = if (across) Offset(d.toFloat(), 0f) else Offset(0f, d.toFloat())
+            translate(by.x, by.y) { drawRect(brush, topLeft = -by, size = size, alpha = w / sum) }
+        }
+    }
+    val small = bitmap(sw, sh) { with(p) { draw(size) } }
+    return pass(pass(bitmap { with(BitmapPainter(small)) { draw(size) } }, across = true), across = false)
 }
 
 private const val PICK_MS = 7000L
@@ -242,7 +297,9 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
 @Composable
 private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
     val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) && !it.short }.distinctBy { it.id }
-    val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
+    val prefs = app.store.settings.state.collectAsState().value
+    val shorts = "shorts" !in prefs.homeHidden
+    val compact = prefs.compactList
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
@@ -258,7 +315,10 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
             item(key = "head") { header() }
             for ((i, v) in videos.withIndex()) {
                 if (i == 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
-                item(key = v.id, contentType = 0) { VideoCard(v, app, videos) }
+                item(key = v.id, contentType = if (compact) 1 else 0) {
+                    if (compact) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { VideoRow(v, app, videos, thumbWidth = 160.dp) }
+                    else VideoCard(v, app, videos)
+                }
             }
             if (videos.size <= 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
             if (loading) item(key = "busy") { Busy() }
@@ -307,7 +367,7 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (w in words) Text(
             "#$w", style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(accentSoft).clickable { app.go(Screen.Search(w)) }
+            modifier = Modifier.clip(Round(50)).background(accentSoft).clickable { app.go(Screen.Search(w)) }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
@@ -332,7 +392,7 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(bottom = 22.dp)) {
         items(list, key = { it.id }) { v ->
-            val shape = RoundedCornerShape(12.dp)
+            val shape = Round(12.dp)
             Box(Modifier.width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
                 Img(v.thumb, Modifier.fillMaxSize())
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC000000))))
@@ -393,7 +453,7 @@ private fun Picks(app: AppState, heroes: List<Video>, pager: PagerState, edge: a
 @Composable
 private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
     val phone = LocalCompact.current
-    val shape = RoundedCornerShape(if (phone) 24.dp else 30.dp)
+    val shape = Round(if (phone) 24.dp else 30.dp)
     val calm = app.store.settings.value.calm
     Box(
         Modifier.fillMaxWidth().aspectRatio(if (phone) 16f / 9f else 2.5f).clip(shape)
@@ -407,7 +467,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
         ))
         Column(Modifier.align(Alignment.BottomStart).padding(start = if (phone) 16.dp else 36.dp, end = 16.dp, bottom = if (phone) 14.dp else 32.dp).widthIn(max = 620.dp)) {
             Text(tr("Today's pick") + "  ${i + 1}/$count", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x40FFFFFF)).padding(horizontal = 9.dp, vertical = 3.dp))
+                modifier = Modifier.clip(Round(50)).background(Color(0x40FFFFFF)).padding(horizontal = 9.dp, vertical = 3.dp))
             Text(titleOf(v, app), color = Color.White, fontSize = if (phone) 18.sp else 32.sp, lineHeight = if (phone) 23.sp else 38.sp,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp))
@@ -423,7 +483,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
                     Text(tr("Play"), fontWeight = FontWeight.Bold)
                 }
                 if (v.channelId.isNotEmpty()) Row(
-                    Modifier.padding(start = 14.dp).clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF))
+                    Modifier.padding(start = 14.dp).clip(Round(50)).background(Color(0x33FFFFFF))
                         .clickable { app.go(Screen.Channel(v.channelId, v.author)) }.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -452,7 +512,7 @@ private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: an
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(videos, key = { it.id }) { v ->
-            Column(Modifier.width(cardW).clip(RoundedCornerShape(20.dp)).tvClickable(RoundedCornerShape(20.dp)) { app.watch(v) }) {
+            Column(Modifier.width(cardW).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
                 Thumb(v, app, Modifier.fillMaxWidth(), rounded = 20)
                 Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
