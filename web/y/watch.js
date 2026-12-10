@@ -751,9 +751,9 @@ async function renderComments(page, info, sortBy = "top", target) {
       list.after(sent);
       const io = new IntersectionObserver(async (es) => {
         if (!es[0].isIntersecting || io.busy) return;
-        io.busy = true;
+        io.busy = true; sent.classList.add("busy");
         const more = await load().catch(() => false);
-        io.busy = false;
+        io.busy = false; sent.classList.remove("busy");
         if (!more) { io.disconnect(); sent.remove(); }
       }, { rootMargin: "600px" });
       io.observe(sent);
