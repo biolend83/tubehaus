@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -48,8 +49,9 @@ object Net {
         return if (Vtt.isCaption(url)) Vtt.clean(text) else text
     }
 
-    suspend fun post(url: String, body: String, headers: Map<String, String> = emptyMap()): String =
-        call(HttpMethod.Post, url, body, headers)
+    /** waitSec: a longer wait than the usual minute (an AI's answer) */
+    suspend fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), waitSec: Long = 0): String =
+        call(HttpMethod.Post, url, body, headers, waitSec)
 
     /**
      * For the JavaScript engine (Engine): any status comes back with its body, only a failed
@@ -85,10 +87,11 @@ object Net {
         return r.status.value to r.body<ByteArray>()
     }
 
-    private suspend fun call(method: HttpMethod, url: String, body: String?, headers: Map<String, String>): String {
+    private suspend fun call(method: HttpMethod, url: String, body: String?, headers: Map<String, String>, waitSec: Long = 0): String {
         val r: HttpResponse = try {
             client.request(url) {
                 this.method = method
+                if (waitSec > 0) timeout { requestTimeoutMillis = waitSec * 1000; socketTimeoutMillis = waitSec * 1000 }
                 ServerVideo.authFor(url)?.takeIf { headers.keys.none { it.equals("Authorization", true) } }?.let { header("Authorization", it) }
                 headers.filterValues { it.isNotEmpty() }.forEach { (k, v) -> header(k, v) }
                 if (body != null) { contentType(ContentType.Application.Json); setBody(body) }
