@@ -544,7 +544,18 @@ Already running nginx, Traefik or another Caddy? See [Running behind your own re
 
 ### After it's running
 
-- `docker compose exec tubehaus python3 /app/server/tubehaus_server.py --doctor` checks every part.
+- For the standard WARP deployment, `docker compose exec tubehaus python3 /app/server/tubehaus_server.py --doctor` checks every part.
+- For the home Compose file, run the check with the same proxy settings as the server:
+
+  ```sh
+  docker compose -f deploy/docker-compose.home.yml exec tubehaus sh -c '
+    export HT_YT_PROXY="${HT_PROXY:-}" HT_WARP_ROTATE=0
+    exec python3 /app/server/tubehaus_server.py --doctor
+  '
+  ```
+
+  Use the same Compose file and project options you used to start TubeHaus. The check connects
+  directly when `HT_PROXY` is empty and uses your configured proxy otherwise.
 - [Updating and backups](#updating-and-backups): what to copy so a new server has the same library.
 - [Troubleshooting](#troubleshooting) when videos stop playing.
 - [Security](#security): what the server protects against, and what it doesn't.
