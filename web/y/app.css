@@ -128,6 +128,9 @@ html.no-logo .logo { display: none !important; }
 .loading, .sentinel { display: flex; justify-content: center; padding: 32px; }
 .spinner { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--fg2); animation: spin 1s linear infinite; margin: auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* the infinite-scroll spinner waits below every list: it turns only while the next page loads (core.js infinite) */
+.sentinel .spinner { animation-play-state: paused; }
+.sentinel.busy .spinner { animation-play-state: running; }
 .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 80px 20px; text-align: center; color: var(--fg2); }
 .empty .ic { width: 96px; height: 96px; color: var(--fg3); }
 .empty p { margin: 0; font-size: 16px; max-width: 460px; line-height: 1.5; }
@@ -662,7 +665,10 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-top { position: absolute; left: 0; right: 0; top: 0; padding: 14px 20px 40px; background: linear-gradient(rgba(0,0,0,.6), transparent); z-index: 9; opacity: 0; transition: opacity .2s; pointer-events: none; display: none; }
 .ytp.fs .ytp-top { display: block; padding-top: calc(14px + var(--sat)); }
 .ytp.ctl .ytp-top { opacity: 1; }
-.ytp-title { font-size: 18px; text-shadow: 0 0 2px rgba(0,0,0,.5); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* the whole title: it wraps (up to 3 lines, room for YouTube's 100 characters on a phone) instead of one line cut short */
+.ytp-title { font-size: 18px; line-height: 24px; text-shadow: 0 0 2px rgba(0,0,0,.5); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* a phone held upright has room above the video: 6 lines, so 100 characters of Chinese, Japanese or Korean fit at 390px too */
+@media (orientation: portrait) { .ytp-title { -webkit-line-clamp: 6; } }
 .ytp-center { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: none; align-items: center; justify-content: center; gap: 15%; z-index: 9; pointer-events: none; opacity: 0; transition: opacity .2s; background: rgba(0,0,0,.35); }
 .ytp-center button { pointer-events: auto; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
 .ytp-center .c-play { width: 64px; height: 64px; }

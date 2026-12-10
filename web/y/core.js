@@ -340,9 +340,9 @@ export function infinite(container, loadMore) {
   let busy = false, done = false;
   const io = new IntersectionObserver(async (es) => {
     if (!es[0].isIntersecting || busy || done) return;
-    busy = true;
+    busy = true; sent.classList.add("busy");
     try { done = !(await loadMore()); } catch (e) { done = true; console.warn(e); }
-    busy = false;
+    busy = false; sent.classList.remove("busy");
     if (done) { sent.remove(); io.disconnect(); }
     else if (sent.getBoundingClientRect().top < innerHeight + 400) { io.unobserve(sent); io.observe(sent); }
   }, { rootMargin: "800px" });

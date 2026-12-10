@@ -103,6 +103,89 @@ class AgeGateAndSabrFallback(unittest.TestCase):
         self.assertIsNone(ts.gv_cut_off(url, "bytes=9-"))
 
 
+class GooglevideoPool(unittest.TestCase):
+    """a stream read to its end gives its connection back for the next chunk (read1 is what the stream proxy uses)"""
+    def setUp(self):
+        import http.client
+        import http.server
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                body = b"x" * 70000
+                self.send_response(206)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.http = http.client
+        self.host = "rr9---sn-test.googlevideo.com"
+
+    def tearDown(self):
+        for _, c in ts._gv_idle.pop(self.host, []):
+            c.close()
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def test_read1_to_the_end_keeps_the_connection(self):
+        c = self.http.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
+        for _ in range(2):
+            c.request("GET", "/videoplayback?range=0-69999")
+            r = ts._GvResp("https://%s/videoplayback" % self.host, self.host, c, c.getresponse())
+            got = b""
+            while True:
+                b = r.read1(1 << 14)
+                if not b:
+                    break
+                got += b
+            self.assertEqual(len(got), 70000)
+            self.assertEqual([k for _, k in ts._gv_idle.get(self.host, [])], [c])
+            self.assertIs(ts._gv_conn(self.host, 5)[0], c)     # taken from the pool: the next chunk asks on it
+        c.close()
+
+
+class StreamsFromQuickAnswer(unittest.TestCase):
+    """the list of qualities (DASH, HLS) takes the streams from the quick answer when no full one is kept"""
+    vid = "qUiCkStArT1"
+
+    def setUp(self):
+        self.saved, self.fetch = dict(ts.vid_cache), ts.vid_fetch_once
+        ts.vid_fetch_once = lambda key: self.fail("asked YouTube again: " + key)
+
+    def tearDown(self):
+        ts.vid_cache.clear()
+        ts.vid_cache.update(self.saved)
+        ts.vid_fetch_once = self.fetch
+
+    def put(self, query, age, **d):
+        ts.vid_cache["/api/v1/videos/%s%s" % (self.vid, query)] = (time.time() - age, 200, json.dumps(dict(videoId=self.vid, **d)).encode())
+
+    def test_quick_copy_is_enough(self):
+        self.put("?hl=it&fast=1", 0, partial=True)
+        self.assertTrue(ts._video_json(self.vid)["partial"])
+
+    def test_full_copy_first(self):
+        self.put("?hl=en", 60)
+        self.put("?hl=en&fast=1", 0, partial=True)
+        self.assertNotIn("partial", ts._video_json(self.vid))
+
+    def test_stale_full_copy_is_not_used(self):
+        self.put("?hl=en", ts.VID_STALE + 1, old=True)
+        self.put("?hl=en&fast=1", 0, partial=True)
+        self.assertTrue(ts._video_json(self.vid)["partial"])
+
+    def test_answer_cut_to_fields_is_not_used(self):
+        # ?fields= keeps only some keys: the streams may be gone, so the streams are asked for again
+        self.put("?fast=1&fields=videoId%2Ctitle", 0, partial=True)
+        ts.vid_fetch_once = lambda key: (200, json.dumps(dict(videoId=self.vid, fetched=True)).encode())
+        self.assertTrue(ts._video_json(self.vid)["fetched"])
+
+
 class Loudness(unittest.TestCase):
     def test_perceptual_over_target(self):
         d = {"playerConfig": {"audioConfig": {"perceptualLoudnessDb": -13.01, "loudnessTargetLkfs": -14}}}
@@ -4736,6 +4819,76 @@ class MemoryCaches(unittest.TestCase):
         self.assertEqual(set(ts.eng_ch_cache), {"new"})
         self.assertEqual(set(ts.api_cache), {"stale but served"})
         self.assertEqual(set(ts.vid_cache), {"new"})
+
+    def test_youtubes_answers_for_a_video_go_once_its_full_answer_is_cached(self):
+        # ?fast=1 and the full answer share the three requests to YouTube; once the full one is in vid_cache, where a
+        # ?fast=1 looks first, they go. A fast or live answer keeps them (30 s), and mem_gc drops them once older than that
+        saved = ts.eng_player, dict(ts.eng_futs), dict(ts.eng_caps), ts._sabr["ok"]
+        live = []
+        ts.eng_player = lambda vid: ({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "Hold Up", "isLive": bool(live)},
+                                      "streamingData": {"adaptiveFormats": []}}, "ANDROID_VR")
+        ts.it_call = lambda endpoint, body, *a, **kw: {}          # put back by tearDown
+        ts._sabr["ok"] = False
+        path = "/api/v1/videos/futsTest-01"
+        ts.eng_futs.clear()
+        try:
+            ts.vid_fetch(path + "?fast=1")
+            self.assertEqual([k[0] for k in ts.eng_futs], ["futsTest-01"])
+            ts.vid_fetch(path)
+            self.assertIn(path, ts.vid_cache)
+            self.assertEqual(ts.eng_futs, {})
+            live.append(1)
+            ts.vid_fetch(path + "?hl=de")
+            self.assertNotIn(path + "?hl=de", ts.vid_cache)
+            key = next(iter(ts.eng_futs))
+            self.assertEqual(key[:2], ("futsTest-01", "de"))
+            ts.eng_futs[key] = ts.eng_futs[key][:3] + (time.time() - 31,)
+            ts.mem_gc()
+            self.assertEqual(ts.eng_futs, {})
+        finally:
+            ts.eng_player = saved[0]
+            ts.eng_futs.clear()
+            ts.eng_futs.update(saved[1])
+            ts.eng_caps.clear()
+            ts.eng_caps.update(saved[2])
+            ts._sabr["ok"] = saved[3]
+
+    def test_warming_skips_a_video_warmed_while_it_waited(self):
+        # several clicks' warmings can pick the same related video: the one that waited its second finds it cached
+        first, second = "/api/v1/videos/warmTest-01", "/api/v1/videos/warmTest-02"
+        fetched = []
+
+        class Clock:                                               # during the wait before the first: another warming lands
+            def sleep(self, s):
+                ts.vid_cache.setdefault(first, (time.time(), 200, b"{}"))
+
+            def __getattr__(self, name):
+                return getattr(time, name)
+        saved = ts.time, ts.vid_fetch
+        ts.time, ts.vid_fetch = Clock(), fetched.append
+        try:
+            ts.vid_bg(None, {"recommendedVideos": [{"videoId": first[-11:]}, {"videoId": second[-11:]}]})
+        finally:
+            ts.time, ts.vid_fetch = saved
+        self.assertEqual(fetched, [second])
+
+    def test_warming_reuses_an_answer_cached_before_it_took_the_fetch(self):
+        # another warming can finish between this one's look into vid_cache and its turn to fetch: the look that
+        # decides is the one under the lock that picks who fetches, so the finished answer is used, not fetched again
+        key = "/api/v1/videos/warmTest-03"
+        fetched = []
+        ts.vid_cache[key] = (time.time() - 10 * 3600, 200, b'{"videoId": "warmTest-03"}')
+        saved = ts.vid_fetch
+        ts.vid_fetch = lambda k: fetched.append(k) or (200, b"{}")
+        try:
+            self.assertEqual(ts.vid_fetch_once(key, cached_ok=True), (200, b'{"videoId": "warmTest-03"}'))
+            self.assertEqual(fetched, [])
+            ts.vid_fetch_once(key)                                   # a click (or HLS) with an old entry still fetches
+            self.assertEqual(fetched, [key])
+            self.assertNotIn(key, ts.vid_wait)
+        finally:
+            ts.vid_fetch = saved
+            ts.vid_cache.pop(key, None)
 
     @unittest.skipUnless(platform.libc_ver()[0] == "glibc", "glibc only")
     def test_malloc_trim_found_on_glibc(self):

@@ -1475,8 +1475,9 @@ export class Player {
     // skipping, the sleep timer and the clock run on a timer so they work with the screen off (background playback)
     let lastStats = 0;
     const draw = () => {
+      // no video: look again in a quarter second instead of running every frame for nothing
+      if (!this.info) { setTimeout(() => requestAnimationFrame(draw), 250); return; }
       requestAnimationFrame(draw);
-      if (!this.info) return;
       const now = performance.now();
       if (this.root.classList.contains("ctl") || this.scrubbing || this.mode === "mini" || this.mode === "shorts") this.paintProgress(this.hoverT);
       this.renderCaption();
@@ -1490,8 +1491,9 @@ export class Player {
       if (this.live) {
         this.q(".ytp-livebadge").classList.toggle("edge", hi - v.currentTime < 30);
       } else {
-        this.q(".t-cur").textContent = fmtTime(this.scrubT ?? v.currentTime);
-        this.q(".t-dur").textContent = fmtTime(hi);
+        const cur = fmtTime(this.scrubT ?? v.currentTime), dur = fmtTime(hi);
+        if (this.q(".t-cur").textContent !== cur) this.q(".t-cur").textContent = cur;
+        if (this.q(".t-dur").textContent !== dur) this.q(".t-dur").textContent = dur;
       }
       const ch = this.chapters.find((c) => v.currentTime >= c.start && v.currentTime < c.end);
       const cb = this.q(".ytp-chap");
