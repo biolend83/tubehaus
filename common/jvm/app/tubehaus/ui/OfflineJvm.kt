@@ -12,6 +12,7 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
+import app.tubehaus.engine.shownTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,10 +55,36 @@ class Offline(private val app: AppState) {
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
 
+    /** a folder of the user's own (not the app's): the files go straight into it under their titles, where a
+     *  gallery shows them (Discord: they were in folders named with the video's id) */
+    private val own get() = app.store.settings.value.offlineDir.isNotEmpty()
+
+    /** a saved file moved from its video's folder to the top of [dir], under a name not taken there yet */
+    private fun flatten(name: String): String {
+        if (!own) return name
+        val f = File(dir, name)
+        val base = f.nameWithoutExtension; val ext = f.extension
+        var out = File(dir, "$base.$ext"); var n = 2
+        while (out.exists()) out = File(dir, "$base ($n).$ext").also { n++ }
+        if (!f.renameTo(out)) return name
+        app.platform.mediaChanged(out.absolutePath)
+        return out.name
+    }
+
+    /** a video deleted in the gallery or a file app goes from the list too (Discord); not while the folder itself is
+     *  missing (a card taken out), when nothing is known */
+    fun prune() = io.launch {
+        val d = dir
+        if (!d.isDirectory) return@launch
+        val gone = index.value.items.values.filter { s -> s.id !in progress && !File(d, s.video.file).isFile }.map { it.id }
+        if (gone.isNotEmpty()) index.update { it.copy(items = it.items - gone.toSet()) }
+    }
+
     init {
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
         io.launch {
             kotlinx.coroutines.delay(15_000)
+            prune()
             for (s in index.value.items.values.toList()) {
                 if (s.video.file != s.audio.file || s.id in progress) continue
                 val mark = File(dir, "${s.id}/.seekable")
@@ -79,7 +106,9 @@ class Offline(private val app: AppState) {
         if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
         val moved = ArrayList<String>()
         fun move(a: File, b: File) = a.renameTo(b) || runCatching { a.copyRecursively(b, overwrite = true) }.isSuccess && a.deleteRecursively()
-        for (id in index.value.items.keys) {
+        for (s in index.value.items.values) {
+            // a file at the top of the folder (one saved straight into the user's): moved by its name
+            val id = if (s.video.file.contains('/')) s.id else s.video.file
             val a = File(from, id)
             if (!a.exists()) continue
             if (move(a, File(to, id))) moved += id
@@ -146,7 +175,15 @@ class Offline(private val app: AppState) {
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         jobs[v.id] = app.scope.launch {
             try {
-                val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v, audioKbps) else download(v, maxHeight, track, caption, h264, audioKbps) } }
+                val got = slots.withPermit { withContext(Dispatchers.IO) {
+                    val s = if (audioOnly) downloadSound(v, audioKbps) else download(v, maxHeight, track, caption, h264, audioKbps)
+                    val name = flatten(s.video.file)
+                    if (name != s.video.file) {
+                        // its folder only stays for the captions
+                        File(dir, v.id).let { f -> if (f.list()?.isEmpty() == true) f.delete() }
+                        s.copy(video = s.video.copy(file = name), audio = s.audio.copy(file = name))
+                    } else s
+                } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
@@ -183,8 +220,13 @@ class Offline(private val app: AppState) {
         title.replace(Regex("[\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimEnd('.').take(120).ifEmpty { id }
 
     fun remove(id: String) {
+        val s = index.value.items[id]
         index.update { it.copy(items = it.items - id) }
-        io.launch { File(dir, id).deleteRecursively() }
+        io.launch {
+            File(dir, id).deleteRecursively()
+            // one put straight in the user's folder
+            if (s != null && !s.video.file.contains('/')) File(dir, s.video.file).let { f -> if (f.delete()) app.platform.mediaChanged(f.absolutePath) }
+        }
     }
 
     // ------------------------------------------------------------------ downloading
@@ -215,12 +257,12 @@ class Offline(private val app: AppState) {
         val aSize = fetch(v.id, audio, File(dir, aName)) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
-        val oneName = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(video)}"
+        val oneName = "${v.id}/${fileName(shownTitle(null, v.title, s.title), v.id)}.${ext(video)}"
         Mux.join(File(dir, vName), File(dir, aName), File(dir, oneName))
         File(dir, vName).delete(); File(dir, aName).delete()
         val size = File(dir, oneName).length()
         return SavedVideo(
-            id = v.id, title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
+            id = v.id, title = shownTitle(null, v.title, s.title), author = s.author.ifEmpty { v.author },
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
             video = saved(video, size, oneName).copy(init = null, index = null), audio = saved(audio, size, oneName).copy(init = null, index = null), at = System.currentTimeMillis() / 1000,
             audioName = if (track != null && audio.audioTrack == track) audio.audioTrackName ?: audio.audioLang ?: "" else "",
@@ -234,15 +276,21 @@ class Offline(private val app: AppState) {
         if (s.live) error(tr("Live streams can't be downloaded"))
         val usable = s.audio.filter { it.indexRange != null && !it.drc }
         val main = usable.filter { it.audioDefault }.ifEmpty { usable }
-        val audio = near(main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }, audioKbps) ?: error(tr("This video can't be downloaded"))
+        val audio = near(lc(main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }), audioKbps) ?: error(tr("This video can't be downloaded"))
         val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
-        val name = "${v.id}/${fileName(s.title.ifEmpty { v.title }, v.id)}.${ext(audio)}"
+        val name = "${v.id}/${fileName(shownTitle(null, v.title, s.title), v.id)}.${ext(audio)}"
         val total = audio.contentLength.coerceAtLeast(1)
-        val size = fetch(v.id, audio, File(dir, name)) { got -> report(v.id, got.toFloat() / total) }
+        val raw = File(dir, "${v.id}/audio.raw.${ext(audio)}")
+        fetch(v.id, audio, raw) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
+        // an ordinary .m4a, not YouTube's pieces: phones' music and file apps played those crackling (Discord)
+        if (ext(audio) == "m4a") runCatching { Mux.single(raw, File(dir, name)) }.onFailure { raw.copyTo(File(dir, name), overwrite = true) }
+        else raw.copyTo(File(dir, name), overwrite = true)
+        raw.delete()
+        val size = File(dir, name).length()
         val f = saved(audio, size, name).copy(init = null, index = null)
         return SavedVideo(
-            id = v.id, title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
+            id = v.id, title = shownTitle(null, v.title, s.title), author = s.author.ifEmpty { v.author },
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
             video = f, audio = f, at = System.currentTimeMillis() / 1000,
         )
@@ -277,7 +325,9 @@ class Offline(private val app: AppState) {
                 if (code == 403 || code == 410) {
                     r.close()
                     if (renewed++ >= 3) error("HTTP $code")
-                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { it.itag == f.itag }?.url } ?: error("HTTP $code")
+                    // the very same file: dubs and the steady-volume sound share an itag, and their bytes carried on in
+                    // the middle of another's left the sound crackling (Discord)
+                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { same(it, f) }?.url } ?: error("HTTP $code")
                     continue
                 }
                 var got = 0L
@@ -304,6 +354,9 @@ class Offline(private val app: AppState) {
         if (!part.renameTo(out)) { out.delete(); part.renameTo(out) }
         return have
     }
+
+    private fun same(a: Format, b: Format) = a.itag == b.itag && a.audioTrack == b.audioTrack && a.drc == b.drc && a.xtags == b.xtags &&
+        (a.contentLength <= 0 || b.contentLength <= 0 || a.contentLength == b.contentLength)
 
     private fun saved(f: Format, size: Long, name: String) = SavedFile(
         itag = f.itag, mime = f.mime, codecs = f.codecs, width = f.width, height = f.height, fps = f.fps, bitrate = f.bitrate,
@@ -343,8 +396,11 @@ class Offline(private val app: AppState) {
             val main = usable.filter { track != null && it.audioTrack == track }
                 .ifEmpty { usable.filter { it.audioDefault } }.ifEmpty { usable }
             val want = if (video.mime.endsWith("webm")) "webm" else "mp4"
-            return near(main.filter { it.mime.endsWith(want) }.ifEmpty { main }, kbps)
+            return near(lc(main.filter { it.mime.endsWith(want) }.ifEmpty { main }), kbps)
         }
+
+        /** plain AAC before HE-AAC (YouTube's smallest): some phones' players sound HE-AAC out of a file distorted */
+        fun lc(list: List<Format>): List<Format> = list.filter { !it.codecs.contains("40.5") && !it.codecs.contains("40.29") }.ifEmpty { list }
     }
 }
 

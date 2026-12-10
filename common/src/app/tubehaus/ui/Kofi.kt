@@ -5,6 +5,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import app.tubehaus.engine.Sys
 import app.tubehaus.data.Settings
 
@@ -25,14 +28,19 @@ fun KofiDialog(app: AppState, close: () -> Unit) {
         app.store.settings.update { it.copy(kofiShown = at, kofiNever = it.kofiNever || never) }
         close()
     }
-    AlertDialog(
-        onDismissRequest = { seen(later = true) },
-        title = { Text(tr("Support TubeHaus")) },
-        text = { Text(tr("TubeHaus is free, with no ads and no tracking, made by one person. If it's useful to you, a coffee on Ko-fi keeps it going.")) },
-        confirmButton = { Button(onClick = { app.platform.openExternal(KOFI_URL); seen() }) { Text(tr("Support on Ko-fi")) } },
-        dismissButton = {
-            TextButton(onClick = { seen(never = true) }) { Text(tr("Don't show again")) }
-            TextButton(onClick = { seen(later = true) }) { Text(tr("Later")) }
-        },
-    )
+    // the word is in English for every language but Korean, and English in an Arabic app still reads left to right:
+    // in a mirrored dialog its full stops would swap ends (#390)
+    val english = tr("Support TubeHaus") == "Support TubeHaus"
+    CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LocalLayoutDirection.current) {
+        AlertDialog(
+            onDismissRequest = { seen(later = true) },
+            title = { Text(tr("Support TubeHaus")) },
+            text = { Text(tr("TubeHaus is free, with no ads and no tracking, made by one person. If it's useful to you, a coffee on Ko-fi keeps it going.")) },
+            confirmButton = { Button(onClick = { app.platform.openExternal(KOFI_URL); seen() }) { Text(tr("Support on Ko-fi")) } },
+            dismissButton = {
+                TextButton(onClick = { seen(never = true) }) { Text(tr("Don't show again")) }
+                TextButton(onClick = { seen(later = true) }) { Text(tr("Later")) }
+            },
+        )
+    }
 }

@@ -28,20 +28,20 @@ object YouTube {
     suspend fun search(query: String, filter: Filter = Filter.ALL): Page<Item> {
         val d = InnerTube.call("search", mapOf("query" to query, "params" to filter.params?.let { urlDecode(it) }))
         val root = d.at("contents")
-        return Page(parseItems(root), continuationOf(root))
+        return Page(parseItems(root, sections = true), continuationOf(root))
     }
 
     /** a search with YouTube's filters (upload date, length, live, order) */
     suspend fun search(query: String, o: SearchOptions): Page<Item> {
         val d = InnerTube.call("search", mapOf("query" to query, "params" to o.params()))
         val root = d.at("contents")
-        return Page(parseItems(root), continuationOf(root))
+        return Page(parseItems(root, sections = true), continuationOf(root))
     }
 
     suspend fun searchMore(token: String): Page<Item> {
         val d = InnerTube.call("search", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedCommands")
-        return Page(parseItems(root), continuationOf(root))
+        return Page(parseItems(root, sections = true), continuationOf(root))
     }
 
     suspend fun suggestions(q: String): List<String> {
@@ -63,7 +63,8 @@ object YouTube {
 
     /** the ways this device can play a video, for the player's menu */
     val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "KIDS",
-        if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null)
+        if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null,
+        if (ServerVideo.on) "SERVER" else null)
 
     suspend fun stream(id: String): Stream {
         when (force) {
@@ -72,6 +73,8 @@ object YouTube {
             "KIDS" -> return player(id, Clients.KIDS)
             "SABR" -> if (Sabr.available) return sabr(id)
             "TV" -> if (Cipher.available) return tv(id)
+            // the connected TubeHaus server only, whatever Play videos through the server says; with none connected, the usual order
+            "SERVER" -> if (ServerVideo.on) return liveOr(id, ServerVideo.stream(id))
         }
         // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client, no server
         if (Sabr.only && Sabr.available) return sabr(id)
@@ -109,7 +112,9 @@ object YouTube {
     private suspend fun device(id: String): Stream {
         // the front door first: the web player's own way (SABR, a real browser's token) once its page is up; it
         // starts in the background after the first video, so that one never waits for it
+        var sabrAsked = false
         if (Sabr.first && Sabr.warm) {
+            sabrAsked = true
             // not a live stream: the usual clients' live playlists go back hours, live SABR keeps only the last minute
             try { sabr(id).let { if (!it.live) return it } } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e; if (e.kind == YtError.Kind.OTHER || e.kind == YtError.Kind.LOGIN) Sabr.cool() }  // a video that isn't there (ended live, removed, private) says nothing about the page
             catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; Sabr.cool() }
@@ -136,8 +141,9 @@ object YouTube {
             if (attempt == 0 && first?.kind != YtError.Kind.AGE) {
                 try { return player(id, Clients.KIDS) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e }
             }
-            // then SABR, YouTube's web player way with its own web token, before the TV client (whose links wait behind an ad)
-            if (attempt == 0 && first?.kind != YtError.Kind.AGE && Sabr.available) {
+            // then SABR, YouTube's web player way with its own web token, before the TV client (whose links wait behind an ad);
+            // an age check too: on a video other sites may show, the page asks as the embedded player (yt-dlp's web_embedded)
+            if (attempt == 0 && Sabr.available && (first?.kind != YtError.Kind.AGE || !sabrAsked)) {
                 try { return sabr(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
             }
             if (attempt == 0 && first?.kind != YtError.Kind.AGE && Cipher.available) {
@@ -601,15 +607,16 @@ object YouTube {
 
     /** "3 days ago" / "3일 전" → seconds; null when it can't be read */
     fun ago(text: String): Long? {
-        val m = Regex("(\\d+)\\s*(second|minute|hour|day|week|month|year|초|분|시간|일|주|개월|달|년)", RegexOption.IGNORE_CASE).find(text) ?: return null
+        // also the short spellings YouTube uses in some lists ("5 min ago", "2 hr", "3 wk", "1 mo", "2 yr")
+        val m = Regex("(\\d+)\\s*(second|sec|minute|min|hour|hr|day|week|wk|month|mo|year|yr|초|분|시간|일|주|개월|달|년)", RegexOption.IGNORE_CASE).find(text) ?: return null
         val n = m.groupValues[1].toLong()
         val unit = when (m.groupValues[2].lowercase()) {
-            "second", "초" -> 1L
-            "minute", "분" -> 60L
-            "hour", "시간" -> 3600L
+            "second", "sec", "초" -> 1L
+            "minute", "min", "분" -> 60L
+            "hour", "hr", "시간" -> 3600L
             "day", "일" -> 86400L
-            "week", "주" -> 7 * 86400L
-            "month", "개월", "달" -> 30 * 86400L
+            "week", "wk", "주" -> 7 * 86400L
+            "month", "mo", "개월", "달" -> 30 * 86400L
             else -> 365 * 86400L
         }
         return n * unit

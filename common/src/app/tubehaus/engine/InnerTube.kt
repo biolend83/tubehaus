@@ -83,7 +83,7 @@ object Clients {
     val TV = Client(
         "TVHTML5", "5.20260707", 7,
         "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
-        mapOf("osName" to "Tizen", "osVersion" to "2.4.0", "deviceMake" to "Samsung", "deviceModel" to "SmartTV"),
+        mapOf("osName" to "Tizen", "osVersion" to "2.4.0", "deviceMake" to "Samsung", "deviceModel" to "UKS9800"),
     )
     /**
      * YouTube Kids for Android: it serves only what YouTube Kids allows, but those with plain links

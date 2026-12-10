@@ -303,7 +303,7 @@ fun NearbyAsk(app: AppState) {
     val on = s.nearby
     LaunchedEffect(on) { app.near.sync(on) }
     // through the server: a TV connected to one always waits there for videos, another device when Nearby devices is on
-    LaunchedEffect(on, s.server, s.serverUser, s.serverPass, s.serverToken, s.castFromAll) {
+    LaunchedEffect(on, s.server, s.serverUser, s.serverPass, s.serverToken, s.serverHeaders, s.castFromAll) {
         app.serverCast.receive(app.serverCast.available && (app.platform.tv || on))
     }
     val ask = app.near.asking ?: return
@@ -332,11 +332,11 @@ fun NearbyBanner(app: AppState) {
     for (d in playing.take(2)) {
         val now = d.now ?: continue
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 0.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 0.dp, vertical = 6.dp).clip(Round(20.dp))
                 .background(c.surfaceContainerHigh).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Img(Video(now.id, now.title).thumb, Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(12.dp)))
+            Img(Video(now.id, now.title).thumb, Modifier.size(96.dp, 54.dp).clip(Round(12.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(kindIcon(d.kind).outline, null, Modifier.size(15.dp), tint = accent)
@@ -344,7 +344,8 @@ fun NearbyBanner(app: AppState) {
                     Text(tr("Playing on {d}").replace("{d}", d.name), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
                 }
                 Text(now.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                // "1:02 / 3:45" in every language: right to left the two times swapped places (#390)
+                Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), color = c.onSurfaceVariant)
             }
             if (!phone) OutlinedButton(onClick = { remote = d }, modifier = Modifier.padding(end = 8.dp)) { Text(tr("Remote")) }
             Button(onClick = { app.near.takeOver(d) }) { Text(tr("Watch here")) }
@@ -370,9 +371,10 @@ fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
                 else if (now == null) Text(tr("Nothing is playing there."))
                 else {
                     Text(now.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelMedium,
+                    // the time, and back 10 s, play, forward 10 s, next, left to right in every language, as on the player (#390)
+                    Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TimeLtr { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalIconButton(onClick = { app.near.send(d, "seek", mapOf("vp" to "${now.posMs - 10_000}")) }) { Icon(Sym.Replay.outline, tr("Back 10 seconds")) }
                         FilledTonalIconButton(onClick = { app.near.send(d, "toggle") }, modifier = Modifier.size(56.dp)) {
                             Icon(if (now.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr("Play or pause"), Modifier.size(30.dp))
@@ -381,7 +383,7 @@ fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
                             Icon(Sym.Replay.outline, tr("Forward 10 seconds"), Modifier.graphicsLayer { scaleX = -1f })
                         }
                         FilledTonalIconButton(onClick = { app.near.send(d, "next") }) { Icon(Sym.SkipNext.outline, tr("Next")) }
-                    }
+                    } }
                 }
             }
         },
@@ -404,7 +406,7 @@ fun SendToDialog(app: AppState, v: Video, close: () -> Unit) {
             Column {
                 if (list.isEmpty()) Text(tr("No other TubeHaus found on this Wi-Fi. Open TubeHaus there and turn on Nearby devices in its settings."))
                 for (d in list) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvClickable(RoundedCornerShape(12.dp)) {
+                    Modifier.fillMaxWidth().clip(Round(12.dp)).tvClickable(Round(12.dp)) {
                         app.near.sendVideo(d, v, app.player.state.value.positionMs); close()
                     }.padding(vertical = 10.dp, horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -476,7 +478,7 @@ fun SyncLibraryDialog(app: AppState, close: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
                 if (list.isEmpty()) Text(tr("No other TubeHaus found on this Wi-Fi. Open TubeHaus there and turn on Nearby devices in its settings."))
                 for (d in list) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvClickable(RoundedCornerShape(12.dp)) {
+                    Modifier.fillMaxWidth().clip(Round(12.dp)).tvClickable(Round(12.dp)) {
                         app.near.syncLibrary(d); close()
                     }.padding(vertical = 10.dp, horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,

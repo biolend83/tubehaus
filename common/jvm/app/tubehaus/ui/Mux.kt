@@ -22,6 +22,16 @@ object Mux {
         if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
     }
 
+    /** one track alone (a song's sound) as an ordinary MP4: the index at the front, the samples after it */
+    fun single(input: File, out: File) {
+        val tmp = File(out.path + ".part")
+        try {
+            tmp.outputStream().buffered(1 shl 20).use { o -> RandomAccessFile(input, "r").use { f -> mp4(listOf(track(f)), o) } }
+            if (out.exists()) out.delete()
+            if (!tmp.renameTo(out)) error("rename")
+        } finally { tmp.delete() }
+    }
+
     private fun RandomAccessFile.bytes(at: Long, n: Int): ByteArray { seek(at); return ByteArray(n).also { readFully(it) } }
 
     private fun copy(f: RandomAccessFile, at: Long, len: Long, o: OutputStream) {
@@ -264,19 +274,24 @@ object Mux {
      * fragmented one YouTube sends played badly there (slow start, picture or sound gone for a while).
      */
     private fun mp4(video: File, audio: File, o: OutputStream) {
-        RandomAccessFile(video, "r").use { vf -> RandomAccessFile(audio, "r").use { af ->
-            val (v, mvhd) = track(vf)
-            val (a, _) = track(af)
-            if (v.runs.isEmpty() || a.runs.isEmpty()) error("no samples")
+        RandomAccessFile(video, "r").use { vf -> RandomAccessFile(audio, "r").use { af -> mp4(listOf(track(vf), track(af)), o) } }
+    }
+
+    private fun mp4(tracks: List<Pair<Track, ByteArray>>, o: OutputStream) {
+        run {
+            val mvhd = tracks[0].second
+            val ts = tracks.map { it.first }
+            if (ts.any { it.runs.isEmpty() }) error("no samples")
             val (c, m, p) = times(mvhd)
             val movieScale = u32(mvhd, p)
             val mvRest = mvhd.copyOfRange(p + 4 + if (mvhd[8].toInt() == 1) 8 else 4, mvhd.size)
-            put32(mvRest, mvRest.size - 4, 3) // next_track_ID
+            put32(mvRest, mvRest.size - 4, ts.size + 1L) // next_track_ID
             fun dur(t: Track) = t.runs.sumOf { r -> r.samples.sumOf { it.dur } } * movieScale / t.scale
-            val mv = full("mvhd", 1, 0, i64(c) + i64(m) + i32(movieScale) + i64(maxOf(dur(v), dur(a))) + mvRest)
-            val ftyp = box("ftyp", "isom".toByteArray(), i32(512), "isomiso2avc1mp41".toByteArray())
-            val order = (v.runs + a.runs).sortedBy { it.time }
-            fun moov(offs: Map<Run, Long>) = box("moov", mv, trak(v, 1, movieScale, v.runs.map { offs[it] ?: 0L }), trak(a, 2, movieScale, a.runs.map { offs[it] ?: 0L }))
+            val mv = full("mvhd", 1, 0, i64(c) + i64(m) + i32(movieScale) + i64(ts.maxOf { dur(it) }) + mvRest)
+            val ftyp = if (ts.size == 1 && !ts[0].video) box("ftyp", "M4A ".toByteArray(), i32(0), "M4A isomiso2mp41".toByteArray())
+                else box("ftyp", "isom".toByteArray(), i32(512), "isomiso2avc1mp41".toByteArray())
+            val order = ts.flatMap { it.runs }.sortedBy { it.time }
+            fun moov(offs: Map<Run, Long>) = box("moov", mv, *ts.mapIndexed { i, t -> trak(t, i + 1, movieScale, t.runs.map { offs[it] ?: 0L }) }.toTypedArray())
             // the index's size doesn't depend on the offsets in it (64-bit each): measure it, then place the data
             val head = ftyp.size + moov(emptyMap()).size + 16L
             val offs = HashMap<Run, Long>()
@@ -286,7 +301,7 @@ object Mux {
             o.write(moov(offs))
             o.write(i32(1)); o.write("mdat".toByteArray()); o.write(i64(at - head + 16))
             for (r in order) copy(r.t.f, r.from, r.len, o)
-        } }
+        }
     }
 
     // ------------------------------------------------------------------ WebM

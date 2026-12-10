@@ -91,7 +91,7 @@ internal fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (
                     val fr = board.frame(ms, st.durationMs)
                     val w = 160.dp
                     val h = w * board.height / maxOf(1, board.width)
-                    Box(Modifier.size(w, h).clip(RoundedCornerShape(6.dp)).border(2.dp, Color.White, RoundedCornerShape(6.dp))) {
+                    Box(Modifier.size(w, h).clip(Round(6.dp)).border(2.dp, Color.White, Round(6.dp))) {
                         AsyncImage(
                             fr.url, null, contentScale = ContentScale.FillBounds,
                             modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -104,13 +104,41 @@ internal fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (
                 val hot = peak != null && abs(ms - peak) <= maxOf(2000L, st.durationMs * 12 / 1000)
                 val title = if (hot) tr("Most replayed") else chapters.lastOrNull { it.startMs <= ms }?.title ?: ""
                 if (title.isNotEmpty()) Text(title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 220.dp).padding(top = 4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
+                    modifier = Modifier.widthIn(max = 220.dp).padding(top = 4.dp).background(Color(0x99000000), Round(4.dp)).padding(horizontal = 6.dp))
                 Text(durationMs(ms), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(top = 2.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
+                    modifier = Modifier.padding(top = 2.dp).background(Color(0x99000000), Round(4.dp)).padding(horizontal = 6.dp))
             }
         },
     )
 }
+
+/** the app's own direction (right to left in Arabic) inside [TimeLtr], for what the player's controls open; null outside it */
+internal val LocalAppDirection = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.unit.LayoutDirection?> { null }
+
+/**
+ * Time and the buttons that move through it run left to right in every language, as on YouTube: progress fills
+ * from the left, the time reads "1:23 / 14:28", previous sits left of next; in Arabic or Hebrew they turned round
+ * (#390, as the seek bar did in #283). Words in there still read their own way: a text goes by its first letter
+ * (Arabic right to left, so "10 ثانية" keeps its number on the right; a time has no letters and stays left to right).
+ * That comes with LocalTextStyle: a Text given its own style (style = MaterialTheme.typography…) needs
+ * .copy(textDirection = TextDirection.Content), or its words line up left to right.
+ * A menu or dialog opened from inside goes back to the app's direction with [AppDirection].
+ */
+@Composable
+internal fun TimeLtr(content: @Composable () -> Unit) = androidx.compose.runtime.CompositionLocalProvider(
+    LocalAppDirection provides (LocalAppDirection.current ?: androidx.compose.ui.platform.LocalLayoutDirection.current),
+    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+    androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+    content = content,
+)
+
+/** a menu, sheet or dialog opened from inside [TimeLtr]: in the app's direction again, its rows and arrows as everywhere else (#390) */
+@Composable
+internal fun AppDirection(content: @Composable () -> Unit) = androidx.compose.runtime.CompositionLocalProvider(
+    androidx.compose.ui.platform.LocalLayoutDirection provides (LocalAppDirection.current ?: androidx.compose.ui.platform.LocalLayoutDirection.current),
+    androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Unspecified),
+    content = content,
+)
 
 /**
  * A thin bar with a round handle, YouTube's: press or drag anywhere on it. The bar thickens and
@@ -200,7 +228,7 @@ internal fun Track(
                     .graphicsLayer { alpha = grow; scaleY = 0.3f + 0.7f * grow; transformOrigin = TransformOrigin(0.5f, 1f) },
             ) { drawPath(heatPath(heat, size), Color(0x47FFFFFF)) }
         }
-        Box(Modifier.fillMaxWidth().height(thick).let { if (rounded) it.clip(RoundedCornerShape(50)) else it }.background(rail)) {
+        Box(Modifier.fillMaxWidth().height(thick).let { if (rounded) it.clip(Round(50)) else it }.background(rail)) {
             if (buffered > 0f) Box(Modifier.fillMaxWidth(buffered).height(thick).background(Color(0x77FFFFFF)))
             Box(Modifier.fillMaxWidth(shown).height(thick).background(color))
             for ((r, c) in spans) {
@@ -228,9 +256,10 @@ internal fun BoxScope.SponsorPill(app: AppState, lifted: Boolean) {
     val done = pb.justSkipped
     val seg = done ?: pb.skippable ?: return
     val name = tr(SponsorBlock.cat(seg.category)?.label ?: "Sponsor")
-    Row(
-        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (lifted) 76.dp else 16.dp)
-            .clip(RoundedCornerShape(18.dp)).background(Color(0xD91F1F1F)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+    // placed by the player (bottom right on its left-to-right picture); read in the app's direction, so in Arabic the
+    // message comes first and Undo after it (#390)
+    Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (lifted) 76.dp else 16.dp)) { AppDirection { Row(
+        Modifier.clip(Round(18.dp)).background(Color(0xD91F1F1F)).border(1.dp, Color(0x33FFFFFF), Round(18.dp))
             .clickable { if (done != null) pb.undoSkip() else pb.skipSegment() }
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +274,7 @@ internal fun BoxScope.SponsorPill(app: AppState, lifted: Boolean) {
         Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         if (done != null) Text("   " + tr("Undo"), color = Color(0xFF3EA6FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         else Icon(Sym.SkipNext.fill, null, tint = Color.White, modifier = Modifier.padding(start = 4.dp).size(18.dp))
-    }
+    } } }
 }
 
 private val HEAT_H = 36.dp

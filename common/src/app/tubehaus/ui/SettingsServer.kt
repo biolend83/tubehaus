@@ -98,6 +98,8 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
     var address by remember { mutableStateOf(s.server) }
     var user by remember { mutableStateOf(s.serverUser) }
     var pass by remember { mutableStateOf(s.serverPass) }
+    var extra by remember { mutableStateOf(s.serverHeaders) }
+    var showExtra by remember { mutableStateOf(s.serverHeaders.isNotBlank()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var browser by remember { mutableStateOf<Pair<String, String>?>(null) }      // the page and its code, while waiting
@@ -115,6 +117,16 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
                 Text(tr("If the server asks for a login:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
                 OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("User name")) })
                 PasswordField(app, pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                // a proxy in front of the server with its own sign-in (Cloudflare Access, ...) wants headers of its own
+                if (!showExtra) TextButton(onClick = { showExtra = true }, modifier = Modifier.padding(top = 4.dp)) { Text(tr("Extra headers")) }
+                else {
+                    Text(tr("Extra headers, sent with every request to the server. One a line, Name: value"),
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                    OutlinedTextField(extra, { extra = it }, Modifier.fillMaxWidth().padding(top = 4.dp), minLines = 2, maxLines = 5,
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        placeholder = { Text("CF-Access-Client-Id: …\nCF-Access-Client-Secret: …", style = MaterialTheme.typography.bodySmall) },
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
+                }
                 if (Net.customCerts) {
                 val live = app.store.settings.state.collectAsState().value
                 Text(tr("Custom certificates (internal / local SSL):"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
@@ -142,7 +154,7 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
                     TextButton(enabled = !busy && address.isNotBlank(), onClick = {
                         busy = true; error = null
                         job = app.scope.launch {
-                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app")) { url, code ->
+                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app"), extra.trim()) { url, code ->
                                 browser = url to code
                                 app.platform.openExternal(url)
                             }
@@ -164,7 +176,7 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
             TextButton(enabled = !busy && address.isNotBlank(), onClick = {
                 busy = true; error = null
                 app.scope.launch {
-                    val e = app.sync.connect(address, user, pass)
+                    val e = app.sync.connect(address, user, pass, extra.trim())
                     busy = false
                     if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
                 }

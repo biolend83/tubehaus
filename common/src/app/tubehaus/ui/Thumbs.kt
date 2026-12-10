@@ -85,7 +85,7 @@ fun Video.badge(): String {
 /** The line under a title; with thumbnails switched off it starts with the length they would show. */
 @Composable
 fun Video.details(app: AppState, calm: Boolean): String =
-    listOf(badge().takeIf { app.store.settings.value.hideThumbs } ?: "", subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
+    listOf(if (aiMarked(app, channelId)) tr("AI-made") else "", badge().takeIf { app.store.settings.value.hideThumbs } ?: "", subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /**
  * A channel's picture for a card whose list came without one (YouTube leaves it out of many lists):
@@ -153,7 +153,7 @@ internal fun BoxScope.WatchedBadge(tv: Boolean, compact: Boolean = false) {
     Row(
         Modifier.align(Alignment.TopStart)
             .padding(if (tv) 8.dp else if (compact) 4.dp else 8.dp)
-            .background(Color(0xC7000000), RoundedCornerShape(if (tv) 8.dp else 6.dp))
+            .background(Color(0xC7000000), Round(if (tv) 8.dp else 6.dp))
             .padding(horizontal = if (tv) 7.dp else 6.dp, vertical = if (tv) 3.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -169,7 +169,7 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
     val (progress, watched) = rememberWatchUi(app, v.id)
     val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp)).hoverable(hover)) {
+    Box(modifier.aspectRatio(16f / 9f).clip(Round(rounded.dp)).hoverable(hover)) {
         if (v.author.endsWith("- Topic") || v.author.endsWith("- 주제")) {
             // a song's picture is its square cover in grey bars: the cover sharp in the middle, a blur of it behind
             // (YouTube's 16:9 picture of it: the cover is its middle square; the 4:3 one has bars all round)
@@ -190,11 +190,12 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
                 label,
                 color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(if (rounded >= 12) 8.dp else 4.dp)
-                    .background(if (v.live) Red else Color(0xB3000000), RoundedCornerShape(6.dp))
+                    .background(if (v.live) Red else Color(0xB3000000), Round(6.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
-        if (progress != null) {
+        // how much was watched fills from the left in every language, as the player's bar and the time beside it (#390)
+        if (progress != null) TimeLtr {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
                 Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Red))
             }

@@ -59,22 +59,22 @@ private val LOOKS = listOf(
  */
 @Composable
 fun PlayerExtras(app: AppState, st: PlayerState, iconSize: Int = 26) {
-    playerExtraButtons(app, st, iconSize).forEach { it() }
+    playerExtraButtons(app, st, iconSize).forEach { androidx.compose.runtime.key(it.key) { it.content() } }
 }
 
 /** the same buttons one by one, so a narrow bar can move them into its ⋮ menu one at a time */
 @Composable
-fun playerExtraButtons(app: AppState, st: PlayerState, iconSize: Int = 26): List<@Composable () -> Unit> {
+fun playerExtraButtons(app: AppState, st: PlayerState, iconSize: Int = 26): List<BarItem> {
     if (app.platform.tv || app.casting.link != null) return emptyList()
     val set by app.store.settings.state.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
     val p = app.player
     return buildList {
         // speed: phones have it in the settings sheet and under a held finger already
-        if (set.btnSpeed && !app.platform.touch) add { SpeedButton(app, st) }
-        if (set.btnShot && p.canScreenshot) add { ShotButton(app, iconSize) }
-        if (set.btnPicture && p.canPicture) add { PictureButton(app, set.picture, iconSize, accent) }
-        if (set.btnBoost && p.canBoost) add { BoostButton(app, iconSize, accent) }
+        if (set.btnSpeed && !app.platform.touch) add(BarItem("speed") { SpeedButton(app, st) })
+        if (set.btnShot && p.canScreenshot) add(BarItem("shot") { ShotButton(app, iconSize) })
+        if (set.btnPicture && p.canPicture) add(BarItem("picture") { PictureButton(app, set.picture, iconSize, accent) })
+        if (set.btnBoost && p.canBoost) add(BarItem("boost") { BoostButton(app, iconSize, accent) })
     }
 }
 
@@ -90,7 +90,6 @@ fun PlayerExtrasEffects(app: AppState) {
 /** the speed: the wheel over it turns it 0.1x a notch (0.1x to 4x), a click puts it back to 1x */
 @Composable
 private fun SpeedButton(app: AppState, st: PlayerState) {
-    val now by androidx.compose.runtime.rememberUpdatedState(st.speed)
     val wheel = Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -98,9 +97,8 @@ private fun SpeedButton(app: AppState, st: PlayerState) {
                 if (e.type != PointerEventType.Scroll) continue
                 val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                 if (dy == 0f) continue
-                // in tenths, so 1.1 stays 1.1 and not 1.0999
-                val x = ((kotlin.math.round(now * 10) - kotlin.math.sign(dy)).coerceIn(1f, 40f)) / 10f
-                if (x != now) app.playback.setSpeed(x)
+                // a step a scroll, as before; quick ones go on from the last one (askSpeed)
+                askSpeed(app) { wheelSpeedStep(it, if (dy > 0) -1 else 1) }
                 e.changes.forEach { it.consume() }
             }
         }
@@ -109,9 +107,14 @@ private fun SpeedButton(app: AppState, st: PlayerState) {
     Text(
         label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(horizontal = 4.dp).then(wheel).clip(CircleShape).background(Color(0x33FFFFFF))
-            .clickable { if (st.speed != 1f) app.playback.setSpeed(1f) }.padding(horizontal = 10.dp, vertical = 4.dp),
+            // always, and as a step: right after quick steps the speed shown may not be the player's yet, and a key
+            // pressed at once goes on from 1x while the player still reports the speed from before the click
+            .clickable { askSpeed(app) { 1f } }.padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
+
+/** the speed button's wheel: a notch up ([dir] 1) or down from [from], in tenths (so 1.1 stays 1.1 and not 1.0999) */
+internal fun wheelSpeedStep(from: Float, dir: Int): Float = (kotlin.math.round(from * 10) + dir).coerceIn(1f, 40f) / 10f
 
 /** the video's picture saved with the pictures and copied (the Screenshot button, the video's right-click menu) */
 internal suspend fun takeScreenshot(app: AppState) {
@@ -146,7 +149,8 @@ private fun PictureButton(app: AppState, fx: PictureFx, iconSize: Int, accent: C
             Icon(if (fx.plain) Sym.BrightnessMedium.outline else Sym.BrightnessMedium.fill, tr("Picture"),
                 tint = if (fx.plain) Color.White else accent, modifier = Modifier.size(iconSize.dp))
         }
-        DropdownMenu(open, { open = false }) {
+        // the button sits on the video's left-to-right bar; its menu reads in the app's direction (#390)
+        AppDirection { DropdownMenu(open, { open = false }) {
             Column(Modifier.width(280.dp).padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Picture"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -171,7 +175,7 @@ private fun PictureButton(app: AppState, fx: PictureFx, iconSize: Int, accent: C
                 Knob(tr("Shadows"), fx.gamma, -100..100) { v -> put(fx.copy(gamma = v)) }
                 Knob(tr("Sharpness"), fx.sharpness, 0..100) { v -> put(fx.copy(sharpness = v)) }
             }
-        }
+        } }
     }
 }
 
@@ -199,13 +203,13 @@ private fun BoostButton(app: AppState, iconSize: Int, accent: Color) {
                     modifier = Modifier.align(Alignment.TopEnd).padding(start = 18.dp))
             }
         }
-        DropdownMenu(open, { open = false }) {
+        AppDirection { DropdownMenu(open, { open = false }) {
             Text(tr("Volume boost"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             for (x in BOOSTS) DropdownMenuItem(
                 text = { Text("${(x * 100).toInt()}%", fontWeight = if (x == now) FontWeight.Bold else null) },
                 onClick = { if (x == 1f) boosts.remove(app) else boosts[app] = x; app.player.setBoost(x); open = false },
             )
-        }
+        } }
     }
 }
 

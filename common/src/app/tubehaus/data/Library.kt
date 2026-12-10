@@ -99,6 +99,12 @@ data class Settings(
     /** highest video height to play, 0 = no limit */
     val maxHeight: Int = 1080,
     val maxHeightMobileData: Int = 480,
+    /** Settings → Frame rate (#411): "" automatic, "res" resolution first (60 fps at the same size), "fps" 60 fps first */
+    val fpsPref: String = "",
+    /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */
+    val homeFocused: Boolean = false,
+    /** full screen's picture when it starts: "fit", "zoom", "stretch", "16:9", "4:3" (Discord: a default, not the menu each time) */
+    val fitDefault: String = "fit",
     val autoplay: Boolean = true,
     /** Next and Previous by a video's chapters (an album's tracks): Next twice within [chapterDoubleMs] goes on to the
      *  next video; Previous more than [chapterBackMs] into a chapter goes back to its start, nearer it to the one before */
@@ -115,6 +121,10 @@ data class Settings(
     /** player gestures on touch screens, each its own switch (#57): double-tap the sides to skip 10 s; swipe for brightness and volume */
     val doubleTapSeek: Boolean = true,
     val swipeGestures: Boolean = true,
+    /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
+    val swipeSeek: Boolean = true,
+    /** the audio track picked last when it was not the original: a video that has it starts in it (#355); "" = original */
+    val audioLang: String = "",
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */
     val haptics: Boolean = true,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
@@ -130,6 +140,8 @@ data class Settings(
     val railExtra: List<String> = emptyList(),
     val speed: Float = 1f,
     val backgroundPlay: Boolean = true,
+    /** Android phone or tablet: a video playing when you leave the app goes on in a small window; off, it doesn't (#385) */
+    val pipOnLeave: Boolean = true,
     /** Android: swiped away from recent apps while playing, the video goes on in the background; off, it stops and the app closes */
     val playAfterSwipe: Boolean = false,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
@@ -177,6 +189,8 @@ data class Settings(
     val hideWatched: Boolean = false,
     /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
     val blockWords: List<String> = emptyList(),
+    /** AiSList's AI-made channels left out of Home, search and related videos (engine/AiSlop.kt) */
+    val aiSlop: Boolean = false,
     /** the computer: the window stays over the other windows, not only in picture in picture */
     val onTop: Boolean = false,
     /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
@@ -208,6 +222,8 @@ data class Settings(
     /** keep Watch later and new subscription videos downloaded, [smartCount] of them */
     val smartDownloads: Boolean = false,
     val smartCount: Int = 5,
+    /** the list smart downloads keeps ready: "wl" (Watch later) or one of your playlists' ids (Discord) */
+    val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
     val smartIds: List<String> = emptyList(),
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
@@ -220,12 +236,18 @@ data class Settings(
     val hideRelated: Boolean = false,
     /** phones: what comes next under the video as big cards (as YouTube's app), not rows with a small picture */
     val relatedCards: Boolean = false,
+    /** how round the corners are, in percent of the usual: 0 square ... 200 twice as round (Theme.Corners) */
+    val corners: Int = 100,
+    /** the chip Home opens on: 0 All, 1 Discover, 2 New to you */
+    val homeStart: Int = 0,
     /** a TubeHaus server the library syncs with ("" = none, see ServerSync), and its login if it has one */
     val server: String = "",
     val serverUser: String = "",
     val serverPass: String = "",
     /** a sign-in from the server's page in the browser (single sign-on), used instead of a password */
     val serverToken: String = "",
+    /** extra headers for every request to the server, one "Name: value" a line (a proxy's own sign-in, as Cloudflare Access) */
+    val serverHeaders: String = "",
     /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
     val serverPlayback: Boolean = true,
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
@@ -241,6 +263,10 @@ data class Settings(
     val textScale: Float = 1f,
     /** search results as a grid of cards on wide screens (a list by default) */
     val searchGrid: Boolean = false,
+    /** search: YouTube's own suggestion shelves ("People also watched"...) left out of the results (#409) */
+    val searchHideSuggested: Boolean = false,
+    /** phones: videos in the feeds as small rows (the picture beside its title), not one full-width card each (#342) */
+    val compactList: Boolean = false,
     /** Android: hide the status and navigation bars everywhere, not only in full screen */
     val hideBars: Boolean = false,
     /** phones: the bottom tabs slide away while scrolling down and come back scrolling up */
@@ -259,6 +285,8 @@ data class Settings(
     val bufferMb: Int = 0,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",
+    /** phones: the tab bar floating as a capsule (""), or Material's, flat across the bottom edge ("m3", Discord) */
+    val phoneBar: String = "",
     /** phones: the search box at the bottom, within reach of a thumb */
     val searchAtBottom: Boolean = false,
     /** the desktop's theater mode: the video across the window, its details and the side panel under it (T) */
@@ -293,6 +321,10 @@ data class Settings(
     /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
     val dearrow: Boolean = true,
     val dearrowThumbs: Boolean = true,
+    /** your own AI for asking about a video (#314): an OpenAI-style chat address, its key and model; "" = off (engine/AiAssist.kt) */
+    val aiUrl: String = "",
+    val aiKey: String = "",
+    val aiModel: String = "",
     /** the dislike count under a video (Return YouTube Dislike's estimate) */
     val showDislikes: Boolean = true,
     /** SponsorBlock: the parts people marked in videos; the kinds in [sponsorCats] are skipped by themselves */
@@ -304,9 +336,9 @@ data class Settings(
     val skipVersion: String = "",
     /** the version last opened: when the app opens on a newer one, it shows what's new */
     val seenVersion: String = "",
-    /** the speed you chose for a channel (id -> speed): its videos start at it */
+    /** the speed you chose for a channel (id -> speed): its videos start at it while [speedPerChannel] is on */
     val channelSpeed: Map<String, Float> = emptyMap(),
-    /** a speed changed while watching is kept for that channel (else it becomes the speed of every video) */
+    /** a speed changed while watching is kept for that channel (else it's for that video only; [speed] changes only in Settings) */
     val speedPerChannel: Boolean = true,
     /** the video codec the player prefers: "" automatic, "h264", "vp9" or "av1" */
     val codec: String = "",

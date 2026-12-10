@@ -151,7 +151,7 @@ fun Logo(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         // the computer: the house on its dark rounded square, as the app's icon in the taskbar and on the .exe
         val p = LocalPlatform.current
-        if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
+        if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(Round(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
             HouseMark(Modifier.fillMaxSize().padding(4.dp))
         }
         else HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
@@ -167,6 +167,7 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
     // the settings read as state, so the bar is drawn again when one changes: the logo and the bell switched in
     // Settings show at once (a plain read of them waited for something else to redraw the bar)
     val set = app.store.settings.state.collectAsState().value
+    val incognito = app.store.incognito.collectAsState().value
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
@@ -185,6 +186,10 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
                 Spacer(Modifier.weight(1f))
                 if (app.bellShown()) NotifBell(app)
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
+            }
+            // incognito on (#416): said in the bar on every page, a tap switches it off
+            if (incognito) IconButton(onClick = { app.store.incognito.value = false; app.toast(tr("Incognito off")) }) {
+                Icon(Sym.Incognito.fill, tr("Turn off incognito"), tint = MaterialTheme.colorScheme.primary)
             }
             // a computer: the bell beside the search box, as on YouTube's website
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv && app.bellShown()) NotifBell(app)

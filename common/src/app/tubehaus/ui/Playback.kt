@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.FrameRate
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Music as MusicVideo
 import app.tubehaus.engine.Sys
@@ -10,6 +11,7 @@ import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Chapter
 import app.tubehaus.engine.Storyboard
 import app.tubehaus.engine.chaptersIn
+import app.tubehaus.engine.shownTitle
 import app.tubehaus.engine.Details
 import app.tubehaus.engine.Item
 import app.tubehaus.engine.Page
@@ -19,6 +21,7 @@ import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
 import app.tubehaus.rec.Learn
 import app.tubehaus.data.SongMeta
+import app.tubehaus.data.Settings
 import app.tubehaus.engine.Music
 import app.tubehaus.engine.Song
 import kotlinx.coroutines.Job
@@ -135,6 +138,8 @@ class Playback(private val app: AppState) {
     /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
     var soundOnly by mutableStateOf(false)
         private set
+    /** the speed picked in the player for the video playing: it keeps it when it plays again (#367) */
+    private var picked: SpeedPick? = null
 
     /** A-B repeat: the part between [abA] and [abB] (ms) plays over and over; -1 when not set */
     var abA by mutableStateOf(-1L)
@@ -163,6 +168,8 @@ class Playback(private val app: AppState) {
     var stretch by mutableStateOf(false)
     /** full screen: the picture forced into this shape (16:9, 4:3, as VLC offers); 0 = the video's own */
     var aspect by mutableStateOf(0f)
+    /** the picture chosen in full screen for this video: back in full screen it comes back; a new video starts from Settings' */
+    var fitFor: Pair<String, String>? = null
     /** the player's "Dim screen": 0 off, else how dark a black veil over the app is (1 = the screen looks off) */
     var dim by mutableStateOf(0f)
     /** the sleep timer: when it pauses (epoch ms), [END] for the end of this video, 0 when off */
@@ -226,7 +233,7 @@ class Playback(private val app: AppState) {
             return
         }
         // the highlight: offered in the first 20 seconds, while it is still ahead
-        val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
+        val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
         // a part jumped into (or played again after Undo) keeps its button
         skippable = seg?.takeIf { it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
     }
@@ -298,6 +305,8 @@ class Playback(private val app: AppState) {
         }
     }
 
+    private var audioLangFor: String? = null
+
     init {
         app.scope.launch {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
@@ -315,6 +324,12 @@ class Playback(private val app: AppState) {
                     next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.scope, n.id) }
                 }
                 sponsorCheck(s)
+                // the audio language picked before (#355), once per video, when this one has it
+                val al = store.settings.value.audioLang
+                if (al.isNotEmpty() && audioLangFor != v.id && s.audioTracks.size > 1) {
+                    audioLangFor = v.id
+                    if (s.audioTrack != al && s.audioTracks.any { it.first == al }) player.setAudioTrack(al)
+                }
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
                 countTime(v, s.playing, now)
@@ -351,6 +366,8 @@ class Playback(private val app: AppState) {
         mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
         countedStart = false
+        // another video starts at its own speed; the same one again keeps the one picked for it
+        if (picked?.id != v.id) picked = null
         video = v
         // a queue made by hand (#59) keeps going when another video is opened on the way, and as it plays;
         // a playlist's list replaces it
@@ -393,13 +410,16 @@ class Playback(private val app: AppState) {
                     if (video?.id == v.id) {
                         related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
                         details = d
-                        // a video opened from a link or a notification knows only its id; if it then won't play,
-                        // this is where its title and channel come from
+                        // its title is in the app's language (#384); a video opened from a link or a notification knows
+                        // only its id, and if it then won't play, this is also where its channel comes from
                         video?.let { cur ->
-                            if (cur.title.isEmpty() || cur.author.isEmpty()) video = cur.copy(
-                                title = cur.title.ifEmpty { d.title }, author = cur.author.ifEmpty { d.author },
+                            val title = shownTitle(d.title, cur.title, "")
+                            if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
+                                title = title, author = cur.author.ifEmpty { d.author },
                                 channelId = cur.channelId.ifEmpty { d.channelId },
                             )
+                            // the notification and the cast got the title known when it started
+                            if (song == null && stream?.id == v.id) player.setTitle(title)
                         }
                         Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
                     }
@@ -417,9 +437,10 @@ class Playback(private val app: AppState) {
                     return@launch
                 }
                 stream = s
-                // the player response knows the exact title, channel and length
+                // the player response knows the exact channel and length; its title is the uploaded one, so the
+                // watch page's or the list's (in the app's language) comes first (#384)
                 video = v.copy(
-                    title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
+                    title = shownTitle(details?.title, v.title, s.title), author = s.author.ifEmpty { v.author },
                     channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
@@ -491,12 +512,13 @@ class Playback(private val app: AppState) {
         val choice = captionChoice(s)
         val activeSong = song
         player.load(
-            s,
+            // Settings → Frame rate (#411): the tracks it allows under the limit
+            if (music || set.fpsPref.isEmpty()) s else s.copy(video = FrameRate.filter(s.video, cap, set.fpsPref)),
             PlayOptions(
                 startMs = (startSec ?: 0) * 1000,
                 maxHeight = cap,
                 autoplay = autoplay,
-                speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
+                speed = if (music) 1f else startSpeed(set, video?.channelId.orEmpty().ifEmpty { s.channelId }, video?.id ?: s.id, picked),
                 audioOnly = (music && set.musicAudioOnly && !withVideo) || (!music && soundOnly),
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
                 audioQuality = set.audioQuality,
@@ -505,7 +527,7 @@ class Playback(private val app: AppState) {
                 standbyCaption = choice?.first,
                 standbyTranslate = choice?.second,
                 volume = set.volume,
-                title = activeSong?.title?.ifEmpty { s.title } ?: s.title,
+                title = activeSong?.title?.ifEmpty { s.title } ?: shownTitle(null, video?.takeIf { it.id == s.id }?.title ?: "", s.title),
                 artist = activeSong?.artist?.ifEmpty { s.author } ?: s.author,
                 album = activeSong?.album ?: "",
                 artwork = activeSong?.art?.ifEmpty { video?.thumbHigh ?: "" } ?: (video?.thumbHigh ?: ""),
@@ -518,18 +540,20 @@ class Playback(private val app: AppState) {
     /** the sound settings changed: the video playing now hears them at once */
     fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
 
-    private fun lang() = store.settings.value.lang.ifEmpty { "en" }
+    // YouTube names Traditional Chinese captions and their translation zh-Hant (#360)
+    private fun lang() = store.settings.value.lang.ifEmpty { "en" }.let { if (it == "zh-TW") "zh-Hant" else it }
 
     /** the track in [want], else one that YouTube can translate into it */
     /** what the captions button shows: the track in your caption language, or YouTube's translation into it */
     fun captionChoice(s: Stream? = stream): Pair<Caption, String?>? {
         val want = store.settings.value.captionLang.ifEmpty { lang() }
         val c = pickCaption(s?.captions ?: return null, want) ?: return null
-        return c to want.takeIf { c.lang.substringBefore('-') != it && s.client != "offline" }
+        return c to want.takeIf { c.lang.substringBefore('-') != it && !c.lang.equals(it, ignoreCase = true) && s.client != "offline" }
     }
 
     fun pickCaption(list: List<Caption>, want: String): Caption? =
-        list.firstOrNull { it.lang.substringBefore('-') == want && !it.auto }
+        list.firstOrNull { it.lang.equals(want, ignoreCase = true) && !it.auto }
+            ?: list.firstOrNull { it.lang.substringBefore('-') == want && !it.auto }
             ?: list.firstOrNull { it.lang.substringBefore('-') == want }
             ?: list.firstOrNull { !it.auto } ?: list.firstOrNull()
 
@@ -582,7 +606,7 @@ class Playback(private val app: AppState) {
 
     private fun learnNow() {
         val v = video ?: return
-        if (learned || app.store.settings.value.historyOff || app.store.settings.value.learnOff) return
+        if (learned || app.store.noHistory || app.store.settings.value.learnOff) return
         learned = true
         val len = (v.lengthSec.takeIf { it > 0 } ?: (player.state.value.durationMs / 1000).toInt()).toDouble()
         Learn.learn(
@@ -612,6 +636,7 @@ class Playback(private val app: AppState) {
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
+        picked = null
         emitControls()
     }
 
@@ -637,22 +662,15 @@ class Playback(private val app: AppState) {
     }
 
     // ------------------------------------------------------------------ speed per channel
-    /** the speed this channel's videos start at: the one you chose for it, else your usual speed */
-    fun speedFor(channelId: String): Float {
-        val set = store.settings.value
-        return set.channelSpeed[channelId] ?: set.speed
-    }
-
-    /** the speed picked in the player: kept for this channel (or for everything, by Settings) */
+    /** the speed picked in the player: for this video, and kept for its channel when Settings says so;
+     *  the Default speed changes only in Settings (#367) */
     fun setSpeed(x: Float) {
         player.setSpeed(x)
         if (music) return
-        val cid = video?.channelId.orEmpty()
-        store.settings.update { set ->
-            if (set.speedPerChannel && cid.isNotEmpty()) {
-                set.copy(channelSpeed = if (x == set.speed) set.channelSpeed - cid else set.channelSpeed + (cid to x))
-            } else set.copy(speed = x)
-        }
+        val v = video
+        picked = speedPick(v, player.state.value.videoId, x) ?: return
+        val cid = v?.channelId.orEmpty()
+        store.settings.update { keepSpeedPick(it, cid, x) }
     }
 
     // ------------------------------------------------------------------ A-B repeat
@@ -903,6 +921,27 @@ internal fun shouldSavePlaybackPosition(
     }
     return true
 }
+
+/** a speed picked in the player for the video [id] */
+internal data class SpeedPick(val id: String, val speed: Float)
+
+/** a speed [x] picked while [v] is open and [playingId] plays: for [v], or nothing while [v] still loads
+ *  and the last video plays on (#367) */
+internal fun speedPick(v: Video?, playingId: String?, x: Float): SpeedPick? =
+    v?.takeIf { it.id == playingId }?.let { SpeedPick(it.id, x) }
+
+/** Settings after a speed [x] is picked for a video of [channelId] ("" when not known yet): kept for the channel
+ *  when Settings says so (none when it's the Default speed), else for that video only (#367) */
+internal fun keepSpeedPick(set: Settings, channelId: String, x: Float): Settings =
+    if (!set.speedPerChannel || channelId.isEmpty()) set
+    else set.copy(channelSpeed = if (x == set.speed) set.channelSpeed - channelId else set.channelSpeed + (channelId to x))
+
+/** the speed the video [id] of [channelId] starts at: the one [picked] for it (played again), else the one
+ *  chosen for its channel (when Settings keeps them), else the Default speed */
+internal fun startSpeed(set: Settings, channelId: String, id: String, picked: SpeedPick?): Float =
+    picked?.takeIf { it.id == id }?.speed
+        ?: set.channelSpeed[channelId]?.takeIf { set.speedPerChannel }
+        ?: set.speed
 
 /** the quality cap [q] (1080 for 1080p; 0: none) as a frame height for [s]: a quality names a picture's short
  *  side, so a vertical one (a Short at 1080p is 1080x1920) may be as tall as its shape makes it */

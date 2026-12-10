@@ -18,7 +18,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * server's password goes only to the server: [authFor] answers for its own addresses.
  */
 object ServerVideo {
-    private data class Connection(val base: String, val auth: String?)
+    private data class Connection(val base: String, val auth: String?, val extra: Map<String, String> = emptyMap())
     @Volatile private var connection = Connection("", null)
     private val base get() = connection.base
 
@@ -30,10 +30,37 @@ object ServerVideo {
 
     /** from Settings: the server's address and its login (empty when it has none) */
     @OptIn(ExperimentalEncodingApi::class)
-    fun set(server: String, user: String, pass: String, token: String = "") {
+    fun set(server: String, user: String, pass: String, token: String = "", extra: Map<String, String> = emptyMap()) {
         val auth = if (token.isNotEmpty()) "Bearer $token"
             else if (user.isNotEmpty()) "Basic " + Base64.encode("$user:$pass".encodeToByteArray()) else null
-        connection = Connection(server.trim().trimEnd('/'), auth)
+        connection = Connection(server.trim().trimEnd('/'), auth, extra)
+    }
+
+    /**
+     * Settings → TubeHaus server → Extra headers: one "Name: value" a line, sent with every request
+     * to the server (a proxy in front of it may want its own, as Cloudflare Access's service tokens).
+     * Lines without a valid name are left out, and so are headers the connection itself sets.
+     */
+    fun parseHeaders(text: String): Map<String, String> = buildMap {
+        for (line in text.lines()) {
+            val i = line.indexOf(':')
+            if (i <= 0) continue
+            val name = line.substring(0, i).trim()
+            val value = line.substring(i + 1).trim()
+            if (name.isEmpty() || !name.all { it.isLetterOrDigit() && it.code < 128 || it in "-_.!#$%&'*+^`|~" }) continue
+            if (value.any { it == '\r' || it == '\n' || it.code < 32 && it != '\t' }) continue
+            if (name.lowercase() in setOf("host", "content-length", "transfer-encoding", "connection", "accept", "content-type", "range")) continue
+            put(name, value)
+        }
+    }
+
+    /** The extra headers for [url] when it is on this server (with the login, if any). */
+    fun extraFor(url: String): Map<String, String> = extraFor(url) { it }
+
+    internal fun extraFor(url: String, wireBase: (String) -> String?): Map<String, String> {
+        val server = connection
+        if (server.extra.isEmpty() || !owns(server.base, url, wireBase)) return emptyMap()
+        return server.extra
     }
 
     /** The login for [url] when it is on this server. */
@@ -43,11 +70,15 @@ object ServerVideo {
     internal fun authFor(url: String, wireBase: (String) -> String?): String? {
         val server = connection
         val login = server.auth ?: return null
-        if (server.base.isEmpty()) return null
-        val base = wireBase(server.base)?.trimEnd('/') ?: return null
-        if (url.length < base.length) return null
-        if (url.length > base.length && url[base.length] != '/' && url[base.length] != '?') return null
-        return login.takeIf { url.startsWith(base) || scopeKey(url.take(base.length)) == scopeKey(base) }
+        return login.takeIf { owns(server.base, url, wireBase) }
+    }
+
+    private fun owns(saved: String, url: String, wireBase: (String) -> String?): Boolean {
+        if (saved.isEmpty()) return false
+        val base = wireBase(saved)?.trimEnd('/') ?: return false
+        if (url.length < base.length) return false
+        if (url.length > base.length && url[base.length] != '/' && url[base.length] != '?') return false
+        return url.startsWith(base) || scopeKey(url.take(base.length)) == scopeKey(base)
     }
 
     private val escapedByte = Regex("%[0-9a-fA-F]{2}")
@@ -59,6 +90,7 @@ object ServerVideo {
     }
 
     private fun headers() = buildMap {
+        putAll(connection.extra)
         put("Accept", "application/json")
         connection.auth?.let { put("Authorization", it) }
     }
@@ -129,10 +161,10 @@ object ServerVideo {
             put("v", kotlinx.serialization.json.JsonPrimitive(pic.itag.toString()))
             put("a", kotlinx.serialization.json.JsonPrimitive(snd.itag.toString()))
             put("ext", kotlinx.serialization.json.JsonPrimitive(if (webm) "webm" else "mp4"))
-            put("name", kotlinx.serialization.json.JsonPrimitive(s.title.ifEmpty { v.id }.take(120)))
+            put("name", kotlinx.serialization.json.JsonPrimitive(shownTitle(null, v.title, s.title).ifEmpty { v.id }.take(120)))
             put("keep", kotlinx.serialization.json.JsonPrimitive(true))
             put("meta", kotlinx.serialization.json.buildJsonObject {
-                put("title", kotlinx.serialization.json.JsonPrimitive(s.title))
+                put("title", kotlinx.serialization.json.JsonPrimitive(shownTitle(null, v.title, s.title)))
                 put("author", kotlinx.serialization.json.JsonPrimitive(s.author))
                 put("authorId", kotlinx.serialization.json.JsonPrimitive(s.channelId))
                 put("len", kotlinx.serialization.json.JsonPrimitive(s.lengthSec))
@@ -235,7 +267,8 @@ object ServerVideo {
     }
 
     /** the request headers Apple's player sends for [url]: the server's login on its own addresses */
-    fun headersFor(url: String): Map<String, String>? = authFor(url)?.let { mapOf("Authorization" to it) }
+    fun headersFor(url: String): Map<String, String>? =
+        (extraFor(url) + (authFor(url)?.let { mapOf("Authorization" to it) } ?: emptyMap())).ifEmpty { null }
 
     private fun serverError(code: Int) = when (code) {
         401, 403 -> "The server didn't accept the login (Settings → Server)"

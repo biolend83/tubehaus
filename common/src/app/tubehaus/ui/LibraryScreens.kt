@@ -53,6 +53,12 @@ import androidx.compose.material3.HorizontalDivider
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.launch
@@ -180,7 +186,7 @@ fun SubsScreen(app: AppState) {
                     }
                     // YouTube's "All" at the end of the row: every channel, to manage
                     if (app.platform.touch) Text(tr("All"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.ManageSubs) }
+                        modifier = Modifier.clip(Round(8.dp)).clickable { app.go(Screen.ManageSubs) }
                             .padding(horizontal = 14.dp, vertical = 10.dp))
                 }
                 if (group == null) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -446,7 +452,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.watch(v) }) {
+                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { app.watch(v) }) {
                         if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
                         Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -467,8 +473,8 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
                     PlaylistTile(app, id, title, items, Modifier.width(if (app.desk) 250.dp else 160.dp))
                 }
                 item(key = "new") {
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { newPlaylist() }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { newPlaylist() }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(Round(8.dp))
                             .background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                             Icon(Sym.Add.outline, null, Modifier.size(32.dp))
                         }
@@ -530,17 +536,17 @@ fun PlaylistsScreen(app: AppState) {
 private fun PlaylistTile(app: AppState, id: String, title: String, items: List<app.tubehaus.data.Meta>, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     val hide = app.store.settings.value.hideThumbs
-    Column(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+    Column(modifier.clip(Round(8.dp)).clickable { app.go(Screen.Local(id)) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             // the stack behind, as YouTube draws a playlist
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
-            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh)) {
+                .clip(Round(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
+            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(Round(8.dp)).background(c.surfaceContainerHigh)) {
                 val first = items.firstOrNull()
                 if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
                 else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
                     Modifier.align(Alignment.Center).size(32.dp), tint = c.onSurfaceVariant)
-                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(Round(4.dp))
                     .background(androidx.compose.ui.graphics.Color(0xB3000000)).padding(horizontal = 5.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Sym.PlaylistPlay.outline, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
@@ -559,8 +565,8 @@ private fun YouShelf(title: String, action: String = tr("View all"), onAll: () -
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         Text(action, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(50))
+            modifier = Modifier.clip(Round(50))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Round(50))
                 .clickable(onClick = onAll).padding(horizontal = 12.dp, vertical = 6.dp))
     }
 }
@@ -582,7 +588,7 @@ private fun RecapCard(app: AppState) {
     val st by app.store.stats.state.collectAsState()
     val m = monthSums(st).firstOrNull { it.month == Sys.today().take(7) }
     val c = MaterialTheme.colorScheme
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    val shape = Round(24.dp)
     Row(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).fillMaxWidth().clip(shape)
             .background(c.surfaceContainer)
@@ -666,6 +672,7 @@ fun LocalListScreen(app: AppState, key: String) {
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var clean by remember { mutableStateOf(false) }
+    var empty by remember { mutableStateOf(false) }
     val all = items.map { it.video() }
     // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
     val watched = all.filter { v ->
@@ -687,7 +694,7 @@ fun LocalListScreen(app: AppState, key: String) {
             }
         }
     // moving by hand only makes sense in your own order with the whole list showing
-    val movable = pl != null && sort == 0 && q.isEmpty()
+    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty()
     val total = all.sumOf { it.lengthSec.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val line = tr("{n} videos").replace("{n}", "${items.size}") + if (total > 0) " · " + duration(total) else ""
     val canSave = LocalPlatform.current.canDownload
@@ -732,6 +739,10 @@ fun LocalListScreen(app: AppState, key: String) {
                     if (watched.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Remove watched videos")) }, onClick = {
                         menu = false; clean = true
                     })
+                    // a list filled by mistake (an import into Watch later) is emptied at once, not one video at a time
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Remove all videos")) }, onClick = {
+                        menu = false; empty = true
+                    })
                 }
             }
         }
@@ -755,8 +766,14 @@ fun LocalListScreen(app: AppState, key: String) {
                 if (movable && i > 0) add(tr("Move up") to { app.store.movePlaylistItem(key, i, i - 1) })
                 if (movable && i < videos.size - 1) add(tr("Move down") to { app.store.movePlaylistItem(key, i, i + 1) })
             }
-            // the list from here: the whole of it in the watch page's box (the ones above too), under its name
-            VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
+            // swiped aside it leaves the list; the handle at the end drags it to another place (Discord)
+            ListRow(movable && videos.size > 1, i, onRemove = if (key == "likes") null else ({
+                app.store.setInList(key, v, false)
+                if (key == "wl") app.toast(tr("Removed from Watch later"))
+            }), onMove = { to -> app.store.movePlaylistItem(key, i, to.coerceIn(0, videos.lastIndex)) }) {
+                // the list from here: the whole of it in the watch page's box (the ones above too), under its name
+                VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
+            }
         }
     } }
     if (rename && pl != null) NameDialog(tr("Rename playlist"), pl.title, { rename = false }) { app.store.renamePlaylist(key, it) }
@@ -766,6 +783,13 @@ fun LocalListScreen(app: AppState, key: String) {
         confirmButton = { TextButton(onClick = { delete = false; app.back(); app.store.deletePlaylist(key) }) { Text(tr("Delete")) } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text(tr("Cancel")) } },
     )
+    if (empty) AlertDialog(
+        onDismissRequest = { empty = false },
+        title = { Text(tr("Remove all {n} videos from this list?").replace("{n}", "${all.size}")) },
+        text = { Text(tr("The list stays, empty. This can't be undone.")) },
+        confirmButton = { TextButton(onClick = { empty = false; all.forEach { app.store.setInList(key, it, false) } }) { Text(tr("Remove")) } },
+        dismissButton = { TextButton(onClick = { empty = false }) { Text(tr("Cancel")) } },
+    )
     if (clean) AlertDialog(
         onDismissRequest = { clean = false },
         title = { Text(tr("Remove {n} watched videos from this list?").replace("{n}", "${watched.size}")) },
@@ -773,6 +797,41 @@ fun LocalListScreen(app: AppState, key: String) {
         confirmButton = { TextButton(onClick = { clean = false; watched.forEach { app.store.setInList(key, it, false) } }) { Text(tr("Remove")) } },
         dismissButton = { TextButton(onClick = { clean = false }) { Text(tr("Cancel")) } },
     )
+}
+
+/** a row of one of your lists: swiped sideways (on a touch screen) it's taken out; with [movable], a handle at its
+ *  end drags it up or down to another place */
+@Composable
+private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: (Int) -> Unit, row: @Composable () -> Unit) {
+    val touch = LocalPlatform.current.touch
+    var dx by remember { mutableStateOf(0f) }
+    var dy by remember { mutableStateOf(0f) }
+    var w by remember { mutableStateOf(1) }
+    var h by remember { mutableStateOf(1) }
+    val c = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().onSizeChanged { w = it.width.coerceAtLeast(1); h = it.height.coerceAtLeast(1) }
+        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy }) {
+        if (dx != 0f) Box(Modifier.matchParentSize().background(c.errorContainer), contentAlignment = if (dx > 0) Alignment.CenterStart else Alignment.CenterEnd) {
+            Icon(Sym.Close.outline, null, Modifier.padding(horizontal = 24.dp), tint = c.onErrorContainer)
+        }
+        Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx }.background(c.background)
+            .then(if (touch && onRemove != null) Modifier.pointerInput(at) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { if (kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
+                    onDragCancel = { dx = 0f },
+                ) { ch, d -> ch.consume(); dx += d }
+            } else Modifier),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { row() }
+            if (movable) Icon(Sym.DragHandle.outline, tr("Move up") + " / " + tr("Move down"), tint = c.onSurfaceVariant,
+                modifier = Modifier.size(44.dp).padding(10.dp).pointerInput(at) {
+                    detectVerticalDragGestures(
+                        onDragEnd = { val to = at + kotlin.math.round(dy / h).toInt(); dy = 0f; if (to != at) onMove(to) },
+                        onDragCancel = { dy = 0f },
+                    ) { ch, d -> ch.consume(); dy += d }
+                })
+        }
+    }
 }
 
 /** Ticks the groups a channel is in; a new group can be made right here. */
@@ -873,9 +932,19 @@ fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
 /** files picked to import, read but not added yet: [from] their names, [lines] what they hold; [answer] adds them or not */
 class ImportAsk(val from: String, val lines: List<String>, val answer: (Boolean) -> Unit)
 
+/** a whole Google Takeout folder at once: every file in it that TubeHaus can use, each known by the folder it sits in */
+fun importTakeoutFolder(app: AppState) = app.platform.openFolderFiles { files ->
+    if (files.isEmpty()) return@openFolderFiles
+    importRead(app, files, "folder") {}
+}
+
 private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
-    app.platform.openTextFiles { files ->
-        if (files.isEmpty()) return@openTextFiles done(false)
+    app.platform.openTextFiles { files -> importRead(app, files, takeout, done) }
+}
+
+private fun importRead(app: AppState, files: List<Pair<String, String>>, takeout: String?, done: (Boolean) -> Unit) {
+    run {
+        if (files.isEmpty()) return done(false)
         // read and merged away from the screen's thread: a big watch history (20,000 entries) froze the app
         // until Android closed it
         app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -886,7 +955,11 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
         for ((name, text) in files) {
             // a taste profile someone exported lands next to the other profiles
             if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
-            val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
+            val p = when (takeout) {
+                null -> Transfer.parse(text, name)
+                "folder" -> Transfer.takeoutFile(name, text)
+                else -> Transfer.takeout(takeout, text, name)
+            }
             if (p.videosNotSubs) videosNotSubs = true
             if (p.format == null || p.empty) continue
             found += name to p
@@ -912,7 +985,7 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
             },
             all.sumOf { it.songs.size }.takeIf { it > 0 }?.let { tr("Songs") + ": " + n(it) },
         )
-        val from = found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
+        val from = if (takeout == "folder") "Google Takeout" else found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
         app.importAsk = ImportAsk(from, lines) { yes ->
             app.importAsk = null
             if (!yes) return@ImportAsk done(profile)

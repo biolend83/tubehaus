@@ -46,8 +46,7 @@ fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
                 items(notes, key = { it.version }) { n ->
                     // focusable: a TV remote moves through the versions, and the list scrolls with it
                     Column(Modifier.fillMaxWidth().focusable().padding(bottom = 16.dp)) {
-                        Text("TubeHaus ${n.version}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
-                        NoteLines(n.lines)
+                        NoteLines(n.lines, head = "TubeHaus ${n.version}")
                     }
                 }
             }
@@ -59,10 +58,15 @@ fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
     )
 }
 
-/** a release's notes: "- " lines as bullets, "  - " as smaller ones under them, **bold** as bold */
+/** a release's notes, under [head] if given: "- " lines as bullets, "  - " as smaller ones under them, **bold** as bold */
 @Composable
-fun NoteLines(lines: List<String>) {
-    Column {
+fun NoteLines(lines: List<String>, head: String? = null) = androidx.compose.runtime.CompositionLocalProvider(
+    // the notes are GitHub's, in English: left to right as there, also in an Arabic dialog, where their full stops
+    // and bullets would otherwise swap ends (#390). Their version heading goes with them, on the same side
+    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        if (head != null) Text(head, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
         for (line in lines) {
             val sub = line.startsWith("  - ")
             val bullet = sub || line.startsWith("- ")
