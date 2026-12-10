@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.FrameRate
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Music as MusicVideo
 import app.tubehaus.engine.Sys
@@ -509,7 +510,8 @@ class Playback(private val app: AppState) {
         val choice = captionChoice(s)
         val activeSong = song
         player.load(
-            s,
+            // Settings → Frame rate (#411): the tracks it allows under the limit
+            if (music || set.fpsPref.isEmpty()) s else s.copy(video = FrameRate.filter(s.video, cap, set.fpsPref)),
             PlayOptions(
                 startMs = (startSec ?: 0) * 1000,
                 maxHeight = cap,
@@ -602,7 +604,7 @@ class Playback(private val app: AppState) {
 
     private fun learnNow() {
         val v = video ?: return
-        if (learned || app.store.settings.value.historyOff || app.store.settings.value.learnOff) return
+        if (learned || app.store.noHistory || app.store.settings.value.learnOff) return
         learned = true
         val len = (v.lengthSec.takeIf { it > 0 } ?: (player.state.value.durationMs / 1000).toInt()).toDouble()
         Learn.learn(

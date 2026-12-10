@@ -105,7 +105,7 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
         }
         return
     }
-    if (!store.settings.value.historyOff) {
+    if (!store.noHistory) {
         Learn.searched(store, t)
         store.settings.update { s -> s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30)) }
     }

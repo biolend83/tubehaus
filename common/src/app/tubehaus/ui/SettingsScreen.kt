@@ -608,6 +608,11 @@ private fun SettingsRows(
         if (android && !app.platform.tv) r.row("quality", tr("Quality on mobile data")) {
             Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
         }
+        // which wins when the limit allows a bigger picture at 30 fps or a smaller one at 60 (#411)
+        r.row("quality", tr("Frame rate") + " fps 60 smooth") {
+            val opts = listOf("" to tr("Automatic"), "res" to tr("Resolution first, 60 fps at the same size"), "fps" to tr("60 fps first, then the highest resolution"))
+            Choice(tr("Frame rate"), opts.firstOrNull { it.first == s.fpsPref }?.second ?: tr("Automatic"), opts) { c -> val was = s.fpsPref; set { it.copy(fpsPref = c) }; if (c != was) app.playback.settingsChanged(keepHeight = false) }
+        }
         r.row("quality", tr("Video codec") + " codec h264 vp9 av1") {
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
             Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
@@ -702,6 +707,11 @@ private fun SettingsRows(
             // synced with the server's account: picked topics would last only until the next sync, so it says where they come from
             if (RecSync.on(s)) SItem(tr("Your interests"), tr("Your server learns them from what you watch on all your devices")) { app.go(Screen.Learned) }
             else SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
+        }
+        r.row("home", tr("Focused Home") + " focused narrow diversity explore") {
+            Toggle(tr("Focused Home"), tr("Only videos close to what you watch and subscribe to: no starter topics or exploring. Discover still has the rest"), s.homeFocused) { b ->
+                set { it.copy(homeFocused = b) }; app.rec.clearCache(); HomeCtl.changed()
+            }
         }
         r.row("home", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }

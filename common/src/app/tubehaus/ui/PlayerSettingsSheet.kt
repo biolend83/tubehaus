@@ -337,6 +337,7 @@ internal fun methodName(m: String): String = when (m) {
     "KIDS", "ANDROID_KIDS" -> "YouTube Kids"
     "SABR", "WEB_SABR" -> "SABR (web)"
     "TV", "TVHTML5" -> "TV"
+    "SERVER", "server", "server-kept", "server-kept-webm" -> tr("TubeHaus server")
     else -> m
 }
 

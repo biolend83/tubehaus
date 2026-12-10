@@ -197,9 +197,24 @@ jobs:
         continue-on-error: true
         run: |
           brew install mpv dylibbundler
+          lib="$(brew --prefix)/lib/libmpv.2.dylib"
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            # #399: Homebrew's libmpv carries mpv's Swift window code, built for macOS 14+, so Ventura (13) on an Intel
+            # Mac can't load it. TubeHaus draws through the render API and needs none of it: the same mpv version is
+            # built again here without Swift, for macOS 13, against Homebrew's libraries
+            brew install meson ninja pkgconf
+            v=$(brew info --json=v2 mpv | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["formulae"][0]["versions"]["stable"])')
+            curl -fsSL "https://github.com/mpv-player/mpv/archive/refs/tags/v$v.tar.gz" | tar xz -C "$RUNNER_TEMP"
+            src="$RUNNER_TEMP/mpv-$v"
+            MACOSX_DEPLOYMENT_TARGET=13.0 meson setup "$src/build" "$src" --buildtype=release -Dlibmpv=true -Dcplayer=false               -Dswift-build=disabled -Dmanpage-build=disabled -Dhtml-build=disabled -Dpdf-build=disabled
+            meson compile -C "$src/build"
+            lib="$src/build/libmpv.2.dylib"
+            otool -l "$lib" | grep -A3 LC_BUILD_VERSION | grep minos
+            if otool -L "$lib" | grep -qi swift; then echo "libmpv still uses Swift"; exit 1; fi
+          fi
           d=desktop/resources/macos
           rm -rf $d && mkdir -p $d
-          cp "$(brew --prefix)/lib/libmpv.2.dylib" $d/ && chmod u+w $d/libmpv.2.dylib
+          cp "$lib" $d/libmpv.2.dylib && chmod u+w $d/libmpv.2.dylib
           # every library libmpv needs, copied next to it and pointed at @loader_path
           dylibbundler -of -b -x $d/libmpv.2.dylib -d $d/ -p @loader_path/
           install_name_tool -id @loader_path/libmpv.2.dylib $d/libmpv.2.dylib
@@ -232,6 +247,8 @@ jobs:
           for n in brew: print("from Homebrew:", n)
           sys.exit(1 if brew else 0)
           PY
+          # the macOS each library was built for, to see in the log
+          for f in $d/*.dylib; do echo "$(basename $f) $(otool -l $f | grep -A3 LC_BUILD_VERSION | awk '/minos/ {print $2}')"; done
           ls $d | wc -l; du -sh $d
       - name: Without libmpv inside
         if: steps.mpv.outcome != 'success'

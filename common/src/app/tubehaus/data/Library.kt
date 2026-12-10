@@ -99,6 +99,10 @@ data class Settings(
     /** highest video height to play, 0 = no limit */
     val maxHeight: Int = 1080,
     val maxHeightMobileData: Int = 480,
+    /** Settings → Frame rate (#411): "" automatic, "res" resolution first (60 fps at the same size), "fps" 60 fps first */
+    val fpsPref: String = "",
+    /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */
+    val homeFocused: Boolean = false,
     val autoplay: Boolean = true,
     /** Next and Previous by a video's chapters (an album's tracks): Next twice within [chapterDoubleMs] goes on to the
      *  next video; Previous more than [chapterBackMs] into a chapter goes back to its start, nearer it to the one before */
@@ -255,6 +259,8 @@ data class Settings(
     val textScale: Float = 1f,
     /** search results as a grid of cards on wide screens (a list by default) */
     val searchGrid: Boolean = false,
+    /** search: YouTube's own suggestion shelves ("People also watched"...) left out of the results (#409) */
+    val searchHideSuggested: Boolean = false,
     /** phones: videos in the feeds as small rows (the picture beside its title), not one full-width card each (#342) */
     val compactList: Boolean = false,
     /** Android: hide the status and navigation bars everywhere, not only in full screen */

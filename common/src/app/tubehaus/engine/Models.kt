@@ -19,6 +19,11 @@ data class Video(
     val avatar: String = "",
     /** for the channel's paying members only (the "Members only" badge): it won't play without their account */
     val members: Boolean = false,
+    /**
+     * Search (#409): the title of YouTube's own suggestion section it came in ("People also watched",
+     * "For you"...), apart from the results for the words; "" for those
+     */
+    val section: String = "",
 ) : Item {
     val thumb: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
     val thumbHigh: String get() = "https://i.ytimg.com/vi/$id/maxresdefault.jpg"

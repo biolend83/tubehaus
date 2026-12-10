@@ -130,6 +130,13 @@ class Store(dir: Path) {
     val lib = JsonFile(dir / "library.json", Library.serializer(), Library(), scope)
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
+    /**
+     * Incognito (#416): until it's switched off or the app closes, nothing watched or searched is remembered
+     * (history, resume points, watch time, recommendations); subscribing, likes and playlists still work
+     */
+    val incognito = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** history paused in Settings, or incognito */
+    val noHistory: Boolean get() = settings.value.historyOff || incognito.value
     /** the taste profiles not in use, by name ("" = the main one); the one in use is [taste] (see rec/Profiles) */
     val profiles = JsonFile(dir / "profiles.json", MapSerializer(String.serializer(), Taste.serializer()), emptyMap(), scope)
     /** the main profile's own taste, put away while it uses the account's on the server (data/RecSync); null: none */
@@ -220,7 +227,7 @@ class Store(dir: Path) {
     // ---------------------------------------------------------- watch time
     /** [sec] more seconds of [v] played today; music counts by artist, videos by channel */
     fun addWatch(v: Video, sec: Long, music: Boolean, started: Boolean = false) {
-        if (settings.value.historyOff || (sec <= 0 && !started)) return
+        if (noHistory || (sec <= 0 && !started)) return
         val day = Sys.today()
         stats.update { s ->
             val d = s.days[day] ?: DayStats()
@@ -236,7 +243,7 @@ class Store(dir: Path) {
 
     // ---------------------------------------------------------- music
     fun rememberSong(m: SongMeta) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         music.update { it.copy(recent = (listOf(m) + it.recent.filter { r -> r.id != m.id }).take(200)) }
         push("/yt/mstate") { put("k", "recent"); put("item", songJson(m)) }
     }
@@ -274,13 +281,13 @@ class Store(dir: Path) {
 
     fun rememberMusicSearch(q: String) {
         val t = q.trim()
-        if (t.isEmpty() || settings.value.historyOff) return
+        if (t.isEmpty() || noHistory) return
         music.update { it.copy(searches = (listOf(t) + it.searches.filter { s -> !s.equals(t, true) }).take(20)) }
         push("/yt/mstate") { put("k", "searches"); put("item", buildJsonObject { put("id", t) }) }
     }
 
     fun rememberCard(c: CardMeta) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         music.update { it.copy(opened = (listOf(c) + it.opened.filter { o -> o.id != c.id }).take(40)) }
         push("/yt/mstate") { put("k", "opened"); put("item", cardJson(c)) }
     }
@@ -357,7 +364,7 @@ class Store(dir: Path) {
     fun isWatched(id: String): Boolean = Watched.isWatched(lib.value, id)
 
     fun savePosition(v: Video, seconds: Long, length: Long) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         val t = now()
         lib.update { l ->
             val pos = Watched.trimPos(l.pos + (v.id to listOf(seconds, length, t)))

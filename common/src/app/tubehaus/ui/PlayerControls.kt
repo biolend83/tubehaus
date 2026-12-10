@@ -781,7 +781,7 @@ private fun TouchOverlay(
                 .let { if (fullscreen) it.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp) else it },
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TimePills(app, st, dragging, remaining) { remaining = !remaining; poke() }
+                TimePills(app, st, dragging, remaining, toLive = { player.seekTo(st.durationMs); poke() }) { remaining = !remaining; poke() }
                 Spacer(Modifier.weight(1f))
                 if (st.speed != 1f) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).height(28.dp).clip(CircleShape).background(PILL).clickable(onClick = openSettings).wrapContentHeight().padding(horizontal = 12.dp))
@@ -892,16 +892,20 @@ private fun PlayButton(st: PlayerState, onClick: () -> Unit) {
 
 /** the time in a pill (a tap: what is left instead), and the chapter playing in another, which opens the list */
 @Composable
-private fun TimePills(app: AppState, st: PlayerState, dragging: Float?, remaining: Boolean, onTime: () -> Unit) {
+private fun TimePills(app: AppState, st: PlayerState, dragging: Float?, remaining: Boolean, toLive: () -> Unit = {}, onTime: () -> Unit) {
     val pos = dragging?.let { (it * st.durationMs).toLong() } ?: st.positionMs
     val chapter = app.playback.chapters.lastOrNull { it.startMs <= pos }
     val live = app.playback.video?.live == true
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.height(28.dp).clip(CircleShape).background(PILL).clickable(enabled = !live, onClick = onTime).padding(horizontal = 12.dp),
+        // live and behind the edge (gone back, #415): a grey dot, how far behind, and a tap goes back to live
+        val behind = if (live) st.durationMs - pos else 0L
+        val edge = behind < 30_000
+        Row(Modifier.height(28.dp).clip(CircleShape).background(PILL).clickable(enabled = !live || !edge, onClick = if (live) toLive else onTime).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (live) {
-                Box(Modifier.size(8.dp).background(Red, CircleShape))
+                Box(Modifier.size(8.dp).background(if (edge) Red else Color(0xFF9E9E9E), CircleShape))
                 Text(tr("LIVE"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp))
+                if (!edge) Text(" -" + durationMs(behind), color = Color(0xB3FFFFFF), fontSize = 12.sp)
             } else {
                 Text(if (remaining) "-" + durationMs(maxOf(0L, st.durationMs - pos)) else durationMs(pos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text(" / " + durationMs(st.durationMs), color = Color(0xB3FFFFFF), fontSize = 12.sp)

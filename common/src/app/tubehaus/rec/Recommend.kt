@@ -110,7 +110,7 @@ object Learn {
 
     /** A search: its words count a little as an interest, now and at this time of day. */
     /** "Don't learn from what I watch" (or history off, or the account's switch while synced): nothing is learned, from any screen (#153) */
-    private fun off(store: Store) = store.settings.value.let { it.learnOff || it.historyOff || RecSync.paused(it) }
+    private fun off(store: Store) = store.incognito.value || store.settings.value.let { it.learnOff || it.historyOff || RecSync.paused(it) }
 
     fun searched(store: Store, q: String) {
         if (off(store)) return
@@ -479,14 +479,16 @@ class Recommender(private val store: Store, private val feed: Feed) {
         }.sortedByDescending { it.value.size }.take(3).map { it.key }
         val nearPools = neighbours.map { cid -> async { pool("near:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.take(6).map { Cand(it, "near") } } } }
         cands += kwPools.awaitAll().flatten() + chPools.awaitAll().flatten() + nearPools.awaitAll().flatten()
-        if (cands.size < 30) {
+        // Settings → Focused Home (#410): only what's close to what you watch, no starter topics to fill it up
+        val focused = store.settings.value.homeFocused && (liked.isNotEmpty() || lib.subs.isNotEmpty())
+        if (cands.size < 30 && !(focused && cands.isNotEmpty())) {
             // a profile of its own stays on its words; the main one may wander into any topic
-            val any = Profiles.active(store).isEmpty() || liked.isEmpty()
+            val any = (Profiles.active(store).isEmpty() || liked.isEmpty()) && !focused
             val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList())).distinct().take(4)
             cands += seeds.map { q -> async { pool("seed:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
         }
         for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
-        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false).also { shown(it) }
+        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false, focused = focused).also { shown(it) }
     }
 
     /** where Home's videos came from (subscriptions, related, a liked word...), for the 2.0 home's rows */
@@ -526,7 +528,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         rank(cands.filter { it.v.id !in seen }, n, skip, t, emptyMap(), shorts = true)
     }
 
-    private fun rank(items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean): List<Video> {
+    private fun rank(items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean, focused: Boolean = false): List<Video> {
         val lib = store.lib.value
         val hiddenV = t.hiddenVideos.toSet() + lib.dislikes + skip
         val hiddenC = t.hiddenChannels.toSet()
@@ -566,6 +568,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val kw = (toks.sumOf { t.kw[it] ?: 0.0 } + 0.5 * ws.sumOf { t.kw[it] ?: 0.0 }) / sqrt(n)
             val ctx = (toks + ws).sumOf { nowKw[it] ?: 0.0 } / sqrt(n)
             if (mature && c.src == "pop" && kw <= 0.05 && (t.ch[v.channelId] ?: 0.0) <= 0.0) lower += 0.35
+            // focused: nothing popular that has nothing to do with you
+            if (focused && c.src == "pop" && kw <= 0.05 && (t.ch[v.channelId] ?: 0.0) <= 0.0) continue
             // its topic, for the limit per topic: the search word that found it, else its strongest liked word
             topicOf[v.id] = c.tag?.lowercase() ?: (toks + ws).filter { (t.kw[it] ?: 0.0) > 0.5 }.maxByOrNull { t.kw[it] ?: 0.0 }
             val fresh = v.publishedAt > 0 && now() - v.publishedAt < 3 * 86400
@@ -599,7 +603,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
             if (words.any { alike(it, w) }) return false
             // at most three of one topic in the first twenty, so one interest can't fill the page
             val topic = topicOf[v.id]
-            if (topic != null && out.size < 20 && (perTopic[topic] ?: 0) >= 3) return false
+            if (!focused && topic != null && out.size < 20 && (perTopic[topic] ?: 0) >= 3) return false
             if (topic != null) perTopic[topic] = (perTopic[topic] ?: 0) + 1
             words += w
             out += v; ids += v.id
@@ -608,7 +612,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         }
         for ((_, c) in ranked) {
             if (out.size >= n) break
-            if (out.size % 5 == 4) {        // every 5th slot: something new
+            if (!focused && out.size % 5 == 4) {        // every 5th slot: something new (not in a focused Home)
                 while (explore.isNotEmpty()) if (take(explore.removeAt(explore.size - 1))) break
                 if (out.size >= n) break
             }

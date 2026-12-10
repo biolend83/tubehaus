@@ -151,6 +151,14 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 header = {
                     Column {
                         header()
+                        // the tab's videos one after another, in the order shown (#395)
+                        val vids = pager.items.filterIsInstance<Video>().filter { !it.live }
+                        if (query == null && kind in setOf("videos", "streams") && vids.size > 1) TextButton(
+                            onClick = { app.watch(vids[0], vids.drop(1)) }, modifier = Modifier.padding(horizontal = 8.dp),
+                        ) {
+                            Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
+                            Text(tr("Play all"), modifier = Modifier.padding(start = 4.dp))
+                        }
                         if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
                     }
                 },

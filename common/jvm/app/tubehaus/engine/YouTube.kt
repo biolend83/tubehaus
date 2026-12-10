@@ -28,20 +28,20 @@ object YouTube {
     suspend fun search(query: String, filter: Filter = Filter.ALL): Page<Item> {
         val d = InnerTube.call("search", mapOf("query" to query, "params" to filter.params?.let { urlDecode(it) }))
         val root = d.at("contents")
-        return Page(parseItems(root), continuationOf(root))
+        return Page(parseItems(root, sections = true), continuationOf(root))
     }
 
     /** a search with YouTube's filters (upload date, length, live, order) */
     suspend fun search(query: String, o: SearchOptions): Page<Item> {
         val d = InnerTube.call("search", mapOf("query" to query, "params" to o.params()))
         val root = d.at("contents")
-        return Page(parseItems(root), continuationOf(root))
+        return Page(parseItems(root, sections = true), continuationOf(root))
     }
 
     suspend fun searchMore(token: String): Page<Item> {
         val d = InnerTube.call("search", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedCommands")
-        return Page(parseItems(root), continuationOf(root))
+        return Page(parseItems(root, sections = true), continuationOf(root))
     }
 
     suspend fun suggestions(q: String): List<String> {
@@ -63,7 +63,8 @@ object YouTube {
 
     /** the ways this device can play a video, for the player's menu */
     val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "KIDS",
-        if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null)
+        if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null,
+        if (ServerVideo.on) "SERVER" else null)
 
     suspend fun stream(id: String): Stream {
         when (force) {
@@ -72,6 +73,8 @@ object YouTube {
             "KIDS" -> return player(id, Clients.KIDS)
             "SABR" -> if (Sabr.available) return sabr(id)
             "TV" -> if (Cipher.available) return tv(id)
+            // the connected TubeHaus server only, whatever Play videos through the server says; with none connected, the usual order
+            "SERVER" -> if (ServerVideo.on) return liveOr(id, ServerVideo.stream(id))
         }
         // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client, no server
         if (Sabr.only && Sabr.available) return sabr(id)

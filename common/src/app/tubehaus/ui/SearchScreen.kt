@@ -99,8 +99,8 @@ fun SearchScreen(app: AppState, initial: String) {
         app.searchRun++
         app.stack[app.stack.size - 1] = Screen.Search(t)
         // what you search for is a light signal for Home (not with history off)
-        if (!app.store.settings.value.historyOff) Learn.searched(app.store, t)
-        if (!app.store.settings.value.historyOff) app.store.settings.update { s ->
+        if (!app.store.noHistory) Learn.searched(app.store, t)
+        if (!app.store.noHistory) app.store.settings.update { s ->
             s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30))
         }
     }
@@ -211,7 +211,12 @@ fun SearchScreen(app: AppState, initial: String) {
         // "All": YouTube sends a shelf of Shorts with each page (about half of it); as on its site they go in one row,
         // after the first results, and the list stays the videos you searched for
         val shelfShorts = if (filter.type == 0 && !refine.active) refined.filter { it is Video && it.short }.map { it as Video } else emptyList()
-        val shown = if (shelfShorts.isEmpty()) refined else refined.filter { !(it is Video && it.short) }
+        // YouTube's own suggestion shelves ("People also watched"...) apart from the results, under their titles, or
+        // left out (#409); what YouTube doesn't mark as such stays where it was
+        val suggested = refined.filter { it is Video && it.section.isNotEmpty() && !it.short }.map { it as Video }
+        val hideSuggested = prefs.searchHideSuggested
+        val shown = refined.filter { !(shelfShorts.isNotEmpty() && it is Video && it.short) && !(it is Video && it.section.isNotEmpty() && !it.short) }
+        val shelfOn = shelfShorts.isNotEmpty() || suggested.isNotEmpty()
         if (asking) AskSheet(app, query, loaded) { asking = false }
         when {
             pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !app.platform.tv, wide = true)
@@ -220,7 +225,13 @@ fun SearchScreen(app: AppState, initial: String) {
             else -> ItemGrid(
                 shown, app,
                 state = gridState,
-                shelf = if (shelfShorts.isEmpty()) null else ({ SearchShorts(app, shelfShorts) }),
+                shelf = if (!shelfOn) null else ({
+                    Column {
+                        if (shelfShorts.isNotEmpty()) SearchShorts(app, shelfShorts)
+                        if (suggested.isNotEmpty()) SearchSuggested(app, suggested, hideSuggested) { h -> app.store.settings.update { it.copy(searchHideSuggested = h) } }
+                    }
+                }),
+                shelfAt = if (shown.isEmpty()) 0 else 4,
                 loading = pager.loading, onEnd = if (refine.active) null else ({ pager.loadMore() }),
                 rows = !compact && !grid && !app.platform.tv, wideRows = true,
                 header = if (!refine.active) null else ({
@@ -288,6 +299,36 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
 }
 
 /** the Shorts among the results, standing up in one row (one opens in the Shorts player) */
+/**
+ * YouTube's own suggestions sent with a search (#409), each shelf under the title YouTube gave it and said to be
+ * from YouTube, in a row of their own; or, hidden, one line saying so with the way to show them again.
+ */
+@Composable
+private fun SearchSuggested(app: AppState, list: List<Video>, hidden: Boolean, setHidden: (Boolean) -> Unit) {
+    val edge = if (LocalCompact.current) 12.dp else 24.dp
+    val c = MaterialTheme.colorScheme
+    if (hidden) {
+        Row(Modifier.fillMaxWidth().padding(start = edge, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("{n} suggestions from YouTube hidden").replace("{n}", "${list.size}"), Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            TextButton(onClick = { setHidden(false) }) { Text(tr("Show")) }
+        }
+        return
+    }
+    for ((title, vs) in list.groupBy { it.section }) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = edge, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Suggested by YouTube, not results for your words"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            }
+            TextButton(onClick = { setHidden(true) }) { Text(tr("Hide")) }
+        }
+        LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(vs, key = { "s:" + it.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.width(if (LocalCompact.current) 240.dp else 280.dp)) { VideoCard(v, app) } }
+        }
+    }
+}
+
 @Composable
 private fun SearchShorts(app: AppState, list: List<Video>) {
     val edge = if (LocalCompact.current) 12.dp else 24.dp
