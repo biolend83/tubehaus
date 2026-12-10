@@ -248,6 +248,9 @@ def mem_gc():
         with lock:
             for k in [k for k, v in cache.items() if now - v[0] > max_age]:
                 del cache[k]
+    with eng_futs_lk:                        # YouTube's answers a ?fast=1 and the full one share, past their 30 s
+        for k in [k for k, f in eng_futs.items() if now - f[3] > 30]:
+            del eng_futs[k]
     for cache in list(CACHES.values()):
         cache.sweep(now)
         s = cache.stats()
