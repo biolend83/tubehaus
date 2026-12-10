@@ -51,6 +51,6 @@ chmod +x "$HOME/.termux/boot/tubehaus"
 sleep 3
 IP=$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
 echo
-echo "TubeHaus is running: http://${IP:-<this phone's Wi-Fi address>}:$PORT"
+echo "TubeHaus is running: http://${IP:-PHONE-WIFI-ADDRESS}:$PORT"
 echo "Keep the phone on its charger, and in Android's settings let Termux run without battery limits."
 echo "Before you open it to the internet, set up sign-in on its Settings page (accounts)."

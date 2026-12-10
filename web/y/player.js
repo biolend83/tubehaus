@@ -1084,8 +1084,9 @@ export class Player {
     });
     r.addEventListener("pointermove", (e) => { if (holdT && Math.hypot(e.clientX - hx, e.clientY - hy) > 12) { clearTimeout(holdT); holdT = null; } });
     for (const n of ["pointerup", "pointercancel", "pointerleave"]) r.addEventListener(n, letGo);
-    // a long press on a phone otherwise opens the browser's menu over the video
-    if (isTouch) r.addEventListener("contextmenu", (e) => { if (held !== null) e.preventDefault(); });
+    // a long press on a phone otherwise opens the browser's menu, or the player's own (below), over the video
+    // while it plays at 2x (#407); the browser may fire it before the hold's 500 ms are up
+    if (isTouch) r.addEventListener("contextmenu", (e) => { if (held !== null || holdT) { e.preventDefault(); e.stopImmediatePropagation(); } });
 
     // click / tap
     let lastTap = 0, tapT, taps = 0, tapSide = 0;
