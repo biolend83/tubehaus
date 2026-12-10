@@ -871,5 +871,16 @@ export default {
  "추천을 초기화했어요": "Recommendations reset",
  "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "In Calm mode, Home shows only new videos from your subscriptions",
  "음반": "Album",
- "플레이리스트": "Playlist"
+ "플레이리스트": "Playlist",
+ "시크릿 모드 끄기": "Turn off incognito",
+ "시크릿 모드 켜기": "Turn on incognito",
+ "시크릿 모드: 이 탭을 닫거나 끌 때까지 보고 찾은 것이 기록되지 않아요": "Incognito: nothing you watch or search is remembered until you turn it off or close this tab",
+ "시크릿 모드를 껐어요": "Incognito off",
+ "프레임 속도": "Frame rate",
+ "60프레임 먼저, 그 안에서 최고 해상도 (기본)": "60 fps first, then the highest resolution (default)",
+ "해상도 먼저, 같은 해상도면 60프레임": "Resolution first, 60 fps at the same size",
+ "1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요": "Which wins when both are possible, like 1440p at 30 fps or 1080p at 60 fps",
+ "YouTube 추천 {0}개 숨김": "{0} suggestions from YouTube hidden",
+ "YouTube가 보탠 추천이에요. 검색어의 결과가 아니에요": "Suggested by YouTube, not results for your words",
+ "숨기기": "Hide",
 };

@@ -133,13 +133,18 @@ def _plvideo(v):
             "publishedText": info.split("•")[1].strip() if "•" in info else ""}
 
 
-def eng_items(root, author="", author_id="", lists=False):
-    """every video, channel and playlist below root, in Invidious' shapes, each once (lists: see topic_item)"""
+def eng_items(root, author="", author_id="", lists=False, sections=False):
+    """every video, channel and playlist below root, in Invidious' shapes, each once (lists: see topic_item).
+    sections (search, #409): a video in one of YouTube's titled shelves of its own suggestions ("People also
+    watched"...) carries that title as "section"; a shelf of Shorts doesn't count"""
     out, seen = [], set()
+    shelf = [""]
 
     def add(key, it):
         if key and key not in seen:
             seen.add(key)
+            if shelf[-1] and it.get("type") == "video" and not it.get("short"):
+                it = dict(it, section=shelf[-1])
             out.append(it)
 
     def walk(e):
@@ -171,6 +176,14 @@ def eng_items(root, author="", author_id="", lists=False):
                     ch = eng_chitem(v)
                     if ch:
                         add(ch["authorId"], ch)
+                elif sections and k == "shelfRenderer":
+                    title = _txt(v.get("title")).strip()
+                    shorts = '"reelItemRenderer"' in json.dumps(v) or '"shortsLockupViewModel"' in json.dumps(v)
+                    shelf.append(title if title and not shorts else shelf[-1])
+                    try:
+                        walk(v)
+                    finally:
+                        shelf.pop()
                 elif k in ("playlistRenderer", "gridPlaylistRenderer"):
                     pid = v.get("playlistId")
                     if isinstance(pid, str):

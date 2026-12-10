@@ -1,5 +1,5 @@
 // Watch page, Shorts, mini player
-import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist } from "./pages.js";
 import { capText } from "./player.js";
@@ -35,7 +35,7 @@ onWatchedChange(applyActiveWatchedGuard);
 // ---------------------------------------------------------------- saving progress (resume + history)
 function saveProgress(force) {
   const v = player.video;
-  if (!W.id || !W.v || player.live || player.info?.videoId !== W.id || W.v.id !== W.id) return;
+  if (!W.id || !W.v || player.live || player.info?.videoId !== W.id || W.v.id !== W.id || incognito.on) return;
   const now = Date.now();
   if (!force && now - W.lastSave < 9000) return;
   const t = Math.floor(v.currentTime), len = Math.floor(v.duration || W.v.len || 0);
@@ -70,7 +70,7 @@ player.video.addEventListener("timeupdate", () => {
 });
 function flushRecSig(beacon) {
   const rec = state.lib.rec, id = W.id, info = W.info || {};
-  if (PUBLIC || !recOn(rec) || !W.sigOn || W.sigSent || !id || W.sigId !== id || !/^[\w-]{11}$/.test(id)) return;
+  if (PUBLIC || incognito.on || !recOn(rec) || !W.sigOn || W.sigSent || !id || W.sigId !== id || !/^[\w-]{11}$/.test(id)) return;
   if (info.liveNow || info.isUpcoming) return;
   const liked = inList("likes", id), disliked = inList("dislikes", id);
   if (W.sigT < 1 && !liked && !disliked) return;
@@ -350,6 +350,12 @@ export async function watch(page, m, alive) {
       let i = W.pl.videos.findIndex((x) => x.id === id);
       if (i < 0) i = Math.min(index, W.pl.videos.length - 1);
       W.plIndex = Math.max(0, i);
+      // a channel played as a list (#395): its next page, before the end comes
+      if (W.pl.more && W.plIndex >= W.pl.videos.length - 5) W.pl.more().then((added) => {
+        if (!added || !alive()) return;
+        renderPlaylistPanel(page);
+        player.next = nextItem()?.v || null; player.setIcons();
+      }).catch(() => { });
     }
   }
   queue.otherList = !!W.pl && W.pl.id !== "QUEUE";   // a playlist plays its own order: no "Play next" (core.js)
@@ -842,6 +848,7 @@ export async function shorts(page, m, alive) {
     if (!cur) return;
     const { id, info } = cur;
     cur = null;
+    if (incognito.on) return;
     lib("shorts/sig", { method: "POST", quiet: true, body: {
       id, authorId: info.authorId, author: info.author, title: info.title, keywords: info.keywords || [], genre: info.genre || "",
       watched: Math.round(watched * 10) / 10, len: info.lengthSeconds || 0, liked: inList("likes", id), disliked: inList("dislikes", id),

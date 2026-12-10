@@ -871,5 +871,16 @@ export default {
  "추천을 초기화했어요": "Öneriler sıfırlandı",
  "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Sakin modda Ana sayfa yalnızca aboneliklerinizin yeni videolarını gösterir",
  "음반": "Albüm",
- "플레이리스트": "Oynatma listesi"
+ "플레이리스트": "Oynatma listesi",
+ "시크릿 모드 끄기": "Gizli modu kapat",
+ "시크릿 모드 켜기": "Gizli modu aç",
+ "시크릿 모드: 이 탭을 닫거나 끌 때까지 보고 찾은 것이 기록되지 않아요": "Gizli mod: kapatana ya da bu sekmeyi kapatana kadar izlediğin ve aradığın hiçbir şey hatırlanmaz",
+ "시크릿 모드를 껐어요": "Gizli mod kapalı",
+ "프레임 속도": "Kare hızı",
+ "60프레임 먼저, 그 안에서 최고 해상도 (기본)": "Önce 60 fps, sonra en yüksek çözünürlük (varsayılan)",
+ "해상도 먼저, 같은 해상도면 60프레임": "Önce çözünürlük, aynı boyutta 60 fps",
+ "1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요": "İkisi de mümkün olduğunda hangisi kazanır, örneğin 1440p 30 fps ya da 1080p 60 fps",
+ "YouTube 추천 {0}개 숨김": "YouTube'dan {0} öneri gizlendi",
+ "YouTube가 보탠 추천이에요. 검색어의 결과가 아니에요": "YouTube'un önerileri, aramanın sonuçları değil",
+ "숨기기": "Gizle",
 };

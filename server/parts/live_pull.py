@@ -253,9 +253,10 @@ class LivePull:
             dseq = 0
             if anchor is not None:
                 dseq = self.meta[anchor]["dseq"] - sum(1 for sq in range(first + 1, anchor + 1) if discs[sq])
+            start, back = live_back_lines(self.vid, self.itag, first, "%.6f" % typical)
             out = ["#EXTM3U", "#EXT-X-VERSION:3",
                    "#EXT-X-TARGETDURATION:%d" % max(1, round(max(durs.values()) + 0.4)),
-                   "#EXT-X-MEDIA-SEQUENCE:%d" % first, "#EXT-X-DISCONTINUITY-SEQUENCE:%d" % max(0, dseq)]
+                   "#EXT-X-MEDIA-SEQUENCE:%d" % start, "#EXT-X-DISCONTINUITY-SEQUENCE:%d" % max(0, dseq)] + back
             for sq in range(first, last + 1):
                 if discs[sq] and sq != first:
                     out.append("#EXT-X-DISCONTINUITY")

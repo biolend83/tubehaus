@@ -1,5 +1,5 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
@@ -291,14 +291,32 @@ export async function search(page, m, alive) {
     if (f.features.length) u.set("features", f.features.join(","));
     return "/api/v1/search?" + u;
   };
-  const draw = (list) => {
+  // YouTube's own suggestion shelves sent with a search ("People also watched"...): apart from the results, under
+  // the title YouTube gave them and said to be from YouTube, or hidden (#409); unmarked results stay where they were
+  const hideSugg = () => !!local.get("srHideSugg", false);
+  const suggBlock = (list) => {
+    if (!list.length) return "";
+    if (hideSugg()) return `<p class="sub sr-sugg-off">${$t("YouTube 추천 {0}개 숨김", list.length)} <button class="pill ghost sr-sugg-tog">${$t("보기")}</button></p>`;
+    const groups = new Map();
+    for (const x of list) { if (!groups.has(x.section)) groups.set(x.section, []); groups.get(x.section).push(x); }
+    return [...groups].map(([title, xs]) => `<section class="you-sec sr-sugg"><div class="you-h"><div><h3 dir="auto">${esc(title)}</h3><div class="sub">${$t("YouTube가 보탠 추천이에요. 검색어의 결과가 아니에요")}</div></div><button class="pill ghost sr-sugg-tog">${$t("숨기기")}</button></div>
+      <div class="hrow">${xs.map((x) => card(remember([normVideo(x)])[0], "grid")).join("")}</div></section>`).join("");
+  };
+  box.addEventListener("click", (e) => {
+    if (!e.target.closest(".sr-sugg-tog")) return;
+    local.set("srHideSugg", !hideSugg());
+    navigate(location.pathname + location.search, { replace: true });
+  });
+  const draw = (list, sugg = true) => {
+    const extra = sugg ? list.filter((x) => x.type === "video" && x.section) : [];
+    if (sugg) list = list.filter((x) => !(x.type === "video" && x.section));
     const html = list.map((x) => {
       if (x.type === "channel") return channelCard(x);
       if (x.type === "playlist") return `<div class="row-pl">${playlistCard(x)}</div>`;
       if (x.type === "hashtag") return "";
       const v = remember([normVideo(x)])[0];
       return card(v, "row");
-    }).join("");
+    }).join("") + suggBlock(extra);
     box.insertAdjacentHTML("beforeend", html);
     fillProgress(box);
   };
@@ -313,7 +331,7 @@ export async function search(page, m, alive) {
       const done = !items.length;                     // an empty page ends the search; no matches doesn't
       const hits = refineSearch(loaded, f);
       box.innerHTML = "";
-      if (hits.length) draw(hits);
+      if (hits.length) draw(hits, false);
       else box.innerHTML = empty("search", $t("불러온 결과에 맞는 동영상이 없어요"));
       note.hidden = false;
       note.textContent = $t("불러온 동영상 {0}개 중 {1}개가 맞아요. 이 정렬과 조회수 범위는 불러온 결과 안에서만 적용돼요.", loaded.length, hits.length) + (done ? " " + $t("더 불러올 결과가 없어요") : "");
@@ -335,7 +353,8 @@ export async function search(page, m, alive) {
     draw(first);
     infinite(box, async () => { const r = await api(url(++pg), { ttl: 120000 }); if (!alive()) return false; draw(r); return r.length > 0; });
   }
-  // search history (this device)
+  // search history (this device); none in incognito
+  if (incognito.on) return;
   const h = local.get("sh", []).filter((x) => x !== q);
   h.unshift(q);
   local.set("sh", h.slice(0, 30));
@@ -438,8 +457,19 @@ export async function channel(page, m, alive) {
   }
   // videos | shorts | streams
   const sort = sp.get("sort") || "newest";
+  const listId = `CH:${ucid}:${tab}:${sort}`;
   body.innerHTML = (tab !== "shorts" ? `<div class="chips small">${[["newest", $t("최신순")], ["popular", $t("인기순")], ["oldest", $t("날짜순")]].map(([k, l]) =>
-    `<a class="chip ${k === sort ? "on" : ""}" href="${base}/${tab}?sort=${k}" data-nav>${l}</a>`).join("")}</div>` : "") + `<div class="vgrid ${tab === "shorts" ? "shorts-grid" : ""}"></div>`;
+    `<a class="chip ${k === sort ? "on" : ""}" href="${base}/${tab}?sort=${k}" data-nav>${l}</a>`).join("")}<button class="chip playall">${icon("play", "sm")}${$t("모두 재생")}</button></div>` : "") + `<div class="vgrid ${tab === "shorts" ? "shorts-grid" : ""}"></div>`;
+  // Play all: the tab's videos one after another in the order picked (#395)
+  $(".playall", body)?.addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const p = await loadPlaylist(listId);
+      if (p.videos[0]) navigate(`/watch?v=${p.videos[0].id}&list=${encodeURIComponent(listId)}&index=1`);
+      else toast($t("동영상이 없어요"));
+    } catch { toast($t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.")); }
+    if (alive()) e.currentTarget.disabled = false;
+  });
   const g = $(".vgrid", body);
   let cont = "";
   const load = async () => {
@@ -473,6 +503,7 @@ export async function loadPlaylist(id, seed) {
     const p = await lib("pl?id=" + encodeURIComponent(id), { ttl: 5000 });
     return { id, mine: true, title: p.title, author: $t("나"), updated: p.updated, videos: remember(p.items.map(normVideo)) };
   }
+  if (/^CH:/.test(id)) return channelList(id);
   if (/^RD/.test(id)) {
     // the video a mix (RDEM…, RDGMEM…) was last started from, so its later videos load the same mix, after a reload too
     try { if (seed) sessionStorage.setItem("yt.mix." + id, seed); else seed = sessionStorage.getItem("yt.mix." + id); } catch { }
@@ -491,6 +522,32 @@ export async function loadPlaylist(id, seed) {
     videos = videos.concat(add);
   }
   return { id, title: p.title, author: p.author, authorId: p.authorId, desc: p.description, count: p.videoCount, views: p.viewCount, updated: p.updated, videos: norm(videos) };
+}
+// a channel's tab played as a list, in the order picked there (#395): CH:<channel id>:<tab>:<sort>. Kept for the
+// visit, and longer as it is played: more() loads the next page, which the watch page asks for near the end.
+const CHL = new Map();
+async function channelList(id) {
+  if (CHL.has(id)) return CHL.get(id);
+  const [, ucid, tab, sort] = id.split(":");
+  const p = { id, title: "", author: "", authorId: ucid, videos: [], cont: "", busy: null };
+  p.more = () => p.busy || (p.busy = (async () => {
+    if (p.cont === null) return false;
+    const r = await api(`/api/v1/channels/${encodeURIComponent(ucid)}/${encodeURIComponent(tab || "videos")}?sort_by=${encodeURIComponent(sort || "newest")}${p.cont ? "&continuation=" + encodeURIComponent(p.cont) : ""}`, { ttl: 300000 });
+    const seen = new Set(p.videos.map((v) => v.id));
+    const add = norm(r.videos || []).filter((v) => !v.live && !v.upcoming && !seen.has(v.id));
+    remember(add);
+    p.videos.push(...add);
+    p.cont = r.continuation && (r.videos || []).length ? r.continuation : null;
+    return add.length > 0;
+  })().finally(() => { p.busy = null; }));
+  await p.more();
+  if (p.cont !== null && p.videos.length < 60) await p.more().catch(() => { });
+  p.author = p.videos.find((v) => v.author)?.author || "";
+  const what = { videos: $t("동영상"), streams: $t("라이브"), shorts: "Shorts" }[tab] || tab;
+  const order = { newest: $t("최신순"), popular: $t("인기순"), oldest: $t("날짜순") }[sort] || "";
+  p.title = [p.author, what, order].filter(Boolean).join(" · ");
+  CHL.set(id, p);
+  return p;
 }
 export async function playlist(page, m, alive) {
   const id = new URLSearchParams(location.search).get("list");
@@ -953,6 +1010,7 @@ export function settingsPage(page) {
       ${tog("autoplay", $t("자동재생"), $t("영상이 끝나면 다음 영상을 재생해요"))}
       ${row($t("기본 재생 속도"), sel("speed", speeds), $t("새 영상은 이 속도로 시작해요. 보는 중에 바꾼 속도는 그 영상에만 써요"))}
       ${tog("rememberSpeed", $t("재생 속도 기억"), $t("보는 중에 고른 재생 속도가 기본 재생 속도가 돼요"))}
+      ${row($t("프레임 속도"), sel("fpsPref", [["", $t("60프레임 먼저, 그 안에서 최고 해상도 (기본)")], ["res", $t("해상도 먼저, 같은 해상도면 60프레임")]]), $t("1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요"))}
       ${row($t("선호 화질"), sel("quality", [["auto", $t("최고 화질 (기본)")], ["4320", "8K (4320p)"], ["2160", "4K (2160p)"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["360", "360p"], ["240", "240p"], ["144", "144p"]]), $t("화질을 알아서 낮추지 않고 이 화질로 고정해요 (영상에 없으면 그 아래 최고)"))}
       ${tog("dataSaver", $t("데이터 절약"), $t("480p 이하, 미리 받는 양을 줄여요"))}
       ${row($t("미리 받아 둘 시간"), `<span class="sx-range"><input type="range" min="0" max="${BUF_STOPS.length - 1}" step="1" data-buf value="${Math.max(0, BUF_STOPS.indexOf(+S.buffer || 0))}" aria-label="${$t("미리 받아 둘 시간")}"><output>${bufLabel(+S.buffer || 0)}</output></span>`, $t("끌어서 정해요. 길게 받아 두면 인터넷이 잠깐 끊겨도 멈추지 않아요. 화질이 높으면 브라우저 메모리가 허락하는 만큼만 받아요 (다음 영상부터)"))}

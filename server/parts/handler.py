@@ -931,7 +931,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Connection", "close")   # nothing to frame a HEAD reply with
         if "/live/" in p:
-            self.send_header("Content-Type", "video/mp2t" if "/live/s/" in p else "application/vnd.apple.mpegurl")
+            self.send_header("Content-Type", "video/mp2t" if "/live/s/" in p or "/live/q/" in p else "application/vnd.apple.mpegurl")
         self.end_headers()
 
     def download(self):
@@ -1083,9 +1083,22 @@ class H(BaseHTTPRequestHandler):
             ms = re.search(r"/live/sabr/(master\.m3u8|media\.m3u8|seg\.mp4)$", p)
             if ms:                                     # a live stream over SABR (the helper's HLS)
                 return self.sabr_live(ms.group(1), t0)
-            if "/live/s/" in p:                        # media segment
-                b = p.rsplit("/", 1)[1].removesuffix(".ts")
-                u = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
+            mq = re.search(r"/live/q/([\w-]{11})/(\d+)/(\d+)\.ts$", p)
+            if "/live/s/" in p or mq:                  # media segment
+                if mq:                                 # an older one by number (live_back_lines): the newest's address with it
+                    vid, itag, sq = mq.group(1), mq.group(2), int(mq.group(3))
+                    pl = live_pull(vid, itag, create=False)
+                    tmpl = pl.tmpl if pl else None
+                    if not tmpl:
+                        text = YT.open(live_entry(vid)["variants"][itag][1], timeout=20).read().decode()
+                        tmpl = [l for l in text.splitlines() if l.startswith("https://")][-1]
+                    m0 = re.search(r"/sq/(\d+)/", tmpl)
+                    if not m0:
+                        return self.send(404, {"error": "segment"})
+                    u = tmpl.replace(m0.group(0), "/sq/%d/" % sq, 1)
+                else:
+                    b = p.rsplit("/", 1)[1].removesuffix(".ts")
+                    u = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
                 if not re.match(r"^https://[\w.-]+\.googlevideo\.com/videoplayback/", u):
                     return self.send(400, {"error": "bad url"})
                 mk = re.search(r"/id/([\w-]{11})[^/]*/itag/(\d+)/.*?/sq/(\d+)/", u)
@@ -1161,7 +1174,7 @@ class H(BaseHTTPRequestHandler):
                 if win:
                     body = win.encode()
                 elif text:
-                    body = live_window(text).encode()
+                    body = live_window(text, vid, itag).encode()
                 else:
                   try:
                     text = YT.open(e["variants"][itag][1], timeout=20).read().decode()
@@ -1169,7 +1182,7 @@ class H(BaseHTTPRequestHandler):
                     log("live", f"playlist {vid}/{itag} stale ({repr(ex)[:80]}) -> re-resolve", t0, every=0)
                     e = live_entry(vid, force=True)
                     text = YT.open(e["variants"][itag][1], timeout=20).read().decode()
-                  body = live_window(text).encode()
+                  body = live_window(text, vid, itag).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/vnd.apple.mpegurl")
             self.send_header("Cache-Control", "no-store")

@@ -1,7 +1,7 @@
 // Music: the apps' Music tab on the web. Albums and artists from YouTube Music, songs from YouTube,
 // lyrics from LRCLIB, all through this server (/api/p/yt/music/*). Sound only: an <audio> element with
 // Shaka leaving the video streams out, so a song plays like in a music app and keeps going on a locked phone.
-import { $, $$, esc, icon, api, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings } from "./util.js";
+import { $, $$, esc, icon, api, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito } from "./util.js";
 import { player, navigate, popup, mi, videoInfoFast } from "./core.js";
 import { sound } from "./sound.js";
 import { loadShaka } from "./player.js";
@@ -205,7 +205,7 @@ async function start(i, { at = 0 } = {}) {
   }
   // the next one, while this one plays
   setTimeout(() => songOf(MP.queue[MP.i + 1]), 3000);
-  store.push("recent", slim(s), 80);
+  if (!incognito.on) store.push("recent", slim(s), 80);
   if (MP.tab === "lyrics" && MP.open) loadLyrics();
   // how loud YouTube says it is (the server has it from the same answer as the streams)
   if (settings.soundNorm !== false) {
@@ -917,7 +917,7 @@ export async function musicSearch(page, m, alive) {
   const q = (new URLSearchParams(location.search).get("q") || "").trim();
   if (!q) return navigate("/feed/music", { replace: true });
   document.title = q + " - " + $t("음악");
-  store.push("searches", { id: q }, 15);
+  if (!incognito.on) store.push("searches", { id: q }, 15);
   page.innerHTML = `<div class="mpage"><div class="m-hello m-hello-s">${searchBox(q)}</div><div class="m-res">${loading(8)}</div></div>`;
   bindSearch(page);
   let d;

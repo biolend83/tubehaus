@@ -225,6 +225,17 @@ class LiveWindow(unittest.TestCase):
         self.assertIn("#EXT-X-MEDIA-SEQUENCE:0", out)
         self.assertEqual(sum(1 for l in out.splitlines() if l.startswith(ts.LIVE_BASE)), 6)
 
+    def test_older_segments_are_listed_by_number_in_front(self):
+        out = ts.live_window(self.playlist(10000), "abcdefghijk", "301")
+        first = 10000 - ts.LIVE_WINDOW + 1
+        back = [l for l in out.splitlines() if "/api/p/live/q/" in l]
+        self.assertEqual(len(back), ts.LIVE_BACK)
+        self.assertTrue(back[0].endswith("/api/p/live/q/abcdefghijk/301/%d.ts" % (first - ts.LIVE_BACK)))
+        self.assertTrue(back[-1].endswith("/%d.ts" % (first - 1)))
+        self.assertIn("#EXT-X-MEDIA-SEQUENCE:%d" % (first - ts.LIVE_BACK), out)
+        # a young stream: only back to its first segment
+        self.assertIn("#EXT-X-MEDIA-SEQUENCE:0", ts.live_window(self.playlist(100), "abcdefghijk", "301"))
+
     def test_playlist_without_sq_is_only_proxied(self):
         text = "#EXTM3U\n#EXTINF:1.0,\nhttps://example.com/seg1.ts\n"
         out = ts.live_window(text)

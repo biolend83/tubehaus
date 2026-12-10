@@ -69,12 +69,12 @@ def eng_search(qs, hl, gl):
     def first():
         d = it_call("search", {"query": q, "params": params}, hl=hl, gl=gl)
         root = d.get("contents") or {}
-        return eng_items(root), eng_cont(root)
+        return eng_items(root, sections=True), eng_cont(root)
 
     def more(tok):
         d = it_call("search", {"continuation": tok}, hl=hl, gl=gl)
         root = d.get("onResponseReceivedCommands") or {}
-        return eng_items(root), eng_cont(root)
+        return eng_items(root, sections=True), eng_cont(root)
     try:
         page = int(qs.get("page") or 1)
     except ValueError:

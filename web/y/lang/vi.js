@@ -871,5 +871,16 @@ export default {
  "추천을 초기화했어요": "Đã đặt lại gợi ý",
  "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Ở chế độ thư giãn, Trang chủ chỉ hiện video mới từ các kênh bạn đăng ký",
  "음반": "Album",
- "플레이리스트": "Danh sách phát"
+ "플레이리스트": "Danh sách phát",
+ "시크릿 모드 끄기": "Tắt chế độ ẩn danh",
+ "시크릿 모드 켜기": "Bật chế độ ẩn danh",
+ "시크릿 모드: 이 탭을 닫거나 끌 때까지 보고 찾은 것이 기록되지 않아요": "Ẩn danh: không ghi nhớ những gì bạn xem hoặc tìm cho đến khi bạn tắt hoặc đóng thẻ này",
+ "시크릿 모드를 껐어요": "Đã tắt ẩn danh",
+ "프레임 속도": "Tốc độ khung hình",
+ "60프레임 먼저, 그 안에서 최고 해상도 (기본)": "Ưu tiên 60 fps, rồi độ phân giải cao nhất (mặc định)",
+ "해상도 먼저, 같은 해상도면 60프레임": "Ưu tiên độ phân giải, cùng kích thước thì 60 fps",
+ "1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요": "Chọn gì khi cả hai đều được, như 1440p 30 fps hay 1080p 60 fps",
+ "YouTube 추천 {0}개 숨김": "Đã ẩn {0} đề xuất từ YouTube",
+ "YouTube가 보탠 추천이에요. 검색어의 결과가 아니에요": "Đề xuất của YouTube, không phải kết quả cho từ khóa của bạn",
+ "숨기기": "Ẩn",
 };

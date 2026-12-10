@@ -871,5 +871,16 @@ export default {
  "추천을 초기화했어요": "Rekomendasi diatur ulang",
  "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Dalam mode tenang, Beranda hanya menampilkan video baru dari langganan Anda",
  "음반": "Album",
- "플레이리스트": "Playlist"
+ "플레이리스트": "Playlist",
+ "시크릿 모드 끄기": "Nonaktifkan mode samaran",
+ "시크릿 모드 켜기": "Aktifkan mode samaran",
+ "시크릿 모드: 이 탭을 닫거나 끌 때까지 보고 찾은 것이 기록되지 않아요": "Samaran: tidak ada yang Anda tonton atau cari yang diingat sampai Anda menonaktifkannya atau menutup tab ini",
+ "시크릿 모드를 껐어요": "Mode samaran nonaktif",
+ "프레임 속도": "Kecepatan bingkai",
+ "60프레임 먼저, 그 안에서 최고 해상도 (기본)": "60 fps dulu, lalu resolusi tertinggi (bawaan)",
+ "해상도 먼저, 같은 해상도면 60프레임": "Resolusi dulu, 60 fps pada ukuran yang sama",
+ "1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요": "Mana yang menang jika keduanya bisa, seperti 1440p 30 fps atau 1080p 60 fps",
+ "YouTube 추천 {0}개 숨김": "{0} saran dari YouTube disembunyikan",
+ "YouTube가 보탠 추천이에요. 검색어의 결과가 아니에요": "Saran dari YouTube, bukan hasil untuk kata kunci Anda",
+ "숨기기": "Sembunyikan",
 };

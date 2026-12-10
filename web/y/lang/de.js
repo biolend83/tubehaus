@@ -871,5 +871,16 @@ export default {
  "추천을 초기화했어요": "Empfehlungen zurückgesetzt",
  "차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요": "Im Ruhemodus zeigt die Startseite nur neue Videos deiner Abos",
  "음반": "Album",
- "플레이리스트": "Playlist"
+ "플레이리스트": "Playlist",
+ "시크릿 모드 끄기": "Inkognito ausschalten",
+ "시크릿 모드 켜기": "Inkognito einschalten",
+ "시크릿 모드: 이 탭을 닫거나 끌 때까지 보고 찾은 것이 기록되지 않아요": "Inkognito: Nichts, was du schaust oder suchst, wird gespeichert, bis du es ausschaltest oder diesen Tab schließt",
+ "시크릿 모드를 껐어요": "Inkognito aus",
+ "프레임 속도": "Bildrate",
+ "60프레임 먼저, 그 안에서 최고 해상도 (기본)": "Zuerst 60 fps, dann die höchste Auflösung (Standard)",
+ "해상도 먼저, 같은 해상도면 60프레임": "Zuerst Auflösung, bei gleicher Größe 60 fps",
+ "1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요": "Was gewinnt, wenn beides geht, etwa 1440p mit 30 fps oder 1080p mit 60 fps",
+ "YouTube 추천 {0}개 숨김": "{0} Vorschläge von YouTube ausgeblendet",
+ "YouTube가 보탠 추천이에요. 검색어의 결과가 아니에요": "Von YouTube vorgeschlagen, keine Ergebnisse für deine Suche",
+ "숨기기": "Ausblenden",
 };

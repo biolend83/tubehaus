@@ -121,10 +121,22 @@ def resolve_master(vid):
     return {"at": time.time(), "variants": variants, "used": time.time()}
 
 
-LIVE_WINDOW = 40          # seconds of live history offered to the player
+LIVE_WINDOW = 40          # segments of live history listed with their full addresses
+LIVE_BACK = int(os.environ.get("LIVE_BACK", "3600"))   # seconds more in front of them, to go back as on YouTube (#415)
 
 
-def live_window(text):
+def live_back_lines(vid, itag, first, dur):
+    """The playlist lines for the LIVE_BACK seconds before segment [first]: YouTube keeps a live stream's
+    older segments (numbered from its start, /sq/N/), so they are listed by number only (short addresses
+    keep a playlist read every second small) and /api/p/live/q/ fills in the rest."""
+    n = min(first, int(LIVE_BACK / max(0.5, float(dur)))) if vid and itag else 0
+    out = []
+    for sq in range(first - n, first):
+        out += ["#EXTINF:%s," % dur, "%s/api/p/live/q/%s/%s/%d.ts" % (LIVE_ORIGIN, vid, itag, sq)]
+    return first - n, out
+
+
+def live_window(text, vid=None, itag=None):
     """YouTube's mweb live playlist lists only the newest 3 one-second segments, so the
     player can never sit more than ~3 s behind the edge and one slow segment stalls it.
     Older segments stay downloadable by changing /sq/N/ in the URL, so rebuild the
@@ -138,8 +150,9 @@ def live_window(text):
     dur = durs[-1] if durs else "1.0"
     last, tmpl = int(m.group(1)), segs[-1]
     first = max(0, last - LIVE_WINDOW + 1)
+    start, back = live_back_lines(vid, itag, first, dur)
     out = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:%d" % max(1, round(float(dur))),
-           "#EXT-X-MEDIA-SEQUENCE:%d" % first]
+           "#EXT-X-MEDIA-SEQUENCE:%d" % start] + back
     for sq in range(first, last + 1):
         u = tmpl.replace("/sq/%d/" % last, "/sq/%d/" % sq, 1)
         out += ["#EXTINF:%s," % dur, LIVE_BASE + base64.urlsafe_b64encode(u.encode()).decode().rstrip("=") + ".ts"]

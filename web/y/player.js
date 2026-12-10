@@ -528,7 +528,8 @@ export class Player {
     const hs = this.heights().filter((t) => t.height <= cap);
     if (!hs.length) { const all = this.heights(); if (all.length) this.setQuality(all[all.length - 1].height); return; }
     const top = Math.max(...hs.map((t) => Math.round(t.frameRate || 0)));
-    const h = hs.find((t) => Math.round(t.frameRate || 0) >= top - 1).height;
+    // Settings → Frame rate (#411): resolution first takes the highest height (60 fps at it, pickHeight)
+    const h = settings.fpsPref === "res" ? hs[0].height : hs.find((t) => Math.round(t.frameRate || 0) >= top - 1).height;
     this.setQuality(h);
   }
   dropWatch() {
