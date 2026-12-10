@@ -258,8 +258,10 @@ fun CastDialog(app: AppState) {
                     ) {
                         Icon(if (on) Sym.Cast.fill else Sym.Cast.outline, null, Modifier.size(24.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                            Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                            if (d.model.isNotEmpty()) Text(d.model, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // set apart (U+2068/U+2069): a TV's name reads its own way in an Arabic dialog, where
+                            // "[LG] webOS TV" would otherwise come out as "webOS TV [LG]" (#390)
+                            Text("\u2068${d.name}\u2069", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                            if (d.model.isNotEmpty()) Text("\u2068${d.model}\u2069", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

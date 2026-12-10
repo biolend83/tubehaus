@@ -168,6 +168,10 @@ fun App(app: AppState) {
                 androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
                 // TV: buttons, tabs and menu rows the remote has selected glow teal, clearly enough for the sofa
                 LocalRippleConfiguration provides if (tv) RippleConfiguration(Teal, RippleAlpha(0.16f, 0.34f, 0.08f, 0.2f)) else LocalRippleConfiguration.current,
+                // Arabic reads right to left: the whole layout mirrors, and so do the dialogs and sheets the app
+                // opens over it, which are composed outside the layout below (the seek bar stays left to right, #283, #390)
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (settings.lang == "ar") androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.platform.LocalLayoutDirection.current,
             ) {
                 Surface(
                     Modifier.fillMaxSize().let { if (tv) it.onPreviewKeyEvent { e -> tvKey(app, e) } else it },
@@ -191,9 +195,6 @@ fun App(app: AppState) {
                             LocalCompact provides (app.platform.touch && maxWidth < 600.dp),
                             LocalMid provides (app.platform.touch && !tv && maxWidth >= 600.dp && maxWidth < 900.dp && minOf(maxWidth, maxHeight) < 740.dp),
                             LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
-                            // Arabic reads right to left: the whole layout mirrors (the seek bar stays left to right, #283)
-                            androidx.compose.ui.platform.LocalLayoutDirection provides
-                                if (settings.lang == "ar") androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.platform.LocalLayoutDirection.current,
                         ) {
                             when {
                                 settings.lang.isEmpty() -> LanguagePicker(app)

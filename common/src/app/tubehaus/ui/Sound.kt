@@ -139,7 +139,12 @@ fun SoundDialog(app: AppState, close: () -> Unit) {
                     s.soundBalance < 0 -> tr("Left") + " " + -s.soundBalance
                     else -> tr("Right") + " " + s.soundBalance
                 }, style = MaterialTheme.typography.titleSmall)
-                androidx.compose.material3.Slider(s.soundBalance.toFloat(), { w -> set { it.copy(soundBalance = (kotlin.math.round(w / 10) * 10).toInt()) } }, valueRange = -100f..100f, steps = 19, enabled = can)
+                // balance is the left and right speaker: it stays left to right in Arabic too, now the dialog mirrors (#390)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+                ) {
+                    androidx.compose.material3.Slider(s.soundBalance.toFloat(), { w -> set { it.copy(soundBalance = (kotlin.math.round(w / 10) * 10).toInt()) } }, valueRange = -100f..100f, steps = 19, enabled = can)
+                }
                 Switchy(tr("Night mode"), tr("Quiet parts up, loud parts down. Good for listening softly at night"), s.nightSound, can) { b -> set { it.copy(nightSound = b) } }
                 Switchy(tr("For videos too"), tr("Use the equalizer and effects for videos as well (off: music only)"), s.soundVideo, can) { b -> set { it.copy(soundVideo = b) } }
             }
