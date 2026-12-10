@@ -890,6 +890,13 @@ export async function shorts(page, m, alive) {
       } catch { }
     }
     loadingMore = false;
+    // the first Short was the only one when it started: the next ones are prefetched now that they are here
+    // (once its own answer is in, as below, so they don't hold it up)
+    if (active && W.id === active.dataset.id) prefetchNext(W.id);
+  };
+  const prefetchNext = (id) => {
+    const nx = [...slides.keys()];
+    nx.slice(nx.indexOf(id) + 1, nx.indexOf(id) + 3).forEach(prefetch);
   };
   const io = new IntersectionObserver((es) => {
     for (const e of es) if (e.isIntersecting && e.intersectionRatio > 0.6) activate(e.target);
@@ -908,11 +915,15 @@ export async function shorts(page, m, alive) {
     player.video.loop = true;
     const all = [...slides.keys()];
     if (all.indexOf(id) > all.length - 4) moreShorts();
-    let info;
-    try { info = await videoInfo(id); } catch (e) { player.showErr(e.message); return; }
+    let info, full;
+    try {
+      // as on the watch page: the full answer when it is here already (prefetched), else the quick one, so the
+      // Short starts about half a second sooner; the channel's picture and the title in the app's language follow
+      full = videoInfo(id);
+      info = await Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]);
+    } catch (e) { player.showErr(e.message); return; }
     // prefetch the next 2 Shorts
-    const nx = [...slides.keys()];
-    nx.slice(nx.indexOf(id) + 1, nx.indexOf(id) + 3).forEach(prefetch);
+    prefetchNext(id);
     if (active !== s) return;
     flushRecSig();   // a regular video that played until now
     W.id = id; W.info = info; W.v = remember([normVideo(info)])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null;
@@ -921,10 +932,28 @@ export async function shorts(page, m, alive) {
     if (!hasPos(id)) ensurePos(id);
     player.video.loop = true;
     watched = 0; lastT = 0; cur = { id, info };
-    const av = pickThumb(info.authorThumbnails, 88);
-    s.querySelector(".ss-ch").innerHTML = `<a href="/channel/${esc(info.authorId)}" data-nav>${avatar(av, "sm")}<b>${esc(info.author)}</b></a>${subBtn(info.authorId, info.author, av)}`;
-    s.querySelector(".ss-t").textContent = info.title;
-    s.querySelector(".like span").textContent = info.likeCount ? fmtCount(info.likeCount) : $t("좋아요");
+    const fill = (i) => {
+      const av = pickThumb(i.authorThumbnails, 88);
+      s.querySelector(".ss-ch").innerHTML = `<a href="/channel/${esc(i.authorId)}" data-nav>${avatar(av, "sm")}<b>${esc(i.author)}</b></a>${subBtn(i.authorId, i.author, av)}`;
+      s.querySelector(".ss-t").textContent = i.title;
+      s.querySelector(".like span").textContent = i.likeCount ? fmtCount(i.likeCount) : $t("좋아요");
+    };
+    fill(info);
+    // started on the quick answer: the rest when the full one comes (still on this Short)
+    if (info.partial) full.then((f) => {
+      if (active !== s || W.id !== id || !f || f.error) return;
+      info = W.info = f;
+      if (cur?.id === id) cur.info = f;
+      if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
+      if (f.title) W.v.title = f.title;
+      // the player too, and the lock screen: it started with the title the video was uploaded with
+      if (f.title && player.info?.videoId === id && player.info.title !== f.title) {
+        player.info.title = f.title;
+        player.q(".ytp-title").textContent = f.title;
+        player.mediaSession();
+      }
+      fill(f);
+    }, () => { });
     s.querySelector(".like").classList.toggle("on", inList("likes", id));
     s.querySelector(".cmt span").textContent = $t("댓글");
     s.querySelector(".like").onclick = (e) => { const on = !e.currentTarget.classList.contains("on"); e.currentTarget.classList.toggle("on", on); setList("likes", W.v, on); };

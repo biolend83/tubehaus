@@ -103,6 +103,89 @@ class AgeGateAndSabrFallback(unittest.TestCase):
         self.assertIsNone(ts.gv_cut_off(url, "bytes=9-"))
 
 
+class GooglevideoPool(unittest.TestCase):
+    """a stream read to its end gives its connection back for the next chunk (read1 is what the stream proxy uses)"""
+    def setUp(self):
+        import http.client
+        import http.server
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                body = b"x" * 70000
+                self.send_response(206)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.http = http.client
+        self.host = "rr9---sn-test.googlevideo.com"
+
+    def tearDown(self):
+        for _, c in ts._gv_idle.pop(self.host, []):
+            c.close()
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def test_read1_to_the_end_keeps_the_connection(self):
+        c = self.http.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
+        for _ in range(2):
+            c.request("GET", "/videoplayback?range=0-69999")
+            r = ts._GvResp("https://%s/videoplayback" % self.host, self.host, c, c.getresponse())
+            got = b""
+            while True:
+                b = r.read1(1 << 14)
+                if not b:
+                    break
+                got += b
+            self.assertEqual(len(got), 70000)
+            self.assertEqual([k for _, k in ts._gv_idle.get(self.host, [])], [c])
+            self.assertIs(ts._gv_conn(self.host, 5)[0], c)     # taken from the pool: the next chunk asks on it
+        c.close()
+
+
+class StreamsFromQuickAnswer(unittest.TestCase):
+    """the list of qualities (DASH, HLS) takes the streams from the quick answer when no full one is kept"""
+    vid = "qUiCkStArT1"
+
+    def setUp(self):
+        self.saved, self.fetch = dict(ts.vid_cache), ts.vid_fetch_once
+        ts.vid_fetch_once = lambda key: self.fail("asked YouTube again: " + key)
+
+    def tearDown(self):
+        ts.vid_cache.clear()
+        ts.vid_cache.update(self.saved)
+        ts.vid_fetch_once = self.fetch
+
+    def put(self, query, age, **d):
+        ts.vid_cache["/api/v1/videos/%s%s" % (self.vid, query)] = (time.time() - age, 200, json.dumps(dict(videoId=self.vid, **d)).encode())
+
+    def test_quick_copy_is_enough(self):
+        self.put("?hl=it&fast=1", 0, partial=True)
+        self.assertTrue(ts._video_json(self.vid)["partial"])
+
+    def test_full_copy_first(self):
+        self.put("?hl=en", 60)
+        self.put("?hl=en&fast=1", 0, partial=True)
+        self.assertNotIn("partial", ts._video_json(self.vid))
+
+    def test_stale_full_copy_is_not_used(self):
+        self.put("?hl=en", ts.VID_STALE + 1, old=True)
+        self.put("?hl=en&fast=1", 0, partial=True)
+        self.assertTrue(ts._video_json(self.vid)["partial"])
+
+    def test_answer_cut_to_fields_is_not_used(self):
+        # ?fields= keeps only some keys: the streams may be gone, so the streams are asked for again
+        self.put("?fast=1&fields=videoId%2Ctitle", 0, partial=True)
+        ts.vid_fetch_once = lambda key: (200, json.dumps(dict(videoId=self.vid, fetched=True)).encode())
+        self.assertTrue(ts._video_json(self.vid)["fetched"])
+
+
 class Loudness(unittest.TestCase):
     def test_perceptual_over_target(self):
         d = {"playerConfig": {"audioConfig": {"perceptualLoudnessDb": -13.01, "loudnessTargetLkfs": -14}}}
