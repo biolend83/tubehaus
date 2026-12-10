@@ -149,6 +149,13 @@ class MpvPlayer : VideoPlayer {
     @Volatile private var askers: List<Thread> = emptyList()
     /** the view changed size: draw the current frame again even when paused */
     @Volatile private var redraw = false
+    /**
+     * The window is minimized or in the tray: its frames are dropped as when no view is open, and mpv plays on (the
+     * sound too). Painting a picture nobody sees kept the UI thread busy all the time. Back on screen, the current
+     * frame is drawn at once, paused or not.
+     */
+    @Volatile var hidden = false
+        set(v) { if (field == v) return; field = v; if (!v) { redraw = true; wake.release() } }
 
     private fun mpv(): Pointer? {
         synchronized(lock) {
@@ -206,8 +213,8 @@ class MpvPlayer : VideoPlayer {
                 val ctx = render ?: return
                 val fresh = l.mpv_render_context_update(ctx) and LibMpv.RENDER_UPDATE_FRAME != 0L
                 if (!fresh && !redraw) return@synchronized
-                // nothing on screen (another page is open), or the old frames not freed yet: mpv drops the frame and plays on
-                if (views == 0 || unfreed.get() > 2) return@synchronized
+                // nothing on screen (another page is open, the window minimized), or the old frames not freed yet: mpv drops the frame and plays on
+                if (views == 0 || hidden || unfreed.get() > 2) return@synchronized
                 // the next video not started yet: whatever mpv draws now is still the last one's
                 if (holdFrames && System.currentTimeMillis() - holdSince < 3_000) return@synchronized
                 holdFrames = false
