@@ -98,9 +98,13 @@ switch on *Personal recommendations* for your account.
 
 The app has its own small YouTube engine (`common/src/app/tubehaus/engine`). It calls InnerTube,
 the JSON API YouTube's own apps use: the web client for search, channels, playlists, related
-videos and comments; for streams, clients whose answers carry ready-to-play URLs. Videos never go
-through a TubeHaus server. If you connect your own (Settings → *TubeHaus server*), your library
-(subscriptions, history, playlists) is synced with it. Only if you switch on *Personal recommendations*
+videos and comments; for streams, clients whose answers carry ready-to-play URLs. Without a TubeHaus
+server, videos come straight from YouTube to the device. If you connect your own (Settings → *TubeHaus
+server*), your library (subscriptions, history, playlists) is synced with it, and videos play through it by
+default (*Play videos through the server*, on unless you switch it off), so the server must be reachable and
+carries the video traffic; if it can't give a video, the device asks YouTube itself. With that setting off,
+videos come from YouTube on the device, and only a video YouTube refuses to give this device (it asks to sign
+in) is tried through the server. Only if you switch on *Personal recommendations*
 for your account, the app also sends one short note per video you watch (the video, its channel, title
 and tags, when and how long you watched, and whether you liked or disliked it); your server learns your
 taste from them, and the app takes that back and ranks Home and Shorts on the device as before. When you
