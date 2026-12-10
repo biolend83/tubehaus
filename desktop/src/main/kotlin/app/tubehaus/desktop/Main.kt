@@ -172,6 +172,26 @@ class DesktopPlatform : Platform {
         done(runCatching { File(d.directory, f).readText() }.getOrNull())
     }
 
+    // a whole Google Takeout: its folder, or the .zip Google hands out as it is
+    override val canOpenFolderFiles: Boolean get() = !tv
+    override fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) {
+        val ch = javax.swing.JFileChooser(File(home, "Downloads")).apply {
+            fileSelectionMode = javax.swing.JFileChooser.FILES_AND_DIRECTORIES
+            dialogTitle = "Google Takeout"
+        }
+        if (ch.showOpenDialog(frame) != javax.swing.JFileChooser.APPROVE_OPTION) return done(emptyList())
+        val picked = ch.selectedFile ?: return done(emptyList())
+        fun wanted(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("csv", "json", "html")
+        val files = runCatching {
+            if (picked.isFile && picked.name.endsWith(".zip", true)) java.util.zip.ZipFile(picked).use { z ->
+                z.entries().asSequence().filter { !it.isDirectory && wanted(it.name) }.take(2000)
+                    .map { e -> e.name to z.getInputStream(e).bufferedReader().readText() }.toList()
+            } else picked.walkTopDown().maxDepth(8).filter { it.isFile && wanted(it.name) }.take(2000)
+                .map { f -> f.relativeTo(picked).path to f.readText() }.toList()
+        }.getOrDefault(emptyList())
+        done(files)
+    }
+
     override fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
         val d = FileDialog(frame, "Open", FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }
         done(d.files.mapNotNull { f -> runCatching { f.name to f.readText() }.getOrNull() })
@@ -471,7 +491,7 @@ private fun startApp() {
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         platform.window = ws
-        // closing the window while something plays keeps TubeHaus in the tray, still playing (Windows)
+        // closing the window keeps TubeHaus in the tray when Settings → Close button minimizes to the tray is on (Windows)
         var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(!startInTray) }
         val quit = {
             val max = ws.placement == WindowPlacement.Maximized
@@ -513,7 +533,10 @@ private fun startApp() {
                 val top = f.isAlwaysOnTop
                 f.isAlwaysOnTop = true
                 f.toFront()
-                f.requestFocus()
+                // the keyboard to the page inside, not to the frame: with the frame itself holding it, every
+                // key (the player's too) did nothing until a click. A window that has it already gives it
+                // back to the page by itself
+                if (!f.isFocused) (f.mostRecentFocusOwner ?: f).requestFocus()
                 f.isAlwaysOnTop = top
             }
         }
@@ -527,8 +550,8 @@ private fun startApp() {
             Background.trim()
         }
         AppWindow(state, platform, ws, "TubeHaus", visible = shown, onQuit = quit) {
-            // to the tray while something plays, or always when Settings says so
-            if (isWindows && (state.store.settings.value.closeToTray || state.player.state.value.playing)) shown = false else quit()
+            // to the tray only when Settings says so; otherwise the close button quits, playing or not (#344)
+            if (isWindows && state.store.settings.value.closeToTray) shown = false else quit()
         }
         if (isWindows) AppTray(state, platform, title = "TubeHaus", onOpen = { shown = true }, onQuit = quit)
         for (x in extras) androidx.compose.runtime.key(x) {
@@ -595,6 +618,8 @@ private class TypingKeys : PlatformTextInputInterceptor {
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onQuit: () -> Unit, onClose: () -> Unit) {
         val keys = androidx.compose.runtime.remember { TypingKeys() }
+        // minimized or in the tray: nobody sees the video, so its frames aren't painted (mpv plays on, see MpvPlayer.hidden)
+        androidx.compose.runtime.LaunchedEffect(visible, ws.isMinimized) { platform.mpv.hidden = !visible || ws.isMinimized }
         Window(
             // the close button of picture in picture only closes it: the window comes back as it was
             onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
@@ -683,11 +708,12 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 // the mouse's side buttons go back and forward
                 androidx.compose.foundation.layout.Box(
                     androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
-                        // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278)
+                        // on Linux (X11) Java numbers the side buttons after the four wheel ones, so they come as 6 and 7 (#278);
+                        // some mice send forward as X button 10, not 9, so it comes as 8
                         val linux = System.getProperty("os.name").orEmpty().startsWith("Linux")
                         when {
                             ev.button == PointerButton.Back || linux && ev.button?.index == 5 -> { state.back(); ev.changes.forEach { it.consume() } }
-                            ev.button == PointerButton.Forward || linux && ev.button?.index == 6 -> { state.forward(); ev.changes.forEach { it.consume() } }
+                            ev.button == PointerButton.Forward || linux && ev.button?.index in 6..7 -> { state.forward(); ev.changes.forEach { it.consume() } }
                             else -> {}
                         }
                     },

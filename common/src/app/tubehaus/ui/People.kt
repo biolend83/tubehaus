@@ -189,6 +189,9 @@ fun PersonButton(app: AppState) {
                 )
             }
             HorizontalDivider()
+            val inc = app.store.incognito.collectAsState().value
+            DropdownMenuItem(text = { Text(tr(if (inc) "Turn off incognito" else "Turn on incognito")) }, leadingIcon = { Icon(Sym.Incognito.outline, null) },
+                onClick = { open = false; app.store.incognito.value = !inc; app.toast(tr(if (inc) "Incognito off" else "Incognito on: nothing you watch or search is remembered until you turn it off or close the app")) })
             DropdownMenuItem(text = { Text(tr("Add a person")) }, leadingIcon = { Icon(Sym.Add.fill, null) }, onClick = { open = false; adding = true })
             DropdownMenuItem(text = { Text(tr("People on this device")) }, leadingIcon = { Icon(Sym.Settings.outline, null) },
                 onClick = { open = false; app.go(Screen.Settings) })

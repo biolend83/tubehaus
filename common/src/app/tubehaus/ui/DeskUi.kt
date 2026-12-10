@@ -105,7 +105,7 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
         }
         return
     }
-    if (!store.settings.value.historyOff) {
+    if (!store.noHistory) {
         Learn.searched(store, t)
         store.settings.update { s -> s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30)) }
     }
@@ -114,7 +114,11 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
 
 private fun AppState.openSearch(t: String) {
     searchRun++
-    if (current is Screen.Search) stack[stack.size - 1] = Screen.Search(t) else go(Screen.Search(t))
+    val cur = current
+    if (!(cur is Screen.Search && cur.query == t)) searchMemos.remove(t)
+    // other words than the page shows: a page of their own, so Back returns to the last results
+    if (cur is Screen.Search && (cur.query.isEmpty() || cur.query == t)) { searchAgain = t to searchRun; stack[stack.size - 1] = Screen.Search(t) }
+    else go(Screen.Search(t))
 }
 
 /**
@@ -202,8 +206,8 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
             Box(
                 Modifier.width(64.dp).fillMaxHeight()
                     // the shape drawn by the background (smooth); the clip only bounds the click's ripple
-                    .background(c.surfaceContainerHigh, RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp))
-                    .clip(RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp))
+                    .background(c.surfaceContainerHigh, Round(topEnd = 20.dp, bottomEnd = 20.dp))
+                    .clip(Round(topEnd = 20.dp, bottomEnd = 20.dp))
                     .clickable { if (text.isBlank()) runCatching { focus.requestFocus() } else submit(text) },
                 contentAlignment = Alignment.Center,
             ) { Icon(Sym.Search.outline, tr("Search"), Modifier.size(22.dp)) }
@@ -212,8 +216,8 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
             Popup(offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.roundToPx() }),
                 onDismissRequest = { open = false }, properties = PopupProperties(focusable = false)) {
                 Column(
-                    Modifier.widthIn(min = 360.dp, max = 640.dp).clip(RoundedCornerShape(12.dp))
-                        .background(c.surfaceContainer).border(1.dp, c.outlineVariant, RoundedCornerShape(12.dp))
+                    Modifier.widthIn(min = 360.dp, max = 640.dp).clip(Round(12.dp))
+                        .background(c.surfaceContainer).border(1.dp, c.outlineVariant, Round(12.dp))
                         .padding(vertical = 8.dp),
                 ) {
                     rows.forEachIndexed { i, (s, isRecent) ->
@@ -226,7 +230,7 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
                             Text(s, Modifier.weight(1f).padding(start = 14.dp), fontSize = 15.sp, fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (isRecent) Text(tr("Remove"), color = c.primary, fontSize = 12.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                                modifier = Modifier.clip(Round(6.dp)).clickable {
                                     app.store.settings.update { st -> st.copy(recentSearches = st.recentSearches - s) }
                                 }.padding(horizontal = 6.dp, vertical = 4.dp))
                         }
@@ -244,6 +248,7 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
 @Composable
 internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab>, modifier: Modifier = Modifier) {
     val lib by app.store.lib.state.collectAsState()
+    val set by app.store.settings.state.collectAsState()
     val c = MaterialTheme.colorScheme
     var allSubs by remember { mutableStateOf(false) }
     Column(modifier.width(GUIDE_WIDTH).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp)) {
@@ -256,13 +261,16 @@ internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab
             }
             GuideItem(if (sel) t.on else t.off, t.label, sel) { app.go(t.screen) }
         }
-        // Music's own pages, which a phone opens up from its Music tab (subTabs): here always in reach
-        GuideLine()
-        GuideHeading(tr("Music"), false) { app.go(Screen.Music) }
-        GuideItem(if (cur == Screen.Music) Sym.Home.fill else Sym.Home.outline, tr("Music home"), cur == Screen.Music) { app.go(Screen.Music) }
-        GuideItem(Sym.Search.outline, tr("Search music"), cur == Screen.MusicSearch) { app.go(Screen.MusicSearch) }
-        GuideItem(if (cur == Screen.MusicLibrary) Sym.QueueMusic.fill else Sym.QueueMusic.outline, tr("Songs and playlists"), cur == Screen.MusicLibrary) { app.go(Screen.MusicLibrary) }
-        if (app.playback.song != null) GuideItem(Sym.Album.outline, tr("Now playing"), cur == Screen.NowPlaying) { app.go(Screen.NowPlaying) }
+        // Music's own pages, which a phone opens up from its Music tab (subTabs): here always in reach, unless
+        // the Music tab is switched off (Settings, or kids mode), as on a phone (#372)
+        if (!set.hideMusicTab) {
+            GuideLine()
+            GuideHeading(tr("Music"), false) { app.go(Screen.Music) }
+            GuideItem(if (cur == Screen.Music) Sym.Home.fill else Sym.Home.outline, tr("Music home"), cur == Screen.Music) { app.go(Screen.Music) }
+            GuideItem(Sym.Search.outline, tr("Search music"), cur == Screen.MusicSearch) { app.go(Screen.MusicSearch) }
+            GuideItem(if (cur == Screen.MusicLibrary) Sym.QueueMusic.fill else Sym.QueueMusic.outline, tr("Songs and playlists"), cur == Screen.MusicLibrary) { app.go(Screen.MusicLibrary) }
+            if (app.playback.song != null) GuideItem(Sym.Album.outline, tr("Now playing"), cur == Screen.NowPlaying) { app.go(Screen.NowPlaying) }
+        }
         GuideLine()
         GuideHeading(tr("Your page"), cur == Screen.Library) { app.go(Screen.Library) }
         GuideItem(Sym.History.outline, tr("History"), cur == Screen.History) { app.go(Screen.History) }
@@ -299,7 +307,7 @@ private fun GuideRow(selected: Boolean, onClick: () -> Unit, content: @Composabl
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Row(
-        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().height(40.dp).clip(Round(10.dp))
             .background(c.onSurface.copy(alpha = if (selected) 0.10f else if (hovered) 0.06f else 0f))
             .hoverable(hover).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, content = content,
@@ -348,8 +356,8 @@ fun DeskShorts(app: AppState, edge: Dp) {
             val n = (maxWidth / 200.dp).toInt().coerceIn(2, 8).coerceAtMost(list.size)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (v in list.take(n)) {
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).warmOnPress(app, v).tvClickable(RoundedCornerShape(12.dp)) { app.watch(v) }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(c.surfaceContainer)) {
+                    Column(Modifier.weight(1f).clip(Round(12.dp)).warmOnPress(app, v).tvClickable(Round(12.dp)) { app.watch(v) }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp)).background(c.surfaceContainer)) {
                             Img(v.thumb, Modifier.fillMaxSize())
                         }
                         Text(titleOf(v, app), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, maxLines = 2,

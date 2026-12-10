@@ -68,7 +68,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     private fun useSettings(s: Settings) {
         val base = savedBase(s).orEmpty()
-        ServerVideo.set(base, s.serverUser, s.serverPass, s.serverToken)
+        ServerVideo.set(base, s.serverUser, s.serverPass, s.serverToken, ServerVideo.parseHeaders(s.serverHeaders))
         ServerVideo.playVia = s.serverPlayback
         Net.setCustomCerts(s.serverCerts, base)
     }
@@ -82,6 +82,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private fun basic(userPass: String) = Base64.encode(userPass.encodeToByteArray())
 
     private fun headers(s: Settings = store.settings.value): Map<String, String> = buildMap {
+        putAll(ServerVideo.parseHeaders(s.serverHeaders))
         put("Accept", "application/json")
         if (s.serverToken.isNotEmpty()) {
             put("Authorization", "Bearer ${s.serverToken}")
@@ -312,11 +313,11 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
      * Checks the server, merges this device's library into it, then takes the merged library.
      * Returns null when it worked, or a short reason: "address", "login", "public", "notTubeHaus", "cert", "network: <why>".
      */
-    suspend fun connect(address: String, user: String, pass: String): String? {
+    suspend fun connect(address: String, user: String, pass: String, extra: String = store.settings.value.serverHeaders): String? {
         val base = normalize(address) ?: return "address"
         // the certificates the user added vouch for this address from the first request on (not only once it is saved)
         Net.setCustomCerts(store.settings.value.serverCerts, base)
-        return connectAs(base, store.settings.value.copy(server = base, serverUser = user.trim(), serverPass = pass, serverToken = ""))
+        return connectAs(base, store.settings.value.copy(server = base, serverUser = user.trim(), serverPass = pass, serverToken = "", serverHeaders = extra))
     }
 
     /**
@@ -324,11 +325,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
      * server gives a code, [show] opens its page (and shows the code to check), someone signed in
      * there presses Allow, and this device gets a sign-in of its own. Ten minutes at most.
      */
-    suspend fun connectInBrowser(address: String, name: String, show: (url: String, code: String) -> Unit): String? {
+    suspend fun connectInBrowser(address: String, name: String, extra: String = store.settings.value.serverHeaders,
+                                 show: (url: String, code: String) -> Unit): String? {
         val base = normalize(address) ?: return "address"
         Net.setCustomCerts(store.settings.value.serverCerts, base)
+        val proxy = ServerVideo.parseHeaders(extra)
         val h = try {
-            storeJson.parseToJsonElement(Net.get("$base/api/p/health", mapOf("Accept" to "application/json"))) as JsonObject
+            storeJson.parseToJsonElement(Net.get("$base/api/p/health", proxy + mapOf("Accept" to "application/json"))) as JsonObject
         } catch (e: Exception) {
             return reason(e)
         }
@@ -336,7 +339,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         if (!h.at("app_sign_in").bool) return "noBrowserSignIn"
         val start = try {
             storeJson.parseToJsonElement(Net.post("$base/api/p/auth/app/start", buildJsonObject { put("name", name) }.toString(),
-                mapOf("Accept" to "application/json", "Content-Type" to "application/json"))) as JsonObject
+                proxy + mapOf("Accept" to "application/json", "Content-Type" to "application/json"))) as JsonObject
         } catch (e: Exception) {
             return if (e is HttpError && e.code == 404) "noBrowserSignIn" else reason(e)
         }
@@ -347,7 +350,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             while (t.isEmpty()) {
                 delay(2500)
                 val r = try {
-                    storeJson.parseToJsonElement(Net.get("$base/api/p/auth/app/poll?c=$code", mapOf("Accept" to "application/json"))) as JsonObject
+                    storeJson.parseToJsonElement(Net.get("$base/api/p/auth/app/poll?c=$code", proxy + mapOf("Accept" to "application/json"))) as JsonObject
                 } catch (e: Exception) {
                     if (e is HttpError && e.code == 404) return@withTimeoutOrNull ""
                     continue
@@ -357,7 +360,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             t
         }
         if (token.isNullOrEmpty()) return "expired"
-        return connectAs(base, store.settings.value.copy(server = base, serverUser = "", serverPass = "", serverToken = token))
+        return connectAs(base, store.settings.value.copy(server = base, serverUser = "", serverPass = "", serverToken = token, serverHeaders = extra))
     }
 
     private suspend fun connectAs(base: String, s: Settings): String? {
@@ -409,7 +412,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
-        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", recHome = false, recLearn = true, recMerged = false, recAccount = null) }
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null) }
         RecSync.restore(store)
         store.queue.update { emptyList() }
         problem.value = null

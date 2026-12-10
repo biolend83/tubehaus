@@ -110,7 +110,7 @@ internal fun Choice(title: String, value: String, options: List<Pair<String, Str
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Box {
-            val box = RoundedCornerShape(12.dp)
+            val box = Round(12.dp)
             Row(
                 Modifier.height(40.dp).widthIn(min = if (phone) 0.dp else 180.dp, max = if (phone) 170.dp else 260.dp).clip(box)
                     .background(c.surfaceContainerHigh).border(1.dp, c.outline, box).padding(start = 14.dp, end = 10.dp),
@@ -138,11 +138,11 @@ internal fun Seg(title: String, sel: String, options: List<Pair<String, String>>
     // stacked under the name when there is little room (a phone, a narrow window)
     val phone = LocalCompact.current || maxWidth < 560.dp
     val groove: @Composable (Modifier) -> Unit = { m ->
-        Row(m.height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(c.onSurface.copy(alpha = 0.07f)).padding(4.dp),
+        Row(m.height(IntrinsicSize.Min).clip(Round(14.dp)).background(c.onSurface.copy(alpha = 0.07f)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for ((k, label) in options) {
                 val on = k == sel
-                val seg = RoundedCornerShape(10.dp)
+                val seg = Round(10.dp)
                 val bg by animateColorAsState(if (!on) Color.Transparent else if (dark) Color.White.copy(alpha = 0.13f) else c.surfaceContainerHigh, tween(Motion.SHORT))
                 Box(
                     (if (phone) Modifier.weight(1f) else Modifier).fillMaxHeight().heightIn(min = 34.dp)
@@ -176,6 +176,6 @@ internal fun Note(text: String) {
     }
     // the web's .sx-note: a lighter box inside the card
     Text(text, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(Round(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 12.dp))
 }

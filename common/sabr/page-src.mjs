@@ -175,17 +175,54 @@ async function session(vid, hl, gl) {
   const cfg = (k) => (html.match(new RegExp(`"${k}":"([^"]+)"`)) || [])[1];
   const m = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s);
   if (!m) throw new Error("no player answer on the watch page");
-  const d = JSON.parse(m[1]);
+  let d = JSON.parse(m[1]);
+  const out = { at: Date.now(), d, ver: cfg("INNERTUBE_CLIENT_VERSION"), cn: 1, jsUrl: cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1] };
+  // "Sign in to confirm your age" on a video its owner lets other sites show: the embedded player's answer,
+  // as yt-dlp's web_embedded client (a player on another site is not asked for the age)
+  const ps = d.playabilityStatus || {};
+  if (ps.status === "LOGIN_REQUIRED" && ps.playableInEmbed !== false) {
+    try { const e = await embedded(vid, hl, gl); if (e) { Object.assign(out, e); d = e.d; } } catch (err) { /* the watch page's answer stands */ }
+  }
   const sd = d.streamingData || {};
   const ustreamer = d.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
-  const out = { at: Date.now(), d, ver: cfg("INNERTUBE_CLIENT_VERSION") };
   if (d.playabilityStatus?.status === "OK" && sd.serverAbrStreamingUrl && ustreamer) {
-    out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, cfg("PLAYER_JS_URL") || (html.match(/"jsUrl":"([^"]+)"/) || [])[1], forbidden.get(vid) || 0);
+    out.sabrUrl = await solveN(sd.serverAbrStreamingUrl, out.jsUrl, forbidden.get(vid) || 0);
     out.ustreamer = ustreamer;
   }
   sessions.set(vid, out);
   if (sessions.size > 30) sessions.delete(sessions.keys().next().value);
   return out;
+}
+
+/**
+ * The embedded player's answer (WEB_EMBEDDED_PLAYER, 56) for [vid]: the embed page's config, then its player
+ * request as from a player on another site (thirdParty.embedUrl), with the signature time of its script, the
+ * host flags it was handed and a token for the video. null when it can't play the video either.
+ */
+async function embedded(vid, hl, gl) {
+  const html = await (await fetch(`/embed/${vid}?html5=1&hl=${encodeURIComponent(hl || "en")}`, { credentials: "omit" })).text();
+  const c = {};
+  for (const m of html.matchAll(/ytcfg\.set\(({.+?})\);/gs)) try { Object.assign(c, JSON.parse(m[1])); } catch (e) { /* not JSON */ }
+  const pc = c.WEB_PLAYER_CONTEXT_CONFIGS?.WEB_PLAYER_CONTEXT_CONFIG_ID_EMBEDDED_PLAYER || {};
+  const ver = c.INNERTUBE_CONTEXT?.client?.clientVersion || c.INNERTUBE_CLIENT_VERSION || "1.20260708.01.00";
+  const visitorData = c.VISITOR_DATA || c.INNERTUBE_CONTEXT?.client?.visitorData || "";
+  const jsUrl = c.PLAYER_JS_URL || pc.jsUrl;
+  if (!jsUrl) return null;
+  let sts = c.STS;
+  if (!sts) sts = +((await playerJs(jsUrl)).match(/(?:signatureTimestamp|sts)\s*:\s*(\d{5})/) || [])[1] || undefined;
+  const pot = await (await getMinter()).m.mintAsWebsafeString(vid);
+  const body = {
+    context: { client: { hl: hl || "en", gl: gl || "US", visitorData, clientName: "WEB_EMBEDDED_PLAYER", clientVersion: ver, platform: "DESKTOP",
+      originalUrl: `https://www.youtube.com/embed/${vid}` }, thirdParty: { embedUrl: "https://www.reddit.com/" } },
+    videoId: vid, contentCheckOk: true, racyCheckOk: true,
+    playbackContext: { contentPlaybackContext: { html5Preference: "HTML5_PREF_WANTS", signatureTimestamp: sts,
+      ...(pc.encryptedHostFlags ? { encryptedHostFlags: pc.encryptedHostFlags } : {}) } },
+    serviceIntegrityDimensions: { poToken: pot },
+  };
+  const d = await (await fetch("/youtubei/v1/player?prettyPrint=false", { method: "POST", credentials: "omit", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", "X-Goog-Visitor-Id": visitorData, "X-Youtube-Client-Name": "56", "X-Youtube-Client-Version": ver } })).json();
+  if (d.playabilityStatus?.status !== "OK") return null;
+  return { d, ver, cn: 56, jsUrl, embed: true };
 }
 
 // the system the web player says it runs on, as YouTube's own does: from the browser's user agent
@@ -359,7 +396,7 @@ async function playRequest(P) {
     selectedCaptionFormatIds: [],
     videoPlaybackUstreamerConfig: P.ustreamer,
     streamerContext: {
-      clientInfo: { clientName: 1, clientVersion: P.s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
+      clientInfo: { clientName: P.s.cn || 1, clientVersion: P.s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
       playbackCookie: P.cookie, unsentSabrContexts, sabrContexts, poToken: P.pot,
     },
     field1000: [],
@@ -549,11 +586,11 @@ window.__thSabr = {
   },
   /** a caption file whose address wants a token: its text, or "" */
   async caption(vid, url) {
-    const ver = sessions.get(vid)?.ver || "2.20261119.01.00";
+    const ver = sessions.get(vid)?.ver || "2.20261119.01.00", cl = sessions.get(vid)?.embed ? "WEB_EMBEDDED_PLAYER" : "WEB";
     for (let i = 0; i < 4; i++) {
       const m = await getMinter();
       const pot = await m.m.mintAsWebsafeString(vid);
-      const r = await fetch(url + "&potc=1&pot=" + encodeURIComponent(pot) + "&c=WEB&cver=" + encodeURIComponent(ver), { credentials: "omit" });
+      const r = await fetch(url + "&potc=1&pot=" + encodeURIComponent(pot) + "&c=" + cl + "&cver=" + encodeURIComponent(ver), { credentials: "omit" });
       const t = await r.text();
       if (r.ok && t.length > 60) { m.good = true; return t; }
       if (!r.ok) return "";
@@ -576,7 +613,7 @@ window.__thSabr = {
       const m = await getMinter();
       const stream = new SabrStream({
         videoId: vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
-        clientInfo: { clientName: 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
+        clientInfo: { clientName: s.cn || 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
         poToken: await m.m.mintAsWebsafeString(vid),
         callbacks: {
           onMintPoToken: async () => (await getMinter()).m.mint(vid),
@@ -671,7 +708,7 @@ window.__thSabr = {
       let last = 0;
       const stream = new SabrStream({
         videoId: vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
-        clientInfo: { clientName: 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
+        clientInfo: { clientName: s.cn || 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
         poToken: await m.m.mintAsWebsafeString(vid),
         callbacks: {
           onMintPoToken: async () => (await getMinter()).m.mint(vid),

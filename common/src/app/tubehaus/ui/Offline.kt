@@ -301,6 +301,8 @@ fun savedSongIds(app: AppState): Set<String> {
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
 @Composable
 fun DownloadsScreen(app: AppState) {
+    // ones deleted in the gallery or a file app since: off the list
+    androidx.compose.runtime.LaunchedEffect(Unit) { app.offline.prune() }
     val saved by app.offline.saved.collectAsState()
     val songs = savedSongIds(app)
     val items = saved.items.values.filter { it.id !in songs }.sortedByDescending { it.at }

@@ -83,16 +83,20 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     }
 
     private val p get() = target.value
-    override fun load(s: Stream, o: PlayOptions) = p.load(s, o)
+    /** counts the speeds set (and the videos loaded at their start speed), so a quick run of < and > knows when something else set a speed */
+    var speedSets = 0L
+        private set
+    override fun load(s: Stream, o: PlayOptions) { speedSets++; p.load(s, o) }
     override fun play() = p.play()
     override fun pause() = p.pause()
     override fun seekTo(ms: Long) = p.seekTo(ms)
-    override fun setSpeed(x: Float) = p.setSpeed(x)
+    override fun setSpeed(x: Float) { speedSets++; p.setSpeed(x) }
     override fun setHeight(h: Int) = p.setHeight(h)
     override fun plays(f: app.tubehaus.engine.Format) = p.plays(f)
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)
     override fun setAudioTrack(lang: String) = p.setAudioTrack(lang)
     override fun setLoop(on: Boolean) = p.setLoop(on)
+    override fun setTitle(title: String) = p.setTitle(title)
     override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setStretch(on: Boolean) = local.setStretch(on)
     override fun setAspect(ratio: Float) = local.setAspect(ratio)
@@ -249,13 +253,15 @@ fun CastDialog(app: AppState) {
                 for (d in devices) {
                     val on = c.link?.device?.id == d.id
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { c.connect(d) }.padding(horizontal = 4.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clip(Round(8.dp)).clickable { c.connect(d) }.padding(horizontal = 4.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (on) Sym.Cast.fill else Sym.Cast.outline, null, Modifier.size(24.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                            Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                            if (d.model.isNotEmpty()) Text(d.model, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // set apart (U+2068/U+2069): a TV's name reads its own way in an Arabic dialog, where
+                            // "[LG] webOS TV" would otherwise come out as "webOS TV [LG]" (#390)
+                            Text("\u2068${d.name}\u2069", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                            if (d.model.isNotEmpty()) Text("\u2068${d.model}\u2069", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

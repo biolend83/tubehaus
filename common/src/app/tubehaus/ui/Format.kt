@@ -40,6 +40,7 @@ fun compact(n: Long): String = when (L.lang) {
     "es" -> compactWith(n, " mil M", " M", " mil")
     "de" -> compactWith(n, " Mrd.", " Mio.", " Tsd.")
     "zh" -> compactJa(n).replace('億', '亿')
+    "zh-TW" -> compactJa(n).replace('万', '萬')
     "pt" -> compactWith(n, " bi", " mi", " mil")
     "fr" -> compactWith(n, " Md", " M", " k")
     "ru" -> compactWith(n, " млрд", " млн", " тыс.")

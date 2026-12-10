@@ -122,7 +122,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** full screen on a wide screen: the comments beside the video */
     var fsComments by mutableStateOf(false)
     /** Home shows things outside what you usually watch */
-    var discover by mutableStateOf(false)
+    var discover by mutableStateOf(store.settings.value.homeStart == 1)
+    /** Home leaves out subscribed channels and what was watched ("New to you", as YouTube's chip) */
+    var newToYou by mutableStateOf(store.settings.value.homeStart == 2)
 
     /** the library shared with a TubeHaus server, when one is connected in Settings */
     val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope) }
@@ -258,6 +260,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val serverCast by lazy { ServerCast(this) }
     /** the player in use: this device's own, or a TV's while casting */
     val player by lazy { SwitchPlayer(platform.player, scope) }
+    /** the speed < and >, the wheel over the speed button and its click last asked for, while the player catches up to it */
+    internal var speedAsk: SpeedAsk? = null
     val casting by lazy { Casting(this) }
     val playback = Playback(this)
     /** videos saved to watch without internet */
@@ -265,10 +269,20 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val snackbar = SnackbarHostState()
 
     var fullscreen by mutableStateOf(false)
-    /** the last search as it was left (its filters, results and scroll), for when Back returns to it */
-    internal var lastSearch: SearchMemo? = null
+    /** each search as it was left (its filters, results and scroll), by its words, for when Back returns to it:
+     *  a new search is a page of its own, so Back goes to the one before (Discord: as YouTube does) */
+    internal val searchMemos = object : LinkedHashMap<String, SearchMemo>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchMemo>?) = size > 8
+    }
     /** counts searches made (not Back to one): a search made again, the same words or not, starts fresh at the top */
     internal var searchRun by mutableStateOf(0)
+    /** the top bar searched the words the search page already shows: that page starts them again */
+    internal var searchAgain by mutableStateOf<Pair<String, Int>?>(null)
+    /** a channel tab's loaded videos and where it was scrolled, for Back from a video opened there (Discord: it started
+     *  over at the top); a channel opened anew starts fresh */
+    internal val keptPages = object : LinkedHashMap<Any, Any>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Any>?) = size > 24
+    }
     /** the sound's pitch in semitones (Speed page), for this session */
     var pitch by mutableStateOf(0f)
     /** Android picture-in-picture: only the video is drawn */
@@ -311,14 +325,24 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
      *  video opened from its Shorts or Videos tab lands on the same tab */
     val channelTabs = mutableMapOf<String, String?>()
 
+    /** the pages each tab was left on (Library → a playlist, say), opened again when that tab is chosen */
+    private val tabPages = mutableMapOf<Screen, List<Screen>>()
+
     fun go(s: Screen) {
         ahead.clear()
         // a channel opened anew starts on its first tab
-        if (s is Screen.Channel) channelTabs.remove(s.id)
+        if (s is Screen.Channel) { channelTabs.remove(s.id); keptPages.keys.removeAll { k -> ((k as? Pair<*, *>)?.second as? Triple<*, *, *> ?: k as? Triple<*, *, *>)?.first == s.id } }
         if (s in TABS) {
             if (stack.size == 1 && stack[0] == s) { reselect++; return }
             lastMove = 0
-            stack.clear(); stack.add(s)
+            val from = stack[0]
+            // its own tab again: back to the top of it. Another: this one's pages wait for the way back,
+            // and that one opens on the page it was left on (as YouTube's app)
+            if (from == s) tabPages.remove(s)
+            else if (from in TABS) tabPages[from] = stack.filter { it !is Screen.Watch }
+            val saved = if (from == s) null else tabPages.remove(s)?.takeIf { it.size > 1 && it[0] == s }
+            stack.clear()
+            if (saved != null) stack.addAll(saved) else stack.add(s)
             return
         }
         lastMove = 1
@@ -373,6 +397,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         playback.close()
         store.switchPerson(id)
         sync.personChanged()
+        tabPages.clear()
         stack.clear(); stack.add(homeRoot)
         sync.refreshSoon()
     }
@@ -402,6 +427,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             if (current != Screen.Shorts) stack.add(Screen.Shorts)
             return
         }
+        // the video already playing (the mini player's): its page opens where it is, not from the start (Discord, as YouTube)
+        if (playback.video?.id == v.id && !playback.music && playback.stream?.id == v.id) { go(Screen.Watch(v.id)); return }
         playback.open(v, queue, title = title, before = before)
         go(Screen.Watch(v.id))
     }

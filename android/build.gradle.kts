@@ -47,6 +47,9 @@ android {
     sourceSets["main"].assets.srcDirs("../common/fonts", "../common/ejs", "../common/sabr")
     // not common/sabr/lite: the sources sabr-lite.js is built from (and its node_modules)
     androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!lite"
+    // .ttf stored as is (the font, and one 3 KB file from a dependency): Android maps the font from the APK, where a
+    // compressed one is copied into memory once per weight
+    androidResources.noCompress += "ttf"
 
     signingConfigs {
         // the release key lives outside the repository; without it the APK is signed with the debug key

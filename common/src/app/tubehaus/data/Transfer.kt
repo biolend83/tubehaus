@@ -516,6 +516,47 @@ object Transfer {
         }
     }
 
+    // the folders of a Takeout, in the languages it is most often made in (English first): what each holds
+    private val SUBS_DIRS = listOf("subscri", "구독", "suscrip", "abonn", "abo", "inscri", "登録", "подпис", "订阅", "訂閱")
+    private val HIST_DIRS = listOf("history", "기록", "historial", "historique", "verlauf", "histórico", "履歴", "истори", "记录", "記錄")
+    private val LIST_DIRS = listOf("playlist", "재생목록", "listas", "lista", "再生リスト", "плейлист", "播放列表", "播放清單")
+    private val MUSIC_DIRS = listOf("music", "음악", "música", "musique", "musik", "音楽", "музык", "音乐", "音樂")
+    private val SEARCH = listOf("search", "검색", "búsqueda", "recherche", "such", "pesquisa", "検索", "поиск", "搜索", "搜尋")
+
+    /**
+     * One file of a whole Takeout folder picked at once (Discord: no picking each file in its folder): [path] is
+     * where it sits under that folder, whose names say what it is, in English and the other common languages;
+     * format = null for what isn't for TubeHaus (comments, channel data, searches, your own uploads).
+     */
+    fun takeoutFile(path: String, raw: String): Imported {
+        val parts = path.replace('\\', '/').lowercase().split('/').filter { it.isNotEmpty() }
+        val file = parts.lastOrNull() ?: return Imported(null)
+        val ext = file.substringAfterLast('.', "")
+        if (ext !in setOf("csv", "json", "html")) return Imported(null)
+        val dirs = parts.dropLast(1)
+        // only the folder the file is in: the one above is "YouTube and YouTube Music", which would match music for all
+        val parent = dirs.lastOrNull() ?: ""
+        fun inDir(keys: List<String>) = keys.any { it in parent }
+        val base = baseName(file).lowercase()
+        val none = Imported(null)
+        // the name as written, for a playlist's title
+        val named = path.replace('\\', '/').substringAfterLast('/')
+        return when {
+            SEARCH.any { it in file } -> none
+            inDir(SUBS_DIRS) && ext == "csv" -> takeout("subs", raw, file)
+            inDir(HIST_DIRS) -> takeout("history", raw, file)
+            // the music library's songs (its uploads and the like go by)
+            inDir(MUSIC_DIRS) && ext == "csv" && !inDir(LIST_DIRS) -> songs(raw).takeIf { it.songs.isNotEmpty() } ?: none
+            inDir(LIST_DIRS) && ext == "csv" -> {
+                // the folder's own list of the playlists (named as the folder, or playlists.csv): their names only, no videos
+                if (base == parent || base == baseName(parent).lowercase() || base == "playlists") return none
+                val words = base.replace('-', ' ').replace('_', ' ')
+                takeout(when { LIKED.any { it in words } -> "liked"; LATER.any { it in words } -> "later"; else -> "playlist" }, raw, named)
+            }
+            else -> none
+        }
+    }
+
     /** the videos of a Takeout playlist CSV (liked videos and Watch later are ones too): the column of video IDs, and the time added when there is one */
     private fun takeoutVideos(text: String): List<Meta> {
         val date = Regex("""^\d{4}-\d{2}-\d{2}""")

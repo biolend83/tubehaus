@@ -158,3 +158,26 @@ tasks.register<JavaExec>("engineRepair") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("app.tubehaus.desktop.EngineRepairKt")
 }
+// Windows installers use desktop/wix/main.wxs: jpackage's own, plus a step so that no uninstall or update ever
+// deletes the install folder itself (see the file). Compose empties its jpackage resource folder (empty on Windows)
+// when the task starts and passes it last, so while the task runs the file is kept in that folder.
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
+    if (name.contains("Msi") || name.contains("Exe")) {
+        val wxs = file("wix/main.wxs")
+        val into = layout.buildDirectory.file("compose/tmp/resources/main.wxs")
+        var keeper: Thread? = null
+        doFirst {
+            val to = into.get().asFile
+            val until = System.currentTimeMillis() + 30 * 60_000
+            keeper = Thread {
+                try {
+                    while (System.currentTimeMillis() < until) {
+                        if (!to.isFile) runCatching { to.parentFile.mkdirs(); wxs.copyTo(to, overwrite = true) }
+                        Thread.sleep(20)
+                    }
+                } catch (_: InterruptedException) {}
+            }.apply { isDaemon = true; start() }
+        }
+        doLast { keeper?.interrupt() }
+    }
+}

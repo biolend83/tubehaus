@@ -244,7 +244,7 @@ fun NowPlayingScreen(app: AppState) {
                 NowTop(app, s, pullDown)
                 Row(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, bottom = 32.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { SongPanel(app, s, big = true, cover = coverDrag.then(coverLook), peek = peek) }
-                    Column(Modifier.weight(1f).widthIn(max = 470.dp).fillMaxHeight().clip(RoundedCornerShape(28.dp))
+                    Column(Modifier.weight(1f).widthIn(max = 470.dp).fillMaxHeight().clip(Round(28.dp))
                         .background(c.background.copy(alpha = 0.55f)).padding(8.dp)) {
                         NowTabs(tab) { tab = it }
                         Box(Modifier.weight(1f)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s) }
@@ -334,9 +334,10 @@ private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
             }
         }
         val dur = st.durationMs.coerceAtLeast(1)
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
+        // fills from the left in every language, as the seek bar (#390)
+        TimeLtr { Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
             Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / dur).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
-        }
+        } }
     }
 }
 
@@ -345,7 +346,7 @@ private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
 private fun NowCards(app: AppState, s: Song, tone: Color, onLyrics: () -> Unit, onQueue: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val pb = app.playback
-    val card = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+    val card = Modifier.fillMaxWidth().clip(Round(16.dp))
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LyricsCard(app, s, tone, onLyrics)
         pb.songs.getOrNull(pb.songAt + 1)?.let { next ->
@@ -354,7 +355,7 @@ private fun NowCards(app: AppState, s: Song, tone: Color, onLyrics: () -> Unit, 
                     Text(tr("Next songs"), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     TextButton(onClick = onQueue) { Text(tr("See all"), color = accent, fontWeight = FontWeight.Bold) }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp).clip(RoundedCornerShape(8.dp)).clickable { pb.playSongAt(pb.songAt + 1) },
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp).clip(Round(8.dp)).clickable { pb.playSongAt(pb.songAt + 1) },
                     verticalAlignment = Alignment.CenterVertically) {
                     SongCover(next, Modifier.size(60.dp))
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -394,7 +395,7 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     val from = (cur - 1).coerceAtLeast(0).coerceAtMost((f.lines.size - 6).coerceAtLeast(0))
     val face = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.1f)
     val dim = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.55f)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(face).clickable(onClick = open).padding(20.dp)) {
+    Column(Modifier.fillMaxWidth().clip(Round(16.dp)).background(face).clickable(onClick = open).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Lyrics"), Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
@@ -521,12 +522,12 @@ private fun CoverGlow(s: Song) {
 @Composable
 private fun NowTabs(at: Int, pick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.onBackground.copy(alpha = 0.07f)).padding(4.dp),
+    Row(Modifier.fillMaxWidth().clip(Round(20.dp)).background(c.onBackground.copy(alpha = 0.07f)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((i, n) in listOf(tr("Next songs"), tr("Lyrics")).withIndex()) {
             val on = i == at
-            Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(16.dp)).background(if (on) c.background else Color.Transparent)
-                .tvClickable(RoundedCornerShape(16.dp)) { pick(i) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).height(40.dp).clip(Round(16.dp)).background(if (on) c.background else Color.Transparent)
+                .tvClickable(Round(16.dp)) { pick(i) }, contentAlignment = Alignment.Center) {
                 Text(n, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (on) c.onBackground else c.onSurfaceVariant)
             }
         }
@@ -554,11 +555,14 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
                 Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(s.artist, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
             }
-            IconButton(onClick = { pb.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
-            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
-            }
-            IconButton(onClick = { pb.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+            // previous left of next in every language, as on the player (#390)
+            TimeLtr { Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { pb.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
+                IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+                    Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
+                }
+                IconButton(onClick = { pb.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+            } }
         }
         return
     }
@@ -568,8 +572,8 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (pb.withVideo) {
             val ratio = streamRatio(pb.stream)
-            Box(Modifier.widthIn(max = side * ratio).fillMaxWidth().aspectRatio(ratio).then(cover).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.Black)
-                .tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Watch(s.id)) }) {
+            Box(Modifier.widthIn(max = side * ratio).fillMaxWidth().aspectRatio(ratio).then(cover).clip(Round(12.dp)).background(androidx.compose.ui.graphics.Color.Black)
+                .tvClickable(Round(12.dp)) { app.go(Screen.Watch(s.id)) }) {
                 if (st.videoId == s.id) app.player.View(Modifier.fillMaxSize())
             }
         } else Box(contentAlignment = Alignment.Center) {
@@ -589,14 +593,15 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
         Row(Modifier.fillMaxWidth().padding(top = if (phone) 12.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(s.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(s.artist, Modifier.tvClickable(RoundedCornerShape(6.dp)) { if (s.artistId.startsWith("UC")) app.go(Screen.Artist(s.artistId, s.artist)) },
+                Text(s.artist, Modifier.tvClickable(Round(6.dp)) { if (s.artistId.startsWith("UC")) app.go(Screen.Artist(s.artistId, s.artist)) },
                     style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             RoundIcon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), 48.dp, tint = if (liked) Red else Color.Unspecified) { like() }
         }
         SeekRow(app)
-        // the five buttons in one row, as on the web: shuffle, previous, the big round play, next, repeat
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+        // the five buttons in one row, as on the web: shuffle, previous, the big round play, next, repeat; left to right in
+        // every language, as the bar above them and the cover's swipe (left: the next song) (#390)
+        TimeLtr { Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Sym.Shuffle.fill, tr("Shuffle"), on = pb.shuffle) { pb.toggleShuffle() }
             RoundIcon(Sym.SkipPrevious.fill, tr("Previous"), 56.dp) { pb.previous() }
@@ -606,7 +611,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
                 pb.repeat = (pb.repeat + 1) % 3
                 app.toast(tr(when (pb.repeat) { 1 -> "Repeat all"; 2 -> "Repeat this song"; else -> "Repeat off" }))
             }
-        }
+        } }
         // Spotify's last row: the lyrics on the left; sharing and the queue on the right
         if (phone) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onLyrics) { Icon(Sym.Lyrics.outline, tr("Lyrics")) }
@@ -744,11 +749,12 @@ private fun SeekRow(app: AppState) {
         rail = c.onBackground.copy(alpha = 0.18f), rounded = true,
         label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
     )
-    Row(Modifier.fillMaxWidth()) {
+    // under the bar's ends: what has played on the left, the length on the right, in every language (#390)
+    TimeLtr { Row(Modifier.fillMaxWidth()) {
         Text(durationMs(drag?.let { (it * dur).toLong() } ?: st.positionMs), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         Spacer(Modifier.weight(1f))
         Text(if (st.durationMs > 0) durationMs(st.durationMs) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-    }
+    } }
 }
 
 /** the big round play button that dips when pressed */
@@ -822,7 +828,7 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
                     val dim = c.onSurfaceVariant.copy(alpha = if (i < cur) 0.45f else 0.7f)
                     Text(
                         l.text.ifEmpty { "♪" },
-                        Modifier.fillMaxWidth().then(if (f.synced) Modifier.tvClickable(RoundedCornerShape(8.dp)) { readAt = 0L; app.player.seekTo(l.ms) } else Modifier)
+                        Modifier.fillMaxWidth().then(if (f.synced) Modifier.tvClickable(Round(8.dp)) { readAt = 0L; app.player.seekTo(l.ms) } else Modifier)
                             .padding(vertical = if (f.synced) 7.dp else 2.dp, horizontal = 4.dp)
                             .graphicsLayer {
                                 val k = 1f + 0.06f * lit

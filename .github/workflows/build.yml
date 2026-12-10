@@ -95,6 +95,10 @@ jobs:
             ./gradlew --no-daemon :desktop:packageReleaseMsi :desktop:packageReleaseExe :desktop:createReleaseDistributable
             cp "$(find $out/msi -name '*.msi' | head -1)" "TubeHaus-$ver.msi"
             cp "$(find $out/exe -name '*.exe' | head -1)" "TubeHaus-$ver-win-x64-setup.exe"
+            # desktop/wix/main.wxs must be in both installers, or an update can delete the folder TubeHaus is in
+            for f in "TubeHaus-$ver.msi" "TubeHaus-$ver-win-x64-setup.exe"; do
+              grep -a -q ThForgetFolderAgain "$f" || { echo "$f was built without desktop/wix/main.wxs"; exit 1; }
+            done
           else
             ./gradlew --no-daemon :desktop:createReleaseDistributable
           fi
@@ -192,12 +196,34 @@ jobs:
         id: mpv
         continue-on-error: true
         run: |
-          brew install mpv dylibbundler
           d=desktop/resources/macos
           rm -rf $d && mkdir -p $d
-          cp "$(brew --prefix)/lib/libmpv.2.dylib" $d/ && chmod u+w $d/libmpv.2.dylib
-          # every library libmpv needs, copied next to it and pointed at @loader_path
-          dylibbundler -of -b -x $d/libmpv.2.dylib -d $d/ -p @loader_path/
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            # #399: Homebrew's libmpv and the libraries under it are built for the macOS of the build machine (15), and
+            # its window code in Swift for 14+, so an Intel Mac on Ventura (13) couldn't load them; nor are there Intel
+            # bottles for new versions any more (ffmpeg built from source for hours). media-kit's libmpv set is built
+            # for old macOS, has everything it needs inside, and the render API the app draws through
+            mk=libmpv-libs_v0.7.3_macos-amd64-video-full
+            curl -fsSL -o "$RUNNER_TEMP/mk.tgz" "https://github.com/media-kit/libmpv-darwin-build/releases/download/v0.7.3/$mk.tar.gz"
+            echo "a80df4079e8a15db2237993bd4787fdd87ecb1e3c36de5dd832f4e4385f77704  $RUNNER_TEMP/mk.tgz" | shasum -a 256 -c -
+            tar xzf "$RUNNER_TEMP/mk.tgz" -C "$RUNNER_TEMP"
+            cp "$RUNNER_TEMP/$mk"/*.dylib $d/ && chmod u+w $d/*.dylib
+            mv $d/libmpv.dylib $d/libmpv.2.dylib
+            # anything that named libmpv by its old file name follows it
+            for f in $d/*.dylib; do
+              old=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -E '/libmpv\.dylib$' || true)
+              [ -n "$old" ] && install_name_tool -change "$old" @loader_path/libmpv.2.dylib "$f"
+            done
+            for f in $d/*.dylib; do
+              m=$(otool -l "$f" | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' | awk '/minos|version/ {print $2; exit}')
+              case "$m" in 1[4-9].*) echo "$(basename $f) needs macOS $m"; exit 1;; esac
+            done
+          else
+            brew install mpv dylibbundler
+            cp "$(brew --prefix)/lib/libmpv.2.dylib" $d/libmpv.2.dylib && chmod u+w $d/libmpv.2.dylib
+            # every library libmpv needs, copied next to it and pointed at @loader_path
+            dylibbundler -of -b -x $d/libmpv.2.dylib -d $d/ -p @loader_path/
+          fi
           install_name_tool -id @loader_path/libmpv.2.dylib $d/libmpv.2.dylib
           chmod u+w $d/*.dylib
           # one search path each: macOS refuses a library that lists the same one twice
@@ -228,6 +254,8 @@ jobs:
           for n in brew: print("from Homebrew:", n)
           sys.exit(1 if brew else 0)
           PY
+          # the macOS each library was built for, to see in the log
+          for f in $d/*.dylib; do echo "$(basename $f) $(otool -l $f | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' | awk '/minos|version/ {print $2; exit}')"; done
           ls $d | wc -l; du -sh $d
       - name: Without libmpv inside
         if: steps.mpv.outcome != 'success'

@@ -359,7 +359,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) lastPos = exo.currentPosition; sync() }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
-            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { if (forcedAspect > 0f) for (v in views) v.post { shape(v) } }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { hdrWindow() }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                if (forcedAspect > 0f) for (v in views) v.post { shape(v) }
+                hdrWindow()
+            }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
@@ -445,6 +449,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMinVideoSize(0, 0)
             .setMaxVideoSize(Int.MAX_VALUE, o.maxHeight)
+            .viewport(o.maxHeight)
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
@@ -505,7 +510,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun sabrVideo(s: Stream): Format? {
         val usable = sabrPictures(s)
         // automatic: the most the settings allow, but not past this screen (no other quality to change to on the way)
-        val auto = if (tv) opts.maxHeight else minOf(opts.maxHeight, maxOf(720, minOf(screen.x, screen.y)))
+        val auto = if (tv || chosen(opts.maxHeight)) opts.maxHeight else minOf(opts.maxHeight, maxOf(720, minOf(screen.x, screen.y)))
         val limit = if (sabrHeight > 0) sabrHeight else auto
         return usable.filter { it.height <= limit }.maxWithOrNull(compareBy<Format>({ it.height }, { it.fps }, { it.bitrate }))
             ?: usable.minByOrNull { it.height }
@@ -531,6 +536,17 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.prepare()
         exo.playWhenReady = play
         sync()
+    }
+
+    override fun setTitle(title: String) {
+        if (title.isEmpty() || title == opts.title) return
+        opts = opts.copy(title = title)
+        // a SABR video plays from a source of its own, which would start over for a new item: it keeps its title
+        if (sabr != null) return
+        val cur = exo.currentMediaItem ?: return
+        if (cur.mediaId != stream?.id) return
+        // the library's sources take an item with only new metadata as it plays (media3 1.2+)
+        exo.replaceMediaItem(exo.currentMediaItemIndex, cur.buildUpon().setMediaMetadata(cur.mediaMetadata.buildUpon().setTitle(title).build()).build())
     }
 
     private fun item(s: Stream): MediaItem {
@@ -597,11 +613,31 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     override fun plays(f: Format): Boolean = !tv || decodes(f)
 
+    /** an HDR picture playing: the window asks for the screen's HDR brightness (Android 14+), which a phone otherwise
+     *  holds back with the rest of the page (Discord: HDR videos looked no different); back to normal after */
+    private var hdrOn = false
+    private fun hdrWindow() {
+        if (android.os.Build.VERSION.SDK_INT < 34) return
+        val t = exo.videoFormat?.colorInfo?.colorTransfer
+        val want = t == C.COLOR_TRANSFER_ST2084 || t == C.COLOR_TRANSFER_HLG
+        if (want == hdrOn) return
+        hdrOn = want
+        val w = (views.firstOrNull()?.context as? android.app.Activity ?: ctx as? android.app.Activity)?.window ?: return
+        runCatching { w.colorMode = if (want) android.content.pm.ActivityInfo.COLOR_MODE_HDR else android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT }
+    }
+
+    /** a quality picked in Settings (not Auto): kept even above this screen's size, as YouTube's own app lets it be
+     *  (Discord: sharper there on a 1080p phone set to 1440p) */
+    private fun chosen(maxHeight: Int) = maxHeight in 1..100_000
+
+    private fun TrackSelectionParameters.Builder.viewport(maxHeight: Int): TrackSelectionParameters.Builder =
+        if (chosen(maxHeight)) clearViewportSizeConstraints() else setViewportSizeToPhysicalDisplaySize(ctx, true)
+
     override fun setHeight(h: Int) {
         if (sabr != null) { if (h != sabrHeight) { sabrHeight = h; sabrReload() }; return }
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
-        if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight)
-        else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h)
+        if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).viewport(opts.maxHeight)
+        else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).clearViewportSizeConstraints()
         exo.trackSelectionParameters = p.build()
         sync()
     }

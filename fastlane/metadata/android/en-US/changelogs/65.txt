@@ -1,0 +1,8 @@
+- Ask AI about a video from its transcript, with your own AI
+- Play through your server, incognito, frame rate choice, live time shift
+- Whole Google Takeout folder import; smart downloads from any playlist
+- Fit to screen button and default, HDR on supported screens
+- Back keeps your search and channel pages; swipe and drag in lists
+- Search filters for HD, captions and 4K; Material tab bar option
+- Arabic right to left; Intel Macs on macOS 13
+- Many fixes from Discord and GitHub

@@ -99,7 +99,7 @@ private fun tvTabs(app: AppState): List<TvTab> {
         add(TvTab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions))
         add(TvTab(Screen.Library, tr("Library"), Sym.VideoLibrary))
         if (!calm) {
-            add(TvTab(Screen.Music, tr("Music"), Sym.Music))
+            if (!app.store.settings.value.hideMusicTab) add(TvTab(Screen.Music, tr("Music"), Sym.Music))
             add(TvTab(Screen.Topic("Live"), tr("Live"), Sym.LiveTv))
             add(TvTab(Screen.Topic("Gaming"), tr("Gaming"), Sym.Gaming))
             add(TvTab(Screen.Topic("News"), tr("News"), Sym.News))
@@ -309,7 +309,7 @@ private fun RailItem(icon: Symbol, label: String, selected: Boolean, open: Boole
     }
     Row(
         modifier.padding(vertical = 2.dp).height(44.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(Round(22.dp))
             .background(if (focused) Color.White else Color.Transparent)
             .clickable(src, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp),
@@ -361,7 +361,7 @@ private fun WhoTile(letter: String, name: String, locked: Boolean, modifier: Mod
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Column(
-        modifier.width(150.dp).clip(RoundedCornerShape(20.dp)).clickable(src, indication = null, onClick = onClick).padding(12.dp),
+        modifier.width(150.dp).clip(Round(20.dp)).clickable(src, indication = null, onClick = onClick).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

@@ -110,12 +110,21 @@ fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean 
 /** < and > by the character typed, whatever the keyboard layout (and AltGr) puts it on. True when it was one. */
 fun playerSpeedChar(app: AppState, ch: Int): Boolean {
     val d = when (ch) { '<'.code -> -1; '>'.code -> 1; else -> return false }
-    val st = app.player.state.value
-    if (st.videoId == null) return false
-    val i = SPEEDS.indexOfFirst { it >= st.speed - 0.01f }.let { if (it < 0) SPEEDS.size - 1 else it }
-    val x = SPEEDS[(i + d).coerceIn(0, SPEEDS.size - 1)]
-    app.playback.setSpeed(x); app.toast(if (x == 1f) tr("Normal") else "${x}x")
+    if (app.player.state.value.videoId == null) return false
+    val x = askSpeed(app) { speedKeyStep(it, d) }
+    app.toast(if (x == 1f) tr("Normal") else "${x}x")
     return true
+}
+
+/** sets the speed a step asks for, from the one last asked for while the player catches up (see [nextSpeedAsk]) */
+internal fun askSpeed(app: AppState, step: (Float) -> Float): Float =
+    askSpeed(app.player, app.speedAsk, Sys.nowMs(), step, app.playback::setSpeed).also { app.speedAsk = it }.speed
+
+/** the same for [player], after [last]: [set] sets the speed through [player], once (Playback.setSpeed in the app) */
+internal fun askSpeed(player: SwitchPlayer, last: SpeedAsk?, nowMs: Long, step: (Float) -> Float, set: (Float) -> Unit): SpeedAsk {
+    val a = nextSpeedAsk(player.state.value.speed, last, nowMs, player.speedSets, step)
+    set(a.speed)
+    return a
 }
 
 /** Keyboard shortcuts while a video is on screen (YouTube's). True when the key was used. */
@@ -131,9 +140,8 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         if (app.casting.link == null) app.store.settings.update { it.copy(volume = v) }
     }
     fun speedStep(d: Int) {
-        val i = SPEEDS.indexOfFirst { it >= st.speed - 0.01f }.let { if (it < 0) SPEEDS.size - 1 else it }
-        val x = SPEEDS[(i + d).coerceIn(0, SPEEDS.size - 1)]
-        app.playback.setSpeed(x); app.toast(if (x == 1f) tr("Normal") else "${x}x")
+        val x = askSpeed(app) { speedKeyStep(it, d) }
+        app.toast(if (x == 1f) tr("Normal") else "${x}x")
     }
     if (shift) when (key) {
         // Shift + / (that is ?): the list of keys
@@ -180,6 +188,36 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
 
 /** the speeds the player offers */
 val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
+
+/** < and > from [from]: the next of [SPEEDS] up or down */
+internal fun speedKeyStep(from: Float, d: Int): Float {
+    val i = SPEEDS.indexOfFirst { it >= from - 0.01f }.let { if (it < 0) SPEEDS.size - 1 else it }
+    return SPEEDS[(i + d).coerceIn(0, SPEEDS.size - 1)]
+}
+
+/**
+ * A speed asked for by a key, the wheel or the speed button at [atMs], the ones the run of steps went through, and
+ * the player's count of speeds set ([SwitchPlayer.speedSets]) with this one set.
+ */
+internal class SpeedAsk(val speed: Float, val atMs: Long, val trail: List<Float>, val sets: Long)
+
+/** how long after a step the player may still report a speed from before it */
+internal const val SPEED_CATCH_UP_MS = 1500L
+
+/**
+ * The next speed asked for, by [step] from where it starts. The player reports a new speed a moment after it is
+ * asked for (the hop to the main thread, ExoPlayer, a TV), so a quick second press read the old one and landed on
+ * the same step: while [playing] is still one of the run's own speeds and nothing else set one since ([sets]), the
+ * step goes on from the one [last] asked for. A speed set since (the menu, the slider, a new video) or one the run
+ * never asked for (another device) is where it starts.
+ */
+internal fun nextSpeedAsk(playing: Float, last: SpeedAsk?, nowMs: Long, sets: Long, step: (Float) -> Float): SpeedAsk {
+    val from = last?.takeIf {
+        sets == it.sets && nowMs - it.atMs in 0 until SPEED_CATCH_UP_MS && it.trail.any { t -> abs(t - playing) < 0.01f }
+    }
+    val x = step(from?.speed ?: playing)
+    return SpeedAsk(x, nowMs, if (from != null) (from.trail + x).distinct() else listOf(playing, x).distinct(), sets + 1)
+}
 
 /**
  * The thin progress line under the video while its controls are hidden (#327): as set in Settings → Player, and
@@ -304,8 +342,11 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val prefs by app.store.settings.state.collectAsState()
     val dtap = !touch || prefs.doubleTapSeek
     val swipe = prefs.swipeGestures
+    val swipeSeek = prefs.swipeSeek
+    // everything on the picture left to right, as time runs, in every language: the buttons, the time, the thin line and
+    // the double tap's half-moon on the side tapped (#390). Not the settings sheet under it; menus opened in here use AppDirection
     // the mouse: on the outer box, so moving over the buttons counts too
-    BoxWithConstraints(
+    TimeLtr { BoxWithConstraints(
         Modifier.fillMaxSize()
             .let { if (blank != null && !shown && st.playing) it.pointerHoverIcon(blank) else it }
             // TV: any key brings the controls back; Back hides them first, then leaves
@@ -354,7 +395,11 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         // full screen on a phone: two fingers spread fill the screen with the picture, pinched fit it back
         val pbz = app.playback
         // off when full screen ends; by the app's state, not this player's: the page's own player under the full-screen one is never full screen
-        LaunchedEffect(app.fullscreen) { if (!app.fullscreen) { pbz.fillScreen = false; pbz.stretch = false; pbz.aspect = 0f } }
+        // full screen starts with the picture last chosen for this video in full screen, else Settings' (a new video too)
+        LaunchedEffect(app.fullscreen, pbz.video?.id) {
+            if (!app.fullscreen) { pbz.fillScreen = false; pbz.stretch = false; pbz.aspect = 0f }
+            else setFit(pbz, pbz.fitFor?.takeIf { it.first == pbz.video?.id }?.second ?: app.store.settings.value.fitDefault, remember = false)
+        }
         LaunchedEffect(pbz.fillScreen) { player.setZoom(pbz.fillScreen) }
         LaunchedEffect(pbz.stretch) { player.setStretch(pbz.stretch) }
         LaunchedEffect(pbz.aspect) { player.setAspect(pbz.aspect) }
@@ -377,7 +422,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                                 if (!decided && (scale > 1.12f || scale < 0.88f)) {
                                     decided = true
                                     val want = scale > 1f
-                                    if (want != pbz.fillScreen) { pbz.fillScreen = want; zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
+                                    if (want != pbz.fillScreen) { setFit(pbz, if (want) "zoom" else "fit"); zoomNote++; pinchHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
                                 }
                             }
                         } while (e.changes.any { it.pressed })
@@ -401,8 +446,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 }
                 // swiped sideways: the whole width is a minute and a half (less in a short video), a tick
                 // every five seconds; it jumps there when the finger lifts
-                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true) {
-                    if (!touch || app.playback.video?.live == true) return@pointerInput
+                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, swipeSeek) {
+                    if (!touch || !swipeSeek || app.playback.video?.live == true) return@pointerInput
                     var base = 0L; var travel = 0f; var lastTick = 0L
                     detectHorizontalDragGestures(
                         onDragStart = {
@@ -615,7 +660,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         AnimatedVisibility(scrub != null, enter = fadeIn(tween(Motion.SHORT)) + androidx.compose.animation.scaleIn(initialScale = 0.92f),
             exit = fadeOut(tween(Motion.SHORT)) + androidx.compose.animation.scaleOut(targetScale = 0.94f), modifier = Modifier.align(Alignment.Center)) {
             val (to, by) = lastScrub
-            Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x8F000000)).padding(horizontal = 22.dp, vertical = 12.dp),
+            Column(Modifier.clip(Round(20.dp)).background(Color(0x8F000000)).padding(horizontal = 22.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(durationMs(to), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text((if (by < 0) "-" else "+") + durationMs(abs(by)), color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -625,7 +670,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         AnimatedVisibility(fast != null, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT)),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
             Row(
-                Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp),
+                Modifier.background(Color(0x99000000), Round(50)).padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(speedLabel(holdSpeed), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -642,13 +687,13 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         }
         SponsorPill(app, lifted = shown || st.ended || !st.playing)
         if (!touch && !tv) PlayerRightClickMenu(app, menuAt, { menuAt = null; poke++ }, { app.playback.keysHelp = true })
-        if (app.playback.keysHelp && fullscreen == app.fullscreen) KeysDialog { app.playback.keysHelp = false }
+        if (app.playback.keysHelp && fullscreen == app.fullscreen) AppDirection { KeysDialog { app.playback.keysHelp = false } }
         if (zoomNote > 0) {
             var showNote by remember { mutableStateOf(false) }
             LaunchedEffect(zoomNote) { showNote = true; delay(1100); showNote = false }
             androidx.compose.animation.AnimatedVisibility(showNote, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.MEDIUM)), modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)) {
-                Text(tr(if (pbz.fillScreen) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
+                Text(tr(if (pbz.fillScreen) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                    modifier = Modifier.clip(Round(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }
         // ended with a suggestion next: it is counted down, and can be stopped or started now
@@ -657,7 +702,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         androidx.compose.animation.AnimatedVisibility(upNext != null, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT)), modifier = Modifier.fillMaxSize()) {
             var held by remember { mutableStateOf<Video?>(null) }
             if (upNext != null) held = upNext
-            held?.let { UpNextCard(app, it, fullscreen) }
+            // a card to read (title, Cancel / Play now), not a control: in the app's direction (#390)
+            held?.let { AppDirection { UpNextCard(app, it, fullscreen) } }
         }
         // a thin progress line while the controls are hidden (not in full screen); by default only on touch screens (#327)
         if (!shown && !fullscreen && st.durationMs > 0 && st.playing && progressLine(prefs.progressLine, touch)) {
@@ -668,7 +714,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             }
         }
         if (pbLock.locked && fullscreen) LockLayer(app)
-    }
+    } }
     if (touch && settings) {
         // opened all the way and scrolling: a phone held sideways has room for only a few rows
         ModalBottomSheet(onDismissRequest = { settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -706,8 +752,9 @@ private fun TouchOverlay(
             Column(Modifier.weight(1f)) {
                 if (fullscreen) {
                     val v = app.playback.video
-                    Text(v?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!v?.author.isNullOrEmpty()) Text(v!!.author, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    // the title reads its own way in the left-to-right row: an Arabic one with "Sonic" in it came out of order (#390)
+                    Text(v?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!v?.author.isNullOrEmpty()) Text(v!!.author, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), maxLines = 1)
                 }
             }
             // phones and tablets: Screenshot and Volume boost, each one switched on in Settings
@@ -716,6 +763,14 @@ private fun TouchOverlay(
             if (app.platform.canPip && app.casting.link == null)
                 IconButton(onClick = { app.platform.startPip() }) { Icon(Sym.Pip.outline, tr("Picture in picture"), tint = Color.White) }
             CastButton(app) { poke() }
+            // full screen: one tap between fitting the picture and filling the screen (Settings' choice, else stretched)
+            if (fullscreen && app.platform.touch) {
+                val fit = fitKey(app.playback) == "fit"
+                IconButton(onClick = {
+                    val d = app.store.settings.value.fitDefault
+                    setFit(app.playback, if (fit) (if (d != "fit") d else "stretch") else "fit"); poke()
+                }) { Icon(if (fit) Sym.WidthWide.outline else Sym.WidthNormal.outline, tr(if (fit) "Fill screen" else "Best fit"), tint = Color.White) }
+            }
             CaptionsButton(app, st) { poke() }
             IconButton(onClick = openSettings) { Icon(Sym.Settings.outline, tr("Settings"), tint = Color.White) }
         }
@@ -738,7 +793,7 @@ private fun TouchOverlay(
                 .let { if (fullscreen) it.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp) else it },
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TimePills(app, st, dragging, remaining) { remaining = !remaining; poke() }
+                TimePills(app, st, dragging, remaining, toLive = { player.seekTo(st.durationMs); poke() }) { remaining = !remaining; poke() }
                 Spacer(Modifier.weight(1f))
                 if (st.speed != 1f) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).height(28.dp).clip(CircleShape).background(PILL).clickable(onClick = openSettings).wrapContentHeight().padding(horizontal = 12.dp))
@@ -786,7 +841,7 @@ private fun LevelHud(kind: String, level: Float, tall: Boolean) {
         else -> Sym.VolumeUp.fill
     }
     Column(
-        Modifier.width(52.dp).clip(RoundedCornerShape(26.dp)).background(Color(0x8A000000)).padding(vertical = 14.dp),
+        Modifier.width(52.dp).clip(Round(26.dp)).background(Color(0x8A000000)).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("${(level * 100).toInt()}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -849,16 +904,20 @@ private fun PlayButton(st: PlayerState, onClick: () -> Unit) {
 
 /** the time in a pill (a tap: what is left instead), and the chapter playing in another, which opens the list */
 @Composable
-private fun TimePills(app: AppState, st: PlayerState, dragging: Float?, remaining: Boolean, onTime: () -> Unit) {
+private fun TimePills(app: AppState, st: PlayerState, dragging: Float?, remaining: Boolean, toLive: () -> Unit = {}, onTime: () -> Unit) {
     val pos = dragging?.let { (it * st.durationMs).toLong() } ?: st.positionMs
     val chapter = app.playback.chapters.lastOrNull { it.startMs <= pos }
     val live = app.playback.video?.live == true
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.height(28.dp).clip(CircleShape).background(PILL).clickable(enabled = !live, onClick = onTime).padding(horizontal = 12.dp),
+        // live and behind the edge (gone back, #415): a grey dot, how far behind, and a tap goes back to live
+        val behind = if (live) st.durationMs - pos else 0L
+        val edge = behind < 30_000
+        Row(Modifier.height(28.dp).clip(CircleShape).background(PILL).clickable(enabled = !live || !edge, onClick = if (live) toLive else onTime).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (live) {
-                Box(Modifier.size(8.dp).background(Red, CircleShape))
+                Box(Modifier.size(8.dp).background(if (edge) Red else Color(0xFF9E9E9E), CircleShape))
                 Text(tr("LIVE"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp))
+                if (!edge) Text(" -" + durationMs(behind), color = Color(0xB3FFFFFF), fontSize = 12.sp)
             } else {
                 Text(if (remaining) "-" + durationMs(maxOf(0L, st.durationMs - pos)) else durationMs(pos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text(" / " + durationMs(st.durationMs), color = Color(0xB3FFFFFF), fontSize = 12.sp)
@@ -904,8 +963,10 @@ private fun MouseOverlay(
                 // picture in picture: a button back to the whole window (also the window's close button, Esc or a double click; #260)
                 if (app.platform.inPip) IconButton(onClick = { app.setFull(false) }) { Icon(Sym.FullscreenExit.fill, tr("Exit full screen"), tint = Color.White) }
                 else IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
+                // the title reads its own way (an Arabic one right to left) but sits next to the back arrow, as on the phone (#390)
                 Text(
-                    app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Left,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
                 if (LocalSideComments.current) IconButton(onClick = { app.fsComments = !app.fsComments }) {
@@ -941,51 +1002,58 @@ private fun MouseOverlay(
                 if (player.hasVolume) Volume(app, st)
                 Spacer(Modifier.width(8.dp))
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }
-                // the right-hand buttons: when the window is too narrow, the leftmost ones go into a ⋮ menu first
-                val right = mutableListOf<@Composable () -> Unit>()
+                // the right-hand buttons: when the window is too narrow, the leftmost ones go into a ⋮ menu first.
+                // Each has its own key, so one that comes or goes (the speed pill) doesn't make the ones after it
+                // new: the settings menu stays open on its page when a pick there changes the speed
+                val right = mutableListOf<BarItem>()
                 // full screen: like and dislike without leaving it (#329)
-                if (fullscreen) app.playback.video?.let { v -> right += { VoteBars(app, v) } }
-                if (st.speed != 1f && !app.store.settings.value.btnSpeed) right += { Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                if (fullscreen) app.playback.video?.let { v -> right += BarItem("votes") { VoteBars(app, v) } }
+                if (st.speed != 1f && !app.store.settings.value.btnSpeed) right += BarItem("speedPill") { Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(PILL).clickable { setSettings(true) }.padding(horizontal = 10.dp, vertical = 3.dp)) }
                 // the computer's own: speed, screenshot, picture, volume boost (each one switched on in Settings)
                 right += playerExtraButtons(app, st)
-                right += { CastButton(app, iconSize = 26) }
+                right += BarItem("cast") { CastButton(app, iconSize = 26) }
                 // as on YouTube's website: Autoplay just left of captions
-                right += { AutoplaySwitch(app) }
-                right += { CaptionsButton(app, st) {} }
+                right += BarItem("autoplay") { AutoplaySwitch(app) }
+                right += BarItem("captions") { CaptionsButton(app, st) {} }
                 // the computer: picture in picture, the window made small over the others (not while full screen)
                 if (app.platform.canPip && !fullscreen && app.casting.link == null)
-                    right += { Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() } }
-                right += { Box {
+                    right += BarItem("pip") { Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() } }
+                right += BarItem("settings") { Box {
                     Bar(Sym.Settings.fill, tr("Settings")) { setSettings(!settings) }
-                    DropdownMenu(settings, { setSettings(false) }) {
+                    // the menu in the app's direction, the bar it hangs from left to right (#390)
+                    AppDirection { DropdownMenu(settings, { setSettings(false) }) {
                         Column(Modifier.width(260.dp)) { SettingsPages(app) { setSettings(false) } }
-                    }
+                    } }
                 } }
                 // theater mode (T): the video across the window, the rest under it; only on the video's own page
-                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) right += {
+                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) right += BarItem("theater") {
                     val theater = app.store.settings.state.collectAsState().value.theater
                     Bar(if (theater) Sym.WidthNormal.fill else Sym.WidthWide.fill, tr(if (theater) "Default view" else "Theater mode")) {
                         app.store.settings.update { it.copy(theater = !it.theater) }
                     }
                 }
-                right += { FullscreenButton(app, fullscreen) }
+                right += BarItem("fullscreen") { FullscreenButton(app, fullscreen) }
                 OverflowRow(right, Modifier.weight(1f))
             }
         }
     }
 }
 
+/** a button of the video's bar, under a key of its own among the others (not "more" or "probe") */
+class BarItem(val key: String, val content: @Composable () -> Unit)
+
 /**
  * Buttons right-aligned in the space left; what doesn't fit goes, leftmost first, into a ⋮ menu
  * (the buttons themselves, in a dark strip, so each keeps its own wheel, menus and state).
+ * Each button is composed under its key, not its place, so the others keep their state when one comes or goes.
  */
 @Composable
-private fun OverflowRow(items: List<@Composable () -> Unit>, modifier: Modifier) {
+internal fun OverflowRow(items: List<BarItem>, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     androidx.compose.ui.layout.SubcomposeLayout(modifier) { c ->
         val loose = c.copy(minWidth = 0, minHeight = 0)
-        val ps = items.mapIndexed { i, it -> subcompose(i) { it() }.map { m -> m.measure(loose) } }
+        val ps = items.map { b -> subcompose(b.key) { b.content() }.map { m -> m.measure(loose) } }
         val ws = ps.map { l -> l.sumOf { it.width } }
         var first = 0
         var more: List<androidx.compose.ui.layout.Placeable> = emptyList()
@@ -997,7 +1065,7 @@ private fun OverflowRow(items: List<@Composable () -> Unit>, modifier: Modifier)
                 Box {
                     Bar(Sym.MoreVert.fill, tr("More")) { open = !open }
                     DropdownMenu(open, { open = false }, containerColor = Color(0xF0202020)) {
-                        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { hidden.forEach { it() } }
+                        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { hidden.forEach { androidx.compose.runtime.key(it.key) { it.content() } } }
                     }
                 }
             }.map { it.measure(loose) }
@@ -1068,9 +1136,11 @@ private fun TimeText(app: AppState, st: PlayerState, dragging: Float?, toLive: (
             "${durationMs(pos)} / ${durationMs(st.durationMs)}",
             color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
         )
+        // left to right after the time; the title set apart (U+2068 … U+2069), so an Arabic one reads right to left inside it (#390)
         if (chapter != null && chapter.title.isNotEmpty()) Text(
-            " • " + chapter.title + " ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(4.dp)).clickable { app.chaptersOpen = true },
+            " • \u2068" + chapter.title + "\u2069 ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp).clip(Round(4.dp)).clickable { app.chaptersOpen = true },
         )
     }
 }
@@ -1092,7 +1162,7 @@ internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)))
+                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(Round(6.dp)))
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(durationMs(c.startMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
