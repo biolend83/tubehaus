@@ -32,6 +32,9 @@ jobs:
       - name: Search filter tests
         run: node tests/test_search_filters.mjs
 
+      - name: Shell language tests
+        run: node tests/test_shell_language.mjs
+
       - name: SHA-256 tests
         run: node tests/test_sha256.mjs
 
