@@ -334,9 +334,10 @@ private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
             }
         }
         val dur = st.durationMs.coerceAtLeast(1)
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
+        // fills from the left in every language, as the seek bar (#390)
+        TimeLtr { Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
             Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / dur).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
-        }
+        } }
     }
 }
 
@@ -554,11 +555,14 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
                 Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(s.artist, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
             }
-            IconButton(onClick = { pb.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
-            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
-            }
-            IconButton(onClick = { pb.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+            // previous left of next in every language, as on the player (#390)
+            TimeLtr { Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { pb.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
+                IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+                    Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
+                }
+                IconButton(onClick = { pb.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+            } }
         }
         return
     }
@@ -595,8 +599,9 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             RoundIcon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), 48.dp, tint = if (liked) Red else Color.Unspecified) { like() }
         }
         SeekRow(app)
-        // the five buttons in one row, as on the web: shuffle, previous, the big round play, next, repeat
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+        // the five buttons in one row, as on the web: shuffle, previous, the big round play, next, repeat; left to right in
+        // every language, as the bar above them and the cover's swipe (left: the next song) (#390)
+        TimeLtr { Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Sym.Shuffle.fill, tr("Shuffle"), on = pb.shuffle) { pb.toggleShuffle() }
             RoundIcon(Sym.SkipPrevious.fill, tr("Previous"), 56.dp) { pb.previous() }
@@ -606,7 +611,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
                 pb.repeat = (pb.repeat + 1) % 3
                 app.toast(tr(when (pb.repeat) { 1 -> "Repeat all"; 2 -> "Repeat this song"; else -> "Repeat off" }))
             }
-        }
+        } }
         // Spotify's last row: the lyrics on the left; sharing and the queue on the right
         if (phone) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onLyrics) { Icon(Sym.Lyrics.outline, tr("Lyrics")) }
@@ -744,11 +749,12 @@ private fun SeekRow(app: AppState) {
         rail = c.onBackground.copy(alpha = 0.18f), rounded = true,
         label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
     )
-    Row(Modifier.fillMaxWidth()) {
+    // under the bar's ends: what has played on the left, the length on the right, in every language (#390)
+    TimeLtr { Row(Modifier.fillMaxWidth()) {
         Text(durationMs(drag?.let { (it * dur).toLong() } ?: st.positionMs), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         Spacer(Modifier.weight(1f))
         Text(if (st.durationMs > 0) durationMs(st.durationMs) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-    }
+    } }
 }
 
 /** the big round play button that dips when pressed */

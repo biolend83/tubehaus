@@ -344,7 +344,8 @@ fun NearbyBanner(app: AppState) {
                     Text(tr("Playing on {d}").replace("{d}", d.name), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
                 }
                 Text(now.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                // "1:02 / 3:45" in every language: right to left the two times swapped places (#390)
+                Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), color = c.onSurfaceVariant)
             }
             if (!phone) OutlinedButton(onClick = { remote = d }, modifier = Modifier.padding(end = 8.dp)) { Text(tr("Remote")) }
             Button(onClick = { app.near.takeOver(d) }) { Text(tr("Watch here")) }
@@ -370,9 +371,10 @@ fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
                 else if (now == null) Text(tr("Nothing is playing there."))
                 else {
                     Text(now.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelMedium,
+                    // the time, and back 10 s, play, forward 10 s, next, left to right in every language, as on the player (#390)
+                    Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TimeLtr { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalIconButton(onClick = { app.near.send(d, "seek", mapOf("vp" to "${now.posMs - 10_000}")) }) { Icon(Sym.Replay.outline, tr("Back 10 seconds")) }
                         FilledTonalIconButton(onClick = { app.near.send(d, "toggle") }, modifier = Modifier.size(56.dp)) {
                             Icon(if (now.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr("Play or pause"), Modifier.size(30.dp))
@@ -381,7 +383,7 @@ fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
                             Icon(Sym.Replay.outline, tr("Forward 10 seconds"), Modifier.graphicsLayer { scaleX = -1f })
                         }
                         FilledTonalIconButton(onClick = { app.near.send(d, "next") }) { Icon(Sym.SkipNext.outline, tr("Next")) }
-                    }
+                    } }
                 }
             }
         },

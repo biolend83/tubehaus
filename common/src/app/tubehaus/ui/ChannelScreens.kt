@@ -138,7 +138,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
             val scope = rememberCoroutineScope()
-            val pager = rememberPager(Triple(id, tab, query), {
+            val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
             }, { YouTube.browseMore(it) })
@@ -146,11 +146,19 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
-                pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() },
+                pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() },
                 rows = kind in ROW_TABS,
                 header = {
                     Column {
                         header()
+                        // the tab's videos one after another, in the order shown (#395)
+                        val vids = pager.items.filterIsInstance<Video>().filter { !it.live }
+                        if (query == null && kind in setOf("videos", "streams") && vids.size > 1) TextButton(
+                            onClick = { app.watch(vids[0], vids.drop(1)) }, modifier = Modifier.padding(horizontal = 8.dp),
+                        ) {
+                            Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
+                            Text(tr("Play all"), modifier = Modifier.padding(start = 4.dp))
+                        }
                         if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
                     }
                 },

@@ -59,9 +59,12 @@ internal class SearchMemo(val query: String, val filter: SearchOptions, val refi
 @Composable
 fun SearchScreen(app: AppState, initial: String) {
     // the same search as the one left (Back from a result): its filters, results and place come back
-    val memo = remember { app.lastSearch?.takeIf { initial.isNotEmpty() && it.query == initial && it.run == app.searchRun } }
+    val memo = remember { app.searchMemos[initial]?.takeIf { initial.isNotEmpty() } }
+    // this page's own search: the same words searched again here start fresh
+    var myRun by remember { mutableStateOf(memo?.run ?: app.searchRun) }
     var text by remember { mutableStateOf(initial) }
     var query by remember { mutableStateOf(initial) }
+    LaunchedEffect(app.searchAgain) { app.searchAgain?.let { (q, r) -> if (r > myRun && (q == query || query.isEmpty())) { query = q; text = q; myRun = r } } }
     var filter by remember { mutableStateOf(memo?.filter ?: SearchOptions()) }
     var refine by remember { mutableStateOf(memo?.refine ?: SearchRefine()) }
     var filters by remember { mutableStateOf(false) }
@@ -95,12 +98,21 @@ fun SearchScreen(app: AppState, initial: String) {
             }
             return
         }
-        query = t
         app.searchRun++
-        app.stack[app.stack.size - 1] = Screen.Search(t)
+        // searched now: fresh results, not ones left from the same words before
+        if (t != query) app.searchMemos.remove(t)
+        if (query.isNotEmpty() && t != query) {
+            // other words: a page of their own, this one waits under it for Back
+            text = query
+            app.go(Screen.Search(t))
+        } else {
+            query = t
+            myRun = app.searchRun
+            app.stack[app.stack.size - 1] = Screen.Search(t)
+        }
         // what you search for is a light signal for Home (not with history off)
-        if (!app.store.settings.value.historyOff) Learn.searched(app.store, t)
-        if (!app.store.settings.value.historyOff) app.store.settings.update { s ->
+        if (!app.store.noHistory) Learn.searched(app.store, t)
+        if (!app.store.noHistory) app.store.settings.update { s ->
             s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30))
         }
     }
@@ -183,7 +195,7 @@ fun SearchScreen(app: AppState, initial: String) {
             }
         }
         if (filters) SearchFilters(filter, { filter = it }, refine, { refine = it }) { filters = false }
-        val run = app.searchRun
+        val run = myRun
         val pager = remember(query, filter, run) {
             memo?.pager?.takeIf { memo.query == query && memo.filter == filter && memo.run == run } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
         }
@@ -195,7 +207,7 @@ fun SearchScreen(app: AppState, initial: String) {
         // (a phone's watch sheet coming up), the new page reads the memo before the old one is gone, and the
         // results loaded again from the top (KK, Discord)
         val keep by androidx.compose.runtime.rememberUpdatedState(Triple(query, filter, refine))
-        fun memo() { val (q, f, r) = keep; app.lastSearch = SearchMemo(q, f, r, pager, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, app.searchRun) }
+        fun memo() { val (q, f, r) = keep; if (q.isNotEmpty()) app.searchMemos[q] = SearchMemo(q, f, r, pager, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, run) }
         LaunchedEffect(pager) {
             androidx.compose.runtime.snapshotFlow { Triple(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, keep) }.collect { memo() }
         }
@@ -211,7 +223,12 @@ fun SearchScreen(app: AppState, initial: String) {
         // "All": YouTube sends a shelf of Shorts with each page (about half of it); as on its site they go in one row,
         // after the first results, and the list stays the videos you searched for
         val shelfShorts = if (filter.type == 0 && !refine.active) refined.filter { it is Video && it.short }.map { it as Video } else emptyList()
-        val shown = if (shelfShorts.isEmpty()) refined else refined.filter { !(it is Video && it.short) }
+        // YouTube's own suggestion shelves ("People also watched"...) apart from the results, under their titles, or
+        // left out (#409); what YouTube doesn't mark as such stays where it was
+        val suggested = refined.filter { it is Video && it.section.isNotEmpty() && !it.short }.map { it as Video }
+        val hideSuggested = prefs.searchHideSuggested
+        val shown = refined.filter { !(shelfShorts.isNotEmpty() && it is Video && it.short) && !(it is Video && it.section.isNotEmpty() && !it.short) }
+        val shelfOn = shelfShorts.isNotEmpty() || suggested.isNotEmpty()
         if (asking) AskSheet(app, query, loaded) { asking = false }
         when {
             pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !app.platform.tv, wide = true)
@@ -220,7 +237,13 @@ fun SearchScreen(app: AppState, initial: String) {
             else -> ItemGrid(
                 shown, app,
                 state = gridState,
-                shelf = if (shelfShorts.isEmpty()) null else ({ SearchShorts(app, shelfShorts) }),
+                shelf = if (!shelfOn) null else ({
+                    Column {
+                        if (shelfShorts.isNotEmpty()) SearchShorts(app, shelfShorts)
+                        if (suggested.isNotEmpty()) SearchSuggested(app, suggested, hideSuggested) { h -> app.store.settings.update { it.copy(searchHideSuggested = h) } }
+                    }
+                }),
+                shelfAt = if (shown.isEmpty()) 0 else 4,
                 loading = pager.loading, onEnd = if (refine.active) null else ({ pager.loadMore() }),
                 rows = !compact && !grid && !app.platform.tv, wideRows = true,
                 header = if (!refine.active) null else ({
@@ -258,7 +281,7 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
             }
             group("Upload date", listOf(0 to "Any time", 1 to "Last hour", 2 to "Today", 3 to "This week", 4 to "This month", 5 to "This year"), o.date) { set(o.copy(date = it)) }
             group("Duration", listOf(0 to "Any length", 1 to "Under 4 minutes", 3 to "4 - 20 minutes", 2 to "Over 20 minutes"), o.duration) { set(o.copy(duration = it)) }
-            group("Features", listOf(0 to "Any", 1 to "Live"), if (o.live) 1 else 0) { set(o.copy(live = it == 1)) }
+            group("Features", listOf(0 to "Any", 1 to "Live", 4 to "HD", 5 to "Captions", 14 to "4K"), if (o.live) 1 else o.feature) { set(o.copy(live = it == 1, feature = if (it > 1) it else 0)) }
             // the last two are done here: a "most viewed" list turned around would never reach the little-watched videos,
             // so YouTube is asked by relevance
             group("Sort by", listOf(0 to "Relevance", 2 to "Upload date", 3 to "View count", 1 to "Rating", 11 to "Fewest views", 12 to "Oldest first"),
@@ -288,6 +311,36 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
 }
 
 /** the Shorts among the results, standing up in one row (one opens in the Shorts player) */
+/**
+ * YouTube's own suggestions sent with a search (#409), each shelf under the title YouTube gave it and said to be
+ * from YouTube, in a row of their own; or, hidden, one line saying so with the way to show them again.
+ */
+@Composable
+private fun SearchSuggested(app: AppState, list: List<Video>, hidden: Boolean, setHidden: (Boolean) -> Unit) {
+    val edge = if (LocalCompact.current) 12.dp else 24.dp
+    val c = MaterialTheme.colorScheme
+    if (hidden) {
+        Row(Modifier.fillMaxWidth().padding(start = edge, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("{n} suggestions from YouTube hidden").replace("{n}", "${list.size}"), Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            TextButton(onClick = { setHidden(false) }) { Text(tr("Show")) }
+        }
+        return
+    }
+    for ((title, vs) in list.groupBy { it.section }) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = edge, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Suggested by YouTube, not results for your words"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            }
+            TextButton(onClick = { setHidden(true) }) { Text(tr("Hide")) }
+        }
+        LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(vs, key = { "s:" + it.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.width(if (LocalCompact.current) 240.dp else 280.dp)) { VideoCard(v, app) } }
+        }
+    }
+}
+
 @Composable
 private fun SearchShorts(app: AppState, list: List<Video>) {
     val edge = if (LocalCompact.current) 12.dp else 24.dp

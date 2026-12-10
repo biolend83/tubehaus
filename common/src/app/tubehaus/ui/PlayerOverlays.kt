@@ -189,7 +189,8 @@ internal fun PlayerRightClickMenu(app: AppState, at: Offset?, close: () -> Unit,
         close()
     }
     Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(last.x.toInt(), last.y.toInt()) }.size(1.dp)) {
-        DropdownMenu(at != null, onDismissRequest = close, offset = androidx.compose.ui.unit.DpOffset.Zero) {
+        // at the pointer (placed left to right with the video); its rows in the app's direction (#390)
+        AppDirection { DropdownMenu(at != null, onDismissRequest = close, offset = androidx.compose.ui.unit.DpOffset.Zero) {
             @Composable
             fun row(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, check: Boolean? = null, key: String = "", go: () -> Unit) =
                 androidx.compose.material3.DropdownMenuItem(
@@ -214,7 +215,7 @@ internal fun PlayerRightClickMenu(app: AppState, at: Offset?, close: () -> Unit,
             if (app.platform.canPip && !app.platform.inPip && app.casting.link == null) row(Sym.Pip.outline, tr("Picture in picture")) { close(); app.platform.startPip() }
             androidx.compose.material3.HorizontalDivider()
             row(Sym.Tune.outline, tr("Keyboard shortcuts"), key = "?") { close(); keys() }
-        }
+        } }
     }
 }
 

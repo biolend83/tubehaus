@@ -167,6 +167,7 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
     // the settings read as state, so the bar is drawn again when one changes: the logo and the bell switched in
     // Settings show at once (a plain read of them waited for something else to redraw the bar)
     val set = app.store.settings.state.collectAsState().value
+    val incognito = app.store.incognito.collectAsState().value
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
@@ -185,6 +186,10 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
                 Spacer(Modifier.weight(1f))
                 if (app.bellShown()) NotifBell(app)
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
+            }
+            // incognito on (#416): said in the bar on every page, a tap switches it off
+            if (incognito) IconButton(onClick = { app.store.incognito.value = false; app.toast(tr("Incognito off")) }) {
+                Icon(Sym.Incognito.fill, tr("Turn off incognito"), tint = MaterialTheme.colorScheme.primary)
             }
             // a computer: the bell beside the search box, as on YouTube's website
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv && app.bellShown()) NotifBell(app)

@@ -130,7 +130,11 @@ fun HomeScreen(app: AppState) {
                 else if (app.newToYou) newToYou(app, skip)
                 else app.rec.home(40, skip)
             if (!more) HomeCache.items.clear()
+            val before = HomeCache.items.size
             HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
+            // a focused Home ran out of what's close to you: say so, Discover is the way further
+            if (more && HomeCache.items.size == before && app.store.settings.value.homeFocused && !app.discover && !app.newToYou)
+                app.toast(tr("That's everything close to what you watch. Discover has more"))
             HomeCache.at = Sys.nowMs()
             if (!more && !app.discover && !app.newToYou) app.saveHomeSnap(HomeCache.items.toList())
         } catch (e: Exception) {
@@ -169,7 +173,14 @@ fun HomeScreen(app: AppState) {
                 else if (app.newToYou) Text(tr("Only channels you aren't subscribed to, and nothing you've watched."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                else ResumeCard(app)
+                else {
+                    if (app.store.settings.state.collectAsState().value.homeFocused) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Focused: only what's close to what you watch"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { HomeCtl.show(1) }) { Text(tr("Discover")) }
+                    }
+                    ResumeCard(app)
+                }
                 NearbyBanner(app)
             },
         )

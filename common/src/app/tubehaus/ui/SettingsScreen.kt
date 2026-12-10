@@ -415,6 +415,10 @@ private fun SettingsRows(
         if (android) r.row("display", tr("Hide system bars")) {
             Toggle(tr("Hide system bars"), tr("Hide the status and navigation bars everywhere. Swipe from the edge to see them."), s.hideBars) { b -> set { it.copy(hideBars = b) } }
         }
+        if (app.platform.touch && app.platform.name != "ios") r.row("display", tr("Tab bar") + " navigation bottom material floating") {
+            Choice(tr("Tab bar"), tr(if (s.phoneBar == "m3") "Material" else "Floating"),
+                listOf("" to tr("Floating"), "m3" to tr("Material"))) { c -> set { it.copy(phoneBar = c) } }
+        }
         r.row("display", tr("Beside the video") + tr("Comments") + tr("Up next")) {
             Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
                 listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
@@ -449,7 +453,6 @@ private fun SettingsRows(
             SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
         }
         // ------------------------------------------------------------------ player
-        val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
             androidx.compose.foundation.layout.Column {
             Toggle(tr("Pause when leaving the video page"), tr("No mini player: the video pauses"), s.leaveVideo == 1) { b -> set { it.copy(leaveVideo = if (b) 1 else 0) } }
@@ -459,8 +462,14 @@ private fun SettingsRows(
         r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
             SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
         }
+        // the speeds the player offers (#367): its slider and chips, on a TV its list (with a speed set before, too)
+        if (app.platform.touch) r.row("player", tr("Full screen picture") + " fit fill stretch zoom aspect") {
+            Choice(tr("Full screen picture"), tr(FITS.firstOrNull { it.first == s.fitDefault }?.second ?: "Best fit"), FITS.map { it.first to tr(it.second) }) { c -> set { it.copy(fitDefault = c) } }
+        }
         r.row("player", tr("Default speed") + " speed") {
-            Choice(tr("Default speed"), if (s.speed == 1f) tr("Normal") else "${s.speed}x", speeds.map { "$it" to if (it == 1f) tr("Normal") else "${it}x" }) { c -> set { it.copy(speed = c.toFloat()) } }
+            val now = if (s.speed == 1f) tr("Normal") else speedText(s.speed)
+            if (app.platform.tv) Choice(tr("Default speed"), now, (SPEEDS + s.speed).distinct().sorted().map { "$it" to if (it == 1f) tr("Normal") else speedText(it) }) { c -> set { it.copy(speed = c.toFloat()) } }
+            else SItem(tr("Default speed"), now) { dialog = "speed" }
         }
         r.row("player", tr("Remember the speed for each channel") + " speed") {
             Toggle(tr("Remember the speed for each channel"), tr("A speed you pick while watching is kept for that channel's videos"), s.speedPerChannel) { b -> set { it.copy(speedPerChannel = b) } }
@@ -556,6 +565,9 @@ private fun SettingsRows(
         if (android) r.row("player", tr("Background play")) {
             Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
         }
+        if (android && !app.platform.tv) r.row("player", tr("Picture in picture when leaving the app") + " pip floating window small") {
+            Toggle(tr("Picture in picture when leaving the app"), tr("Off: leaving the app doesn't make the video a small window"), s.pipOnLeave) { b -> set { it.copy(pipOnLeave = b) } }
+        }
         if (android && !app.platform.tv) r.row("player", tr("Keep playing after swiping the app away") + " background recent close") {
             Toggle(tr("Keep playing after swiping the app away"), tr("Off: swiping TubeHaus away from recent apps stops the video and closes it"), s.playAfterSwipe) { b -> set { it.copy(playAfterSwipe = b) } }
         }
@@ -602,6 +614,11 @@ private fun SettingsRows(
         r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
         if (android && !app.platform.tv) r.row("quality", tr("Quality on mobile data")) {
             Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
+        }
+        // which wins when the limit allows a bigger picture at 30 fps or a smaller one at 60 (#411)
+        r.row("quality", tr("Frame rate") + " fps 60 smooth") {
+            val opts = listOf("" to tr("Automatic"), "res" to tr("Resolution first, 60 fps at the same size"), "fps" to tr("60 fps first, then the highest resolution"))
+            Choice(tr("Frame rate"), opts.firstOrNull { it.first == s.fpsPref }?.second ?: tr("Automatic"), opts) { c -> val was = s.fpsPref; set { it.copy(fpsPref = c) }; if (c != was) app.playback.settingsChanged(keepHeight = false) }
         }
         r.row("quality", tr("Video codec") + " codec h264 vp9 av1") {
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
@@ -698,6 +715,11 @@ private fun SettingsRows(
             if (RecSync.on(s)) SItem(tr("Your interests"), tr("Your server learns them from what you watch on all your devices")) { app.go(Screen.Learned) }
             else SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
         }
+        r.row("home", tr("Focused Home") + " focused narrow diversity explore") {
+            Toggle(tr("Focused Home"), tr("Only videos close to what you watch and subscribe to: no starter topics or exploring. Discover still has the rest"), s.homeFocused) { b ->
+                set { it.copy(homeFocused = b) }; app.rec.clearCache(); HomeCtl.changed()
+            }
+        }
         r.row("home", tr("Continue watching on Home") + " resume continue left off") {
             Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
         }
@@ -753,6 +775,25 @@ private fun SettingsRows(
         }
         r.row("integrations", tr("Show dislikes") + " Return YouTube Dislike") {
             Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
+        }
+        // your own AI, asked about a video from its transcript (#314)
+        r.group("integrations", tr("AI assistant"))
+        r.row("integrations", tr("AI assistant") + " ai llm openai ollama gemini chatgpt summary summarize ask") {
+            var url by remember { mutableStateOf(s.aiUrl) }
+            var key by remember { mutableStateOf(s.aiKey) }
+            var model by remember { mutableStateOf(s.aiModel) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("AI assistant"), style = MaterialTheme.typography.bodyLarge)
+                Text(tr("Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true, label = { Text(tr("Address")) }, placeholder = { Text("https://api.openai.com/v1") })
+                OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true, label = { Text(tr("API key (if it needs one)")) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true, label = { Text(tr("Model")) }, placeholder = { Text("gpt-4o-mini, gemini-2.5-flash, llama3.2…") })
+            }
         }
         // extensions: tools fetched only when asked, from their own makers (on a computer: yt-dlp)
         if (YtDlpExt.available(app)) {
@@ -947,6 +988,11 @@ private fun SettingsRows(
             text = {
                 // the files Takeout makes (YouTube and YouTube Music), with the English names; in other languages they're named alike
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    // the whole Takeout at once, each file known by its folder (Discord)
+                    if (app.platform.canOpenFolderFiles) Column(Modifier.fillMaxWidth().clickable { dialog = null; importTakeoutFolder(app) }.padding(vertical = 10.dp)) {
+                        Text(tr("Whole Takeout folder"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Pick the Takeout folder: subscriptions, history and playlists in it all come in"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     for ((kind, label, file) in listOf(
                         Triple("subs", tr("Subscriptions"), "subscriptions.csv"),
                         Triple("history", tr("History"), "watch-history.html / .json"),
@@ -965,6 +1011,12 @@ private fun SettingsRows(
             confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
         )
         "server" -> ServerDialog(app) { dialog = null }
+        "speed" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Default speed")) },
+            text = { Column { SpeedPicker(s.speed) { x -> set { it.copy(speed = x) } } } },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Done")) } },
+        )
         "clear" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Clear all watch history?")) },

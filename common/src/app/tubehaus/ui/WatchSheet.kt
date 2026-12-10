@@ -87,7 +87,11 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(d)
     val full by remember { androidx.compose.runtime.derivedStateOf { f.value < 0.02f } }
     val mini by remember { androidx.compose.runtime.derivedStateOf { f.value > 0.98f } }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val edgeBack = app.platform.name == "ios" && expanded && !app.fullscreen
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (edgeBack) Modifier.edgeSwipe({ held = true; scope.launch { f.snapTo(it) } }) { go ->
+        held = false
+        if (go) app.back(hooks = false) else scope.launch { f.animateTo(0f, settle) }
+    } else Modifier)) {
         val w = constraints.maxWidth.toFloat()
         val miniH = with(d) { MINI_H.toPx() }
         val miniW = miniH * 16f / 9f
@@ -199,9 +203,10 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                 }
                 IconButton(onClick = { pb.close() }) { Icon(Sym.Close.fill, tr("Close")) }
             }
-            if (st.durationMs > 0) Box(Modifier.fillMaxWidth().height(2.dp).background(c.outlineVariant)) {
+            // fills from the left in every language, as the seek bar (#390)
+            if (st.durationMs > 0) TimeLtr { Box(Modifier.fillMaxWidth().height(2.dp).background(c.outlineVariant)) {
                 Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(Red))
-            }
+            } }
         }
         // the video: its size and place for this frame, worked out while laying out (nothing recomposes)
         val box = Modifier.layout { m, _ ->

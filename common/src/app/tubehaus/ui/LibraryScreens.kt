@@ -53,6 +53,12 @@ import androidx.compose.material3.HorizontalDivider
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.launch
@@ -688,7 +694,7 @@ fun LocalListScreen(app: AppState, key: String) {
             }
         }
     // moving by hand only makes sense in your own order with the whole list showing
-    val movable = pl != null && sort == 0 && q.isEmpty()
+    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty()
     val total = all.sumOf { it.lengthSec.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val line = tr("{n} videos").replace("{n}", "${items.size}") + if (total > 0) " · " + duration(total) else ""
     val canSave = LocalPlatform.current.canDownload
@@ -760,8 +766,14 @@ fun LocalListScreen(app: AppState, key: String) {
                 if (movable && i > 0) add(tr("Move up") to { app.store.movePlaylistItem(key, i, i - 1) })
                 if (movable && i < videos.size - 1) add(tr("Move down") to { app.store.movePlaylistItem(key, i, i + 1) })
             }
-            // the list from here: the whole of it in the watch page's box (the ones above too), under its name
-            VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
+            // swiped aside it leaves the list; the handle at the end drags it to another place (Discord)
+            ListRow(movable && videos.size > 1, i, onRemove = if (key == "likes") null else ({
+                app.store.setInList(key, v, false)
+                if (key == "wl") app.toast(tr("Removed from Watch later"))
+            }), onMove = { to -> app.store.movePlaylistItem(key, i, to.coerceIn(0, videos.lastIndex)) }) {
+                // the list from here: the whole of it in the watch page's box (the ones above too), under its name
+                VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
+            }
         }
     } }
     if (rename && pl != null) NameDialog(tr("Rename playlist"), pl.title, { rename = false }) { app.store.renamePlaylist(key, it) }
@@ -785,6 +797,41 @@ fun LocalListScreen(app: AppState, key: String) {
         confirmButton = { TextButton(onClick = { clean = false; watched.forEach { app.store.setInList(key, it, false) } }) { Text(tr("Remove")) } },
         dismissButton = { TextButton(onClick = { clean = false }) { Text(tr("Cancel")) } },
     )
+}
+
+/** a row of one of your lists: swiped sideways (on a touch screen) it's taken out; with [movable], a handle at its
+ *  end drags it up or down to another place */
+@Composable
+private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: (Int) -> Unit, row: @Composable () -> Unit) {
+    val touch = LocalPlatform.current.touch
+    var dx by remember { mutableStateOf(0f) }
+    var dy by remember { mutableStateOf(0f) }
+    var w by remember { mutableStateOf(1) }
+    var h by remember { mutableStateOf(1) }
+    val c = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().onSizeChanged { w = it.width.coerceAtLeast(1); h = it.height.coerceAtLeast(1) }
+        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy }) {
+        if (dx != 0f) Box(Modifier.matchParentSize().background(c.errorContainer), contentAlignment = if (dx > 0) Alignment.CenterStart else Alignment.CenterEnd) {
+            Icon(Sym.Close.outline, null, Modifier.padding(horizontal = 24.dp), tint = c.onErrorContainer)
+        }
+        Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx }.background(c.background)
+            .then(if (touch && onRemove != null) Modifier.pointerInput(at) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { if (kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
+                    onDragCancel = { dx = 0f },
+                ) { ch, d -> ch.consume(); dx += d }
+            } else Modifier),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { row() }
+            if (movable) Icon(Sym.DragHandle.outline, tr("Move up") + " / " + tr("Move down"), tint = c.onSurfaceVariant,
+                modifier = Modifier.size(44.dp).padding(10.dp).pointerInput(at) {
+                    detectVerticalDragGestures(
+                        onDragEnd = { val to = at + kotlin.math.round(dy / h).toInt(); dy = 0f; if (to != at) onMove(to) },
+                        onDragCancel = { dy = 0f },
+                    ) { ch, d -> ch.consume(); dy += d }
+                })
+        }
+    }
 }
 
 /** Ticks the groups a channel is in; a new group can be made right here. */
@@ -885,9 +932,19 @@ fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
 /** files picked to import, read but not added yet: [from] their names, [lines] what they hold; [answer] adds them or not */
 class ImportAsk(val from: String, val lines: List<String>, val answer: (Boolean) -> Unit)
 
+/** a whole Google Takeout folder at once: every file in it that TubeHaus can use, each known by the folder it sits in */
+fun importTakeoutFolder(app: AppState) = app.platform.openFolderFiles { files ->
+    if (files.isEmpty()) return@openFolderFiles
+    importRead(app, files, "folder") {}
+}
+
 private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
-    app.platform.openTextFiles { files ->
-        if (files.isEmpty()) return@openTextFiles done(false)
+    app.platform.openTextFiles { files -> importRead(app, files, takeout, done) }
+}
+
+private fun importRead(app: AppState, files: List<Pair<String, String>>, takeout: String?, done: (Boolean) -> Unit) {
+    run {
+        if (files.isEmpty()) return done(false)
         // read and merged away from the screen's thread: a big watch history (20,000 entries) froze the app
         // until Android closed it
         app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -898,7 +955,11 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
         for ((name, text) in files) {
             // a taste profile someone exported lands next to the other profiles
             if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
-            val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
+            val p = when (takeout) {
+                null -> Transfer.parse(text, name)
+                "folder" -> Transfer.takeoutFile(name, text)
+                else -> Transfer.takeout(takeout, text, name)
+            }
             if (p.videosNotSubs) videosNotSubs = true
             if (p.format == null || p.empty) continue
             found += name to p
@@ -924,7 +985,7 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
             },
             all.sumOf { it.songs.size }.takeIf { it > 0 }?.let { tr("Songs") + ": " + n(it) },
         )
-        val from = found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
+        val from = if (takeout == "folder") "Google Takeout" else found.joinToString(", ") { it.first.substringAfterLast('/').substringAfterLast('\\') }
         app.importAsk = ImportAsk(from, lines) { yes ->
             app.importAsk = null
             if (!yes) return@ImportAsk done(profile)

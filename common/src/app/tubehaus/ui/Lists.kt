@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -92,6 +93,7 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var started = false
+    private var empty = 0
 
     suspend fun load() {
         if (loading) return
@@ -112,11 +114,21 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
             val p = more(t)
             val have = items.map(::idOf).toHashSet()
             items.addAll(p.items.filter { idOf(it) !in have })
-            next = p.next.takeIf { it != t && p.items.isNotEmpty() }
+            // a page with nothing on it but the way on (YouTube's comments do this now and then) doesn't end the
+            // list; three in a row do, so a list that only ever answers with empty pages can't go round forever
+            empty = if (p.items.isEmpty()) empty + 1 else 0
+            next = p.next.takeIf { it != t && empty < 3 }
         } catch (e: Exception) {
-            next = null
+            // the list ends here, but the page can be asked for again ([retry])
+            failed = t; next = null
         } finally { loading = false }
     }
+
+    /** the next page's token when asking for it failed: a list can offer to try again */
+    var failed by mutableStateOf<String?>(null)
+        private set
+
+    fun retry() { failed?.let { next = it; failed = null } }
 }
 
 @Composable
@@ -124,6 +136,24 @@ fun <T> rememberPager(key: Any?, first: suspend () -> Page<T>, more: suspend (St
     val p = remember(key) { Pager(first, more) }
     LaunchedEffect(key) { if (!p.started) p.load() }
     return p
+}
+
+/** [rememberPager], kept in [kept] past the page: Back to it shows what was loaded, not a new first page */
+@Composable
+fun <T> rememberKeptPager(kept: MutableMap<Any, Any>, key: Any, first: suspend () -> Page<T>, more: suspend (String) -> Page<T>): Pager<T> {
+    @Suppress("UNCHECKED_CAST")
+    val p = remember(key) { (kept[key] as? Pager<T>) ?: Pager(first, more).also { kept[key] = it } }
+    LaunchedEffect(key) { if (!p.started) p.load() }
+    return p
+}
+
+/** a grid's scroll kept in [kept] under [key] (as [rememberKeptPager]) */
+@Composable
+fun rememberKeptGridState(kept: MutableMap<Any, Any>, key: Any): LazyGridState {
+    val at = kept["scroll" to key] as? Pair<*, *>
+    val st = remember(key) { LazyGridState((at?.first as? Int) ?: 0, (at?.second as? Int) ?: 0) }
+    DisposableEffect(st) { onDispose { kept["scroll" to key] = st.firstVisibleItemIndex to st.firstVisibleItemScrollOffset } }
+    return st
 }
 
 /** A responsive list of items: one column on a phone, a grid of cards on a wide window. */
@@ -192,7 +222,8 @@ fun ItemGrid(
         columns = if (big) GridCells.Fixed(1) else if (rows) GridCells.Adaptive(560.dp) else if (tv) GridCells.Fixed(4)
             else if (look == 3 && !app.desk) GridCells.Adaptive(330.dp) else if (LocalMid.current) GridCells.Adaptive(280.dp) else GridCells.Adaptive(320.dp),
         state = state,
-        modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize(),
+        // a computer: a scroll bar to drag, for those who'd rather not wheel (#371)
+        modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize().let { if (!app.platform.touch && !tv) it.scrollBar(state) else it },
         horizontalArrangement = Arrangement.spacedBy(if (app.desk && !rows) 16.dp else if (LocalCompact.current || look == 3) 0.dp else if (tv) 22.dp else 20.dp),
         contentPadding = PaddingValues(horizontal = if (LocalCompact.current) 0.dp else if (tv) TV_EDGE else 24.dp, vertical = if (tv) 16.dp else 8.dp),
     ) {
@@ -217,7 +248,7 @@ fun ItemGrid(
             }
         }
         itemsIndexed(list.take(cut), key = { _, it -> it.id }, contentType = { _, it -> kindOf(it) }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i, it) }
-        if (shelf != null && list.isNotEmpty()) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
+        if (shelf != null && (list.isNotEmpty() || shelfAt == 0)) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
         itemsIndexed(list.drop(cut), key = { _, it -> it.id }, contentType = { _, it -> kindOf(it) }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i + cut, it) }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }, contentType = "busy") { Busy() }
     }

@@ -99,7 +99,7 @@ private fun tvTabs(app: AppState): List<TvTab> {
         add(TvTab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions))
         add(TvTab(Screen.Library, tr("Library"), Sym.VideoLibrary))
         if (!calm) {
-            add(TvTab(Screen.Music, tr("Music"), Sym.Music))
+            if (!app.store.settings.value.hideMusicTab) add(TvTab(Screen.Music, tr("Music"), Sym.Music))
             add(TvTab(Screen.Topic("Live"), tr("Live"), Sym.LiveTv))
             add(TvTab(Screen.Topic("Gaming"), tr("Gaming"), Sym.Gaming))
             add(TvTab(Screen.Topic("News"), tr("News"), Sym.News))

@@ -141,9 +141,14 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
         if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
         items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
         if (pager.next != null) item("more") {
-            // reaching the end asks for the next page
-            LaunchedEffect(pager.items.size) { pager.loadMore() }
+            // reaching the end asks for the next page (again after a page that brought nothing new)
+            LaunchedEffect(pager.items.size, pager.next) { pager.loadMore() }
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+        } else if (pager.failed != null) item("retry") {
+            // a page that didn't load doesn't end the comments: tap for it again
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { pager.retry() }) { Text(tr("Try again")) }
+            }
         }
     }
 }
@@ -170,7 +175,7 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     }
     // reaching the end asks for the next page: on the app's scope, so scrolling away doesn't end the list
     if (pages?.next != null) item("relatedmore") {
-        LaunchedEffect(pages.items.size) { app.scope.launch { pages.loadMore() } }
+        LaunchedEffect(pages.items.size, pages.next) { app.scope.launch { pages.loadMore() } }
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
     }
 }
@@ -473,84 +478,6 @@ internal fun Modifier.wheelLatch(latch: WheelLatch) = pointerInput(latch) {
             }
         }
     }
-}
-
-/** the strip at a list's right edge that [scrollBar] uses: the rows leave it free */
-private val BAR_ROOM = 14.dp
-
-/** the bar's thumb, in px of the list's own height; null when the whole list fits */
-private class Bar(val top: Float, val h: Float, val view: Float, val ratio: Float)
-
-/** where the thumb is: the rows' height is taken from the ones on screen, the ends from whether the list can still go */
-private fun LazyListState.bar(height: Float, minThumb: Float): Bar? {
-    val info = layoutInfo
-    val vis = info.visibleItemsInfo
-    if (vis.isEmpty() || info.totalItemsCount == 0 || height <= 0f) return null
-    val avg = vis.sumOf { it.size }.toFloat() / vis.size
-    val total = avg * info.totalItemsCount
-    if (total <= height + 1f || !canScrollForward && !canScrollBackward) return null
-    val maxScroll = total - height
-    val h = (height * height / total).coerceIn(minOf(minThumb, height), height)
-    val top = when {
-        !canScrollBackward -> 0f
-        !canScrollForward -> height - h
-        else -> ((firstVisibleItemIndex * avg + firstVisibleItemScrollOffset) / maxScroll).coerceIn(0f, 1f) * (height - h)
-    }
-    return Bar(top, h, height, maxScroll / (height - h).coerceAtLeast(1f))
-}
-
-/**
- * A scroll bar at the list's right edge, as YouTube's list box has: where you are in the list and how much of it
- * shows. Drag the thumb, or click above or below it to go a screen up or down. Drawn here rather than with
- * Compose's VerticalScrollbar, which only the desktop has (this code is the phone's too). It sits on the list
- * itself, in the strip the rows leave free ([BAR_ROOM]), so the wheel over it still reaches the list.
- */
-@Composable
-private fun Modifier.scrollBar(state: LazyListState): Modifier {
-    val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
-    var hover by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf(false) }
-    return this
-        .pointerInput(state) {
-            awaitPointerEventScope {
-                while (true) {
-                    val e = awaitPointerEvent(PointerEventPass.Initial)
-                    val x = e.changes.firstOrNull()?.position?.x ?: continue
-                    hover = e.type != PointerEventType.Exit && x >= size.width - BAR_ROOM.toPx()
-                }
-            }
-        }
-        .pointerInput(state) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (down.position.x < size.width - BAR_ROOM.toPx()) return@awaitEachGesture
-                val b = state.bar(size.height.toFloat(), 32.dp.toPx()) ?: return@awaitEachGesture
-                down.consume()
-                val onThumb = down.position.y in b.top..(b.top + b.h)
-                // beside the thumb: a screen toward the click
-                if (!onThumb) scope.launch { state.scrollBy(if (down.position.y < b.top) -b.view * 0.9f else b.view * 0.9f) }
-                dragging = onThumb
-                var last = down.position.y
-                while (true) {
-                    val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                    ch.consume()
-                    if (!ch.pressed) break
-                    val dy = ch.position.y - last
-                    last = ch.position.y
-                    if (onThumb && dy != 0f) state.bar(size.height.toFloat(), 32.dp.toPx())?.let { state.dispatchRawDelta(dy * it.ratio) }
-                }
-                dragging = false
-            }
-        }
-        .drawWithContent {
-            drawContent()
-            val b = state.bar(size.height, 32.dp.toPx()) ?: return@drawWithContent
-            val wide = hover || dragging
-            val w = (if (wide) 8.dp else 6.dp).toPx()
-            drawRoundRect(c.onSurface.copy(alpha = if (wide) 0.5f else 0.3f),
-                topLeft = Offset(size.width - w - 3.dp.toPx(), b.top), size = Size(w, b.h), cornerRadius = CornerRadius(w / 2))
-        }
 }
 
 // ---------------------------------------------------------------- the neon frame round the video playing

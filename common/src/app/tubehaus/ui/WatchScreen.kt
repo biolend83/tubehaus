@@ -3,6 +3,7 @@ package app.tubehaus.ui
 import app.tubehaus.engine.Dislikes
 import app.tubehaus.engine.Details
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
@@ -115,8 +116,9 @@ fun WatchScreen(app: AppState) {
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
-        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it
-        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated
+        // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it,
+        // and with Settings' "Beside the video: Comments" they're a tab there, shown first (Discord: it did nothing here)
+        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated && set.sideTab != "comments"
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -152,7 +154,10 @@ fun WatchScreen(app: AppState) {
                     val sorts = pb.details?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
                     var sorted by remember(token) { mutableStateOf(token) }
                     val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+                    // a scroll bar on each of the two columns (#371)
+                    val mainList = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LazyColumn(Modifier.weight(1f).let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
+                        contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
                         // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
                         // with the player's buttons below the bottom edge (#327)
                         if (!theater) item { Box(Modifier.clip(Round(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
@@ -173,16 +178,24 @@ fun WatchScreen(app: AppState) {
                             if (cp.items.isEmpty() && cp.loading) items(4) { BoneComment() }
                             if (cp.items.isEmpty() && cp.started && !cp.loading) item { Empty(tr("No comments")) }
                             items(cp.items, key = { "c" + it.id }) { CommentView(app, it) }
+                            // keyed on the token too: a page that brought nothing new still asks for the one after (Discord: the
+                            // comments stopped early); a page that failed offers to try again instead of ending them
                             if (cp.next != null) item("cmore") {
-                                LaunchedEffect(cp.items.size) { cp.loadMore() }
+                                LaunchedEffect(cp.items.size, cp.next) { cp.loadMore() }
                                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                            } else if (cp.failed != null) item("cretry") {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    TextButton(onClick = { cp.retry() }) { Text(tr("Try again")) }
+                                }
                             }
                         }
                     }
                 }
                 val tabs = buildList {
                     if (hasRelated) add("next" to tr("Up next"))
-                    if (token != null && !deskComments) add("comments" to tr("Comments"))
+                    // with the count, as the phone's panel has it (Discord: a tablet never showed it)
+                    if (token != null && !deskComments) add("comments" to (pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty()
+                        .takeIf { it.isNotEmpty() && !set.calm }?.let { tr("Comments") + " " + it } ?: tr("Comments")))
                     if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it
@@ -200,7 +213,12 @@ fun WatchScreen(app: AppState) {
                             shown == "comments" && token != null -> Comments(app, token)
                             shown == "details" -> LazyColumn(Modifier.fillMaxSize()) { item { Info(app, v) } }
                             shown == "transcript" -> TranscriptPanel(app, if (tabs.size == 1) ({ transcriptOpen = false }) else null)
-                            else -> LazyColumn(Modifier.fillMaxSize()) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                            else -> {
+                                val sideList = androidx.compose.foundation.lazy.rememberLazyListState()
+                                val bar = !app.platform.touch
+                                LazyColumn(Modifier.fillMaxSize().let { if (bar) it.scrollBar(sideList) else it }, state = sideList,
+                                    contentPadding = PaddingValues(end = if (bar) BAR_ROOM else 0.dp)) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                            }
                         }
                     }
                 }

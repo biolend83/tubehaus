@@ -1,7 +1,6 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.YouTube
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.layout
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
@@ -234,9 +233,9 @@ private val CAPTION_LANGS = (LANGS + listOf(
 
 private fun langName(code: String) = CAPTION_LANGS.firstOrNull { it.first == code }?.second ?: code
 
-private val FITS = listOf("fit" to "Best fit", "zoom" to "Zoom to fill", "stretch" to "Stretch to fill", "16:9" to "16:9", "4:3" to "4:3")
+internal val FITS = listOf("fit" to "Best fit", "zoom" to "Zoom to fill", "stretch" to "Stretch to fill", "16:9" to "16:9", "4:3" to "4:3")
 
-private fun fitKey(pb: Playback) = when {
+internal fun fitKey(pb: Playback) = when {
     pb.aspect > 0f -> if (pb.aspect > 1.5f) "16:9" else "4:3"
     pb.stretch -> "stretch"
     pb.fillScreen -> "zoom"
@@ -246,7 +245,8 @@ private fun fitKey(pb: Playback) = when {
 @Composable
 private fun fitName(pb: Playback) = tr(FITS.first { it.first == fitKey(pb) }.second)
 
-private fun setFit(pb: Playback, key: String) {
+internal fun setFit(pb: Playback, key: String, remember: Boolean = true) {
+    if (remember) pb.video?.id?.let { pb.fitFor = it to key }
     pb.fillScreen = key == "zoom"
     pb.stretch = key == "stretch"
     pb.aspect = when (key) { "16:9" -> 16f / 9f; "4:3" -> 4f / 3f; else -> 0f }
@@ -301,11 +301,22 @@ private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose
 private fun SheetRow(icon: ImageVector, label: String, value: String, onClick: () -> Unit) {
     SheetLine(onClick) { focused ->
         Icon(icon, null, tint = if (LocalSegmented.current && !focused) accent else androidx.compose.material3.LocalContentColor.current)
-        Text(label, Modifier.weight(1f).padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
-        // the value stays on one line and gives way first (a long audio track name squeezed the label, #70)
-        Text(value, Modifier.padding(start = 12.dp).widthIn(max = 170.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (focused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
+        // the label keeps its width; the value sits at the end or, when both don't fit, goes under it
+        // (a long audio track name squeezed the label, #70; the computer's narrow menu cut it to "Qual")
+        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f).padding(start = 20.dp), horizontalArrangement = APART,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value.isNotEmpty()) Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (focused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+}
+
+/** label and value at the two ends, at least 12 dp apart (a value on a line of its own starts under the label) */
+private val APART = object : Arrangement.Horizontal {
+    override val spacing = 12.dp
+    override fun androidx.compose.ui.unit.Density.arrange(totalSize: Int, sizes: IntArray, layoutDirection: androidx.compose.ui.unit.LayoutDirection, outPositions: IntArray) =
+        with(Arrangement.SpaceBetween) { arrange(totalSize, sizes, layoutDirection, outPositions) }
 }
 
 @Composable
@@ -327,6 +338,7 @@ internal fun methodName(m: String): String = when (m) {
     "KIDS", "ANDROID_KIDS" -> "YouTube Kids"
     "SABR", "WEB_SABR" -> "SABR (web)"
     "TV", "TVHTML5" -> "TV"
+    "SERVER", "server", "server-kept", "server-kept-webm" -> tr("TubeHaus server")
     else -> m
 }
 

@@ -77,6 +77,7 @@ import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
+import app.tubehaus.engine.shownTitle
 import app.tubehaus.rec.Learn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -181,7 +182,7 @@ fun ShortsScreen(app: AppState) {
                 if (current?.id != v.id) return@collect
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
-                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = s.title, artist = s.author, artwork = v.thumb))
+                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
@@ -424,7 +425,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                                 .padding(horizontal = 14.dp, vertical = 7.dp))
                     }
                 }
-                Text(s?.title?.ifEmpty { null } ?: v.title, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
+                Text(shownTitle(info?.title, v.title, s?.title ?: ""), color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
                     maxLines = if (more) 6 else 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 10.dp).clickable(interactionSource = null, indication = null) { more = !more })
                 val views = info?.viewsText?.ifEmpty { null } ?: v.viewsText

@@ -260,6 +260,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val serverCast by lazy { ServerCast(this) }
     /** the player in use: this device's own, or a TV's while casting */
     val player by lazy { SwitchPlayer(platform.player, scope) }
+    /** the speed < and >, the wheel over the speed button and its click last asked for, while the player catches up to it */
+    internal var speedAsk: SpeedAsk? = null
     val casting by lazy { Casting(this) }
     val playback = Playback(this)
     /** videos saved to watch without internet */
@@ -267,10 +269,20 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val snackbar = SnackbarHostState()
 
     var fullscreen by mutableStateOf(false)
-    /** the last search as it was left (its filters, results and scroll), for when Back returns to it */
-    internal var lastSearch: SearchMemo? = null
+    /** each search as it was left (its filters, results and scroll), by its words, for when Back returns to it:
+     *  a new search is a page of its own, so Back goes to the one before (Discord: as YouTube does) */
+    internal val searchMemos = object : LinkedHashMap<String, SearchMemo>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchMemo>?) = size > 8
+    }
     /** counts searches made (not Back to one): a search made again, the same words or not, starts fresh at the top */
     internal var searchRun by mutableStateOf(0)
+    /** the top bar searched the words the search page already shows: that page starts them again */
+    internal var searchAgain by mutableStateOf<Pair<String, Int>?>(null)
+    /** a channel tab's loaded videos and where it was scrolled, for Back from a video opened there (Discord: it started
+     *  over at the top); a channel opened anew starts fresh */
+    internal val keptPages = object : LinkedHashMap<Any, Any>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Any>?) = size > 24
+    }
     /** the sound's pitch in semitones (Speed page), for this session */
     var pitch by mutableStateOf(0f)
     /** Android picture-in-picture: only the video is drawn */
@@ -319,7 +331,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     fun go(s: Screen) {
         ahead.clear()
         // a channel opened anew starts on its first tab
-        if (s is Screen.Channel) channelTabs.remove(s.id)
+        if (s is Screen.Channel) { channelTabs.remove(s.id); keptPages.keys.removeAll { k -> ((k as? Pair<*, *>)?.second as? Triple<*, *, *> ?: k as? Triple<*, *, *>)?.first == s.id } }
         if (s in TABS) {
             if (stack.size == 1 && stack[0] == s) { reselect++; return }
             lastMove = 0
@@ -415,6 +427,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             if (current != Screen.Shorts) stack.add(Screen.Shorts)
             return
         }
+        // the video already playing (the mini player's): its page opens where it is, not from the start (Discord, as YouTube)
+        if (playback.video?.id == v.id && !playback.music && playback.stream?.id == v.id) { go(Screen.Watch(v.id)); return }
         playback.open(v, queue, title = title, before = before)
         go(Screen.Watch(v.id))
     }

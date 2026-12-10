@@ -105,7 +105,7 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
         }
         return
     }
-    if (!store.settings.value.historyOff) {
+    if (!store.noHistory) {
         Learn.searched(store, t)
         store.settings.update { s -> s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30)) }
     }
@@ -114,7 +114,11 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
 
 private fun AppState.openSearch(t: String) {
     searchRun++
-    if (current is Screen.Search) stack[stack.size - 1] = Screen.Search(t) else go(Screen.Search(t))
+    val cur = current
+    if (!(cur is Screen.Search && cur.query == t)) searchMemos.remove(t)
+    // other words than the page shows: a page of their own, so Back returns to the last results
+    if (cur is Screen.Search && (cur.query.isEmpty() || cur.query == t)) { searchAgain = t to searchRun; stack[stack.size - 1] = Screen.Search(t) }
+    else go(Screen.Search(t))
 }
 
 /**
@@ -244,6 +248,7 @@ fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
 @Composable
 internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab>, modifier: Modifier = Modifier) {
     val lib by app.store.lib.state.collectAsState()
+    val set by app.store.settings.state.collectAsState()
     val c = MaterialTheme.colorScheme
     var allSubs by remember { mutableStateOf(false) }
     Column(modifier.width(GUIDE_WIDTH).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp)) {
@@ -256,13 +261,16 @@ internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab
             }
             GuideItem(if (sel) t.on else t.off, t.label, sel) { app.go(t.screen) }
         }
-        // Music's own pages, which a phone opens up from its Music tab (subTabs): here always in reach
-        GuideLine()
-        GuideHeading(tr("Music"), false) { app.go(Screen.Music) }
-        GuideItem(if (cur == Screen.Music) Sym.Home.fill else Sym.Home.outline, tr("Music home"), cur == Screen.Music) { app.go(Screen.Music) }
-        GuideItem(Sym.Search.outline, tr("Search music"), cur == Screen.MusicSearch) { app.go(Screen.MusicSearch) }
-        GuideItem(if (cur == Screen.MusicLibrary) Sym.QueueMusic.fill else Sym.QueueMusic.outline, tr("Songs and playlists"), cur == Screen.MusicLibrary) { app.go(Screen.MusicLibrary) }
-        if (app.playback.song != null) GuideItem(Sym.Album.outline, tr("Now playing"), cur == Screen.NowPlaying) { app.go(Screen.NowPlaying) }
+        // Music's own pages, which a phone opens up from its Music tab (subTabs): here always in reach, unless
+        // the Music tab is switched off (Settings, or kids mode), as on a phone (#372)
+        if (!set.hideMusicTab) {
+            GuideLine()
+            GuideHeading(tr("Music"), false) { app.go(Screen.Music) }
+            GuideItem(if (cur == Screen.Music) Sym.Home.fill else Sym.Home.outline, tr("Music home"), cur == Screen.Music) { app.go(Screen.Music) }
+            GuideItem(Sym.Search.outline, tr("Search music"), cur == Screen.MusicSearch) { app.go(Screen.MusicSearch) }
+            GuideItem(if (cur == Screen.MusicLibrary) Sym.QueueMusic.fill else Sym.QueueMusic.outline, tr("Songs and playlists"), cur == Screen.MusicLibrary) { app.go(Screen.MusicLibrary) }
+            if (app.playback.song != null) GuideItem(Sym.Album.outline, tr("Now playing"), cur == Screen.NowPlaying) { app.go(Screen.NowPlaying) }
+        }
         GuideLine()
         GuideHeading(tr("Your page"), cur == Screen.Library) { app.go(Screen.Library) }
         GuideItem(Sym.History.outline, tr("History"), cur == Screen.History) { app.go(Screen.History) }

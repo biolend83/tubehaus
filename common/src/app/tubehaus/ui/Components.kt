@@ -26,8 +26,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.focus.focusProperties
@@ -95,6 +97,9 @@ fun Modifier.tvClickable(shape: Shape = Round(12.dp), onLongClick: (() -> Unit)?
     if (!LocalPlatform.current.tv) {
         val touch = remember { MutableInteractionSource() }
         val pressed by touch.collectIsPressedAsState()
+        // a remote's arrows or a keyboard's Tab on the phone/tablet/computer layout: the card or button they reach is ringed (#358)
+        val focused by touch.collectIsFocusedAsState()
+        val ring = MaterialTheme.colorScheme.primary
         // let go: a button springs back (the web's buttons), a card settles
         val sink by animateFloatAsState(if (pressed) sink else 1f,
             if (pressed) tween(Motion.SHORT, easing = Motion.standard) else if (sink < 0.96f) spring(0.5f, Spring.StiffnessMedium) else tween(Motion.MEDIUM, easing = Motion.standard))
@@ -116,6 +121,10 @@ fun Modifier.tvClickable(shape: Shape = Round(12.dp), onLongClick: (() -> Unit)?
                 }
             }
             .drawBehind { if (shade > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), ink.copy(alpha = shade)) }
+            .drawWithContent {
+                drawContent()
+                if (focused) drawOutline(shape.createOutline(size, layoutDirection, this), ring, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+            }
             .combinedClickable(touch, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
     }
     // a remote's OK held down: the menu opens when it is let go, not while it is held. Opened while held,
@@ -245,6 +254,9 @@ internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
         val job = scope.launch {
             delay(HOVER_WAIT_MS)
             val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
+            // only a video that's there to watch: an upcoming stream or premiere (live, no length, no formats yet)
+            // left the preview player hanging, and with it the whole window (#362)
+            if (s.live || s.lengthSec <= 0 || s.video.isEmpty()) return@launch
             val set = app.store.settings.value
             pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
         }

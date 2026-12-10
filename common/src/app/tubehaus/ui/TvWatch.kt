@@ -323,7 +323,9 @@ fun TvWatch(app: AppState) {
                         }
                     },
                 )
-                Row(
+                // under the time bar as on the phone: left to right in every language, play first under the bar's
+                // start; the remote's left and right go by what is on screen, so they follow (#390)
+                TimeLtr { Row(
                     Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp)
                         .onPreviewKeyEvent { e ->
                             // down from the buttons opens the row of videos up next
@@ -350,7 +352,7 @@ fun TvWatch(app: AppState) {
                         }
                         // into one of your playlists (or a new one)
                         TvRoundButton(Sym.LibraryAdd.outline, tr("Save to playlist")) { pickList = true }
-                        if (pickList) PlaylistPicker(v, app) { pickList = false }
+                        if (pickList) AppDirection { PlaylistPicker(v, app) { pickList = false } }
                     }
                     val token = pb.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
                     if (token != null) TvRoundButton(Sym.Comment.outline, tr("Comments"), Modifier.focusRequester(commentsButton), on = comments) { settings = false; comments = !comments }
@@ -365,12 +367,15 @@ fun TvWatch(app: AppState) {
                         val subbed = cid in lib.subs
                         TvPill(tr(if (subbed) "Subscribed" else "Subscribe"), subbed) { app.store.subscribe(cid, name, pic, !subbed) }
                     }
-                }
+                } }
                 if (nextOpen && upNext.isNotEmpty()) {
                     Text(tr("Up next"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, top = 22.dp, bottom = 6.dp))
                     TvPinned(lead = 56.dp) {
                         LazyRow(
-                            Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false },
+                            Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false }
+                                // up: back to play/pause, wherever the card is; the row runs in the app's direction (its first card
+                                // on the right in Arabic) while the buttons run left to right, so straight up met Subscribe (#390)
+                                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) { runCatching { playFocus.requestFocus() }; true } else false },
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(start = 56.dp, end = 120.dp, top = 8.dp, bottom = 8.dp),
                         ) {
@@ -481,7 +486,9 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
     val pos = scrub ?: st.positionMs
     val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
     val h by animateDpAsState(if (focused) 8.dp else 4.dp, tween(Motion.SHORT))
-    Column(
+    // time runs left to right in every language, as on the phone's bar (#283): in Arabic it filled from the right, and
+    // the remote's right (forward) moved the mark left (#390)
+    TimeLtr { Column(
         modifier.fillMaxWidth()
             .onKeyEvent { e -> e.type == KeyEventType.KeyDown && onKey(e.key) }
             .focusable(interactionSource = src),
@@ -531,7 +538,7 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
             Spacer(Modifier.weight(1f))
             if (dur > 0) Text(durationMs(dur), color = Color(0xCCFFFFFF), fontSize = 15.sp)
         }
-    }
+    } }
 }
 
 /** a round button on the player: white with a black icon when the remote is on it, its name below */

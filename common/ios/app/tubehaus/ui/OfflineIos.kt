@@ -84,6 +84,12 @@ class Offline(private val app: AppState) {
     }
 
     fun has(id: String) = id in index.value.items
+
+    /** entries whose files are gone (deleted in Files, or the system cleared them) leave the list */
+    fun prune() = io.launch {
+        val gone = index.value.items.values.filter { s -> s.id !in progress && !NSFileManager.defaultManager.fileExistsAtPath(absolute(s.video.file)) }.map { it.id }
+        if (gone.isNotEmpty()) index.update { it.copy(items = it.items - gone.toSet()) }
+    }
     fun downloading(id: String) = id in progress
 
     private fun absolute(rel: String) = NSHomeDirectory() + "/" + rel

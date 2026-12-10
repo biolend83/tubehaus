@@ -101,6 +101,7 @@ private fun Meta.kind(): String = when {
 fun HistoryScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     val set by app.store.settings.state.collectAsState()
+    val incognito by app.store.incognito.collectAsState()
     FillMissingTitles(app, "hist", lib.hist)
     var q by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("All") }
@@ -140,6 +141,15 @@ fun HistoryScreen(app: AppState) {
                 }
             }
             // paused: said plainly at the top, with the way back
+            if (incognito) item(key = "incognito") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(Round(12.dp))
+                    .background(c.surfaceContainerHigh).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Sym.Incognito.outline, null, Modifier.size(20.dp), tint = c.onSurfaceVariant)
+                    Text(tr("Incognito: nothing you watch or search is remembered"), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { app.store.incognito.value = false }) { Text(tr("Turn off incognito")) }
+                }
+            }
             if (set.historyOff) item(key = "paused") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(Round(12.dp))
                     .background(c.surfaceContainerHigh).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -169,10 +179,17 @@ fun HistoryScreen(app: AppState) {
                 }
             }
             // the switch itself, at the bottom as YouTube keeps "Manage all history"
-            if (lib.hist.isNotEmpty() && !set.historyOff) item(key = "pause") {
-                TextButton(onClick = { app.store.settings.update { it.copy(historyOff = true) } }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
-                    Icon(Sym.Pause.outline, null, Modifier.size(18.dp))
-                    Text(tr("Pause watch history"), Modifier.padding(start = 8.dp))
+            if (!set.historyOff) item(key = "pause") {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
+                    if (lib.hist.isNotEmpty()) TextButton(onClick = { app.store.settings.update { it.copy(historyOff = true) } }) {
+                        Icon(Sym.Pause.outline, null, Modifier.size(18.dp))
+                        Text(tr("Pause watch history"), Modifier.padding(start = 8.dp))
+                    }
+                    // for a while only (#416): until switched off or the app closes
+                    if (!incognito) TextButton(onClick = { app.store.incognito.value = true }) {
+                        Icon(Sym.Incognito.outline, null, Modifier.size(18.dp))
+                        Text(tr("Turn on incognito"), Modifier.padding(start = 8.dp))
+                    }
                 }
             }
         }
