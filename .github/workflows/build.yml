@@ -196,27 +196,34 @@ jobs:
         id: mpv
         continue-on-error: true
         run: |
-          brew install mpv dylibbundler
-          lib="$(brew --prefix)/lib/libmpv.2.dylib"
-          if [ "${{ matrix.arch }}" = x64 ]; then
-            # #399: Homebrew's libmpv carries mpv's Swift window code, built for macOS 14+, so Ventura (13) on an Intel
-            # Mac can't load it. TubeHaus draws through the render API and needs none of it: the same mpv version is
-            # built again here without Swift, for macOS 13, against Homebrew's libraries
-            brew install meson ninja pkgconf
-            v=$(brew info --json=v2 mpv | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["formulae"][0]["versions"]["stable"])')
-            curl -fsSL "https://github.com/mpv-player/mpv/archive/refs/tags/v$v.tar.gz" | tar xz -C "$RUNNER_TEMP"
-            src="$RUNNER_TEMP/mpv-$v"
-            MACOSX_DEPLOYMENT_TARGET=13.0 meson setup "$src/build" "$src" --buildtype=release -Dlibmpv=true -Dcplayer=false               -Dswift-build=disabled -Dmanpage-build=disabled -Dhtml-build=disabled -Dpdf-build=disabled
-            meson compile -C "$src/build"
-            lib="$src/build/libmpv.2.dylib"
-            otool -l "$lib" | grep -A3 LC_BUILD_VERSION | grep minos
-            if otool -L "$lib" | grep -qi swift; then echo "libmpv still uses Swift"; exit 1; fi
-          fi
           d=desktop/resources/macos
           rm -rf $d && mkdir -p $d
-          cp "$lib" $d/libmpv.2.dylib && chmod u+w $d/libmpv.2.dylib
-          # every library libmpv needs, copied next to it and pointed at @loader_path
-          dylibbundler -of -b -x $d/libmpv.2.dylib -d $d/ -p @loader_path/
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            # #399: Homebrew's libmpv and the libraries under it are built for the macOS of the build machine (15), and
+            # its window code in Swift for 14+, so an Intel Mac on Ventura (13) couldn't load them; nor are there Intel
+            # bottles for new versions any more (ffmpeg built from source for hours). media-kit's libmpv set is built
+            # for old macOS, has everything it needs inside, and the render API the app draws through
+            mk=libmpv-libs_v0.7.3_macos-amd64-video-full
+            curl -fsSL -o "$RUNNER_TEMP/mk.tgz" "https://github.com/media-kit/libmpv-darwin-build/releases/download/v0.7.3/$mk.tar.gz"
+            echo "a80df4079e8a15db2237993bd4787fdd87ecb1e3c36de5dd832f4e4385f77704  $RUNNER_TEMP/mk.tgz" | shasum -a 256 -c -
+            tar xzf "$RUNNER_TEMP/mk.tgz" -C "$RUNNER_TEMP"
+            cp "$RUNNER_TEMP/$mk"/*.dylib $d/ && chmod u+w $d/*.dylib
+            mv $d/libmpv.dylib $d/libmpv.2.dylib
+            # anything that named libmpv by its old file name follows it
+            for f in $d/*.dylib; do
+              old=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -E '/libmpv\.dylib$' || true)
+              [ -n "$old" ] && install_name_tool -change "$old" @loader_path/libmpv.2.dylib "$f"
+            done
+            for f in $d/*.dylib; do
+              m=$(otool -l "$f" | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' | awk '/minos|version/ {print $2; exit}')
+              case "$m" in 1[4-9].*) echo "$(basename $f) needs macOS $m"; exit 1;; esac
+            done
+          else
+            brew install mpv dylibbundler
+            cp "$(brew --prefix)/lib/libmpv.2.dylib" $d/libmpv.2.dylib && chmod u+w $d/libmpv.2.dylib
+            # every library libmpv needs, copied next to it and pointed at @loader_path
+            dylibbundler -of -b -x $d/libmpv.2.dylib -d $d/ -p @loader_path/
+          fi
           install_name_tool -id @loader_path/libmpv.2.dylib $d/libmpv.2.dylib
           chmod u+w $d/*.dylib
           # one search path each: macOS refuses a library that lists the same one twice
@@ -248,7 +255,7 @@ jobs:
           sys.exit(1 if brew else 0)
           PY
           # the macOS each library was built for, to see in the log
-          for f in $d/*.dylib; do echo "$(basename $f) $(otool -l $f | grep -A3 LC_BUILD_VERSION | awk '/minos/ {print $2}')"; done
+          for f in $d/*.dylib; do echo "$(basename $f) $(otool -l $f | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' | awk '/minos|version/ {print $2; exit}')"; done
           ls $d | wc -l; du -sh $d
       - name: Without libmpv inside
         if: steps.mpv.outcome != 'success'
