@@ -39,4 +39,10 @@ for (const f of readdirSync(langDir).filter((f) => f.endsWith(".js") && f !== "e
   for (const k of missing) warn(`${f} is missing ${JSON.stringify(k)}`);
   for (const k of mismatch) warn(`${f} placeholders differ for ${JSON.stringify(k)}`);
 }
+// 3. index.html decides before y/i18n.js loads whether the page starts Korean: its copy of the language codes
+const codes = [...readFileSync(join(root, "web/y/i18n.js"), "utf8").match(/export const LANGS = \[([\s\S]*?)\];/)[1]
+  .matchAll(/\["(\w+)",/g)].map((m) => m[1]).join(" ");
+const inline = readFileSync(join(root, "web/index.html"), "utf8").match(/var C="([^"]*)"/)?.[1];
+console.log(`index.html: ${inline === codes ? "language codes match y/i18n.js" : "language codes differ from y/i18n.js"}`);
+if (inline !== codes) warn(`web/index.html has the language codes ${JSON.stringify(inline)}, y/i18n.js has ${JSON.stringify(codes)}`);
 if (process.argv.includes("--strict") && problems) process.exit(1);

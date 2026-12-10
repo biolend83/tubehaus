@@ -2,6 +2,8 @@
 <html lang="ko" data-theme="light">
 <head>
 <meta charset="utf-8">
+<script>/* this page is written in Korean and y/i18n.js translates it: on a device in another language it stays hidden until then (3 s at most), so the Korean text never shows. The language is chosen as in y/i18n.js: the saved one if the interface has it, else the first of the browser's languages that it has, else English (C = its LANGS codes) */var C="ko en ja zh es pt fr de ru hi id tr bn vi pl uk it".split(" "),l,b=navigator.languages||[navigator.language||""],i;try{l=JSON.parse(localStorage.getItem("yt.settings")||"{}").lang}catch(e){}if(C.indexOf(l)<0)for(l="en",i=0;i<b.length;i++)if(C.indexOf(String(b[i]).split("-")[0].toLowerCase())>=0){l=String(b[i]).split("-")[0].toLowerCase();break}if(l!=="ko"){document.documentElement.classList.add("i18n-wait");setTimeout(function(){document.documentElement.classList.remove("i18n-wait")},3000)}</script>
+<style>html.i18n-wait body{visibility:hidden}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="same-origin">
@@ -146,7 +148,8 @@
     if (isTvUa) setTimeout(function () { beacon({ ev: "alive10s", tv: document.documentElement.className, cards: document.querySelectorAll(".card").length, step: window.__step || "" }); }, 10000);
   })();
 </script>
-<!-- the interface language first, then the app (#106: no top-level await for older TV browsers) -->
-<script type="module">import("/y/i18n.js").then((m) => m.ready).then(() => import("/y/main.js?v=__V__"));</script>
+<!-- the interface language first (the static page is translated right away), then the app
+     (#106: no top-level await for older TV browsers) -->
+<script type="module">import("/y/i18n.js").then((m) => m.ready.then(m.translateShell)).then(() => import("/y/main.js?v=__V__"));</script>
 </body>
 </html>

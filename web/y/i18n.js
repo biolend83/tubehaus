@@ -13,11 +13,14 @@ const REGIONS = { ko: "KR", en: "US", ja: "JP", zh: "TW", es: "ES", pt: "BR", fr
 
 let saved;
 try { saved = JSON.parse(localStorage.getItem("yt.settings") || "{}").lang; } catch { }
-/** no language chosen yet on this device: the app asks once, on the first screen */
-export const FIRST_VISIT = !saved;
+// the first of the browser's languages that the interface has (pt-BR -> pt), so most people are never asked
+const browserLang = (navigator.languages || [navigator.language || ""])
+  .map((l) => String(l).split("-")[0].toLowerCase()).find((l) => CODES.includes(l));
+/** no language chosen yet on this device and none of the browser's: the app asks once, on the first screen */
+export const FIRST_VISIT = !saved && !browserLang;
 
 function choose() {
-  return saved && CODES.includes(saved) ? saved : "en";
+  return saved && CODES.includes(saved) ? saved : browserLang || "en";
 }
 
 export const LANG = choose();
@@ -63,6 +66,14 @@ export function fmtAgo(seconds) {
   const u = [[31536000, "year"], [2592000, "month"], [604800, "week"], [86400, "day"], [3600, "hour"], [60, "minute"]];
   for (const [s, w] of u) if (seconds >= s) return rel.format(-Math.floor(seconds / s), w);
   return $t("방금 전");
+}
+
+/** index.html before the app loads: its text and the tab title in the interface language, then shown
+ * (index.html hides it on devices that don't use Korean, so the Korean shell never flashes). */
+export function translateShell() {
+  translateDom(document.body);
+  if (/[가-힣]/.test(document.title)) document.title = $t(document.title);
+  document.documentElement.classList.remove("i18n-wait");
 }
 
 /** Static text in index.html: translate text nodes and a few attributes in place. */
