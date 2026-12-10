@@ -39,9 +39,11 @@ class DoctorProxy(unittest.TestCase):
                 "WHISPER_BIN": "",
                 "WHISPER_MODEL": "",
                 "STATE": state,
-                "eng_search": lambda query: [{"title": "example"}],
-                "eng_video": lambda video_id: {"adaptiveFormats": [{"mimeType": "audio/webm", "url": "fixture"}]},
-                "gv_open": lambda *args, **kwargs: b"x" * 10000,
+                "eng_search": lambda query, language, country: [{"title": "example"}],
+                "eng_video": lambda video_id: {
+                    "adaptiveFormats": [{"type": "audio/webm", "url": "fixture"}],
+                },
+                "gv_open": lambda url, byte_range, timeout: Mock(read=Mock(return_value=b"x" * 10000)),
             })
             with patch("builtins.print"):
                 return namespace["doctor"]()
