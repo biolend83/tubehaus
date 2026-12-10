@@ -149,7 +149,8 @@ private fun PictureButton(app: AppState, fx: PictureFx, iconSize: Int, accent: C
             Icon(if (fx.plain) Sym.BrightnessMedium.outline else Sym.BrightnessMedium.fill, tr("Picture"),
                 tint = if (fx.plain) Color.White else accent, modifier = Modifier.size(iconSize.dp))
         }
-        DropdownMenu(open, { open = false }) {
+        // the button sits on the video's left-to-right bar; its menu reads in the app's direction (#390)
+        AppDirection { DropdownMenu(open, { open = false }) {
             Column(Modifier.width(280.dp).padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Picture"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -174,7 +175,7 @@ private fun PictureButton(app: AppState, fx: PictureFx, iconSize: Int, accent: C
                 Knob(tr("Shadows"), fx.gamma, -100..100) { v -> put(fx.copy(gamma = v)) }
                 Knob(tr("Sharpness"), fx.sharpness, 0..100) { v -> put(fx.copy(sharpness = v)) }
             }
-        }
+        } }
     }
 }
 
@@ -202,13 +203,13 @@ private fun BoostButton(app: AppState, iconSize: Int, accent: Color) {
                     modifier = Modifier.align(Alignment.TopEnd).padding(start = 18.dp))
             }
         }
-        DropdownMenu(open, { open = false }) {
+        AppDirection { DropdownMenu(open, { open = false }) {
             Text(tr("Volume boost"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             for (x in BOOSTS) DropdownMenuItem(
                 text = { Text("${(x * 100).toInt()}%", fontWeight = if (x == now) FontWeight.Bold else null) },
                 onClick = { if (x == 1f) boosts.remove(app) else boosts[app] = x; app.player.setBoost(x); open = false },
             )
-        }
+        } }
     }
 }
 

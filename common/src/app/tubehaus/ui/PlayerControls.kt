@@ -343,8 +343,10 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val dtap = !touch || prefs.doubleTapSeek
     val swipe = prefs.swipeGestures
     val swipeSeek = prefs.swipeSeek
+    // everything on the picture left to right, as time runs, in every language: the buttons, the time, the thin line and
+    // the double tap's half-moon on the side tapped (#390). Not the settings sheet under it; menus opened in here use AppDirection
     // the mouse: on the outer box, so moving over the buttons counts too
-    BoxWithConstraints(
+    TimeLtr { BoxWithConstraints(
         Modifier.fillMaxSize()
             .let { if (blank != null && !shown && st.playing) it.pointerHoverIcon(blank) else it }
             // TV: any key brings the controls back; Back hides them first, then leaves
@@ -681,12 +683,12 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         }
         SponsorPill(app, lifted = shown || st.ended || !st.playing)
         if (!touch && !tv) PlayerRightClickMenu(app, menuAt, { menuAt = null; poke++ }, { app.playback.keysHelp = true })
-        if (app.playback.keysHelp && fullscreen == app.fullscreen) KeysDialog { app.playback.keysHelp = false }
+        if (app.playback.keysHelp && fullscreen == app.fullscreen) AppDirection { KeysDialog { app.playback.keysHelp = false } }
         if (zoomNote > 0) {
             var showNote by remember { mutableStateOf(false) }
             LaunchedEffect(zoomNote) { showNote = true; delay(1100); showNote = false }
             androidx.compose.animation.AnimatedVisibility(showNote, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.MEDIUM)), modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)) {
-                Text(tr(if (pbz.fillScreen) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge,
+                Text(tr(if (pbz.fillScreen) "Zoomed to fill" else "Original size"), color = Color.White, style = MaterialTheme.typography.labelLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                     modifier = Modifier.clip(Round(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }
@@ -696,7 +698,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         androidx.compose.animation.AnimatedVisibility(upNext != null, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT)), modifier = Modifier.fillMaxSize()) {
             var held by remember { mutableStateOf<Video?>(null) }
             if (upNext != null) held = upNext
-            held?.let { UpNextCard(app, it, fullscreen) }
+            // a card to read (title, Cancel / Play now), not a control: in the app's direction (#390)
+            held?.let { AppDirection { UpNextCard(app, it, fullscreen) } }
         }
         // a thin progress line while the controls are hidden (not in full screen); by default only on touch screens (#327)
         if (!shown && !fullscreen && st.durationMs > 0 && st.playing && progressLine(prefs.progressLine, touch)) {
@@ -707,7 +710,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             }
         }
         if (pbLock.locked && fullscreen) LockLayer(app)
-    }
+    } }
     if (touch && settings) {
         // opened all the way and scrolling: a phone held sideways has room for only a few rows
         ModalBottomSheet(onDismissRequest = { settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -745,8 +748,9 @@ private fun TouchOverlay(
             Column(Modifier.weight(1f)) {
                 if (fullscreen) {
                     val v = app.playback.video
-                    Text(v?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!v?.author.isNullOrEmpty()) Text(v!!.author, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    // the title reads its own way in the left-to-right row: an Arabic one with "Sonic" in it came out of order (#390)
+                    Text(v?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!v?.author.isNullOrEmpty()) Text(v!!.author, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), maxLines = 1)
                 }
             }
             // phones and tablets: Screenshot and Volume boost, each one switched on in Settings
@@ -943,8 +947,10 @@ private fun MouseOverlay(
                 // picture in picture: a button back to the whole window (also the window's close button, Esc or a double click; #260)
                 if (app.platform.inPip) IconButton(onClick = { app.setFull(false) }) { Icon(Sym.FullscreenExit.fill, tr("Exit full screen"), tint = Color.White) }
                 else IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
+                // the title reads its own way (an Arabic one right to left) but sits next to the back arrow, as on the phone (#390)
                 Text(
-                    app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Left,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
                 if (LocalSideComments.current) IconButton(onClick = { app.fsComments = !app.fsComments }) {
@@ -999,9 +1005,10 @@ private fun MouseOverlay(
                     right += BarItem("pip") { Bar(Sym.Pip.outline, tr("Picture in picture")) { app.platform.startPip() } }
                 right += BarItem("settings") { Box {
                     Bar(Sym.Settings.fill, tr("Settings")) { setSettings(!settings) }
-                    DropdownMenu(settings, { setSettings(false) }) {
+                    // the menu in the app's direction, the bar it hangs from left to right (#390)
+                    AppDirection { DropdownMenu(settings, { setSettings(false) }) {
                         Column(Modifier.width(260.dp)) { SettingsPages(app) { setSettings(false) } }
-                    }
+                    } }
                 } }
                 // theater mode (T): the video across the window, the rest under it; only on the video's own page
                 if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) right += BarItem("theater") {
@@ -1113,8 +1120,10 @@ private fun TimeText(app: AppState, st: PlayerState, dragging: Float?, toLive: (
             "${durationMs(pos)} / ${durationMs(st.durationMs)}",
             color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
         )
+        // left to right after the time; the title set apart (U+2068 … U+2069), so an Arabic one reads right to left inside it (#390)
         if (chapter != null && chapter.title.isNotEmpty()) Text(
-            " • " + chapter.title + " ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            " • \u2068" + chapter.title + "\u2069 ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
             overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp).clip(Round(4.dp)).clickable { app.chaptersOpen = true },
         )
     }

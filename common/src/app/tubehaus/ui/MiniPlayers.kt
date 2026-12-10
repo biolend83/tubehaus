@@ -109,19 +109,20 @@ internal fun FloatingPlayer(
                 // a clear layer over the picture: the phone's video view took the touches itself, so the small
                 // window couldn't be dragged by it; here a drag moves it and a tap opens or shows its buttons
                 Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { if (docked) undock(size) else if (bare && !shown) shown = true else open() })
-                if (st.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
+                // the line fills from the left and previous sits left of next in every language, as on the player (#390)
+                if (st.durationMs > 0) TimeLtr { Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
                     Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(3.dp).background(Red))
-                }
+                } }
                 if (bare && shown) Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
                     CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
                         IconButton(onClick = { app.playback.close() }, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Sym.Close.fill, tr("Close")) }
-                        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                        TimeLtr { Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
                             if (song != null) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
                             IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(36.dp))
                             }
                             if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
-                        }
+                        } }
                     }
                 }
                 // the corner to pull: up and left grows it (it sits in the bottom right corner)
@@ -139,11 +140,13 @@ internal fun FloatingPlayer(
                     Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
-                IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                    Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
-                }
-                if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+                TimeLtr { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
+                    IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+                        Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
+                    }
+                    if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
+                } }
                 IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
             }
         }
@@ -230,7 +233,8 @@ internal fun MiniPlayer(app: AppState) {
             if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
         }
         // a song: a thin white line along the bottom inside the card; a video: the red one across it
-        if (st.durationMs > 0) {
+        // filling from the left in every language, as the seek bar (#390)
+        if (st.durationMs > 0) TimeLtr {
             val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
             if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(Round(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
                 Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
