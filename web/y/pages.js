@@ -373,9 +373,9 @@ export async function channel(page, m, alive) {
     <div class="channel">
       ${banner ? `<div class="banner" style="background-image:url('${esc(banner)}')"></div>` : ""}
       <div class="ch-head">${avatar(av, "xxl")}
-        <div class="ch-info"><h1>${esc(c.author)}${c.authorVerified ? icon("verified", "vf") : ""}</h1>
-          <div class="s">${c.channelHandle ? `<b>${esc(c.channelHandle)}</b> • ` : ""}${esc($t("구독자 {0}명", fmtSubCount(c.subCount)))}${c.totalViews ? " • " + esc(fmtViews(c.totalViews)) : ""}</div>
-          <div class="ch-desc">${esc((c.description || "").split("\n")[0].slice(0, 120))}${c.description ? ` <button class="more-about">${$t("더보기")}</button>` : ""}</div>
+        <div class="ch-info"><h1 dir="auto">${esc(c.author)}${c.authorVerified ? icon("verified", "vf") : ""}</h1>
+          <div class="s">${c.channelHandle ? `<b><bdi>${esc(c.channelHandle)}</bdi></b> • ` : ""}${esc($t("구독자 {0}명", fmtSubCount(c.subCount)))}${c.totalViews ? " • " + esc(fmtViews(c.totalViews)) : ""}</div>
+          <div class="ch-desc" dir="auto">${esc((c.description || "").split("\n")[0].slice(0, 120))}${c.description ? ` <button class="more-about">${$t("더보기")}</button>` : ""}</div>
           <div class="ch-btns">${subBtn(ucid, c.author, av, true)}<a class="pill ghost" href="https://www.youtube.com/channel/${esc(ucid)}" target="_blank" rel="noopener">${icon("open")}</a></div>
         </div>
       </div>
@@ -417,7 +417,7 @@ export async function channel(page, m, alive) {
     body.innerHTML = spinner;
     try {
       const r = await api(`/api/v1/channels/${ucid}/community`, { ttl: 600000 });
-      body.innerHTML = `<div class="posts">${(r.comments || []).map((p) => `<div class="post">${avatar(av, "sm")}<div><b>${esc(p.author)}</b> <span class="s">${esc(p.publishedText || "")}</span>
+      body.innerHTML = `<div class="posts">${(r.comments || []).map((p) => `<div class="post">${avatar(av, "sm")}<div><b dir="auto">${esc(p.author)}</b> <span class="s">${esc(p.publishedText || "")}</span>
         <div class="pc">${safeHtml(p.contentHtml || esc(p.content))}</div>
         ${p.attachment?.imageThumbnails ? `<img class="pimg" loading="lazy" src="${esc(pickThumb(p.attachment.imageThumbnails, 600))}">` : ""}
         ${p.attachment?.type === "video" && p.attachment.videoId ? card(remember([normVideo(p.attachment)])[0], "row") : ""}
@@ -504,8 +504,8 @@ export async function playlist(page, m, alive) {
   page.innerHTML = `<div class="plpage" ${p.mine ? `data-pl="${esc(id === "WL" ? "wl" : id === "LL" ? "likes" : id)}" data-ctx="pl"` : ""}>
     <aside class="pl-hero" style="--cover:url('${first ? thumb(first.id) : ""}')"><div class="pl-hero-in">
       ${first ? `<a href="/watch?v=${first.id}${ctxParam(first, 0)}" data-nav class="pl-cover"><img src="${thumb(first.id)}" alt=""><span>${$t("{0} 모두 재생", icon("play"))}</span></a>` : ""}
-      <h1>${esc(p.title)}</h1>
-      <div class="pl-by">${p.authorId ? `<a href="/channel/${esc(p.authorId)}" data-nav>${esc(p.author)}</a>` : esc(p.author || "")}</div>
+      <h1 dir="auto">${esc(p.title)}</h1>
+      <div class="pl-by">${p.authorId ? `<a href="/channel/${esc(p.authorId)}" data-nav dir="auto">${esc(p.author)}</a>` : esc(p.author || "")}</div>
       <div class="s">${$t("동영상 {0}개{1}{2}", p.count ?? p.videos.length, p.views ? " • " + fmtViews(p.views) : "", p.updated ? " • " + $t("{0} 업데이트", ago(p.updated)) : "")}</div>
       ${p.desc ? `<div class="pl-desc">${esc(p.desc)}</div>` : ""}
       <div class="pl-btns">
@@ -548,7 +548,7 @@ export async function subscriptions(page, m, alive) {
   const tabs = groups.length ? `<div class="chips small sub-groups"><a class="chip ${group ? "" : "on"}" href="/feed/subscriptions?g=" data-nav>${$t("전체")}</a>${groups.map((g) =>
     `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}</div>` : "";
   page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>${tabs}
-    <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a>`).join("")}</div>
+    <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a>`).join("")}</div>
     <div class="shorts-shelf" hidden></div>${grid()}`;
   const box = $(".vgrid", page);
   if (!subs.length) {
@@ -590,7 +590,7 @@ export async function channelsMgr(page) {
       <p class="sub imp-hint">${$t("구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일을 가져올 수 있어요")}</p>
       ${subs.length ? `<div class="grp-head"><b>${$t("그룹")}</b><span class="sub">${$t("채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요")}</span></div>
       <div class="chips small grp-list">${(state.lib.groups || []).map((g) => `<span class="chip">${esc(g.name)} · ${g.channels.filter((c) => state.lib.subs[c]).length}<button class="grp-del" data-g="${esc(g.name)}" title="${$t("삭제")}">${icon("close")}</button></span>`).join("")}<button class="chip grp-new">+ ${$t("새 그룹")}</button></div>` : ""}
-      <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a><span class="chrow-b"><button class="pill ghost grp-pick" data-c="${esc(id)}">${$t("그룹")}${groupCount(id)}</button>${subBtn(id, s.name, s.thumb)}</span></div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
+      <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a><span class="chrow-b"><button class="pill ghost grp-pick" data-c="${esc(id)}">${$t("그룹")}${groupCount(id)}</button>${subBtn(id, s.name, s.thumb)}</span></div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
     page.querySelectorAll(".grp-pick").forEach((b) => (b.onclick = () => groupPicker(b.dataset.c, draw)));
     page.querySelectorAll(".grp-del").forEach((b) => (b.onclick = async () => {
       if (!(await confirmDialog($t("“{0}” 그룹을 지울까요? 채널 구독은 그대로예요.", b.dataset.g), $t("지우기")))) return;
@@ -1023,7 +1023,10 @@ export function settingsPage(page) {
   const mark = (id) => {
     for (const b of nav.children) b.classList.toggle("on", b.dataset.go === id);
     const on = nav.querySelector(".on");
-    if (on && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: on.offsetLeft - 16, behavior: "smooth" });
+    if (!on || nav.scrollWidth <= nav.clientWidth) return;
+    // right to left the strip scrolls from 0 down to negative values: move by how far the tab's right edge is off
+    if (document.documentElement.dir === "rtl") nav.scrollBy({ left: on.getBoundingClientRect().right - nav.getBoundingClientRect().right + 16, behavior: "smooth" });
+    else nav.scrollTo({ left: on.offsetLeft - 16, behavior: "smooth" });
   };
   nav.onclick = (e) => {
     const b = e.target.closest("[data-go]");

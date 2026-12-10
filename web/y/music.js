@@ -359,7 +359,7 @@ function show() {
 function build() {
   const bar = el(`<div id="mbar" hidden role="region" aria-label="${$t("음악 플레이어")}">
     <div class="mb-prog"><i></i></div>
-    <button class="mb-info" data-mb="full" aria-label="${$t("재생 화면 열기")}"><span class="mb-art"></span><span class="mb-tx"><b></b><span></span></span></button>
+    <button class="mb-info" data-mb="full" aria-label="${$t("재생 화면 열기")}"><span class="mb-art"></span><span class="mb-tx"><b dir="auto"></b><span dir="auto"></span></span></button>
     <div class="mb-ctl">
       <button class="ib mb-prev" data-mb="prev" aria-label="${$t("이전 곡")}">${icon("prev")}</button>
       <button class="ib mb-play" data-mb="play" aria-label="${$t("재생")}">${icon("play")}</button>
@@ -400,7 +400,7 @@ function build() {
       <div class="mf-main">
         <div class="mf-cover"></div>
         <div class="mf-meta">
-          <div class="mf-tx"><b class="mf-t"></b><a class="mf-a" data-nav></a></div>
+          <div class="mf-tx"><b class="mf-t" dir="auto"></b><a class="mf-a" dir="auto" data-nav></a></div>
           <button class="ib mf-like" data-mf="like" aria-label="${$t("좋아요")}">${icon("heart")}</button>
         </div>
         <div class="mf-seek"><input type="range" min="0" max="1000" value="0" step="1" aria-label="${$t("재생 위치")}"><div class="mf-times"><span>0:00</span><span>0:00</span></div></div>
@@ -634,8 +634,12 @@ async function loadLyrics() {
       box.innerHTML = `<div class="ly-none">${icon("lyrics")}<p>${$t("이 곡의 가사를 찾지 못했어요")}</p></div>`;
       return;
     }
+    // each line in its own direction, set here rather than found by the browser, so the sung part fills from where
+    // the line starts and the line grows from that side: an Arabic song under any interface, an English one under Arabic
+    // (by the first letter: a digit before it, Arabic-Indic or not, says nothing about the line)
+    const dir = (w) => (/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u.test(w.match(/\p{L}/u)?.[0] || "") ? "rtl" : "ltr");
     box.innerHTML = `<div class="ly ${d.synced ? "synced" : ""}">${d.synced ? '<div class="ly-pad"></div>' : ""}${d.lines.map(([ms, w]) =>
-      w ? `<p class="ly-line"${d.synced ? ` data-ms="${ms}"` : ""}><span>${esc(w)}</span></p>` : `<p class="ly-gap">${d.synced ? "♪" : ""}</p>`).join("")}${d.synced ? '<div class="ly-pad"></div>' : ""}
+      w ? `<p class="ly-line" dir="${dir(w)}"${d.synced ? ` data-ms="${ms}"` : ""}><span>${esc(w)}</span></p>` : `<p class="ly-gap">${d.synced ? "♪" : ""}</p>`).join("")}${d.synced ? '<div class="ly-pad"></div>' : ""}
       <div class="ly-src">${$t("가사 제공: {0}", "LRCLIB")}</div></div>`;
     MP.lyLine = -1;
     paintLySync();
@@ -721,7 +725,7 @@ function row(s, k, { num = false, album = true, queue = false } = {}) {
   const sub = [s.artist, album && s.album ? s.album : ""].filter(Boolean).join(" · ");
   return `<div class="m-row${num ? " num" : ""}" data-k="${k}" data-id="${esc(s.id)}" tabindex="0">
     ${num ? `<span class="m-num"><i>${k + 1}</i>${eq}</span>` : `<span class="m-art">${imgTag(s)}${eq}<span class="m-hov">${icon("play")}</span></span>`}
-    <span class="m-tx"><b>${esc(s.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span>
+    <span class="m-tx"><b dir="auto">${esc(s.title)}</b>${sub ? `<span dir="auto">${esc(sub)}</span>` : ""}</span>
     ${s.len ? `<span class="m-len">${fmtTime(s.len)}</span>` : ""}
     <button class="ib m-more" data-mmore aria-label="${$t("작업 메뉴")}">${icon("more")}</button></div>`;
 }
@@ -741,7 +745,7 @@ function mcard(c) {
   return `<a class="m-card ${esc(c.kind)}" href="${esc(href)}" data-nav data-mc="${esc(c.kind)}:${esc(c.id)}">
     <span class="m-cv">${c.art ? `<img loading="lazy" alt="" src="${esc(img(c.art))}">` : icon(c.kind === "artist" ? "person" : "album")}
       <button class="m-cplay" data-mcplay aria-label="${$t("재생")}">${icon("play")}</button></span>
-    <b>${esc(c.title)}</b>${c.sub ? `<span>${esc(c.sub)}</span>` : ""}</a>`;
+    <b dir="auto">${esc(c.title)}</b>${c.sub ? `<span dir="auto">${esc(c.sub)}</span>` : ""}</a>`;
 }
 const cardRow = (cards) => `<div class="m-hrow">${cards.map(mcard).join("")}</div>`;
 async function playCard(c) {
@@ -941,7 +945,7 @@ export async function musicSearch(page, m, alive) {
 function head(kind, d, art, round = false) {
   return `<section class="m-head ${kind}" style="--cover:url('${esc(art)}')">
     <div class="m-hcv${round ? " round" : ""}">${art ? `<img alt="" src="${esc(art)}">` : icon(round ? "person" : "album")}</div>
-    <div class="m-htx">${d.kind ? `<span class="m-kind">${esc(d.kind)}</span>` : ""}<h1>${esc(d.title)}</h1>
+    <div class="m-htx">${d.kind ? `<span class="m-kind">${esc(d.kind)}</span>` : ""}<h1 dir="auto">${esc(d.title)}</h1>
       ${d.by || ""}${d.info ? `<span class="m-info">${esc(d.info)}</span>` : ""}
       <div class="m-btns">${d.btns}</div></div></section>`;
 }

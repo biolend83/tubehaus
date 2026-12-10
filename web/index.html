@@ -2,7 +2,7 @@
 <html lang="ko" data-theme="light">
 <head>
 <meta charset="utf-8">
-<script>/* this page is written in Korean and y/i18n.js translates it: on a device in another language it stays hidden until then (3 s at most), so the Korean text never shows. The language is chosen as in y/i18n.js: the saved one if the interface has it, else the first of the browser's languages that it has, else English (C = its LANGS codes) */var C="ko en ja zh es pt fr de ru hi id tr bn vi pl uk it".split(" "),l,b=navigator.languages||[navigator.language||""],i;try{l=JSON.parse(localStorage.getItem("yt.settings")||"{}").lang}catch(e){}if(C.indexOf(l)<0)for(l="en",i=0;i<b.length;i++)if(C.indexOf(String(b[i]).split("-")[0].toLowerCase())>=0){l=String(b[i]).split("-")[0].toLowerCase();break}if(l!=="ko"){document.documentElement.classList.add("i18n-wait");setTimeout(function(){document.documentElement.classList.remove("i18n-wait")},3000)}</script>
+<script>/* this page is written in Korean and y/i18n.js translates it: on a device in another language it stays hidden until then (3 s at most), so the Korean text never shows. The language is chosen as in y/i18n.js: the saved one if the interface has it, else the first of the browser's languages that it has, else English (C = its LANGS codes) */var C="ko en ja zh es pt fr de ru hi id tr bn vi pl uk it ar".split(" "),l,b=navigator.languages||[navigator.language||""],i;try{l=JSON.parse(localStorage.getItem("yt.settings")||"{}").lang}catch(e){}if(C.indexOf(l)<0)for(l="en",i=0;i<b.length;i++)if(C.indexOf(String(b[i]).split("-")[0].toLowerCase())>=0){l=String(b[i]).split("-")[0].toLowerCase();break}if(l!=="ko"){document.documentElement.classList.add("i18n-wait");setTimeout(function(){document.documentElement.classList.remove("i18n-wait")},3000)}</script>
 <style>html.i18n-wait body{visibility:hidden}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
@@ -31,7 +31,9 @@
     if (s.calm) document.documentElement.classList.add("calm");
     if (s.hideMusic) document.documentElement.classList.add("no-music");
     if (s.hideShorts) document.documentElement.classList.add("no-shorts");
-    if (s.hideLogo) document.documentElement.classList.add("no-logo"); } catch (e) { }
+    if (s.hideLogo) document.documentElement.classList.add("no-logo");
+    // Arabic reads right to left: set before the first paint, as y/i18n.js does
+    if (s.lang === "ar") document.documentElement.dir = "rtl"; } catch (e) { }
 </script>
 </head>
 <body data-route="">
@@ -47,7 +49,7 @@
     <form id="sform" role="search" autocomplete="off">
       <div class="sbox">
         <svg class="ic sicon" viewBox="0 -960 960 960" aria-hidden="true"><path d="M380-320q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l224 224q11 11 11 28t-11 28q-11 11-28 11t-28-11L532-372q-30 24-69 38t-83 14Zm0-80q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z"/></svg>
-        <input id="q" name="search_query" type="search" placeholder="검색" enterkeyhint="search" spellcheck="false">
+        <input id="q" name="search_query" dir="auto" type="search" placeholder="검색" enterkeyhint="search" spellcheck="false">
         <button type="button" class="sclear ib" hidden aria-label="지우기"><svg class="ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z"/></svg></button>
         <div id="sugg" hidden></div>
       </div>
@@ -107,7 +109,7 @@
 <div id="mini">
   <div class="mp-video"></div>
   <div class="mp-row">
-    <div class="mp-info"><div class="mp-t"></div><div class="mp-a"></div></div>
+    <div class="mp-info"><div class="mp-t" dir="auto"></div><div class="mp-a" dir="auto"></div></div>
     <button class="mp-play ib"></button>
     <button class="mp-next ib"><svg class="ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="M660-280v-400q0-17 11.5-28.5T700-720q17 0 28.5 11.5T740-680v400q0 17-11.5 28.5T700-240q-17 0-28.5-11.5T660-280Zm-440-35v-330q0-18 12-29t28-11q5 0 11 1t11 5l248 166q9 6 13.5 14.5T548-480q0 10-4.5 18.5T530-447L282-281q-5 4-11 5t-11 1q-16 0-28-11t-12-29Z"/></svg></button>
     <button class="mp-exp ib" title="펼치기"><svg class="ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h240q17 0 28.5 11.5T480-800q0 17-11.5 28.5T440-760H200v560h560v-240q0-17 11.5-28.5T800-480q17 0 28.5 11.5T840-440v240q0 33-23.5 56.5T760-120H200Zm560-584L416-360q-11 11-28 11t-28-11q-11-11-11-28t11-28l344-344H600q-17 0-28.5-11.5T560-800q0-17 11.5-28.5T600-840h200q17 0 28.5 11.5T840-800v200q0 17-11.5 28.5T800-560q-17 0-28.5-11.5T760-600v-104Z"/></svg></button>

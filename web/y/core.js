@@ -285,35 +285,35 @@ export function card(v, kind = "grid", extra = "") {
   if (!v || !v.id || state.hidden.has(v.id) || (v.short && (settings.calm || settings.hideShorts))) return "";
   if (v.authorId && state.blockedCh[v.authorId] && state.route !== "channel") return "";
   const href = v.short ? `/shorts/${v.id}` : `/watch?v=${v.id}${extra}`;
-  const by = v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by">${esc(v.author)}</span>`;
+  const by = v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by" dir="auto">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by" dir="auto">${esc(v.author)}</span>`;
   const more = `<button class="dots" data-menu="${esc(v.id)}" aria-label="${$t("작업 메뉴")}">${icon("more")}</button>`;
   const th = `<a href="${href}" data-nav class="th"><img loading="lazy" src="${thumb(v.id)}" alt="">${badge(v)}</a>`;
   if (kind === "short") {
     return `<div class="card short" data-vid="${esc(v.id)}"><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
-      <div class="meta"><a href="/shorts/${esc(v.id)}" data-nav class="t">${esc(v.title)}</a><div class="s">${v.views != null ? fmtViews(v.views) : ""}</div></div>${more}</div>`;
+      <div class="meta"><a href="/shorts/${esc(v.id)}" data-nav class="t" dir="auto">${esc(v.title)}</a><div class="s">${v.views != null ? fmtViews(v.views) : ""}</div></div>${more}</div>`;
   }
   if (kind === "grid") {
     const av = chAvatar(v);
     return `<div class="card grid" data-vid="${esc(v.id)}">${th}
       <div class="meta">${v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="avl">${avatar(av)}</a>` : ""}
-      <div class="tx"><a href="${href}" data-nav class="t" title="${esc(v.title)}">${esc(v.title)}</a>${by}<div class="s">${metaLine(v)}</div></div>${more}</div></div>`;
+      <div class="tx"><a href="${href}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a>${by}<div class="s">${metaLine(v)}</div></div>${more}</div></div>`;
   }
   if (kind === "row") {
     const av = chAvatar(v);
     return `<div class="card row" data-vid="${esc(v.id)}">${th}
-      <div class="tx"><a href="${href}" data-nav class="t" title="${esc(v.title)}">${esc(v.title)}</a><div class="s">${metaLine(v)}</div>
+      <div class="tx"><a href="${href}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a><div class="s">${metaLine(v)}</div>
       <div class="chl">${v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav>${avatar(av, "sm")}</a>` : ""}${by}</div>
       ${v.desc ? `<div class="d">${esc(v.desc.slice(0, 160))}</div>` : ""}
       <div class="bd">${v.isNew ? `<i>${$t("새 동영상")}</i>` : ""}${v.is4k ? "<i>4K</i>" : ""}${v.cc ? `<i>${$t("자막")}</i>` : ""}</div></div>${more}</div>`;
   }
   // compact
-  return `<div class="card compact" data-vid="${esc(v.id)}">${th}<div class="tx"><a href="${href}" data-nav class="t" title="${esc(v.title)}">${esc(v.title)}</a>${by}<div class="s">${metaLine(v)}</div></div>${more}</div>`;
+  return `<div class="card compact" data-vid="${esc(v.id)}">${th}<div class="tx"><a href="${href}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a>${by}<div class="s">${metaLine(v)}</div></div>${more}</div>`;
 }
 export function channelCard(c) {
   const th = pickThumb(c.authorThumbnails, 176);
   return `<div class="card chan"><a href="/channel/${esc(c.authorId)}" data-nav class="cth">${avatar(th, "xl")}</a>
-    <div class="tx"><a href="/channel/${esc(c.authorId)}" data-nav class="t">${esc(c.author)}${c.authorVerified ? icon("verified", "vf") : ""}</a>
-    <div class="s">${esc(c.channelHandle || "")}${c.subCount != null ? " • " + esc($t("구독자 {0}명", fmtShort(+c.subCount))) : ""}</div>
+    <div class="tx"><a href="/channel/${esc(c.authorId)}" data-nav class="t" dir="auto">${esc(c.author)}${c.authorVerified ? icon("verified", "vf") : ""}</a>
+    <div class="s"><bdi>${esc(c.channelHandle || "")}</bdi>${c.subCount != null ? " • " + esc($t("구독자 {0}명", fmtShort(+c.subCount))) : ""}</div>
     <div class="d">${esc((c.description || "").slice(0, 140))}</div></div>
     ${subBtn(c.authorId, c.author, th)}</div>`;
 }
@@ -322,7 +322,7 @@ export function playlistCard(p) {
   const img = p.playlistThumbnail ? p.playlistThumbnail.replace(/^https?:\/\/[^/]+(?=\/vi\/)/, "") : first ? thumb(first) : "";
   const href = `/playlist?list=${esc(p.playlistId || p.id)}`;
   return `<div class="card grid pl"><a href="${href}" data-nav class="th stack">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ""}<span class="dur">${$t("{0}동영상 {1}개", icon("playlists"), p.videoCount ?? p.count ?? 0)}</span></a>
-    <div class="meta"><div class="tx"><a href="${href}" data-nav class="t">${esc(p.title)}</a><span class="by">${esc(p.author || "")}</span><a href="${href}" data-nav class="s">${$t("전체 재생목록 보기")}</a></div></div></div>`;
+    <div class="meta"><div class="tx"><a href="${href}" data-nav class="t" dir="auto">${esc(p.title)}</a><span class="by" dir="auto">${esc(p.author || "")}</span><a href="${href}" data-nav class="s">${$t("전체 재생목록 보기")}</a></div></div></div>`;
 }
 
 // keep video objects where the card menu can find them
@@ -376,6 +376,8 @@ export function popup(anchor, html, onClick, { align = "right" } = {}) {
   });
   const b = anchor.getBoundingClientRect();
   const w = p.offsetWidth, hgt = p.offsetHeight;
+  // right to left (Arabic) the page is mirrored: the menu opens towards the other side, still inwards
+  if (document.documentElement.dir === "rtl") align = align === "right" ? "left" : "right";
   let x = align === "right" ? b.right - w : b.left;
   let y = b.bottom + 4;
   if (y + hgt > innerHeight - 8) y = Math.max(8, b.top - hgt - 4);
@@ -692,7 +694,7 @@ function dlPill() {
     document.body.append(p);
   }
   const j = open[open.length - 1];
-  p.innerHTML = `${icon("download", "sm")}<span>${esc(j.name)}</span><b>${j.text}</b>${open.length > 1 ? `<i>+${open.length - 1}</i>` : ""}<em style="width:${j.pct}%"></em>`;
+  p.innerHTML = `${icon("download", "sm")}<span dir="auto">${esc(j.name)}</span><b>${j.text}</b>${open.length > 1 ? `<i>+${open.length - 1}</i>` : ""}<em style="width:${j.pct}%"></em>`;
 }
 // follow the server job and download the file when it is done (keeps going if the dialog is closed)
 function watchDl(job, box, keep) {
@@ -735,7 +737,10 @@ export function keysDialog() {
     ["c", $t("자막 켜기 / 끄기")], ["0 … 9", $t("영상의 0% … 90% 지점으로")], [", / .", $t("(일시중지 중) 한 프레임 뒤 / 앞")],
     ["< / >", $t("재생 속도 느리게 / 빠르게")], ["Shift + N / P", $t("다음 / 이전 동영상")], ["Home / End", $t("처음 / 끝으로")], ["/", $t("검색창으로")], ["?", $t("이 단축키 목록")],
   ];
-  dialog(`<div class="dh"><b>${$t("단축키")}</b><button data-close>${icon("close")}</button></div><table class="keys">${k.map(([a, b]) => `<tr><td><kbd>${esc(a)}</kbd></td><td>${esc(b)}</td></tr>`).join("")}</table>`);
+  // right to left each key gets its own left-to-right box, in reading order like the words next to it: in one
+  // right-to-left run "< / >" would be mirrored, the key for slower shown as ">"
+  const kbd = (a) => document.documentElement.dir === "rtl" ? a.split(" / ").map((x) => `<kbd dir="ltr">${esc(x)}</kbd>`).join(" / ") : `<kbd>${esc(a)}</kbd>`;
+  dialog(`<div class="dh"><b>${$t("단축키")}</b><button data-close>${icon("close")}</button></div><table class="keys">${k.map(([a, b]) => `<tr><td>${kbd(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>`);
 }
 
 // ---------------------------------------------------------------- side menu
@@ -745,7 +750,7 @@ export function renderGuideSubs() {
   const subs = Object.entries(state.lib.subs).sort((a, b) => a[1].name.localeCompare(b[1].name, LANG));
   const show = box.dataset.all ? subs : subs.slice(0, 7);
   box.innerHTML = subs.length
-    ? show.map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav class="gi">${avatar(s.thumb, "xs")}<span>${esc(s.name)}</span></a>`).join("") +
+    ? show.map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav class="gi">${avatar(s.thumb, "xs")}<span dir="auto">${esc(s.name)}</span></a>`).join("") +
     (subs.length > 7 ? `<button class="gi more">${icon(box.dataset.all ? "expand" : "expand")}<span>${box.dataset.all ? $t("간략히 보기") : `${$t("{0}개 더보기", subs.length - 7)}`}</span></button>` : "")
     : `<div class="g-empty">${$t("구독한 채널이 여기에 나와요")}</div>`;
   const m = box.querySelector(".more");

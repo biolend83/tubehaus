@@ -173,7 +173,7 @@ function showSugg(items, hist = false) {
   sItems = items;
   sIdx = -1;
   if (!items.length) { sugg.hidden = true; return; }
-  sugg.innerHTML = items.map((s, i) => `<div class="sg" data-i="${i}">${icon(hist ? "history" : "search")}<span>${esc(s)}</span>${hist ? `<button class="sg-x" data-x="${esc(s)}">${$t("삭제")}</button>` : ""}</div>`).join("");
+  sugg.innerHTML = items.map((s, i) => `<div class="sg" data-i="${i}">${icon(hist ? "history" : "search")}<span dir="auto">${esc(s)}</span>${hist ? `<button class="sg-x" data-x="${esc(s)}">${$t("삭제")}</button>` : ""}</div>`).join("");
   sugg.hidden = false;
 }
 q.addEventListener("input", () => {
@@ -232,7 +232,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SR) $("#voice").hidden = true;
 $("#voice").onclick = () => {
   const r = new SR();
-  r.lang = LOCALE;
+  r.lang = LOCALE.split("-u-")[0];   // without the Arabic -u-ca-…-nu-latn: speech recognition wants a plain tag
   r.interimResults = true;
   const { box, close } = (() => { const m = $("#modal"); m.innerHTML = `<div class="dlg voice"><div class="v-text">${$t("듣고 있어요...")}</div><div class="v-mic">${icon("mic")}</div></div>`; m.className = "show"; m.onclick = () => { r.abort(); m.className = ""; }; return { box: m.firstElementChild, close: () => (m.className = "") }; })();
   r.onresult = (e) => {
@@ -294,7 +294,7 @@ $("#bell").onclick = async (e) => {
   popup(anchor, `<div class="notif"><div class="nt-h"><b>${$t("알림")}</b><a href="/settings" data-nav>${icon("gear")}</a></div>` +
     (items.length ? items.map((x) => `<a class="nt ${x.published > seen ? "new" : ""}" href="/watch?v=${esc(x.id)}" data-nav>
       <span class="nt-av"><img src="${esc(state.lib.subs[x.authorId]?.thumb || "")}" alt=""></span>
-      <span class="nt-tx"><span>${$t("{0}에서 업로드한 동영상: {1}", esc(x.author), esc(x.title))}</span><em>${ago(x.published)}</em></span>
+      <span class="nt-tx"><span>${$t("{0}에서 업로드한 동영상: {1}", `<bdi>${esc(x.author)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`)}</span><em>${ago(x.published)}</em></span>
       <img class="nt-th" src="${thumb(x.id, "mqdefault")}" alt=""></a>`).join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",
     () => { });
 };

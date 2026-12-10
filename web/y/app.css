@@ -26,10 +26,18 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 input, select { font: inherit; color: inherit; }
 img { display: block; }
 [hidden] { display: none !important; }
+/* a title or name in its own direction (dir="auto") still lines up with the page around it: an English title under an
+   Arabic interface sits on the right, its "!" at its end; rules further down that centre one still win */
+[dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }
+/* ...except narrow titles cut off after two lines: lined up against their own end, Chromium draws the "…" past the
+   edge, so a cut English title under Arabic would look complete; these start on their own side, as on YouTube. (The
+   wide search rows keep lining up: their titles rarely need two lines, and on the far side they'd stand apart; stacked
+   on the phone they don't, see there.) */
+.card:not(.row) .t, .plp-it .t, .h2-c b, .m-card:not(.artist) > b { text-align: start; }
 .ic { width: 24px; height: 24px; fill: currentColor; flex: none; }
 .ic.sm { width: 18px; height: 18px; }
 .ic.red { fill: var(--red); }
-.ic.vf { width: 14px; height: 14px; margin-left: 4px; vertical-align: -2px; fill: var(--fg2); }
+.ic.vf { width: 14px; height: 14px; margin-left: 4px; margin-inline-start: 4px; margin-inline-end: 0; vertical-align: -2px; fill: var(--fg2); }
 .ib { width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; position: relative; flex: none; }
 .ib:active { background: var(--hover); }
 .sub { color: var(--fg2); }
@@ -96,7 +104,7 @@ html.no-logo .logo { display: none !important; }
 #gfwd svg { transform: scaleX(-1); }
 .g-head { height: var(--mastc); display: flex; align-items: center; gap: 16px; padding: 0 16px; }
 .g-sec { padding: 12px 0; border-bottom: 1px solid var(--line); }
-.gi { display: flex; align-items: center; gap: 24px; height: 40px; padding: 0 24px; font-size: 14px; width: 100%; text-align: left; }
+.gi { display: flex; align-items: center; gap: 24px; height: 40px; padding: 0 24px; font-size: 14px; width: 100%; text-align: start; }
 .gi span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gi:hover { background: var(--hover); }
 .gi.act { background: var(--hover); font-weight: 500; }
@@ -296,7 +304,7 @@ body[data-route="watch"] #mguide { display: none; }
 .w-dmore, .w-dless { margin-top: 8px; color: var(--fg2); font-size: 13px; font-weight: 500; text-transform: uppercase; }
 .w-dchap h4 { margin: 16px 0 8px; }
 .chap-row { display: flex; gap: 8px; overflow-x: auto; }
-.chap-row button { flex: none; width: 180px; text-align: left; padding: 8px; background: var(--chip); border-radius: 4px; display: flex; flex-direction: column; gap: 4px; }
+.chap-row button { flex: none; width: 180px; text-align: start; padding: 8px; background: var(--chip); border-radius: 4px; display: flex; flex-direction: column; gap: 4px; }
 .chap-row .ct { color: var(--blue); font-size: 12px; }
 .w-dbtns { margin-top: 12px; }
 .w-related { margin-top: 0; }
@@ -312,7 +320,7 @@ input.sw:checked::after { left: 19px; background: var(--blue); }
 .pn-h, .plp-h { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--line); font-size: 16px; }
 .pn-h .x { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
 .pn-list { max-height: 460px; overflow-y: auto; }
-.pn-it { display: flex; gap: 12px; align-items: center; padding: 8px 16px; width: 100%; text-align: left; }
+.pn-it { display: flex; gap: 12px; align-items: center; padding: 8px 16px; width: 100%; text-align: start; }
 .pn-it:hover { background: var(--hover); }
 .pn-it em { font-style: normal; color: var(--blue); font-size: 12px; display: block; }
 .pn-it b { font-weight: 500; display: block; }
@@ -424,7 +432,7 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .hist-main h2 { font-size: 16px; font-weight: 400; margin: 0 0 16px; }
 .hist-side { width: 300px; flex: none; position: sticky; top: calc(var(--mast) + 24px); align-self: flex-start; }
 .hs { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding: 8px 0; margin-bottom: 24px; }
-.hs input { flex: 1; border: 0; background: none; outline: 0; font-size: 16px; }
+.hs input { flex: 1; min-width: 0; border: 0; background: none; outline: 0; font-size: 16px; }
 .side-btn { display: flex; align-items: center; gap: 16px; padding: 12px 0; color: var(--fg2); text-transform: uppercase; font-weight: 500; }
 .youpage, .narrow-page { max-width: 1100px; margin: 0 auto; }
 .you-top { display: flex; align-items: center; gap: 24px; margin-bottom: 32px; }
@@ -529,7 +537,7 @@ html.public .w-actions .cast { display: none !important; }
 .keptm { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--fg2); }
 .dlsec { font-size: 12px; color: var(--fg2); margin: 12px 0 4px; font-weight: 500; }
 .dlopt small { color: var(--fg2); font-size: 12px; }
-button.dlopt { width: 100%; text-align: left; }
+button.dlopt { width: 100%; text-align: start; }
 button.dlopt:disabled { opacity: .5; }
 .dlprog { margin: 16px 0 4px; }
 .dlbar { height: 6px; background: var(--chip); border-radius: 3px; overflow: hidden; }
@@ -840,7 +848,8 @@ body[data-route="shorts"] { overflow: hidden; }
   .vgrid { row-gap: 24px; }
   .card.row { flex-direction: column; gap: 8px; margin-bottom: 24px; }
   .card.row > .th, .row-pl .card.pl .th { width: 100%; }
-  .card.row .t { font-size: 16px; line-height: 22px; }
+  /* stacked on the phone the title is as wide as the card and cut after two lines: start it on its own side (see the top) */
+  .card.row .t { font-size: 16px; line-height: 22px; text-align: start; }
   .card.row.slim { flex-direction: row; }
   .card.row.slim > .th { width: 140px; }
   .card.chan { flex-wrap: wrap; }
@@ -1311,7 +1320,7 @@ a.m-by:hover { text-decoration: underline; }
 .mb-prog { position: absolute; left: 0; right: 0; top: -1px; height: 3px; cursor: pointer; }
 .mb-prog::before { content: ""; position: absolute; top: -7px; right: 0; bottom: -7px; left: 0; }
 .mb-prog i { display: block; height: 100%; width: 0; background: var(--acc); border-radius: 0 2px 2px 0; transition: width .25s linear; }
-.mb-info { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0; height: 100%; }
+.mb-info { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; padding: 0; height: 100%; }
 .mb-art { width: 50px; height: 50px; border-radius: 10px; overflow: hidden; flex: none; background: var(--box); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); }
 .mb-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mb-tx { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -1400,6 +1409,9 @@ html.mfull-open, html.mfull-open body { overflow: hidden; }
 /* the sung part of the line: filled left to right (an inline span, so a wrapped line fills row by row) */
 .ly.synced p.on span { color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(90deg, var(--fg) calc(var(--p, 0) * 100%), color-mix(in srgb, var(--fg) 38%, transparent) calc(var(--p, 0) * 100%)); }
+/* a right-to-left line (music.js sets dir on each) fills from the right and grows from there */
+.ly.synced p[dir="rtl"] { transform-origin: right center; }
+.ly.synced p.on[dir="rtl"] span { background-image: linear-gradient(270deg, var(--fg) calc(var(--p, 0) * 100%), color-mix(in srgb, var(--fg) 38%, transparent) calc(var(--p, 0) * 100%)); }
 .ly.synced p:hover { color: var(--fg); }
 .ly:not(.synced) p { font-size: 18px; font-weight: 600; padding: 3px 4px; }
 .ly .ly-gap { min-height: 18px; }
@@ -1624,7 +1636,7 @@ input.sw:focus-visible { outline: 2px solid var(--acc, var(--blue)); outline-off
 .sx-nav { position: sticky; top: calc(var(--mast) + 16px); align-self: start; }
 .sx-nav h2 { font-size: 30px; font-weight: 800; letter-spacing: -.8px; margin: 6px 0 18px 12px; }
 .sx-nav nav { display: flex; flex-direction: column; gap: 2px; }
-.sx-nav button { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; text-align: left; font: inherit; font-size: 14px; font-weight: 600; color: var(--fg2); transition: background .15s, color .15s; }
+.sx-nav button { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; text-align: start; font: inherit; font-size: 14px; font-weight: 600; color: var(--fg2); transition: background .15s, color .15s; }
 .sx-nav button .ic { width: 20px; height: 20px; flex: none; }
 .sx-nav button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-nav button:hover { background: var(--hover); color: var(--fg); }
@@ -1672,7 +1684,7 @@ label.sx-row { cursor: pointer; }
 .sx-cat input:focus-visible + i { outline: 2px solid var(--acc, var(--blue)); outline-offset: 2px; }
 .sx-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 8px 0 14px; }
 .sx-rows > .sx-tiles, .sx-rows > input + *, .sx-rows > .sx-tiles + input { border-top: 0; }
-.sx-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px; min-height: 104px; border-radius: 18px; background: var(--box2, var(--bg)); text-align: left; font: inherit; color: var(--fg); transition: transform .15s, box-shadow .2s; box-sizing: border-box; }
+.sx-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px; min-height: 104px; border-radius: 18px; background: var(--box2, var(--bg)); text-align: start; font: inherit; color: var(--fg); transition: transform .15s, box-shadow .2s; box-sizing: border-box; }
 .sx-tile .sx-ic { background: var(--acc-soft, var(--chip)); }
 .sx-tile b { font-size: 14px; font-weight: 650; line-height: 1.35; }
 .sx-tile:hover { box-shadow: 0 6px 20px rgba(0, 0, 0, .08); transform: translateY(-1px); }
@@ -1770,7 +1782,7 @@ html.tv .sx-nav { display: none; }
 
 /* under a video: this video at a glance */
 .glance { margin: 14px 0 4px; padding: 16px; border-radius: 20px; background: linear-gradient(135deg, var(--acc-soft), var(--box) 55%); }
-.gl-h { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: left; }
+.gl-h { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: start; }
 .gl-h svg { color: var(--acc); }
 .gl-h b { flex: 1; font-size: 15px; font-weight: 800; }
 .gl-more { color: var(--acc); font-size: 13px; font-weight: 700; }
@@ -1778,7 +1790,7 @@ html.tv .sx-nav { display: none; }
 .gl-kw { display: flex; flex-wrap: wrap; gap: 6px; }
 .gl-kw .chip { height: 28px; border-radius: 99px; cursor: pointer; }
 .gl-mo, .gl-find { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
-.gl-it { display: flex; gap: 10px; align-items: flex-start; border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 5px 4px; border-radius: 10px; cursor: pointer; }
+.gl-it { display: flex; gap: 10px; align-items: flex-start; border: 0; background: none; color: inherit; font: inherit; text-align: start; padding: 5px 4px; border-radius: 10px; cursor: pointer; }
 .gl-it:hover { background: var(--hover); }
 .gl-it em { font-style: normal; font-weight: 800; font-size: 12px; color: var(--acc); min-width: 44px; padding-top: 1px; }
 .gl-it span { font-size: 13px; line-height: 1.45; }
@@ -1793,7 +1805,7 @@ html.tv .sx-nav { display: none; }
 #party.folded { max-height: none; }
 #party.folded .py-body { display: none; }
 .py-head { display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 12px; }
-.py-fold { flex: 1; display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 6px 0; text-align: left; }
+.py-fold { flex: 1; display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 6px 0; text-align: start; }
 .py-fold svg { color: var(--acc); }
 .py-fold b { font-size: 14px; }
 .py-n { color: var(--fg2); font-size: 12px; }
@@ -1971,3 +1983,91 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 html.tv .sx-cat:focus-within, html.tv .grp-row:focus-within, html.tv .chk:focus-within { outline: 4px solid #3ea6ff; outline-offset: 3px; border-radius: 12px; }
 html.tv .sx-cat input:focus, html.tv .grp-row input:focus { outline: none; }
 html.tv .sx-row:focus-within { background: rgba(62,166,255,.12); border-radius: 12px; }
+
+/* ------------------------------------------------ right to left (Arabic)
+   i18n.js sets <html dir="rtl">, so flex rows, grids and text already turn round; these rules move what is placed
+   on a physical side. Overrides rather than logical properties: the TV browsers (Chromium 85, #106) don't know
+   inset-inline or margin-inline, and the left-to-right look stays as it is. Only text from YouTube and from people
+   (titles, names, descriptions, comments, lyrics) now runs in its own direction in every language. */
+/* the player's controls, progress bars, times and the watched line on thumbnails stay left to right, as on YouTube
+   and in the apps (#390); their positions come from clientX and left, which then stay right */
+[dir="rtl"] .ytp-bottom, [dir="rtl"] .ytp-center, [dir="rtl"] .ytp-stats, [dir="rtl"] .ytp-menu .spd input, [dir="rtl"] .ss-volume,
+[dir="rtl"] .resume, [dir="rtl"] .dlbar, [dir="rtl"] .mb-prog, [dir="rtl"] .mb-ctl, [dir="rtl"] .mb-time, [dir="rtl"] .mf-seek, [dir="rtl"] .mf-ctl { direction: ltr; }
+/* arrows that mean back / forward / into point the other way; play, skip and the like don't */
+[dir="rtl"] .ytp-menu .ar, [dir="rtl"] .ytp-menu .mh .ic, [dir="rtl"] .grow > .ic:last-child, [dir="rtl"] .py-say .ic,
+[dir="rtl"] #mback svg, [dir="rtl"] #gback svg, [dir="rtl"] .g-title svg { transform: scaleX(-1); }
+[dir="rtl"] #gfwd svg { transform: none; }
+[dir="rtl"] .ytp-menu .ar { margin-left: 0; margin-right: -6px; }
+/* the player's tooltips are interface text: right to left, so a shortcut like "(k)" comes after the words */
+[dir="rtl"] .ytp-bar button[title]:hover::before { direction: rtl; }
+/* TV: the remote's hint moves to the left, the video's title (aligned right) has the right */
+html[dir="rtl"].tv .ytp.ctl .ytp-tvhint { right: auto; left: 24px; }
+/* switches: "on" is to the left */
+[dir="rtl"] input.sw, [dir="rtl"] .ytp-menu .tg { transform: scaleX(-1); }
+/* header: the search box and its button, the suggestions under both */
+[dir="rtl"] .sbox { border-radius: 0 22px 22px 0; padding-left: 0; padding-right: 10px; }
+[dir="rtl"] .sbtn { border-radius: 22px 0 0 22px; }
+[dir="rtl"] .sicon { margin-left: 0; margin-right: 12px; }
+[dir="rtl"] #sugg { left: -58px; right: 0; }
+[dir="rtl"] .sg { padding: 4px 12px 4px 16px; }
+[dir="rtl"] .badge { right: auto; left: 2px; }
+[dir="rtl"] #topbar { transform-origin: 100% 50%; }
+/* the side rail and the drawer come from the right */
+[dir="rtl"] body { padding-left: 0; padding-right: var(--mg); }
+[dir="rtl"] body[data-route="watch"] { padding-right: 0; }
+html[dir="rtl"].tv body { padding-left: 0; padding-right: 88px; }
+html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
+[dir="rtl"] #mguide { left: auto; right: 0; }
+[dir="rtl"] #guide { left: auto; right: 0; transform: translateX(100%); border-radius: 24px 0 0 24px; }
+/* cards: the duration, the menu dots and the badges in the mirrored corners */
+[dir="rtl"] .dur { right: auto; left: 8px; }
+[dir="rtl"] .card.pl .th .dur { right: auto; left: 4px; }
+[dir="rtl"] .watched-badge { left: auto; right: 6px; }
+[dir="rtl"] .card.row .dots, [dir="rtl"] .card.compact .dots, [dir="rtl"] .card.short .dots { right: auto; left: 0; }
+[dir="rtl"] .card.compact, [dir="rtl"] .card.short .meta { padding-right: 0; padding-left: 24px; }
+[dir="rtl"] .card.row .bd i { margin: 8px 0 0 4px; }
+/* the tick after a name: margin-inline (top of this file) puts it where the name ends; this is for TV browsers without it */
+[dir="rtl"] .ic.vf { margin-left: 0; margin-right: 4px; margin-inline-start: 4px; margin-inline-end: 0; }
+/* watch page */
+[dir="rtl"] .w-tags a { margin-right: 0; margin-left: 4px; }
+[dir="rtl"] .w-dmeta b { margin-right: 0; margin-left: 6px; }
+[dir="rtl"] .w-watched { margin-left: 0; margin-right: 6px; }
+[dir="rtl"] .seg-btn::after { background: linear-gradient(270deg, var(--fg2) var(--ratio, 0%), var(--line) var(--ratio, 0%)); }
+[dir="rtl"] .heart .ic { right: auto; left: -4px; }
+[dir="rtl"] .rep-btn { margin: 4px -8px 8px 0; }
+[dir="rtl"] .ch-search { margin-left: 0; margin-right: 8px; }
+[dir="rtl"] .ask-b, [dir="rtl"] .dh button { margin-right: 0; margin-left: -12px; }
+[dir="rtl"] .nt.new::before { left: auto; right: 4px; }
+[dir="rtl"] #popup.show { transform-origin: top left; }
+/* floating things swap sides: the message bottom right, the mini player, watch-together and the download bottom left */
+@media (min-width: 793px) {
+  [dir="rtl"] #toast { left: auto; right: 24px; }
+  [dir="rtl"] #mini { right: auto; left: 12px; }
+}
+@media (min-width: 641px) { [dir="rtl"] #party { right: auto; left: 16px; } }
+[dir="rtl"] #dlpill { left: auto; right: 16px; }
+[dir="rtl"] .mp-row { padding: 8px 12px 8px 4px; }
+[dir="rtl"] .h2-c-x { right: auto; left: 8px; }
+[dir="rtl"] .h2-cont-clear { margin-left: 0; margin-right: auto; }
+[dir="rtl"] .hi10-x { right: auto; left: 10px; }
+[dir="rtl"] .hi10 > .pill { margin-right: 0; margin-left: 28px; }
+[dir="rtl"] .m-cplay { right: auto; left: 10px; }
+[dir="rtl"] .m-card.artist .m-cplay { right: auto; left: 8%; }
+@media (hover: none) { [dir="rtl"] .m-cplay { left: 8px; } }
+[dir="rtl"] .mb-time { margin-right: 0; margin-left: 8px; }
+/* Shorts: the buttons go to the left of the video, so its title moves the other way to stay over it */
+@media (min-width: 793px) { [dir="rtl"] .ss-meta { margin-left: 36px; } }
+[dir="rtl"] .sv-nav { right: auto; left: 24px; }
+/* settings: Arabic runs wider, the side list a little too, so "SponsorBlock وعدم الإعجاب" isn't cut */
+@media (min-width: 1001px) { [dir="rtl"] .sx { grid-template-columns: 240px minmax(0, 760px); } }
+[dir="rtl"] .sx-sel select { padding: 0 14px 0 38px; }
+[dir="rtl"] .sx-sel .ic { right: auto; left: 12px; }
+[dir="rtl"] .sx-range output { text-align: left; }
+[dir="rtl"] .sx-acct .chpw { margin-right: 0; margin-left: 8px; }
+@media (max-width: 792px) {
+  [dir="rtl"] body { padding-right: 0; }
+  [dir="rtl"] .ss-act { right: auto; left: 8px; }
+}
+/* text from YouTube and from people (descriptions, comments, posts) is laid out paragraph by paragraph in its own
+   direction: an English comment under an Arabic interface (or an Arabic one under an English) reads as written */
+.w-dtext, .cm-text, .post .pc, .about, .pl-desc { unicode-bidi: plaintext; text-align: start; }

@@ -194,7 +194,7 @@ function paint() {
   $(".py-n", b).textContent = $t("{0}명 보는 중", P.members.length);
   $(".py-who", b).innerHTML = P.members.map((n) => `<span class="chip">${esc(n)}</span>`).join("");
   const chat = $(".py-chat", b);
-  chat.innerHTML = P.chat.length ? P.chat.map((m) => `<p><b>${esc(m.name)}</b> ${esc(m.text)}</p>`).join("")
+  chat.innerHTML = P.chat.length ? P.chat.map((m) => `<p><b><bdi>${esc(m.name)}</bdi></b> <bdi>${esc(m.text)}</bdi></p>`).join("")
     : `<p class="py-empty">${$t("링크를 보내 친구를 부르세요. 누가 재생·멈춤·이동해도 모두 같이 움직여요.")}</p>`;
   chat.scrollTop = chat.scrollHeight;
   if (P.chat.length > shown && shown && b.classList.contains("folded")) toast(`${P.chat.at(-1).name}: ${P.chat.at(-1).text}`, null, null, 2500);

@@ -456,12 +456,12 @@ function renderInfo(page, info) {
   const pub = epoch(info.published) ? new Date(epoch(info.published) * 1000) : null;
   const hashtags = (info.keywords || []).slice(0, 3);
   box.innerHTML = `
-    <div class="w-tags">${hashtags.map((k) => `<a href="/results?search_query=${encodeURIComponent(k)}" data-nav>#${esc(k.replace(/\s+/g, ""))}</a>`).join(" ")}</div>
-    <h1 class="w-title" data-da-vid="${esc(v.id)}">${esc(info.title)}</h1>
+    <div class="w-tags">${hashtags.map((k) => `<a href="/results?search_query=${encodeURIComponent(k)}" data-nav dir="auto">#${esc(k.replace(/\s+/g, ""))}</a>`).join(" ")}</div>
+    <h1 class="w-title" dir="auto" data-da-vid="${esc(v.id)}">${esc(info.title)}</h1>
     <div class="w-row">
       <div class="w-owner">
         <a href="/channel/${esc(info.authorId)}" data-nav>${avatar(av, "md")}</a>
-        <div class="w-ch"><a href="/channel/${esc(info.authorId)}" data-nav class="nm">${esc(info.author)}${info.authorVerified ? icon("verified", "vf") : ""}</a><div class="s">${esc(info.subCountText && info.subCountText !== "-" ? $t("구독자 {0}명", info.subCountText.replace(/subscribers?/i, "").trim()) : "")}</div></div>
+        <div class="w-ch"><a href="/channel/${esc(info.authorId)}" data-nav class="nm" dir="auto">${esc(info.author)}${info.authorVerified ? icon("verified", "vf") : ""}</a><div class="s">${esc(info.subCountText && info.subCountText !== "-" ? $t("구독자 {0}명", info.subCountText.replace(/subscribers?/i, "").trim()) : "")}</div></div>
         ${subBtn(info.authorId, info.author, av)}
       </div>
       <div class="w-actions">
@@ -478,7 +478,7 @@ function renderInfo(page, info) {
       <div class="w-dmeta"><b>${info.liveNow ? `${$t("{0}명 시청 중", fmtCount(info.viewCount))}` : fmtViews(info.viewCount)}</b> <b${pub ? ` title="${esc(exactTime(info.published))}"` : ""}>${pub ? (info.liveNow ? $t("실시간 스트리밍 시작: ") + ago(info.published) : ago(info.published)) : esc(info.publishedText || "")}</b>
         ${pub ? `<span class="full-date">${pub.toLocaleDateString(LOCALE)}</span>` : ""}<span class="w-watched" data-vid="${esc(v.id)}"${isWatched(v.id) ? "" : " hidden"}>${icon("check")}<span>${$t("시청함")}</span></span></div>
       <div class="w-dtext">${info.descriptionHtml ? safeHtml(info.descriptionHtml.replace(/\n/g, "<br>")) : linkify(info.description || "")}</div>
-      ${player.chapters.length ? `<div class="w-dchap"><h4>${$t("챕터")}</h4><div class="chap-row">${player.chapters.map((c) => `<button data-seek="${c.start}"><span class="ct">${fmtTime(c.start)}</span><span>${esc(c.title)}</span></button>`).join("")}</div></div>` : ""}
+      ${player.chapters.length ? `<div class="w-dchap"><h4>${$t("챕터")}</h4><div class="chap-row">${player.chapters.map((c) => `<button data-seek="${c.start}"><span class="ct">${fmtTime(c.start)}</span><span dir="auto">${esc(c.title)}</span></button>`).join("")}</div></div>` : ""}
       <div class="w-dbtns"><button class="pill ghost transcript">${$t("{0} 스크립트 표시", icon("notes"))}</button></div>
       <button class="w-dmore">${$t("더보기")}</button><button class="w-dless">${$t("간략히")}</button>
     </div>`;
@@ -590,7 +590,7 @@ function listCard(p) {
   const img = p.playlistThumbnail ? p.playlistThumbnail.replace(/^https?:\/\/[^/]+(?=\/vi\/)/, "") : mix ? thumb(p.seed) : "";
   const kind = mix ? $t("믹스") : p.kind === "album" ? $t("음반") : $t("플레이리스트");
   return `<div class="card compact pl" data-list="${esc(p.playlistId)}"><a href="${esc(href)}" data-nav class="th stack">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ""}<span class="dur">${!mix && p.videoCount ? $t("{0}동영상 {1}개", icon("playlists"), +p.videoCount) : icon("playlists") + esc(kind)}</span></a>
-    <div class="tx"><a href="${esc(href)}" data-nav class="t" title="${esc(p.title)}">${esc(p.title)}</a><span class="by">${esc([p.author, kind].filter(Boolean).join(" • "))}</span>${mix ? "" : `<a href="${esc(href)}" data-nav class="s">${$t("전체 재생목록 보기")}</a>`}</div></div>`;
+    <div class="tx"><a href="${esc(href)}" data-nav class="t" dir="auto" title="${esc(p.title)}">${esc(p.title)}</a><span class="by" dir="auto">${esc([p.author, kind].filter(Boolean).join(" • "))}</span>${mix ? "" : `<a href="${esc(href)}" data-nav class="s">${$t("전체 재생목록 보기")}</a>`}</div></div>`;
 }
 
 // the queue changed (Play next, Add to queue): the next-video button, and the queue's panel when it's showing, follow it
@@ -608,12 +608,12 @@ function renderPlaylistPanel(page) {
   const p = W.pl;
   const loopOn = sessionStorage.getItem("yt.plloop") === p.id, shufOn = sessionStorage.getItem("yt.shuffle") === p.id;
   box.innerHTML = `<div class="plp">
-    <div class="plp-h"><div><b>${esc(p.title)}</b><div class="s">${esc(p.author || "")} - ${W.plIndex + 1}/${p.videos.length}</div></div>
+    <div class="plp-h"><div><b dir="auto">${esc(p.title)}</b><div class="s">${esc(p.author || "")} - ${W.plIndex + 1}/${p.videos.length}</div></div>
       <div class="plp-btns"><button class="lp ${loopOn ? "on" : ""}" title="${$t("재생목록 반복")}">${icon("loop")}</button><button class="sf ${shufOn ? "on" : ""}" title="${$t("셔플")}">${icon("shuffle")}</button>
       <button class="cl" title="${$t("접기")}">${icon("expand")}</button></div></div>
     <div class="plp-list">${p.videos.map((v, i) => `<a class="plp-it ${i === W.plIndex ? "cur" : ""}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
       <span class="ix">${i === W.plIndex ? icon("play") : i + 1}</span><span class="th"><img loading="lazy" src="${thumb(v.id, "mqdefault")}" alt="">${v.len ? `<span class="dur">${fmtTime(v.len)}</span>` : ""}</span>
-      <span class="tx"><span class="t">${esc(v.title)}</span><span class="s">${esc(v.author)}</span></span></a>`).join("")}</div></div>`;
+      <span class="tx"><span class="t" dir="auto">${esc(v.title)}</span><span class="s" dir="auto">${esc(v.author)}</span></span></a>`).join("")}</div></div>`;
   const cur = box.querySelector(".plp-it.cur");
   if (cur) cur.parentElement.scrollTop = cur.offsetTop - cur.parentElement.offsetTop - 40;
   box.querySelector(".lp").onclick = (e) => { const on = sessionStorage.getItem("yt.plloop") !== p.id; on ? sessionStorage.setItem("yt.plloop", p.id) : sessionStorage.removeItem("yt.plloop"); e.currentTarget.classList.toggle("on", on); player.next = nextItem()?.v || null; player.setIcons(); };
@@ -675,7 +675,7 @@ async function openPanel(kind) {
     box.innerHTML = `<div class="pn">${head($t("챕터"))}<div class="pn-list">${player.chapters.map((c) => {
       const f = player.sbFrame(c.start + 1);
       const img = f ? `<span class="cthumb" style="background-image:url('${f.url}');background-size:${(f.cols * f.w * 96) / f.w}px auto;background-position:-${(f.x * 96) / f.w}px -${(f.y * 96) / f.w}px;width:96px;height:${(f.h * 96) / f.w}px"></span>` : "";
-      return `<button class="pn-it" data-seek="${c.start}">${img}<span><b>${esc(c.title)}</b><em>${fmtTime(c.start)}</em></span></button>`;
+      return `<button class="pn-it" data-seek="${c.start}">${img}<span><b dir="auto">${esc(c.title)}</b><em>${fmtTime(c.start)}</em></span></button>`;
     }).join("")}</div></div>`;
   } else {
     const dlLabel = esc($t("스크립트 다운로드"));
@@ -799,8 +799,8 @@ function commentHtml(c, reply = false) {
   return `<div class="cm ${reply ? "reply" : ""}">
     <a href="/channel/${esc(c.authorId)}" data-nav>${avatar(av, reply ? "xs" : "sm")}</a>
     <div class="cm-b">
-      ${c.isPinned ? `<div class="pinned">${$t("{0} {1}님이 고정함", icon("pin"), esc(W.info?.author || ""))}</div>` : ""}
-      <div class="cm-a"><a href="/channel/${esc(c.authorId)}" data-nav class="${owner ? "owner" : ""}">${esc(c.author)}</a> <span>${esc(c.published ? ago(c.published) : c.publishedText || "")}${c.isEdited ? $t(" (수정됨)") : ""}</span></div>
+      ${c.isPinned ? `<div class="pinned">${$t("{0} {1}님이 고정함", icon("pin"), `<bdi>${esc(W.info?.author || "")}</bdi>`)}</div>` : ""}
+      <div class="cm-a"><a href="/channel/${esc(c.authorId)}" data-nav class="${owner ? "owner" : ""}" dir="auto">${esc(c.author)}</a> <span>${esc(c.published ? ago(c.published) : c.publishedText || "")}${c.isEdited ? $t(" (수정됨)") : ""}</span></div>
       <div class="cm-text clamp">${safeHtml(c.contentHtml || esc(c.content || ""))}</div>
       <div class="cm-act"><span>${icon("like")} ${c.likeCount ? fmtCount(c.likeCount) : ""}</span><span>${icon("dislike")}</span>${c.creatorHeart ? `<span class="heart" title="${$t("{0}님이 좋아함", esc(W.info?.author || ""))}">${avatar(pickThumb(c.creatorHeart.creatorThumbnail ? [{ url: c.creatorHeart.creatorThumbnail, width: 48 }] : [], 48), "xxs")}${icon("heart")}</span>` : ""}</div>
       ${c.replies?.replyCount ? `<button class="rep-btn" data-cont="${esc(c.replies.continuation)}">${$t("{0} 답글 {1}개", icon("expand"), c.replies.replyCount)}</button><div class="replies" hidden></div>` : ""}
@@ -852,7 +852,7 @@ export async function shorts(page, m, alive) {
     const s = el(`<section class="short-slide" data-id="${esc(id)}"><div class="ss-media" style="background-image:url('${thumb(id)}')">
         <div class="ss-volume"><button class="ss-mute" title="${$t("음소거 (m)")}">${icon("vol")}</button><div class="ss-volbar"><input class="ss-volrange" type="range" min="0" max="1" step="0.01" aria-label="${$t("볼륨")}"></div></div>
       </div>
-      <div class="ss-meta"><div class="ss-ch"></div><div class="ss-t"></div></div>
+      <div class="ss-meta"><div class="ss-ch"></div><div class="ss-t" dir="auto"></div></div>
       <div class="ss-act">
         <button class="sa like">${icon("like")}<span>${$t("좋아요")}</span></button>
         <button class="sa dis">${icon("dislike")}<span>${$t("싫어요")}</span></button>
@@ -934,7 +934,7 @@ export async function shorts(page, m, alive) {
     watched = 0; lastT = 0; cur = { id, info };
     const fill = (i) => {
       const av = pickThumb(i.authorThumbnails, 88);
-      s.querySelector(".ss-ch").innerHTML = `<a href="/channel/${esc(i.authorId)}" data-nav>${avatar(av, "sm")}<b>${esc(i.author)}</b></a>${subBtn(i.authorId, i.author, av)}`;
+      s.querySelector(".ss-ch").innerHTML = `<a href="/channel/${esc(i.authorId)}" data-nav>${avatar(av, "sm")}<b dir="auto">${esc(i.author)}</b></a>${subBtn(i.authorId, i.author, av)}`;
       s.querySelector(".ss-t").textContent = i.title;
       s.querySelector(".like span").textContent = i.likeCount ? fmtCount(i.likeCount) : $t("좋아요");
     };

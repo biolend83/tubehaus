@@ -5,11 +5,11 @@ import en from "./lang/en.js";
 
 export const LANGS = [
   ["ko", "한국어"], ["en", "English"], ["ja", "日本語"], ["zh", "简体中文"], ["es", "Español"],
-  ["pt", "Português"], ["fr", "Français"], ["de", "Deutsch"], ["ru", "Русский"], ["hi", "हिन्दी"], ["id", "Bahasa Indonesia"], ["tr", "Türkçe"], ["bn", "বাংলা"], ["vi", "Tiếng Việt"], ["pl", "Polski"], ["uk", "Українська"], ["it", "Italiano"],
+  ["pt", "Português"], ["fr", "Français"], ["de", "Deutsch"], ["ru", "Русский"], ["hi", "हिन्दी"], ["id", "Bahasa Indonesia"], ["tr", "Türkçe"], ["bn", "বাংলা"], ["vi", "Tiếng Việt"], ["pl", "Polski"], ["uk", "Українська"], ["it", "Italiano"], ["ar", "العربية"],
 ];
 const CODES = LANGS.map(([c]) => c);
 // country used for trending / search results, when the browser does not say
-const REGIONS = { ko: "KR", en: "US", ja: "JP", zh: "TW", es: "ES", pt: "BR", fr: "FR", de: "DE", ru: "RU", hi: "IN", id: "ID", tr: "TR", bn: "BD", vi: "VN", pl: "PL", uk: "UA", it: "IT" };
+const REGIONS = { ko: "KR", en: "US", ja: "JP", zh: "TW", es: "ES", pt: "BR", fr: "FR", de: "DE", ru: "RU", hi: "IN", id: "ID", tr: "TR", bn: "BD", vi: "VN", pl: "PL", uk: "UA", it: "IT", ar: "SA" };
 
 let saved;
 try { saved = JSON.parse(localStorage.getItem("yt.settings") || "{}").lang; } catch { }
@@ -28,8 +28,12 @@ export const LANG = choose();
 const country = (navigator.languages || [navigator.language || ""]).map((l) => String(l).split("-"))
   .find(([l, c]) => l.toLowerCase() === LANG && c && /^[A-Za-z]{2}$/.test(c))?.[1];
 export const REGION = (country || REGIONS[LANG] || "US").toUpperCase();
-export const LOCALE = LANG === "zh" ? "zh-CN" : `${LANG}-${REGION}`;
+// Arabic: Latin digits as the apps and the durations (fmtTime) write them, so ar-SA doesn't put "١٫٢ ألف" next to
+// "12:05"; and the Gregorian calendar, which older ICU builds (TV browsers) don't pick for ar-SA on their own
+export const LOCALE = LANG === "zh" ? "zh-CN" : LANG === "ar" ? `ar-${REGION}-u-ca-gregory-nu-latn` : `${LANG}-${REGION}`;
 document.documentElement.lang = LANG;
+// Arabic is written right to left: the layout mirrors, the player's controls and progress bars stay as they are (#390)
+document.documentElement.dir = LANG === "ar" ? "rtl" : "ltr";
 
 // English is always loaded: it is the fallback, and the server speaks English. The interface language comes with
 // [ready], which the pages wait for before they start (no top-level await: older TV browsers, Chromium < 89, #106)
