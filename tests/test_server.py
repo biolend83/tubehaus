@@ -346,6 +346,15 @@ class Library(unittest.TestCase):
         self.assertEqual(ts.ytlib_post("/api/p/yt/sub", {"id": "not-a-channel", "on": True})[0], 400)
         self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": "bad,also bad"}), {})
 
+    def test_a_failed_save_keeps_the_old_file_and_leaves_no_tmp(self):
+        ts.jsave(ts.YTLIB, {"hist": [{"id": "jNQXAC9IVRw", "title": "Ärger 한국"}]})
+        with open(ts.YTLIB, encoding="utf-8") as f:     # unchanged format: UTF-8, default separators
+            self.assertEqual(f.read(), '{"hist": [{"id": "jNQXAC9IVRw", "title": "Ärger 한국"}]}')
+        with self.assertRaises(TypeError):
+            ts.jsave(ts.YTLIB, {"hist": [], "bad": object()})
+        self.assertEqual(ts.jload(ts.YTLIB, None)["hist"][0]["title"], "Ärger 한국")
+        self.assertFalse(os.path.exists(ts.YTLIB + ".tmp"))
+
     def test_blocked_channels_are_kept_for_every_device(self):
         cid = "UC" + "x" * 22
         self.assertEqual(ts.ytlib_post("/api/p/yt/block", {"id": "nope", "on": True})[0], 400)
