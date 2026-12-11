@@ -1,5 +1,6 @@
 package app.tubehaus.android
 
+import app.tubehaus.ui.Quiet
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import coil3.request.allowHardware
@@ -160,7 +161,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
     override val caster: Caster by lazy {
         GoogleCast(
-            CoroutineScope(SupervisorJob() + Dispatchers.Main + app.tubehaus.ui.Quiet),
+            CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet),
             awake = { d -> CastService.set(app, d) },
             multicast = { on -> runCatching { if (on) multicastLock.acquire() else multicastLock.release() } },
         )

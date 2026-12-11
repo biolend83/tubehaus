@@ -1,5 +1,6 @@
 package app.tubehaus.engine
 
+import app.tubehaus.ui.Quiet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlin.concurrent.Volatile
@@ -98,7 +99,7 @@ object YouTube {
     @Volatile private var warming = false
     /** a video always there, asked once to see the page answer well */
     private const val WARM_ID = "jNQXAC9IVRw"
-    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + app.tubehaus.ui.Quiet)
+    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + Quiet)
 
     /** opens the front door in the background (at start, a few seconds in, so the first video is fast too) */
     fun prewarm(delayMs: Long = 0) {

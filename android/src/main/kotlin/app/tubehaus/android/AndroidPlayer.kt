@@ -1,5 +1,7 @@
 package app.tubehaus.android
 
+import app.tubehaus.engine.Diag
+import app.tubehaus.ui.Quiet
 import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -92,7 +94,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + app.tubehaus.ui.Quiet)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet)
 
     /** a TV (the same test as TubeApp's): only there is the video fitted to the set, see [decodes] and the read-ahead below */
     private val tv: Boolean by lazy {
@@ -365,7 +367,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 hdrWindow()
             }
             override fun onPlayerError(error: PlaybackException) {
-                app.tubehaus.engine.Diag.note("player ${stream?.id}", "${error.errorCodeName}: ${error.cause?.message ?: error.message}")
+                Diag.note("player ${stream?.id}", "${error.errorCodeName}: ${error.cause?.message ?: error.message}")
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
                 val s = stream ?: return

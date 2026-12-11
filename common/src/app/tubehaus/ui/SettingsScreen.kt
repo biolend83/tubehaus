@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Diag
 import app.tubehaus.data.Store
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
@@ -931,7 +932,7 @@ private fun SettingsRows(
         r.row("about", tr("Copy error log") + " log errors debug bug report diagnostics") {
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
             SItem(tr("Copy error log"), tr("The errors TubeHaus got past lately, to paste into a bug report. It stays on this device")) {
-                val log = app.tubehaus.engine.Diag.text()
+                val log = Diag.text()
                 if (log.isEmpty()) app.toast(tr("No errors so far"))
                 else {
                     clip.setText(androidx.compose.ui.text.AnnotatedString("TubeHaus $VERSION · ${app.platform.name}\n$log"))
