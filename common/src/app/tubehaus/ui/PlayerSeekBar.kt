@@ -71,6 +71,8 @@ internal fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (
     val board = app.playback.storyboard
     val live = app.playback.video?.live == true
     val heat = app.playback.details?.heat?.takeIf { app.store.settings.value.heatmap && !live }
+    val moments = app.playback.moments.takeIf { it.first == app.playback.video?.id && app.store.settings.value.commentMoments && !live }
+        ?.second?.filter { it.ms < st.durationMs } ?: emptyList()
     Track(
         // live at the edge (the player stays a few seconds behind it): at the right end, not wandering with the buffer
         value = dragging ?: if (live && st.durationMs - st.positionMs < 30_000) 1f else (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f),
@@ -79,6 +81,7 @@ internal fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (
         modifier = Modifier.fillMaxWidth(),
         marks = chapters.drop(1).map { it.startMs.toFloat() / st.durationMs },
         heat = heat?.points ?: emptyList(),
+        dots = moments.map { it.ms.toFloat() / st.durationMs },
         spans = if (live || !app.store.settings.value.sponsor) emptyList() else app.playback.segments.map { s ->
             (s.startMs.toFloat() / st.durationMs)..(s.endMs.toFloat() / st.durationMs) to Color(SponsorBlock.color(s.category))
         },
@@ -105,6 +108,12 @@ internal fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (
                 val title = if (hot) tr("Most replayed") else chapters.lastOrNull { it.startMs <= ms }?.title ?: ""
                 if (title.isNotEmpty()) Text(title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 220.dp).padding(top = 4.dp).background(Color(0x99000000), Round(4.dp)).padding(horizontal = 6.dp))
+                // a time the top comments mention: what was said there
+                Moments.near(moments, ms, st.durationMs)?.let { m ->
+                    Text("\u201C${m.text}\u201D" + if (m.count > 1) "  +${m.count - 1}" else "", color = Color.White, fontSize = 12.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 240.dp).padding(top = 4.dp).background(Color(0xCC1F1F1F), Round(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+                }
                 Text(durationMs(ms), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(top = 2.dp).background(Color(0x99000000), Round(4.dp)).padding(horizontal = 6.dp))
             }
@@ -155,6 +164,8 @@ internal fun Track(
     /** "Most replayed": 0..1 for equal slices of the first [heatSpan] of the bar */
     heat: List<Float> = emptyList(),
     heatSpan: Float = 1f,
+    /** times the top comments mention (0..1): small dots over the bar while it is touched or pointed at */
+    dots: List<Float> = emptyList(),
     /** parts drawn in a colour of their own (SponsorBlock's); a single point shows as a short mark */
     spans: List<Pair<ClosedFloatingPointRange<Float>, Color>> = emptyList(),
     /** for screen readers: what the bar is ("Seek bar") and where it is now ("1:23 of 14:28") */
@@ -237,6 +248,7 @@ internal fun Track(
             }
             for (m in marks) if (m in 0.01f..0.99f) Box(Modifier.offset(x = wide * m - 1.dp).width(2.dp).height(thick).background(Color(0xCC000000)))
         }
+        if (active) for (d in dots) if (d in 0f..1f) Box(Modifier.offset(x = wide * d - 2.dp, y = -(thick / 2 + 5.dp)).size(4.dp).background(Color(0xFFFFD54F), CircleShape))
         val full = constraints.maxWidth
         val h = held ?: mouseAt
         if (above != null && h != null) Box(Modifier.layout { m, _ ->
