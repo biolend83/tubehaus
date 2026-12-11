@@ -100,7 +100,7 @@ fun ShortsScreen(app: AppState) {
     val list = remember { mutableStateListOf<Video>() }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val player = app.player
     // the Shorts watched to the end or liked, newest first: what YouTube's Shorts list goes on from
     val seeds = remember { mutableStateListOf<String>() }

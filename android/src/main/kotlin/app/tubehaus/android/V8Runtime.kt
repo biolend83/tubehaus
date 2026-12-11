@@ -24,7 +24,7 @@ class V8Runtime(private val thread: CoroutineDispatcher, heapMb: Long) : JsRunti
     private val async = HashMap<String, suspend (Array<Any?>) -> Any?>()
     private val waits = ConcurrentHashMap<Int, Continuation<Unit>>()
     private var nextWait = 1
-    private val scope = CoroutineScope(SupervisorJob() + thread)
+    private val scope = CoroutineScope(SupervisorJob() + thread + app.tubehaus.ui.Quiet)
 
     init {
         check(available) { "no V8 here" }

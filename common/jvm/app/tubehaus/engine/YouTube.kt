@@ -98,7 +98,7 @@ object YouTube {
     @Volatile private var warming = false
     /** a video always there, asked once to see the page answer well */
     private const val WARM_ID = "jNQXAC9IVRw"
-    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + app.tubehaus.ui.Quiet)
 
     /** opens the front door in the background (at start, a few seconds in, so the first video is fast too) */
     fun prewarm(delayMs: Long = 0) {
@@ -226,6 +226,8 @@ object YouTube {
             throw YtError(reason, kind)
         }
         val vd = d.at("videoDetails")
+        // now and then the answer is for another video (yt-dlp checks this too): the next client is asked instead
+        vd.at("videoId").str?.let { if (it != id) throw YtError("The answer was for another video", YtError.Kind.UNAVAILABLE) }
         val sd = d.at("streamingData")
         val formats = sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.filter { !it.drc }
         val hls = sd.at("hlsManifestUrl").str

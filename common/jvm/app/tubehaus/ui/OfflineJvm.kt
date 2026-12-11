@@ -51,7 +51,7 @@ class Offline(private val app: AppState) {
     private val home = File(app.platform.dataDir.toString(), "offline")
     /** where the videos' files are: the folder picked in Downloads, or the app's own */
     private val dir: File get() = app.store.settings.value.offlineDir.ifEmpty { null }?.let(::File) ?: home
-    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.tubehaus.ui.Quiet)
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
 

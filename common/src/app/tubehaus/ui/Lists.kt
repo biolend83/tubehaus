@@ -185,7 +185,7 @@ fun ItemGrid(
     // Settings → Compact list (#342): a phone's lists of cards become rows
     val rows = rows || LocalCompact.current && app.platform.touch && !app.platform.tv &&
         app.store.settings.state.collectAsState().value.compactList
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     if (onEnd != null) {
         LaunchedEffect(state, items.size) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -263,7 +263,7 @@ fun ItemGrid(
  */
 @Composable
 fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Boolean, toTop: suspend () -> Unit, content: @Composable () -> Unit) {
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     var busy by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val again: () -> Unit = {

@@ -49,7 +49,7 @@ class JsSabr(
     // the engine: QuickJS unless the platform has a faster one (V8 on Android)
     private val runtime: (kotlinx.coroutines.CoroutineDispatcher) -> JsRuntime = { QuickJsRuntime(it, 1024L shl 20, 8L shl 20) },
 ) : SabrHost {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + app.tubehaus.ui.Quiet)
     private val jsThread = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(null, r, "sabr-js", 64L shl 20).apply { isDaemon = true } }.asCoroutineDispatcher()
     private val lock = Mutex()
     private val debug = System.getenv("TUBEHAUS_SABRLOG") != null

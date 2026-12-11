@@ -20,7 +20,7 @@ object Lengths {
     val known = mutableStateMapOf<String, Int>()
     private val asked = Sys.concurrentMap<String, Boolean>()
     private val gate = Semaphore(3)
-    private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Sys.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> app.tubehaus.engine.Diag.note("lengths", e) })
 
     fun of(v: Video): Int = v.lengthSec.takeIf { it > 0 } ?: known[v.id] ?: 0
 

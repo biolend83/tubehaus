@@ -333,7 +333,7 @@ internal fun Shell(app: AppState) {
     // touch screens, as YouTube's: pushed past a side it tucks in there with a strip showing (a tap brings it
     // back); pulled down past the bottom it closes. It glides to where it ends up instead of jumping.
     var floatDocked by remember { mutableStateOf(false) }
-    val floatScope = rememberCoroutineScope()
+    val floatScope = rememberCoroutineScope { Quiet }
     val floatEdge = with(LocalDensity.current) { 16.dp.toPx() }
     val floatPeek = with(LocalDensity.current) { 36.dp.toPx() }
     val glideFloat = { to: Offset ->
@@ -412,7 +412,7 @@ internal fun Shell(app: AppState) {
     val dens = LocalDensity.current
     // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
     val edge = remember { Animatable(0f) }
-    val edgeScope = rememberCoroutineScope()
+    val edgeScope = rememberCoroutineScope { Quiet }
     val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && !app.fullscreen
     val backSwipe = Modifier.edgeSwipe({ edgeScope.launch { edge.snapTo(it) } }) { go ->
         edgeScope.launch {

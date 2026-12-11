@@ -160,7 +160,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
     override val caster: Caster by lazy {
         GoogleCast(
-            CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            CoroutineScope(SupervisorJob() + Dispatchers.Main + app.tubehaus.ui.Quiet),
             awake = { d -> CastService.set(app, d) },
             multicast = { on -> runCatching { if (on) multicastLock.acquire() else multicastLock.release() } },
         )

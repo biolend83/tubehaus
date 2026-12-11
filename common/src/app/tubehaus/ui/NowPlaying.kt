@@ -142,7 +142,7 @@ fun NowPlayingScreen(app: AppState) {
     var wideNow by remember { mutableStateOf(false) }
     BackHook(app, panel && !wideNow && app.current is Screen.NowPlaying) { panel = false }
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val d = LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val fling = with(d) { 900.dp.toPx() }

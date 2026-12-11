@@ -118,7 +118,7 @@ object UploadAlerts {
 
 /** Android's job scheduler runs this about every 15 minutes (UploadAlerts) */
 class UploadAlertJob : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.tubehaus.ui.Quiet)
     private var work: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
