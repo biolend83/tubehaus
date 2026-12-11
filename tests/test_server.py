@@ -6469,5 +6469,28 @@ class CodeSignIn(unittest.TestCase):
         self.assertEqual(cookies[1], "th_code=; Path=/api/p/auth/code; Max-Age=0")
 
 
+class CaddyCompression(unittest.TestCase):
+    # the server never compresses: Caddy's encode does, for the types its match lists
+    def match(self, name):
+        text = (pathlib.Path(__file__).resolve().parent.parent / "deploy" / name).read_text(encoding="utf-8")
+        block = re.search(r"\n\tencode [^\n]*\{\n\t\tmatch \{\n(.*?)\n\t\t\}", text, re.S)
+        self.assertIsNotNone(block, name)
+        return re.findall(r"header Content-Type (\S+)", block.group(1))
+
+    def compressed(self, pats, ctype):
+        return any(ctype.startswith(p[:-1]) if p.endswith("*") else ctype == p for p in pats)
+
+    def test_playlists_are_compressed_and_media_is_not(self):
+        lists = {n: self.match(n) for n in ("Caddyfile.docker", "Caddyfile.example", "Caddyfile.public")}
+        pats = lists["Caddyfile.docker"]
+        for n, other in lists.items():
+            self.assertEqual(other, pats, n)
+        # the HLS and DASH lists, JSON and HTML compressed; media streams not
+        for t in ("application/vnd.apple.mpegurl", "application/dash+xml", "application/json", "text/html; charset=utf-8"):
+            self.assertTrue(self.compressed(pats, t), t)
+        for t in ("video/mp4", "audio/webm", "video/mp2t"):
+            self.assertFalse(self.compressed(pats, t), t)
+
+
 if __name__ == "__main__":
     unittest.main()
