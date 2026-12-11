@@ -153,10 +153,10 @@ def _it_conn(timeout):
         pass
     if YT_PROXY:
         host, _, port = YT_PROXY.rpartition(":")
-        c = http.client.HTTPSConnection(host, int(port), timeout=timeout)
+        c = http.client.HTTPSConnection(host, int(port), timeout=timeout, context=TLS)
         c.set_tunnel("www.youtube.com", 443)
     else:
-        c = http.client.HTTPSConnection("www.youtube.com", 443, timeout=timeout)
+        c = http.client.HTTPSConnection("www.youtube.com", 443, timeout=timeout, context=TLS)
     return c, False
 
 

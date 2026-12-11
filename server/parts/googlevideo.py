@@ -49,10 +49,10 @@ def _gv_conn(host, timeout):
             c.close()
     if YT_PROXY:
         ph, _, pp = YT_PROXY.rpartition(":")
-        c = http.client.HTTPSConnection(ph, int(pp), timeout=timeout)
+        c = http.client.HTTPSConnection(ph, int(pp), timeout=timeout, context=TLS)
         c.set_tunnel(host, 443)
     else:
-        c = http.client.HTTPSConnection(host, 443, timeout=timeout)
+        c = http.client.HTTPSConnection(host, 443, timeout=timeout, context=TLS)
     return c, False
 
 
