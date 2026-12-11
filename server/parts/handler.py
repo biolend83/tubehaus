@@ -1209,6 +1209,9 @@ class H(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     """At most MAX_CONN requests at once; beyond that answer 503 right away instead of piling up threads."""
     daemon_threads = True
+    # listen(5) overflowed on bursts of new connections (Caddy refilling its idle pool, clients on :3010):
+    # ~0.2 s extra behind Caddy, 1-7 s SYN retries for direct clients; the kernel still caps this at somaxconn
+    request_queue_size = 128
     slots = threading.BoundedSemaphore(MAX_CONN) if MAX_CONN else None
     BUSY = b'{"error": "This server is busy right now. Try again soon"}'
 
