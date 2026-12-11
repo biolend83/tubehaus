@@ -1,3 +1,4 @@
+import vm from "node:vm";
 // YouTube's BotGuard in JSDOM, as YouTube's page runs it: the home page's challenge, BotGuard's answer bound
 // to it, sent to att/log, which hands back the integrity token. Used by sabr.mjs.
 import { JSDOM, WebPoMinter, parseLooseJSON } from "./vendor.mjs";
@@ -46,17 +47,243 @@ async function asX86(f) { x86NanOn(); try { return await f(); } finally { x86Nan
 
 async function fetchPage(UA) {
   // SOCS: the cookie consent already answered (no answer: a redirect to consent.youtube.com, round and round)
-  const html = await (await fetch("https://www.youtube.com", { headers: { accept: "*/*", "accept-language": "en-US,en;q=0.9", "user-agent": UA, cookie: "SOCS=CAI" } })).text();
+  const html = await (await fetch("https://www.youtube.com", { headers: { accept: "*/*", "accept-language": "ko", "user-agent": UA, cookie: "SOCS=CAI" } })).text();
   const at = html.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
   if (!at) throw new Error("no BotGuard challenge on YouTube's home page");
   let R = parseLooseJSON(at[1]).R; if (typeof R === "string") R = JSON.parse(R);
   const js = await (await fetch("https:" + R.bgChallenge.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue)).text();
   return { html, R, js };
 }
+// jsdom answers as itself where BotGuard asks the browser: its own user agent ("jsdom/31"), no platform,
+// no plugins, no connection (reading .type then throws, and the stack, with this server's file paths, goes
+// into the answer). Make those answers those of the desktop Chrome whose user agent the requests carry.
+
+// BotGuard's global object is this process's, not the JSDOM window: everything a page's window has and this
+// global lacks (screen, history, Image, HTMLAnchorElement, matchMedia, innerWidth...) is missing to it, and the
+// TypeErrors that follows go into its answer. So each such name here reads the current JSDOM window's; a
+// method called on this global runs on that window.
+const forwarded = new Set();
+let currentWin = null;
+function exposeWindow(w) {
+  currentWin = w;
+  const names = new Set();
+  for (let o = w; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) for (const k of Object.getOwnPropertyNames(o)) names.add(k);
+  const fwd = new WeakMap();
+  for (const k of names) {
+    if (forwarded.has(k) || k in globalThis || /^(constructor|__proto__|_.*|window|self|document|location|navigator|origin|yt|top|parent|frames|globalThis)$/.test(k)) continue;
+    forwarded.add(k);
+    Object.defineProperty(globalThis, k, { configurable: true, enumerable: false,
+      get() {
+        const win = currentWin, v = win && win[k];
+        if (typeof v !== "function" || /^[A-Z]/.test(k)) return v;
+        let p = fwd.get(v);
+        if (!p) { p = new Proxy(v, { apply: (t, th, a) => Reflect.apply(t, th === globalThis ? currentWin : th, a) }); nativeSrc(p, v.name); fwd.set(v, p); }
+        return p;
+      },
+      set(v) { if (currentWin) currentWin[k] = v; } });
+  }
+  // a page's window is its own parent, top and frames
+  for (const k of ["parent", "top", "frames"]) if (!(k in globalThis)) Object.defineProperty(globalThis, k, { configurable: true, get: () => globalThis });
+}
+
+// what is put in for the page reads as built in: "function x() { [native code] }", toString itself included
+const natives = new WeakMap();
+const nativeSrc = (f, name) => { natives.set(f, "function " + (name ?? f.name) + "() { [native code] }"); return f; };
+function nativeToString(F) {
+  const ts = F.prototype.toString;
+  const toString = { toString() { return natives.has(this) ? natives.get(this) : ts.call(this); } }.toString;
+  nativeSrc(toString, "toString");
+  Object.defineProperty(F.prototype, "toString", { value: toString, writable: true, configurable: true, enumerable: false });
+}
+nativeToString(Function);
+// a getter of Navigator or Screen, called on anything but a navigator or screen, fails as Chrome's does
+const branded = { Navigator: new WeakSet(), Screen: new WeakSet() };
+
+function browserLike(w, UA, top = true) {
+  const N = w.Navigator.prototype;
+  branded.Navigator.add(w.navigator); if (w.screen) branded.Screen.add(w.screen);
+  const ver = (UA.match(/Chrome\/([\d.]+)/) || [])[1] || "143.0.0.0";
+  const def = (o, k, v) => {
+    const brand = o === N ? branded.Navigator : w.Screen && o === w.Screen.prototype ? branded.Screen : null;
+    const get = Object.getOwnPropertyDescriptor({ get [k]() { if (brand && !brand.has(this)) throw new TypeError("Illegal invocation"); return v; } }, k).get;
+    Object.defineProperty(o, k, { get: nativeSrc(get, "get " + k), configurable: true, enumerable: true });
+  };
+  const named = (name, len, f) => { const g = { [name](...a) { return f.apply(this, a); } }[name]; Object.defineProperty(g, "length", { value: len }); return nativeSrc(g); };
+  const mk = (proto, props) => { const o = Object.create(proto); for (const k in props) Object.defineProperty(o, k, { value: props[k], enumerable: true }); return o; };
+  const pdf = ["PDF Viewer", "Chrome PDF Viewer", "Chromium PDF Viewer", "Microsoft Edge PDF Viewer", "WebKit built-in PDF"]
+    .map((name) => mk(w.Plugin ? w.Plugin.prototype : Object.prototype, { name, description: "Portable Document Format", filename: "internal-pdf-viewer", length: 2 }));
+  const plugins = mk(w.PluginArray ? w.PluginArray.prototype : Object.prototype, { length: pdf.length, item: (i) => pdf[i] || null, namedItem: (n) => pdf.find((p) => p.name === n) || null, refresh() {} });
+  pdf.forEach((p, i) => Object.defineProperty(plugins, i, { value: p, enumerable: true }));
+  const mimes = ["application/pdf", "text/pdf"].map((type) => mk(w.MimeType ? w.MimeType.prototype : Object.prototype, { type, suffixes: "pdf", description: "Portable Document Format", enabledPlugin: pdf[0] }));
+  const mimeTypes = mk(w.MimeTypeArray ? w.MimeTypeArray.prototype : Object.prototype, { length: 2, item: (i) => mimes[i] || null, namedItem: (n) => mimes.find((m) => m.type === n) || null });
+  mimes.forEach((m, i) => Object.defineProperty(mimeTypes, i, { value: m, enumerable: true }));
+  const connection = { effectiveType: "4g", rtt: 50, downlink: 10, saveData: false, onchange: null, addEventListener() {}, removeEventListener() {} };
+  const vals = { userAgent: UA, appVersion: UA.replace(/^Mozilla\//, ""), platform: "Win32", vendor: "Google Inc.", language: "ko", languages: Object.freeze(["ko"]),
+    hardwareConcurrency: 8, deviceMemory: 8, maxTouchPoints: 0, webdriver: false, doNotTrack: null, cookieEnabled: true, pdfViewerEnabled: true,
+    plugins, mimeTypes, connection, userActivation: { hasBeenActive: false, isActive: false },
+    userAgentData: { brands: [{ brand: "Google Chrome", version: ver.split(".")[0] }, { brand: "Chromium", version: ver.split(".")[0] }, { brand: "Not_A Brand", version: "24" }], mobile: false, platform: "Windows" } };
+  for (const k in vals) def(N, k, vals[k]);
+  const S = w.Screen && w.Screen.prototype;
+  if (S) for (const [k, v] of Object.entries({ width: 1920, height: 1080, availWidth: 1920, availHeight: 1032, availLeft: 0, availTop: 0, colorDepth: 24, pixelDepth: 24 })) def(S, k, v);
+  for (const [k, v] of Object.entries({ outerWidth: 1920, outerHeight: 1032, innerWidth: 1920, innerHeight: 945, screenX: 0, screenY: 0, devicePixelRatio: 1 })) Object.defineProperty(w, k, { value: v, configurable: true, writable: true });
+  try { def(Object.getPrototypeOf(w.location), "ancestorOrigins", mk(Object.prototype, { length: 0 })); } catch {}
+  if (!w.matchMedia) w.matchMedia = named("matchMedia", 1, (q) => ({ matches: /pointer:\s*fine|hover:\s*hover/.test(q), media: q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+  // the rest a desktop Chrome page has and JSDOM has not
+  w.requestIdleCallback = named("requestIdleCallback", 1, (f) => +w.setTimeout(() => f({ didTimeout: false, timeRemaining: () => 40 }), 1));
+  w.cancelIdleCallback = named("cancelIdleCallback", 1, (id) => w.clearTimeout(id));
+  if (w.requestAnimationFrame && !natives.has(w.requestAnimationFrame)) { const raf = w.requestAnimationFrame, caf = w.cancelAnimationFrame;
+    w.requestAnimationFrame = named("requestAnimationFrame", 1, (f) => raf.call(w, f)); if (caf) w.cancelAnimationFrame = named("cancelAnimationFrame", 1, (id) => caf.call(w, id)); }
+  const CV = w.HTMLCanvasElement && w.HTMLCanvasElement.prototype;
+  if (CV && CV.getContext && !natives.has(CV.getContext)) { const gc = CV.getContext; Object.defineProperty(CV, "getContext", { value: named("getContext", 1, function (t) { return /webgl/i.test(t) ? null : gc.apply(this, arguments); }), writable: true, configurable: true, enumerable: true }); }
+  // Chrome's heap figures (performance.memory), on this window's performance and the process's
+  const mem = { jsHeapSizeLimit: 4395630592, totalJSHeapSize: 60e6 + Math.floor(Math.random() * 50e6), usedJSHeapSize: 0 };
+  mem.usedJSHeapSize = Math.floor(mem.totalJSHeapSize * (0.8 + Math.random() * 0.15));
+  for (const P of [w.performance, globalThis.performance]) if (P && !("memory" in P)) try { def(Object.getPrototypeOf(P), "memory", Object.freeze({ ...mem })); } catch {}
+  // Trusted Types: the factory, its empty HTML, and policies that hand strings through
+  if (!w.trustedTypes) {
+    class TrustedHTML { toString() { return ""; } toJSON() { return ""; } }
+    class TrustedTypePolicyFactory {}
+    const policy = (name, r = {}) => ({ name, createHTML: (s, ...a) => r.createHTML ? r.createHTML(s, ...a) : s, createScript: (s, ...a) => r.createScript ? r.createScript(s, ...a) : s, createScriptURL: (s, ...a) => r.createScriptURL ? r.createScriptURL(s, ...a) : s });
+    const tt = Object.create(TrustedTypePolicyFactory.prototype);
+    Object.assign(tt, { emptyHTML: new TrustedHTML(), emptyScript: "", defaultPolicy: null });
+    for (const [k, f] of Object.entries({ createPolicy: policy, isHTML: (v) => v instanceof TrustedHTML, isScript: () => false, isScriptURL: () => false, getAttributeType: () => null, getPropertyType: () => null })) tt[k] = named(k, f.length, f);
+    Object.defineProperty(w, "trustedTypes", { value: tt, configurable: true, writable: true });
+  }
+  if (!w.IntersectionObserver) w.IntersectionObserver = class IntersectionObserver { constructor(cb) { this.cb = cb; } observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } };
+  if (!w.Permissions) {
+    w.Permissions = class Permissions { query(d) { return Promise.resolve({ name: d && d.name, state: "prompt", onchange: null }); } };
+    def(N, "permissions", new w.Permissions());
+  }
+  def(N, "keyboard", { getLayoutMap: () => Promise.resolve(new Map()), lock: () => Promise.resolve(), unlock() {} });
+  for (const [k, v] of Object.entries({ isSecureContext: true, opener: null, chrome: {} })) Object.defineProperty(w, k, { value: v, configurable: true, writable: true });
+  if (top) exposeWindow(w);
+}
+
+// A fresh window in desktop Chrome has 1225 names; JSDOM's has about 500. BotGuard lists an iframe's window
+// and looks at a few of its interfaces chosen at random (their prototypes' member names), so each JSDOM
+// window gets the rest, as Chrome has them: same names, same order, same inheritance and members.
+// chrome-globals.json: taken from a fresh iframe in desktop Chrome (names, types, interfaces).
+const CHROME = JSON.parse(Deno.readTextFileSync(new URL("./chrome-globals.json", import.meta.url)));
+const chromeDone = new WeakSet();
+function chromeRealm(win, UA) {
+  if (!win || chromeDone.has(win)) return; chromeDone.add(win);
+  const D = CHROME, O = win.Object;
+  const hide = (o, k, v) => O.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: false });
+  const fn = (name, len, body) => { const f = { [name]: function () { return body ? body.apply(this, arguments) : undefined; } }[name]; O.defineProperty(f, "length", { value: len }); return nativeSrc(f); };
+  const getter = (k) => nativeSrc(O.getOwnPropertyDescriptor({ get [k]() { return undefined; } }, k).get, "get " + k);
+  const fill = (proto, props) => {
+    for (const [k, t] of Object.entries(props)) {
+      if (k === "constructor" || O.prototype.hasOwnProperty.call(proto, k)) continue;
+      try {
+        if (t[0] === "m") hide(proto, k, fn(k, +t.slice(1)));
+        else if (t[0] === "g") O.defineProperty(proto, k, { get: getter(k), set: t === "gs" ? function () {} : undefined, configurable: true, enumerable: true });
+        else O.defineProperty(proto, k, { value: undefined, configurable: true, enumerable: true });
+      } catch {}
+    }
+  };
+  const made = new Set();
+  const make = (n) => {
+    if (O.prototype.hasOwnProperty.call(win, n)) { const C = win[n]; if (!made.has(n) && typeof C === "function" && C.prototype && D.ifaces[n]) { made.add(n); fill(C.prototype, D.ifaces[n].props); } return C; }
+    const I = D.ifaces[n]; if (!I) return undefined;
+    made.add(n);
+    const parent = I.parent && I.parent !== "Object" ? make(I.parent) : null;
+    const C = fn(n, I.len, () => { throw new win.TypeError("Illegal constructor"); });
+    const proto = O.create(parent && parent.prototype ? parent.prototype : O.prototype);
+    hide(proto, "constructor", C);
+    O.defineProperty(C, "prototype", { value: proto, writable: false, enumerable: false, configurable: false });
+    if (parent) O.setPrototypeOf(C, parent);
+    fill(proto, I.props);
+    hide(win, n, C);
+    return C;
+  };
+  for (const n of D.names) {
+    if (D.ifaces[n]) { make(n); continue; }
+    if (O.prototype.hasOwnProperty.call(win, n) || n in win) continue;
+    const t = D.types[n] || "v:undefined", kind = t.split(":")[1];
+    try {
+      if (kind === "function") {
+        // timers and the like must really run their callbacks; the rest only need to exist
+        const real = n === "requestIdleCallback" ? (cb) => win.setTimeout(() => cb({ didTimeout: false, timeRemaining: () => 40 }), 1)
+          : n === "cancelIdleCallback" ? (id) => win.clearTimeout(id)
+          : typeof globalThis[n] === "function" && !/^[A-Z]|^webkit/.test(n) ? globalThis[n].bind(globalThis) : null;
+        hide(win, n, fn(n, +t.split(":")[2] || 0, real));
+      }
+      else if (kind === "object") hide(win, n, {});
+      else if (kind === "null") O.defineProperty(win, n, { value: null, writable: true, configurable: true, enumerable: true });
+      else if (kind === "boolean") hide(win, n, false);
+      else if (kind === "number") hide(win, n, 0);
+      else if (kind === "string") hide(win, n, "");
+    } catch {}
+  }
+  // an interface's members, too, are listed in Chrome's order (and only those Chrome has)
+  const protoOf = new WeakMap();
+  for (const n of D.names) if (D.ifaces[n] && O.prototype.hasOwnProperty.call(win, n)) { const C = win[n]; if (typeof C === "function" && C.prototype) protoOf.set(C.prototype, n); }
+  // the window's own names, listed in Chrome's order
+  const gopn = O.getOwnPropertyNames, order = D.names;
+  O.getOwnPropertyNames = new Proxy(gopn, { apply: (t, th, a) => {
+    const r = Reflect.apply(t, th, a);
+    const iface = a[0] && typeof a[0] === "object" && protoOf.get(a[0]);
+    if (iface) { const have = new Set(r); return win.Array.from(Object.keys(D.ifaces[iface].props).filter((k) => have.has(k))); }
+    if (a[0] !== win) return r;
+    const have = new Set(r), out = order.filter((k) => have.has(k));
+    return win.Array.from(out.length >= order.length * 0.9 ? out : r);
+  } });
+  nativeSrc(O.getOwnPropertyNames, "getOwnPropertyNames");
+  // and so is every window an iframe of this one opens
+  const IF = win.HTMLIFrameElement && win.HTMLIFrameElement.prototype, d = IF && O.getOwnPropertyDescriptor(IF, "contentWindow");
+  if (d && d.get) { const g = d.get; O.defineProperty(IF, "contentWindow", { ...d, get: nativeSrc(O.getOwnPropertyDescriptor({ get contentWindow() { const cw = g.call(this); if (cw && !chromeDone.has(cw)) { try { ownRealm(cw); } catch {} try { browserLike(cw, UA, false); } catch {} chromeRealm(cw, UA); } return cw; } }, "contentWindow").get, "get contentWindow") }); }
+}
+
+// In Chrome an iframe's window is a realm of its own: its String, Object, Function... are not the page's.
+// BotGuard reads its own code through the iframe's String.prototype.replace.toString, so the iframe gets
+// a fresh V8 context's built-ins, with the same toString that hides what was put in.
+function ownRealm(win) {
+  const g = vm.runInContext("globalThis", vm.createContext({}));
+  for (const k of Object.getOwnPropertyNames(g)) {
+    if (k === "globalThis" || k === "undefined" || k === "NaN" || k === "Infinity") continue;
+    try { Object.defineProperty(win, k, { value: g[k], writable: true, configurable: true, enumerable: false }); } catch {}
+  }
+  nativeToString(g.Function);
+}
+
+// what a page that has loaded shows: its scripts, its navigation timing, and text that takes up room
+function pageLike(w, html) {
+  const doc = w.document;
+  for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
+    const s = doc.createElement("script"), src = (m[1].match(/\bsrc="([^"]+)"/) || [])[1];
+    if (src) s.setAttribute("src", src.replace(/&amp;/g, "&"));
+    (doc.head || doc.documentElement).appendChild(s);
+  }
+  const nav = { ...CHROME.nav, name: w.location.href };
+  const j = (x) => Math.round(x * (0.8 + Math.random() * 0.4) * 10) / 10;
+  for (const k of Object.keys(nav)) if (typeof nav[k] === "number" && nav[k] > 0) nav[k] = j(nav[k]);
+  const entry = { ...nav, toJSON() { return nav; } };
+  for (const P of [globalThis.performance, w.performance]) {
+    if (!P || P.__navDone) continue;
+    const orig = P.getEntriesByType && P.getEntriesByType.bind(P);
+    Object.defineProperty(P, "__navDone", { value: true });
+    P.getEntriesByType = new Proxy(P.getEntriesByType || function getEntriesByType() { return []; }, { apply: (t, th, a) => a[0] === "navigation" ? [entry] : (orig ? orig(...a) : []) });
+    nativeSrc(P.getEntriesByType, "getEntriesByType");
+  }
+  const H = w.HTMLElement.prototype;
+  const lines = (el) => (el.isConnected && el.textContent ? Math.max(1, Math.ceil(el.textContent.length / 80)) : 0);
+  Object.defineProperty(H, "offsetHeight", { configurable: true, get: nativeSrc(Object.getOwnPropertyDescriptor({ get offsetHeight() { return lines(this) * 20; } }, "offsetHeight").get, "get offsetHeight") });
+  Object.defineProperty(H, "offsetWidth", { configurable: true, get: nativeSrc(Object.getOwnPropertyDescriptor({ get offsetWidth() { return this.isConnected && this.textContent ? Math.min(1904, this.textContent.length * 8) : 0; } }, "offsetWidth").get, "get offsetWidth") });
+}
+
 // page: the home page (fetchPage), fetched once for a few tries
+// what Chrome sends with every request (client hints included)
+function chromeHeaders(UA) {
+  const v = (UA.match(/Chrome\/(\d+)/) || [])[1] || "156";
+  return { "User-Agent": UA, accept: "*/*", "accept-language": "ko", "sec-ch-ua": `"Google Chrome";v="${v}", "Chromium";v="${v}", "Not_A Brand";v="24"`,
+    "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"', priority: "u=1, i" };
+}
+// the Chrome every answer is made as: the version whose window chrome-globals.json is taken from
+const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 export async function jsdomBotGuard(UA, page) {
-  const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>',
-    { url: "https://www.youtube.com/robots.txt", referrer: "https://www.youtube.com/", userAgent: UA, pretendToBeVisual: true });
+  UA = CHROME_UA;
+  const dom = new JSDOM('<!DOCTYPE html><html lang="ko"><head><title></title></head><body></body></html>',
+    { url: "https://www.youtube.com/", referrer: "https://www.youtube.com/", userAgent: UA, pretendToBeVisual: true });
   const { html, R, js } = page || await fetchPage(UA);
   const i = html.indexOf("ytcfg.set({");
   if (i < 0) throw new Error("no ytcfg on YouTube's home page");
@@ -66,9 +293,14 @@ export async function jsdomBotGuard(UA, page) {
   const ctx2d = { fillRect() {}, clearRect() {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {},
     createImageData: () => [], setTransform() {}, drawImage() {}, save() {}, fillText() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
     closePath() {}, stroke() {}, translate() {}, scale() {}, rotate() {}, arc() {}, fill() {}, measureText: () => ({ width: 0 }), transform() {}, rect() {}, clip() {} };
-  dom.window.HTMLCanvasElement.prototype.getContext = (id) => (id === "2d" ? ctx2d : null);
+  dom.window.HTMLCanvasElement.prototype.getContext = nativeSrc({ getContext(id) { return id === "2d" ? ctx2d : null; } }.getContext);
+  browserLike(dom.window, UA);
+  chromeRealm(dom.window, UA);
+  pageLike(dom.window, html);
   Object.assign(globalThis, { yt: dom.window.yt, window: dom.window, document: dom.window.document, location: dom.window.location, origin: dom.window.origin });
   Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+  // Deno has classes of its own by these names: BotGuard must see the page's (Navigator.prototype.plugins...)
+  for (const k of ["Navigator", "Window", "Location", "Storage"]) if (dom.window[k]) Object.defineProperty(globalThis, k, { value: dom.window[k], writable: true, configurable: true, enumerable: false });
   const ch = R.bgChallenge, challenge = String(R.challenge).split(String.fromCharCode(92) + "u0026").join("&");
   new Function(js)();
   const snap = await new Promise((ok) => globalThis[ch.globalName].a(ch.program, (f) => ok(f), true, undefined, () => {}, [[], []]));
@@ -76,9 +308,9 @@ export async function jsdomBotGuard(UA, page) {
   const resp = await new Promise((ok) => snap(ok, [{ e: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", c: challenge }, undefined, out, undefined]));
   const vd = cfg.VISITOR_DATA || "", ver = cfg.INNERTUBE_CLIENT_VERSION || "2.20261202.10.00";
   const j = await (await fetch("https://www.youtube.com/youtubei/v1/att/log?prettyPrint=false", { method: "POST",
-    headers: { "Content-Type": "application/json", "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/",
-      "X-Goog-Visitor-Id": vd, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver },
-    body: JSON.stringify({ context: { client: { hl: "en", gl: "US", visitorData: vd, userAgent: UA, clientName: "WEB", clientVersion: ver, platform: "DESKTOP" } },
+    headers: { ...chromeHeaders(UA), "Content-Type": "application/json", Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/",
+      "X-Goog-Visitor-Id": vd, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver, "sec-fetch-dest": "empty", "sec-fetch-mode": "same-origin", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ context: { client: { hl: "ko", gl: "KR", visitorData: vd, userAgent: UA, clientName: "WEB", clientVersion: ver, platform: "DESKTOP" } },
       challenge, engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", webResponse: resp, returnIntegrityToken: true }) })).json();
   const t = j.integrityToken;
   if (!t || !t.integrityToken) throw new Error("no integrity token from att/log");
@@ -91,6 +323,7 @@ export async function jsdomBotGuard(UA, page) {
 // failing that the smallest is used.
 const bytes = (s) => atob(s.replace(/-/g, "+").replace(/_/g, "/")).length;
 export async function makeJsdomMinter(UA, log = () => {}) {
+  UA = CHROME_UA;
   let best = null, page = null, n = 0;
   for (; n < 40; n++) {
     if (n % 4 === 0) page = await fetchPage(UA).catch((e) => { if (!page) throw e; return page; });
