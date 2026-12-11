@@ -317,6 +317,8 @@ data class Settings(
     val noNeon: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
+    /** dots on the seek bar where the top comments mention a time, and chapters from a comment that lists them (ui/Moments) */
+    val commentMoments: Boolean = true,
     /** the thin progress line under the video while its controls are hidden; null is the default, on for a touch
      *  screen (YouTube's app) and off with a mouse (YouTube's website) (ui/PlayerControls.kt progressLine, #327) */
     val progressLine: Boolean? = null,

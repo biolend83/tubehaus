@@ -555,6 +555,9 @@ private fun SettingsRows(
             SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
         }
         r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
+        r.row("player", tr("Moments from comments") + " timestamps comments chapters") {
+            Toggle(tr("Moments from comments"), tr("Times people mention in the top comments show as dots on the seek bar with what they said, and a comment that lists the parts gives chapters"), s.commentMoments) { b -> set { it.copy(commentMoments = b) } }
+        }
         if (!app.platform.tv) r.row("player", tr("Progress line under the video") + " seek bar red line hidden controls") {
             Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
                 progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }

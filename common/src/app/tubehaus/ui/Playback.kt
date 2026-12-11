@@ -154,6 +154,9 @@ class Playback(private val app: AppState) {
     var transcriptSearch by mutableStateOf("")
     /** chapters made from the captions (ui/Smart.kt) for a video without its own, by video id */
     var autoChapters by mutableStateOf<Pair<String, List<Chapter>>>("" to emptyList())
+    /** the times people mention in the top comments (ui/Moments.kt), and chapters a comment lists, by video id */
+    var moments by mutableStateOf<Pair<String, List<Moments.Moment>>>("" to emptyList())
+    var commentChapters by mutableStateOf<Pair<String, List<Chapter>>>("" to emptyList())
 
     /** the sound panel (ui/Sound.kt) is open */
     var soundOpen by mutableStateOf(false)
@@ -257,7 +260,8 @@ class Playback(private val app: AppState) {
         get() = details?.chapters?.takeIf { it.isNotEmpty() } ?: stream?.let { s ->
             if (chapterCache.first != s.id) chapterCache = s.id to chaptersIn(s.description)
             chapterCache.second
-        }.orEmpty().ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
+        }.orEmpty().ifEmpty { commentChapters.takeIf { it.first == video?.id }?.second ?: emptyList() }
+            .ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
     private var chapterCache: Pair<String, List<Chapter>> = "" to emptyList()
 
     // ------------------------------------------------------------------ Next and Previous by chapters
@@ -423,6 +427,18 @@ class Playback(private val app: AppState) {
                             if (song == null && stream?.id == v.id) player.setTitle(title)
                         }
                         Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
+                        // the top comments' moments and chapters: once it has started, as YouTube's page loads its comments
+                        val set = store.settings.value
+                        if (set.commentMoments && !set.hideComments) d.commentsToken?.let { t ->
+                            launch {
+                                delay(2500)
+                                val top = runCatching { YouTube.comments(t).items }.getOrElse { Diag.note("moments", it); emptyList() }
+                                if (video?.id == v.id) {
+                                    moments = v.id to Moments.of(top)
+                                    commentChapters = v.id to Moments.chapters(top)
+                                }
+                            }
+                        }
                     }
                 } catch (_: Exception) {}
             }
