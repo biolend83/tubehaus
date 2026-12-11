@@ -62,7 +62,7 @@ services:
       - tubehaus-data:/data
       - warp-data:/var/lib/cloudflare-warp
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3010/api/p/health', timeout=5)"]
+      test: ["CMD", "curl", "-fsS", "-m", "5", "-o", "/dev/null", "http://127.0.0.1:3010/api/p/health"]
       interval: 30s
       timeout: 10s
       start_period: 60s
