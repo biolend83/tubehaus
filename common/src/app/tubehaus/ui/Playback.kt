@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Diag
 import app.tubehaus.engine.FrameRate
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Music as MusicVideo
@@ -447,7 +448,7 @@ class Playback(private val app: AppState) {
                 // songs start from the top; a video where you left it
                 start(s, startSec ?: if (asSong) null else store.position(v.id))
             } catch (e: YtError) {
-                app.tubehaus.engine.Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
+                Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
                 errorAge = e.kind == YtError.Kind.AGE
                 errorWall = e.kind == YtError.Kind.LOGIN
                 error = when (e.kind) {
@@ -465,7 +466,7 @@ class Playback(private val app: AppState) {
                 // a cancellation from inside (a timeout) while this video is still the one wanted is no reason
                 // to show "StandaloneCoroutine was cancelled" (#94)
                 if (e is kotlinx.coroutines.CancellationException && coroutineContext[kotlinx.coroutines.Job]?.isActive == false) throw e
-                app.tubehaus.engine.Diag.note("open ${v.id}", e)
+                Diag.note("open ${v.id}", e)
                 error = if (e is kotlinx.coroutines.CancellationException) tr("The server didn't answer") else e.message ?: e.toString()
             } finally {
                 // a job cancelled by the next open (or the same video opened again) ends after that one began:

@@ -1,5 +1,6 @@
 package app.tubehaus.rec
 
+import app.tubehaus.engine.Diag
 import androidx.compose.runtime.mutableStateMapOf
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
@@ -20,7 +21,7 @@ object Lengths {
     val known = mutableStateMapOf<String, Int>()
     private val asked = Sys.concurrentMap<String, Boolean>()
     private val gate = Semaphore(3)
-    private val scope = CoroutineScope(SupervisorJob() + Sys.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> app.tubehaus.engine.Diag.note("lengths", e) })
+    private val scope = CoroutineScope(SupervisorJob() + Sys.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> Diag.note("lengths", e) })
 
     fun of(v: Video): Int = v.lengthSec.takeIf { it > 0 } ?: known[v.id] ?: 0
 
