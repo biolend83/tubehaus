@@ -77,6 +77,9 @@ export function fmtAgo(seconds) {
 export function translateShell() {
   translateDom(document.body);
   if (/[가-힣]/.test(document.title)) document.title = $t(document.title);
+  // the country next to the logo is written KR in index.html: put the real one before the page shows
+  const badge = document.getElementById("region");
+  if (badge) badge.textContent = REGION;
   document.documentElement.classList.remove("i18n-wait");
 }
 
