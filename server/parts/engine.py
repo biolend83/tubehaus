@@ -39,9 +39,27 @@ def yt_call(endpoint, body, music=False, hl="en", region="US", timeout=15):
     return json.loads(YT.open(req, timeout=timeout).read())
 
 
+_MISS = object()
+
+
 def _first(o, key):
-    a = _all(o, key)
-    return a[0] if a else None
+    """_all(o, key)[0] (None when there is none), without walking the rest of o"""
+    def walk(e):
+        if isinstance(e, list):
+            for x in e:
+                r = walk(x)
+                if r is not _MISS:
+                    return r
+        elif isinstance(e, dict):
+            for k, v in e.items():
+                if k == key:
+                    return v
+                r = walk(v)
+                if r is not _MISS:
+                    return r
+        return _MISS
+    r = walk(o)
+    return None if r is _MISS else r
 
 
 # ---------- the built-in YouTube engine (in place of Invidious and invidious-companion) ----------

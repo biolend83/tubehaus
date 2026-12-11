@@ -73,6 +73,42 @@ class LocalizedTitle(unittest.TestCase):
         self.assertEqual(ts.eng_title({}, {}), "")
 
 
+class TreeWalks(unittest.TestCase):
+    def test_first_is_the_first_of_all_and_stops_there(self):
+        class Unwalked(dict):
+            def items(self):
+                raise AssertionError("walked past the first hit")
+        self.assertEqual(ts._first([{"a": {"k": 1}}, Unwalked(k=2)], "k"), 1)
+        self.assertEqual(ts._first({"a": {"k": 1}, "k": 2}, "k"), 1)            # document order, as _all
+        self.assertIsNone(ts._first({"k": None, "a": {"k": 1}}, "k"))             # a null first is the first
+        self.assertEqual(ts._first({"k": {"k": 3}}, "k"), {"k": 3})
+        self.assertIsNone(ts._first([{"a": 1}], "k"))
+
+    def test_continuation_walks_the_list_once(self):
+        walks = []
+
+        class Counted(dict):
+            def items(self):
+                walks.append(1)
+                return super().items()
+        cir = lambda t, **more: {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": t}}, **more}}
+        root = Counted(contents=[cir("A"), cir("B")])
+        self.assertEqual(ts.eng_cont(root), "B")
+        self.assertEqual(len(walks), 1)
+        # a view model's token wins over the renderers', also one found inside a renderer
+        vm = {"continuationItemViewModel": {"token": "VM"}}
+        self.assertEqual(ts.eng_cont({"contents": [cir("A", inner=vm), cir("B")]}), "VM")
+        self.assertEqual(ts.eng_cont({"contents": [cir(7)]}), None)
+
+    def test_url_arg_reads_as_parse_qs(self):
+        for url in ("https://h/videoplayback?expire=1&id=o-abc&itag=140", "/companion/videoplayback?id=a%2Bb+c&host=h",
+                    "https://h/p?id=&id=second", "https://h/p?xid=1&id", "https://h/p#?id=frag", "https://h/p?a=1&id=x#y",
+                    "https://h/p?xtags=acont%3Ddubbed%3Alang%3Dko&id=1", "https://h/p", ""):
+            for name in ("id", "xtags"):
+                self.assertEqual(ts._qarg(url, name),
+                                 (urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get(name) or [""])[0], (url, name))
+
+
 class AgeGateAndSabrFallback(unittest.TestCase):
     def test_age_gate_matches_the_word_only(self):
         self.assertTrue(ts.age_gated("Sign in to confirm your age"))
