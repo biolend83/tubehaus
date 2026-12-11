@@ -426,7 +426,8 @@ internal fun Shell(app: AppState) {
         topBar = { if (showTop) Box(Modifier.clipToBounds().layout { m, c ->
             val p = m.measure(c)
             topScroll.state.heightOffsetLimit = -p.height.toFloat()
-            val h = p.height + topScroll.state.heightOffset.roundToInt()
+            // a bar that just got shorter (its tabs gone) can still carry the old, larger offset
+            val h = (p.height + topScroll.state.heightOffset.roundToInt()).coerceIn(0, p.height)
             layout(p.width, h) { p.place(0, h - p.height) }
         }) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = depth, tabs = !railShown) } },
         bottomBar = {
