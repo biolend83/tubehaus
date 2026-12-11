@@ -126,7 +126,11 @@ window.__tvBack = back;
 try { window.tizen?.tvinputdevice?.registerKeyBatch(["MediaPlayPause", "MediaPlay", "MediaPause", "MediaFastForward", "MediaRewind"]); } catch { }
 function tvExit() {
   try { window.tizen?.application?.getCurrentApplication().exit(); return; } catch { }
-  if (window.webOSSystem || window.PalmSystem) { try { window.close(); } catch { } }
+  if (window.webOSSystem || window.PalmSystem) { try { window.close(); } catch { } return; }
+  // a plain browser driven by a remote (#421): close the tab where the browser lets a page do it (Firefox with
+  // dom.allow_scripts_to_close_windows on, a kiosk or a tab a script opened); else leave for the page before TubeHaus
+  try { window.close(); } catch { }
+  setTimeout(() => { if (!document.hidden && history.length > 1) history.go(-(history.length - 1)); }, 200);
 }
 
 // ---- player control bar (settings, captions, fullscreen …): enter with down, pick with left/right, press with OK

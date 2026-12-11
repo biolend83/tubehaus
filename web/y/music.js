@@ -71,7 +71,7 @@ rate();
 const SLEEP_FADE = 10000;
 // ten times a second while playing: how loud, from the fades
 function fadeTick() {
-  const now = Date.now(), d = audio.duration || cur()?.len || 0, t = audio.currentTime;
+  const now = Date.now(), d = dur(), t = audio.currentTime;
   let v = 1;
   const fs_ = FX.fade || (FX.sleepEnd ? 6 : 0);
   if (FX.fade && FX.inFrom) v = Math.min(v, (now - FX.inFrom) / (FX.fade * 1000));
@@ -89,6 +89,13 @@ audio.addEventListener("playing", () => {
   if (FX.inNext) { FX.inNext = false; FX.inFrom = Date.now(); }
   clearInterval(ticker); ticker = setInterval(fadeTick, 100); fadeTick(); });
 audio.addEventListener("pause", () => { clearInterval(ticker); ticker = 0; });
+// the song's length: the browser's own when it agrees with the listing; iPhone browsers read some streamed
+// m4a files at about twice their length, so there the listing's goes (#432)
+function dur() {
+  const a = audio.duration, l = cur()?.len;
+  if (Number.isFinite(a) && a > 0 && (!l || Math.abs(a - l) < 3)) return a;
+  return l || (Number.isFinite(a) ? a : 0);
+}
 function sleepNow() {
   FX.sleepAt = 0; FX.sleepEnd = false;
   audio.pause();
@@ -346,7 +353,7 @@ if (navigator.mediaSession) {
   on("nexttrack", () => next());
   on("seekto", (d) => { if (d.seekTime != null) audio.currentTime = d.seekTime; });
   on("seekbackward", (d) => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); });
-  on("seekforward", (d) => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); });
+  on("seekforward", (d) => { audio.currentTime = Math.min(dur(), audio.currentTime + (d.seekOffset || 10)); });
 }
 
 // ---------------------------------------------------------------- the bar at the bottom and the full screen
@@ -387,7 +394,7 @@ function build() {
   });
   // tap / drag on the thin line seeks
   const pr = $(".mb-prog", bar);
-  pr.addEventListener("click", (e) => { const r = pr.getBoundingClientRect(); if (audio.duration) audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; });
+  pr.addEventListener("click", (e) => { const r = pr.getBoundingClientRect(); if (dur()) audio.currentTime = ((e.clientX - r.left) / r.width) * dur(); });
 
   const full = el(`<div id="mfull" hidden role="dialog" aria-label="${$t("재생 중")}">
     <div class="mf-bg"></div>
@@ -448,8 +455,8 @@ function build() {
     else if (a === "sound") openSound();
   });
   const range = $(".mf-seek input", full);
-  range.addEventListener("input", () => { MP.seeking = true; $(".mf-times span", full).textContent = fmtTime((range.value / 1000) * (audio.duration || 0)); paintRange(); });
-  range.addEventListener("change", () => { if (audio.duration) audio.currentTime = (range.value / 1000) * audio.duration; MP.seeking = false; });
+  range.addEventListener("input", () => { MP.seeking = true; $(".mf-times span", full).textContent = fmtTime((range.value / 1000) * dur()); paintRange(); });
+  range.addEventListener("change", () => { if (dur()) audio.currentTime = (range.value / 1000) * dur(); MP.seeking = false; });
   // reading the lyrics by hand: stop following the song for a moment
   const lyr = $(".mf-lyrics", full);
   for (const ev of ["wheel", "touchmove"]) lyr.addEventListener(ev, () => { MP.handScroll = Date.now(); }, { passive: true });
@@ -501,7 +508,7 @@ addEventListener("keydown", (e) => {
   if (!MP.open) return;
   if (e.key === "Escape") { e.preventDefault(); closeFull(); }
   else if (e.key === " " && !e.target.closest("input, textarea, button, a")) { e.preventDefault(); e.stopPropagation(); toggle(); }
-  else if (e.key === "ArrowRight" && !e.target.closest("input")) { e.stopPropagation(); audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); }
+  else if (e.key === "ArrowRight" && !e.target.closest("input")) { e.stopPropagation(); audio.currentTime = Math.min(dur(), audio.currentTime + 5); }
   else if (e.key === "ArrowLeft" && !e.target.closest("input")) { e.stopPropagation(); audio.currentTime = Math.max(0, audio.currentTime - 5); }
 }, true);
 function setTab(t, tapped = false) {
@@ -581,7 +588,7 @@ function paintQueue(force = false) {
 // progress
 let lastPos = 0;
 audio.addEventListener("timeupdate", () => {
-  const d = audio.duration || cur()?.len || 0, t = audio.currentTime;
+  const d = dur(), t = audio.currentTime;
   // past the song's own length and still going (a stream that never says it ended): the next song, once
   const len = cur()?.len || 0;
   if (len > 0 && t > len + 8 && MP.overran !== cur()?.id + MP.i) { MP.overran = cur()?.id + MP.i; next(true); return; }
@@ -881,7 +888,7 @@ export async function musicHome(page, m, alive) {
   if (likes.length) {
     lists.likes = { songs: likes, from: $t("좋아요 표시한 곡") };
     html += sec(`${$t("좋아요 표시한 곡")} <span class="m-count">${likes.length}</span>`, songList(likes.slice(0, 20), { cls: "m-quick" }),
-      `<div class="m-hb">${playAll("likes")}${playAll("likes:shuffle", $t("셔플"))}</div>`);
+      `<div class="m-hb">${playAll("likes")}${playAll("likes:shuffle", $t("셔플"))}<a class="pill" href="/feed/music/liked" data-nav>${$t("모두 보기")}</a></div>`);
   }
   if (opened.length) html += sec($t("최근에 본 앨범·아티스트"), cardRow(opened));
   if (!recent.length && !likes.length) {
@@ -967,11 +974,34 @@ export async function musicAlbum(page, m, alive) {
     by: a.artist ? (a.artistId ? `<a class="m-by" href="/feed/music/artist/${esc(a.artistId)}" data-nav>${esc(a.artist)}</a>` : `<span class="m-by">${esc(a.artist)}</span>`) : "",
     btns: `<button class="pill white" data-mplayall="album">${icon("play")}${$t("재생")}</button>
       <button class="pill" data-mplayall="album:shuffle">${icon("shuffle")}${$t("셔플")}</button>
-      ${a.songs[0] ? `<button class="pill" data-mradio>${icon("radio")}${$t("라디오")}</button>` : ""}`,
+      ${a.songs[0] ? `<button class="pill" data-mradio>${icon("radio")}${$t("라디오")}</button>` : ""}
+      ${a.songs[0] ? `<button class="pill" data-mlikeall></button>` : ""}`,
   }, a.art ? img(a.art) : "")}
     ${songList(a.songs, { num: true, album: false, cls: "m-tracks" })}</div>`;
   bindPlayAll(page, lists);
   page.querySelector("[data-mradio]")?.addEventListener("click", () => playRadio(a.songs[0], $t("{0} 라디오", a.title)));
+  // the whole album to the liked songs, or out of them again (#427)
+  const all = page.querySelector("[data-mlikeall]");
+  const allLiked = () => a.songs.every((s) => liked(s.id));
+  const drawAll = () => { if (all) all.innerHTML = icon("heart", allLiked() ? "fill" : "") + (allLiked() ? $t("좋아요 취소") : $t("좋아요")); };
+  drawAll();
+  all?.addEventListener("click", () => {
+    if (allLiked()) { for (const s of a.songs) store.drop("likes", s.id); toast($t("좋아요를 취소했어요")); }
+    else { for (const s of [...a.songs].reverse()) if (!liked(s.id)) store.push("likes", slim(s), 500); toast($t("좋아요 표시한 곡에 추가했어요")); }
+    drawAll(); paint();
+  });
+  marked(page);
+}
+
+// every liked song on a page of its own, top to bottom (#428)
+export async function musicLiked(page) {
+  const likes = store.get("likes");
+  document.title = $t("좋아요 표시한 곡") + " - " + $t("음악");
+  const lists = { likes: { songs: likes, from: $t("좋아요 표시한 곡") } };
+  page.innerHTML = `<div class="mpage">${sec(`${$t("좋아요 표시한 곡")} <span class="m-count">${likes.length}</span>`,
+    likes.length ? songList(likes, { cls: "m-tracks" }) : `<div class="empty">${icon("heart")}</div>`,
+    likes.length ? `<div class="m-hb">${playAll("likes")}${playAll("likes:shuffle", $t("셔플"))}</div>` : "")}</div>`;
+  bindPlayAll(page, lists);
   marked(page);
 }
 

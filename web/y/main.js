@@ -92,6 +92,7 @@ routes.push(
   [/^\/feed\/trending$/, P.trending, { name: "trending" }],
   [/^\/feed\/music\/?$/, MU.musicHome, { name: "music" }],
   [/^\/feed\/music\/search$/, MU.musicSearch, { name: "music" }],
+  [/^\/feed\/music\/liked$/, MU.musicLiked, { name: "music" }],
   [/^\/feed\/music\/album\/([\w-]{8,80})$/, MU.musicAlbum, { name: "music" }],
   [/^\/feed\/music\/artist\/(UC[\w-]{22})$/, MU.musicArtist, { name: "music" }],
   [/^\/hashtag\/([^/]+)$/, P.hashtag, { name: "search" }],
