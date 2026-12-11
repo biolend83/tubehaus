@@ -194,6 +194,10 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
                     fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val line = listOf(h?.handle ?: "", if (calm) "" else h?.subsText ?: "", h?.videoCountText ?: "").filter { it.isNotEmpty() }
                 Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // when it uploads, from the subscriptions feed's exact times (a channel you follow)
+                val rhythm = remember(id) { Rhythm.line(app.feed.cached().filter { it.channelId == id && !it.live }.map { it.publishedAt }, Rhythm.localOffset()) }
+                if (rhythm != null) Text(rhythm, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp))
             }
         }
         // the first line of the description and "...more", which opens everything about the channel
