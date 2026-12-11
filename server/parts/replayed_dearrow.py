@@ -37,12 +37,18 @@ def heat_from_next(d):
     return {"heat": [], "span": 0, "peak": None}
 
 
+def heat_keep(old, new):
+    """an answer without a heat line (a bot wall's) doesn't replace one with it, even an old one: that one is shown
+    instead, until the next try. For both writers: heat_page and eng_video's watch page"""
+    return bool(old.get("heat")) and not new.get("heat")
+
+
 def heat_page(qs):
     vid = qs.get("v") or ""
     if not re.fullmatch(r"[\w-]{11}", vid):
         return {"error": "bad video id"}
     try:
-        return heat_cache.get_or_fetch(vid, lambda: heat_from_next(yt_next(vid)))
+        return heat_cache.get_or_fetch(vid, lambda: heat_from_next(yt_next(vid)), keep=heat_keep)
     except Exception as ex:
         log("heat", f"{vid} FAIL {repr(ex)[:100]}")
         old = heat_cache.get(vid, allow_expired=True)

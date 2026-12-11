@@ -76,29 +76,35 @@ class Cache:
                 blob = self._lookup(key, time.time())[0]
         return None if blob is None else self._decode(blob)
 
-    def put(self, key, value, ttl=None):
+    def put(self, key, value, ttl=None, keep=None):
+        """keep(old, new): True keeps the value already there (even past its time) instead of the new one, at least
+        for the new one's ttl; decided under the lock, so a writer can't undo another's. Returns the value kept."""
         ttl = self.ttl if ttl is None else ttl
         if callable(ttl):
             ttl = ttl(value)
         blob = self._encode(value)
-        size = len(blob)
         with self._lk:
+            expires = time.time() + ttl
             old = self._data.pop(key, None)
             if old:
                 self.bytes -= old[1]
+                if keep is not None and keep(self._decode(old[2]), value):
+                    blob, value, expires = old[2], self._decode(old[2]), max(old[0], expires)
+            size = len(blob)
             if size > self.max_bytes:            # would push out everything else and still not fit
-                return
-            self._data[key] = (time.time() + ttl, size, blob)
+                return value
+            self._data[key] = (expires, size, blob)
             self.bytes += size
             while self.bytes > self.max_bytes:
                 _, (_, s, _) = self._data.popitem(last=False)
                 self.bytes -= s
                 self.evictions += 1
+        return value
 
-    def get_or_fetch(self, key, fetch, ttl=None, wait=20):
+    def get_or_fetch(self, key, fetch, ttl=None, wait=20, keep=None):
         """the kept value; else fetch() once however many ask at the same time. Past ttl but within stale it
         is answered at once and fetched again behind. A fetch's exception reaches the caller that ran it;
-        those waiting on it then fetch themselves. wait is longer than one request to YouTube takes."""
+        those waiting on it then fetch themselves. wait is longer than one request to YouTube takes. keep: as put's."""
         with self._lk:
             blob, past_ttl = self._lookup(key, time.time())
             mine = refresh = False
@@ -107,26 +113,24 @@ class Cache:
                 ev = self._busy[key] = threading.Event()
                 mine, refresh = blob is None, blob is not None
         if refresh:
-            threading.Thread(target=self._fetch_put, args=(key, fetch, ttl, ev),
+            threading.Thread(target=self._fetch_put, args=(key, fetch, ttl, ev, True, keep),
                              name="cache-" + self.name, daemon=True).start()
         if blob is not None:
             return self._decode(blob)
         if mine:
-            return self._fetch_put(key, fetch, ttl, ev, background=False)
+            return self._fetch_put(key, fetch, ttl, ev, background=False, keep=keep)
         ev.wait(wait)                            # someone else is asking YouTube for this very key
         with self._lk:
             blob = self._lookup(key, time.time(), count=False)[0]
         if blob is not None:
             return self._decode(blob)
         value = fetch()                          # it failed or took too long: ask ourselves, once
-        self.put(key, value, ttl)
-        return value
+        return self.put(key, value, ttl, keep)
 
-    def _fetch_put(self, key, fetch, ttl, ev, background=True):
+    def _fetch_put(self, key, fetch, ttl, ev, background=True, keep=None):
         try:
             value = fetch()
-            self.put(key, value, ttl)
-            return value
+            return self.put(key, value, ttl, keep)
         except Exception as e:
             if not background:
                 raise

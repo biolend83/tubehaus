@@ -376,6 +376,12 @@ def eng_video(vid, hl="", gl="", fast=False):
         nx = {} if fast and not fn.done() else fn.result()
     except Exception:
         nx = {}
+    if nx:
+        # the heat line is in this answer too: kept for heat_page, so it needn't ask YouTube for it again
+        try:
+            heat_cache.put(vid, heat_from_next(nx), keep=heat_keep)
+        except Exception:
+            pass
     ps = d.get("playabilityStatus") or {}
     if not client:
         reason = ps.get("reason") or _txt(_first(ps.get("errorScreen") or {}, "reason")) or "This video is unavailable"
