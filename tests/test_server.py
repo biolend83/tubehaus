@@ -4992,7 +4992,7 @@ class MemoryCaches(unittest.TestCase):
             self.calls += 1
             return {"contents": {"page": body["browseId"]}}
         ts.it_call = fake
-        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.api_cache, ts.vid_cache)]
+        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.eng_ch_chips, ts.api_cache, ts.vid_cache)]
         for c, _ in self.saved:
             c.clear()
 
@@ -5045,6 +5045,32 @@ class MemoryCaches(unittest.TestCase):
         self.assertEqual(ts.eng_ch_cache, {})                      # ...without keeping the page
         self.assertNotIn(key, ts.api_busy)
 
+    def _tab(self):
+        chips = [{"chipViewModel": {"text": t, "tapCommand": {"innertubeCommand": {"continuationCommand": {"token": "TOK-" + t}}}}}
+                 for t in ("latest", "popular", "oldest")]
+        return {"metadata": {"channelMetadataRenderer": {"title": "Mem", "externalId": self.UCID}},
+                "contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"selected": True, "content": {
+                    "richGridRenderer": {"header": {"chipBarViewModel": {"chips": chips}}, "contents": []}}}}]}}}
+
+    def test_a_tabs_answer_isnt_kept_but_its_sort_chips_are(self):
+        asked = []
+
+        def fake(endpoint, body, **k):
+            asked.append(body.get("continuation") or body.get("params"))
+            return self._tab() if body.get("browseId") else {"onResponseReceivedActions": []}
+        ts.it_call = fake
+        for sort in ("newest", "popular", "oldest"):
+            r = ts.eng_channel_tab(self.UCID, "videos", {"sort_by": sort}, "en", "US")
+            self.assertEqual(r, {"videos": [], "continuation": None})
+        self.assertEqual(ts.eng_ch_cache, {})                      # the tab's whole answer isn't kept...
+        self.assertEqual(ts.eng_ch_chips[(self.UCID, "en", "videos")][1:], ("Mem", ["TOK-latest", "TOK-popular", "TOK-oldest"]))
+        tab = ts.urllib.parse.unquote(ts.CH_TABS["videos"])
+        self.assertEqual(asked, [tab, "TOK-popular", "TOK-oldest"])  # ...yet a sort asks only for its chip, as before
+        ts.eng_channel_tab(self.UCID, "playlists", {}, "en", "US")
+        self.assertNotIn((self.UCID, "en", "playlists"), ts.eng_ch_chips)  # playlists aren't sorted
+        ts.ch_unkept(lambda: ts.eng_channel_tab(self.UCID, "streams", {}, "en", "US"))()
+        self.assertNotIn((self.UCID, "en", "streams"), ts.eng_ch_chips)   # the feed's reads keep nothing
+
     def test_feed_jobs_are_marked(self):
         self.assertEqual(ts.yt_feed_one.__name__, "yt_feed_one")
         for fn in (ts.yt_feed_one, ts.yt_fill_thumbs):
@@ -5053,10 +5079,12 @@ class MemoryCaches(unittest.TestCase):
     def test_gc_drops_only_entries_too_old_to_be_served(self):
         now = time.time()
         ts.eng_ch_cache.update({"old": (now - ts.CH_TTL - 1, {}), "new": (now - 5, {})})
+        ts.eng_ch_chips.update({"old": (now - ts.CH_TTL - 1, "", []), "new": (now - 5, "", [])})
         ts.api_cache.update({"old": (now - ts.API_STALE - 1, 200, {}), "stale but served": (now - ts.API_STALE + 60, 200, {})})
         ts.vid_cache.update({"old": (now - ts.VID_STALE - 1, 200, b"{}"), "new": (now, 200, b"{}")})
         ts.mem_gc()
         self.assertEqual(set(ts.eng_ch_cache), {"new"})
+        self.assertEqual(set(ts.eng_ch_chips), {"new"})
         self.assertEqual(set(ts.api_cache), {"stale but served"})
         self.assertEqual(set(ts.vid_cache), {"new"})
 
