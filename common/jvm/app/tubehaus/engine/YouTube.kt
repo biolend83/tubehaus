@@ -551,7 +551,7 @@ object YouTube {
             title = head.at("title").text ?: d.at("metadata.playlistMetadataRenderer.title").str ?: "",
             author = rows.firstOrNull()?.firstOrNull() ?: "",
             countText = rows.flatten().firstOrNull { it.any(Char::isDigit) } ?: "",
-            items = Page(parseItems(content).filterIsInstance<Video>(), continuationOf(content)),
+            items = Page(parseItems(content).filterIsInstance<Video>(), playlistContinuationOf(content)),
         )
     }
 
