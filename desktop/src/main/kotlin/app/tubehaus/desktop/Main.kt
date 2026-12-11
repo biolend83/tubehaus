@@ -99,7 +99,8 @@ class DesktopPlatform : Platform {
         }.getOrNull()
     }
     // TUBEHAUS_TV=1: the TV layout on a computer, driven with the arrow keys, Enter and Escape (to try it without a TV)
-    override val tv = System.getenv("TUBEHAUS_TV") == "1"
+    // Settings → TV mode (#422): a mini PC under the TV with a remote; the screen is drawn again when it changes
+    override val tv: Boolean get() = System.getenv("TUBEHAUS_TV") == "1" || appState?.store?.settings?.value?.tvMode == 1
     val mpv = MpvPlayer()
     override val player get() = mpv
     // made on the first hover, small and silent (no TV: no pointer there)

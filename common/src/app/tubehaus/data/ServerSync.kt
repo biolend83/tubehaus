@@ -237,7 +237,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
         val lib = storeJson.decodeFromString(Library.serializer(), text)
         // a change made while it was on its way goes first; the next sync brings it back
-        // the groups stay: the server doesn't keep them
+        // the subscription groups are the server's too (#431): kept here only while it has none
         // another profile than the main one keeps its own history: the server's is the main profile's
         val own = store.settings.value.profile.isNotEmpty()
         // a list the server has nothing of while this device has some (a new account on the server, a server set up
@@ -246,7 +246,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         if (store.queue.value.isEmpty()) {
             store.lib.update { cur ->
                 fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
-                lib.copy(groups = cur.groups, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
+                lib.copy(groups = keep(lib.groups, cur.groups) { it.isEmpty() }, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
                     subs = keep(lib.subs, cur.subs) { it.isEmpty() },
                     playlists = keep(mergeServerPlaylists(lib.playlists, cur.playlists), cur.playlists) { it.isEmpty() },
                     wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
