@@ -40,6 +40,7 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
     val problem by app.sync.problem.collectAsState()
     val at by app.sync.syncedAt.collectAsState()
+    var adding by remember { mutableStateOf(false) }
     if (s.server.isEmpty()) {
         SItem(tr("Connect to a TubeHaus server"),
             tr("Share subscriptions, history and playlists with TubeHaus on your own server and your other devices"), open)
@@ -62,7 +63,10 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
             app.sync.refreshSoon()
         }
         SItem(tr("Disconnect"), tr("This device keeps its copy of the library")) { app.sync.disconnect() }
+        // another account on the server (#437): a person of its own on this device, with its own login, a tap apart
+        SItem(tr("Another account"), tr("Add a person for it: each person here has their own server login, and the round letter at the top switches between them")) { adding = true }
     }
+    if (adding) AddPersonDialog(app) { adding = false }
 }
 
 /** the account's Personal recommendations, on a server that has them (an older one: nothing shown) */
