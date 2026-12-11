@@ -1973,6 +1973,13 @@ class LoadLimits(unittest.TestCase):
 
     def test_burst_of_new_connections_waits_in_the_listen_queue(self):
         import socket
+        self.assertGreaterEqual(ts.Server.request_queue_size, 128)
+        try:
+            cap = int(pathlib.Path("/proc/sys/net/core/somaxconn").read_text())
+        except (OSError, ValueError):
+            cap = None
+        if cap is not None and cap < 20:
+            self.skipTest("the kernel caps the listen queue at %d (net.core.somaxconn)" % cap)
         srv = ts.Server(("127.0.0.1", 0), ts.H)   # not accepting yet, like a busy accept loop
         socks, ok = [], 0
         try:
