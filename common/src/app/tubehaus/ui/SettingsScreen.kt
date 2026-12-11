@@ -395,8 +395,9 @@ private fun SettingsRows(
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
         }
-        if (android) r.row("display", tr("TV mode")) {
-            val modes = listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off"))
+        // computers too: a mini PC under the TV driven by a remote (#422); there Automatic is off
+        if (android || app.platform.name == "desktop") r.row("display", tr("TV mode")) {
+            val modes = if (android) listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off")) else listOf("0" to tr("Off"), "1" to tr("On"))
             Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
         }
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
@@ -477,9 +478,9 @@ private fun SettingsRows(
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
         }
-        r.row("player", tr("Autoplay") + tr("Play the next video when one ends")) {
+        r.row("player", tr("Autoplay") + tr("Play the next video when one ends; off, a Short you open plays alone")) {
             // Calm mode stops it: the switch says so instead of looking on (#186)
-            Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends"), s.autoplay && !s.calm) { b ->
+            Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends; off, a Short you open plays alone"), s.autoplay && !s.calm) { b ->
                 set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
             }
         }
@@ -561,6 +562,7 @@ private fun SettingsRows(
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
             if (!app.platform.touch && !app.platform.tv)
                 Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
+                Toggle(tr("Only the video"), tr("No up next beside it; the comments open with a button"), s.watchFocus) { b -> set { it.copy(watchFocus = b) } }
         }
         if (android) r.row("player", tr("Background play")) {
             Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }

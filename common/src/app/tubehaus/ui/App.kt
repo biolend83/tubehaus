@@ -392,6 +392,8 @@ internal fun Shell(app: AppState) {
         if (cur is Screen.Watch || !guideFits) guideOver = !guideOver
         else app.store.settings.update { it.copy(railCollapsed = !it.railCollapsed) }
     }
+    // Shorts pages up and down: that's not a list scroll, the bars stay where they are (they hid and came back with
+    // each Short, resizing it as it moved)
     val navScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -456,7 +458,7 @@ internal fun Shell(app: AppState) {
         },
         snackbarHost = { SnackbarHost(app.snackbar) },
     ) { pad ->
-        Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
+        Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide && cur !is Screen.Shorts) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
             if (guideShown) DeskGuide(app, cur, root, tabs(app, phone = false))
             else if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {

@@ -291,6 +291,8 @@ data class Settings(
     val searchAtBottom: Boolean = false,
     /** the desktop's theater mode: the video across the window, its details and the side panel under it (T) */
     val theater: Boolean = false,
+    /** the desktop's watch page with only the video and its title: no up next beside it, the comments behind a button (#434) */
+    val watchFocus: Boolean = false,
     /** under the video: 0 everything, 1 only the title, 2 nothing (just the player) */
     val underVideo: Int = 0,
     /** with "everything" under the video: the parts switched off one by one (see UNDER_PARTS) */
@@ -307,7 +309,7 @@ data class Settings(
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
-    /** Android: the TV layout and remote keys; 0 when the device is a TV, 1 always, 2 never */
+    /** the TV layout and remote keys: Android 0 when the device is a TV, 1 always, 2 never; a computer only with 1 (#422) */
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */
     val ambient: Boolean = true,

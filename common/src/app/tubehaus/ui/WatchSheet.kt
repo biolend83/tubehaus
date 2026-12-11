@@ -106,12 +106,12 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
         val range = (miniTop - top).coerceAtLeast(1f)
         val fling = with(d) { 900.dp.toPx() }
 
-        fun land(velocity: Float) {
+        fun land(velocity: Float, at: Float = f.value) {
             held = false
             val toMini = when {
                 velocity > fling -> true
                 velocity < -fling -> false
-                else -> f.value > 0.5f
+                else -> at > 0.5f
             }
             scope.launch { f.animateTo(if (toMini) 1f else 0f, settle, initialVelocity = velocity / range) }
             if (toMini == (app.current is Screen.Watch)) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureEnd)
@@ -129,36 +129,49 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
             var acc = Offset.Zero
             var sideways: Boolean? = null
             var fromMini = false
+            // where the finger has put the sheet and the mini player sideways: each step snaps to these,
+            // so none is lost when one is cut short
+            var at = 0f
+            var sx = 0f
             detectDragGestures(
-                onDragStart = { acc = Offset.Zero; sideways = null; fromMini = f.value > 0.98f; track.resetTracking() },
+                onDragStart = { acc = Offset.Zero; sideways = null; fromMini = f.value > 0.98f; at = f.value; sx = swipe.value; track.resetTracking() },
                 onDrag = { ch, delta ->
                     ch.consume()
                     acc += delta
+                    var step = delta
                     if (sideways == null) {
                         sideways = fromMini && kotlin.math.abs(acc.x) > kotlin.math.abs(acc.y)
                         if (sideways == false) held = true
+                        // the first step comes without the slop the finger already went: put it back, so the video stays under the finger
+                        val n = delta.getDistance()
+                        if (ch.type != androidx.compose.ui.input.pointer.PointerType.Mouse && n > 0f) step += delta / n * viewConfiguration.touchSlop
                     }
                     track.addPosition(ch.uptimeMillis, acc)
-                    scope.launch {
-                        if (sideways == true) swipe.snapTo(swipe.value + delta.x)
-                        else f.snapTo((f.value + delta.y / range).coerceIn(0f, 1f))
+                    if (sideways == true) {
+                        sx += step.x
+                        val to = sx
+                        scope.launch { swipe.snapTo(to) }
+                    } else {
+                        at = (at + step.y / range).coerceIn(0f, 1f)
+                        val to = at
+                        scope.launch { f.snapTo(to) }
                     }
                 },
-                onDragCancel = { if (sideways == true) scope.launch { swipe.animateTo(0f) } else land(0f) },
+                onDragCancel = { if (sideways == true) scope.launch { swipe.animateTo(0f) } else land(0f, at) },
                 onDragEnd = {
                     val vel = track.calculateVelocity()
                     when {
                         sideways == true -> scope.launch {
-                            if (kotlin.math.abs(swipe.value) > w * 0.35f || kotlin.math.abs(vel.x) > fling) {
-                                val dir = if (swipe.value + vel.x * 0.1f > 0) 1f else -1f
+                            if (kotlin.math.abs(sx) > w * 0.35f || kotlin.math.abs(vel.x) > fling) {
+                                val dir = if (sx + vel.x * 0.1f > 0) 1f else -1f
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                                 swipe.animateTo(dir * w, tween(Motion.SHORT, easing = Motion.emphasizedOut), initialVelocity = vel.x)
                                 pb.close()
                             } else swipe.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 600f), initialVelocity = vel.x)
                         }
                         // pushed up on the open page: full screen, as before (#64)
-                        !fromMini && f.value < 0.01f && acc.y < -60.dp.toPx() -> { held = false; app.setFull(true) }
-                        else -> land(vel.y)
+                        !fromMini && at < 0.01f && acc.y < -60.dp.toPx() -> { held = false; app.setFull(true) }
+                        else -> land(vel.y, at)
                     }
                 },
             )
