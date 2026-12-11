@@ -4286,6 +4286,43 @@ class MostReplayed(unittest.TestCase):
         self.assertEqual(len(out), 4)
         self.assertTrue(all(o == out[0] and o["heat"] for o in out))
 
+    def watch(self, vid, nx):
+        """eng_video with its watch page (next) answering nx"""
+        saved = ts.it_call, ts.eng_player, dict(ts.eng_futs), dict(ts.eng_caps), ts._sabr["ok"]
+        ts.eng_futs.clear()
+        ts._sabr["ok"] = False
+        ts.eng_player = lambda _vid: ({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "Sample"},
+                                       "streamingData": {"adaptiveFormats": []}}, "ANDROID_VR")
+        ts.it_call = lambda endpoint, body, *a, **kw: nx if endpoint == "next" else {}
+        try:
+            ts.eng_video(vid)
+        finally:
+            ts.it_call, ts.eng_player = saved[0], saved[1]
+            ts.eng_futs.clear()
+            ts.eng_futs.update(saved[2])
+            ts.eng_caps.clear()
+            ts.eng_caps.update(saved[3])
+            ts._sabr["ok"] = saved[4]
+
+    def test_heat_from_the_watch_page_already_asked_for(self):
+        calls = []
+        self.stub_next(lambda vid: calls.append(vid) or {})
+        self.watch("aaaaaaaaaaa", self.answer())
+        self.assertEqual(len(ts.heat_page({"v": "aaaaaaaaaaa"})["heat"]), 100)
+        self.assertAlmostEqual(self.expires_in("aaaaaaaaaaa"), ts.HEAT_TTL, delta=5)
+        self.watch("bbbbbbbbbbb", {"contents": {}})                  # a video without one: kept as none, ten minutes
+        self.assertEqual(ts.heat_page({"v": "bbbbbbbbbbb"})["heat"], [])
+        self.assertAlmostEqual(self.expires_in("bbbbbbbbbbb"), ts.HEAT_MISS_TTL, delta=5)
+        self.assertEqual(calls, [])
+
+    def test_watch_page_without_heat_keeps_the_old_line(self):
+        old = {"heat": [0.5] * 10, "span": 1, "peak": None}
+        ts.heat_cache.put("aaaaaaaaaaa", old, ttl=-3600)
+        self.watch("aaaaaaaaaaa", {"contents": {}})                  # a bot wall's answer has no heat line
+        self.assertEqual(ts.heat_cache.get("aaaaaaaaaaa", allow_expired=True), old)
+        self.watch("bbbbbbbbbbb", {})                                # no watch page at all: nothing kept
+        self.assertIsNone(ts.heat_cache.get("bbbbbbbbbbb", allow_expired=True))
+
     def test_dearrow_thumb_checks_its_input(self):
         self.assertEqual(ts.dearrow_thumb({"v": "aaaaaaaaaaa", "t": "1;x"})[0], 400)
         self.assertEqual(ts.dearrow_thumb({"v": "a/b", "t": "1.5"})[0], 400)

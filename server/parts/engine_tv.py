@@ -376,6 +376,15 @@ def eng_video(vid, hl="", gl="", fast=False):
         nx = {} if fast and not fn.done() else fn.result()
     except Exception:
         nx = {}
+    if nx:
+        # the heat line is in this answer too: kept for heat_page, so it needn't ask YouTube for it again. One
+        # without it (a bot wall's) doesn't replace one kept, even an old one: that's what's shown when YouTube fails
+        try:
+            h = heat_from_next(nx)
+            if h["heat"] or not (heat_cache.get(vid, allow_expired=True) or {}).get("heat"):
+                heat_cache.put(vid, h)
+        except Exception:
+            pass
     ps = d.get("playabilityStatus") or {}
     if not client:
         reason = ps.get("reason") or _txt(_first(ps.get("errorScreen") or {}, "reason")) or "This video is unavailable"
