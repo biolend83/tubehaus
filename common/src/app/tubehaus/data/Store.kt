@@ -126,7 +126,7 @@ data class SyncOp(val path: String, val body: JsonObject, val key: String = "")
 
 /** The app's data: library, learned taste and settings, each in its own file. */
 class Store(dir: Path) {
-    private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Sys.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> app.tubehaus.engine.Diag.note("store", e) })
     val lib = JsonFile(dir / "library.json", Library.serializer(), Library(), scope)
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)

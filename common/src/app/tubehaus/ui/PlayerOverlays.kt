@@ -178,7 +178,7 @@ internal fun PlayerRightClickMenu(app: AppState, at: Offset?, close: () -> Unit,
     val pb = app.playback
     val player = app.player
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = androidx.compose.runtime.rememberCoroutineScope { Quiet }
     val density = androidx.compose.ui.platform.LocalDensity.current
     var last by remember { mutableStateOf(Offset.Zero) }
     if (at != null) last = at

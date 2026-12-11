@@ -131,7 +131,7 @@ internal suspend fun takeScreenshot(app: AppState) {
 
 @Composable
 private fun ShotButton(app: AppState, iconSize: Int) {
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     var busy by remember { mutableStateOf(false) }
     IconButton(onClick = {
         if (busy) return@IconButton

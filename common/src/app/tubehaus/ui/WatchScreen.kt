@@ -233,7 +233,7 @@ fun WatchScreen(app: AppState) {
             // phones: pull the video down and the whole page follows the finger, shrinking toward the
             // corner as it goes, as YouTube's page folds into its mini player; let go past a quarter
             // of the screen (or with a flick) and it drops into the mini player, otherwise it springs back
-            val scope = rememberCoroutineScope()
+            val scope = rememberCoroutineScope { Quiet }
             val pull = remember(v.id) { Animatable(0f) }
             val tall = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             Column(Modifier.fillMaxSize().graphicsLayer {
@@ -673,7 +673,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     val showVotes = app.store.settings.value.showDislikes && !calm
     if (showVotes) LaunchedEffect(v.id) { votes = Dislikes.votes(v.id) }
     // the thumb pops when you press it, as on YouTube: squeezed, then springing past its size and back
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val upPop = remember { Animatable(1f) }
     val downPop = remember { Animatable(1f) }
     fun pop(a: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) = scope.launch {

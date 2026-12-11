@@ -57,7 +57,7 @@ fun Screen.underHome(): Boolean = this == Screen.Home || this == Screen.Subs || 
 @Composable
 fun TopicScreen(app: AppState, key: String) {
     val id = TOPICS[key] ?: return
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val pager = rememberPager("topic:$key", { YouTube.channel(id, null as String?).items }, { YouTube.browseMore(it) })
     val noShorts = app.noShorts
     val items: List<Item> = pager.items.filter { !(noShorts && it is Video && it.short) && !(it is Video && it.members) }

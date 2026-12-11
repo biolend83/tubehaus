@@ -31,16 +31,32 @@ object Backoff {
         delay(p)
     }
 
-    /** [block] throws [HttpError] on a non-2xx answer (Net.get/post) */
+    /** a server-side hiccup that a second try usually gets past (yt-dlp asks again on these as well) */
+    fun flaky(code: Int) = code == 500 || code == 502 || code == 504
+
+    /**
+     * [block] throws [HttpError] on a non-2xx answer (Net.get/post). Besides the waits above, a 500/502/504
+     * is asked once more and a dropped connection or a timeout up to twice, after short pauses, as yt-dlp
+     * does: on a phone moving between networks the first try often fails where the next one works.
+     */
     suspend fun <T> retry(block: suspend () -> T): T {
         var attempt = 0
+        var hiccups = 0
         while (true) {
             cool()
             try {
                 return block()
             } catch (e: HttpError) {
+                if (flaky(e.code) && hiccups == 0) { hiccups++; delay(400L + Random.nextLong(400)); continue }
                 if (!busy(e.code) || attempt == RETRIES) throw e
                 pause(attempt++)
+            } catch (e: okio.IOException) {
+                // twice at most, the second wait twice the first and each a little random, so requests that
+                // failed together don't all come back at the same moment
+                if (hiccups >= 2) throw e
+                Diag.note("net", e)
+                val base = 500L shl hiccups++
+                delay(base + Random.nextLong(base))
             }
         }
     }

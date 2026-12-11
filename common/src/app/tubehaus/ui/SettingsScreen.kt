@@ -176,7 +176,7 @@ private fun SettingsHome(app: AppState, start: String?) {
     val starts = remember { HashMap<String, Int>() }
     var jump by remember { mutableStateOf(start) }
     val all = remember { cats(app) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = !LocalCompact.current && maxWidth >= 860.dp
         val top = if (wide) 0 else 3
@@ -925,6 +925,17 @@ private fun SettingsRows(
                             }
                         }
                     }
+                }
+            }
+        }
+        r.row("about", tr("Copy error log") + " log errors debug bug report diagnostics") {
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            SItem(tr("Copy error log"), tr("The errors TubeHaus got past lately, to paste into a bug report. It stays on this device")) {
+                val log = app.tubehaus.engine.Diag.text()
+                if (log.isEmpty()) app.toast(tr("No errors so far"))
+                else {
+                    clip.setText(androidx.compose.ui.text.AnnotatedString("TubeHaus $VERSION · ${app.platform.name}\n$log"))
+                    app.toast(tr("Copied"))
                 }
             }
         }

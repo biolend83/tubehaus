@@ -192,7 +192,7 @@ fun TvRecommended(app: AppState) {
     val items = remember { mutableStateListOf<Video>().apply { addAll(TvHomeCache.rec) } }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     suspend fun more() {
         if (loading) return
         loading = true; error = null
@@ -231,7 +231,7 @@ fun TvHome(app: AppState) {
     var askTopics by remember(profile) { mutableStateOf(!settings.homeOff && app.rec.needsTopics()) }
     if (askTopics) { TopicPicker(app) { askTopics = false }; return }
     val lib by app.store.lib.state.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val noShorts = app.noShorts
