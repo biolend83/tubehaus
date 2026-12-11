@@ -1364,6 +1364,40 @@ class HomeRank(unittest.TestCase):
         self.assertEqual(self.ids(self.rank([[p]])), ["premiere001"])
 
 
+class SearchWarm(unittest.TestCase):
+    """A search a client asked for warms its first videos; Home's and the Shorts' own searches don't (their videos
+    would be kept without ?hl=, which the web app's click never asks for)."""
+    def setUp(self):
+        self.saved = (ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE)
+        self.warmed, self.done = [], threading.Event()
+        ts.eng_api_now = lambda path, qs, *a: (200, [{"type": "video", "videoId": "found%06d" % i} for i in range(6)])
+        ts.vid_bg = lambda key, d, hl="": self.warmed.append((hl, [v["videoId"] for v in d["recommendedVideos"]])) or self.done.set()
+        ts.ACCOUNTS, ts.PUBLIC_MODE = False, False
+        ts.api_cache.clear()
+
+    def tearDown(self):
+        ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE = self.saved
+        ts.api_cache.clear()
+
+    def test_only_a_search_a_client_asked_for(self):
+        import urllib.request
+        ts._home_search("pasta", "de", "DE")
+        ts._sh_search("pasta #shorts", "DE", "kw")
+        self.assertFalse(self.done.wait(0.3))
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/api/v1/search?q=pasta&hl=de" % srv.server_port, timeout=5) as r:
+                self.assertEqual(len(json.loads(r.read())), 6)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.assertTrue(self.done.wait(2))
+        self.assertEqual(self.warmed, [("de", ["found%06d" % i for i in range(ts.VID_PREFETCH)])])
+
+
 class HomeEndpoint(unittest.TestCase):
     """#267: GET /yt/home, only with both switches on; a slow pool doesn't hold Home up."""
     SUB = "UC" + "s" * 22

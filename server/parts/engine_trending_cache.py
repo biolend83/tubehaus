@@ -78,8 +78,10 @@ api_busy = {}             # the same key being fetched now -> threading.Event (o
 api_lk = threading.Lock()
 
 
-def eng_api(path, qs, hl="", gl=""):
-    """eng_api_now, with answers kept for API_TTL (see above)"""
+def eng_api(path, qs, hl="", gl="", warm=False):
+    """eng_api_now, with answers kept for API_TTL (see above). warm: a search a client asked for (handler.py), whose
+    first videos are worth fetching early. Not Home's and the Shorts' own searches: those only fill a pool, and their
+    videos would be kept without ?hl=, which the web app's click never asks for"""
     p = path.split("?")[0].rstrip("/")
     ttl = next((t for pre, t in API_TTL if p == pre or p.startswith(pre) and pre.endswith("/")), 0)
     if re.fullmatch(r"/api/v1/videos/[\w-]{11}/related", p):
@@ -97,7 +99,7 @@ def eng_api(path, qs, hl="", gl=""):
                 api_busy[key] = threading.Event()
                 # a thread doesn't inherit ch_unkept: the feed's channel pages would be kept by their refresh
                 refresh = ch_unkept(_api_refresh) if getattr(_ch_quiet, "on", False) else _api_refresh
-                threading.Thread(target=refresh, args=(key, path, qs, hl, gl), name="api-refresh", daemon=True).start()
+                threading.Thread(target=refresh, args=(key, path, qs, hl, gl, warm), name="api-refresh", daemon=True).start()
             return hit[1], hit[2]
         wait = api_busy.get(key)
         if not wait:
@@ -109,10 +111,10 @@ def eng_api(path, qs, hl="", gl=""):
         if hit:
             return hit[1], hit[2]
         return eng_api_now(path, qs, hl, gl)
-    return _api_refresh(key, path, qs, hl, gl)
+    return _api_refresh(key, path, qs, hl, gl, warm)
 
 
-def _api_refresh(key, path, qs, hl, gl):
+def _api_refresh(key, path, qs, hl, gl, warm=False):
     try:
         code, obj = eng_api_now(path, qs, hl, gl)
         if code == 200:
@@ -121,7 +123,7 @@ def _api_refresh(key, path, qs, hl, gl):
                 if len(api_cache) > 3000:
                     for k in sorted(api_cache, key=lambda k: api_cache[k][0])[:600]:
                         api_cache.pop(k, None)
-            if key[0] == "/api/v1/search" and isinstance(obj, list) and not bot_walled():
+            if warm and key[0] == "/api/v1/search" and isinstance(obj, list) and not bot_walled():
                 # the first results are the likely clicks: their videos are fetched now, as related videos already are
                 ids = [x.get("videoId") for x in obj if isinstance(x, dict) and x.get("type") == "video"][:VID_PREFETCH]
                 if ids:

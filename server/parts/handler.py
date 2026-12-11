@@ -567,7 +567,7 @@ class H(BaseHTTPRequestHandler):
         if p.endswith("/latest_version"):
             return self.download()
         if p.startswith("/api/v1/"):
-            return self.send(*eng_api(p, self.qs()))
+            return self.send(*eng_api(p, self.qs(), warm=True))
         if re.match(r"/(vi|vi_webp|ggpht|sb)/", p):
             return self.image()
         self.send(404, {"error": "not found"})
