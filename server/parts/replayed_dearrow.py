@@ -9,10 +9,7 @@ heat_cache = Cache("heat", 4, lambda out: HEAT_TTL if out["heat"] else HEAT_MISS
 
 
 def yt_next(video_id, timeout=12):
-    data = json.dumps({"context": {"client": dict(WEB_CLIENT, hl="en", gl="US")}, "videoId": video_id}).encode()
-    req = urllib.request.Request("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", data=data,
-                                 headers={"Content-Type": "application/json", "User-Agent": BROWSER_UA})
-    return json.loads(YT.open(req, timeout=timeout).read())
+    return yt_call("next", {"videoId": video_id}, timeout=timeout)
 
 
 def heat_from_next(d):
