@@ -4164,10 +4164,12 @@ class PlaylistPages(unittest.TestCase):
     def setUp(self):
         self.real_it_call, self.calls = ts.it_call, []
         ts.eng_pages.clear()
+        ts.eng_pl_heads.clear()
 
     def tearDown(self):
         ts.it_call = self.real_it_call
         ts.eng_pages.clear()
+        ts.eng_pl_heads.clear()
 
     def answer(self, first):
         later = {"VIDEOS-2": [self.video("b%010d" % i) for i in range(3)] + [self.cont("VIDEOS-3")],
@@ -4210,7 +4212,33 @@ class PlaylistPages(unittest.TestCase):
         self.page(1)
         self.calls.clear()
         self.assertEqual(self.page(2), [])
-        self.assertEqual(self.calls, ["VL" + self.PL])
+        self.assertEqual(self.calls, [])
+
+    def titled(self, title):
+        first = self.first_page()
+        first["metadata"] = {"playlistMetadataRenderer": {"title": title}}
+        return first
+
+    def title(self, n):
+        return ts.eng_playlist(self.PL, {"page": str(n)}, "en", "US")["title"]
+
+    def test_later_pages_keep_page_1s_header(self):
+        self.answer(self.titled("Long list"))
+        self.page(1)
+        self.calls.clear()
+        self.assertEqual([self.title(2), self.title(3)], ["Long list", "Long list"])
+        self.assertEqual(self.calls, ["VIDEOS-2", "VIDEOS-3"])     # page 1 isn't asked again for its header
+
+    def test_a_kept_header_is_asked_again_after_15_minutes(self):
+        self.answer(self.titled("Long list"))
+        self.page(1)
+        self.answer(self.titled("Renamed"))
+        self.assertEqual(self.title(2), "Long list")
+        when, head = ts.eng_pl_heads[(self.PL, "en")]
+        ts.eng_pl_heads[(self.PL, "en")] = (when - 901, head)
+        self.calls.clear()
+        self.assertEqual(self.title(2), "Renamed")
+        self.assertEqual(self.calls, ["VIDEOS-2", "VL" + self.PL])
 
 
 class TopicPages(unittest.TestCase):
@@ -5354,7 +5382,7 @@ class MemoryCaches(unittest.TestCase):
             self.calls += 1
             return {"contents": {"page": body["browseId"]}}
         ts.it_call = fake
-        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.eng_ch_chips, ts.api_cache, ts.vid_cache)]
+        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.eng_ch_chips, ts.api_cache, ts.vid_cache, ts.eng_pl_heads)]
         for c, _ in self.saved:
             c.clear()
 
@@ -5444,11 +5472,13 @@ class MemoryCaches(unittest.TestCase):
         ts.eng_ch_chips.update({"old": (now - ts.CH_TTL - 1, "", []), "new": (now - 5, "", [])})
         ts.api_cache.update({"old": (now - ts.API_STALE - 1, 200, {}), "stale but served": (now - ts.API_STALE + 60, 200, {})})
         ts.vid_cache.update({"old": (now - ts.VID_STALE - 1, 200, b"{}"), "new": (now, 200, b"{}")})
+        ts.eng_pl_heads.update({"old": (now - 901, {}), "new": (now - 5, {})})
         ts.mem_gc()
         self.assertEqual(set(ts.eng_ch_cache), {"new"})
         self.assertEqual(set(ts.eng_ch_chips), {"new"})
         self.assertEqual(set(ts.api_cache), {"stale but served"})
         self.assertEqual(set(ts.vid_cache), {"new"})
+        self.assertEqual(set(ts.eng_pl_heads), {"new"})
 
     def test_youtubes_answers_for_a_video_go_once_its_full_answer_is_cached(self):
         # ?fast=1 and the full answer share the three requests to YouTube; once the full one is in vid_cache, where a
