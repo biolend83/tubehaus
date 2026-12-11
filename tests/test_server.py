@@ -4489,6 +4489,44 @@ class Sidx(unittest.TestCase):
                 ts._sidx(data)
 
 
+class CommentsTurnedOff(unittest.TestCase):
+    """a video whose comments are off: its watch page is asked for once, not by the warm and the page on every visit"""
+    VID = "aaaaaaaaaaa"
+    PAGE = {"contents": {"twoColumnWatchNextResults": {"results": {"results": {"contents": []}}}}, "engagementPanels": []}
+
+    def setUp(self):
+        self.real_it_call = ts.it_call
+        self.calls = []
+        ts.api_cache.clear()
+        ts.comments_off.clear()
+
+    def tearDown(self):
+        ts.it_call = self.real_it_call
+        ts.api_cache.clear()
+        ts.comments_off.clear()
+
+    def ask(self, watch_page, sorts=("top", "top", "new")):
+        def fake(endpoint, body, **kw):
+            self.calls.append(body)
+            return watch_page if "videoId" in body else {}
+        ts.it_call = fake
+        return [ts.eng_api("/api/v1/comments/" + self.VID, {"sort_by": s, "hl": "en"})[0] for s in sorts]
+
+    def test_kept_for_a_while(self):
+        self.assertEqual(self.ask(self.PAGE), [404, 404, 404])
+        self.assertEqual(len(self.calls), 2)                    # the first comments page, then the watch page: once
+
+    def test_not_kept_without_a_whole_watch_page(self):
+        live = {"contents": {"twoColumnWatchNextResults": dict(self.PAGE["contents"]["twoColumnWatchNextResults"],
+                                                              conversationBar={"liveChatRenderer": {}})}}
+        # a consent or bot page has no comments either, and a stream's comments may open when it ends: neither is "off" for 10 minutes
+        for page in ({"playabilityStatus": {"status": "LOGIN_REQUIRED"}}, live):
+            with self.subTest(page=page):
+                self.calls.clear()
+                self.assertEqual(self.ask(page, ("top", "top")), [404, 404])
+                self.assertEqual(len(self.calls), 4)
+
+
 class Health(unittest.TestCase):
     def test_health(self):
         h = ts.health()
