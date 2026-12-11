@@ -39,7 +39,7 @@ def _img_fetch_ka(url, timeout=15):
                 conn = pool.pop()
                 reused = True
         if conn is None:
-            conn = http.client.HTTPSConnection(host, timeout=timeout)
+            conn = http.client.HTTPSConnection(host, timeout=timeout, context=TLS)
         try:
             conn.request("GET", path, headers=hdrs)
             r = conn.getresponse()

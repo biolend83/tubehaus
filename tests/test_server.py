@@ -4571,6 +4571,59 @@ class OtherSites(unittest.TestCase):
             ts.PUBLIC_PROXIES = old
 
 
+class SharedTls(unittest.TestCase):
+    """https to YouTube and Google uses one TLS context: Python 3.11 built a new one, and read the system's
+    certificates into it, for every request and every kept-open connection"""
+    def test_a_request_builds_no_context_of_its_own(self):
+        import socket
+        import ssl
+        from unittest import mock
+        for o in (ts.YT, ts.PIC):
+            self.assertTrue(any(isinstance(h, ts._GoogleOnly) for h in o.handlers))     # redirects still checked
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))                    # bound, not listening: each request is refused at connect
+        url = "https://127.0.0.1:%d/" % s.getsockname()[1]
+        made, old = [], ssl._create_default_https_context
+        try:
+            with mock.patch.object(ssl, "_create_default_https_context", lambda *a, **k: made.append(1) or old(*a, **k)), \
+                    mock.patch.dict(os.environ, no_proxy="*", NO_PROXY="*"):
+                for fetch in (lambda: ts.YT.open(url, timeout=2), lambda: ts.PIC.open(url, timeout=2), lambda: ts.get(url, 2)):
+                    with self.assertRaises(OSError):
+                        fetch()
+        finally:
+            s.close()
+        self.assertEqual(made, [])
+
+    def test_the_kept_open_connections_use_it(self):
+        from unittest import mock
+        made = []
+
+        class Conn:
+            sock = None
+
+            def __init__(self, *a, context=None, **k):
+                made.append(context)
+
+            def request(self, *a, **k):
+                raise OSError("no network here")
+
+            def close(self):
+                pass
+
+        def pic(*a, **k):
+            raise OSError("no network here")
+        with mock.patch.object(ts.http.client, "HTTPSConnection", Conn), \
+                mock.patch.multiple(ts, _it_idle=ts.queue.LifoQueue(), _gv_idle={}, _IMG_CONNS={},   # none kept yet
+                                    _img_proxied=lambda h: False, PIC=mock.Mock(open=pic)):
+            ts._it_conn(2)
+            ts._gv_conn("rr1---sn-x.googlevideo.com", 2)
+            for fetch in (lambda: ts.GVPool().get("https://rr1---sn-x.googlevideo.com/videoplayback", 2),
+                          lambda: ts._img_fetch_ka("https://i.ytimg.com/vi/x/hqdefault.jpg", 2)):
+                with self.assertRaises(OSError):
+                    fetch()
+        self.assertEqual(made, [ts.TLS] * 4)
+
+
 class HouseholdAccounts(unittest.TestCase):
     """HT_ACCOUNTS=1 without public mode: one library per account, password change, casting per account."""
 

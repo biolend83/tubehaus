@@ -1,5 +1,5 @@
 # TubeHaus server, part "base": loaded by tubehaus_server.py into its one namespace, in order
-import base64, json, os, re, subprocess, threading, time, urllib.request, urllib.parse, urllib.error
+import base64, json, os, re, ssl, subprocess, threading, time, urllib.request, urllib.parse, urllib.error
 import collections, datetime, secrets
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -230,11 +230,19 @@ class _GoogleOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+# One TLS context for https to YouTube and Google through YT, PIC and the kept-open connections: otherwise each request
+# or connection builds its own, reads the system's certificates again (~20 ms of CPU on the image's Python 3.11)
+# and keeps ~0.8 MB while it stays open. Same checks (certificate, host name); http.client only sets ALPN on
+# contexts it makes itself. Not changed after this.
+TLS = ssl.create_default_context()
+TLS.set_alpn_protocols(["http/1.1"])
+
 # every request to YouTube itself goes through YT_PROXY when one is set
 YT = urllib.request.build_opener(urllib.request.ProxyHandler(
-    {"http": "http://" + YT_PROXY, "https": "http://" + YT_PROXY} if YT_PROXY else {}), _GoogleOnly())
-# YouTube's pictures, straight (not through YT_PROXY), with the same rule for redirects
-PIC = urllib.request.build_opener(_GoogleOnly())
+    {"http": "http://" + YT_PROXY, "https": "http://" + YT_PROXY} if YT_PROXY else {}), _GoogleOnly(),
+    urllib.request.HTTPSHandler(context=TLS))
+# YouTube's pictures and get()'s pages, straight (not through YT_PROXY), with the same rule for redirects
+PIC = urllib.request.build_opener(_GoogleOnly(), urllib.request.HTTPSHandler(context=TLS))
 # inside live playlists the addresses start at the root: players resolve them against the address they asked,
 # so live still plays when HT_PUBLIC_URL doesn't match the address people open (it was absolute, and a server
 # reached by another name or left at the default http://localhost:8080 loaded forever)

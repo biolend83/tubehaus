@@ -32,10 +32,10 @@ class GVPool:
             if fresh:
                 if YT_PROXY:
                     ph, pp = YT_PROXY.rsplit(":", 1)
-                    c = http.client.HTTPSConnection(ph, int(pp), timeout=timeout)
+                    c = http.client.HTTPSConnection(ph, int(pp), timeout=timeout, context=TLS)
                     c.set_tunnel(host, 443)
                 else:
-                    c = http.client.HTTPSConnection(host, 443, timeout=timeout)
+                    c = http.client.HTTPSConnection(host, 443, timeout=timeout, context=TLS)
             elif c.sock:
                 c.sock.settimeout(timeout)
             try:

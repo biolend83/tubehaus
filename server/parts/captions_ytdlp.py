@@ -88,7 +88,7 @@ def jsave(p, v):
 
 
 def get(url, t=15):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=t).read()
+    return PIC.open(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=t).read()
 
 
 def resolve_master(vid):
