@@ -4353,6 +4353,39 @@ class Health(unittest.TestCase):
         self.assertFalse(h["warp_proxy"])
 
 
+class KeptAliveReplies(unittest.TestCase):
+    """head and body go out as two writes: on a kept-alive socket Nagle held the body back ~40 ms for the delayed ACK"""
+    def setUp(self):
+        import socket
+        self.nodelay = []
+
+        class Probe(ts.H):
+            # the socket option as the server set it
+            def setup(self_):
+                super().setup()
+                self.nodelay.append(self_.connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+        srv = ts.Server(("127.0.0.1", 0), Probe)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.port = srv.server_port
+
+        def stop():
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.addCleanup(stop)
+
+    def test_nagle_is_off(self):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(conn.close)
+        for _ in range(2):
+            conn.request("GET", "/api/p/health")
+            self.assertTrue(json.loads(conn.getresponse().read())["ok"])
+        self.assertEqual(len(self.nodelay), 1)              # both on one kept-alive socket
+        self.assertTrue(self.nodelay[0])
+
+
 class InstanceLinks(unittest.TestCase):
     def test_links_are_checked(self):
         raw = json.dumps([{"name": "Hub", "url": "https://home.example/"}, {"name": "TV app", "url": "/y/tv.apk"},

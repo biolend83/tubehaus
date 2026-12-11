@@ -7,6 +7,9 @@ class H(BaseHTTPRequestHandler):
     # a connection that says nothing for this long is dropped, so idle or deliberately slow
     # clients can't sit on the request slots (kept-alive sockets wait for their next request the same way)
     timeout = 30
+    # head and body are two writes: with Nagle a small body on a kept-alive socket
+    # waits ~40 ms for the client's delayed ACK
+    disable_nagle_algorithm = True
 
     def handle_one_request(self):
         # Handler exceptions used to escape into a socketserver traceback nobody reads.
