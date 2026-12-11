@@ -45,6 +45,10 @@ def _eng_player(vid, tries):
                 walled = False
                 continue
             ps, sd = d.get("playabilityStatus") or {}, d.get("streamingData") or {}
+            # now and then the answer is for another video (yt-dlp checks this too): the next client is asked
+            if ((d.get("videoDetails") or {}).get("videoId") or vid) != vid:
+                log("player", "%s answered for %s instead of %s" % (client["clientName"], d["videoDetails"]["videoId"], vid), every=60)
+                continue
             if ps.get("status") == "OK" and (any(f.get("url") for f in sd.get("adaptiveFormats") or []) or sd.get("hlsManifestUrl")):
                 return d, client["clientName"]
             if not yt_blocked(d):

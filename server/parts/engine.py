@@ -205,11 +205,17 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
                 with rot_lock:
                     pass
                 continue
-            if attempt < 1:
+            # a dropped connection: asked again after a short, slightly random pause (as yt-dlp does)
+            if attempt < 2:
+                time.sleep(random.uniform(0.5, 1.0) * (attempt + 1))
                 continue
             raise EngError("No connection to YouTube (%s)" % repr(e)[:80], 502)
         if status in (429, 503) and attempt < 2:
             time.sleep(random.uniform(1, 2) if attempt == 0 else random.uniform(3, 6))
+            continue
+        # a hiccup on YouTube's side that a second try usually gets past
+        if status in (500, 502, 504) and attempt < 1:
+            time.sleep(random.uniform(0.4, 0.8))
             continue
         if status in (400, 404):
             raise EngError("YouTube didn't find that", 404)
@@ -218,5 +224,8 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
         try:
             return json.loads(raw)
         except ValueError:
+            # an answer cut off on the way: asked once more
+            if attempt < 2:
+                continue
             raise EngError("YouTube sent something that isn't JSON", 502)
     raise EngError("YouTube is busy", 502)
