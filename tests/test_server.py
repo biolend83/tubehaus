@@ -149,6 +149,58 @@ class GooglevideoPool(unittest.TestCase):
         c.close()
 
 
+class InnerTubePool(unittest.TestCase):
+    """kept-open connections YouTube closed while they sat idle: the retry asks on a new one (no network)"""
+    def test_the_retry_opens_a_new_connection_not_the_next_idle_one(self):
+        made, http = [], ts.http.client
+
+        class C:
+            sock, timeout, status, will_close, dead = None, 0, 200, False, False
+
+            def __init__(self, *a, **k):
+                made.append(self)
+
+            def request(self, *a, **k):
+                pass
+
+            def getresponse(self):
+                if self.dead:
+                    raise http.RemoteDisconnected("Remote end closed connection without response")
+                return self
+
+            def read(self):
+                return b'{"ok": 1}'
+
+            def getheader(self, k, d=None):
+                return d
+
+            def close(self):
+                pass
+
+        def pool(n):
+            while not ts._it_idle.empty():
+                ts._it_idle.get_nowait()
+            for _ in range(n):
+                c = C()
+                c.dead = True
+                ts._it_idle.put(c)
+            made.clear()
+
+        old = http.HTTPSConnection
+        http.HTTPSConnection = C
+        try:
+            pool(8)
+            self.assertEqual(ts.it_call("browse", {"browseId": "x"}, visitor=False), {"ok": 1})
+            self.assertEqual(len(made), 1)
+            pool(2)
+            C.dead = True       # the new one fails too: give up, not on to the next idle one
+            self.assertRaises(http.RemoteDisconnected, ts._it_post, "/youtubei/v1/browse", b"{}", {}, 5)
+            self.assertEqual((len(made), ts._it_idle.qsize()), (1, 1))
+        finally:
+            http.HTTPSConnection = old
+            pool(0)
+
+
 class StreamsFromQuickAnswer(unittest.TestCase):
     """the list of qualities (DASH, HLS) takes the streams from the quick answer when no full one is kept"""
     vid = "qUiCkStArT1"

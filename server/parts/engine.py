@@ -142,15 +142,16 @@ def eng_reroll():
 _it_idle = queue.LifoQueue()      # open connections to www.youtube.com, reused: a new one costs a TLS handshake through WARP
 
 
-def _it_conn(timeout):
-    try:
-        c = _it_idle.get_nowait()
-        c.timeout = timeout
-        if c.sock:
-            c.sock.settimeout(timeout)
-        return c, True
-    except queue.Empty:
-        pass
+def _it_conn(timeout, fresh=False):
+    if not fresh:
+        try:
+            c = _it_idle.get_nowait()
+            c.timeout = timeout
+            if c.sock:
+                c.sock.settimeout(timeout)
+            return c, True
+        except queue.Empty:
+            pass
     if YT_PROXY:
         host, _, port = YT_PROXY.rpartition(":")
         c = http.client.HTTPSConnection(host, int(port), timeout=timeout)
@@ -164,7 +165,7 @@ def _it_post(path, data, headers, timeout):
     """POST to www.youtube.com on a kept-open connection, the answer gzip'd (about a tenth of the bytes);
     returns (status, body)"""
     for attempt in range(2):
-        c, reused = _it_conn(timeout)
+        c, reused = _it_conn(timeout, fresh=attempt > 0)     # not the next idle one: it sat idle as long
         try:
             c.request("POST", path, body=data, headers=dict(headers, **{"Accept-Encoding": "gzip"}))
             r = c.getresponse()
