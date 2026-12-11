@@ -4320,8 +4320,35 @@ class MostReplayed(unittest.TestCase):
         ts.heat_cache.put("aaaaaaaaaaa", old, ttl=-3600)
         self.watch("aaaaaaaaaaa", {"contents": {}})                  # a bot wall's answer has no heat line
         self.assertEqual(ts.heat_cache.get("aaaaaaaaaaa", allow_expired=True), old)
+        self.assertAlmostEqual(self.expires_in("aaaaaaaaaaa"), ts.HEAT_MISS_TTL, delta=5)   # tried again in ten minutes
         self.watch("bbbbbbbbbbb", {})                                # no watch page at all: nothing kept
         self.assertIsNone(ts.heat_cache.get("bbbbbbbbbbb", allow_expired=True))
+
+    def test_heat_page_without_heat_keeps_the_old_line_too(self):
+        old = {"heat": [0.5] * 10, "span": 1, "peak": None}
+        ts.heat_cache.put("aaaaaaaaaaa", old, ttl=-3600)
+        self.stub_next(lambda vid: {})
+        self.assertEqual(ts.heat_page({"v": "aaaaaaaaaaa"}), old)
+        self.assertAlmostEqual(self.expires_in("aaaaaaaaaaa"), ts.HEAT_MISS_TTL, delta=5)
+
+    def test_a_late_answer_without_heat_doesnt_undo_the_watch_pages(self):
+        gate, asked = threading.Event(), threading.Event()
+
+        def slow(vid):                                               # heat_page asked first, YouTube answers late
+            asked.set()
+            gate.wait(5)
+            return {}
+        self.stub_next(slow)
+        out = []
+        t = threading.Thread(target=lambda: out.append(ts.heat_page({"v": "aaaaaaaaaaa"})))
+        t.start()
+        self.assertTrue(asked.wait(5))
+        self.watch("aaaaaaaaaaa", self.answer())                     # the watch page brings the line meanwhile
+        gate.set()
+        t.join(5)
+        self.assertEqual(len(out[0]["heat"]), 100)
+        self.assertEqual(len(ts.heat_cache.get("aaaaaaaaaaa")["heat"]), 100)
+        self.assertAlmostEqual(self.expires_in("aaaaaaaaaaa"), ts.HEAT_TTL, delta=5)
 
     def test_dearrow_thumb_checks_its_input(self):
         self.assertEqual(ts.dearrow_thumb({"v": "aaaaaaaaaaa", "t": "1;x"})[0], 400)
