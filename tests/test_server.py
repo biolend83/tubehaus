@@ -1971,6 +1971,26 @@ class LoadLimits(unittest.TestCase):
         self.assertEqual(len(out), 8)
         self.assertTrue(all(code == 200 for code, _ in out))
 
+    def test_burst_of_new_connections_waits_in_the_listen_queue(self):
+        import socket
+        srv = ts.Server(("127.0.0.1", 0), ts.H)   # not accepting yet, like a busy accept loop
+        socks, ok = [], 0
+        try:
+            for _ in range(20):                   # with listen(5) Linux drops the 7th SYN
+                s = socket.socket()
+                socks.append(s)
+                s.settimeout(0.5)
+                try:
+                    s.connect(("127.0.0.1", srv.server_port))
+                    ok += 1
+                except OSError:
+                    break
+            self.assertEqual(ok, 20)
+        finally:
+            for s in socks:
+                s.close()
+            srv.server_close()
+
 
 class Accounts(unittest.TestCase):
     def setUp(self):
