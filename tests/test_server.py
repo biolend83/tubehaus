@@ -2102,6 +2102,92 @@ class Accounts(unittest.TestCase):
         self.assertIsNone(ts.session_user(old))
 
 
+class SessionCheck(unittest.TestCase):
+    """The reverse proxy asks /api/p/auth/check before nearly every request: the session is checked once a request,
+    and who gets in is decided as before"""
+
+    def setUp(self):
+        saved = {k: getattr(ts, k) for k in ("ACCOUNTS", "USERS", "SIGNINS", "GUESTS", "PUBLIC_MODE", "OIDC")}
+
+        def restore():
+            for k, v in saved.items():
+                setattr(ts, k, v)
+            ts.auth_tries.clear()
+        self.addCleanup(restore)
+        d = tempfile.mkdtemp(prefix="th-check-")
+        self.addCleanup(shutil.rmtree, d, True)
+        ts.USERS = os.path.join(d, "users.json")
+        ts.SIGNINS = os.path.join(d, "signins.json")
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.OIDC = True, False, False, False
+        ts.jsave(ts.USERS, {"alice": {"salt": "00", "hash": "x", "gen": 1, "created": 1}})
+        ts.auth_tries.clear()
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.port = srv.server_port
+
+        def stop():
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.addCleanup(stop)
+
+    def get(self, path, headers=None):
+        """(status, Location, JSON answer or None)"""
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path, headers=headers or {})
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        try:
+            data = json.loads(data) if data else None
+        except ValueError:
+            data = None
+        return r.status, r.getheader("Location"), data
+
+    def test_one_session_check_a_request(self):
+        from unittest import mock
+        token = ts.session_make("alice", 1)
+        cookie, bearer = {"Cookie": "%s=%s" % (ts.COOKIE, token)}, {"Authorization": "Bearer " + token}
+        bad = {"Cookie": "%s=%s" % (ts.COOKIE, token[:-1] + ("0" if token[-1] != "0" else "1"))}
+        check = lambda h=None: self.get("/api/p/auth/check", h)[0]
+        # who gets in: as before
+        self.assertEqual((check(), check(bad), check(cookie), check(bearer)), (401, 401, 204, 204))
+        self.assertEqual(self.get("/api/p/auth/me")[2]["user"], None)
+        self.assertEqual(self.get("/api/p/auth/signins")[0], 401)
+        self.assertTrue(self.get("/api/p/auth/app?c=AB12")[1].startswith("/login?"))
+        ts.GUESTS = True
+        self.assertEqual((check(), check(cookie)), (204, 204))
+        ts.GUESTS, ts.PUBLIC_MODE = False, True
+        self.assertEqual((check(), check(cookie)), (401, 204))
+        ts.PUBLIC_MODE, ts.ACCOUNTS = False, False
+        self.assertEqual((check(), check(cookie)), (204, 204))
+        self.assertEqual(self.get("/api/p/auth/me", cookie)[2]["user"], None)
+        ts.ACCOUNTS = True
+        # each of these asks for the session once, not again after the top of the request
+        ts.OIDC = True
+        with mock.patch.object(ts, "oidc_start", return_value=("https://sso.example/auth", "st")) as start:
+            for path, h, want in (("/api/p/auth/check", cookie, (204, None)),
+                                  ("/api/p/auth/check", bearer, (204, None)),
+                                  ("/api/p/auth/me", cookie, (200, None)),
+                                  ("/api/p/auth/signins", cookie, (200, None)),
+                                  ("/api/p/auth/app?c=AB12", cookie, (302, "/activate?c=AB12")),
+                                  ("/api/p/auth/oidc?link=1", cookie, (302, "https://sso.example/auth"))):
+                with mock.patch.object(ts, "session_user", wraps=ts.session_user) as su:
+                    st, to, d = self.get(path, h)
+                self.assertEqual((st, to), want, path)
+                self.assertEqual(su.call_count, 1, path)
+                if d:
+                    self.assertEqual(d["user"], "alice", path)
+        self.assertEqual(start.call_args[0][1], "alice")
+        # signed out everywhere: the same cookie is turned away at once
+        self.assertEqual(ts.auth_end_all("alice")[0], 200)
+        self.assertEqual((check(cookie), check(bearer)), (401, 401))
+        self.assertEqual(self.get("/api/p/auth/me", cookie)[2]["user"], None)
+        self.assertEqual(self.get("/api/p/auth/signins", cookie)[0], 401)
+
+
 class Guests(unittest.TestCase):
     """#132: HT_GUESTS=1 lets people watch without an account; their library stays in the browser."""
 
