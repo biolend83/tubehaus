@@ -1545,7 +1545,7 @@ Requests that arrive during a rotation **wait** on the rotation's lock and then 
 When TubeHaus ran on Invidious, a video page took 1.3 s. Now the video starts in **0.16 s**. No single trick did it; it's a stack of small ones:
 
 - **The streams first.** A player response has the streams; the title, description, chapters and related videos come from a separate `next` call. TubeHaus answers the player with streams alone, and the rest fills in a moment later. The video is already playing.
-- **One request to YouTube, however many ask.** If ten people (or one person's prefetch and their click) ask for the same thing at once, one call goes to YouTube and the rest wait on it (`api_busy`). The same goes for translated captions.
+- **One request to YouTube, however many ask.** If ten people (or one person's prefetch and their click) ask for the same thing at once, one call goes to YouTube and the rest wait on it (`Cache.get_or_fetch`). The same goes for translated captions.
 - **Stale while refreshing.** Answers are kept for a time that suits each kind: search 15 min, channels 10 min, playlists 15 min, trending 30 min, search suggestions 1 h. After that they're still served instantly, for up to 6 hours, while a background refresh fetches the new version. A page you've seen opens in 2 ms.
 - **Prefetch.** Hovering a video for a moment, or search results appearing, fetches the player answers for the first few. Most clicks land on something already fetched. With `HT_SABR=only` it prefetches just the next video, since each SABR prefetch costs a watch page.
 - **Kept-open connections.** A new TLS connection to googlevideo costs 0.17 s. Stream pieces go over a pool of open connections, about 0.07 s each. InnerTube calls ask for compressed answers.

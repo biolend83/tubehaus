@@ -134,7 +134,8 @@ class Cache:
         except Exception as e:
             if not background:
                 raise
-            log("cache:" + self.name, f"refresh FAIL {repr(e)[:100]}")
+            # a tag of its own: the stats line's is rate-limited per tag, each failure would hold that line back 30 min
+            log("cache:" + self.name + ":refresh", f"FAIL {repr(e)[:100]}")
         finally:
             with self._lk:
                 self._busy.pop(key, None)
