@@ -112,11 +112,11 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
         Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(Round(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
-        Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 10.dp)) {
+        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 20 else 14)
+        Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 12.dp, top = 2.dp)) {
             val title = titleOf(v, app)
             if (big) Text(title, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            else Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
@@ -128,13 +128,15 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
 @Composable
 fun ChannelRow(c: Channel, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(Round(16.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .tvClickable(Round(24.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // the picture at the start (it sat alone in the middle of a thumbnail's width)
         Avatar(c.avatar, if (LocalCompact.current) 56 else 88)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (c.handle.isNotEmpty()) Text(c.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (c.subsText.isNotEmpty()) Text(c.subsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
@@ -148,7 +150,14 @@ fun PlaylistRow(p: Playlist, app: AppState) {
         Modifier.fillMaxWidth().tvClickable(Round(16.dp)) { app.go(Screen.Playlist(p.id, p.title, p.seed)) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // with thumbnails off the box stays (it carries the video count) but is left plain
-        Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(Round(12.dp))) {
+        val w = if (app.store.settings.value.hideThumbs) 72.dp else 168.dp
+        // two cards peeking out above the picture: a list of videos, not one
+        Box(Modifier.width(w)) {
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.8f).height(4.dp).clip(Round(topStart = 6.dp, topEnd = 6.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)))
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp).fillMaxWidth(0.9f).height(4.dp).clip(Round(topStart = 6.dp, topEnd = 6.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)))
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(Round(14.dp))) {
             if (!app.store.settings.value.hideThumbs) Img(p.thumb, Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
             Row(
@@ -159,8 +168,9 @@ fun PlaylistRow(p: Playlist, app: AppState) {
                 Text(p.countText, color = Color.White, fontSize = 12.sp)
             }
         }
+        }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(p.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val kind = when (p.kind) { Playlist.Kind.MIX -> tr("Mix"); Playlist.Kind.ALBUM -> tr("Album"); else -> tr("Playlist") }
             Text(listOf(p.author, kind).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
