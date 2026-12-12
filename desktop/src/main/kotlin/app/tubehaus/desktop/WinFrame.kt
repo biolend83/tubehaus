@@ -124,7 +124,11 @@ object WinFrame {
             // one pixel taller than the monitor: a window drawn with OpenGL that covers the monitor exactly is taken
             // over by Windows as an exclusive full-screen one, and each switch into and out of that flashed black and
             // showed frames of the old size (the flicker in full screen). The extra row is off the screen
-            u.SetWindowPos(h, null, l, t, rr - l, b - t + 1, SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
+            // except with a taskbar that hides itself: Windows lets it slide up over a window it doesn't take for a
+            // full-screen one, right where the player's controls are, and a click on them went to the taskbar
+            // (its search opened and took the app's place). The exact size makes Windows keep it down
+            val extra = if (autoHideTaskbar()) 0 else 1
+            u.SetWindowPos(h, null, l, t, rr - l, b - t + extra, SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
             // the taskbar went on showing over it: being a pixel bigger than the monitor, Windows didn't take the
             // window for a full-screen one. Told so outright, the taskbar steps back while it is in front
             markFullscreen(h, true)
@@ -145,6 +149,18 @@ object WinFrame {
         }
         return true
     }
+
+    @Suppress("FunctionName")
+    private interface Shell32 : Library {
+        fun SHAppBarMessage(msg: Int, data: Memory): Long
+    }
+
+    /** Settings > Personalization > Taskbar > Automatically hide the taskbar */
+    private fun autoHideTaskbar(): Boolean = runCatching {
+        // APPBARDATA (64-bit): cbSize, hWnd, uCallbackMessage, uEdge, rc, lParam = 48 bytes; ABM_GETSTATE = 4, ABS_AUTOHIDE = 1
+        val d = Memory(48).apply { clear(); setInt(0, 48) }
+        Native.load("shell32", Shell32::class.java).SHAppBarMessage(4, d) and 1L != 0L
+    }.getOrDefault(false)
 
     private fun onTop(h: Pointer, on: Boolean) {
         // HWND_TOPMOST / HWND_NOTOPMOST
