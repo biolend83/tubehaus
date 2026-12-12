@@ -125,14 +125,11 @@ object YouTube {
             var walled = true
             // never Android VR: its streams stop about a minute in, a video cut short is worse than one that says it can't play
             val whole = Clients.PLAYERS.filter { it.name != "ANDROID_VR" }
-            for (c in whole) {
-                try {
-                    return player(id, c)
-                } catch (e: YtError) {
-                    if (first == null || first.kind == YtError.Kind.LOGIN) first = e
-                    if (e.kind == YtError.Kind.NETWORK) throw e
-                    if (e.kind != YtError.Kind.LOGIN) walled = false
-                }
+            val errs = ArrayList<YtError>()
+            race(id, whole, errs)?.let { return it }
+            for (e in errs) {
+                if (first == null || first.kind == YtError.Kind.LOGIN) first = e
+                if (e.kind != YtError.Kind.LOGIN) walled = false
             }
             // the token-free clients said "not available" (made for kids, some labels) or are walled:
             // YouTube Kids serves the ones made for kids as they are, SABR or the TV client (links unlocked) the rest
@@ -158,6 +155,42 @@ object YouTube {
             first = null
         }
         throw first ?: YtError("This video can't be played")
+    }
+
+    /** how long one client may take before the next one is asked as well (an answer usually comes in 200-300 ms) */
+    private const val HEDGE_MS = 700L
+
+    /**
+     * The clients in order, each next one started early when the one before is slow or as soon as it fails;
+     * the first playable answer wins and the rest are cancelled. Their refusals go to [errors] in client order.
+     * A network failure ends it at once (no client would get through).
+     */
+    private suspend fun race(id: String, cs: List<Client>, errors: MutableList<YtError>): Stream? = kotlinx.coroutines.coroutineScope {
+        if (cs.isEmpty()) return@coroutineScope null
+        val results = kotlinx.coroutines.channels.Channel<Pair<Int, Result<Stream>>>(cs.size)
+        val jobs = ArrayList<kotlinx.coroutines.Job>()
+        val errs = arrayOfNulls<YtError>(cs.size)
+        var started = 0
+        var done = 0
+        fun start() { val i = started++; jobs += launch { results.send(i to runCatching { player(id, cs[i]) }) } }
+        var win: Stream? = null
+        try {
+            start()
+            while (done < started) {
+                val r = if (started < cs.size) kotlinx.coroutines.withTimeoutOrNull(HEDGE_MS) { results.receive() } else results.receive()
+                if (r == null) { start(); continue }
+                done++
+                val e = r.second.exceptionOrNull()
+                if (e == null) { win = r.second.getOrNull(); break }
+                if (e is kotlinx.coroutines.CancellationException) continue
+                if (e !is YtError) throw e
+                if (e.kind == YtError.Kind.NETWORK) throw e
+                errs[r.first] = e
+                if (done == started && started < cs.size) start()
+            }
+        } finally { jobs.forEach { it.cancel() } }
+        errs.forEach { if (it != null) errors += it }
+        win
     }
 
     /** the TV client's answer, its locked links opened by [Cipher] */
