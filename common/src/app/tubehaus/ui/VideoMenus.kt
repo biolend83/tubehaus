@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.AiSlop
 import app.tubehaus.data.Watched
@@ -186,14 +188,29 @@ private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close:
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             // which video this is about
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(Round(6.dp)))
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(titleOf(v, app), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(Round(12.dp)))
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp))
                 }
             }
-            androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant)
-            for (e in entries) Row(
+            // the things done most (save, a playlist, download, share) as big tiles in a row, the rest as a list under them
+            val quickIcons = setOf(Sym.WatchLater.outline, Sym.LibraryAdd.outline, Sym.Download.outline, Sym.DownloadDone.outline, Sym.Downloading.outline, Sym.Share.outline)
+            val quick = entries.filter { it.icon in quickIcons }.take(4)
+            val rest = entries - quick.toSet()
+            if (quick.size >= 3) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (e in quick) Column(
+                    Modifier.weight(1f).clip(Round(18.dp)).background(c.surfaceContainerHighest).clickable { close(); e.act() }
+                        .padding(vertical = 14.dp, horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(e.icon, null, Modifier.size(24.dp))
+                    Text(e.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                }
+            } else androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant)
+            for (e in if (quick.size >= 3) rest else entries) Row(
                 Modifier.fillMaxWidth().clickable { close(); e.act() }.padding(horizontal = 20.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
