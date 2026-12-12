@@ -48,7 +48,7 @@ import kotlin.random.Random
  * A device that was let in keeps working for [GRACE_MS] without reaching the server.
  */
 object Beta {
-    const val SERVER = "https://BETA-HOST/beta"
+    const val SERVER = "https://tubehaus-beta.biolend83.workers.dev/beta"
     private const val GRACE_MS = 7L * 24 * 3600 * 1000
     private const val RECHECK_MS = 12L * 3600 * 1000
 
