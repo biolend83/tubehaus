@@ -78,7 +78,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
-    val bleed = phone && LocalPlatform.current.touch
+    val bleed = false
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
         .warmOnPress(app, v).tvClickable(Round(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue, before = earlier) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)

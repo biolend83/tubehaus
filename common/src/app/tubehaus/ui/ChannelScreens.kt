@@ -202,8 +202,12 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         }
         // the first line of the description and "...more", which opens everything about the channel
         val first = h?.description?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: ""
-        if (h != null && (first.isNotEmpty() || h.aboutToken != null)) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 6.dp),
+        if (h != null && (first.isNotEmpty() || h.aboutToken != null || h.linkText.isNotEmpty())) Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(Round(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh).tvClickable(Round(16.dp)) { onAbout() }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+        if (first.isNotEmpty() || h.aboutToken != null) Row(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (first.isNotEmpty()) Text(first, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -211,8 +215,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
             Text((if (first.isNotEmpty()) " " else "") + tr("...more"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
         }
         // "jeongmilssaem.com and 4 more links", which opens the same panel
-        if (h != null && h.linkText.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 4.dp),
+        if (h.linkText.isNotEmpty()) Row(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Sym.Link.outline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -220,7 +223,8 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false))
             if (h.linkMore.isNotEmpty()) Text(" " + h.linkMore, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
             OutlinedButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
