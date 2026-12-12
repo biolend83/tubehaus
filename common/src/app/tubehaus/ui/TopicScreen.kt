@@ -72,7 +72,7 @@ fun TopicScreen(app: AppState, key: String) {
             Empty(tr("YouTube shows nothing here for your region"))
         }
         else -> ItemGrid(
-            items, app, loading = pager.loading, onEnd = { pager.loadMore() },
+            items, app, loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null,
             header = { if (titled) SectionTitle(tr(key)) },
         )
     }

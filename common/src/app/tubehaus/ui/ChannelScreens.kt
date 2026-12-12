@@ -149,7 +149,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
-                pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() },
+                pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null,
                 rows = kind in ROW_TABS,
                 header = {
                     Column {
@@ -537,7 +537,7 @@ fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") 
             }
     }
     SplitList({ header(true) }) { inList ->
-        ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, rows = true,
+        ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null, rows = true,
             header = if (inList) ({ header(false) }) else null, playsOn = true, listName = head?.title ?: title)
     }
 }

@@ -230,6 +230,8 @@ fun ItemGrid(
     playsOn: Boolean = false,
     /** with [playsOn]: the list's name, shown over it in the watch page's box */
     listName: String? = null,
+    /** the list has no more pages: a small "that's all" mark closes it, so the end reads as an end */
+    ended: Boolean = false,
 ) {
     val look = LocalLook.current
     // Settings → Compact list (#342): a phone's lists of cards become rows
@@ -301,6 +303,7 @@ fun ItemGrid(
         if (shelf != null && (list.isNotEmpty() || shelfAt == 0)) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
         itemsIndexed(list.drop(cut), key = { _, it -> it.id }, contentType = { _, it -> kindOf(it) }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i + cut, it) }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }, contentType = "busy") { Busy() }
+        else if (ended && list.size > 6 && !tv) item(key = "end", span = { GridItemSpan(maxLineSpan) }, contentType = "end") { ListEnd() }
     }
     }
     }
@@ -508,5 +511,38 @@ private fun PullBall(state: androidx.compose.material3.pulltorefresh.PullToRefre
                 topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w))
         })
         if (!busy) Icon(Sym.ArrowBack.outline, null, Modifier.size(14.dp).graphicsLayer { rotationZ = -90f + 180f * f.coerceIn(0f, 1f) }, tint = tint)
+    }
+}
+
+
+/**
+ * The bottom of a list that has nothing more: a check in a circle that draws itself as it comes into view,
+ * between two short lines, and a few quiet words. An end that looks finished rather than stuck.
+ */
+@Composable
+private fun ListEnd() {
+    val c = MaterialTheme.colorScheme
+    val draw = remember { androidx.compose.animation.core.Animatable(if (Moving.extras) 0f else 1f) }
+    LaunchedEffect(Unit) { draw.animateTo(1f, androidx.compose.animation.core.tween(700, easing = Motion.out)) }
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(56.dp * draw.value).height(1.dp).background(c.outlineVariant))
+            Box(Modifier.padding(horizontal = 14.dp).size(36.dp).drawBehind {
+                val w = 2.dp.toPx()
+                drawArc(c.primary, -90f, 360f * draw.value, false, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    topLeft = Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w))
+                // the tick: its two strokes drawn one after the other in the last part
+                val k = ((draw.value - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                val a = Offset(size.width * 0.3f, size.height * 0.52f)
+                val b = Offset(size.width * 0.45f, size.height * 0.66f)
+                val e = Offset(size.width * 0.72f, size.height * 0.38f)
+                val first = (k * 2f).coerceAtMost(1f); val second = ((k - 0.5f) * 2f).coerceIn(0f, 1f)
+                if (first > 0f) drawLine(c.primary, a, a + (b - a) * first, w, androidx.compose.ui.graphics.StrokeCap.Round)
+                if (second > 0f) drawLine(c.primary, b, b + (e - b) * second, w, androidx.compose.ui.graphics.StrokeCap.Round)
+            })
+            Box(Modifier.width(56.dp * draw.value).height(1.dp).background(c.outlineVariant))
+        }
+        Text(tr("You're all caught up"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+            color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp).graphicsLayer { alpha = draw.value })
     }
 }

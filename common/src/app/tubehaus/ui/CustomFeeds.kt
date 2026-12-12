@@ -115,7 +115,7 @@ fun FeedScreen(app: AppState, name: String) {
         pager.items.isEmpty() && pager.error != null -> Problem(pager.error!!) { scope.launch { pager.load() } }
         pager.items.isEmpty() && (pager.loading || !pager.started) -> Skeleton()
         pager.items.isEmpty() -> Column { header(); Empty(tr("Nothing found for these words. Try others")) }
-        else -> ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, header = header, playsOn = true)
+        else -> ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null, header = header, playsOn = true)
     }
 }
 

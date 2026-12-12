@@ -51,6 +51,7 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "You're all caught up" to "다 봤어요",
     "Waiting…" to "기다리는 중…",
     "Top" to "맨 위로",
     "Motion" to "움직임",
@@ -1254,6 +1255,7 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "You're all caught up" to "Estás al día",
     "Waiting…" to "En espera…",
     "Top" to "Arriba",
     "Motion" to "Movimiento",
@@ -2321,6 +2323,7 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "You're all caught up" to "すべて見ました",
     "Waiting…" to "待機中…",
     "Top" to "トップへ",
     "Motion" to "動き",
@@ -3388,6 +3391,7 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "You're all caught up" to "Du bist auf dem neuesten Stand",
     "Waiting…" to "Wartet…",
     "Top" to "Nach oben",
     "Motion" to "Bewegung",
@@ -4455,6 +4459,7 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "You're all caught up" to "已经全部看完",
     "Waiting…" to "等待中…",
     "Top" to "回到顶部",
     "Motion" to "动画",
@@ -5522,6 +5527,7 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "You're all caught up" to "Você está em dia",
     "Waiting…" to "Aguardando…",
     "Top" to "Topo",
     "Motion" to "Movimento",
@@ -6589,6 +6595,7 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "You're all caught up" to "Vous êtes à jour",
     "Waiting…" to "En attente…",
     "Top" to "Haut de page",
     "Motion" to "Mouvement",
@@ -7656,6 +7663,7 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "You're all caught up" to "Вы всё посмотрели",
     "Waiting…" to "Ожидание…",
     "Top" to "Наверх",
     "Motion" to "Анимация",
@@ -8723,6 +8731,7 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "You're all caught up" to "आप सब देख चुके हैं",
     "Waiting…" to "प्रतीक्षा में…",
     "Top" to "ऊपर जाएँ",
     "Motion" to "गति",
@@ -9790,6 +9799,7 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "You're all caught up" to "Sudah semuanya",
     "Waiting…" to "Menunggu…",
     "Top" to "Ke atas",
     "Motion" to "Gerakan",
@@ -10857,6 +10867,7 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "You're all caught up" to "Hepsini gördünüz",
     "Waiting…" to "Bekliyor…",
     "Top" to "Başa dön",
     "Motion" to "Hareket",
@@ -12055,6 +12066,7 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "You're all caught up" to "সব দেখা হয়ে গেছে",
     "Waiting…" to "অপেক্ষায়…",
     "Top" to "উপরে যান",
     "Motion" to "গতি",
@@ -13121,6 +13133,7 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "You're all caught up" to "Ви все переглянули",
     "Waiting…" to "Очікування…",
     "Top" to "Нагору",
     "Motion" to "Анімація",
@@ -14282,6 +14295,7 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "You're all caught up" to "Bạn đã xem hết",
     "Waiting…" to "Đang chờ…",
     "Top" to "Lên đầu",
     "Motion" to "Chuyển động",
@@ -15475,6 +15489,7 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "You're all caught up" to "To już wszystko",
     "Waiting…" to "Oczekiwanie…",
     "Top" to "Na górę",
     "Motion" to "Ruch",
@@ -16691,6 +16706,7 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "You're all caught up" to "لقد شاهدت كل شيء",
     "Waiting…" to "في الانتظار…",
     "Top" to "إلى الأعلى",
     "Motion" to "الحركة",
@@ -17867,6 +17883,7 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "You're all caught up" to "已經全部看完",
     "Waiting…" to "等待中…",
     "Top" to "回到頂端",
     "Motion" to "動畫",
@@ -18933,6 +18950,7 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "You're all caught up" to "Sei in pari",
     "Waiting…" to "In attesa…",
     "Top" to "Torna su",
     "Motion" to "Movimento",
