@@ -118,7 +118,7 @@ fun HomeScreen(app: AppState) {
         TopicPicker(app) { askTopics = false }
         return
     }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun load(more: Boolean) {

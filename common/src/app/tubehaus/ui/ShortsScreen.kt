@@ -100,12 +100,15 @@ fun ShortsScreen(app: AppState) {
     val list = remember { mutableStateListOf<Video>() }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val player = app.player
     // the Shorts watched to the end or liked, newest first: what YouTube's Shorts list goes on from
     val seeds = remember { mutableStateListOf<String>() }
+    // Autoplay off: a Short opened from a list, a channel or a link is shown alone, no others after it (#433);
+    // the Shorts tab itself still lists them
+    var only by remember { mutableStateOf(false) }
     suspend fun more() {
-        if (loading) return
+        if (loading || only) return
         loading = true
         try {
             val got = app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList())
@@ -118,7 +121,8 @@ fun ShortsScreen(app: AppState) {
         } finally { loading = false }
     }
     LaunchedEffect(Unit) {
-        app.shortFirst?.let { list.add(it); seeds.add(it.id); app.shortFirst = null }
+        app.shortFirst?.let { list.add(it); seeds.add(it.id); app.shortFirst = null
+            if (!app.store.settings.value.autoplay) { only = true; app.shortsNext = emptyList() } }
         // opened on a channel: its next Shorts, then the usual mix
         val have = list.mapTo(HashSet()) { it.id }
         list.addAll(app.shortsNext.filter { it.id.isNotEmpty() && have.add(it.id) }); app.shortsNext = emptyList()

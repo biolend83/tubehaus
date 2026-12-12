@@ -106,15 +106,17 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     val user = remember(rows) { Animatable(0f) }
     var userAt by remember { mutableLongStateOf(0L) }
     var placed by remember(rows) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(active, rows) {
         // the rows are measured in the frame after they arrive
         withFrameMillis { }
+        // no rows measured yet (or none at all): nothing to scroll to
+        if (tops.isEmpty() || scroll.isEmpty()) return@LaunchedEffect
         val at0 = tops[active.coerceIn(0, tops.size - 1)]
         val target = if (flat != null) (at0 - room[0]).coerceAtLeast(0f) else at0
         if (!placed) { scroll.forEach { it.snapTo(target) }; placed = true; return@LaunchedEffect }
-        val far = abs(scroll[active].value - target) > 1600f
+        val far = abs(scroll[active.coerceIn(0, scroll.size - 1)].value - target) > 1600f
         scroll.forEachIndexed { i, a ->
             // the rows above go first, each row below a little later: the ripple
             val wait = if (far) 0L else ((i - active + 1).coerceIn(0, 9) * 38L)

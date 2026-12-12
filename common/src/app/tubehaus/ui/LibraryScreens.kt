@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
     var loading by remember { mutableStateOf(false) }
     suspend fun load(force: Boolean) {
@@ -654,6 +654,25 @@ private suspend fun oembed(id: String): Pair<String, String>? = try {
 /** the ways a list's videos can be put in order; your own order first */
 private val LIST_SORTS = listOf("Your order", "Title", "Channel", "Longest first", "Shortest first")
 
+/** what is left of [v] to watch, from where it was left ([at]: seconds in) */
+internal fun left(v: Video, at: (Video) -> Int): Int = (v.lengthSec - at(v).let { if (it > v.lengthSec - 15) 0 else it }).coerceAtLeast(0)
+
+/**
+ * "Fit my time": the videos of [list], in its order, that fit in [sec] together, each counted from where it was
+ * left; one too long is passed over for later ones that still fit. Lives and unknown lengths stay out.
+ */
+internal fun fitIn(list: List<Video>, sec: Int, at: (Video) -> Int): List<Video> {
+    var room = sec
+    val out = ArrayList<Video>()
+    for (v in list) {
+        if (v.live || v.lengthSec <= 0) continue
+        val need = left(v, at)
+        if (need in 1..room) { out += v; room -= need }
+        if (room < 60) break
+    }
+    return out
+}
+
 /** Watch later, liked videos or one of your playlists. */
 @Composable
 fun LocalListScreen(app: AppState, key: String) {
@@ -673,6 +692,7 @@ fun LocalListScreen(app: AppState, key: String) {
     var sortMenu by remember { mutableStateOf(false) }
     var clean by remember { mutableStateOf(false) }
     var empty by remember { mutableStateOf(false) }
+    var fitMenu by remember { mutableStateOf(false) }
     val all = items.map { it.video() }
     // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
     val watched = all.filter { v ->
@@ -716,6 +736,25 @@ fun LocalListScreen(app: AppState, key: String) {
                             onClick = { sort = i; sortMenu = false },
                         )
                     }
+                }
+            }
+            // as many as fit in the time there is, each from where it was left (no other YouTube app does this)
+            if (all.any { it.lengthSec > 0 }) Box {
+                PillButton(tr("Fit my time"), height = 36.dp) { fitMenu = true }
+                androidx.compose.material3.DropdownMenu(fitMenu, { fitMenu = false }) {
+                    for (m in listOf(10, 20, 30, 45, 60, 90)) androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(tr("{n} minutes").replace("{n}", "$m")) },
+                        onClick = {
+                            fitMenu = false
+                            val picked = fitIn(videos, m * 60) { v -> lib.pos[v.id]?.getOrNull(0)?.toInt() ?: 0 }
+                            if (picked.isEmpty()) app.toast(tr("Nothing here fits in {n} minutes").replace("{n}", "$m"))
+                            else {
+                                app.watch(picked.first(), picked.drop(1), title)
+                                app.toast(tr("{n} videos that fit: {t}").replace("{n}", "${picked.size}")
+                                    .replace("{t}", duration(picked.sumOf { v -> left(v) { lib.pos[it.id]?.getOrNull(0)?.toInt() ?: 0 } })))
+                            }
+                        },
+                    )
                 }
             }
             if (pl != null) {

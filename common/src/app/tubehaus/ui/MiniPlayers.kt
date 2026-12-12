@@ -164,7 +164,7 @@ internal fun MiniPlayer(app: AppState) {
     val tone = rememberCoverTone(song)
     // as YouTube's: swipe it up to open it, sideways to close it (a song too); it follows the finger and
     // fades as it goes, and let go early it slides back
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slide = remember(v.id) { Animatable(0f) }
     var wide by remember { mutableStateOf(1f) }

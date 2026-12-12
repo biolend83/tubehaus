@@ -118,7 +118,10 @@ fun WatchScreen(app: AppState) {
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
         // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it,
         // and with Settings' "Beside the video: Comments" they're a tab there, shown first (Discord: it did nothing here)
-        val deskComments = !tablet && !app.platform.tv && token != null && hasRelated && set.sideTab != "comments"
+        val focus = set.watchFocus && !tablet && !app.platform.tv
+        val deskComments = !tablet && !app.platform.tv && token != null && (focus || (hasRelated && set.sideTab != "comments"))
+        // "Only the video" (#434): the comments come when asked for
+        var commentsShown by remember(v.id) { mutableStateOf(false) }
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -153,7 +156,7 @@ fun WatchScreen(app: AppState) {
                     // a computer, as YouTube's website: the comments under the video and its details, up next beside
                     val sorts = pb.details?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
                     var sorted by remember(token) { mutableStateOf(token) }
-                    val cp = if (deskComments) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
+                    val cp = if (deskComments && (!focus || commentsShown)) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
                     // a scroll bar on each of the two columns (#371)
                     val mainList = androidx.compose.foundation.lazy.rememberLazyListState()
                     LazyColumn(Modifier.weight(1f).let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
@@ -162,7 +165,9 @@ fun WatchScreen(app: AppState) {
                         // with the player's buttons below the bottom edge (#327)
                         if (!theater) item { Box(Modifier.clip(Round(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
                         under(app, v, flush = true)
-                        if (cp != null && token != null) {
+                        if (deskComments && token != null && focus && !commentsShown) item("cshow") {
+                            Box(Modifier.fillMaxWidth().padding(top = 16.dp)) { TextButton(onClick = { commentsShown = true }) { Text(tr("Show comments")) } }
+                        } else if (cp != null && token != null) {
                             item("chead") {
                                 Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     val n = pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty().takeIf { !set.calm }.orEmpty()
@@ -192,7 +197,7 @@ fun WatchScreen(app: AppState) {
                     }
                 }
                 val tabs = buildList {
-                    if (hasRelated) add("next" to tr("Up next"))
+                    if (hasRelated && !focus) add("next" to tr("Up next"))
                     // with the count, as the phone's panel has it (Discord: a tablet never showed it)
                     if (token != null && !deskComments) add("comments" to (pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty()
                         .takeIf { it.isNotEmpty() && !set.calm }?.let { tr("Comments") + " " + it } ?: tr("Comments")))
@@ -228,7 +233,7 @@ fun WatchScreen(app: AppState) {
             // phones: pull the video down and the whole page follows the finger, shrinking toward the
             // corner as it goes, as YouTube's page folds into its mini player; let go past a quarter
             // of the screen (or with a flick) and it drops into the mini player, otherwise it springs back
-            val scope = rememberCoroutineScope()
+            val scope = rememberCoroutineScope { Quiet }
             val pull = remember(v.id) { Animatable(0f) }
             val tall = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             Column(Modifier.fillMaxSize().graphicsLayer {
@@ -668,7 +673,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     val showVotes = app.store.settings.value.showDislikes && !calm
     if (showVotes) LaunchedEffect(v.id) { votes = Dislikes.votes(v.id) }
     // the thumb pops when you press it, as on YouTube: squeezed, then springing past its size and back
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val upPop = remember { Animatable(1f) }
     val downPop = remember { Animatable(1f) }
     fun pop(a: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) = scope.launch {

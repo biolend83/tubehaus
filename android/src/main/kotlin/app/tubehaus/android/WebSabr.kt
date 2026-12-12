@@ -1,5 +1,6 @@
 package app.tubehaus.android
 
+import app.tubehaus.ui.Quiet
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
@@ -151,7 +152,7 @@ class WebSabr(private val context: Context) : SabrHost {
         // closed while idle: made again first
         scope.launch { (lock.withLock { view() })?.let { w -> withContext(Dispatchers.Main) { w.evaluateJavascript(script, null) } } }
     }
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO + Quiet)
 
     // a hidden browser left open costs battery: closed after 10 minutes nobody asked it anything (made again when needed)
     @Volatile private var lastUse = System.currentTimeMillis()
