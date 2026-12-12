@@ -245,7 +245,7 @@ def mem_gc():
     hands the memory glibc keeps free back to the system. Each Cache logs its numbers now and then."""
     now = time.time()
     for cache, lock, max_age in ((eng_ch_cache, eng_ch_lk, CH_TTL), (eng_ch_chips, eng_ch_lk, CH_TTL),
-                                 (api_cache, api_lk, API_STALE), (vid_cache, vid_lk, VID_STALE)):
+                                 (vid_cache, vid_lk, VID_STALE)):
         with lock:
             for k in [k for k, v in cache.items() if now - v[0] > max_age]:
                 del cache[k]

@@ -73,9 +73,11 @@ API_TTL = (("/api/v1/search/suggestions", 3600), ("/api/v1/search", 900), ("/api
            ("/api/v1/channels/", 600), ("/api/v1/playlists/", 900), ("/api/v1/mixes/", 1800),
            ("/api/v1/trending", 1800), ("/api/v1/popular", 1800), ("/api/v1/resolveurl", 86400))
 API_STALE = 6 * 3600
-api_cache = {}            # (path, query, hl, gl) -> (time, status, answer)
-api_busy = {}             # the same key being fetched now -> threading.Event (one request to YouTube, not several)
-api_lk = threading.Lock()
+api_cache = Cache("api", 64, 900, stale=API_STALE, count_keys=True)  # (path, query, hl, gl) -> answer; ttl: the path's
+
+
+class _Unkept(Exception):
+    """an answer other than 200: sent, not kept"""
 
 
 def eng_api(path, qs, hl="", gl="", warm=False):
@@ -89,52 +91,24 @@ def eng_api(path, qs, hl="", gl="", warm=False):
     if not ttl:
         return eng_api_now(path, qs, hl, gl)
     key = (p, tuple(sorted((k, str(v)) for k, v in qs.items())), hl, gl)
-    now = time.time()
-    with api_lk:
-        hit = api_cache.get(key)
-        if hit and now - hit[0] < ttl:
-            return hit[1], hit[2]
-        if hit and now - hit[0] < API_STALE:
-            if key not in api_busy:              # sent as it is, fetched again behind it
-                api_busy[key] = threading.Event()
-                # a thread doesn't inherit ch_unkept: the feed's channel pages would be kept by their refresh
-                refresh = ch_unkept(_api_refresh) if getattr(_ch_quiet, "on", False) else _api_refresh
-                threading.Thread(target=refresh, args=(key, path, qs, hl, gl, warm), name="api-refresh", daemon=True).start()
-            return hit[1], hit[2]
-        wait = api_busy.get(key)
-        if not wait:
-            api_busy[key] = threading.Event()
-    if wait:                                     # someone else is asking YouTube for this very thing
-        wait.wait(20)
-        with api_lk:
-            hit = api_cache.get(key)
-        if hit:
-            return hit[1], hit[2]
-        return eng_api_now(path, qs, hl, gl)
-    return _api_refresh(key, path, qs, hl, gl, warm)
+    # the refresh behind a stale answer runs in another thread: the feed's channel pages stay unkept there too
+    ask = ch_unkept(eng_api_now) if getattr(_ch_quiet, "on", False) else eng_api_now
 
-
-def _api_refresh(key, path, qs, hl, gl, warm=False):
+    def fetch():
+        code, obj = ask(path, qs, hl, gl)
+        if code != 200:
+            raise _Unkept(code, obj)
+        if warm and p == "/api/v1/search" and isinstance(obj, list) and not bot_walled():
+            # the first results are the likely clicks: their videos are fetched now, as related videos already are
+            ids = [x.get("videoId") for x in obj if isinstance(x, dict) and x.get("type") == "video"][:VID_PREFETCH]
+            if ids:
+                threading.Thread(target=vid_bg, args=(None, {"recommendedVideos": [{"videoId": v} for v in ids]}, qs.get("hl", "")),
+                                 name="vid-warm", daemon=True).start()
+        return obj
     try:
-        code, obj = eng_api_now(path, qs, hl, gl)
-        if code == 200:
-            with api_lk:
-                api_cache[key] = (time.time(), code, obj)
-                if len(api_cache) > 3000:
-                    for k in sorted(api_cache, key=lambda k: api_cache[k][0])[:600]:
-                        api_cache.pop(k, None)
-            if warm and key[0] == "/api/v1/search" and isinstance(obj, list) and not bot_walled():
-                # the first results are the likely clicks: their videos are fetched now, as related videos already are
-                ids = [x.get("videoId") for x in obj if isinstance(x, dict) and x.get("type") == "video"][:VID_PREFETCH]
-                if ids:
-                    threading.Thread(target=vid_bg, args=(None, {"recommendedVideos": [{"videoId": v} for v in ids]}, qs.get("hl", "")),
-                                     name="vid-warm", daemon=True).start()
-        return code, obj
-    finally:
-        with api_lk:
-            ev = api_busy.pop(key, None)
-        if ev:
-            ev.set()
+        return 200, api_cache.get_or_fetch(key, fetch, ttl)
+    except _Unkept as e:
+        return e.args
 
 
 def eng_api_now(path, qs, hl="", gl=""):

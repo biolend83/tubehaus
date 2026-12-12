@@ -28,16 +28,27 @@ def log(tag, msg, t0=None, every=LOG_EVERY):
 # budget, and asks YouTube once when several requests miss the same key. mem_gc sweeps them all.
 CACHES = {}               # name -> Cache, for mem_gc's sweep and the stats lines in the log
 CACHE_STATS_EVERY = 1800  # seconds between two stats lines of one cache
+import sys
+CACHE_ENTRY_BYTES = 200   # an entry's own tuple, its OrderedDict node and its blob's header (measured: about 200)
+
+
+def _footprint(o):
+    """the bytes a key keeps alive: the object, and what a tuple holds"""
+    return sys.getsizeof(o) + (sum(_footprint(x) for x in o) if isinstance(o, tuple) else 0)
 
 
 class Cache:
     """ttl: seconds an answer is served as it is, or a function of the value giving them.
     stale: seconds past that it is still served by get_or_fetch, with one refresh behind it.
     keep: seconds past ttl it is still kept for get(allow_expired=True), the answer when YouTube fails.
-    store: "json" (any JSON value) or "bytes" (values that are bytes already)."""
+    store: "json" (any JSON value) or "bytes" (values that are bytes already).
+    count_keys: the key and the entry's own bytes count against the budget too, for keys made from what a client
+    sent: a short answer under a long query (?pad=… on /api/v1/resolveurl) would keep its key for free, and
+    there's no cap on entries."""
 
-    def __init__(self, name, max_mb, ttl, stale=0, keep=0, store="json"):
+    def __init__(self, name, max_mb, ttl, stale=0, keep=0, store="json", count_keys=False):
         self.name, self.ttl, self.stale, self.keep, self.store = name, ttl, stale, keep, store
+        self.count_keys = count_keys
         self.max_bytes = int(max_mb * 1024 * 1024)
         self._data = collections.OrderedDict()   # key -> (expires, size, blob), least recently used first
         self._busy = {}                          # key being fetched now -> threading.Event
@@ -90,7 +101,7 @@ class Cache:
                 self.bytes -= old[1]
                 if keep is not None and keep(self._decode(old[2]), value):
                     blob, value, expires = old[2], self._decode(old[2]), max(old[0], expires)
-            size = len(blob)
+            size = len(blob) + (_footprint(key) + CACHE_ENTRY_BYTES if self.count_keys else 0)
             if size > self.max_bytes:            # would push out everything else and still not fit
                 return value
             self._data[key] = (expires, size, blob)
@@ -134,7 +145,8 @@ class Cache:
         except Exception as e:
             if not background:
                 raise
-            log("cache:" + self.name, f"refresh FAIL {repr(e)[:100]}")
+            # a tag of its own: the stats line's is rate-limited per tag, each failure would hold that line back 30 min
+            log("cache:" + self.name + ":refresh", f"FAIL {repr(e)[:100]}")
         finally:
             with self._lk:
                 self._busy.pop(key, None)

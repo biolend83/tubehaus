@@ -3,8 +3,10 @@
     python3 -m unittest discover -s tests
 """
 import base64
+import contextlib
 import gzip
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -5343,6 +5345,83 @@ class MusicSongsFromAlbums(unittest.TestCase):
 
 
 
+class ApiAnswersKept(unittest.TestCase):
+    def setUp(self):
+        self.real = ts.eng_api_now
+        self.calls = []
+        ts.api_cache.clear()
+
+    def tearDown(self):
+        ts.eng_api_now = self.real
+        ts.api_cache.clear()
+
+    def answer(self, code, obj):
+        def fake(path, qs, hl="", gl=""):
+            self.calls.append(path)
+            return code, obj
+        ts.eng_api_now = fake
+
+    def test_answers_are_kept_in_a_cache_with_a_byte_budget_and_each_read_is_a_copy(self):
+        self.answer(200, [{"title": "Ä", "videoId": "a" * 11}])
+        _, first = ts.eng_api("/api/v1/search", {"q": "x"})
+        first[0]["title"] = "changed by a reader"
+        code, again = ts.eng_api("/api/v1/search", {"q": "x"})
+        self.assertEqual((code, again), (200, [{"title": "Ä", "videoId": "a" * 11}]))
+        self.assertEqual(self.calls, ["/api/v1/search"])
+        self.assertIs(ts.CACHES.get("api"), ts.api_cache)
+        self.assertGreater(ts.api_cache.stats()["bytes"], 0)
+
+    def test_an_error_is_sent_not_kept_and_a_failed_refresh_keeps_the_answer_and_the_stats_line(self):
+        self.answer(502, {"error": "YouTube"})
+        self.assertEqual(ts.eng_api("/api/v1/search", {"q": "x"}), (502, {"error": "YouTube"}))
+        self.assertEqual(ts.eng_api("/api/v1/search", {"q": "x"}), (502, {"error": "YouTube"}))
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(ts.api_cache), 0)
+        key = ("/api/v1/search", (("q", "x"),), "", "")
+        ts.api_cache.put(key, [{"videoId": "b" * 11}], ttl=-100)   # past its TTL, still served
+        started = []
+
+        class Caught:                                              # the refresh thread, run below by hand
+            def __init__(self, target, args, **k):
+                started.append((target, args))
+
+            def start(self):
+                pass
+        thread = ts.threading.Thread
+        ts.threading.Thread = Caught
+        try:
+            self.assertEqual(ts.eng_api("/api/v1/search", {"q": "x"}), (200, [{"videoId": "b" * 11}]))
+        finally:
+            ts.threading.Thread = thread
+        for tag in ("cache:api", "cache:api:refresh"):
+            ts._log_at.pop(tag, None)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            target, args = started[0]
+            target(*args)                                          # YouTube says 502 again
+            ts.mem_gc()
+        self.assertEqual(ts.api_cache.get(key), [{"videoId": "b" * 11}])
+        self.assertIn("[cache:api] 1 entries", out.getvalue())   # the failure doesn't hold back the stats line
+        self.assertIn("[cache:api:refresh] FAIL", out.getvalue())
+
+    def test_a_long_query_counts_against_the_budget_too(self):
+        # a 70-byte answer under a query of 4,000 characters, each one new: the keys are what fills the memory
+        self.answer(200, {"ucid": "UC" + "a" * 22, "pageType": "WEB_PAGE_TYPE_CHANNEL"})
+        budget = ts.api_cache.max_bytes
+        ts.api_cache.max_bytes = 1024 * 1024
+        evicted = ts.api_cache.evictions                  # clear() doesn't reset the counter
+        try:
+            for i in range(1000):
+                ts.eng_api("/api/v1/resolveurl", {"url": "https://youtu.be/abcdefghijk", "pad": "x" * 4000 + str(i)})
+            st = ts.api_cache.stats()
+            self.assertLessEqual(st["bytes"], 1024 * 1024)
+            self.assertLessEqual(sum(ts._footprint(k) for k in ts.api_cache._data), st["bytes"])  # the keys are in it
+            self.assertLess(len(ts.api_cache), 250)                # over 4 KB an entry with its key, not 70 bytes
+            self.assertEqual(st["evictions"] - evicted, 1000 - len(ts.api_cache))
+        finally:
+            ts.api_cache.max_bytes = budget
+
+
 class MemoryCaches(unittest.TestCase):
     UCID = "UC" + "memcachetest" + "0" * 10      # its own: other tests subscribe to UCaaa... and fetch it behind
 
@@ -5354,15 +5433,17 @@ class MemoryCaches(unittest.TestCase):
             self.calls += 1
             return {"contents": {"page": body["browseId"]}}
         ts.it_call = fake
-        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.eng_ch_chips, ts.api_cache, ts.vid_cache)]
+        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.eng_ch_chips, ts.vid_cache)]
         for c, _ in self.saved:
             c.clear()
+        ts.api_cache.clear()
 
     def tearDown(self):
         ts.it_call = self._it_call
         for c, before in self.saved:
             c.clear()
             c.update(before)
+        ts.api_cache.clear()
 
     def test_feed_reads_dont_keep_channel_pages(self):
         quiet = ts.ch_unkept(lambda: ts._ch_browse(self.UCID, "en", "US"))
@@ -5384,7 +5465,7 @@ class MemoryCaches(unittest.TestCase):
     def test_a_stale_answer_refreshed_behind_a_feed_read_keeps_no_page(self):
         path = f"/api/v1/channels/{self.UCID}/videos"
         key = (path, (), "", "")
-        ts.api_cache[key] = (time.time() - 700, 200, {"videos": [], "continuation": None})   # past its TTL, not stale
+        ts.api_cache.put(key, {"videos": [], "continuation": None}, ttl=-100)   # past its TTL, not stale
         started = []
 
         class Caught:                                              # the refresh thread, run below by hand: no timing
@@ -5405,7 +5486,7 @@ class MemoryCaches(unittest.TestCase):
         target(*args)                                              # in this thread, outside ch_unkept
         self.assertEqual(self.calls, 1)                            # it was refreshed behind the answer...
         self.assertEqual(ts.eng_ch_cache, {})                      # ...without keeping the page
-        self.assertNotIn(key, ts.api_busy)
+        self.assertNotIn(key, ts.api_cache._busy)
 
     def _tab(self):
         chips = [{"chipViewModel": {"text": t, "tapCommand": {"innertubeCommand": {"continuationCommand": {"token": "TOK-" + t}}}}}
@@ -5442,12 +5523,10 @@ class MemoryCaches(unittest.TestCase):
         now = time.time()
         ts.eng_ch_cache.update({"old": (now - ts.CH_TTL - 1, {}), "new": (now - 5, {})})
         ts.eng_ch_chips.update({"old": (now - ts.CH_TTL - 1, "", []), "new": (now - 5, "", [])})
-        ts.api_cache.update({"old": (now - ts.API_STALE - 1, 200, {}), "stale but served": (now - ts.API_STALE + 60, 200, {})})
         ts.vid_cache.update({"old": (now - ts.VID_STALE - 1, 200, b"{}"), "new": (now, 200, b"{}")})
         ts.mem_gc()
         self.assertEqual(set(ts.eng_ch_cache), {"new"})
         self.assertEqual(set(ts.eng_ch_chips), {"new"})
-        self.assertEqual(set(ts.api_cache), {"stale but served"})
         self.assertEqual(set(ts.vid_cache), {"new"})
 
     def test_youtubes_answers_for_a_video_go_once_its_full_answer_is_cached(self):
@@ -5673,7 +5752,7 @@ class CacheClass(unittest.TestCase):
             c._fetch_put("k", boom, None, ev)
         finally:
             ts.log = log
-        self.assertEqual(logged, ["cache:" + c.name])
+        self.assertEqual(logged, ["cache:" + c.name + ":refresh"])
         self.assertEqual(c._busy, {})
         self.assertTrue(ev.is_set())
         self.assertEqual(c.get("k"), "old")
