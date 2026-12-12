@@ -603,6 +603,16 @@ body[data-route="shorts"] { overflow: hidden; }
 }
 @media (pointer: coarse) and (max-height: 720px) { .ss-volume button { width: 40px; height: 40px; } .ss-volume .ic { width: 22px; height: 22px; } }
 .ytp.automuted ~ .ss-volume { display: none; }
+/* a Short's audio track (#465): top right, only when it has two or more, showing as the volume does */
+.ss-audio { position: absolute; top: 12px; right: 12px; z-index: 20; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 12px 0 8px; border-radius: 20px; background: rgba(0,0,0,.5); color: #fff; font-size: 13px; font-weight: 500; opacity: 0; transition: opacity .25s; }
+.ss-audio[hidden] { display: none; }
+.ytp.ctl ~ .ss-audio, .ytp.paused ~ .ss-audio, .ss-audio:hover, .ss-audio:focus-visible { opacity: 1; }
+.ss-audio .ic { width: 22px; height: 22px; }
+@media (pointer: coarse) {
+  .ss-audio { opacity: 1; height: 48px; padding: 0 14px 0 10px; border-radius: 24px; background: rgba(0,0,0,.35); transition: transform .16s var(--e-out), background-color .15s; }
+  .ss-audio:active { transform: scale(.94); }
+}
+@media (pointer: coarse) and (max-height: 720px) { .ss-audio { height: 40px; } }
 .ytp.shorts .ytp-stats { top: 60px; }
 .ss-meta { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(calc((100vh - var(--mast) - 32px) * 9 / 16), calc(100vw - 100px)); padding: 0 16px; color: #fff; z-index: 5; pointer-events: none; margin-left: -36px; }
 .ss-meta * { pointer-events: auto; }
@@ -884,7 +894,7 @@ body[data-route="shorts"] { overflow: hidden; }
   .sv-nav { display: none; }
   body[data-route="shorts"] #mast { display: none; }
   body[data-route="shorts"] { padding-top: 0; }
-  body[data-route="shorts"] .ytp-unmute { top: calc(12px + var(--sat)); }
+  body[data-route="shorts"] .ytp-unmute, body[data-route="shorts"] .ss-audio { top: calc(12px + var(--sat)); }
   .shorts-view { height: calc(100dvh - 48px); }
   .ytp-chap { max-width: 120px; }
   .ytp-menu { left: 8px; right: 8px; bottom: 8px; min-width: 0; border-radius: 12px; }
@@ -1995,7 +2005,7 @@ html.tv .sx-row:focus-within { background: rgba(62,166,255,.12); border-radius: 
    (titles, names, descriptions, comments, lyrics) now runs in its own direction in every language. */
 /* the player's controls, progress bars, times and the watched line on thumbnails stay left to right, as on YouTube
    and in the apps (#390); their positions come from clientX and left, which then stay right */
-[dir="rtl"] .ytp-bottom, [dir="rtl"] .ytp-center, [dir="rtl"] .ytp-stats, [dir="rtl"] .ytp-menu .spd input, [dir="rtl"] .ss-volume,
+[dir="rtl"] .ytp-bottom, [dir="rtl"] .ytp-center, [dir="rtl"] .ytp-stats, [dir="rtl"] .ytp-menu .spd input, [dir="rtl"] .ss-volume, [dir="rtl"] .ss-audio,
 [dir="rtl"] .resume, [dir="rtl"] .dlbar, [dir="rtl"] .mb-prog, [dir="rtl"] .mb-ctl, [dir="rtl"] .mb-time, [dir="rtl"] .mf-seek, [dir="rtl"] .mf-ctl { direction: ltr; }
 /* arrows that mean back / forward / into point the other way; play, skip and the like don't */
 [dir="rtl"] .ytp-menu .ar, [dir="rtl"] .ytp-menu .mh .ic, [dir="rtl"] .grow > .ic:last-child, [dir="rtl"] .py-say .ic,
