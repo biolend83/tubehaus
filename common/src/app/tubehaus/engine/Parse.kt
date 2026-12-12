@@ -16,6 +16,7 @@ private val ITEM_KEYS = setOf(
 
 private val ID = Regex("[\\w-]{11}")
 private val UC = Regex("UC[\\w-]{22}")
+private val DURATION = Regex("\\d{1,3}(:\\d{2}){1,2}")
 /** "1.2M views", "조회수 79만회", "12K watching", "1,7 млн переглядів" */
 private val VIEWS = Regex("(?i)\\bviews?\\b|\\bwatching\\b|조회수|시청 ?중|vues?\\b|visualiza|просмотр|перегляд|дивляться|व्यू|ditonton|görüntüleme|ভিউ|观看|回視聴|Aufrufe")
 /** "3 days ago", "3일 전", "Streamed 2 weeks ago" */
@@ -161,7 +162,8 @@ private fun lockup(v: JsonElement): Item? {
         val dateText = parts.firstOrNull { it != viewsText && AGO.containsMatchIn(it) } ?: stats.getOrNull(1)?.takeIf { it != viewsText } ?: ""
         return Video(
             id = id, title = title, author = author, channelId = channelId,
-            lengthSec = secondsOf(badgeText.takeIf { it.contains(':') }),
+            // the duration isn't always the first badge (a "New" or "4K" one can come first) (#452)
+            lengthSec = secondsOf(badges.mapNotNull { it.at("text").str }.firstOrNull { DURATION.matches(it.trim()) }),
             viewsText = viewsText, views = countOf(viewsText),
             publishedText = dateText,
             live = live,
