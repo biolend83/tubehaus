@@ -285,7 +285,7 @@ fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boo
 @Composable
 fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     val platform = LocalPlatform.current
-    if (platform.tv) return this
+    if (platform.tv || !Moving.extras) return this
     val fresh = remember(key) {
         // the time the list first showed, kept in the same set
         if (seen.none { it is ArriveStart }) seen.add(ArriveStart(Sys.nowMs()))

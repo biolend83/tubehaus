@@ -378,6 +378,9 @@ private fun SettingsRows(
             if (!app.platform.tv) r.row("display", tr("Simple mode") + " simple easy big large basic elderly") {
                 Toggle(tr("Simple mode"), tr("Three big tabs (New, Search, Saved), large text and buttons, nothing else"), s.simple) { on -> set { it.copy(simple = on) } }
             }
+            if (!app.platform.tv) r.row("display", tr("Motion") + " animation animations movement reduce") {
+                Seg(tr("Motion"), "${s.motion}", listOf("0" to tr("Full"), "1" to tr("Less"), "2" to tr("Off"))) { c -> set { it.copy(motion = c.toInt()) } }
+            }
             r.row("display", tr("Theme") + " dark light black") { Seg(tr("Theme"), "${s.dark}", themes) { c -> set { it.copy(dark = c.toInt()) } } }
             if (s.dark == 0) r.row("display", tr("When it's dark") + " night dark black amoled") {
                 Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }

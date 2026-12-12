@@ -146,6 +146,8 @@ data class Settings(
     val playAfterSwipe: Boolean = false,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
     val calm: Boolean = false,
+    /** how much the app moves: 0 all of it, 1 less (pages and sheets, no lists coming in or bursts), 2 none */
+    val motion: Int = 0,
     val dark: Int = 0,            // 0 follow system, 1 light, 2 dark
     /** following the system: the dark theme it switches to, 2 dark or 3 black (#78) */
     val nightTheme: Int = 2,

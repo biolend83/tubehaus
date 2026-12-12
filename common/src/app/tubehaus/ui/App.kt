@@ -156,6 +156,8 @@ fun App(app: AppState) {
             // every haptic in the app goes through here: off by the setting, else the platform's own motor
             val host = androidx.compose.ui.platform.LocalHapticFeedback.current
             val hapticsOn by androidx.compose.runtime.rememberUpdatedState(settings.haptics && !tv)
+            // Settings → Motion, and a weak phone moves less of its own accord
+            Moving.level = maxOf(settings.motion, if (app.platform.weak) 1 else 0)
             val haptic = remember(host) {
                 object : androidx.compose.ui.hapticfeedback.HapticFeedback {
                     override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) {
@@ -522,7 +524,7 @@ internal fun Shell(app: AppState) {
                   // left, a tab settles from a touch smaller (not the watch page or Shorts: a video
                   // surface shouldn't be see-through or moving while it starts)
                   val move = remember { app.lastMove }
-                  val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts) 1f else 0f) }
+                  val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts || !Moving.any) 1f else 0f) }
                   // a spring, not a timed curve: it settles softly, and a quick tap after tap never jumps
                   LaunchedEffect(Unit) { shown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = if (move == 0) 380f else 520f)) }
                   Box(Modifier.fillMaxSize().then(if (swipeBack && !shortsOver) backSwipe else Modifier).graphicsLayer {

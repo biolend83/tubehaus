@@ -51,6 +51,8 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Motion" to "움직임",
+    "Full" to "전체",
     "Couldn't load this" to "이 내용을 불러오지 못했어요",
     "Pinned" to "고정됨",
     "Chapter" to "챕터",
@@ -1250,6 +1252,9 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Motion" to "Movimiento",
+    "Full" to "Completo",
+    "Less" to "Menos",
     "Couldn't load this" to "No se pudo cargar",
     "Pinned" to "Fijado",
     "Chapter" to "Capítulo",
@@ -2312,6 +2317,9 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Motion" to "動き",
+    "Full" to "すべて",
+    "Less" to "少なめ",
     "Couldn't load this" to "読み込めませんでした",
     "Pinned" to "固定",
     "Chapter" to "チャプター",
@@ -3374,6 +3382,9 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Motion" to "Bewegung",
+    "Full" to "Voll",
+    "Less" to "Weniger",
     "Couldn't load this" to "Konnte nicht geladen werden",
     "Pinned" to "Angepinnt",
     "Chapter" to "Kapitel",
@@ -4436,6 +4447,9 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Motion" to "动画",
+    "Full" to "全部",
+    "Less" to "减少",
     "Couldn't load this" to "无法加载",
     "Pinned" to "已置顶",
     "Chapter" to "章节",
@@ -5498,6 +5512,9 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Motion" to "Movimento",
+    "Full" to "Completo",
+    "Less" to "Menos",
     "Couldn't load this" to "Não foi possível carregar",
     "Pinned" to "Fixado",
     "Chapter" to "Capítulo",
@@ -6560,6 +6577,9 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Motion" to "Mouvement",
+    "Full" to "Complet",
+    "Less" to "Moins",
     "Couldn't load this" to "Impossible de charger",
     "Pinned" to "Épinglé",
     "Chapter" to "Chapitre",
@@ -7622,6 +7642,9 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Motion" to "Анимация",
+    "Full" to "Полная",
+    "Less" to "Меньше",
     "Couldn't load this" to "Не удалось загрузить",
     "Pinned" to "Закреплено",
     "Chapter" to "Глава",
@@ -8684,6 +8707,9 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Motion" to "गति",
+    "Full" to "पूरी",
+    "Less" to "कम",
     "Couldn't load this" to "लोड नहीं हो सका",
     "Pinned" to "पिन किया गया",
     "Chapter" to "अध्याय",
@@ -9746,6 +9772,9 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Motion" to "Gerakan",
+    "Full" to "Penuh",
+    "Less" to "Lebih sedikit",
     "Couldn't load this" to "Tidak dapat dimuat",
     "Pinned" to "Disematkan",
     "Chapter" to "Bab",
@@ -10808,6 +10837,8 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Motion" to "Hareket",
+    "Full" to "Tam",
     "Couldn't load this" to "Yüklenemedi",
     "Pinned" to "Sabitlendi",
     "Chapter" to "Bölüm",
@@ -12002,6 +12033,9 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Motion" to "গতি",
+    "Full" to "পুরো",
+    "Less" to "কম",
     "Couldn't load this" to "লোড করা যায়নি",
     "Pinned" to "পিন করা",
     "Chapter" to "অধ্যায়",
@@ -13063,6 +13097,8 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Motion" to "Анімація",
+    "Full" to "Повна",
     "Couldn't load this" to "Не вдалося завантажити",
     "Pinned" to "Закріплено",
     "Chapter" to "Розділ",
@@ -14220,6 +14256,8 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Motion" to "Chuyển động",
+    "Full" to "Đầy đủ",
     "Couldn't load this" to "Không tải được",
     "Pinned" to "Đã ghim",
     "Chapter" to "Chương",
@@ -15409,6 +15447,8 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Motion" to "Ruch",
+    "Full" to "Pełny",
     "Couldn't load this" to "Nie udało się wczytać",
     "Pinned" to "Przypięty",
     "Chapter" to "Rozdział",
@@ -16621,6 +16661,8 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Motion" to "الحركة",
+    "Full" to "كاملة",
     "Couldn't load this" to "تعذّر التحميل",
     "Pinned" to "مثبّت",
     "Chapter" to "فصل",
@@ -17793,6 +17835,9 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Motion" to "動畫",
+    "Full" to "全部",
+    "Less" to "減少",
     "Couldn't load this" to "無法載入",
     "Pinned" to "已置頂",
     "Chapter" to "章節",
@@ -18854,6 +18899,8 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Motion" to "Movimento",
+    "Full" to "Completo",
     "Couldn't load this" to "Impossibile caricare",
     "Pinned" to "Fissato",
     "Chapter" to "Capitolo",

@@ -63,7 +63,7 @@ fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
         // in memory is simply there, so scrolling back up never flickers
         val shown = remember { androidx.compose.animation.core.Animatable(1f) }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        val still = LocalPlatform.current.tv
+        val still = LocalPlatform.current.tv || !Moving.extras
         AsyncImage(
             model = app.tubehaus.engine.imageUrl(url).ifEmpty { null },
             contentDescription = null,

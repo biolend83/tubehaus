@@ -47,6 +47,19 @@ import kotlinx.coroutines.launch
  */
 
 /**
+ * How much the app moves, from Settings → Motion (and the phone's own "remove animations"): read by the
+ * pieces that only decorate (lists coming in, bursts, glows, pictures fading in). Pages and sheets still
+ * move at "Less", as they show where you went; at "Off" nothing does.
+ */
+object Moving {
+    @Volatile var level = 0
+    /** the decorations: only at full */
+    val extras get() = level == 0
+    /** anything at all */
+    val any get() = level < 2
+}
+
+/**
  * A count that rolls when it changes (likes, comments, subscribers): each character that differs slides up out
  * and the new one up in, as a mechanical counter; going down rolls the other way.
  */
@@ -83,7 +96,7 @@ fun Modifier.shake(trigger: Any?): Modifier = composed {
     val x = remember { Animatable(0f) }
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(trigger) {
-        if (first) { first = false; return@LaunchedEffect }
+        if (first || !Moving.any) { first = false; return@LaunchedEffect }
         for (v in listOf(14f, -12f, 9f, -6f, 3f)) x.animateTo(v, tween(45))
         x.animateTo(0f, spring(0.4f, Spring.StiffnessMedium))
     }
@@ -92,7 +105,7 @@ fun Modifier.shake(trigger: Any?): Modifier = composed {
 
 /** a slow glow in and out: something waiting (a live dot, a pending row) */
 fun Modifier.breathe(low: Float = 0.45f, ms: Int = 1100): Modifier = composed {
-    if (LocalPlatform.current.tv) return@composed this
+    if (LocalPlatform.current.tv || !Moving.extras) return@composed this
     val a by rememberInfiniteTransition(label = "breathe").animateFloat(low, 1f, infiniteRepeatable(tween(ms), RepeatMode.Reverse), label = "a")
     graphicsLayer { alpha = a }
 }
@@ -147,7 +160,7 @@ fun Modifier.burst(trigger: Boolean, color: Color, count: Int = 10, reach: Float
     // each burst turns the dots a different way, so two in a row don't look the same
     var turn by remember { mutableStateOf(0f) }
     LaunchedEffect(trigger) {
-        if (trigger && !was && !tv) {
+        if (trigger && !was && !tv && Moving.extras) {
             turn = (turn + 37f) % 360f
             t.snapTo(0f); t.animateTo(1f, tween(620, easing = Motion.out))
         }
