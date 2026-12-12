@@ -1,6 +1,8 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
 import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+// a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
+const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
@@ -452,19 +454,24 @@ export class Player {
     // only tracks with the current audio (language and role: the original, a dub, audio description)
     return all.filter((t) => !a || audioKey(t) === audioKey(a));
   }
+  // the quality cap on the frame's shorter side: 1080p is 1920 x 1080 and, for a portrait Short, 1080 x 1920 (#458)
+  restrict(cap) {
+    const tall = this.sp.getVariantTracks().some((t) => t.width && t.height > t.width);
+    this.sp.configure({ abr: { restrictions: tall ? { maxHeight: Infinity, maxWidth: cap } : { maxHeight: cap, maxWidth: Infinity } } });
+  }
   heights() {
     const m = new Map();
-    for (const t of this.tracks()) if (t.height) {
-      const k = t.height;
+    for (const t of this.tracks()) if (Q(t)) {
+      const k = Q(t);
       if (!m.has(k) || (t.frameRate || 0) > (m.get(k).frameRate || 0)) m.set(k, t);
     }
     // above the operator's cap (HT_MAX_HEIGHT) isn't offered at all
-    return [...m.values()].filter((t) => t.height <= SERVER_MAX_H).sort((a, b) => b.height - a.height);
+    return [...m.values()].filter((t) => Q(t) <= SERVER_MAX_H).sort((a, b) => Q(b) - Q(a));
   }
   pickHeight(h) {
     // same height: 60 fps first -> a codec this device plays smoothly -> codecs that dropped frames last -> higher bitrate
     const fps = (t) => Math.round(t.frameRate || 0);
-    const ts = this.tracks().filter((t) => t.height === h).sort((a, b) =>
+    const ts = this.tracks().filter((t) => Q(t) === h).sort((a, b) =>
       fps(b) - fps(a) || (this.badCodec.has(a.videoCodec) - this.badCodec.has(b.videoCodec)) ||
       (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || b.bandwidth - a.bandwidth);
     return ts[0];
@@ -484,8 +491,8 @@ export class Player {
   }
   setQuality(h) {
     // choosing a quality above the cap in the menu lifts the cap
-    const lim = this.sp.getConfiguration().abr.restrictions.maxHeight;
-    if (h > lim) this.sp.configure("abr.restrictions.maxHeight", SERVER_MAX_H);   // lift the user cap, never the server's
+    const r = this.sp.getConfiguration().abr.restrictions, lim = Math.min(r.maxHeight, r.maxWidth);
+    if (h > lim) this.restrict(SERVER_MAX_H);   // lift the user cap, never the server's
     const t = this.pickHeight(h);
     if (!t) return;
     this.lockH = h;
@@ -498,7 +505,7 @@ export class Player {
   // a quality picked in the player's menu becomes the preferred one (Settings), so the next videos keep it:
   // this video's best saves "best quality", a lower one is saved as the "up to" height of Settings' list
   rememberQuality(h) {
-    const top = this.heights()[0]?.height || 0, cap = settings.quality === "auto" || settings.quality === "max" ? Infinity : +settings.quality;
+    const top = Q(this.heights()[0] || {}), cap = settings.quality === "auto" || settings.quality === "max" ? Infinity : +settings.quality;
     if (h >= top) { if (top > cap) settings.quality = "auto"; return; }   // this video's best: a cap it was over goes, one it fits in stays
     settings.quality = String([144, 240, 360, 480, 720, 1080, 1440, 2160, 4320].find((x) => x >= h) || 4320);
   }
@@ -525,11 +532,12 @@ export class Player {
   applyDefaultQuality() {
     // if the video has 60 fps, 60 fps comes first
     let cap = this.capHeight();
-    const hs = this.heights().filter((t) => t.height <= cap);
-    if (!hs.length) { const all = this.heights(); if (all.length) this.setQuality(all[all.length - 1].height); return; }
+    if (!this.live) this.restrict(cap);
+    const hs = this.heights().filter((t) => Q(t) <= cap);
+    if (!hs.length) { const all = this.heights(); if (all.length) this.setQuality(Q(all[all.length - 1])); return; }
     const top = Math.max(...hs.map((t) => Math.round(t.frameRate || 0)));
     // Settings → Frame rate (#411): resolution first takes the highest height (60 fps at it, pickHeight)
-    const h = settings.fpsPref === "res" ? hs[0].height : hs.find((t) => Math.round(t.frameRate || 0) >= top - 1).height;
+    const h = settings.fpsPref === "res" ? Q(hs[0]) : Q(hs.find((t) => Math.round(t.frameRate || 0) >= top - 1));
     this.setQuality(h);
   }
   dropWatch() {
@@ -549,10 +557,10 @@ export class Player {
           const cur = this.curTrack();
           if (cur) {
             this.badCodec.add(cur.videoCodec);
-            const alt = this.tracks().find((t) => t.height === cur.height && t.videoCodec !== cur.videoCodec && !this.badCodec.has(t.videoCodec));
-            const lower = this.heights().find((t) => t.height < cur.height);
+            const alt = this.tracks().find((t) => Q(t) === Q(cur) && t.videoCodec !== cur.videoCodec && !this.badCodec.has(t.videoCodec));
+            const lower = this.heights().find((t) => Q(t) < Q(cur));
             if (alt) this.sp.selectVariantTrack(alt, true, 2);
-            else if (lower) this.setQuality(lower.height);
+            else if (lower) this.setQuality(Q(lower));
             if (alt || lower) toast($t("이 기기에서 {0}이 재생되지 않아 다른 화질로 바꿨어요", this.qLabel(cur)));
           }
         }
@@ -566,7 +574,7 @@ export class Player {
         if (bad >= 2) {
           bad = 0;
           const cur = this.curTrack();
-          const alt = this.tracks().find((t) => t.height === cur.height && Math.round(t.frameRate || 0) === Math.round(cur.frameRate || 0) && t.videoCodec !== cur.videoCodec && !this.badCodec.has(t.videoCodec));
+          const alt = this.tracks().find((t) => Q(t) === Q(cur) && Math.round(t.frameRate || 0) === Math.round(cur.frameRate || 0) && t.videoCodec !== cur.videoCodec && !this.badCodec.has(t.videoCodec));
           if (alt) {
             this.badCodec.add(cur.videoCodec);
             this.sp.selectVariantTrack(alt, true, 2);
@@ -582,7 +590,7 @@ export class Player {
     // if the chosen quality changes (after an error etc.) return to another track of the same height
     if (this.lockH == null || !this.sp) return;
     const a = this.sp.getVariantTracks().find((t) => t.active);
-    if (a && a.height !== this.lockH) {
+    if (a && Q(a) !== this.lockH) {
       const t = this.pickHeight(this.lockH);
       if (t) this.sp.selectVariantTrack(t, false);
     }
@@ -591,12 +599,12 @@ export class Player {
   qLabel(t) {
     if (!t) return "";
     const fps = t.frameRate > 30 ? Math.round(t.frameRate) : "";
-    return `${t.height}p${fps}`;
+    return `${Q(t)}p${fps}`;
   }
   syncQualityLabel() {
     const t = this.curTrack();
     const b = this.q(".b-set");
-    b.dataset.hd = !t ? "" : t.height >= 4320 ? "8K" : t.height >= 2160 ? "4K" : t.height >= 720 ? "HD" : "";
+    b.dataset.hd = !t ? "" : Q(t) >= 4320 ? "8K" : Q(t) >= 2160 ? "4K" : Q(t) >= 720 ? "HD" : "";
   }
 
   // ------------------------------------------------------------ captions
@@ -1267,7 +1275,7 @@ export class Player {
     if (page === "quality") {
       const t = this.curTrack();
       return head($t("화질")) + this.heights().map((x) =>
-        opt("quality", x.height, this.qLabel(x), this.lockH === x.height, x.height >= 4320 ? "8K" : x.height >= 2160 ? "4K" : x.height >= 720 ? "HD" : "")).join("");
+        opt("quality", Q(x), this.qLabel(x), this.lockH === Q(x), Q(x) >= 4320 ? "8K" : Q(x) >= 2160 ? "4K" : Q(x) >= 720 ? "HD" : "")).join("");
     }
     if (page === "cc") {
       return head($t("자막")) + opt("cc", "", $t("사용 안함"), !this.capTrack) +
@@ -1360,12 +1368,12 @@ export class Player {
       return;
     }
     const cur = this.curTrack();
-    const h = this.lockH || cur?.height || 0;
+    const h = this.lockH || (cur ? Q(cur) : 0);
     const fps = (t) => Math.round(t.frameRate || 0);
     const ts = this.sp.getVariantTracks().filter((t) => audioKey(t) === key);
     if (!ts.length) return;
     // the same height, then the same video codec, then the highest frame rate and bitrate
-    const best = ts.sort((a, b) => (Math.abs((a.height || 0) - h) - Math.abs((b.height || 0) - h)) ||
+    const best = ts.sort((a, b) => (Math.abs(Q(a) - h) - Math.abs(Q(b) - h)) ||
       ((b.videoCodec === cur?.videoCodec) - (a.videoCodec === cur?.videoCodec)) || fps(b) - fps(a) || b.bandwidth - a.bandwidth)[0];
     if (cur && best.id === cur.id) return;
     this.sp.selectVariantTrack(best, true, 4);
@@ -1581,7 +1589,7 @@ export class Player {
       // Copying a large hardware-decoded frame breaks the accelerated path: frames collapse and flicker (down to 1 fps at 8K).
       // So draw only in the dark theme (where it shows), at 1440p or less, not HDR, once a second.
       const t = this.curTrack();
-      const heavy = !t || t.height > 1440 || t.hdr === "PQ" || t.hdr === "HLG" || /\.10\./.test(t.videoCodec || "");
+      const heavy = !t || Q(t) > 1440 || t.hdr === "PQ" || t.hdr === "HLG" || /\.10\./.test(t.videoCodec || "");
       if (!c || !c.isConnected || !settings.ambient || heavy || document.documentElement.dataset.theme !== "dark" ||
           v.readyState < 2 || v.paused || document.hidden || this.mode !== "default" && this.mode !== "theater") { if (c && heavy) c.classList.remove("on"); return; }
       try {
