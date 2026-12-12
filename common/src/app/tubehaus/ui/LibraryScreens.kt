@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.IconButton
@@ -184,8 +185,12 @@ fun SubsScreen(app: AppState) {
                                         androidx.compose.ui.graphics.Color(0xFFFF5C8A), androidx.compose.ui.graphics.Color(0xFF3EA6FF)))
                                     else -> null
                                 }
-                                Box(Modifier.size(64.dp).then(if (ring != null) Modifier.border(if (picked) 3.dp else 2.5.dp, ring, androidx.compose.foundation.shape.CircleShape) else Modifier),
-                                    contentAlignment = Alignment.Center) {
+                                // the new-upload ring turns slowly, as a story ring; picked, the picture gives a little bounce
+                                val spin = if (cid in fresh && !picked && Moving.extras) androidx.compose.animation.core.rememberInfiniteTransition(label = "ring")
+                                    .animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(6000, easing = androidx.compose.animation.core.LinearEasing)), label = "r").value else 0f
+                                Box(Modifier.size(64.dp).boing(picked), contentAlignment = Alignment.Center) {
+                                    if (ring != null) Box(Modifier.matchParentSize().graphicsLayer { rotationZ = spin }
+                                        .border(if (picked) 3.dp else 2.5.dp, ring, androidx.compose.foundation.shape.CircleShape))
                                     Avatar(s.thumb, 54)
                                 }
                                 Text(s.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -383,7 +383,11 @@ fun Skeleton(rows: Boolean = false, wide: Boolean = false) {
         val x = -0.5f * w + sweep * 2f * w
         drawRect(Brush.horizontalGradient(listOf(Color.Transparent, light, Color.Transparent), startX = x - w * 0.3f, endX = x + w * 0.3f))
     }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    // a page that loads quickly never shows its stand-ins: they fade in only after a moment, so a fast answer
+    // goes straight from nothing to the cards with no grey flash between
+    val inn = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(160); inn.animateTo(1f, tween(Motion.MEDIUM)) }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = inn.value }, contentAlignment = Alignment.TopCenter) {
         val big = rows && wide
         val thumb = when { !big -> 168.dp; maxWidth > 900.dp -> 360.dp; maxWidth > 640.dp -> 246.dp; else -> 168.dp }
         LazyVerticalGrid(

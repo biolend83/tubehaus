@@ -157,7 +157,7 @@ fun App(app: AppState) {
             val host = androidx.compose.ui.platform.LocalHapticFeedback.current
             val hapticsOn by androidx.compose.runtime.rememberUpdatedState(settings.haptics && !tv)
             // Settings → Motion, and a weak phone moves less of its own accord
-            Moving.level = maxOf(settings.motion, if (app.platform.weak) 1 else 0)
+            Moving.level = maxOf(settings.motion, if (app.platform.stillScreen) 2 else if (app.platform.weak) 1 else 0)
             val haptic = remember(host) {
                 object : androidx.compose.ui.hapticfeedback.HapticFeedback {
                     override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) {
