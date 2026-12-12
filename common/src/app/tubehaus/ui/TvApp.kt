@@ -195,7 +195,7 @@ fun TvApp(app: AppState) {
                         Screen.Home -> TvHome(app)
                         Screen.Subs -> TvSubs(app)
                         Screen.Library -> TvLibrary(app)
-                        is Screen.Search -> SearchScreen(app, cur.query)
+                        is Screen.Search -> TvSearch(app, cur.query)
                         Screen.Shorts -> ShortsScreen(app)
                         Screen.Settings -> TvPage(tr("Settings")) { SettingsScreen(app) }
                         Screen.Learned -> TvPage(null) { LearnedScreen(app) }
@@ -206,8 +206,8 @@ fun TvApp(app: AppState) {
                         Screen.Playlists -> TvPage(null) { PlaylistsScreen(app) }
                         Screen.Notifications -> TvPage(tr("Notifications")) { NotificationsScreen(app) }
                         Screen.Perks -> TvPage(null) { PerksScreen(app) }
-                        is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
-                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title, cur.seed)
+                        is Screen.Channel -> TvChannel(app, cur.id, cur.name)
+                        is Screen.Playlist -> TvPlaylist(app, cur.id, cur.title, cur.seed)
                         is Screen.Local -> TvPage(null) { LocalListScreen(app, cur.key) }
                         Screen.Downloads -> TvPage(tr("Downloads")) { DownloadsScreen(app) }
                         is Screen.Topic -> TopicScreen(app, cur.key)

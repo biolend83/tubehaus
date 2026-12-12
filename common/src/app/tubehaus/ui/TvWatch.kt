@@ -562,7 +562,7 @@ private fun TvRoundButton(icon: ImageVector, label: String, modifier: Modifier =
 
 /** a word button on the player (subscribe, try again) */
 @Composable
-private fun TvPill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun TvPill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Box(

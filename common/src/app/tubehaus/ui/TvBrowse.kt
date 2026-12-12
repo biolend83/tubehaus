@@ -433,7 +433,7 @@ fun TvSubs(app: AppState) {
 }
 
 @Composable
-private fun TvChannelBubble(name: String, pic: String, icon: Symbol? = null, onClick: () -> Unit) {
+internal fun TvChannelBubble(name: String, pic: String, icon: Symbol? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val grow by animateFloatAsState(if (focused) 1.1f else 1f, tween(Motion.SHORT))
