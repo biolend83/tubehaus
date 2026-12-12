@@ -245,7 +245,12 @@ fun main() = runBlocking {
         val p = YouTube.playlist("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI")
         "${p.title} | ${p.author} | ${p.countText} | ${p.items.items.size} videos, more=${p.items.next != null}"
     }
-    check("playlist more") { YouTube.browseMore(YouTube.playlist("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI").items.next!!).items.size.toString() + " items" }
+    // the list has 182 videos: its second page is the rest of them, not the 10 items of a section after the videos
+    check("playlist more") {
+        val more = YouTube.browseMore(YouTube.playlist("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI").items.next!!).items
+        require(more.count { it is Video } > 50) { "${more.size} items" }
+        "${more.size} items"
+    }
     check("rss") { YouTube.feed("UCuAXFkgsw1L7xaCfnd5JJOw").let { "${it.size} videos, newest ${it.first().title} at ${it.first().publishedAt}" } }
     check("resolve") { listOf("https://www.youtube.com/@RickAstleyYT", "https://youtu.be/dQw4w9WgXcQ").map { YouTube.resolve(it) }.toString() }
     check("import csv") {

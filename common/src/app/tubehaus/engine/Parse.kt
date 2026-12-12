@@ -60,6 +60,9 @@ fun continuationOf(root: JsonElement?): String? {
     return renderers.mapNotNull { it.findFirst("token").str }.lastOrNull()
 }
 
+/** A playlist's "load more": the one ending its videos' section. A section after it has one too, and the last one isn't theirs. */
+fun playlistContinuationOf(contents: JsonElement?): String? = continuationOf(contents?.findFirst("itemSectionRenderer") ?: contents)
+
 fun parseItem(kind: String, v: JsonElement): Item? = try {
     when (kind) {
         "videoRenderer", "compactVideoRenderer", "gridVideoRenderer", "playlistVideoRenderer", "playlistPanelVideoRenderer" -> videoRenderer(v)
