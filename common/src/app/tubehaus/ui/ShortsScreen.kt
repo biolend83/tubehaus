@@ -145,10 +145,18 @@ fun ShortsScreen(app: AppState) {
         return try { d.await().getOrThrow().also { streams[id] = it } } finally { fetching.remove(id) }
     }
 
+    val preloaded = remember { HashSet<String>() }
     fun ahead(page: Int) {
         for (p in listOf(page + 1, page + 2, page - 1)) {
             val n = list.getOrNull(p) ?: continue
-            if (n.id !in streams && n.id !in fetching) scope.launch { runCatching { streamOf(n.id) } }
+            scope.launch {
+                val s = runCatching { streamOf(n.id) }.getOrNull() ?: return@launch
+                // the next one's first 10 seconds come too: swiped to, it plays at once
+                if (p == page + 1 && preloaded.add(n.id)) {
+                    val set = app.store.settings.value
+                    player.preload(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec), 10)
+                }
+            }
         }
     }
 

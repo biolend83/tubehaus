@@ -438,6 +438,23 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
+    override fun preload(s: Stream, o: PlayOptions, seconds: Int) {
+        val f = startFormats(s, o).ifEmpty { return }
+        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.tubehaus.engine.Ahead.fetch(f, seconds) }
+    }
+
+    private fun startFormats(s: Stream, o: PlayOptions): List<app.tubehaus.engine.Format> {
+        if (s.live || s.video.isEmpty()) return emptyList()
+        val audio = Dash.audioFor(s.audio, o.audioQuality).ifEmpty { s.audio }.filter { it.audioDefault }.ifEmpty { s.audio }.maxByOrNull { it.bitrate }
+        val order = if (o.codec.isNotEmpty()) listOf(o.codec) + codecs else codecs
+        val family = order.firstOrNull { c -> s.video.any { it.codecFamily == c && it.indexRange != null } }
+        val cap = minOf(o.maxHeight, maxOf(720, minOf(screen.x, screen.y)))
+        // the player's first pick isn't known ahead (it goes by the connection): the two it is most likely to start on
+        val pics = s.video.filter { it.codecFamily == family && it.indexRange != null && it.height <= cap }
+            .sortedByDescending { it.height }.take(2)
+        return listOfNotNull(audio) + pics
+    }
+
     override fun load(s: Stream, o: PlayOptions) {
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }

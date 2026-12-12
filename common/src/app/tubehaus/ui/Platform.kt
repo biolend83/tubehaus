@@ -218,6 +218,8 @@ data class PlayOptions(
 interface VideoPlayer {
     val state: StateFlow<PlayerState>
     fun load(s: Stream, o: PlayOptions)
+    /** fetches the first [seconds] of [s] as this player would start it, so opening it next plays at once (the next Short) */
+    fun preload(s: Stream, o: PlayOptions, seconds: Int = 10) {}
     fun play()
     fun pause()
     fun seekTo(ms: Long)
