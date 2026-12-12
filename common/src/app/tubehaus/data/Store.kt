@@ -1,5 +1,6 @@
 package app.tubehaus.data
 
+import app.tubehaus.engine.Diag
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.str
 import kotlinx.coroutines.CoroutineScope
@@ -126,7 +127,7 @@ data class SyncOp(val path: String, val body: JsonObject, val key: String = "")
 
 /** The app's data: library, learned taste and settings, each in its own file. */
 class Store(dir: Path) {
-    private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Sys.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> Diag.note("store", e) })
     val lib = JsonFile(dir / "library.json", Library.serializer(), Library(), scope)
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
@@ -316,29 +317,45 @@ class Store(dir: Path) {
         l.copy(subs = l.subs + (cid to s.copy(name = name.ifEmpty { s.name }, thumb = thumb.ifEmpty { s.thumb })))
     }
 
-    // ---------------------------------------------------------- subscription groups (this device only)
+    // ---------------------------------------------------------- subscription groups (also on a connected server, #431)
+    /** the whole set, as the server's web page sends it (/yt/groups) */
+    private fun pushGroups() = push("/yt/groups", "groups") {
+        put("groups", kotlinx.serialization.json.buildJsonArray {
+            for (g in lib.value.groups) add(buildJsonObject {
+                put("name", g.name)
+                put("channels", kotlinx.serialization.json.buildJsonArray { g.channels.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            })
+        })
+    }
+
     fun newGroup(name: String) {
         val n = name.trim().take(60)
         if (n.isEmpty()) return
         lib.update { l -> if (l.groups.any { it.name == n }) l else l.copy(groups = l.groups + SubGroup(n)) }
+        pushGroups()
     }
 
     fun renameGroup(old: String, name: String) {
         val n = name.trim().take(60)
         if (n.isEmpty() || n == old) return
         lib.update { l -> if (l.groups.any { it.name == n }) l else l.copy(groups = l.groups.map { if (it.name == old) it.copy(name = n) else it }) }
+        pushGroups()
         if (settings.value.subsGroup == old) settings.update { it.copy(subsGroup = n) }
     }
 
     fun deleteGroup(name: String) {
         lib.update { l -> l.copy(groups = l.groups.filter { it.name != name }) }
+        pushGroups()
         if (settings.value.subsGroup == name) settings.update { it.copy(subsGroup = "") }
     }
 
-    fun setInGroup(name: String, cid: String, on: Boolean) = lib.update { l ->
-        l.copy(groups = l.groups.map { g ->
-            if (g.name != name) g else g.copy(channels = if (on) (g.channels - cid) + cid else g.channels - cid)
-        })
+    fun setInGroup(name: String, cid: String, on: Boolean) {
+        lib.update { l ->
+            l.copy(groups = l.groups.map { g ->
+                if (g.name != name) g else g.copy(channels = if (on) (g.channels - cid) + cid else g.channels - cid)
+            })
+        }
+        pushGroups()
     }
 
     fun unsubscribeAll() {

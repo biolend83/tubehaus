@@ -1,5 +1,6 @@
 package app.tubehaus.android
 
+import app.tubehaus.ui.Quiet
 import app.tubehaus.engine.JsRuntime
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +25,7 @@ class V8Runtime(private val thread: CoroutineDispatcher, heapMb: Long) : JsRunti
     private val async = HashMap<String, suspend (Array<Any?>) -> Any?>()
     private val waits = ConcurrentHashMap<Int, Continuation<Unit>>()
     private var nextWait = 1
-    private val scope = CoroutineScope(SupervisorJob() + thread)
+    private val scope = CoroutineScope(SupervisorJob() + thread + Quiet)
 
     init {
         check(available) { "no V8 here" }

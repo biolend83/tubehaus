@@ -43,7 +43,10 @@ object WinFrame {
     private const val GWL_STYLE = -16
     private const val WS_CAPTION = 0x00C00000L
     private const val WS_THICKFRAME = 0x00040000L
+    private const val SWP_NOSIZE = 0x0001
+    private const val SWP_NOMOVE = 0x0002
     private const val SWP_NOZORDER = 0x0004
+    private const val SWP_NOACTIVATE = 0x0010
     private const val SWP_FRAMECHANGED = 0x0020
     private const val SWP_NOOWNERZORDER = 0x0200
     private const val MONITOR_DEFAULTTONEAREST = 2
@@ -118,23 +121,64 @@ object WinFrame {
             val info = Memory(40).apply { clear(); setInt(0, 40) }
             u.GetMonitorInfoW(m, info)
             val l = info.getInt(4); val t = info.getInt(8); val rr = info.getInt(12); val b = info.getInt(16)
-            // one pixel taller than the monitor: a window drawn with OpenGL that covers the monitor exactly is taken
+            // with OpenGL (only when asked for, -Dskiko.renderApi=OPENGL), one pixel taller than the monitor: a window drawn with OpenGL that covers the monitor exactly is taken
             // over by Windows as an exclusive full-screen one, and each switch into and out of that flashed black and
             // showed frames of the old size (the flicker in full screen). The extra row is off the screen
-            u.SetWindowPos(h, null, l, t, rr - l, b - t + 1, SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
+            // except with a taskbar that hides itself: Windows lets it slide up over a window it doesn't take for a
+            // full-screen one, right where the player's controls are, and a click on them went to the taskbar
+            // (its search opened and took the app's place). The exact size makes Windows keep it down
+            val extra = if (System.getProperty("skiko.renderApi") == "OPENGL" && !autoHideTaskbar()) 1 else 0
+            u.SetWindowPos(h, null, l, t, rr - l, b - t + extra, SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
             // the taskbar went on showing over it: being a pixel bigger than the monitor, Windows didn't take the
             // window for a full-screen one. Told so outright, the taskbar steps back while it is in front
             markFullscreen(h, true)
+            // and kept above the taskbar while it is the window in use: an auto-hiding taskbar slid up over the
+            // video each time the pointer reached the controls at the bottom, and the two took turns in front
+            // (the flicker); another app in front takes it back below, so nothing is stuck over the desktop
+            onTop(h, f.isFocused)
+            watchFocus(f)
             relayout(f)
         } else {
             val r = savedRect ?: return true
             savedRect = null
             markFullscreen(h, false)
+            onTop(h, false)
             u.SetWindowLongPtrW(h, GWL_STYLE, savedStyle)
             u.SetWindowPos(h, null, r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
             relayout(f)
         }
         return true
+    }
+
+    @Suppress("FunctionName")
+    private interface Shell32 : Library {
+        fun SHAppBarMessage(msg: Int, data: Memory): Long
+    }
+
+    /** Settings > Personalization > Taskbar > Automatically hide the taskbar */
+    private fun autoHideTaskbar(): Boolean = runCatching {
+        // APPBARDATA (64-bit): cbSize, hWnd, uCallbackMessage, uEdge, rc, lParam = 48 bytes; ABM_GETSTATE = 4, ABS_AUTOHIDE = 1
+        val d = Memory(48).apply { clear(); setInt(0, 48) }
+        Native.load("shell32", Shell32::class.java).SHAppBarMessage(4, d) and 1L != 0L
+    }.getOrDefault(false)
+
+    private fun onTop(h: Pointer, on: Boolean) {
+        // HWND_TOPMOST / HWND_NOTOPMOST
+        user32?.SetWindowPos(h, Pointer(if (on) -1L else -2L), 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_NOOWNERZORDER)
+    }
+
+    private val watched = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Frame, Boolean>())
+
+    /** in full screen: above the taskbar while in use, an ordinary window again when another app is */
+    private fun watchFocus(f: Frame) {
+        if (!watched.add(f)) return
+        f.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
+            override fun windowGainedFocus(e: java.awt.event.WindowEvent) { if (savedRect != null) hwnd(f)?.let { onTop(it, true); markFullscreen(it, true) } }
+            override fun windowLostFocus(e: java.awt.event.WindowEvent) {
+                // focus moving to one of the app's own windows (a menu, a dialog) keeps it where it is
+                if (savedRect != null && e.oppositeWindow == null) hwnd(f)?.let { onTop(it, false) }
+            }
+        })
     }
 
     /** ITaskbarList2::MarkFullscreenWindow: the taskbar hides while [h] is in front (or shows again) */

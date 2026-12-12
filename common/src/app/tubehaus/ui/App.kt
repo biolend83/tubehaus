@@ -333,7 +333,7 @@ internal fun Shell(app: AppState) {
     // touch screens, as YouTube's: pushed past a side it tucks in there with a strip showing (a tap brings it
     // back); pulled down past the bottom it closes. It glides to where it ends up instead of jumping.
     var floatDocked by remember { mutableStateOf(false) }
-    val floatScope = rememberCoroutineScope()
+    val floatScope = rememberCoroutineScope { Quiet }
     val floatEdge = with(LocalDensity.current) { 16.dp.toPx() }
     val floatPeek = with(LocalDensity.current) { 36.dp.toPx() }
     val glideFloat = { to: Offset ->
@@ -392,6 +392,8 @@ internal fun Shell(app: AppState) {
         if (cur is Screen.Watch || !guideFits) guideOver = !guideOver
         else app.store.settings.update { it.copy(railCollapsed = !it.railCollapsed) }
     }
+    // Shorts pages up and down: that's not a list scroll, the bars stay where they are (they hid and came back with
+    // each Short, resizing it as it moved)
     val navScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -410,7 +412,7 @@ internal fun Shell(app: AppState) {
     val dens = LocalDensity.current
     // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
     val edge = remember { Animatable(0f) }
-    val edgeScope = rememberCoroutineScope()
+    val edgeScope = rememberCoroutineScope { Quiet }
     val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && !app.fullscreen
     val backSwipe = Modifier.edgeSwipe({ edgeScope.launch { edge.snapTo(it) } }) { go ->
         edgeScope.launch {
@@ -426,7 +428,8 @@ internal fun Shell(app: AppState) {
         topBar = { if (showTop) Box(Modifier.clipToBounds().layout { m, c ->
             val p = m.measure(c)
             topScroll.state.heightOffsetLimit = -p.height.toFloat()
-            val h = p.height + topScroll.state.heightOffset.roundToInt()
+            // a bar that just got shorter (its tabs gone) can still carry the old, larger offset
+            val h = (p.height + topScroll.state.heightOffset.roundToInt()).coerceIn(0, p.height)
             layout(p.width, h) { p.place(0, h - p.height) }
         }) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = depth, tabs = !railShown) } },
         bottomBar = {
@@ -455,7 +458,7 @@ internal fun Shell(app: AppState) {
         },
         snackbarHost = { SnackbarHost(app.snackbar) },
     ) { pad ->
-        Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
+        Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide && cur !is Screen.Shorts) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
             if (guideShown) DeskGuide(app, cur, root, tabs(app, phone = false))
             else if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {

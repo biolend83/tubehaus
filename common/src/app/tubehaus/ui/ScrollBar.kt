@@ -84,7 +84,7 @@ private fun LazyGridState.bar(height: Float, minThumb: Float): Bar? {
 @Composable
 private fun Modifier.scrollBar(state: ScrollableState, geo: (Float, Float) -> Bar?): Modifier {
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     var hover by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     return this

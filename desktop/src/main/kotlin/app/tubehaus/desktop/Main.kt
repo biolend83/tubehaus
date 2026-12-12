@@ -99,7 +99,8 @@ class DesktopPlatform : Platform {
         }.getOrNull()
     }
     // TUBEHAUS_TV=1: the TV layout on a computer, driven with the arrow keys, Enter and Escape (to try it without a TV)
-    override val tv = System.getenv("TUBEHAUS_TV") == "1"
+    // Settings → TV mode (#422): a mini PC under the TV with a remote; the screen is drawn again when it changes
+    override val tv: Boolean get() = System.getenv("TUBEHAUS_TV") == "1" || appState?.store?.settings?.value?.tvMode == 1
     val mpv = MpvPlayer()
     override val player get() = mpv
     // made on the first hover, small and silent (no TV: no pointer there)
@@ -434,9 +435,9 @@ private fun startApp() {
     System.setProperty("sun.awt.noerasebackground", "true")
     // Linux: the desktop's scale (200% on a HiDPI screen), before the window system starts (#195)
     LinuxScale.apply()
-    // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
-    // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
-    if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
+    // Windows: drawn with Direct3D, Skia's own choice there. OpenGL (used before, against a white flash while the
+    // window grew, which the line above already stops) went black in full screen on some laptops' graphics
+    // (Intel, Galaxy Book): the whole screen stayed dark until full screen was left. -Dskiko.renderApi=OPENGL still picks it
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
@@ -483,10 +484,11 @@ private fun startApp() {
     application {
         val s0 = state.store.settings.value
         val ws = rememberWindowState(
-            // the first start: firstSize; afterwards the size it was left at, never below the smallest
+            // the first start: firstSize; afterwards the size it was left at, never below the smallest, and never
+            // bigger than this screen (left on a larger monitor, it hung off the edge and over the taskbar)
             // left maximized: it opens over the whole screen at once, not small first and then growing
             size = if (s0.winMax) maxArea.let { DpSize(it.width.dp, it.height.dp) }
-                else if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
+                else if (s0.winW >= 400 && s0.winH >= 300) fitted(maxOf(s0.winW, MIN_W), maxOf(s0.winH, MIN_H)).let { DpSize(it.width.dp, it.height.dp) } else DpSize(firstSize.width.dp, firstSize.height.dp),
             position = if (s0.winMax) maxArea.let { WindowPosition(it.x.dp, it.y.dp) } else WindowPosition.PlatformDefault,
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )

@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Diag
 import app.tubehaus.data.Store
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
@@ -74,7 +75,7 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "2.8.0"
+const val VERSION = "2.9.0"
 
 /** Settings' categories, as cards on its first page: key, icon, title, what is inside */
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
@@ -176,7 +177,7 @@ private fun SettingsHome(app: AppState, start: String?) {
     val starts = remember { HashMap<String, Int>() }
     var jump by remember { mutableStateOf(start) }
     val all = remember { cats(app) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = !LocalCompact.current && maxWidth >= 860.dp
         val top = if (wide) 0 else 3
@@ -395,8 +396,9 @@ private fun SettingsRows(
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
         }
-        if (android) r.row("display", tr("TV mode")) {
-            val modes = listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off"))
+        // computers too: a mini PC under the TV driven by a remote (#422); there Automatic is off
+        if (android || app.platform.name == "desktop") r.row("display", tr("TV mode")) {
+            val modes = if (android) listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off")) else listOf("0" to tr("Off"), "1" to tr("On"))
             Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
         }
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
@@ -477,9 +479,9 @@ private fun SettingsRows(
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
         }
-        r.row("player", tr("Autoplay") + tr("Play the next video when one ends")) {
+        r.row("player", tr("Autoplay") + tr("Play the next video when one ends; off, a Short you open plays alone")) {
             // Calm mode stops it: the switch says so instead of looking on (#186)
-            Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends"), s.autoplay && !s.calm) { b ->
+            Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends; off, a Short you open plays alone"), s.autoplay && !s.calm) { b ->
                 set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
             }
         }
@@ -553,6 +555,9 @@ private fun SettingsRows(
             SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
         }
         r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
+        r.row("player", tr("Moments from comments") + " timestamps comments chapters") {
+            Toggle(tr("Moments from comments"), tr("Times people mention in the top comments show as dots on the seek bar with what they said, and a comment that lists the parts gives chapters"), s.commentMoments) { b -> set { it.copy(commentMoments = b) } }
+        }
         if (!app.platform.tv) r.row("player", tr("Progress line under the video") + " seek bar red line hidden controls") {
             Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
                 progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
@@ -561,6 +566,7 @@ private fun SettingsRows(
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
             if (!app.platform.touch && !app.platform.tv)
                 Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
+                Toggle(tr("Only the video"), tr("No up next beside it; the comments open with a button"), s.watchFocus) { b -> set { it.copy(watchFocus = b) } }
         }
         if (android) r.row("player", tr("Background play")) {
             Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
@@ -923,6 +929,17 @@ private fun SettingsRows(
                             }
                         }
                     }
+                }
+            }
+        }
+        r.row("about", tr("Copy error log") + " log errors debug bug report diagnostics") {
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            SItem(tr("Copy error log"), tr("The errors TubeHaus got past lately, to paste into a bug report. It stays on this device")) {
+                val log = Diag.text()
+                if (log.isEmpty()) app.toast(tr("No errors so far"))
+                else {
+                    clip.setText(androidx.compose.ui.text.AnnotatedString("TubeHaus $VERSION · ${app.platform.name}\n$log"))
+                    app.toast(tr("Copied"))
                 }
             }
         }

@@ -77,7 +77,7 @@ val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library, Scree
 class AppState(val platform: Platform, val store: Store, private val parent: AppState? = null) {
     /** another window of the app: the library is the first one's, the start-up things (updates, sync, who is watching) are left to it */
     val extra get() = parent != null
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet)
     /** F5: bumped to build the page again, which loads it afresh */
     val reload = androidx.compose.runtime.mutableIntStateOf(0)
     val stack = mutableStateListOf<Screen>(if (store.settings.value.homeOff) Screen.Subs else Screen.Home)
@@ -271,18 +271,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var fullscreen by mutableStateOf(false)
     /** each search as it was left (its filters, results and scroll), by its words, for when Back returns to it:
      *  a new search is a page of its own, so Back goes to the one before (Discord: as YouTube does) */
-    internal val searchMemos = object : LinkedHashMap<String, SearchMemo>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchMemo>?) = size > 8
-    }
+    internal val searchMemos = Capped<String, SearchMemo>(8)
     /** counts searches made (not Back to one): a search made again, the same words or not, starts fresh at the top */
     internal var searchRun by mutableStateOf(0)
     /** the top bar searched the words the search page already shows: that page starts them again */
     internal var searchAgain by mutableStateOf<Pair<String, Int>?>(null)
     /** a channel tab's loaded videos and where it was scrolled, for Back from a video opened there (Discord: it started
      *  over at the top); a channel opened anew starts fresh */
-    internal val keptPages = object : LinkedHashMap<Any, Any>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Any>?) = size > 24
-    }
+    internal val keptPages = Capped<Any, Any>(24)
     /** the sound's pitch in semitones (Speed page), for this session */
     var pitch by mutableStateOf(0f)
     /** Android picture-in-picture: only the video is drawn */
@@ -500,5 +496,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
                 withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) platform.openExternal("https://github.com/biolend83/tubehaus")
         }
+    }
+}
+
+/** a map that keeps only its newest entries (Kotlin/Native's LinkedHashMap can't be extended) */
+internal class Capped<K, V>(private val max: Int, private val m: LinkedHashMap<K, V> = LinkedHashMap()) : MutableMap<K, V> by m {
+    override fun put(key: K, value: V): V? {
+        val old = m.remove(key); m[key] = value
+        while (m.size > max) m.remove(m.keys.first())
+        return old
     }
 }

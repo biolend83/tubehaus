@@ -32,9 +32,9 @@ there too.
 Have a TubeHaus server at home? Connect it in Settings and your library is shared with your other
 devices and the web version (optional).
 
-**[⬇ .deb (Debian, Ubuntu, Mint)](https://github.com/biolend83/tubehaus/releases/download/app-v2.8.0/TubeHaus-2.8.0-linux-amd64.deb)** · **[⬇ .rpm (Fedora, openSUSE)](https://github.com/biolend83/tubehaus/releases/download/app-v2.8.0/TubeHaus-2.8.0-linux-x86_64.rpm)** · **[⬇ tar.gz (Arch, CachyOS, any distro)](https://github.com/biolend83/tubehaus/releases/download/app-v2.8.0/TubeHaus-2.8.0-linux-x64.tar.gz)** (2.7.0)
+**[⬇ .deb (Debian, Ubuntu, Mint)](https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-linux-amd64.deb)** · **[⬇ .rpm (Fedora, openSUSE)](https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-linux-x86_64.rpm)** · **[⬇ tar.gz (Arch, CachyOS, any distro)](https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-linux-x64.tar.gz)** (2.7.0)
 
-ARM64 (Raspberry Pi 4/5 and others): [.deb](https://github.com/biolend83/tubehaus/releases/download/app-v2.8.0/TubeHaus-2.8.0-linux-arm64.deb) · [.rpm](https://github.com/biolend83/tubehaus/releases/download/app-v2.8.0/TubeHaus-2.8.0-linux-aarch64.rpm) · [tar.gz](https://github.com/biolend83/tubehaus/releases/download/app-v2.8.0/TubeHaus-2.8.0-linux-arm64.tar.gz)
+ARM64 (Raspberry Pi 4/5 and others): [.deb](https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-linux-arm64.deb) · [.rpm](https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-linux-aarch64.rpm) · [tar.gz](https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-linux-arm64.tar.gz)
 
 [Android](https://github.com/biolend83/tubehaus/tree/android-app) · [Windows](https://github.com/biolend83/tubehaus/tree/windows-app) · [macOS](https://github.com/biolend83/tubehaus/tree/mac-app) · **Linux** · [iPad / iPhone](https://github.com/biolend83/tubehaus/tree/ios-app) · [Web app (self-hosted)](https://github.com/biolend83/tubehaus) · [All releases](https://github.com/biolend83/tubehaus/releases)
 
@@ -103,18 +103,18 @@ TubeHaus plays with your system's mpv library when it has one; if not, it downlo
 
 **Debian, Ubuntu, Mint, Pop!_OS**
 ```sh
-sudo apt install libmpv2 ./TubeHaus-2.8.0-linux-amd64.deb
+sudo apt install libmpv2 ./TubeHaus-2.9.0-linux-amd64.deb
 ```
 
 **Fedora, openSUSE**
 ```sh
-sudo dnf install mpv-libs ./TubeHaus-2.8.0-linux-x86_64.rpm
+sudo dnf install mpv-libs ./TubeHaus-2.9.0-linux-x86_64.rpm
 ```
 
 **Arch, CachyOS, Manjaro, and anything else**
 ```sh
 sudo pacman -S mpv            # or your distro's mpv / libmpv package
-tar xzf TubeHaus-2.8.0-linux-x64.tar.gz
+tar xzf TubeHaus-2.9.0-linux-x64.tar.gz
 ./TubeHaus/bin/TubeHaus
 ```
 

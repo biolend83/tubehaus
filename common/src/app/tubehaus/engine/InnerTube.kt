@@ -117,6 +117,7 @@ object InnerTube {
     /** where the visitor identity is kept between starts; set by the app */
     @Volatile var identityFile: okio.Path? = null
     @Volatile private var visitorData: String? = null
+    @Volatile private var visitorGl = ""
     private val visitorLock = Mutex()
     private val rerolls = ArrayList<Long>()
     private const val VISITOR_MAX_AGE = 7 * 86400L
@@ -127,9 +128,10 @@ object InnerTube {
 
     /** The visitor identity in use: the saved one while it is under a week old, else a new one. */
     suspend fun visitor(): String? {
-        visitorData?.let { return it }
+        // the identity carries the region it was made in (#438): another region set, another identity
+        visitorData?.takeIf { visitorGl == gl }?.let { return it }
         return visitorLock.withLock {
-            visitorData ?: (restore() ?: fetchVisitor())?.also { visitorData = it }
+            visitorData?.takeIf { visitorGl == gl } ?: (restore() ?: fetchVisitor())?.also { visitorData = it; visitorGl = gl }
         }
     }
 
@@ -137,13 +139,15 @@ object InnerTube {
         val o = identityFile?.readTextOrNull()?.let(::parse)
         val v = o.at("visitorData").str
         val at = o.at("at").long ?: 0
-        v?.takeIf { it.isNotBlank() && now() - at in 0 until VISITOR_MAX_AGE }
+        // one saved before the region was kept with it counts as made here
+        val made = o.at("gl").str ?: gl
+        v?.takeIf { it.isNotBlank() && now() - at in 0 until VISITOR_MAX_AGE && made == gl }
     } catch (e: Exception) { null }
 
     private fun save(v: String) {
         val f = identityFile ?: return
         runCatching {
-            f.writeText(buildJsonObject { put("visitorData", v); put("at", now()) }.toString())
+            f.writeText(buildJsonObject { put("visitorData", v); put("at", now()); put("gl", gl) }.toString())
         }
     }
 
@@ -160,7 +164,7 @@ object InnerTube {
         if (rerolls.size >= REROLL_LIMIT) return@withLock false
         val fresh = fetchVisitor() ?: return@withLock false
         rerolls += t
-        visitorData = fresh
+        visitorData = fresh; visitorGl = gl
         true
     }
 
