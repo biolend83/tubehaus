@@ -1,5 +1,14 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import app.tubehaus.rec.Learn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -155,16 +164,26 @@ fun SearchScreen(app: AppState, initial: String) {
                     }
                 }
                 items(recent, key = { "r$it" }) { s ->
-                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Sym.History.outline, null)
-                        Text(s, Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WordIcon(Sym.History)
+                        Text(s, Modifier.weight(1f).padding(start = 14.dp, top = 12.dp, bottom = 12.dp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = { forget(s) }) { Icon(Sym.Close.outline, tr("Remove")) }
                     }
                 }
                 items(suggestions.filter { s -> recent.none { it.equals(s, true) } }, key = { "s$it" }) { s ->
-                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Sym.Search.outline, null)
-                        Text(s, Modifier.padding(start = 16.dp))
+                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WordIcon(Sym.Search)
+                        // the words typed so far plain, the rest in bold: what the suggestion adds stands out
+                        val typed = text.trim()
+                        val shown = if (typed.isNotEmpty() && s.startsWith(typed, true)) buildAnnotatedString {
+                            append(s.substring(0, typed.length))
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(s.substring(typed.length)) }
+                        } else AnnotatedString(s)
+                        Text(shown, Modifier.weight(1f).padding(start = 14.dp, top = 12.dp, bottom = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // put the words in the box to add more, without searching yet
+                        IconButton(onClick = { text = "$s " }) {
+                            Icon(Sym.ArrowBack.outline, tr("Edit"), Modifier.rotate(45f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -360,5 +379,13 @@ private fun SearchShorts(app: AppState, list: List<Video>) {
                 }
             }
         }
+    }
+}
+
+/** a suggestion's icon in a soft circle */
+@Composable
+private fun WordIcon(icon: Symbol) {
+    Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        Icon(icon.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
