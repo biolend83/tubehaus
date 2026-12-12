@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -202,8 +204,8 @@ internal fun MiniPlayer(app: AppState) {
         }
         // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
-        .shadow(6.dp, Round(14.dp))
-        .clip(Round(14.dp))
+        .shadow(8.dp, Round(20.dp))
+        .clip(Round(20.dp))
         .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
       CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
         Row(
@@ -212,12 +214,12 @@ internal fun MiniPlayer(app: AppState) {
         ) {
             if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(Round(8.dp)))
             // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
-            else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
+            else Box(Modifier.padding(6.dp).width(104.dp).aspectRatio(16f / 9f).clip(Round(14.dp)).background(Color.Black)) {
                 if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
                 if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(v.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
                 else Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
@@ -227,9 +229,14 @@ internal fun MiniPlayer(app: AppState) {
                     Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
                 }
             }
-            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
+            // play / pause in a filled circle: the button the thumb looks for
+            Box(Modifier.padding(horizontal = 2.dp).size(42.dp).clip(CircleShape)
+                .background(if (song != null) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primaryContainer)
+                .tvClickable(CircleShape) { if (st.playing) app.player.pause() else app.player.play() }, contentAlignment = Alignment.Center) {
+                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"),
+                    tint = if (song != null) Color.White else MaterialTheme.colorScheme.onPrimaryContainer)
             }
+            if (song == null && app.playback.next != null) IconButton(onClick = { app.playback.nextVideo() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
             if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
         }
         // a song: a thin white line along the bottom inside the card; a video: the red one across it
@@ -238,8 +245,8 @@ internal fun MiniPlayer(app: AppState) {
             val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
             if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(Round(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
                 Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
-            } else Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
-                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Red))
+            } else Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp).fillMaxWidth().height(3.dp).clip(Round(2.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))) {
+                Box(Modifier.fillMaxWidth(at).height(3.dp).clip(Round(2.dp)).background(Red))
             }
         }
       }
