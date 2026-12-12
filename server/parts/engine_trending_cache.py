@@ -73,7 +73,7 @@ API_TTL = (("/api/v1/search/suggestions", 3600), ("/api/v1/search", 900), ("/api
            ("/api/v1/channels/", 600), ("/api/v1/playlists/", 900), ("/api/v1/mixes/", 1800),
            ("/api/v1/trending", 1800), ("/api/v1/popular", 1800), ("/api/v1/resolveurl", 86400))
 API_STALE = 6 * 3600
-api_cache = Cache("api", 64, 900, stale=API_STALE)     # (path, query, hl, gl) -> answer; its ttl is the path's
+api_cache = Cache("api", 64, 900, stale=API_STALE, count_keys=True)  # (path, query, hl, gl) -> answer; ttl: the path's
 
 
 class _Unkept(Exception):

@@ -5404,6 +5404,23 @@ class ApiAnswersKept(unittest.TestCase):
         self.assertIn("[cache:api] 1 entries", out.getvalue())   # the failure doesn't hold back the stats line
         self.assertIn("[cache:api:refresh] FAIL", out.getvalue())
 
+    def test_a_long_query_counts_against_the_budget_too(self):
+        # a 70-byte answer under a query of 4,000 characters, each one new: the keys are what fills the memory
+        self.answer(200, {"ucid": "UC" + "a" * 22, "pageType": "WEB_PAGE_TYPE_CHANNEL"})
+        budget = ts.api_cache.max_bytes
+        ts.api_cache.max_bytes = 1024 * 1024
+        evicted = ts.api_cache.evictions                  # clear() doesn't reset the counter
+        try:
+            for i in range(1000):
+                ts.eng_api("/api/v1/resolveurl", {"url": "https://youtu.be/abcdefghijk", "pad": "x" * 4000 + str(i)})
+            st = ts.api_cache.stats()
+            self.assertLessEqual(st["bytes"], 1024 * 1024)
+            self.assertLessEqual(sum(ts._footprint(k) for k in ts.api_cache._data), st["bytes"])  # the keys are in it
+            self.assertLess(len(ts.api_cache), 250)                # over 4 KB an entry with its key, not 70 bytes
+            self.assertEqual(st["evictions"] - evicted, 1000 - len(ts.api_cache))
+        finally:
+            ts.api_cache.max_bytes = budget
+
 
 class MemoryCaches(unittest.TestCase):
     UCID = "UC" + "memcachetest" + "0" * 10      # its own: other tests subscribe to UCaaa... and fetch it behind
