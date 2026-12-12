@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CircleShape
 import app.tubehaus.engine.Details
 import androidx.compose.ui.draw.clip
@@ -111,7 +112,7 @@ fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.de
         Row(Modifier.fillMaxWidth().then(handle).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // YouTube's count takes in the replies, which sit under their comments: said so, or the list looks short
             val count = info?.takeIf { it.commentsToken == token }?.commentsCount?.takeIf { it.isNotEmpty() }?.let { "$it · " + tr("incl. replies") } ?: ""
-            Text(tr("Comments"), style = MaterialTheme.typography.titleMedium)
+            Text(tr("Comments"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
             Text(count, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp).weight(1f))
             IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
@@ -146,10 +147,29 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
             LaunchedEffect(pager.items.size, pager.next) { pager.loadMore() }
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
         } else if (pager.failed != null) item("retry") {
-            // a page that didn't load doesn't end the comments: tap for it again
-            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                TextButton(onClick = { pager.retry() }) { Text(tr("Try again")) }
+            // a page that didn't load doesn't end the comments: scrolled to the end, it's asked for again by itself,
+            // a little later each time (no button to press)
+            var tries by remember(sorted) { mutableStateOf(0) }
+            LaunchedEffect(pager.failed) {
+                if (tries >= 6) return@LaunchedEffect
+                kotlinx.coroutines.delay(800L shl tries.coerceAtMost(4))
+                tries++
+                pager.retry()
             }
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                if (tries < 6) CircularProgressIndicator(Modifier.size(24.dp))
+                else Text(tr("Couldn't load this"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // the first page didn't come: asked for again by itself too
+        if (pager.items.isEmpty() && pager.error != null && !pager.loading) item("again") {
+            var tries by remember(sorted) { mutableStateOf(0) }
+            LaunchedEffect(pager.error, tries) {
+                if (tries >= 5) return@LaunchedEffect
+                kotlinx.coroutines.delay(1000L shl tries); tries++; pager.load()
+            }
+            if (tries >= 5) Empty(tr("Couldn't load this"))
+            else Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
         }
     }
 }
@@ -227,7 +247,16 @@ internal fun CommentsTeaser(token: String, count: String = "", open: () -> Unit)
 internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     var showReplies by remember { mutableStateOf(false) }
     val calm = app.store.settings.value.calm
-    Row(Modifier.fillMaxWidth().padding(start = if (reply) 52.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    // a reply hangs off its comment by a thin line: down the left, then a curve into its picture
+    Row(Modifier.fillMaxWidth().then(if (reply) Modifier.drawBehind {
+        val x = 30.dp.toPx(); val y = 8.dp.toPx() + 13.dp.toPx(); val r = 10.dp.toPx(); val w = 1.5.dp.toPx()
+        drawLine(line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), w)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(x, y - r); quadraticTo(x, y, x + r, y); lineTo(52.dp.toPx() - 4.dp.toPx(), y)
+        }
+        drawPath(path, line, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+    } else Modifier).padding(start = if (reply) 52.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
         Avatar(c.avatar, if (reply) 26 else 36, Modifier.clickable { if (c.channelId.isNotEmpty()) app.go(Screen.Channel(c.channelId, c.author)) })
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             // pinned by the channel: said above the name, as YouTube
