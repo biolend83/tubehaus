@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -186,19 +187,31 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
         if (watched) WatchedBadge(tv = LocalPlatform.current.tv, compact = rounded < 12)
         val label = v.badge()
         if (label.isNotEmpty()) {
-            Text(
-                label,
-                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(if (rounded >= 12) 8.dp else 4.dp)
-                    .background(if (v.live) Red else Color(0xB3000000), Round(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            // a live video: a pulsing white dot before the word, as YouTube's
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(if (rounded >= 12) 8.dp else 4.dp)
+                    .background(if (v.live) Red else Color(0xCC000000), Round(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (v.live) LiveDot()
+                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp)
+            }
         }
         // how much was watched fills from the left in every language, as the player's bar and the time beside it (#390)
         if (progress != null) TimeLtr {
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
-                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Red))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x59FFFFFF))) {
+                Box(Modifier.fillMaxWidth(progress).height(4.dp).clip(Round(topEnd = 2.dp, bottomEnd = 2.dp)).background(Red))
             }
         }
     }
+}
+
+/** the small white dot before LIVE, breathing slowly */
+@Composable
+internal fun LiveDot() {
+    val a by androidx.compose.animation.core.rememberInfiniteTransition().animateFloat(
+        1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+    )
+    Box(Modifier.padding(end = 5.dp).size(6.dp).graphicsLayer { alpha = a }.clip(CircleShape).background(Color.White))
 }

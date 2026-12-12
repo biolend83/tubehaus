@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import app.tubehaus.engine.Details
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
@@ -186,19 +187,25 @@ internal fun CommentsTeaser(token: String, count: String = "", open: () -> Unit)
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
     val first = pager.items.firstOrNull()
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(Round(18.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(onClick = open).padding(12.dp),
+            .tvClickable(Round(20.dp), onClick = open).padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        // "Comments 1.2K", as YouTube's
-        Row(verticalAlignment = Alignment.Bottom) {
+        // "Comments 1.2K", as YouTube's, and an arrow: the whole card opens them
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Comments"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            Spacer(Modifier.weight(1f))
+            Icon(Sym.KeyboardArrowDown.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (first != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(first.avatar, 24)
-            Text(first.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        if (first != null) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(first.avatar, 28)
+            Text(first.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 10.dp))
+        } else if (pager.loading) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // a stand-in line while the first comment loads, so the card doesn't jump
+            Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest))
+            Box(Modifier.padding(start = 10.dp).fillMaxWidth(0.7f).height(12.dp).clip(Round(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest))
         }
     }
 }
@@ -209,12 +216,17 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     var showReplies by remember { mutableStateOf(false) }
     val calm = app.store.settings.value.calm
     Row(Modifier.fillMaxWidth().padding(start = if (reply) 52.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
-        Avatar(c.avatar, if (reply) 24 else 32, Modifier.clickable { if (c.channelId.isNotEmpty()) app.go(Screen.Channel(c.channelId, c.author)) })
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            // as YouTube: the name in the text colour, the time after it in grey
+        Avatar(c.avatar, if (reply) 26 else 36, Modifier.clickable { if (c.channelId.isNotEmpty()) app.go(Screen.Channel(c.channelId, c.author)) })
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            // pinned by the channel: said above the name, as YouTube
+            if (c.pinned && !reply) Text("📌 " + tr("Pinned"), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp))
+            // as YouTube: the name in the text colour, the time after it in grey; the video's own channel in a grey pill
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.author, style = MaterialTheme.typography.bodySmall, fontWeight = if (c.byCreator) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(c.author, style = MaterialTheme.typography.bodySmall, fontWeight = if (c.byCreator) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).then(if (c.byCreator) Modifier.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 1.dp) else Modifier))
                 if (c.published.isNotEmpty()) Text(c.published, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
             }

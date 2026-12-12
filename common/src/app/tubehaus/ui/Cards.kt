@@ -84,12 +84,12 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
-                Avatar(channelAvatar(app, v.channelId, v.avatar), 36,
+                Avatar(channelAvatar(app, v.channelId, v.avatar), 38,
                     Modifier.notOnTv().clickable { app.go(Screen.Channel(v.channelId, v.author)) })
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(titleOf(v, app), fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
@@ -347,19 +347,19 @@ fun ResumeCard(app: AppState) {
     }
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
-            .clip(Round(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(Round(18.dp)) { go() }.padding(10.dp),
+            .clip(Round(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .tvClickable(Round(24.dp)) { go() }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
+        Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 16)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(tr("Pick up where you left off"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Pick up where you left off"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             // "0:00 / 12:34" in every language: right to left the two times swapped places (#390)
             Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()), style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            androidx.compose.material3.FilledTonalButton(onClick = { go() }, modifier = Modifier.padding(top = 8.dp)) {
+            androidx.compose.material3.Button(onClick = { go() }, modifier = Modifier.padding(top = 10.dp).height(40.dp)) {
                 Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
                 Text(tr("Continue"), Modifier.padding(start = 6.dp))
             }
