@@ -535,6 +535,8 @@ async function ytList(id) {
     pl.videos.push(...add);
     pl.page++;
     pl.next = pl.page < 50 && (r.videos || []).length > 0 && next(r, pl.videos.length);
+    // the watch page may wait for it: its video ended on the last one loaded ("plmore" in watch.js)
+    if (add.length) dispatchEvent(new CustomEvent("plmore", { detail: pl }));
     return add.length > 0 || pl.next;
   })().finally(() => { pl.busy = null; }));
   pl.ready = plFill(pl, 500);

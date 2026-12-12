@@ -106,7 +106,8 @@ function nextItem() {
     if (shuffle && p >= 0 && p !== at) i = p;   // "Play next" plays next, shuffled or not
     else if (shuffle) { const left = W.pl.videos.map((_, k) => k).filter((k) => k !== at && !W.watchedSession.has(W.pl.videos[k].id)); i = left.length ? left[Math.floor(Math.random() * left.length)] : -1; }
     else i = at + 1;
-    if (i >= W.pl.videos.length && sessionStorage.getItem("yt.plloop") === W.pl.id) i = 0;
+    // repeat: back to the first one at the list's real end, not while a long playlist has pages more (player.on.ended waits)
+    if (i >= W.pl.videos.length && sessionStorage.getItem("yt.plloop") === W.pl.id && !W.pl.next) i = 0;
     if (i >= 0 && i < W.pl.videos.length) return { v: W.pl.videos[i], href: `/watch?v=${W.pl.videos[i].id}&list=${encodeURIComponent(W.pl.id)}&index=${i + 1}` };
     return null;
   }
@@ -134,7 +135,11 @@ player.on.ended = () => {
   saveProgress(true);
   flushRecSig();
   // its place in the list not found yet, or the next one's page still coming: on to it when it's there (placeInList)
-  if (W.plWait || (W.pl?.more && W.pl.next && !nextItem())) { W.plEnded = W.id; return; }
+  if (W.plWait || (W.pl?.more && W.pl.next && !nextItem())) {
+    W.plEnded = W.id;
+    if (!W.plWait) W.pl.more().catch(() => { });   // the next page again, in case it failed before ("plmore" goes on)
+    return;
+  }
   const n = nextItem();
   if (!n) return;
   const inList = !!W.pl || (queue.get().length && queue.get().some((x) => x.id === W.id));
@@ -364,7 +369,8 @@ export async function watch(page, m, alive) {
       // a long playlist (or a channel played as a list, #395): the video may be further in than the pages loaded, and the
       // next page is wanted before the end comes. The player doesn't wait for those: until the video is found, there's
       // no "next" or "previous"; then they and the panel follow, in the mini player too
-      W.plWait = place() < 0 && !!pl.more;
+      // not found yet, or the link's place not loaded yet (the video may be there again, further in)
+      W.plWait = (place() < 0 || index >= pl.videos.length) && !!pl.more;
       W.plLink = index;
       const seq = W.plSeq;
       placeInList(pl, id, index, () => {
@@ -372,7 +378,7 @@ export async function watch(page, m, alive) {
         const was = W.plIndex, waited = W.plWait;
         W.plWait = false;
         place();
-        if (W.plEnded === id) {   // it ended while its place wasn't known: on to the next, as at its end
+        if (W.plEnded === id && player.ended) {   // it ended while its place wasn't known (and wasn't replayed since): on to the next
           const n = nextItem();
           if (n) { W.plEnded = null; return goWatch(n.href); }
         }
@@ -635,6 +641,14 @@ addEventListener("queuechange", () => {
   player.setIcons();
   if (player.mode === "mini") syncMiniBtns();
   if (W.pl?.id === "QUEUE" && $(".w-plpanel")) renderPlaylistPanel(document);
+});
+
+// a page more of the playing list, loaded here or as the playlist page is scrolled: on to the next one when this one
+// ended waiting for it (player.on.ended)
+addEventListener("plmore", (e) => {
+  if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended) return;
+  const n = nextItem();
+  if (n) { W.plEnded = null; goWatch(n.href); }
 });
 
 // "12/321" (the playing one's place, "–" before it's found), and the mini player's "list • 12/321"
