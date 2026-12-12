@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawBehind
@@ -264,6 +266,8 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     var showReplies by remember { mutableStateOf(false) }
     val calm = app.store.settings.value.calm
     val line = MaterialTheme.colorScheme.outlineVariant
+    // the comment and its replies one under the other, whatever the list wraps it in (a Box stacked them)
+    Column(Modifier.fillMaxWidth().animateContentSize(spring(0.9f, Spring.StiffnessMediumLow))) {
     // a reply hangs off its comment by a thin line: down the left, then a curve into its picture
     Row(Modifier.fillMaxWidth().then(if (reply) Modifier.drawBehind {
         val x = 30.dp.toPx(); val y = 8.dp.toPx() + 13.dp.toPx(); val r = 10.dp.toPx(); val w = 1.5.dp.toPx()
@@ -334,9 +338,10 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
         val scope = rememberCoroutineScope { Quiet }
         for (r in pager.items) CommentView(app, r, reply = true)
         if (pager.loading) Busy()
-        if (pager.next != null && !pager.loading) TextButton(onClick = { scope.launch { pager.loadMore() } }, modifier = Modifier.padding(start = 52.dp)) {
-            Text(tr("More replies"))
-        }
+        // the rest of the replies come by themselves, page after page, while the thread is open
+        if (pager.next != null) LaunchedEffect(pager.items.size, pager.next) { scope.launch { pager.loadMore() } }
+        if (pager.failed != null) LaunchedEffect(pager.failed) { kotlinx.coroutines.delay(1500); pager.retry() }
+    }
     }
 }
 

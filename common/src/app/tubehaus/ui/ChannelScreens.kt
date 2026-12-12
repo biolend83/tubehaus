@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -414,12 +415,19 @@ private fun PostCard(app: AppState, p: Post) {
                 Icon(Sym.ThumbUp.outline, null, Modifier.padding(start = 8.dp).size(18.dp))
                 Text(p.likes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, end = 12.dp))
             }
-            if (!calm && p.replies.isNotEmpty()) {
+            // the comments: a tap opens them in a sheet, as YouTube's app
+            var talk by remember { mutableStateOf(false) }
+            if (p.page != null) Row(Modifier.clip(Round(16.dp)).tvClickable(Round(16.dp)) { talk = true }.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Sym.Comment.outline, tr("Comments"), Modifier.size(18.dp))
+                Text(if (!calm && p.replies.isNotEmpty()) p.replies else tr("Comments"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp))
+            } else if (!calm && p.replies.isNotEmpty()) {
                 Icon(Sym.Comment.outline, null, Modifier.size(18.dp))
                 Text(p.replies, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, end = 12.dp))
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { app.share(p.author, "https://www.youtube.com/post/${p.id}") }) { Icon(Sym.Share.outline, tr("Share"), Modifier.size(20.dp)) }
+            if (talk && p.page != null) PostComments(app, p) { talk = false }
         }
     }
 }
@@ -539,5 +547,30 @@ fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") 
     SplitList({ header(true) }) { inList ->
         ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null, rows = true,
             header = if (inList) ({ header(false) }) else null, playsOn = true, listName = head?.title ?: title)
+    }
+}
+
+
+/** a post's comments in a sheet: its page asked for first (that is where they start), then the usual list */
+@Composable
+private fun PostComments(app: AppState, p: Post, close: () -> Unit) {
+    val (id, params) = p.page ?: return
+    var token by remember(p.id) { mutableStateOf<String?>(null) }
+    var failed by remember(p.id) { mutableStateOf(false) }
+    var tries by remember(p.id) { mutableStateOf(0) }
+    LaunchedEffect(p.id, tries) {
+        failed = false
+        token = runCatching { YouTube.postComments(id, params) }.getOrNull()
+        if (token == null) { failed = true; if (tries < 3) { kotlinx.coroutines.delay(1500L shl tries); tries++ } }
+    }
+    Sheet(onDismissRequest = close, title = tr("Comments"), count = p.replies.takeIf { !app.store.settings.value.calm }) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.8f)) {
+            val t = token
+            when {
+                t != null -> Comments(app, t, info = null)
+                failed && tries >= 3 -> Empty(tr("Couldn't load this"))
+                else -> Column { repeat(5) { BoneComment() } }
+            }
+        }
     }
 }

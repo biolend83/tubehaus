@@ -325,7 +325,8 @@ internal fun Shell(app: AppState) {
     var barPx by remember { mutableStateOf(0) }
     // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
     // a computer keeps it on the search page too: its search box is the one in the bar, as on YouTube's website
-    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
+    // a video open on a phone: no app bar over it at all, from the first frame; the video starts at the top
+    val showTop = (cur !is Screen.Watch || (!app.platform.tv && !(app.platform.touch && !app.desk))) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
     // phones and tablets too, with Settings → Floating mini player (the video alone, over the page, as YouTube's)
     // music keeps its bar at the bottom: a song has no picture worth floating
@@ -406,7 +407,8 @@ internal fun Shell(app: AppState) {
             }
         }
     }
-    val topScroll = TopAppBarDefaults.enterAlwaysScrollBehavior(canScroll = { showTop })
+    // the top bar stays put while the page scrolls under it
+    val topScroll = TopAppBarDefaults.pinnedScrollBehavior(canScroll = { showTop })
     LaunchedEffect(now) {
         navShown = true
         topScroll.state.heightOffset = 0f

@@ -502,8 +502,9 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (desc.isNotEmpty())
-                        Text(tr("...more"), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
+                    // always there (the description may still be loading, or be empty: the page still has the date,
+                    // the chapters and the links)
+                    Text(tr("...more"), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
@@ -800,7 +801,7 @@ private fun ActionChip(icon: ImageVector, label: String, on: Boolean = false, on
 /** What sits under the video, by Settings → Under the video: everything, only the title, or nothing. */
 internal fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false, openDescription: (() -> Unit)? = null) {
     when (app.store.settings.value.underVideo) {
-        0 -> { item { Info(app, v, flush, openDescription) }; item { SmartCard(app, v) } }
+        0 -> { item { Info(app, v, flush, openDescription) } }
         1 -> item {
             Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))

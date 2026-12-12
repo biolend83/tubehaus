@@ -249,6 +249,8 @@ data class Post(
     val playlist: Playlist? = null,
     val poll: List<String> = emptyList(),
     val pollVotes: String = "",
+    /** the post's own page (its comments are there): browseId and params */
+    val page: Pair<String, String>? = null,
 )
 
 /** characters [start] until [end] of a text are a link to [url] */

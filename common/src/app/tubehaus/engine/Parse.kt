@@ -308,6 +308,10 @@ private fun post(p: JsonElement): Post? = try {
             playlist = shared.firstOrNull { it is Playlist } as? Playlist,
             poll = poll.at("choices").arr.mapNotNull { it.at("text").text },
             pollVotes = poll.at("totalVotes").text ?: "",
+            page = (p.at("actionButtons")?.findFirst("replyButton") ?: p).findFirst("browseEndpoint")?.let { b ->
+                val id = b.at("browseId").str; val pr = b.at("params").str
+                if (id != null && pr != null) id to pr else null
+            },
         )
     }
 } catch (e: Exception) {
