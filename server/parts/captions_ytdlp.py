@@ -81,9 +81,10 @@ def jload(p, d):
 def jsave(p, v):
     os.makedirs(os.path.dirname(p) or ".", exist_ok=True)     # an account's own folder, the first time
     # titles are any language: always UTF-8, whatever the system locale says
+    s = json.dumps(v, ensure_ascii=False)     # in one go (C encoder); json.dump writes piece by piece in Python
     t = p + ".tmp"
     with open(t, "w", encoding="utf-8") as f:
-        json.dump(v, f, ensure_ascii=False)
+        f.write(s)
     os.replace(t, p)
 
 
