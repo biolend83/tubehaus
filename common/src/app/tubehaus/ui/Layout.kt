@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.alpha
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
@@ -168,7 +169,12 @@ fun SearchField(
     androidx.compose.material3.TextField(
         value, onChange, modifier.fillMaxWidth().heightIn(min = 52.dp), singleLine = true,
         shape = PillShape,
-        placeholder = { Text(placeholder, maxLines = 1) },
+        placeholder = {
+            androidx.compose.animation.AnimatedContent(placeholder, transitionSpec = {
+                (androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(0.85f, 300f)) { it } + androidx.compose.animation.fadeIn())
+                    .togetherWith(androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.spring(0.85f, 300f)) { -it } + androidx.compose.animation.fadeOut())
+            }, label = "hint") { Text(it, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+        },
         leadingIcon = { Icon(leading, null) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {

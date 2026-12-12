@@ -140,7 +140,14 @@ fun SearchScreen(app: AppState, initial: String) {
         Row(modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             // a round, filled field (Material 3's search bar), not a boxed outline
-            SearchField(text, { text = it; if (it.isEmpty()) runCatching { focus.requestFocus() } }, tr("Search YouTube"),
+            // empty, the hint takes turns with what you looked for lately, each sliding up in place of the last
+            val past = app.store.settings.value.recentSearches.take(4)
+            var turn by remember { mutableStateOf(0) }
+            LaunchedEffect(past.size, text.isEmpty()) {
+                while (text.isEmpty() && past.isNotEmpty()) { kotlinx.coroutines.delay(3200); turn = (turn + 1) % (past.size + 1) }
+            }
+            val hint = if (turn == 0 || turn > past.size) tr("Search YouTube") else "\u201C" + past[turn - 1] + "\u201D"
+            SearchField(text, { text = it; if (it.isEmpty()) runCatching { focus.requestFocus() } }, hint,
                 Modifier.weight(1f).padding(end = 8.dp).focusRequester(focus), onSearch = { submit(text) })
         }
     }

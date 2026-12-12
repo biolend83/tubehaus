@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -114,8 +115,14 @@ fun Empty(msg: String) {
     // nothing here yet: a soft picture over the words, so an empty page looks finished rather than broken
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(88.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(c.secondaryContainer), contentAlignment = Alignment.Center) {
+        // the picture floats gently up and down, the outer ring a beat behind the inner one
+        val bob by androidx.compose.animation.core.rememberInfiniteTransition(label = "bob").animateFloat(0f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(2400, easing = androidx.compose.animation.core.FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
+        val calm = LocalPlatform.current.tv
+        Box(Modifier.graphicsLayer { if (!calm) { val k = 1f + 0.04f * bob; scaleX = k; scaleY = k } }
+            .size(88.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Box(Modifier.graphicsLayer { if (!calm) translationY = (bob - 0.5f) * 6.dp.toPx() }
+                .size(56.dp).clip(CircleShape).background(c.secondaryContainer), contentAlignment = Alignment.Center) {
                 Icon(Sym.VideoLibrary.outline, null, Modifier.size(28.dp), tint = c.onSecondaryContainer)
             }
         }
@@ -319,7 +326,9 @@ fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Bool
     val homeStart = remember { home }
     LaunchedEffect(home) { if (home != homeStart && !atTop()) toTop() }
     if (refresh != null && app.platform.touch && !app.platform.tv) {
-        androidx.compose.material3.pulltorefresh.PullToRefreshBox(busy, again, Modifier.fillMaxSize()) { content() }
+        val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(busy, again, Modifier.fillMaxSize(), state = pull,
+            indicator = { PullBall(pull, busy, Modifier.align(Alignment.TopCenter)) }) { content() }
     } else content()
 }
 
@@ -427,3 +436,40 @@ private fun after(list: List<Item>, i: Int): List<Video> = list.drop(i + 1).filt
 
 /** the videos before the [i]th in a list: in the watch page's box too, as already played */
 private fun before(list: List<Item>, i: Int): List<Video> = list.take(i).filterIsInstance<Video>().filter { !it.live }
+
+
+/**
+ * The ball that comes down with the finger when a list is pulled: an arc fills round it as you pull and the
+ * arrow inside turns with it; past the point where letting go reloads, it gives a little bounce and goes
+ * the app's colour; while loading, the arc runs round.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PullBall(state: androidx.compose.material3.pulltorefresh.PullToRefreshState, busy: Boolean, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    val f = state.distanceFraction
+    val armed = f >= 1f
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(armed) { if (armed && !busy) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick) }
+    val pop by androidx.compose.animation.core.animateFloatAsState(if (armed || busy) 1f else 0.85f,
+        androidx.compose.animation.core.spring(0.45f, androidx.compose.animation.core.Spring.StiffnessMedium), label = "pop")
+    val tint by androidx.compose.animation.animateColorAsState(if (armed || busy) c.primary else c.onSurfaceVariant, label = "tint")
+    val spin by androidx.compose.animation.core.rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a")
+    val shown = if (busy) 1f else f.coerceIn(0f, 1.4f)
+    if (shown <= 0.01f) return
+    Box(modifier.graphicsLayer {
+        translationY = (if (busy) 1f else f.coerceAtMost(1.6f)) * 72.dp.toPx() - 44.dp.toPx()
+        alpha = shown.coerceAtMost(1f)
+        scaleX = pop * (0.6f + 0.4f * shown.coerceAtMost(1f)); scaleY = scaleX
+    }.size(44.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp).drawBehind {
+            val w = 3.dp.toPx()
+            val sweep = if (busy) 270f else 300f * f.coerceIn(0f, 1f)
+            val start = if (busy) spin else -90f
+            drawArc(tint, start, sweep, false, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w))
+        })
+        if (!busy) Icon(Sym.ArrowBack.outline, null, Modifier.size(14.dp).graphicsLayer { rotationZ = -90f + 180f * f.coerceIn(0f, 1f) }, tint = tint)
+    }
+}

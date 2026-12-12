@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
@@ -179,8 +180,13 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         // the banner rounded inside the page's margin, as on the web 1.0
         if (h != null && h.banner.isNotEmpty()) {
             val phone = LocalCompact.current
-            Img(h.banner, Modifier.padding(start = if (phone) 12.dp else 24.dp, end = if (phone) 12.dp else 24.dp, top = if (phone) 8.dp else 16.dp)
-                .fillMaxWidth().aspectRatio(6.2f).clip(Round(if (phone) 18.dp else 24.dp)))
+            // the picture settles from a little closer as the page opens
+            val near = remember { androidx.compose.animation.core.Animatable(1.12f) }
+            LaunchedEffect(Unit) { near.animateTo(1f, androidx.compose.animation.core.tween(1400, easing = Motion.out)) }
+            Box(Modifier.padding(start = if (phone) 12.dp else 24.dp, end = if (phone) 12.dp else 24.dp, top = if (phone) 8.dp else 16.dp)
+                .fillMaxWidth().aspectRatio(6.2f).clip(Round(if (phone) 18.dp else 24.dp))) {
+                Img(h.banner, Modifier.fillMaxSize().graphicsLayer { scaleX = near.value; scaleY = near.value })
+            }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             // a tap on the picture shows it big (Discord: "Channel refresh")
