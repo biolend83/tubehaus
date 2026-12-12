@@ -157,7 +157,19 @@ object InnerTube {
         }
     }
 
-    private suspend fun fetchVisitor(): String? = try {
+    /**
+     * A new identity, from YouTube's home page as a browser gets it: that one carries a signed part (some 450
+     * characters in all) the bare visitor_id call leaves out (under 50). The call stays as the fallback.
+     */
+    private suspend fun fetchVisitor(): String? = pageVisitor() ?: apiVisitor()
+
+    private suspend fun pageVisitor(): String? = try {
+        val html = Net.get("https://www.youtube.com/?hl=$hl&gl=$gl&persist_gl=1&persist_hl=1",
+            mapOf("User-Agent" to CHROME_UA, "Accept-Language" to hl, "X-Browser-Channel" to "stable", "X-Browser-Year" to "2026"))
+        Regex(""""VISITOR_DATA":"([^"]{20,})"""").find(html)?.groupValues?.get(1)?.also(::save)
+    } catch (e: Exception) { null }
+
+    private suspend fun apiVisitor(): String? = try {
         val body = buildJsonObject { put("context", context(Clients.WEB, null)) }
         val d = parse(Net.post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", body.toString(), headers(Clients.WEB, null)))
         d.at("responseContext.visitorData").str?.takeIf { it.isNotBlank() }?.also(::save)
