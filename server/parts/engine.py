@@ -103,7 +103,7 @@ ENG_PLAYERS = [
 # Android VR plays no video any more (its streams stop a minute in); it only lends captions IOS_PRODUCER leaves out
 ENG_VR = ({"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
            "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}, 28, VR_UA)
-ENG_WEB = dict(WEB_CLIENT, clientVersion="2.20260708.00.00")
+ENG_WEB = dict(WEB_CLIENT, clientVersion="2.20261210.10.00")
 _vis = {"v": None}
 _vis_lk = threading.Lock()
 _vis_rerolls = []
@@ -118,7 +118,32 @@ class EngError(Exception):
         self.code = code
 
 
+def _eng_page_visitor():
+    """the identity from YouTube's home page, as a browser gets it: it carries a signed part (some 450
+    characters in all) the bare visitor_id call leaves out (under 50)"""
+    c, _ = _it_conn(15)
+    try:
+        c.request("GET", "/?hl=en&gl=US&persist_gl=1&persist_hl=1", headers={
+            "User-Agent": BROWSER_UA, "Accept-Encoding": "gzip", "Accept-Language": "en",
+            "X-Browser-Channel": "stable", "X-Browser-Year": "2026"})
+        r = c.getresponse()
+        body = r.read()
+        if (r.getheader("Content-Encoding") or "").lower() == "gzip":
+            body = gzip.decompress(body)
+    finally:
+        c.close()
+    m = re.search(r'"VISITOR_DATA":"([^"]{20,})"', body.decode("utf-8", "replace"))
+    return m.group(1) if m else None
+
+
 def _eng_fetch_visitor():
+    try:
+        v = _eng_page_visitor()
+        if v:
+            jsave(ENG_VISITOR, {"visitorData": v, "at": int(time.time())})
+            return v
+    except Exception as ex:
+        log("engine", "page visitor FAIL %s" % repr(ex)[:100])
     try:
         d = it_call("visitor_id", {}, visitor=False)
         v = (d.get("responseContext") or {}).get("visitorData")

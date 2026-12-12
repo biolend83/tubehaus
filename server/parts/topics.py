@@ -14,7 +14,7 @@ TOPIC_TTL = 1800          # YouTube refreshes these pages a few times a day
 topic_cache = {}          # (key, region, hl) -> (time, answer)
 topic_lock = threading.Lock()
 WEB_CLIENT = {"clientName": "WEB", "clientVersion": "2.20251101.00.00"}
-BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36"
 
 
 def yt_browse(body, region="US", hl="en", timeout=15):
