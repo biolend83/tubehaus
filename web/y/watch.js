@@ -1,6 +1,6 @@
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
-import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
+import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -844,6 +844,29 @@ export async function shorts(page, m, alive) {
   };
   const onVolume = () => slides.forEach((s) => syncShortVolume(s));
   player.video.addEventListener("volumechange", onVolume);
+  // a Short with more than one audio track (the original and dubs, #465): a picker beside the volume, showing the
+  // language playing; the one picked is kept for the next Shorts (the original when one lacks it), apart from the
+  // one for regular videos, which the player's menu sets
+  let loaded = null;   // the Short the player has loaded (its tracks, not the last one's)
+  const syncAudio = (s) => {
+    const b = $(".ss-audio", s), opts = s === active && loaded === s.dataset.id ? player.audioOpts() : [];
+    b.hidden = opts.length < 2;
+    if (b.hidden) return;
+    const a = player.curAudio(), base = (l) => (l || "").split("-")[0];
+    // its language code ("EN"), the whole one where two tracks share it ("PT-BR", "PT-PT")
+    const code = a && opts.some((o) => o.key !== a.key && o.lang !== a.lang && base(o.lang) === base(a.lang)) ? a.lang : base(a?.lang);
+    const tx = b.querySelector("span");
+    tx.textContent = code.toUpperCase();
+    tx.hidden = !code;
+    b.title = a ? `${$t("오디오 트랙")}: ${a.label}` : $t("오디오 트랙");
+    b.setAttribute("aria-label", b.title);
+  };
+  const onTracks = () => { if (active) syncAudio(active); };
+  player.on.tracks = onTracks;
+  // the device's own player (iPhone, iPad): its tracks come and change on the media element
+  const aTracks = player.video.audioTracks;
+  aTracks?.addEventListener?.("addtrack", onTracks);
+  aTracks?.addEventListener?.("change", onTracks);
   const report = () => {
     if (!cur) return;
     const { id, info } = cur;
@@ -858,6 +881,7 @@ export async function shorts(page, m, alive) {
     if (slides.has(id)) return;
     const s = el(`<section class="short-slide" data-id="${esc(id)}"><div class="ss-media" style="background-image:url('${thumb(id)}')">
         <div class="ss-volume"><button class="ss-mute" title="${$t("음소거 (m)")}">${icon("vol")}</button><div class="ss-volbar"><input class="ss-volrange" type="range" min="0" max="1" step="0.01" aria-label="${$t("볼륨")}"></div></div>
+        <button class="ss-audio" hidden aria-haspopup="menu" aria-label="${$t("오디오 트랙")}">${icon("audio")}<span></span></button>
       </div>
       <div class="ss-meta"><div class="ss-ch"></div><div class="ss-t" dir="auto"></div></div>
       <div class="ss-act">
@@ -874,6 +898,17 @@ export async function shorts(page, m, alive) {
     $(".ss-mute", s).onclick = () => {
       player.video.muted = !player.video.muted;
       if (!player.video.muted && player.video.volume === 0) player.video.volume = 0.5;
+    };
+    $(".ss-audio", s).onclick = (e) => {
+      if (active !== s) return;
+      const on = player.curAudio()?.key;
+      popup(e.currentTarget, player.audioOpts().map((o) => mi(esc(o.key), o.key === on ? "check" : "", esc(o.label))).join(""), (key) => {
+        const o = player.audioOpts().find((x) => x.key === key);
+        if (!o || active !== s) return;
+        settings.shortsAudioLang = o.orig ? "" : o.lang;   // for the next Shorts; the original = no preference
+        player.pickAudio(key);
+        syncAudio(s);
+      }, { align: document.documentElement.dir === "rtl" ? "left" : "right" });   // under the button, which stays top right (as the volume stays left)
     };
     syncShortVolume(s);
     slides.set(id, s);
@@ -911,6 +946,11 @@ export async function shorts(page, m, alive) {
   async function activate(s) {
     if (active === s) return;
     report();
+    if (active) {
+      $(".ss-audio", active).hidden = true;
+      if ($("#popup.show")) closePopup();   // a menu of the last Short (its tracks, its ⋮): not for this one
+    }
+    loaded = null;
     active = s;
     const id = s.dataset.id;
     history.replaceState(history.state, "", `/shorts/${id}`);
@@ -938,6 +978,8 @@ export async function shorts(page, m, alive) {
     await player.load(info, { start: 0 });
     if (!hasPos(id)) ensurePos(id);
     player.video.loop = true;
+    loaded = id;
+    syncAudio(s);
     watched = 0; lastT = 0; cur = { id, info };
     const fill = (i) => {
       const av = pickThumb(i.authorThumbnails, 88);
@@ -990,6 +1032,9 @@ export async function shorts(page, m, alive) {
     report();
     player.video.removeEventListener("timeupdate", onTime);
     player.video.removeEventListener("volumechange", onVolume);
+    if (player.on.tracks === onTracks) player.on.tracks = null;
+    aTracks?.removeEventListener?.("addtrack", onTracks);
+    aTracks?.removeEventListener?.("change", onTracks);
     removeEventListener("keydown", onKey, true);
     io.disconnect();
     saveProgress(true);

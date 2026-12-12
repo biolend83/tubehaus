@@ -73,6 +73,7 @@ const DEFAULTS = {
   fpsPref: "",            // #411: "" 60 fps first (as before) | "res" resolution first, 60 fps at that size
   dataSaver: false,
   audioLang: "",           // the dubbed language picked last (e.g. "ko"); "" = the original
+  shortsAudioLang: "",     // the same for Shorts, picked there (#465)
   buffer: 0,              // seconds to buffer ahead; 0 = automatic
   nativeIphone: true,     // iPhone and iPad: play with the device's own player (Picture-in-Picture over other apps, AirPlay)
   captions: false,        // captions always on

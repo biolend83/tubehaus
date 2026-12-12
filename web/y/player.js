@@ -255,7 +255,7 @@ export class Player {
     // prefer the codec this device decodes smoothly in hardware (AV1 / VP9 / H.264)
     try { this.sp.configure("preferredDecodingAttributes", ["smooth", "powerEfficient"]); } catch { }
     this.sp.addEventListener("error", (e) => this.onError(e.detail));
-    for (const n of ["adaptation", "variantchanged", "trackschanged"]) this.sp.addEventListener(n, () => { this.guard(); this.syncQualityLabel(); });
+    for (const n of ["adaptation", "variantchanged", "trackschanged"]) this.sp.addEventListener(n, () => { this.guard(); this.syncQualityLabel(); this.on.tracks?.(); });
     this.sp.addEventListener("buffering", (e) => this.setBuffering(e.buffering));
   }
 
@@ -1309,7 +1309,7 @@ export class Player {
     if (a === "capbg") { settings.capBg = +val; this.renderCaption(true); return this.openMenu("capstyle"); }
     if (a === "audio") {
       const o = this.audioOpts().find((x) => x.key === val);
-      if (o) settings.audioLang = o.orig ? "" : o.lang;   // remembered for the next videos; the original = no preference
+      if (o) settings[this.audioPref()] = o.orig ? "" : o.lang;   // remembered for the next videos; the original = no preference
       this.pickAudio(val);
       return this.closeMenu();
     }
@@ -1371,11 +1371,14 @@ export class Player {
     this.sp.selectVariantTrack(best, true, 4);
     this.syncQualityLabel?.();
   }
+  /** which language picked last applies: Shorts keep their own (#465), regular videos theirs */
+  audioPref() { return this.mode === "shorts" ? "shortsAudioLang" : "audioLang"; }
   /** on load: the language picked last time if this video has it, else the original */
   startAudio() {
     const opts = this.audioOpts();
     if (opts.length < 2) return;
-    const want = (settings.audioLang && opts.find((o) => o.lang.split("-")[0] === settings.audioLang.split("-")[0] && !o.desc && !o.orig)) ||
+    const lang = settings[this.audioPref()];
+    const want = (lang && opts.find((o) => o.lang.split("-")[0] === lang.split("-")[0] && !o.desc && !o.orig)) ||
       opts.find((o) => o.orig);
     if (want && this.curAudio()?.key !== want.key) this.pickAudio(want.key);
   }
