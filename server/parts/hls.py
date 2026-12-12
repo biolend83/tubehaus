@@ -37,12 +37,18 @@ def _companion_url(url):
     return "/companion/videoplayback?%s&host=%s" % (u.query, u.netloc)
 
 
+def _qarg(url, name):
+    """name's first non-empty value in url's query, decoded as parse_qs does, without parsing the other parameters
+    (a stream address has about 40)"""
+    m = re.search(r"(?:^|&)%s=([^&]+)" % re.escape(name), (url or "").split("#", 1)[0].partition("?")[2])
+    return urllib.parse.unquote_plus(m.group(1)) if m else ""
+
+
 def _atrack(f):
     """an audio format's track: {"id", "lang", "kind" (original, dubbed, dubbed-auto, descriptive), "orig", "drc", "name"}.
     From audioTrack when YouTube gives it, else from the stream's xtags (acont=dubbed:lang=ko, drc=1 = stable volume;
     isDrc too, as a SABR URL has no readable tags)."""
-    q = urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query)
-    raw = (q.get("xtags") or [""])[0]
+    raw = _qarg(f.get("url"), "xtags")
     # readable tags (acont=dubbed:lang=ko), else base64 ones (a SABR URL's; the "=" of their padding isn't a tag)
     x = dict(p.split("=", 1) for p in raw.split(":") if "=" in p.rstrip("=")) or _xtags(raw) or _xtags(f.get("xtags") or "")
     t = f.get("audioTrack") or {}
