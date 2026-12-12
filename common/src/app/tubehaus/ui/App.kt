@@ -196,7 +196,7 @@ fun App(app: AppState) {
                             LocalMid provides (app.platform.touch && !tv && maxWidth >= 600.dp && maxWidth < 900.dp && minOf(maxWidth, maxHeight) < 740.dp),
                             LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
                         ) {
-                            when {
+                            BetaGate { when {
                                 settings.lang.isEmpty() -> LanguagePicker(app)
                                 !settings.welcomed && app.store.lib.value.subs.isEmpty() -> Welcome(app)
                                 app.pip -> Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -208,7 +208,7 @@ fun App(app: AppState) {
                                 !app.whoAsked && app.store.people.value.askOnOpen && app.store.people.value.names.size > 1 -> WhoIsWatching(app, app.store.people.value)
                                 app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
                                 else -> Shell(app)
-                            }
+                            } }
                             OpeningIntro(app)
                             DimVeil(app)
                         }

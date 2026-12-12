@@ -89,6 +89,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         InnerTube.identityFile = platform.dataDir / "identity.json"
         Remote.clientsFile = platform.dataDir / "clients.json"
         Remote.restoreClients()
+        if (parent == null) Beta.init(platform.dataDir)
     }
 
     @Volatile private var filling = false
