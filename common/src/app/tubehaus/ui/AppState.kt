@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
 import kotlin.concurrent.Volatile
+import app.tubehaus.engine.TvAccount
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.readTextOrNull
 import app.tubehaus.engine.YouTube
@@ -90,6 +91,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         Remote.clientsFile = platform.dataDir / "clients.json"
         Remote.restoreClients()
         if (parent == null) Beta.init(platform.dataDir)
+        if (parent == null) TvAccount.load(java.io.File(platform.dataDir.toString(), "tv-account.json"))
     }
 
     @Volatile private var filling = false

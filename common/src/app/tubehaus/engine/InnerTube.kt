@@ -206,7 +206,8 @@ object InnerTube {
                 else -> put(k, JsonPrimitive(v.toString()))
             }
         }
-        val headers = headers(client, visitor)
+        // signed in the TV way: only the TV client carries the account
+        val headers = headers(client, visitor).let { h -> if (client === Clients.TV) TvAccount.bearer()?.let { h + ("Authorization" to it) } ?: h else h }
         // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers
         // handle (the player tries its next client) instead of the parser's message on the screen
         for (attempt in 0..1) {
