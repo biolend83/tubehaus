@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -122,8 +124,9 @@ fun SubsScreen(app: AppState) {
                     Modifier.fillMaxWidth().clickable { app.go(Screen.Channel(cid, s.name)) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Avatar(s.thumb, 40)
-                    Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
+                    Avatar(s.thumb, 44)
+                    Text(s.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 14.dp))
+                    Icon(Sym.ChevronRight.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -173,11 +176,17 @@ fun SubsScreen(app: AppState) {
                             Column(Modifier.width(64.dp).tvClickable(onClick = tap)
                                 .then(if (only != null && !picked) Modifier.alpha(0.45f) else Modifier),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box {
-                                    Avatar(s.thumb, 56)
-                                    if (cid in fresh) Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(androidx.compose.ui.graphics.Color(0xFF3EA6FF)))
+                                // a new upload you haven't seen: a coloured ring round the picture; the picked one: a thick one
+                                val ring = when {
+                                    picked -> androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary)
+                                    cid in fresh -> androidx.compose.ui.graphics.Brush.sweepGradient(listOf(
+                                        androidx.compose.ui.graphics.Color(0xFF3EA6FF), androidx.compose.ui.graphics.Color(0xFFB57BFF),
+                                        androidx.compose.ui.graphics.Color(0xFFFF5C8A), androidx.compose.ui.graphics.Color(0xFF3EA6FF)))
+                                    else -> null
+                                }
+                                Box(Modifier.size(64.dp).then(if (ring != null) Modifier.border(if (picked) 3.dp else 2.5.dp, ring, androidx.compose.foundation.shape.CircleShape) else Modifier),
+                                    contentAlignment = Alignment.Center) {
+                                    Avatar(s.thumb, 54)
                                 }
                                 Text(s.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (picked) androidx.compose.ui.text.font.FontWeight.Bold else null)
@@ -850,22 +859,48 @@ fun LocalListScreen(app: AppState, key: String) {
 @Composable
 private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: (Int) -> Unit, row: @Composable () -> Unit) {
     val touch = LocalPlatform.current.touch
-    var dx by remember { mutableStateOf(0f) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberCoroutineScope { Quiet }
+    // sideways: follows the finger, springs back if let go early; past the line a tick, and it slides away
+    val dx = remember { androidx.compose.animation.core.Animatable(0f) }
     var dy by remember { mutableStateOf(0f) }
     var w by remember { mutableStateOf(1) }
     var h by remember { mutableStateOf(1) }
+    var armed by remember { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().onSizeChanged { w = it.width.coerceAtLeast(1); h = it.height.coerceAtLeast(1) }
-        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy }) {
-        if (dx != 0f) Box(Modifier.matchParentSize().background(c.errorContainer), contentAlignment = if (dx > 0) Alignment.CenterStart else Alignment.CenterEnd) {
-            Icon(Sym.Close.outline, null, Modifier.padding(horizontal = 24.dp), tint = c.onErrorContainer)
+        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy; shadowElevation = if (dy != 0f) 12f else 0f }) {
+        if (dx.value != 0f) {
+            val bg by androidx.compose.animation.animateColorAsState(if (armed) c.error else c.errorContainer, tween(Motion.SHORT))
+            val grow by androidx.compose.animation.core.animateFloatAsState(if (armed) 1.25f else 1f, androidx.compose.animation.core.spring(0.5f, 600f))
+            Box(Modifier.matchParentSize().padding(horizontal = 8.dp, vertical = 2.dp).clip(Round(18.dp)).background(bg),
+                contentAlignment = if (dx.value > 0) Alignment.CenterStart else Alignment.CenterEnd) {
+                Row(Modifier.padding(horizontal = 22.dp).graphicsLayer { scaleX = grow; scaleY = grow }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Sym.Close.outline, null, tint = if (armed) c.onError else c.onErrorContainer)
+                    Text(tr("Remove"), color = if (armed) c.onError else c.onErrorContainer, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx }.background(c.background)
+        Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx.value }.background(c.background)
             .then(if (touch && onRemove != null) Modifier.pointerInput(at) {
                 detectHorizontalDragGestures(
-                    onDragEnd = { if (kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
-                    onDragCancel = { dx = 0f },
-                ) { ch, d -> ch.consume(); dx += d }
+                    onDragEnd = {
+                        scope.launch {
+                            if (kotlin.math.abs(dx.value) > w * 0.4f) {
+                                dx.animateTo(if (dx.value > 0) w.toFloat() else -w.toFloat(), tween(Motion.SHORT))
+                                onRemove!!(); dx.snapTo(0f)
+                            } else dx.animateTo(0f, androidx.compose.animation.core.spring(0.7f, 500f))
+                            armed = false
+                        }
+                    },
+                    onDragCancel = { scope.launch { dx.animateTo(0f); armed = false } },
+                ) { ch, d ->
+                    ch.consume()
+                    scope.launch { dx.snapTo(dx.value + d) }
+                    val past = kotlin.math.abs(dx.value + d) > w * 0.4f
+                    if (past != armed) { armed = past; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick) }
+                }
             } else Modifier),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { row() }
