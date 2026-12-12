@@ -240,6 +240,8 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                 p.placeWithLayer((side * k).toInt(), (top + (miniTop - top) * k).toInt()) {
                     translationX = swipe.value; alpha = fade()
                     if (k > 0f) { shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = radius * k * Corners.k, bottomStart = radius * k * Corners.k); clip = true }
+                    // open on the page: the picture's lower corners round, as the cards under it
+                    else if (!app.fullscreen) { shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp); clip = true }
                 }
             }
         }
