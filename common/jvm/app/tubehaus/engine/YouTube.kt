@@ -129,7 +129,10 @@ object YouTube {
 
     /** One page of comments, or of replies when [token] is a thread's replies token. */
     suspend fun comments(token: String): Page<Comment> {
-        val d = InnerTube.call("next", mapOf("continuation" to token))
+        // a post's comments page through "browse", a video's through "next": the token says which ("B:" in front)
+        val post = token.startsWith("B:")
+        val d = InnerTube.call(if (post) "browse" else "next", mapOf("continuation" to token.removePrefix("B:")))
+        fun mark(t: String?) = if (post && t != null) "B:$t" else t
         val payloads = HashMap<String, JsonElement>()
         for (m in d.at("frameworkUpdates.entityBatchUpdate.mutations").arr) {
             val p = m.at("payload.commentEntityPayload") ?: continue
@@ -146,7 +149,7 @@ object YouTube {
             val vm = (thread?.at("commentViewModel.commentViewModel") ?: it.at("commentViewModel")) ?: continue
             val cid = vm.at("commentId").str ?: continue
             val p = payloads[cid] ?: continue
-            val token2 = thread?.at("replies")?.findFirst("token").str
+            val token2 = mark(thread?.at("replies")?.findFirst("token").str)
             out += Comment(
                 id = cid,
                 author = p.at("author.displayName").str ?: "",
@@ -163,10 +166,18 @@ object YouTube {
         }
         val next = items.lastOrNull()?.let { last ->
             (last.at("continuationItemRenderer") ?: return@let null).let { cr ->
-                cr.findFirst("token").str
+                mark(cr.findFirst("token").str)
             }
         }
         return Page(out, next)
+    }
+
+    /** a community post's comments: its own page asked for, and the comments' first token found in it */
+    suspend fun postComments(browseId: String, params: String): String? {
+        val d = InnerTube.call("browse", mapOf("browseId" to browseId, "params" to params))
+        val section = d.findAll("itemSectionRenderer").firstOrNull { it.at("sectionIdentifier").str == "comment-item-section" }
+            ?: d.findAll("itemSectionRenderer").lastOrNull()
+        return section?.findFirst("continuationCommand")?.at("token").str?.let { "B:$it" }
     }
 
     // ------------------------------------------------------------------ channels and playlists
