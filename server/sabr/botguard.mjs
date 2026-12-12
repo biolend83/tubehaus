@@ -2,6 +2,17 @@ import vm from "node:vm";
 // YouTube's BotGuard in JSDOM, as YouTube's page runs it: the home page's challenge, BotGuard's answer bound
 // to it, sent to att/log, which hands back the integrity token. Used by sabr.mjs.
 import { JSDOM, WebPoMinter, parseLooseJSON } from "./vendor.mjs";
+// the browser's language and region follow the server's own settings (HT_HL, HT_REGION), as its other
+// requests to YouTube do: a page in Korean from an American address would stand out. With no HT_HL, the
+// region's main language
+const GL = (Deno.env.get("HT_REGION") || "US").toUpperCase();
+const REGION_LANG = { KR: "ko", JP: "ja", CN: "zh", TW: "zh", HK: "zh", VN: "vi", TH: "th", ID: "id", IN: "hi", TR: "tr", RU: "ru", UA: "uk",
+  PL: "pl", DE: "de", AT: "de", CH: "de", FR: "fr", BE: "fr", ES: "es", MX: "es", AR: "es", CO: "es", CL: "es", PE: "es", BR: "pt", PT: "pt",
+  IT: "it", NL: "nl", SE: "sv", NO: "no", DK: "da", FI: "fi", CZ: "cs", GR: "el", HU: "hu", RO: "ro", IL: "he", SA: "ar", AE: "ar", EG: "ar", BD: "bn" };
+const HL = (Deno.env.get("HT_HL") || REGION_LANG[GL] || "en").split(/[-_]/)[0].toLowerCase();
+// what Chrome sends for it: "ko-KR,ko;q=0.9" (English alone for an English one)
+const ACCEPT_LANG = HL === "en" && GL === "US" ? "en-US,en;q=0.9" : `${HL}-${GL},${HL};q=0.9`;
+const LANGS = HL === "en" && GL === "US" ? ["en-US", "en"] : [`${HL}-${GL}`, HL];
 
 // On an ARM processor a NaN made by arithmetic has its sign bit clear; on x86 (where a Windows browser runs)
 // it is set. BotGuard writes NaNs into float arrays and reads the bytes, and with the ARM ones YouTube keeps
@@ -47,7 +58,7 @@ async function asX86(f) { x86NanOn(); try { return await f(); } finally { x86Nan
 
 async function fetchPage(UA) {
   // SOCS: the cookie consent already answered (no answer: a redirect to consent.youtube.com, round and round)
-  const html = await (await fetch("https://www.youtube.com", { headers: { accept: "*/*", "accept-language": "ko", "user-agent": UA, cookie: "SOCS=CAI" } })).text();
+  const html = await (await fetch("https://www.youtube.com", { headers: { accept: "*/*", "accept-language": ACCEPT_LANG, "user-agent": UA, cookie: "SOCS=CAI" } })).text();
   const at = html.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
   if (!at) throw new Error("no BotGuard challenge on YouTube's home page");
   let R = parseLooseJSON(at[1]).R; if (typeof R === "string") R = JSON.parse(R);
@@ -118,7 +129,7 @@ function browserLike(w, UA, top = true) {
   const mimeTypes = mk(w.MimeTypeArray ? w.MimeTypeArray.prototype : Object.prototype, { length: 2, item: (i) => mimes[i] || null, namedItem: (n) => mimes.find((m) => m.type === n) || null });
   mimes.forEach((m, i) => Object.defineProperty(mimeTypes, i, { value: m, enumerable: true }));
   const connection = { effectiveType: "4g", rtt: 50, downlink: 10, saveData: false, onchange: null, addEventListener() {}, removeEventListener() {} };
-  const vals = { userAgent: UA, appVersion: UA.replace(/^Mozilla\//, ""), platform: "Win32", vendor: "Google Inc.", language: "ko", languages: Object.freeze(["ko"]),
+  const vals = { userAgent: UA, appVersion: UA.replace(/^Mozilla\//, ""), platform: "Win32", vendor: "Google Inc.", language: LANGS[0], languages: Object.freeze(LANGS.slice()),
     hardwareConcurrency: 8, deviceMemory: 8, maxTouchPoints: 0, webdriver: false, doNotTrack: null, cookieEnabled: true, pdfViewerEnabled: true,
     plugins, mimeTypes, connection, userActivation: { hasBeenActive: false, isActive: false },
     userAgentData: { brands: [{ brand: "Google Chrome", version: ver.split(".")[0] }, { brand: "Chromium", version: ver.split(".")[0] }, { brand: "Not_A Brand", version: "24" }], mobile: false, platform: "Windows" } };
@@ -275,14 +286,14 @@ function pageLike(w, html) {
 // what Chrome sends with every request (client hints included)
 function chromeHeaders(UA) {
   const v = (UA.match(/Chrome\/(\d+)/) || [])[1] || "156";
-  return { "User-Agent": UA, accept: "*/*", "accept-language": "ko", "sec-ch-ua": `"Google Chrome";v="${v}", "Chromium";v="${v}", "Not_A Brand";v="24"`,
+  return { "User-Agent": UA, accept: "*/*", "accept-language": ACCEPT_LANG, "sec-ch-ua": `"Google Chrome";v="${v}", "Chromium";v="${v}", "Not_A Brand";v="24"`,
     "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"', priority: "u=1, i" };
 }
 // the Chrome every answer is made as: the version whose window chrome-globals.json is taken from
 const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 export async function jsdomBotGuard(UA, page) {
   UA = CHROME_UA;
-  const dom = new JSDOM('<!DOCTYPE html><html lang="ko"><head><title></title></head><body></body></html>',
+  const dom = new JSDOM(`<!DOCTYPE html><html lang="${HL}"><head><title></title></head><body></body></html>`,
     { url: "https://www.youtube.com/", referrer: "https://www.youtube.com/", userAgent: UA, pretendToBeVisual: true });
   const { html, R, js } = page || await fetchPage(UA);
   const i = html.indexOf("ytcfg.set({");
@@ -310,7 +321,7 @@ export async function jsdomBotGuard(UA, page) {
   const j = await (await fetch("https://www.youtube.com/youtubei/v1/att/log?prettyPrint=false", { method: "POST",
     headers: { ...chromeHeaders(UA), "Content-Type": "application/json", Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/",
       "X-Goog-Visitor-Id": vd, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": ver, "sec-fetch-dest": "empty", "sec-fetch-mode": "same-origin", "sec-fetch-site": "same-origin" },
-    body: JSON.stringify({ context: { client: { hl: "ko", gl: "KR", visitorData: vd, userAgent: UA, clientName: "WEB", clientVersion: ver, platform: "DESKTOP" } },
+    body: JSON.stringify({ context: { client: { hl: HL, gl: GL, visitorData: vd, userAgent: UA, clientName: "WEB", clientVersion: ver, platform: "DESKTOP" } },
       challenge, engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", webResponse: resp, returnIntegrityToken: true }) })).json();
   const t = j.integrityToken;
   if (!t || !t.integrityToken) throw new Error("no integrity token from att/log");
