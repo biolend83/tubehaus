@@ -230,8 +230,12 @@ object YouTube {
         // now and then the answer is for another video (yt-dlp checks this too): the next client is asked instead
         vd.at("videoId").str?.let { if (it != id) throw YtError("The answer was for another video", YtError.Kind.UNAVAILABLE) }
         val sd = d.at("streamingData")
-        val formats = sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.filter { !it.drc }
         val hls = sd.at("hlsManifestUrl").str
+        // an ended live stream YouTube hasn't finished processing (isPostLiveDvr): its formats are live segments
+        // without an index, which the DASH manifest can't use; its HLS playlist is whole (it ends), so play that (#454)
+        val postLive = vd.at("isPostLiveDvr").bool && hls != null
+        val formats = if (postLive) emptyList()
+            else sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.filter { !it.drc }
         if (formats.isEmpty() && hls == null) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         val caps = d.at("captions.playerCaptionsTracklistRenderer.captionTracks").arr.mapNotNull { t ->
             val url = t.at("baseUrl").str ?: return@mapNotNull null
