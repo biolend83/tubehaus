@@ -435,9 +435,9 @@ private fun startApp() {
     System.setProperty("sun.awt.noerasebackground", "true")
     // Linux: the desktop's scale (200% on a HiDPI screen), before the window system starts (#195)
     LinuxScale.apply()
-    // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
-    // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
-    if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
+    // Windows: drawn with Direct3D, Skia's own choice there. OpenGL (used before, against a white flash while the
+    // window grew, which the line above already stops) went black in full screen on some laptops' graphics
+    // (Intel, Galaxy Book): the whole screen stayed dark until full screen was left. -Dskiko.renderApi=OPENGL still picks it
     // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
     // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
