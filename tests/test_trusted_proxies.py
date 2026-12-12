@@ -85,12 +85,42 @@ class ComposePassesTheSettings(unittest.TestCase):
         self.assertEqual(service_env("tubehaus").get("HT_PUBLIC_PROXIES"), "${TUBEHAUS_PUBLIC_PROXIES:-}")
 
 
+def flisk_env(app):
+    return json.loads((ROOT / "services" / "tubehaus" / app / "service.json").read_text(encoding="utf-8"))["env"]
+
+
+class FliskManifestsMatchCompose(unittest.TestCase):
+    # the optional Flisk files mirror docker-compose.yml: same variables
+    def test_caddy(self):
+        self.assertEqual(flisk_env("caddy").get("TUBEHAUS_TRUSTED_PROXIES"), "${TUBEHAUS_TRUSTED_PROXIES:-}")
+
+    def test_server(self):
+        self.assertEqual(flisk_env("tubehaus").get("HT_PUBLIC_PROXIES"), "${TUBEHAUS_PUBLIC_PROXIES:-}")
+
+
+def readme_proxy_part():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    start = text.index("**Tell TubeHaus's Caddy to trust your proxy**")
+    return text[start:text.index("\n### ", start)]
+
+
 class Documented(unittest.TestCase):
     def test_env_example_and_readme_and_image(self):
         for f in (".env.example", "README.md", "Dockerfile.web"):
             self.assertIn("TUBEHAUS_TRUSTED_PROXIES", (ROOT / f).read_text(encoding="utf-8"), f)
         for f in (".env.example", "README.md"):
             self.assertIn("TUBEHAUS_PUBLIC_PROXIES", (ROOT / f).read_text(encoding="utf-8"), f)
+
+    def test_public_proxy_count_says_when_it_is_safe(self):
+        # counting public hops lets the address before them through, so it is only safe when nobody can reach your
+        # proxy except through those hops (ServerReadsTheChain.test_counted_hop_that_can_be_skipped_lets_a_typed_address_in)
+        part = readme_proxy_part()
+        self.assertIn("firewall", part)
+        self.assertIn("firewall", (ROOT / ".env.example").read_text(encoding="utf-8"))
+
+    def test_public_proxy_count_includes_your_own_public_proxy(self):
+        # ServerReadsTheChain.test_own_proxy_with_a_public_address_counts
+        self.assertRegex(readme_proxy_part(), r"(?i)your own proxy[^.]*public address[^.]*counts")
 
 
 def caddy_bin():
@@ -165,6 +195,16 @@ class ServerReadsTheChain(unittest.TestCase):
         xff = "9.9.9.9, 104.16.0.1, 172.18.0.9"      # visitor, Cloudflare's edge, the front proxy
         self.assertEqual(self.ip(xff), "104.16.0.1")                     # without it: everyone is one Cloudflare edge
         self.assertEqual(self.ip(xff, public_proxies=1), "9.9.9.9")
+
+    def test_own_proxy_with_a_public_address_counts(self):
+        xff = "9.9.9.9, 8.8.4.4"                          # visitor, then your own proxy on a public address
+        self.assertEqual(self.ip(xff), "8.8.4.4")
+        self.assertEqual(self.ip(xff, public_proxies=1), "9.9.9.9")
+
+    def test_counted_hop_that_can_be_skipped_lets_a_typed_address_in(self):
+        # Cloudflare counted, but the visitor 9.9.9.9 reaches your proxy directly and types 1.2.3.4: the count skips
+        # the visitor's own address and believes the typed one. Hence: only with a firewall that forces Cloudflare.
+        self.assertEqual(self.ip("1.2.3.4, 9.9.9.9, 172.18.0.9", public_proxies=1), "1.2.3.4")
 
 
 if __name__ == "__main__":
