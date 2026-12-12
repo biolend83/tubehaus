@@ -40,7 +40,7 @@ const val CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537
 
 object Clients {
     val WEB = Client(
-        "WEB", "2.20260708.00.00", 1,
+        "WEB", "2.20261210.10.00", 1,
         CHROME_UA,
     )
     val VISIONOS = Client(
@@ -108,6 +108,9 @@ object InnerTube {
     /** interface language and content region of the requests; set from the app settings */
     @Volatile var hl = "en"
     @Volatile var gl = "US"
+    /** the device's time zone ("Asia/Seoul") and its offset from UTC in minutes, sent like the web site does */
+    @Volatile var timeZone = "UTC"
+    @Volatile var utcOffset = 0
 
     /** the content regions YouTube serves (its Location menu); any other gl, e.g. MM, gets empty pages */
     val REGIONS = ("AE AM AR AT AU AZ BA BD BE BG BH BO BR BY CA CH CL CO CR CY CZ DE DK DO DZ EC EE EG ES FI FR GB GE GH GR GT " +
@@ -180,7 +183,12 @@ object InnerTube {
         put("Referer", "https://${c.host}/")
         put("Accept-Language", hl)
         if (visitor != null) put("X-Goog-Visitor-Id", visitor)
-        if (c.userAgent == CHROME_UA) { put("X-Browser-Channel", "stable"); put("X-Browser-Year", "2026") }
+        if (c.userAgent == CHROME_UA) {
+            put("X-Browser-Channel", "stable"); put("X-Browser-Year", "2026")
+            put("X-YouTube-Device", "cbr=Chrome&cbrver=160.0.0.0&ceng=WebKit&cengver=537.36&cos=Windows&cosver=10.0&cplatform=DESKTOP")
+            put("X-YouTube-Time-Zone", timeZone); put("X-YouTube-Utc-Offset", utcOffset.toString())
+        }
+        if (c === Clients.WEB) { put("X-YouTube-Page-Cl", "1041723927"); put("X-YouTube-Page-Label", "youtube.desktop.web_20261210_10_RC00") }
     }
 
     private fun context(c: Client, visitor: String?): JsonObject = buildJsonObject {

@@ -132,6 +132,7 @@ fun App(app: AppState) {
     Sym.apple = app.platform.name == "ios"
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
+    InnerTube.timeZone = Sys.timeZone(); InnerTube.utcOffset = Sys.utcOffsetMinutes()
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     // Hide AI-made channels: AiSList's lists, from the kept copy, fetched again once a day
     LaunchedEffect(settings.aiSlop) {
