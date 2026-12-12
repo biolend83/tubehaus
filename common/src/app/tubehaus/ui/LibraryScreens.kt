@@ -394,7 +394,7 @@ fun LibraryScreen(app: AppState) {
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(196.dp).tvClickable { app.watch(v) }) {
+                    Column(Modifier.arrive(m.id, lib.hist.indexOf(m), Arrivals.of("lib-hist")).width(196.dp).tvClickable { app.watch(v) }) {
                         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
                         Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -461,7 +461,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(if (app.desk) 250.dp else 168.dp).clip(Round(14.dp)).clickable { app.watch(v) }) {
+                    Column(Modifier.arrive(m.id, lib.hist.indexOf(m), Arrivals.of("lib-hist2")).width(if (app.desk) 250.dp else 168.dp).clip(Round(14.dp)).clickable { app.watch(v) }) {
                         if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 14)
                         Text(v.title, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -479,7 +479,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lists, key = { it.first }) { (id, title, items) ->
-                    PlaylistTile(app, id, title, items, Modifier.width(if (app.desk) 250.dp else 168.dp))
+                    PlaylistTile(app, id, title, items, Modifier.arrive(id, lists.indexOfFirst { it.first == id }, Arrivals.of("lib-lists")).width(if (app.desk) 250.dp else 168.dp))
                 }
                 item(key = "new") {
                     Column(Modifier.width(if (app.desk) 250.dp else 168.dp).clip(Round(14.dp)).clickable { newPlaylist() }) {
@@ -536,7 +536,7 @@ fun PlaylistsScreen(app: AppState) {
         }
         items(lists.size, key = { lists[it].first }) { i ->
             val (id, title, items) = lists[i]
-            PlaylistTile(app, id, title, items, Modifier.fillMaxWidth())
+            PlaylistTile(app, id, title, items, Modifier.arrive(id, i, Arrivals.of("all-lists")).fillMaxWidth())
         }
     }
     if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }

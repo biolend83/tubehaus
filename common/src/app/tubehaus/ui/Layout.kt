@@ -295,7 +295,7 @@ fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     val a = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
         if (order in 1..11) delay(order * 30L)
-        a.animateTo(1f, tween(500, easing = Motion.out))
+        a.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 260f))
     }
     return graphicsLayer {
         alpha = a.value

@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -311,11 +312,11 @@ fun NotificationsScreen(app: AppState) {
                 else -> {
                     if (fresh.isNotEmpty()) {
                         item(key = "h:new") { NotifHeading(tr("New")) }
-                        items(fresh, key = { "n:" + it.id }) { v -> NotifRow(v, app, unread = true) }
+                        itemsIndexed(fresh, key = { _, it -> "n:" + it.id }) { i, v -> Box(Modifier.arrive(v.id, i, Arrivals.of("notif"))) { NotifRow(v, app, unread = true) } }
                     }
                     if (older.isNotEmpty()) {
                         item(key = "h:old") { NotifHeading(tr("Earlier")) }
-                        items(older, key = { "o:" + it.id }) { v -> NotifRow(v, app, unread = false) }
+                        itemsIndexed(older, key = { _, it -> "o:" + it.id }) { i, v -> Box(Modifier.arrive(v.id, i + fresh.size, Arrivals.of("notif"))) { NotifRow(v, app, unread = false) } }
                     }
                 }
             }

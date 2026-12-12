@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 
@@ -308,7 +309,7 @@ private fun ShelfRow(app: AppState, s: Shelf, openTab: (String) -> Unit) {
             }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(s.items.distinctBy { it.id }, key = { it.id }) { Tile(app, it, videos) }
+            itemsIndexed(s.items.distinctBy { it.id }, key = { _, it -> it.id }) { i, it -> Box(Modifier.arrive(it.id, i, Arrivals.of("ch-shelf"))) { Tile(app, it, videos) } }
         }
     }
 }
@@ -363,7 +364,7 @@ private fun ChannelPosts(app: AppState, id: String, tab: String?, load: suspend 
     LazyColumn(Modifier.fillMaxSize(), state) {
         item { header() }
         // each post once: a pinned post comes back in the next page, and two equal keys close the app
-        items(pager.items.distinctBy { it.id }, key = { it.id }) { p -> Narrow { PostCard(app, p) } }
+        itemsIndexed(pager.items.distinctBy { it.id }, key = { _, it -> it.id }) { i, p -> Box(Modifier.arrive(p.id, i, Arrivals.of("posts"))) { Narrow { PostCard(app, p) } } }
         if (pager.loading) item { Busy() }
         if (pager.items.isEmpty() && !pager.loading && pager.started) item {
             if (pager.error != null) Problem(pager.error!!) { scope.launch { pager.load() } } else Empty(tr("Nothing here"))

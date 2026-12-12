@@ -393,7 +393,7 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
         modifier = Modifier.padding(bottom = 22.dp)) {
         items(list, key = { it.id }) { v ->
             val shape = Round(12.dp)
-            Box(Modifier.width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
+            Box(Modifier.arrive(v.id, list.indexOf(v), Arrivals.of("shorts-rail")).width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
                 Img(v.thumb, Modifier.fillMaxSize())
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC000000))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
@@ -512,7 +512,7 @@ private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: an
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(videos, key = { it.id }) { v ->
-            Column(Modifier.width(cardW).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
+            Column(Modifier.arrive(v.id, videos.indexOf(v), Arrivals.of("rail")).width(cardW).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
                 Thumb(v, app, Modifier.fillMaxWidth(), rounded = 20)
                 Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))

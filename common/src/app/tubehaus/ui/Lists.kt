@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
@@ -77,20 +78,31 @@ fun Busy(modifier: Modifier = Modifier) {
 fun Problem(msg: String, retry: (() -> Unit)? = null) {
     // a calm card, not a line of grey text: what happened, in words, and the way out right under it
     val c = MaterialTheme.colorScheme
+    // the card comes in on a spring; the button turns its arrow round once while it asks again
+    val inn = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { inn.animateTo(1f, androidx.compose.animation.core.spring(0.7f, 320f)) }
+    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var tries by remember { mutableStateOf(0) }
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(Round(28.dp)).background(c.surfaceContainer).padding(horizontal = 24.dp, vertical = 28.dp),
+            Modifier.graphicsLayer { alpha = inn.value; val k = 0.92f + 0.08f * inn.value; scaleX = k; scaleY = k }.shake(tries)
+                .widthIn(max = 420.dp).fillMaxWidth().clip(Round(28.dp)).background(c.surfaceContainer).padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(64.dp).clip(CircleShape).background(c.errorContainer), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(64.dp).breathe(0.75f, 1600).clip(CircleShape).background(c.errorContainer), contentAlignment = Alignment.Center) {
                 Icon(Sym.Info.outline, null, Modifier.size(32.dp), tint = c.onErrorContainer)
             }
             Text(tr("Couldn't load this"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
             Text(msg, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center,
                 maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-            if (retry != null) Button(onClick = retry, modifier = Modifier.padding(top = 20.dp).height(48.dp), shape = CircleShape) {
-                Icon(Sym.Refresh.fill, null, Modifier.size(20.dp))
+            if (retry != null) Button(onClick = {
+                tries++
+                scope.launch { spin.snapTo(0f); spin.animateTo(360f, androidx.compose.animation.core.spring(0.8f, 200f)) }
+                retry()
+            }, modifier = Modifier.padding(top = 20.dp).height(48.dp), shape = CircleShape) {
+                Icon(Sym.Refresh.fill, null, Modifier.size(20.dp).graphicsLayer { rotationZ = spin.value })
                 Text(tr("Try again"), Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
             }
         }

@@ -369,7 +369,7 @@ private fun SearchShorts(app: AppState, list: List<Video>) {
             items(list, key = { it.id }) { v ->
                 val shape = Round(14.dp)
                 androidx.compose.foundation.layout.Box(
-                    Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
+                    Modifier.arrive(v.id, list.indexOf(v), Arrivals.of("search-shorts")).width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
                 ) {
                     Img(v.thumb, Modifier.fillMaxSize())
                     androidx.compose.foundation.layout.Box(Modifier.matchParentSize().background(

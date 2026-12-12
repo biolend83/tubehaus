@@ -731,7 +731,8 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     // YouTube's count; where the channel hides it, the estimate
                     val n = pb.details?.likesText?.takeIf { !calm && it.any(Char::isDigit) }
                         ?: votes?.likes?.takeIf { showVotes && it > 0 }?.let(::compact) ?: pb.details?.likesText?.takeIf { !calm } ?: ""
-                    if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
+                    // the count rolls over when your like adds to it, as a counter
+                    if (n.isNotEmpty()) RollingText(n, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background((if (liked) lc.onPrimary else lc.onSecondaryContainer).copy(alpha = 0.3f)))
                 Box(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
