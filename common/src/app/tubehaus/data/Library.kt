@@ -226,6 +226,12 @@ data class Settings(
     val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
     val smartIds: List<String> = emptyList(),
+    /** the subscriptions whose new videos it keeps (empty: all of them) */
+    val smartChannels: List<String> = emptyList(),
+    /** only while the device is charging */
+    val smartCharging: Boolean = false,
+    /** the picture height it downloads at */
+    val smartHeight: Int = 720,
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
     val subsHideAll: Boolean = false,
     /** the tab Subscriptions opens on: a group's name, "" = all */

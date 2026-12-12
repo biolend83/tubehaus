@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -275,10 +276,12 @@ private suspend fun smartWanted(app: AppState): List<Video> {
     }
     if (out.size < n && lib.subs.isNotEmpty() && !app.store.settings.value.subsFeedOff) {
         val since = Sys.nowMs() / 1000 - 3 * 86400
+        val picked = app.store.settings.value.smartChannels.toHashSet()
         val feed = runCatching { app.feed.all() }.getOrDefault(app.feed.cached())
         for (v in feed) {
             if (out.size >= n) break
             if (v.live || v.short || v.members || v.id in watched || v.publishedAt < since) continue
+            if (picked.isNotEmpty() && v.channelId !in picked) continue
             if (v.id !in out) out[v.id] = v
         }
     }
@@ -293,6 +296,7 @@ private suspend fun smartWanted(app: AppState): List<Video> {
 suspend fun smartPass(app: AppState) {
     val s = app.store.settings.value
     if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
+    if (s.smartCharging && !app.platform.charging()) return
     val want = smartWanted(app)
     val wantIds = want.mapTo(HashSet()) { it.id }
     val mine = s.smartIds.toMutableList()
@@ -302,7 +306,7 @@ suspend fun smartPass(app: AppState) {
         if (app.offline.has(id)) app.offline.remove(id)
         mine.remove(id)
     }
-    val height = minOf(s.offlineHeight, 720)
+    val height = s.smartHeight
     for (v in want) {
         if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
         app.offline.start(v, height)
@@ -373,8 +377,28 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
                     app.scope.launchSmart(app)
                 }, "$n")
             }
+            Text(tr("Quality"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (h in listOf(360, 480, 720, 1080)) Chip(s.smartHeight == h, {
+                    app.store.settings.update { it.copy(smartHeight = h) }
+                }, "${h}p")
+            }
+            if (lib.subs.isNotEmpty()) {
+                var picking by remember { mutableStateOf(false) }
+                Text(tr("New videos from"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(s.smartChannels.isEmpty(), { app.store.settings.update { it.copy(smartChannels = emptyList()) }; app.scope.launchSmart(app) }, tr("All channels"))
+                    Chip(s.smartChannels.isNotEmpty(), { picking = true },
+                        if (s.smartChannels.isEmpty()) tr("Pick channels") else tr("{n} channels").replace("{n}", "${s.smartChannels.size}"))
+                }
+                if (picking) SmartChannelsDialog(app) { picking = false }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Only while charging"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(s.smartCharging, { on -> app.store.settings.update { it.copy(smartCharging = on) } })
+            }
             val ready = s.smartIds.count { app.offline.has(it) }
-            Text(tr("{n} ready").replace("{n}", "$ready") + " · " + tr("Up to {h}p").replace("{h}", "${minOf(s.offlineHeight, 720)}"),
+            Text(tr("{n} ready").replace("{n}", "$ready") + " · " + tr("Up to {h}p").replace("{h}", "${s.smartHeight}"),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
     }
@@ -581,4 +605,32 @@ internal fun BedtimeRows(start: Int, end: Int, set: (Int, Int) -> Unit) {
             BED_STARTS.map { "$it" to if (it < 0) tr("Off") else tr("From {t}").replace("{t}", hh(it)) }) { c -> set(c.toInt(), end) }
         if (start >= 0) Choice(tr("Until"), hh(end), BED_ENDS.map { "$it" to hh(it) }) { c -> set(start, c.toInt()) }
     }
+}
+
+/** which subscriptions smart downloads keeps new videos from */
+@Composable
+private fun SmartChannelsDialog(app: AppState, close: () -> Unit) {
+    val lib by app.store.lib.state.collectAsState()
+    var chosen by remember { mutableStateOf(app.store.settings.value.smartChannels.toSet()) }
+    val subs = lib.subs.entries.sortedBy { it.value.name.lowercase() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        title = { Text(tr("New videos from")) },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(subs.size) { i ->
+                    val (id, sub) = subs[i]
+                    Row(Modifier.fillMaxWidth().clickable { chosen = if (id in chosen) chosen - id else chosen + id }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(id in chosen, null)
+                        Text(sub.name.ifEmpty { id }, Modifier.padding(start = 8.dp), maxLines = 1)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton({
+            app.store.settings.update { it.copy(smartChannels = chosen.toList()) }; app.scope.launchSmart(app); close()
+        }) { Text(tr("Save")) } },
+        dismissButton = { androidx.compose.material3.TextButton(close) { Text(tr("Cancel")) } },
+    )
 }
