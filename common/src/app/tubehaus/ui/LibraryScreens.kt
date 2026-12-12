@@ -452,9 +452,9 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { app.watch(v) }) {
-                        if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
-                        Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    Column(Modifier.width(if (app.desk) 250.dp else 168.dp).clip(Round(14.dp)).clickable { app.watch(v) }) {
+                        if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 14)
+                        Text(v.title, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -470,11 +470,11 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lists, key = { it.first }) { (id, title, items) ->
-                    PlaylistTile(app, id, title, items, Modifier.width(if (app.desk) 250.dp else 160.dp))
+                    PlaylistTile(app, id, title, items, Modifier.width(if (app.desk) 250.dp else 168.dp))
                 }
                 item(key = "new") {
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { newPlaylist() }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(Round(8.dp))
+                    Column(Modifier.width(if (app.desk) 250.dp else 168.dp).clip(Round(14.dp)).clickable { newPlaylist() }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(Round(14.dp))
                             .background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                             Icon(Sym.Add.outline, null, Modifier.size(32.dp))
                         }
@@ -486,11 +486,13 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
         item { Spacer(Modifier.height(12.dp)) }
         // the rest as a plain list, as YouTube's
         item {
+          Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Round(24.dp)).background(c.surfaceContainer).padding(vertical = 6.dp)) {
             if (app.platform.canDownload) YouRow(Sym.DownloadForOffline.outline, tr("Downloads"), downloads) { app.go(Screen.Downloads) }
             YouRow(Sym.BarChart.outline, tr("Recap"), monthName(Sys.today().take(7))) { app.go(Screen.Stats) }
             YouRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
             YouRow(Sym.Bolt.outline, tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
             YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+          }
         }
     }
 }
@@ -536,12 +538,12 @@ fun PlaylistsScreen(app: AppState) {
 private fun PlaylistTile(app: AppState, id: String, title: String, items: List<app.tubehaus.data.Meta>, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     val hide = app.store.settings.value.hideThumbs
-    Column(modifier.clip(Round(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+    Column(modifier.clip(Round(14.dp)).clickable { app.go(Screen.Local(id)) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             // the stack behind, as YouTube draws a playlist
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
                 .clip(Round(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
-            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(Round(8.dp)).background(c.surfaceContainerHigh)) {
+            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(Round(14.dp)).background(c.surfaceContainerHigh)) {
                 val first = items.firstOrNull()
                 if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
                 else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
@@ -554,7 +556,7 @@ private fun PlaylistTile(app: AppState, id: String, title: String, items: List<a
                 }
             }
         }
-        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Text(tr("Private") + " · " + tr("Playlist"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
     }
 }
@@ -573,12 +575,17 @@ private fun YouShelf(title: String, action: String = tr("View all"), onAll: () -
 
 @Composable
 private fun YouRow(icon: ImageVector, label: String, sub: String = "", onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(24.dp))
-        Column(Modifier.weight(1f).padding(start = 24.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // each in a soft coloured circle, the label bold, a chevron at the end: the rows of one card
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = c.onSecondaryContainer)
         }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Sym.ChevronRight.outline, null, Modifier.size(22.dp), tint = c.onSurfaceVariant)
     }
 }
 
