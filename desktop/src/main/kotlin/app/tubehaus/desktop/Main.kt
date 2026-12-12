@@ -484,10 +484,11 @@ private fun startApp() {
     application {
         val s0 = state.store.settings.value
         val ws = rememberWindowState(
-            // the first start: firstSize; afterwards the size it was left at, never below the smallest
+            // the first start: firstSize; afterwards the size it was left at, never below the smallest, and never
+            // bigger than this screen (left on a larger monitor, it hung off the edge and over the taskbar)
             // left maximized: it opens over the whole screen at once, not small first and then growing
             size = if (s0.winMax) maxArea.let { DpSize(it.width.dp, it.height.dp) }
-                else if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
+                else if (s0.winW >= 400 && s0.winH >= 300) fitted(maxOf(s0.winW, MIN_W), maxOf(s0.winH, MIN_H)).let { DpSize(it.width.dp, it.height.dp) } else DpSize(firstSize.width.dp, firstSize.height.dp),
             position = if (s0.winMax) maxArea.let { WindowPosition(it.x.dp, it.y.dp) } else WindowPosition.PlatformDefault,
             placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
         )
