@@ -378,9 +378,10 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         return false
     }
 
-    fun setFull(on: Boolean) {
+    /** [portrait]: stay upright whatever the video's shape (pulled down on the watch page) */
+    fun setFull(on: Boolean, portrait: Boolean = false) {
         fullscreen = on
-        if (on) platform.fullscreenPortrait(playback.stream?.video?.maxByOrNull { it.height }?.let { it.height > it.width } == true)
+        if (on) platform.fullscreenPortrait(portrait || playback.stream?.video?.maxByOrNull { it.height }?.let { it.height > it.width } == true)
         platform.setFullscreen(on)
     }
 
