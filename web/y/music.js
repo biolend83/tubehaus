@@ -48,7 +48,7 @@ const liked = (id) => store.get("likes").some((x) => x.id === id);
 function toggleLike(s) {
   if (!s) return;
   if (liked(s.id)) { store.drop("likes", s.id); toast($t("좋아요를 취소했어요")); }
-  else { store.push("likes", slim(s), 500); toast($t("좋아요 표시한 곡에 추가했어요")); }
+  else { store.push("likes", slim(s), 5000); toast($t("좋아요 표시한 곡에 추가했어요")); }
   paint();
 }
 
@@ -987,7 +987,7 @@ export async function musicAlbum(page, m, alive) {
   drawAll();
   all?.addEventListener("click", () => {
     if (allLiked()) { for (const s of a.songs) store.drop("likes", s.id); toast($t("좋아요를 취소했어요")); }
-    else { for (const s of [...a.songs].reverse()) if (!liked(s.id)) store.push("likes", slim(s), 500); toast($t("좋아요 표시한 곡에 추가했어요")); }
+    else { for (const s of [...a.songs].reverse()) if (!liked(s.id)) store.push("likes", slim(s), 5000); toast($t("좋아요 표시한 곡에 추가했어요")); }
     drawAll(); paint();
   });
   marked(page);
