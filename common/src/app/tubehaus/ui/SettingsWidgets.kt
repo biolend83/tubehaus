@@ -57,15 +57,17 @@ internal fun Group(t: String) {
 @Composable
 private fun Words(title: String, sub: String, modifier: Modifier) {
     Column(modifier) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         if (sub.isNotEmpty()) Text(sub, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
 @Composable
 internal fun SItem(title: String, sub: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-        Words(title, sub, Modifier.fillMaxWidth())
+    // a row that opens something: the arrow at the end says so
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Words(title, sub, Modifier.weight(1f))
+        if (!LocalPlatform.current.tv) Icon(Sym.ChevronRight.outline, null, Modifier.padding(start = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
