@@ -209,7 +209,7 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
             },
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
             contentPadding = PaddingValues(start = if (withBell) 12.dp else 18.dp, end = if (withBell) 10.dp else 18.dp),
-            modifier = Modifier.height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+            modifier = Modifier.burst(subbed, c.primary, count = 12, reach = 1.6f).height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
         ) {
             if (withBell) Icon(if (muted) Sym.Notifications.outline else Sym.Notifications.fill, null, Modifier.padding(end = 6.dp).size(18.dp))
             Text(tr(if (subbed) "Subscribed" else "Subscribe"), fontSize = 14.sp, fontWeight = FontWeight.Bold)

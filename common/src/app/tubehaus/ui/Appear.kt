@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -134,3 +135,44 @@ object Arrivals {
         while (sets.size > 40) sets.remove(sets.keys.first())
     }
 }
+
+/**
+ * A little burst each time [trigger] turns true: dots fly out round the thing and fade (a like, a
+ * subscribe, something saved). Drawn over it, outside its bounds; nothing is laid out.
+ */
+fun Modifier.burst(trigger: Boolean, color: Color, count: Int = 10, reach: Float = 1.0f): Modifier = composed {
+    val t = remember { Animatable(1f) }
+    val tv = LocalPlatform.current.tv
+    var was by remember { mutableStateOf(trigger) }
+    // each burst turns the dots a different way, so two in a row don't look the same
+    var turn by remember { mutableStateOf(0f) }
+    LaunchedEffect(trigger) {
+        if (trigger && !was && !tv) {
+            turn = (turn + 37f) % 360f
+            t.snapTo(0f); t.animateTo(1f, tween(620, easing = Motion.out))
+        }
+        was = trigger
+    }
+    this.drawWithContent {
+        drawContent()
+        val k = t.value
+        if (k >= 1f) return@drawWithContent
+        val cx = size.width / 2; val cy = size.height / 2
+        val r0 = minOf(size.width, size.height) * 0.45f
+        val r1 = r0 + 22.dp.toPx() * reach
+        for (i in 0 until count) {
+            val a = Math.toRadians((turn + i * 360.0 / count))
+            val r = r0 + (r1 - r0) * k
+            val big = if (i % 2 == 0) 3.2f else 2.2f
+            drawCircle(
+                color.copy(alpha = (1f - k).coerceIn(0f, 1f)),
+                radius = big.dp.toPx() * (1f - 0.6f * k),
+                center = androidx.compose.ui.geometry.Offset(cx + (kotlin.math.cos(a) * r).toFloat(), cy + (kotlin.math.sin(a) * r).toFloat()),
+            )
+        }
+        // and a ring that widens and thins out
+        drawCircle(color.copy(alpha = 0.5f * (1f - k)), radius = r0 + (r1 - r0) * 0.7f * k,
+            center = androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke((2.5f * (1f - k)).dp.toPx()))
+    }
+}
+

@@ -759,8 +759,14 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
             },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
-                tint = if (sel) (if (m3) c.onSecondaryContainer else c.onPrimaryContainer) else c.onSurfaceVariant)
+            // the outline fills in as the tab is chosen (a quick cross-fade, the filled one growing in), not a swap
+            val tint by androidx.compose.animation.animateColorAsState(if (sel) (if (m3) c.onSecondaryContainer else c.onPrimaryContainer) else c.onSurfaceVariant, tween(Motion.MEDIUM), label = "tint")
+            androidx.compose.animation.AnimatedContent(sel, transitionSpec = {
+                (fadeIn(tween(Motion.MEDIUM)) + scaleIn(spring(0.5f, Spring.StiffnessMedium), initialScale = if (targetState) 0.7f else 1f))
+                    .togetherWith(fadeOut(tween(Motion.SHORT)))
+            }, label = "tabIcon") { on ->
+                Icon(if (on) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip }, tint = tint)
+            }
         }
         Text(t.label, fontSize = if (apple) 10.sp else if (m3) 12.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else if (m3) 4.dp else 3.dp, start = 2.dp, end = 2.dp))

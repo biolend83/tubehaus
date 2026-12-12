@@ -719,7 +719,8 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     }
     LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (has("likes")) item {
-          Box(Modifier.clip(Round(22.dp))) {
+          // a like sends a small burst out round the pill
+          Box(Modifier.burst(liked, MaterialTheme.colorScheme.primary, count = 12, reach = 1.4f).clip(Round(22.dp))) {
             val lc = MaterialTheme.colorScheme
             Row(Modifier.height(44.dp).background(if (liked) lc.primary else lc.secondaryContainer),
                 verticalAlignment = Alignment.CenterVertically) {

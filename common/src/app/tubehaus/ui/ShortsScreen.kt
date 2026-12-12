@@ -496,7 +496,7 @@ private fun RoundAction(icon: ImageVector, label: String, count: String? = null,
     }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = { haptic.performHapticFeedback(if (on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn); onClick() }, modifier = Modifier.size(48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.background(Color(0x33000000), CircleShape)) {
+        IconButton(onClick = { haptic.performHapticFeedback(if (on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn); onClick() }, modifier = Modifier.size(48.dp).burst(on, Color.White, reach = 0.9f).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.background(Color(0x33000000), CircleShape)) {
             Icon(icon, label, tint = Color.White, modifier = Modifier.size(28.dp))
         }
         Text(count ?: label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
