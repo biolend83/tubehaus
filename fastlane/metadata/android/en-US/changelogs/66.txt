@@ -1,0 +1,8 @@
+- Moments from comments on the seek bar; chapters from a comment
+- Fit my time for lists; when a channel usually uploads
+- Switch accounts from the top bar on phones
+- Italian; subscription groups and TV mode on computers
+- Playlists past 100 videos; ended live streams play
+- Windows: no black full screen; auto-hiding taskbar
+- Translated captions from YouTube when possible
+- Steadier: fewer crashes, network retries, error log
