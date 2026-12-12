@@ -285,7 +285,8 @@ class IosPlayer : VideoPlayer {
         audioPicked = false
         startAt = o.startMs
         st.value = PlayerState(videoId = s.id, buffering = true, positionMs = o.startMs, durationMs = s.lengthSec * 1000L,
-            speed = o.speed, captions = o.captions)
+            speed = o.speed, captions = o.captions,
+            audioTracks = s.audio.mapNotNull { f -> f.audioLang?.let { it to (f.audioTrackName ?: it) } }.distinctBy { it.first })
         if (o.autoplay) av.playImmediatelyAtRate(o.speed) else av.pause()
         // the qualities on offer, from the HLS master list
         heightsJob?.cancel()
@@ -308,6 +309,18 @@ class IosPlayer : VideoPlayer {
         val pick = lang?.let { l -> options.firstOrNull { it.extendedLanguageTag?.substringBefore('-')?.lowercase() == l } }
             ?: group.defaultOption ?: return
         item.selectMediaOption(pick, inMediaSelectionGroup = group)
+        st.update { it.copy(audioTrack = lang ?: pick.extendedLanguageTag) }
+    }
+
+    /** switch to one of the video's audio tracks (#355); AVPlayer swaps the sound and keeps the picture */
+    override fun setAudioTrack(lang: String) {
+        val item = av.currentItem ?: return
+        val group = item.asset.mediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicAudible) ?: return
+        val key = lang.substringBefore('-').lowercase()
+        val pick = group.options.filterIsInstance<AVMediaSelectionOption>()
+            .firstOrNull { it.extendedLanguageTag?.substringBefore('-')?.lowercase() == key } ?: return
+        item.selectMediaOption(pick, inMediaSelectionGroup = group)
+        st.update { it.copy(audioTrack = lang) }
     }
 
     /** the highest quality AVPlayer may pick; 0 = no limit (it adapts to the connection) */
