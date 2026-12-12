@@ -402,7 +402,7 @@ internal fun Shell(app: AppState) {
     val navScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -6f) navShown = false else if (available.y > 6f) navShown = true
+                // the bottom bar stays put: never hidden by scrolling
                 return Offset.Zero
             }
         }
