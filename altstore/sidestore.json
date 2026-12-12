@@ -37,12 +37,21 @@
       },
       "versions": [
         {
-          "version": "2.7.0",
-          "buildVersion": "64",
-          "date": "2026-12-06T15:00:55+00:00",
-          "localizedDescription": "2.7.0: custom feeds, Ask in search, sync phrase, pitch and fit modes, music playlists, and many fixes.",
-          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa",
-          "size": 24801196,
+          "version": "2.9.0",
+          "buildVersion": "66",
+          "date": "2026-12-12T06:45:16+00:00",
+          "localizedDescription": "2.9.0: moments from comments, chapters from a comment, Fit my time, Italian, Windows full screen fixes, and many fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-ipad.ipa",
+          "size": 25493265,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "2.8.0",
+          "buildVersion": "65",
+          "date": "2026-12-10T16:14:49+00:00",
+          "localizedDescription": "2.8.0: Ask AI about a video, play through your server, incognito, Takeout folder import, fit to screen, and many fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.8.0/TubeHaus-2.8.0-ipad.ipa",
+          "size": 25343594,
           "minOSVersion": "16.0"
         },
         {
@@ -374,11 +383,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "2.7.0",
-      "versionDate": "2026-12-06T15:00:55+00:00",
-      "versionDescription": "2.7.0: custom feeds, Ask in search, sync phrase, pitch and fit modes, music playlists, and many fixes.",
-      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa",
-      "size": 24801196
+      "version": "2.9.0",
+      "versionDate": "2026-12-12T06:45:16+00:00",
+      "versionDescription": "2.9.0: moments from comments, chapters from a comment, Fit my time, Italian, Windows full screen fixes, and many fixes.",
+      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-ipad.ipa",
+      "size": 25493265
     }
   ],
   "news": [],
