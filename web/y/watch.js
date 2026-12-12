@@ -1,7 +1,7 @@
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
-import { loadPlaylist } from "./pages.js";
+import { loadPlaylist, plFill, plTotal } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
 import { recOn, recTick, recDoneOnHide } from "./homerec.js";
@@ -10,7 +10,8 @@ import { videoAspect } from "./video-aspect.js";
 const W = {
   id: null, info: null, v: null,        // now playing
   vote: "",                             // its like / dislike: "likes" | "dislikes" | ""
-  pl: null, plIndex: 0,                 // playlist context
+  pl: null, plIndex: 0, plWait: false,  // playlist context (plWait, plLink, plSeq, plEnded: placeInList)
+  plLink: 0, plSeq: 0, plEnded: null,
   related: [],
   lists: [], relMore: null, relSeq: 0,  // mixes, albums and playlists beside the related videos; the token of their next page
   sentMeta: false,
@@ -90,6 +91,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && rec
 
 // ---------------------------------------------------------------- next / previous
 function nextItem() {
+  if (W.plWait) return null;    // not yet found in its list (placeInList): which one comes next isn't known yet
   let at = W.plIndex;
   if (W.pl?.id === "QUEUE") {   // "Play next" or "Add to queue" may have changed the queue while this video played
     W.pl.videos = queue.get().map(normVideo);
@@ -118,7 +120,7 @@ function nextItem() {
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
 function prevItem() {
-  if (W.pl && W.plIndex > 0) { const i = W.plIndex - 1; return `/watch?v=${W.pl.videos[i].id}&list=${encodeURIComponent(W.pl.id)}&index=${i + 1}`; }
+  if (W.pl && W.plIndex > 0 && !W.plWait) { const i = W.plIndex - 1; return `/watch?v=${W.pl.videos[i].id}&list=${encodeURIComponent(W.pl.id)}&index=${i + 1}`; }
   return null;
 }
 player.on.next = () => { const n = nextItem(); if (n) goWatch(n.href); };
@@ -131,6 +133,8 @@ player.on.ended = () => {
   W.watchedSession.add(W.id);
   saveProgress(true);
   flushRecSig();
+  // its place in the list not found yet, or the next one's page still coming: on to it when it's there (placeInList)
+  if (W.plWait || (W.pl?.more && W.pl.next && !nextItem())) { W.plEnded = W.id; return; }
   const n = nextItem();
   if (!n) return;
   const inList = !!W.pl || (queue.get().length && queue.get().some((x) => x.id === W.id));
@@ -198,7 +202,7 @@ export function dockMini() {
   player.root.classList.remove("theater");
   m.querySelector(".mp-video").append(player.root);
   m.querySelector(".mp-t").textContent = W.info?.title || "";
-  m.querySelector(".mp-a").textContent = W.pl ? `${W.pl.title} • ${W.plIndex + 1}/${W.pl.videos.length}` : W.info?.author || "";
+  m.querySelector(".mp-a").textContent = W.pl ? plLine(W.pl) : W.info?.author || "";
   m.classList.add("show");
   player.setIcons();
   syncMiniBtns();
@@ -213,7 +217,7 @@ player.video.addEventListener("pause", syncMiniBtns);
 export function expandMini() {
   if (!W.id) return;
   const t = Math.floor(player.video.currentTime);
-  const plq = W.pl ? `&list=${encodeURIComponent(W.pl.id)}&index=${W.plIndex + 1}` : "";
+  const plq = W.pl ? `&list=${encodeURIComponent(W.pl.id)}&index=${(W.plWait ? W.plLink : W.plIndex) + 1}` : "";
   navigate(`/watch?v=${W.id}${plq}`);
 }
 export function stopPlayer() {
@@ -286,6 +290,7 @@ export async function watch(page, m, alive) {
     saveProgress(true);
     flushRecSig();
     W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false;
+    W.plSeq++; W.plWait = false; W.plEnded = null;   // the last one's list placing (placeInList) no longer counts
     W.sigId = id; W.sigT = 0; W.sigAt = Date.now(); W.sigSent = false; W.sigOn = recOn(state.lib.rec);
     player.next = null; player.hasPrev = false;
     W.vote = ""; player.setVote(null);
@@ -312,8 +317,9 @@ export async function watch(page, m, alive) {
       if (listId && !up && !soon && e.status !== 500 && e.status !== 502) {      // not when the server or YouTube is down
         let pl = null;
         try { pl = listId === "QUEUE" ? { id: "QUEUE", videos: queue.get().map(normVideo) } : await loadPlaylist(listId, seed); } catch { }
+        await placeInList(pl, id, index);   // a long playlist: up to this one and the next
         if (!alive()) return;
-        const at = pl ? pl.videos.findIndex((x) => x.id === id) : -1;
+        const at = pl ? posIn(pl, id, index) : -1;
         const i = (at >= 0 ? at : index) + 1;
         if (pl && i < pl.videos.length) {
           const href = `/watch?v=${pl.videos[i].id}&list=${encodeURIComponent(pl.id)}&index=${i + 1}`;
@@ -342,20 +348,43 @@ export async function watch(page, m, alive) {
   document.title = info.title + " - " + siteName();
 
   // playlist context
-  W.pl = null;
+  W.pl = null; W.plWait = false; W.plSeq++;
+  if (!same || W.plEnded !== id) W.plEnded = null;   // the same one again (the mini player opened): its end still counts
   queue.started(W.v, listId === "QUEUE");
   if (listId) {
     try { W.pl = await loadPlaylist(listId, seed); } catch { }
     if (W.pl) {
-      let i = W.pl.videos.findIndex((x) => x.id === id);
-      if (i < 0) i = Math.min(index, W.pl.videos.length - 1);
-      W.plIndex = Math.max(0, i);
-      // a channel played as a list (#395): its next page, before the end comes
-      if (W.pl.more && W.plIndex >= W.pl.videos.length - 5) W.pl.more().then((added) => {
-        if (!added || !alive()) return;
-        renderPlaylistPanel(page);
-        player.next = nextItem()?.v || null; player.setIcons();
-      }).catch(() => { });
+      const pl = W.pl;
+      let shown = pl.videos.length;
+      const place = () => {
+        const i = posIn(pl, id, index);
+        W.plIndex = Math.max(0, i >= 0 ? i : Math.min(index, pl.videos.length - 1));
+        return i;
+      };
+      // a long playlist (or a channel played as a list, #395): the video may be further in than the pages loaded, and the
+      // next page is wanted before the end comes. The player doesn't wait for those: until the video is found, there's
+      // no "next" or "previous"; then they and the panel follow, in the mini player too
+      W.plWait = place() < 0 && !!pl.more;
+      W.plLink = index;
+      const seq = W.plSeq;
+      placeInList(pl, id, index, () => {
+        if (W.plSeq !== seq || W.pl !== pl || W.id !== id) return;   // another video (or this one again) since
+        const was = W.plIndex, waited = W.plWait;
+        W.plWait = false;
+        place();
+        if (W.plEnded === id) {   // it ended while its place wasn't known: on to the next, as at its end
+          const n = nextItem();
+          if (n) { W.plEnded = null; return goWatch(n.href); }
+        }
+        if (!waited && pl.videos.length === shown && W.plIndex === was) return;
+        shown = pl.videos.length;
+        player.next = nextItem()?.v || null; player.hasPrev = !!prevItem(); player.setIcons();
+        const nx = player.next;
+        if (waited && nx) setTimeout(() => prefetch(nx.id), 5000);
+        if (player.info?.videoId === id) player.mediaSession();
+        if (alive() && !document.documentElement.classList.contains("tv")) renderPlaylistPanel(page);   // none on a TV (below)
+        else if (!alive() && player.mode === "mini") { mini().querySelector(".mp-a").textContent = plLine(pl); syncMiniBtns(); }
+      });
     }
   }
   queue.otherList = !!W.pl && W.pl.id !== "QUEUE";   // a playlist plays its own order: no "Play next" (core.js)
@@ -608,20 +637,44 @@ addEventListener("queuechange", () => {
   if (W.pl?.id === "QUEUE" && $(".w-plpanel")) renderPlaylistPanel(document);
 });
 
+// "12/321" (the playing one's place, "–" before it's found), and the mini player's "list • 12/321"
+const plPos = (pl) => `${W.plWait ? "–" : W.plIndex + 1}/${plTotal(pl)}`;
+const plLine = (pl) => `${pl.title} • ${plPos(pl)}`;
+// where a video is in a list: at the link's index when it's there (a list may have it twice), else where it first is
+const posIn = (pl, id, index) => pl.videos[index]?.id === id ? index : pl.videos.findIndex((x) => x.id === id);
+// a list's pages up to the video playing (by the link's index, else by its id among a YouTube playlist's first 500) and
+// the one after it, then the next page when it's among the last 5 loaded. step(): called when it's found, and at the end
+async function placeInList(pl, id, index, step = () => { }) {
+  if (!pl?.more) return;
+  while (pl.videos.length < index + 2 && await pl.more().catch(() => false));   // up to the link's place, and the one after it
+  if (posIn(pl, id, index) < 0) await pl.ready;
+  const at0 = posIn(pl, id, index);   // found by its id, last on a page: the one after it too
+  if (at0 >= 0) while (pl.videos.length < at0 + 2 && await pl.more().catch(() => false));
+  step();
+  await pl.ready;
+  const at = posIn(pl, id, index);
+  await plFill(pl, (at >= 0 ? at : index) + 6);
+  step();
+}
 function renderPlaylistPanel(page) {
   const box = $(".w-plpanel", page);
   if (!W.pl) { box.innerHTML = ""; return; }
-  const p = W.pl;
+  // drawn again as more of it comes: folded stays folded, and the list stays where it was looked at
+  const p = W.pl, folded = !!box.querySelector(".plp.folded"), was = box.querySelector(".plp-list");
+  const keep = was && box.dataset.ix === String(W.plIndex) ? was.scrollTop : null;
+  box.dataset.ix = W.plWait ? "" : W.plIndex;
+  const cur = W.plWait ? -1 : W.plIndex;   // not found yet (placeInList): none marked
   const loopOn = sessionStorage.getItem("yt.plloop") === p.id, shufOn = sessionStorage.getItem("yt.shuffle") === p.id;
-  box.innerHTML = `<div class="plp">
-    <div class="plp-h"><div><b dir="auto">${esc(p.title)}</b><div class="s">${esc(p.author || "")} - ${W.plIndex + 1}/${p.videos.length}</div></div>
+  box.innerHTML = `<div class="plp${folded ? " folded" : ""}">
+    <div class="plp-h"><div><b dir="auto">${esc(p.title)}</b><div class="s">${esc(p.author || "")} - ${plPos(p)}</div></div>
       <div class="plp-btns"><button class="lp ${loopOn ? "on" : ""}" title="${$t("재생목록 반복")}">${icon("loop")}</button><button class="sf ${shufOn ? "on" : ""}" title="${$t("셔플")}">${icon("shuffle")}</button>
       <button class="cl" title="${$t("접기")}">${icon("expand")}</button></div></div>
-    <div class="plp-list">${p.videos.map((v, i) => `<a class="plp-it ${i === W.plIndex ? "cur" : ""}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
-      <span class="ix">${i === W.plIndex ? icon("play") : i + 1}</span><span class="th"><img loading="lazy" src="${thumb(v.id, "mqdefault")}" alt="">${v.len ? `<span class="dur">${fmtTime(v.len)}</span>` : ""}</span>
+    <div class="plp-list">${p.videos.map((v, i) => `<a class="plp-it ${i === cur ? "cur" : ""}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
+      <span class="ix">${i === cur ? icon("play") : i + 1}</span><span class="th"><img loading="lazy" src="${thumb(v.id, "mqdefault")}" alt="">${v.len ? `<span class="dur">${fmtTime(v.len)}</span>` : ""}</span>
       <span class="tx"><span class="t" dir="auto">${esc(v.title)}</span><span class="s" dir="auto">${esc(v.author)}</span></span></a>`).join("")}</div></div>`;
-  const cur = box.querySelector(".plp-it.cur");
-  if (cur) cur.parentElement.scrollTop = cur.offsetTop - cur.parentElement.offsetTop - 40;
+  const on = box.querySelector(".plp-it.cur");
+  if (keep != null) box.querySelector(".plp-list").scrollTop = keep;
+  else if (on) on.parentElement.scrollTop = on.offsetTop - on.parentElement.offsetTop - 40;
   box.querySelector(".lp").onclick = (e) => { const on = sessionStorage.getItem("yt.plloop") !== p.id; on ? sessionStorage.setItem("yt.plloop", p.id) : sessionStorage.removeItem("yt.plloop"); e.currentTarget.classList.toggle("on", on); player.next = nextItem()?.v || null; player.setIcons(); };
   box.querySelector(".sf").onclick = (e) => { const on = sessionStorage.getItem("yt.shuffle") !== p.id; on ? sessionStorage.setItem("yt.shuffle", p.id) : sessionStorage.removeItem("yt.shuffle"); e.currentTarget.classList.toggle("on", on); };
   box.querySelector(".cl").onclick = () => box.querySelector(".plp").classList.toggle("folded");
@@ -933,7 +986,7 @@ export async function shorts(page, m, alive) {
     prefetchNext(id);
     if (active !== s) return;
     flushRecSig();   // a regular video that played until now
-    W.id = id; W.info = info; W.v = remember([normVideo(info)])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null;
+    W.id = id; W.info = info; W.v = remember([normVideo(info)])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null; W.plWait = false; W.plEnded = null; W.plSeq++;
     player.next = null; player.hasPrev = false;
     await player.load(info, { start: 0 });
     if (!hasPos(id)) ensurePos(id);

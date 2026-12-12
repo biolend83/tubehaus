@@ -3974,6 +3974,78 @@ class Engine(unittest.TestCase):
         self.assertEqual(ts.eng_text_html(d), 'Hi <a href="https://x.com/y">https://x.com/y</a> and <a href="/hashtag/tag">#tag</a>')
 
 
+class PlaylistPages(unittest.TestCase):
+    """?page=2 and on of a playlist. Built like YouTube's answers for a playlist of 321 videos (en/US, 2026-12-11), cut
+    down: the videos' section ends with their "load more", and the section list has one of its own after it."""
+    PL = "PL6fhs6TSspZv0F0YgsG-p7Mn189CU2XKS"
+
+    @staticmethod
+    def video(vid):
+        return {"lockupViewModel": {"contentId": vid, "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                                    "metadata": {"lockupMetadataViewModel": {"title": {"content": "Song " + vid}}}}}
+
+    @staticmethod
+    def cont(tok):
+        return {"continuationItemViewModel": {"trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN", "continuationCommand": {
+            "innertubeCommand": {"continuationCommand": {"token": tok, "request": "CONTINUATION_REQUEST_TYPE_BROWSE"}}}}}
+
+    def first_page(self, more=True):
+        videos = [self.video("a%010d" % i) for i in range(3)] + ([self.cont("VIDEOS-2")] if more else [])
+        return {"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {
+            "contents": [{"itemSectionRenderer": {"contents": videos}}, self.cont("OTHER")]}}}}]}}}
+
+    def setUp(self):
+        self.real_it_call, self.calls = ts.it_call, []
+        ts.eng_pages.clear()
+
+    def tearDown(self):
+        ts.it_call = self.real_it_call
+        ts.eng_pages.clear()
+
+    def answer(self, first):
+        later = {"VIDEOS-2": [self.video("b%010d" % i) for i in range(3)] + [self.cont("VIDEOS-3")],
+                 "VIDEOS-3": [self.video("c%010d" % i) for i in range(2)],
+                 "OTHER": [{"lockupViewModel": {"contentId": "PL" + "o" * 32, "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                                                "metadata": {"lockupMetadataViewModel": {"title": {"content": "Other list"}}}}}]}
+
+        def fake(endpoint, body, **kw):
+            self.calls.append(body.get("continuation") or body.get("browseId"))
+            if "browseId" in body:
+                return first
+            return {"onResponseReceivedActions": [{"appendContinuationItemsAction": {"continuationItems": later[body["continuation"]]}}]}
+        ts.it_call = fake
+
+    def page(self, n):
+        return [(v["videoId"], v["index"]) for v in ts.eng_playlist(self.PL, {"page": str(n)}, "en", "US")["videos"]]
+
+    def test_later_pages_go_on_from_the_videos_own_token(self):
+        self.answer(self.first_page())
+        self.assertEqual(self.page(1), [("a%010d" % i, i) for i in range(3)])
+        self.assertEqual(self.page(2), [("b%010d" % i, 100 + i) for i in range(3)])
+        self.assertEqual(self.page(3), [("c%010d" % i, 200 + i) for i in range(2)])
+        self.assertNotIn("OTHER", self.calls)
+        ts.eng_pages.clear()                     # page 2 asked first, without page 1 before it
+        self.assertEqual([v for v, i in self.page(2)], ["b%010d" % i for i in range(3)])
+
+    def test_says_whether_a_next_page_has_videos(self):
+        self.answer(self.first_page())
+        has = lambda n: ts.eng_playlist(self.PL, {"page": str(n)}, "en", "US")["hasMore"]
+        self.assertEqual([has(1), has(2), has(3), has(4)], [True, True, False, False])
+        ts.eng_pages.clear()                     # a later page first, its tokens walked to
+        self.assertEqual([has(3), has(2)], [False, True])
+        ts.eng_pages.clear()
+        self.answer(self.first_page(more=False))
+        self.assertFalse(has(1))
+
+    def test_short_playlist_has_no_second_page(self):
+        # no "load more" among the videos: page 2 is empty without asking YouTube for the section list's one
+        self.answer(self.first_page(more=False))
+        self.page(1)
+        self.calls.clear()
+        self.assertEqual(self.page(2), [])
+        self.assertEqual(self.calls, ["VL" + self.PL])
+
+
 class TopicPages(unittest.TestCase):
     """YouTube's topic pages (Music, Live, ...): shelves read from its browse answer."""
 
