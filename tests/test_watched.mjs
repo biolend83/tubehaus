@@ -273,4 +273,14 @@ assert.equal(storage.get("yt.library"), fullBefore);
 assert.equal(libFillTitles({ [VID_B]: { id: VID_B, title: "Fits" } }), true);
 assert.equal(libAll().hist[0].title, "Fits");
 
+// 12) The same backup twice adds no playlist: compared as kept ("Imported" for no title, 5,000 videos at most), as on the server
+const plBackup = { format: "tubehaus-backup", playlists: [
+  { title: "", items: [{ id: VID_A }] },
+  { title: "Big", items: Array.from({ length: 5001 }, (_, i) => ({ id: "p" + String(i).padStart(10, "0") })) },
+  { title: "Twice", items: [{ id: VID_B }] }, { title: "Twice", items: [{ id: VID_B }] }] };
+const plBefore = Object.keys(libAll().playlists).length;
+assert.equal(libMerge(plBackup).playlists, 3);
+assert.equal(libMerge(plBackup).playlists, 0);
+assert.equal(Object.keys(libAll().playlists).length, plBefore + 3);
+
 console.log("watched state: ok");

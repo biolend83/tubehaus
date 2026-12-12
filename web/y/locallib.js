@@ -194,9 +194,12 @@ export function libMerge(p) {
     else d.groups.push(g);
   }
   d.groups = cleanGroups(d.groups);
-  const seen = new Set(Object.values(d.playlists).map((pl) => pl.title + "\n" + pl.items.map((x) => x.id).join(",")));
+  // compared as kept (as on the server): "Imported" for no title, 5,000 videos at most
+  const same = (pl) => (pl.title || "Imported") + "\n" + pl.items.slice(0, 5000).map((x) => x.id).join(",");
+  const seen = new Set(Object.values(d.playlists).map(same));
   for (const pl of p.playlists || []) {
-    if (!pl.items?.length || seen.has(pl.title + "\n" + pl.items.map((x) => x.id).join(","))) continue;
+    if (!pl.items?.length || seen.has(same(pl))) continue;
+    seen.add(same(pl));
     const pid = PLID.test(pl.id || "") && !Object.hasOwn(d.playlists, pl.id) ? pl.id
       : "HP" + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
     d.playlists[pid] = { title: pl.title || "Imported", items: pl.items.slice(0, 5000), updated: t };

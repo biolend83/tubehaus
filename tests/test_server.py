@@ -1999,6 +1999,19 @@ class ImportExport(unittest.TestCase):
         p = self.parse("Video ID,Playlist Video Creation Timestamp\ndQw4w9WgXcQ,2024-01-02T03:04:05+00:00\n", "Cats-videos.csv")
         self.assertEqual(p["format"], "takeout-playlist")
 
+    def test_the_same_backup_twice_adds_no_playlist(self):
+        # compared as kept: no title is "Imported", more than 5,000 videos are cut; the same one twice in a file is one
+        big = [{"id": f"{i:011d}"} for i in range(5001)]
+        backup = {"format": "tubehaus-backup", "playlists": {
+            "HP" + "0" * 16: {"title": "", "items": [{"id": "dQw4w9WgXcQ"}]},
+            "HP" + "1" * 16: {"title": "Big", "items": big},
+            "HP" + "2" * 16: {"title": "Twice", "items": [{"id": "9bZkp7q19f0"}]},
+            "HP" + "3" * 16: {"title": "Twice", "items": [{"id": "9bZkp7q19f0"}]}}}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1]["playlists"], 3)
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1]["playlists"], 0)
+        pls = ts._yt_load()["playlists"].values()
+        self.assertEqual(sorted((pl["title"], len(pl["items"])) for pl in pls), [("Big", 5000), ("Imported", 1), ("Twice", 1)])
+
     def test_import_video_link_list(self):
         text = "https://youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/9bZkp7q19f0\n"
         code, n = ts.ytlib_import({"text": text, "name": "My Mix.txt"})

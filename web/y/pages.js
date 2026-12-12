@@ -722,7 +722,8 @@ export async function channelsMgr(page) {
       draw();
     };
     $(".file", page).onclick = () => $(".impfile", page).click();
-    $(".impfile", page).onchange = async (e) => { if (await importFiles(e.target.files)) draw(); };
+    // the picker is emptied: picking the same file again (after a failed import, say) is a change too
+    $(".impfile", page).onchange = async (e) => { const f = [...e.target.files]; e.target.value = ""; if (await importFiles(f)) draw(); };
     $(".exp", page).onclick = exportDialog;
     $(".addch", page).onsubmit = async (e) => {
       e.preventDefault();
@@ -1269,7 +1270,7 @@ export function settingsPage(page) {
   }).catch(() => { });
   $(".sx-sound", page).onclick = async () => (await import("./soundui.js")).soundDialog();
   $(".simp", page).onclick = () => $(".simpfile", page).click();
-  $(".simpfile", page).onchange = (e) => importFiles(e.target.files);
+  $(".simpfile", page).onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; importFiles(f); };   // the same file again is a change too
   $(".sexp", page).onclick = exportDialog;
   $(".keys", page).onclick = async () => (await import("./core.js")).keysDialog();
 }

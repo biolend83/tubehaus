@@ -421,10 +421,15 @@ def ytlib_import(b):
             else:
                 d["groups"].append(g)
         d["groups"] = _yt_groups(d["groups"])
-        titles = {(pl.get("title"), tuple(x["id"] for x in pl.get("items", []))) for pl in d["playlists"].values()}
+        # a playlist already here is not added again: compared as it is kept (the title "Imported" when it has none,
+        # 5,000 videos at most), so the same backup imported twice adds nothing
+        def same(title, items):
+            return title or "Imported", tuple(x["id"] for x in items[:5000])
+        titles = {same(pl.get("title"), pl.get("items", [])) for pl in d["playlists"].values()}
         for pl in p["playlists"]:
-            if (pl["title"], tuple(x["id"] for x in pl["items"])) in titles or not pl["items"]:
+            if same(pl["title"], pl["items"]) in titles or not pl["items"]:
                 continue
+            titles.add(same(pl["title"], pl["items"]))
             pid = pl.get("id") if re.fullmatch(r"HP[0-9a-f]{16}", str(pl.get("id"))) and pl.get("id") not in d["playlists"] \
                 else "HP" + secrets.token_hex(8)
             d["playlists"][pid] = {"title": pl["title"] or "Imported", "items": pl["items"][:5000], "updated": now}
