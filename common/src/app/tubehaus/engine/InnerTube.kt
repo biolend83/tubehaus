@@ -226,18 +226,26 @@ object InnerTube {
         })
     }
 
+    private fun payload(body: Map<String, Any?>, client: Client, visitor: String?) = buildJsonObject {
+        put("context", context(client, visitor))
+        for ((k, v) in body) when (v) {
+            null -> {}
+            is JsonElement -> put(k, v)
+            is Boolean -> put(k, v)
+            is Number -> put(k, v)
+            else -> put(k, JsonPrimitive(v.toString()))
+        }
+    }
+
+    /** the body and headers [call] would send, for a request carried another way (the fast start) */
+    suspend fun prepared(body: Map<String, Any?>, client: Client): Pair<String, Map<String, String>> {
+        val visitor = visitor()
+        return payload(body, client, visitor).toString() to headers(client, visitor)
+    }
+
     suspend fun call(endpoint: String, body: Map<String, Any?>, client: Client = Clients.WEB): JsonElement {
         val visitor = visitor()
-        val payload = buildJsonObject {
-            put("context", context(client, visitor))
-            for ((k, v) in body) when (v) {
-                null -> {}
-                is JsonElement -> put(k, v)
-                is Boolean -> put(k, v)
-                is Number -> put(k, v)
-                else -> put(k, JsonPrimitive(v.toString()))
-            }
-        }
+        val payload = payload(body, client, visitor)
         // signed in the TV way: only the TV client carries the account
         val headers = headers(client, visitor).let { h -> if (client === Clients.TV) TvAccount.bearer()?.let { h + ("Authorization" to it) } ?: h else h }
         // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers

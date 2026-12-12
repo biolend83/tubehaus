@@ -129,6 +129,8 @@ object Net {
             chain.proceed(b.build())
         }
         // subtitles arrive cleaned (Vtt): the player never sees YouTube's repeated lines
+        // the first bytes of a video that came with its fast start (see [Onesie]) are answered from memory
+        .addInterceptor { chain -> Onesie.serve(chain.request()) ?: chain.proceed(chain.request()) }
         .addInterceptor { chain ->
             val r = chain.proceed(chain.request())
             if (!r.isSuccessful || !Vtt.isCaption(chain.request().url.toString())) return@addInterceptor r

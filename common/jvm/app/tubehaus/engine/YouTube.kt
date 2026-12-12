@@ -97,12 +97,14 @@ object YouTube {
     }
 
     @Volatile private var warming = false
+    @Volatile private var onesieWarm = false
     /** a video always there, asked once to see the page answer well */
     private const val WARM_ID = "jNQXAC9IVRw"
     private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + Quiet)
 
     /** opens the front door in the background (at start, a few seconds in, so the first video is fast too) */
     fun prewarm(delayMs: Long = 0) {
+        if (Onesie.enabled && !onesieWarm) { onesieWarm = true; warmScope.launch { kotlinx.coroutines.delay(delayMs); Onesie.prewarm() } }
         if (!Sabr.first || Sabr.warm || warming) return
         val h = Sabr.host ?: return
         warming = true
@@ -245,7 +247,13 @@ object YouTube {
     suspend fun playerWith(id: String, c: Client): Stream = player(id, c)
 
     private suspend fun player(id: String, c: Client): Stream {
-        val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true), c)
+        val body = mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true)
+        // the fast start: the player response and the first media in one request (see [Onesie]); any trouble, the usual way
+        if (c === Clients.VISIONOS && Onesie.enabled) {
+            val (payload, headers) = InnerTube.prepared(body, c)
+            Onesie.player(id, payload, headers)?.let { d -> runCatching { return parse(id, d, c) { null } }.onFailure { if (it is YtError && it.kind != YtError.Kind.NETWORK) throw it } }
+        }
+        val d = InnerTube.call("player", body, c)
         return parse(id, d, c) { null }
     }
 
