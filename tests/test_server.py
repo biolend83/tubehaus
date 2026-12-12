@@ -3,6 +3,7 @@
     python3 -m unittest discover -s tests
 """
 import base64
+import gzip
 import importlib.util
 import json
 import os
@@ -71,6 +72,42 @@ class LocalizedTitle(unittest.TestCase):
         vd = {"title": "Sonic tiene cosas que NO tienen ningún sentido"}
         self.assertEqual(ts.eng_title(vd, {}), vd["title"])
         self.assertEqual(ts.eng_title({}, {}), "")
+
+
+class TreeWalks(unittest.TestCase):
+    def test_first_is_the_first_of_all_and_stops_there(self):
+        class Unwalked(dict):
+            def items(self):
+                raise AssertionError("walked past the first hit")
+        self.assertEqual(ts._first([{"a": {"k": 1}}, Unwalked(k=2)], "k"), 1)
+        self.assertEqual(ts._first({"a": {"k": 1}, "k": 2}, "k"), 1)            # document order, as _all
+        self.assertIsNone(ts._first({"k": None, "a": {"k": 1}}, "k"))             # a null first is the first
+        self.assertEqual(ts._first({"k": {"k": 3}}, "k"), {"k": 3})
+        self.assertIsNone(ts._first([{"a": 1}], "k"))
+
+    def test_continuation_walks_the_list_once(self):
+        walks = []
+
+        class Counted(dict):
+            def items(self):
+                walks.append(1)
+                return super().items()
+        cir = lambda t, **more: {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": t}}, **more}}
+        root = Counted(contents=[cir("A"), cir("B")])
+        self.assertEqual(ts.eng_cont(root), "B")
+        self.assertEqual(len(walks), 1)
+        # a view model's token wins over the renderers', also one found inside a renderer
+        vm = {"continuationItemViewModel": {"token": "VM"}}
+        self.assertEqual(ts.eng_cont({"contents": [cir("A", inner=vm), cir("B")]}), "VM")
+        self.assertEqual(ts.eng_cont({"contents": [cir(7)]}), None)
+
+    def test_url_arg_reads_as_parse_qs(self):
+        for url in ("https://h/videoplayback?expire=1&id=o-abc&itag=140", "/companion/videoplayback?id=a%2Bb+c&host=h",
+                    "https://h/p?id=&id=second", "https://h/p?xid=1&id", "https://h/p#?id=frag", "https://h/p?a=1&id=x#y",
+                    "https://h/p?xtags=acont%3Ddubbed%3Alang%3Dko&id=1", "https://h/p", ""):
+            for name in ("id", "xtags"):
+                self.assertEqual(ts._qarg(url, name),
+                                 (urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get(name) or [""])[0], (url, name))
 
 
 class AgeGateAndSabrFallback(unittest.TestCase):
@@ -345,6 +382,15 @@ class Library(unittest.TestCase):
         self.assertEqual(ts.ytlib_post("/api/p/yt/pos", {"id": "../../etc", "t": 1})[0], 400)
         self.assertEqual(ts.ytlib_post("/api/p/yt/sub", {"id": "not-a-channel", "on": True})[0], 400)
         self.assertEqual(ts.ytlib_query("/api/p/yt/pos", {"ids": "bad,also bad"}), {})
+
+    def test_a_failed_save_keeps_the_old_file_and_leaves_no_tmp(self):
+        ts.jsave(ts.YTLIB, {"hist": [{"id": "jNQXAC9IVRw", "title": "Ärger 한국"}]})
+        with open(ts.YTLIB, encoding="utf-8") as f:     # unchanged format: UTF-8, default separators
+            self.assertEqual(f.read(), '{"hist": [{"id": "jNQXAC9IVRw", "title": "Ärger 한국"}]}')
+        with self.assertRaises(TypeError):
+            ts.jsave(ts.YTLIB, {"hist": [], "bad": object()})
+        self.assertEqual(ts.jload(ts.YTLIB, None)["hist"][0]["title"], "Ärger 한국")
+        self.assertFalse(os.path.exists(ts.YTLIB + ".tmp"))
 
     def test_blocked_channels_are_kept_for_every_device(self):
         cid = "UC" + "x" * 22
@@ -1364,6 +1410,41 @@ class HomeRank(unittest.TestCase):
         self.assertEqual(self.ids(self.rank([[p]])), ["premiere001"])
 
 
+class SearchWarm(unittest.TestCase):
+    """A search a client asked for warms its first videos; Home's and the Shorts' own searches don't (their videos
+    would be kept without ?hl=, which the web app's click never asks for)."""
+    def setUp(self):
+        self.saved = (ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE, ts.VID_PREFETCH)
+        self.warmed, self.done = [], threading.Event()
+        ts.eng_api_now = lambda path, qs, *a: (200, [{"type": "video", "videoId": "found%06d" % i} for i in range(6)])
+        ts.vid_bg = lambda key, d, hl="": self.warmed.append((hl, [v["videoId"] for v in d["recommendedVideos"]])) or self.done.set()
+        ts.ACCOUNTS, ts.PUBLIC_MODE = False, False
+        ts.VID_PREFETCH = 4                                        # not HT_VID_PREFETCH from here: 0 warms nothing
+        ts.api_cache.clear()
+
+    def tearDown(self):
+        ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE, ts.VID_PREFETCH = self.saved
+        ts.api_cache.clear()
+
+    def test_only_a_search_a_client_asked_for(self):
+        import urllib.request
+        ts._home_search("pasta", "de", "DE")
+        ts._sh_search("pasta #shorts", "DE", "kw")
+        self.assertFalse(self.done.wait(0.3))
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/api/v1/search?q=pasta&hl=de" % srv.server_port, timeout=5) as r:
+                self.assertEqual(len(json.loads(r.read())), 6)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.assertTrue(self.done.wait(2))
+        self.assertEqual(self.warmed, [("de", ["found%06d" % i for i in range(4)])])
+
+
 class HomeEndpoint(unittest.TestCase):
     """#267: GET /yt/home, only with both switches on; a slow pool doesn't hold Home up."""
     SUB = "UC" + "s" * 22
@@ -2100,6 +2181,92 @@ class Accounts(unittest.TestCase):
         users["dave"]["gen"] = 2                                            # password changed / sessions revoked
         json.dump(users, open(ts.USERS, "w"))
         self.assertIsNone(ts.session_user(old))
+
+
+class SessionCheck(unittest.TestCase):
+    """The reverse proxy asks /api/p/auth/check before nearly every request: the session is checked once a request,
+    and who gets in is decided as before"""
+
+    def setUp(self):
+        saved = {k: getattr(ts, k) for k in ("ACCOUNTS", "USERS", "SIGNINS", "GUESTS", "PUBLIC_MODE", "OIDC")}
+
+        def restore():
+            for k, v in saved.items():
+                setattr(ts, k, v)
+            ts.auth_tries.clear()
+        self.addCleanup(restore)
+        d = tempfile.mkdtemp(prefix="th-check-")
+        self.addCleanup(shutil.rmtree, d, True)
+        ts.USERS = os.path.join(d, "users.json")
+        ts.SIGNINS = os.path.join(d, "signins.json")
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.OIDC = True, False, False, False
+        ts.jsave(ts.USERS, {"alice": {"salt": "00", "hash": "x", "gen": 1, "created": 1}})
+        ts.auth_tries.clear()
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.port = srv.server_port
+
+        def stop():
+            srv.shutdown()
+            srv.server_close()
+            t.join(5)
+        self.addCleanup(stop)
+
+    def get(self, path, headers=None):
+        """(status, Location, JSON answer or None)"""
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path, headers=headers or {})
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        try:
+            data = json.loads(data) if data else None
+        except ValueError:
+            data = None
+        return r.status, r.getheader("Location"), data
+
+    def test_one_session_check_a_request(self):
+        from unittest import mock
+        token = ts.session_make("alice", 1)
+        cookie, bearer = {"Cookie": "%s=%s" % (ts.COOKIE, token)}, {"Authorization": "Bearer " + token}
+        bad = {"Cookie": "%s=%s" % (ts.COOKIE, token[:-1] + ("0" if token[-1] != "0" else "1"))}
+        check = lambda h=None: self.get("/api/p/auth/check", h)[0]
+        # who gets in: as before
+        self.assertEqual((check(), check(bad), check(cookie), check(bearer)), (401, 401, 204, 204))
+        self.assertEqual(self.get("/api/p/auth/me")[2]["user"], None)
+        self.assertEqual(self.get("/api/p/auth/signins")[0], 401)
+        self.assertTrue(self.get("/api/p/auth/app?c=AB12")[1].startswith("/login?"))
+        ts.GUESTS = True
+        self.assertEqual((check(), check(cookie)), (204, 204))
+        ts.GUESTS, ts.PUBLIC_MODE = False, True
+        self.assertEqual((check(), check(cookie)), (401, 204))
+        ts.PUBLIC_MODE, ts.ACCOUNTS = False, False
+        self.assertEqual((check(), check(cookie)), (204, 204))
+        self.assertEqual(self.get("/api/p/auth/me", cookie)[2]["user"], None)
+        ts.ACCOUNTS = True
+        # each of these asks for the session once, not again after the top of the request
+        ts.OIDC = True
+        with mock.patch.object(ts, "oidc_start", return_value=("https://sso.example/auth", "st")) as start:
+            for path, h, want in (("/api/p/auth/check", cookie, (204, None)),
+                                  ("/api/p/auth/check", bearer, (204, None)),
+                                  ("/api/p/auth/me", cookie, (200, None)),
+                                  ("/api/p/auth/signins", cookie, (200, None)),
+                                  ("/api/p/auth/app?c=AB12", cookie, (302, "/activate?c=AB12")),
+                                  ("/api/p/auth/oidc?link=1", cookie, (302, "https://sso.example/auth"))):
+                with mock.patch.object(ts, "session_user", wraps=ts.session_user) as su:
+                    st, to, d = self.get(path, h)
+                self.assertEqual((st, to), want, path)
+                self.assertEqual(su.call_count, 1, path)
+                if d:
+                    self.assertEqual(d["user"], "alice", path)
+        self.assertEqual(start.call_args[0][1], "alice")
+        # signed out everywhere: the same cookie is turned away at once
+        self.assertEqual(ts.auth_end_all("alice")[0], 200)
+        self.assertEqual((check(cookie), check(bearer)), (401, 401))
+        self.assertEqual(self.get("/api/p/auth/me", cookie)[2]["user"], None)
+        self.assertEqual(self.get("/api/p/auth/signins", cookie)[0], 401)
 
 
 class Guests(unittest.TestCase):
@@ -3974,6 +4141,78 @@ class Engine(unittest.TestCase):
         self.assertEqual(ts.eng_text_html(d), 'Hi <a href="https://x.com/y">https://x.com/y</a> and <a href="/hashtag/tag">#tag</a>')
 
 
+class PlaylistPages(unittest.TestCase):
+    """?page=2 and on of a playlist. Built like YouTube's answers for a playlist of 321 videos (en/US, 2026-12-11), cut
+    down: the videos' section ends with their "load more", and the section list has one of its own after it."""
+    PL = "PL6fhs6TSspZv0F0YgsG-p7Mn189CU2XKS"
+
+    @staticmethod
+    def video(vid):
+        return {"lockupViewModel": {"contentId": vid, "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                                    "metadata": {"lockupMetadataViewModel": {"title": {"content": "Song " + vid}}}}}
+
+    @staticmethod
+    def cont(tok):
+        return {"continuationItemViewModel": {"trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN", "continuationCommand": {
+            "innertubeCommand": {"continuationCommand": {"token": tok, "request": "CONTINUATION_REQUEST_TYPE_BROWSE"}}}}}
+
+    def first_page(self, more=True):
+        videos = [self.video("a%010d" % i) for i in range(3)] + ([self.cont("VIDEOS-2")] if more else [])
+        return {"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {
+            "contents": [{"itemSectionRenderer": {"contents": videos}}, self.cont("OTHER")]}}}}]}}}
+
+    def setUp(self):
+        self.real_it_call, self.calls = ts.it_call, []
+        ts.eng_pages.clear()
+
+    def tearDown(self):
+        ts.it_call = self.real_it_call
+        ts.eng_pages.clear()
+
+    def answer(self, first):
+        later = {"VIDEOS-2": [self.video("b%010d" % i) for i in range(3)] + [self.cont("VIDEOS-3")],
+                 "VIDEOS-3": [self.video("c%010d" % i) for i in range(2)],
+                 "OTHER": [{"lockupViewModel": {"contentId": "PL" + "o" * 32, "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                                                "metadata": {"lockupMetadataViewModel": {"title": {"content": "Other list"}}}}}]}
+
+        def fake(endpoint, body, **kw):
+            self.calls.append(body.get("continuation") or body.get("browseId"))
+            if "browseId" in body:
+                return first
+            return {"onResponseReceivedActions": [{"appendContinuationItemsAction": {"continuationItems": later[body["continuation"]]}}]}
+        ts.it_call = fake
+
+    def page(self, n):
+        return [(v["videoId"], v["index"]) for v in ts.eng_playlist(self.PL, {"page": str(n)}, "en", "US")["videos"]]
+
+    def test_later_pages_go_on_from_the_videos_own_token(self):
+        self.answer(self.first_page())
+        self.assertEqual(self.page(1), [("a%010d" % i, i) for i in range(3)])
+        self.assertEqual(self.page(2), [("b%010d" % i, 100 + i) for i in range(3)])
+        self.assertEqual(self.page(3), [("c%010d" % i, 200 + i) for i in range(2)])
+        self.assertNotIn("OTHER", self.calls)
+        ts.eng_pages.clear()                     # page 2 asked first, without page 1 before it
+        self.assertEqual([v for v, i in self.page(2)], ["b%010d" % i for i in range(3)])
+
+    def test_says_whether_a_next_page_has_videos(self):
+        self.answer(self.first_page())
+        has = lambda n: ts.eng_playlist(self.PL, {"page": str(n)}, "en", "US")["hasMore"]
+        self.assertEqual([has(1), has(2), has(3), has(4)], [True, True, False, False])
+        ts.eng_pages.clear()                     # a later page first, its tokens walked to
+        self.assertEqual([has(3), has(2)], [False, True])
+        ts.eng_pages.clear()
+        self.answer(self.first_page(more=False))
+        self.assertFalse(has(1))
+
+    def test_short_playlist_has_no_second_page(self):
+        # no "load more" among the videos: page 2 is empty without asking YouTube for the section list's one
+        self.answer(self.first_page(more=False))
+        self.page(1)
+        self.calls.clear()
+        self.assertEqual(self.page(2), [])
+        self.assertEqual(self.calls, ["VL" + self.PL])
+
+
 class TopicPages(unittest.TestCase):
     """YouTube's topic pages (Music, Live, ...): shelves read from its browse answer."""
 
@@ -4434,6 +4673,91 @@ class MostReplayed(unittest.TestCase):
         self.assertEqual(ts.dearrow_thumb({"v": "a/b", "t": "1.5"})[0], 400)
 
 
+class YoutubeiKeptOpen(unittest.TestCase):
+    """topics (yt_browse), the heat line (yt_next) and yt_call ask www.youtube.com through _it_post (kept-open,
+    gzip'd) instead of a new connection and an uncompressed answer per request; music's answer comes gzip'd"""
+
+    def setUp(self):
+        self.sent, self.answer, self.it_post = [], (200, b'{"ok": 1}'), ts._it_post
+
+        class NoUrllib:
+            def open(self, req, timeout=None):
+                raise AssertionError("a new urllib connection for " + req.full_url)
+        for k in ("_it_post", "YT"):
+            self.addCleanup(setattr, ts, k, getattr(ts, k))
+        ts.YT = NoUrllib()
+        ts._it_post = lambda path, data, headers, timeout: self.sent.append((path, json.loads(data), headers)) or self.answer
+
+    def test_topics_heat_and_yt_call_go_through_it_post(self):
+        self.assertEqual(ts.yt_browse({"browseId": "UCx"}, "KR", "ko"), {"ok": 1})
+        self.assertEqual(ts.yt_next("aaaaaaaaaaa"), {"ok": 1})
+        self.assertEqual(ts.yt_call("search", {"query": "q"}, region="DE"), {"ok": 1})
+        self.assertEqual([(p, b.get("browseId") or b.get("videoId") or b["query"], b["context"]["client"]["gl"],
+                           b["context"]["client"]["hl"]) for p, b, _ in self.sent],
+                         [("/youtubei/v1/browse?prettyPrint=false", "UCx", "KR", "ko"),
+                          ("/youtubei/v1/next?prettyPrint=false", "aaaaaaaaaaa", "US", "en"),
+                          ("/youtubei/v1/search?prettyPrint=false", "q", "DE", "en")])
+        self.assertFalse(any("Origin" in h for _, _, h in self.sent))       # music's alone
+        self.answer = (404, b"")
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            ts.yt_next("aaaaaaaaaaa")
+        cm.exception.close()
+        self.assertEqual((cm.exception.code, cm.exception.reason), (404, "Not Found"))
+
+    def test_after_a_pause_one_new_connection_not_the_next_dead_one(self):
+        made, http, me = [], ts.http.client, threading.current_thread()
+
+        class C:
+            sock, will_close, status, dead = None, False, 200, False
+
+            def __init__(self, *a, **k):
+                if threading.current_thread() is me:
+                    made.append(self)
+
+            def request(self, *a, **k):
+                if self.dead:
+                    raise ConnectionResetError(104, "Connection reset by peer")
+
+            def getresponse(self):
+                return self
+
+            def read(self):
+                return gzip.compress(b'{"ok": 1}')
+
+            def getheader(self, k, d=None):
+                return "gzip" if k == "Content-Encoding" else d
+
+            def close(self):
+                pass
+
+        def empty():
+            while not ts._it_idle.empty():
+                ts._it_idle.get_nowait()
+        self.addCleanup(empty)
+        self.addCleanup(setattr, http, "HTTPSConnection", http.HTTPSConnection)
+        http.HTTPSConnection, ts._it_post = C, self.it_post
+        empty()
+        for _ in range(4):                  # YouTube closed them all while they sat idle
+            C().dead = True
+            ts._it_idle.put(made.pop())
+        self.assertEqual((ts.yt_next("aaaaaaaaaaa"), ts.yt_browse({"browseId": "UCx"})), ({"ok": 1}, {"ok": 1}))
+        self.assertEqual(len(made), 1)
+
+    def test_music_answer_comes_gzipd(self):
+        got = []
+
+        class Music:
+            def open(self, req, timeout=None):
+                got.append((req.full_url, req.headers))
+                return type("R", (), {"headers": {"Content-Encoding": "gzip"}, "read": lambda r: gzip.compress(b'{"n": 1}')})()
+        ts.YT = Music()
+        self.assertEqual(ts.yt_call("browse", {"browseId": "MPREb"}, music=True), {"n": 1})
+        (url, h), = got
+        self.assertEqual((url, h["Accept-encoding"], h["Origin"], h["Referer"], self.sent),
+                         ("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", "gzip",
+                          "https://music.youtube.com", "https://music.youtube.com/", []))
+
+
 class Sidx(unittest.TestCase):
     @staticmethod
     def box(version, timescale, first_offset, refs, earliest=0):
@@ -4487,6 +4811,44 @@ class Sidx(unittest.TestCase):
         for data in (b"", b"\x00\x00\x00\x08ftyp", b"sidx", b"\x00sidx"):
             with self.assertRaises(ValueError):
                 ts._sidx(data)
+
+
+class CommentsTurnedOff(unittest.TestCase):
+    """a video whose comments are off: its watch page is asked for once, not by the warm and the page on every visit"""
+    VID = "aaaaaaaaaaa"
+    PAGE = {"contents": {"twoColumnWatchNextResults": {"results": {"results": {"contents": []}}}}, "engagementPanels": []}
+
+    def setUp(self):
+        self.real_it_call = ts.it_call
+        self.calls = []
+        ts.api_cache.clear()
+        ts.comments_off.clear()
+
+    def tearDown(self):
+        ts.it_call = self.real_it_call
+        ts.api_cache.clear()
+        ts.comments_off.clear()
+
+    def ask(self, watch_page, sorts=("top", "top", "new")):
+        def fake(endpoint, body, **kw):
+            self.calls.append(body)
+            return watch_page if "videoId" in body else {}
+        ts.it_call = fake
+        return [ts.eng_api("/api/v1/comments/" + self.VID, {"sort_by": s, "hl": "en"})[0] for s in sorts]
+
+    def test_kept_for_a_while(self):
+        self.assertEqual(self.ask(self.PAGE), [404, 404, 404])
+        self.assertEqual(len(self.calls), 2)                    # the first comments page, then the watch page: once
+
+    def test_not_kept_without_a_whole_watch_page(self):
+        live = {"contents": {"twoColumnWatchNextResults": dict(self.PAGE["contents"]["twoColumnWatchNextResults"],
+                                                              conversationBar={"liveChatRenderer": {}})}}
+        # a consent or bot page has no comments either, and a stream's comments may open when it ends: neither is "off" for 10 minutes
+        for page in ({"playabilityStatus": {"status": "LOGIN_REQUIRED"}}, live):
+            with self.subTest(page=page):
+                self.calls.clear()
+                self.assertEqual(self.ask(page, ("top", "top")), [404, 404])
+                self.assertEqual(len(self.calls), 4)
 
 
 class Health(unittest.TestCase):
@@ -4992,7 +5354,7 @@ class MemoryCaches(unittest.TestCase):
             self.calls += 1
             return {"contents": {"page": body["browseId"]}}
         ts.it_call = fake
-        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.api_cache, ts.vid_cache)]
+        self.saved = [(c, dict(c)) for c in (ts.eng_ch_cache, ts.eng_ch_chips, ts.api_cache, ts.vid_cache)]
         for c, _ in self.saved:
             c.clear()
 
@@ -5045,6 +5407,32 @@ class MemoryCaches(unittest.TestCase):
         self.assertEqual(ts.eng_ch_cache, {})                      # ...without keeping the page
         self.assertNotIn(key, ts.api_busy)
 
+    def _tab(self):
+        chips = [{"chipViewModel": {"text": t, "tapCommand": {"innertubeCommand": {"continuationCommand": {"token": "TOK-" + t}}}}}
+                 for t in ("latest", "popular", "oldest")]
+        return {"metadata": {"channelMetadataRenderer": {"title": "Mem", "externalId": self.UCID}},
+                "contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"selected": True, "content": {
+                    "richGridRenderer": {"header": {"chipBarViewModel": {"chips": chips}}, "contents": []}}}}]}}}
+
+    def test_a_tabs_answer_isnt_kept_but_its_sort_chips_are(self):
+        asked = []
+
+        def fake(endpoint, body, **k):
+            asked.append(body.get("continuation") or body.get("params"))
+            return self._tab() if body.get("browseId") else {"onResponseReceivedActions": []}
+        ts.it_call = fake
+        for sort in ("newest", "popular", "oldest"):
+            r = ts.eng_channel_tab(self.UCID, "videos", {"sort_by": sort}, "en", "US")
+            self.assertEqual(r, {"videos": [], "continuation": None})
+        self.assertEqual(ts.eng_ch_cache, {})                      # the tab's whole answer isn't kept...
+        self.assertEqual(ts.eng_ch_chips[(self.UCID, "en", "videos")][1:], ("Mem", ["TOK-latest", "TOK-popular", "TOK-oldest"]))
+        tab = ts.urllib.parse.unquote(ts.CH_TABS["videos"])
+        self.assertEqual(asked, [tab, "TOK-popular", "TOK-oldest"])  # ...yet a sort asks only for its chip, as before
+        ts.eng_channel_tab(self.UCID, "playlists", {}, "en", "US")
+        self.assertNotIn((self.UCID, "en", "playlists"), ts.eng_ch_chips)  # playlists aren't sorted
+        ts.ch_unkept(lambda: ts.eng_channel_tab(self.UCID, "streams", {}, "en", "US"))()
+        self.assertNotIn((self.UCID, "en", "streams"), ts.eng_ch_chips)   # the feed's reads keep nothing
+
     def test_feed_jobs_are_marked(self):
         self.assertEqual(ts.yt_feed_one.__name__, "yt_feed_one")
         for fn in (ts.yt_feed_one, ts.yt_fill_thumbs):
@@ -5053,10 +5441,12 @@ class MemoryCaches(unittest.TestCase):
     def test_gc_drops_only_entries_too_old_to_be_served(self):
         now = time.time()
         ts.eng_ch_cache.update({"old": (now - ts.CH_TTL - 1, {}), "new": (now - 5, {})})
+        ts.eng_ch_chips.update({"old": (now - ts.CH_TTL - 1, "", []), "new": (now - 5, "", [])})
         ts.api_cache.update({"old": (now - ts.API_STALE - 1, 200, {}), "stale but served": (now - ts.API_STALE + 60, 200, {})})
         ts.vid_cache.update({"old": (now - ts.VID_STALE - 1, 200, b"{}"), "new": (now, 200, b"{}")})
         ts.mem_gc()
         self.assertEqual(set(ts.eng_ch_cache), {"new"})
+        self.assertEqual(set(ts.eng_ch_chips), {"new"})
         self.assertEqual(set(ts.api_cache), {"stale but served"})
         self.assertEqual(set(ts.vid_cache), {"new"})
 
@@ -5469,6 +5859,33 @@ class FeedPersist(unittest.TestCase):
         ts.yt_feed_one(self.CID)
         self.assertEqual(self.mine("/api/v1/channels/"), ["/api/v1/channels/%s/videos" % self.CID])
         self.assertEqual([e["len"] for e in ts.yt_feed["items"][self.CID]], [61, 62])
+
+    def test_a_gone_channel_isnt_asked_for_its_picture_either(self):
+        # its feed and its page said it isn't there: its picture isn't asked for every 15 minutes either
+        saved = ts.ACCOUNTS, ts.PUBLIC_MODE, ts.jsave
+        ts.ACCOUNTS, ts.PUBLIC_MODE = False, False
+        self.addCleanup(lambda: (setattr(ts, "ACCOUNTS", saved[0]), setattr(ts, "PUBLIC_MODE", saved[1]),
+                                 setattr(ts, "jsave", saved[2]), ts.CH_GONE.pop(self.CID, None)))
+        saved[2](ts.YTLIB, {"subs": {self.CID: {"name": "Gone", "thumb": ""}}})   # imported without a picture
+        self.addCleanup(os.remove, ts.YTLIB)
+
+        def get(url, *a, **k):
+            self.calls.append(url)
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+        def inv(path, *a, **k):
+            self.calls.append(path)
+            raise ts.EngError("This channel does not exist", 404)
+        ts.get, ts._inv = get, inv
+        saves = []
+        ts.jsave = lambda path, d: saves.append(path)
+        for _ in range(3):                                    # three refreshes, in yt_feed_refresh's order
+            ts.yt_feed_one(self.CID)
+            ts.yt_fill_thumbs()
+        self.assertGreater(ts.CH_GONE.get(self.CID, 0), time.time())
+        self.assertIn("/api/v1/channels/%s/videos" % self.CID, self.mine("/api/v1/channels/"))
+        self.assertEqual(self.mine("?fields=author,authorThumbnails"), [])
+        self.assertNotIn(ts.YTLIB, saves)                    # other tests' feed refreshes may save theirs
 
 
 

@@ -178,7 +178,7 @@ class H(BaseHTTPRequestHandler):
     def app_page(self):
         """the app's sign-in page: who, which app, Allow (signing in first when nobody is)"""
         c = self.qs().get("c", "")
-        user = self.cookie_user()
+        user = _req.user
         if not user:      # sign in first (single sign-on or password), then back here
             c = re.sub(r"[^A-Za-z0-9]", "", c)[:8]
             self.send_response(302)
@@ -302,7 +302,7 @@ class H(BaseHTTPRequestHandler):
         if self.basic_guard(p):
             return
         if p.endswith("/api/p/auth/check"):         # asked by the reverse proxy for every request
-            if not ACCOUNTS or GUESTS or self.cookie_user():
+            if not ACCOUNTS or GUESTS or _req.user:
                 stat("visitors", self.client_ip())
                 self.send_response(204)
                 self.send_header("Content-Length", "0")
@@ -319,7 +319,7 @@ class H(BaseHTTPRequestHandler):
                         return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
                     link = None
                     if (q.get("link") or [""])[0] == "1":
-                        link = self.cookie_user()
+                        link = _req.user
                         if not link:
                             raise ValueError("sign in first to link single sign-on")
                     to, started = oidc_start((q.get("r") or ["/"])[0], link, (q.get("invite") or [""])[0])
@@ -364,7 +364,7 @@ class H(BaseHTTPRequestHandler):
         if ACCOUNTS and p.endswith("/api/p/auth/app"):
             return self.app_page()
         if p.endswith("/api/p/auth/me"):
-            who = self.cookie_user() if ACCOUNTS else None
+            who = _req.user
             # the settings page: "ok" (the owner, or a server without sign-in), "password" (it asks one), else no
             acc = settings_access(who, None, self.client_ip()) if not setup["needed"] else "setup"
             linked = bool(who and OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
@@ -372,7 +372,7 @@ class H(BaseHTTPRequestHandler):
                                    "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY, "invite_only": INVITE_ONLY,
                                    "code_sign_in": ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
         if ACCOUNTS and p.endswith("/api/p/auth/signins"):     # the account's own recent sign-ins (Settings)
-            who = self.cookie_user()
+            who = _req.user
             if not who:
                 return self.send(401, {"error": "Please sign in"})
             return self.send(200, {"user": who, "signins": signin_list(who)})
@@ -567,7 +567,7 @@ class H(BaseHTTPRequestHandler):
         if p.endswith("/latest_version"):
             return self.download()
         if p.startswith("/api/v1/"):
-            return self.send(*eng_api(p, self.qs()))
+            return self.send(*eng_api(p, self.qs(), warm=True))
         if re.match(r"/(vi|vi_webp|ggpht|sb)/", p):
             return self.image()
         self.send(404, {"error": "not found"})

@@ -159,7 +159,7 @@ def gv_remember(vid, client, formats):
     with _gv_lk:
         now = time.time()
         for f in formats:
-            gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query).get("id") or [""])[0]
+            gid = _qarg(f.get("url"), "id")
             if gid:
                 _gv_ids[gid] = (vid, client, now)
         if len(_gv_ids) > 4000:
@@ -182,7 +182,7 @@ def gv_cut_off(url, rng):
     m = re.match(r"bytes=(\d+)", rng or "")
     if SABR == "0" or not m or int(m.group(1)) == 0:
         return None          # the whole stream refused: an expired or wrong-address URL, which a reload fixes as it is
-    gid = (urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("id") or [""])[0]
+    gid = _qarg(url, "id")
     with _gv_lk:
         hit = _gv_ids.get(gid)
         if not hit or hit[1] == "WEB_SABR":

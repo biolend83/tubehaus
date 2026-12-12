@@ -30,18 +30,39 @@ def yt_region(gl):
 
 def yt_call(endpoint, body, music=False, hl="en", region="US", timeout=15):
     client = dict(MUSIC_CLIENT if music else WEB_CLIENT, hl=hl, gl=yt_region(region))
-    host = "music.youtube.com" if music else "www.youtube.com"
     headers = {"Content-Type": "application/json", "User-Agent": BROWSER_UA}
-    if music:
-        headers.update({"Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"})
     data = json.dumps({"context": {"client": client}, **body}).encode()
-    req = urllib.request.Request(f"https://{host}/youtubei/v1/{endpoint}?prettyPrint=false", data=data, headers=headers)
-    return json.loads(YT.open(req, timeout=timeout).read())
+    path = f"/youtubei/v1/{endpoint}?prettyPrint=false"
+    if not music:
+        return yt_post(path, data, headers, timeout)
+    # music.youtube.com has no kept-open connections (_it_post is www's), but its answer comes gzip'd all the same
+    headers.update({"Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/", "Accept-Encoding": "gzip"})
+    r = YT.open(urllib.request.Request("https://music.youtube.com" + path, data=data, headers=headers), timeout=timeout)
+    raw = r.read()
+    return json.loads(gzip.decompress(raw) if (r.headers.get("Content-Encoding") or "").lower() == "gzip" else raw)
+
+
+_MISS = object()
 
 
 def _first(o, key):
-    a = _all(o, key)
-    return a[0] if a else None
+    """_all(o, key)[0] (None when there is none), without walking the rest of o"""
+    def walk(e):
+        if isinstance(e, list):
+            for x in e:
+                r = walk(x)
+                if r is not _MISS:
+                    return r
+        elif isinstance(e, dict):
+            for k, v in e.items():
+                if k == key:
+                    return v
+                r = walk(v)
+                if r is not _MISS:
+                    return r
+        return _MISS
+    r = walk(o)
+    return None if r is _MISS else r
 
 
 # ---------- the built-in YouTube engine (in place of Invidious and invidious-companion) ----------
@@ -181,6 +202,16 @@ def _it_post(path, data, headers, timeout):
             _it_idle.put(c)
         return status, gzip.decompress(body) if enc == "gzip" else body
     raise OSError("no connection")
+
+
+def yt_post(path, data, headers, timeout):
+    """a youtubei POST on _it_post's kept-open, gzip'd connections: its JSON, or HTTPError as urllib raised it
+    (no redirects, unlike YT: a youtubei POST that redirects would not be JSON anyway)"""
+    status, raw = _it_post(path, data, headers, timeout)
+    if status >= 300:
+        raise urllib.error.HTTPError("https://www.youtube.com" + path, status, http.client.responses.get(status, ""),
+                                     None, __import__("io").BytesIO(raw))
+    return json.loads(raw)
 
 
 def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US", timeout=15, visitor=True):

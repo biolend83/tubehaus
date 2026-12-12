@@ -11,17 +11,21 @@ def eng_playlist(plid, qs, hl, gl):
             raise EngError(_txt(_first(d.get("alerts") or {}, "text")) or "This playlist does not exist", 404)
         holder["d"] = d
         root = d.get("contents") or {}
-        return eng_items(root), eng_cont(root)
+        # the videos' "load more" ends their section; the section list's own one comes after it, last on the page
+        holder["next"] = eng_cont(_first(root, "itemSectionRenderer") or root)
+        return eng_items(root), holder["next"]
 
     def more(tok):
         d = it_call("browse", {"continuation": tok}, hl=hl, gl=gl)
         root = d.get("onResponseReceivedActions") or d.get("onResponseReceivedEndpoints") or {}
-        return eng_items(root), eng_cont(root)
+        holder["next"] = eng_cont(root)
+        return eng_items(root), holder["next"]
     try:
-        page = int(qs.get("page") or 1)
+        page = max(1, min(50, int(qs.get("page") or 1)))   # as _paged has it, for the index and hasMore below
     except ValueError:
         page = 1
-    videos = [v for v in _paged("playlist", (plid, hl), page, first, more, 50) if v.get("type") == "video"]
+    items = _paged("playlist", (plid, hl), page, first, more, 50)
+    videos = [v for v in items if v.get("type") == "video"]
     d = holder.get("d")
     if d is None:                         # a later page: the header from page 1 again (cached by YouTube's side cheaply)
         d = it_call("browse", {"browseId": bid}, hl=hl, gl=gl)
@@ -45,7 +49,9 @@ def eng_playlist(plid, qs, hl, gl):
             "author": author, "authorId": cid, "authorUrl": "/channel/" + cid if cid else "", "subtitle": None,
             "authorThumbnails": _athumbs(_first(head, "avatarViewModel") or {}), "description": meta.get("description") or "",
             "descriptionHtml": html_escape(meta.get("description") or ""), "videoCount": count, "viewCount": views,
-            "updated": 0, "isListed": True, "videos": videos}
+            "updated": 0, "isListed": True, "videos": videos,
+            # whether YouTube has a next page: videoCount is read from its words for it, known in some languages only
+            "hasMore": bool(items) and bool(holder.get("next")) and page < 50}
 
 
 def eng_mix(mid, hl, gl, seed=""):
@@ -137,10 +143,17 @@ def _comments_token(vid, newest=False):
     return base64.urlsafe_b64encode(msg).decode()
 
 
+# video id -> 1: its watch page had no comments. A 404 isn't kept in api_cache, so the warm after /videos and
+# the page's own request each asked YouTube twice, on every visit. 10 minutes, as the comments' API_TTL
+comments_off = Cache("comments-off", 0.25, 600)
+
+
 def eng_comments(vid, qs, hl, gl):
     cont = qs.get("continuation")
     count = None
     if not cont:
+        if comments_off.get(vid):
+            raise EngError("Comments are turned off", 404)
         newest = (qs.get("sort_by") or "").lower() in ("new", "newest")
         try:
             d = it_call("next", {"continuation": _comments_token(vid, newest)}, hl=hl, gl=gl)
@@ -166,6 +179,11 @@ def eng_comments(vid, qs, hl, gl):
                         if isinstance(s, dict) and s.get("sectionIdentifier") == "comment-item-section"), None)
             cont = (_all(sec or {}, "token") or [None])[0]
         if not cont:
+            page = _dig(n, "contents", "twoColumnWatchNextResults")
+            # only a whole watch page, not a consent or bot one; and not a stream or premiere with its live
+            # chat (conversationBar), whose comments may open when it ends
+            if page and not _dig(page, "conversationBar"):
+                comments_off.put(vid, 1)
             raise EngError("Comments are turned off", 404)
         d = it_call("next", {"continuation": cont}, hl=hl, gl=gl)
         head = next((e for e in d.get("onResponseReceivedEndpoints") or []), {})

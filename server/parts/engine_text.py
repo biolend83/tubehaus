@@ -258,13 +258,25 @@ def html_escape(s):
 
 def eng_cont(root):
     """the last "load more" token below root (the one that continues this list)"""
-    toks = []
-    for kind in ("continuationItemRenderer", "continuationItemViewModel"):
-        for r in _all(root, kind):
-            t = _all(r, "token")
-            if t and isinstance(t[0], str):
-                toks.append(t[0])
-    return toks[-1] if toks else None
+    toks = {"continuationItemRenderer": [], "continuationItemViewModel": []}
+
+    def walk(e, kinds):     # one walk for both kinds; inside one, still looking for the other (as _all would)
+        if isinstance(e, list):
+            for x in e:
+                walk(x, kinds)
+        elif isinstance(e, dict):
+            for k, v in e.items():
+                if k in kinds:
+                    t = _first(v, "token")
+                    if isinstance(t, str):
+                        toks[k].append(t)
+                    if len(kinds) > 1:
+                        walk(v, kinds - {k})
+                else:
+                    walk(v, kinds)
+    walk(root, frozenset(toks))
+    t = toks["continuationItemViewModel"] or toks["continuationItemRenderer"]
+    return t[-1] if t else None
 
 
 def eng_text_html(desc):

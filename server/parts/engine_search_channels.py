@@ -108,7 +108,8 @@ def eng_suggest(qs, hl, gl):
 # ---- channels ----
 CH_TABS = {"videos": "EgZ2aWRlb3PyBgQKAjoA", "shorts": "EgZzaG9ydHPyBgUKA5oBAA%3D%3D", "streams": "EgdzdHJlYW1z8gYECgJ6AA%3D%3D",
            "playlists": "EglwbGF5bGlzdHPyBgQKAkIA", "search": "EgZzZWFyY2jyBgQKAloA"}
-eng_ch_cache = {}        # (ucid, hl, tab, query) -> (time, YouTube's whole browse answer: ~0.5 MB of JSON, ~1.8 MB here)
+eng_ch_cache = {}        # (ucid, hl, None, None) -> (time, a channel page's whole browse answer: ~0.6-2 MB of JSON, ~2.5-7.5 MB here)
+eng_ch_chips = {}        # (ucid, hl, tab) -> (time, title, the tab's sort chip tokens): all a sort reads of a tab again
 eng_ch_lk = threading.Lock()
 CH_TTL = 600             # a channel's pages ask for the same browse answer (its page, then its posts); the answers
                          # made from it are kept in api_cache, so it is never wanted later than this
@@ -116,9 +117,10 @@ _ch_quiet = threading.local()
 
 
 def ch_unkept(fn):
-    """Runs fn without keeping the channel pages it reads in eng_ch_cache. For background work that reads
-    each channel once: the subscription feed reads the Videos tab of every channel after a start (and of
-    those with new uploads later), which for ~100 subscriptions kept ~180 MB of pages nobody asked for again."""
+    """Runs fn without keeping the channel pages it reads in eng_ch_cache, or its tabs' sort chips in
+    eng_ch_chips. For background work that reads each channel once: the subscription feed reads the Videos tab
+    of every channel after a start (and of those with new uploads later), which for ~100 subscriptions kept
+    ~180 MB of pages nobody asked for again."""
     def run(*a, **k):
         was = getattr(_ch_quiet, "on", False)
         _ch_quiet.on = True
@@ -143,7 +145,7 @@ def _ch_browse(ucid, hl, gl, params=None, query=None):
     if (d.get("alerts") and not d.get("contents")) or not d.get("contents"):
         msg = _txt(_first(d.get("alerts") or {}, "text")) or "This channel does not exist"
         raise EngError(msg, 404)
-    if getattr(_ch_quiet, "on", False):
+    if getattr(_ch_quiet, "on", False) or params:     # a tab's answer is read once: what is made of it is in api_cache
         return d
     with eng_ch_lk:
         eng_ch_cache[key] = (time.time(), d)
@@ -193,12 +195,11 @@ def eng_channel(ucid, hl, gl):
             "latestVideos": latest[:30], "relatedChannels": related[:12]}
 
 
-def _chip_token(root, n):
-    """the "Latest / Popular / Oldest" chips above a channel's videos: the token of the n-th"""
+def _chip_tokens(root):
+    """the "Latest / Popular / Oldest" chips above a channel's videos: their tokens"""
     chips = _all(root, "chipViewModel") or _all(root, "chipCloudChipRenderer")
     toks = [(_all(c, "token") or [None])[0] for c in chips]
-    toks = [t for t in toks if isinstance(t, str)]
-    return toks[n] if len(toks) > n else None
+    return [t for t in toks if isinstance(t, str)]
 
 
 def eng_channel_tab(ucid, tab, qs, hl, gl):
@@ -210,16 +211,23 @@ def eng_channel_tab(ucid, tab, qs, hl, gl):
         d = it_call("browse", {"continuation": cont}, hl=hl, gl=gl)
         root = d.get("onResponseReceivedActions") or d.get("onResponseReceivedEndpoints") or {}
     else:
-        d = _ch_browse(ucid, hl, gl, CH_TABS[tab])
-        name = (_dig(d, "metadata", "channelMetadataRenderer", "title") or "")
-        root = _sel_tab(d)
         sort = (qs.get("sort_by") or qs.get("sort") or "newest").lower()
-        n = {"popular": 1, "oldest": 2}.get(sort)
-        if n and tab != "playlists":
-            tok = _chip_token(root, n)
-            if tok:
-                d = it_call("browse", {"continuation": tok}, hl=hl, gl=gl)
-                root = d.get("onResponseReceivedActions") or d.get("onResponseReceivedEndpoints") or {}
+        n = {"popular": 1, "oldest": 2}.get(sort) if tab != "playlists" else None
+        with eng_ch_lk:
+            hit = eng_ch_chips.get((ucid, hl, tab))
+        if n and hit and time.time() - hit[0] < CH_TTL and len(hit[2]) > n:
+            _, name, toks = hit                     # sorted again: only the chip is asked for
+        else:
+            d = _ch_browse(ucid, hl, gl, CH_TABS[tab])
+            name = (_dig(d, "metadata", "channelMetadataRenderer", "title") or "")
+            root = _sel_tab(d)
+            toks = _chip_tokens(root)
+            if toks and tab != "playlists" and not getattr(_ch_quiet, "on", False):
+                with eng_ch_lk:
+                    eng_ch_chips[(ucid, hl, tab)] = (time.time(), name, toks)
+        if n and len(toks) > n:
+            d = it_call("browse", {"continuation": toks[n]}, hl=hl, gl=gl)
+            root = d.get("onResponseReceivedActions") or d.get("onResponseReceivedEndpoints") or {}
     if UC_RE.fullmatch(ucid or ""):
         cid = ucid
     else:
