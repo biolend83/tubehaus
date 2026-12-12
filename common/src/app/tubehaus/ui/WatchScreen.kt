@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.togetherWith
 import app.tubehaus.engine.Dislikes
 import app.tubehaus.engine.Details
 import androidx.compose.ui.text.style.TextAlign
@@ -490,7 +491,14 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         } else {
             // the title and one quiet line under it; either opens the description
             Column(Modifier.fillMaxWidth().clip(Round(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
-                if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                // the next video's title comes up in place of the last one's (autoplay, a related video opened)
+                if (has("title")) androidx.compose.animation.AnimatedContent(v.id to titleOf(v, app), transitionSpec = {
+                    (androidx.compose.animation.fadeIn(tween(Motion.MEDIUM)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(0.85f, 300f)) { it / 3 })
+                        .togetherWith(androidx.compose.animation.fadeOut(tween(Motion.SHORT)))
+                        .using(androidx.compose.animation.SizeTransform(clip = false))
+                }, contentKey = { it.first }, label = "title") { (_, t) ->
+                    Text(t, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

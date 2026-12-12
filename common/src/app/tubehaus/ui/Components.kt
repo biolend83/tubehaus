@@ -109,7 +109,19 @@ fun Modifier.tvClickable(shape: Shape = Round(12.dp), onLongClick: (() -> Unit)?
         val shade by animateFloatAsState(if (pressed) 0.1f else 0f, tween(if (pressed) 90 else Motion.LONG, easing = Motion.standard))
         val ink = MaterialTheme.colorScheme.onSurface
         val click = androidx.compose.runtime.rememberUpdatedState(onClick)
-        return graphicsLayer { scaleX = sink; scaleY = sink }
+        // held for a menu: once it has been held a moment the card stops sinking and lifts towards the finger
+        // instead, so you can tell the long press has taken before the menu comes up
+        var held by remember { mutableStateOf(false) }
+        LaunchedEffect(pressed) {
+            held = false
+            if (pressed && onLongClick != null && Moving.extras) { kotlinx.coroutines.delay(260); held = true }
+        }
+        val lift by animateFloatAsState(if (held && pressed) 1f else 0f, spring(0.6f, Spring.StiffnessMediumLow), label = "lift")
+        return graphicsLayer {
+                val k = sink + (1.03f - sink) * lift
+                scaleX = k; scaleY = k
+                if (lift > 0.01f) { shadowElevation = 14.dp.toPx() * lift; this.shape = shape; clip = false }
+            }
             // the mouse's middle button: as a click, with a video going to a new window
             .pointerInput(Unit) {
                 awaitPointerEventScope {

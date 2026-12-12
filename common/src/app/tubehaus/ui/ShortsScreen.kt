@@ -180,12 +180,15 @@ fun ShortsScreen(app: AppState) {
         if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
     }
 
+    val shortsHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(pager) {
         // the page and the Short on it: the first Short arrives after the pager exists
         snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
             val v = got ?: return@collect
             if (current?.id == v.id) return@collect
             current?.let { runCatching { learnFrom(it) } }
+            // a light tick as each new Short settles, so the swipe feels it land
+            if (current != null) shortsHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
             current = v
             if (page >= list.size - 4) scope.launch { more() }
             ahead(page)
