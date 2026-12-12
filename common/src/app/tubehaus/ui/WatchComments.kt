@@ -163,7 +163,19 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     if (boxed) item(key = "list") { ListBox(app, thumb, if (big) 360.dp else 520.dp) }
     if (app.store.settings.value.hideRelated) return
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
-    if (heading && !boxed) item(key = "upnext") { SectionTitle(tr("Up next")) }
+    // with YouTube's Autoplay switch beside it: whether the first of these plays when the video ends
+    if (heading && !boxed) item(key = "upnext") {
+        val set by app.store.settings.state.collectAsState()
+        Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SectionTitle(tr("Up next")) }
+            if (!set.calm) {
+                Text(tr("Autoplay"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                androidx.compose.material3.Switch(set.autoplay, { on -> app.store.settings.update { it.copy(autoplay = on) } },
+                    modifier = Modifier.graphicsLayer { scaleX = 0.8f; scaleY = 0.8f })
+            }
+        }
+    }
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
     val pages = pb.related
     val hidden = app.store.taste.value.hiddenChannels.toSet()

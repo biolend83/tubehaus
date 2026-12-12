@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.DropdownMenu
@@ -167,12 +170,8 @@ fun HomeScreen(app: AppState) {
             refresh = { app.rec.clearCache(); load(false) },
             header = {
                 // the chips (All, Discover, the region...) are in the one row of tabs above the page
-                if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                else if (app.newToYou) Text(tr("Only channels you aren't subscribed to, and nothing you've watched."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                if (app.discover) HomeNote(Sym.Explore, tr("Videos from topics you don't usually watch. Your likes aren't used here."))
+                else if (app.newToYou) HomeNote(Sym.Sparkle, tr("Only channels you aren't subscribed to, and nothing you've watched."))
                 else {
                     if (app.store.settings.state.collectAsState().value.homeFocused) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Focused: only what's close to what you watch"), style = MaterialTheme.typography.bodySmall,
@@ -184,6 +183,17 @@ fun HomeScreen(app: AppState) {
                 NearbyBanner(app)
             },
         )
+    }
+}
+
+/** what this kind of Home is, in a soft card with its icon, above the videos */
+@Composable
+private fun HomeNote(icon: Symbol, text: String) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(20.dp)).background(c.secondaryContainer)
+        .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon.fill, null, Modifier.size(22.dp), tint = c.onSecondaryContainer)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSecondaryContainer, modifier = Modifier.padding(start = 12.dp))
     }
 }
 
