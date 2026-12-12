@@ -1368,15 +1368,16 @@ class SearchWarm(unittest.TestCase):
     """A search a client asked for warms its first videos; Home's and the Shorts' own searches don't (their videos
     would be kept without ?hl=, which the web app's click never asks for)."""
     def setUp(self):
-        self.saved = (ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE)
+        self.saved = (ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE, ts.VID_PREFETCH)
         self.warmed, self.done = [], threading.Event()
         ts.eng_api_now = lambda path, qs, *a: (200, [{"type": "video", "videoId": "found%06d" % i} for i in range(6)])
         ts.vid_bg = lambda key, d, hl="": self.warmed.append((hl, [v["videoId"] for v in d["recommendedVideos"]])) or self.done.set()
         ts.ACCOUNTS, ts.PUBLIC_MODE = False, False
+        ts.VID_PREFETCH = 4                                        # not HT_VID_PREFETCH from here: 0 warms nothing
         ts.api_cache.clear()
 
     def tearDown(self):
-        ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE = self.saved
+        ts.eng_api_now, ts.vid_bg, ts.ACCOUNTS, ts.PUBLIC_MODE, ts.VID_PREFETCH = self.saved
         ts.api_cache.clear()
 
     def test_only_a_search_a_client_asked_for(self):
@@ -1395,7 +1396,7 @@ class SearchWarm(unittest.TestCase):
             srv.server_close()
             t.join(5)
         self.assertTrue(self.done.wait(2))
-        self.assertEqual(self.warmed, [("de", ["found%06d" % i for i in range(ts.VID_PREFETCH)])])
+        self.assertEqual(self.warmed, [("de", ["found%06d" % i for i in range(4)])])
 
 
 class HomeEndpoint(unittest.TestCase):
