@@ -143,10 +143,17 @@ def _comments_token(vid, newest=False):
     return base64.urlsafe_b64encode(msg).decode()
 
 
+# video id -> 1: its watch page had no comments. A 404 isn't kept in api_cache, so the warm after /videos and
+# the page's own request each asked YouTube twice, on every visit. 10 minutes, as the comments' API_TTL
+comments_off = Cache("comments-off", 0.25, 600)
+
+
 def eng_comments(vid, qs, hl, gl):
     cont = qs.get("continuation")
     count = None
     if not cont:
+        if comments_off.get(vid):
+            raise EngError("Comments are turned off", 404)
         newest = (qs.get("sort_by") or "").lower() in ("new", "newest")
         try:
             d = it_call("next", {"continuation": _comments_token(vid, newest)}, hl=hl, gl=gl)
@@ -172,6 +179,11 @@ def eng_comments(vid, qs, hl, gl):
                         if isinstance(s, dict) and s.get("sectionIdentifier") == "comment-item-section"), None)
             cont = (_all(sec or {}, "token") or [None])[0]
         if not cont:
+            page = _dig(n, "contents", "twoColumnWatchNextResults")
+            # only a whole watch page, not a consent or bot one; and not a stream or premiere with its live
+            # chat (conversationBar), whose comments may open when it ends
+            if page and not _dig(page, "conversationBar"):
+                comments_off.put(vid, 1)
             raise EngError("Comments are turned off", 404)
         d = it_call("next", {"continuation": cont}, hl=hl, gl=gl)
         head = next((e for e in d.get("onResponseReceivedEndpoints") or []), {})
