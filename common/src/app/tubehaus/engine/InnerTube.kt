@@ -35,10 +35,13 @@ data class Client(
     val host: String = "www.youtube.com",
 )
 
+/** what Chrome sends today (checked December 2026) */
+const val CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36"
+
 object Clients {
     val WEB = Client(
         "WEB", "2.20260708.00.00", 1,
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+        CHROME_UA,
     )
     val VISIONOS = Client(
         "VISIONOS", "1.02", 101,
@@ -62,7 +65,7 @@ object Clients {
     /** YouTube Music's web site: albums and artists (its songs and charts are Premium-only in some countries) */
     val MUSIC = Client(
         "WEB_REMIX", "1.20261104.00.00", 67,
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+        CHROME_UA,
         host = "music.youtube.com",
     )
     /**
@@ -177,6 +180,7 @@ object InnerTube {
         put("Referer", "https://${c.host}/")
         put("Accept-Language", hl)
         if (visitor != null) put("X-Goog-Visitor-Id", visitor)
+        if (c.userAgent == CHROME_UA) { put("X-Browser-Channel", "stable"); put("X-Browser-Year", "2026") }
     }
 
     private fun context(c: Client, visitor: String?): JsonObject = buildJsonObject {
