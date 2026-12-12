@@ -371,7 +371,9 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 },
         ) {
             // the video plays behind the page (ShortsScreen): its picture only until it starts
-            if (!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0))) Img(v.thumb, Modifier.fillMaxSize())
+            // it fades away as the video starts under it, rather than vanishing in one frame
+            AnimatedVisibility(!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0)), Modifier.fillMaxSize(),
+                enter = fadeIn(tween(0)), exit = fadeOut(tween(260))) { Img(v.thumb, Modifier.fillMaxSize()) }
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),
@@ -380,8 +382,11 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     Icon(Sym.PlayArrow.fill, null, tint = Color.White, modifier = Modifier.size(56.dp))
                 }
             }
-            if (active && st.buffering) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center).size(40.dp), color = Color.White, strokeWidth = 3.dp)
+            // waiting: nothing for the first half second (most starts are quicker), then a soft spinner fades in
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(active && st.buffering) { slow = false; if (active && st.buffering) { kotlinx.coroutines.delay(500); slow = true } }
+            AnimatedVisibility(active && st.buffering && slow, Modifier.align(Alignment.Center), enter = fadeIn(tween(Motion.MEDIUM)) + scaleIn(initialScale = 0.7f), exit = fadeOut(tween(Motion.SHORT))) {
+                CircularProgressIndicator(Modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
             }
             for ((n, at) in hearts.toList()) androidx.compose.runtime.key(n) { Heart(at, n) { hearts.removeAll { it.first == n } } }
             AnimatedVisibility(fast, Modifier.align(Alignment.TopCenter).padding(top = 56.dp), enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT))) {

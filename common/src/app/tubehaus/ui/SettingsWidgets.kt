@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
@@ -74,7 +77,20 @@ internal fun SItem(title: String, sub: String, onClick: () -> Unit) {
 @Composable
 internal fun Toggle(title: String, sub: String, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) {
     val tv = LocalPlatform.current.tv
-    Row(Modifier.fillMaxWidth().heightIn(min = if (tv) 0.dp else 60.dp).toggleable(on, enabled = enabled, role = Role.Switch) { set(it) }
+    // turned: the row washes over in the accent for a moment, with a tick under the finger, so the change is felt
+    val wash = remember { androidx.compose.animation.core.Animatable(0f) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val tint = accent
+    Row(Modifier.fillMaxWidth().heightIn(min = if (tv) 0.dp else 60.dp)
+        .drawBehind { if (wash.value > 0.01f) drawRect(tint.copy(alpha = 0.14f * wash.value)) }
+        .toggleable(on, enabled = enabled, role = Role.Switch) {
+            if (!tv) {
+                haptic.performHapticFeedback(if (it) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff)
+                scope.launch { wash.snapTo(1f); wash.animateTo(0f, androidx.compose.animation.core.tween(700, easing = Motion.out)) }
+            }
+            set(it)
+        }
         .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Words(title, sub, Modifier.weight(1f).padding(end = 12.dp))
@@ -88,7 +104,13 @@ internal fun Toggle(title: String, sub: String, on: Boolean, enabled: Boolean = 
             checkedThumbColor = Color.White, checkedTrackColor = accent, checkedBorderColor = Color.Transparent,
             uncheckedThumbColor = Color.White, uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
             uncheckedBorderColor = Color.Transparent,
-        ))
+        ), thumbContent = if (tv) null else ({
+            // a tick in the knob when on: on or off reads at a glance, not only by colour
+            androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.5f, 500f)),
+                exit = androidx.compose.animation.scaleOut()) {
+                Icon(Sym.Check.outline, null, Modifier.size(14.dp), tint = accent)
+            }
+        }))
     }
 }
 

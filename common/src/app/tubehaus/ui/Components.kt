@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -166,8 +169,17 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
+    // chosen: a small bounce, as a key pressed home
+    val pop = remember { Animatable(1f) }
+    var was by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected && !was && !tvChip) { pop.snapTo(0.9f); pop.animateTo(1f, spring(0.45f, Spring.StiffnessMedium)) }
+        was = selected
+    }
     Row(
-        Modifier.height(if (tvChip) 36.dp else 34.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
+        Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            .height(if (tvChip) 36.dp else 34.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
+            .animateContentSize(spring(0.8f, Spring.StiffnessMediumLow))
             .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
