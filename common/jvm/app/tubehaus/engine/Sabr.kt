@@ -364,6 +364,13 @@ object Sabr {
         // only YouTube's tracks and this server's own (a SABR video's)
         val own = "http://127.0.0.1:" + (server?.localPort ?: -1) + "/"
         if (to.isEmpty() || !(u.startsWith("https://www.youtube.com/api/timedtext?") || u.startsWith(own))) return reply(out, 400, "text/plain", ByteArray(0))
+        // YouTube's own translation first, asked by the browser page (Chrome, Edge, a WebView) the way the web player asks
+        val yt = if (u.startsWith(own)) query(u.substringAfter(own))["u"] else u
+        val id = yt?.let { Regex("[?&]v=([^&]+)").find(it)?.groupValues?.get(1) }
+        if (yt != null && id != null) {
+            val tl = runCatching { runBlocking { host?.caption(id, yt + "&tlang=" + URLEncoder.encode(to, "UTF-8")) } }.getOrNull()
+            if (!tl.isNullOrEmpty() && "-->" in tl) return reply(out, 200, "text/vtt; charset=utf-8", tl.toByteArray())
+        }
         val text = runCatching {
             Net.client.newCall(okhttp3.Request.Builder().url(u).build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
         }.getOrNull()
