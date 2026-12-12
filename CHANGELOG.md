@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.9.0 — 2026-12-12
+
+### Added
+- **Web Shorts:** pick the audio track, the original or a dub (#480)
+- **Music:** keep up to 5,000 liked songs (#463)
+
+### Fixed
+- **Playlists** with more than 100 videos load past the first 100 (#469)
+- **Web quality** by the shorter side, so a portrait Short gets 1080 x 1920 at 1080p (#458)
+- **SABR helper:** BotGuard sees a Chrome page in JSDOM and follows `HT_HL` / `HT_REGION`; three runs at once, the first trusted one mints; `HT_SABR_WANT` waits a little for a smaller integrity token
+- **Server engine:** retries on dropped connections and 5xx; a request that finds a closed connection retries on a new one (#445); a burst of new connections waits instead of being dropped (#444); small replies on a kept-alive connection no longer wait 40 ms (#443); one TLS context for YouTube and Google (#446)
+- **Less work per request:** less CPU per video and list page (#470); the session checked once per request (#476); library and other JSON files saved about twice as fast (#475); a channel tab keeps only its sort chips (#474); Home's and Shorts' own searches no longer pre-load videos (#473); a video with comments off and a gone channel's picture aren't asked again for a while (#471, #472); the heatmap comes from the watch page already fetched (#448); topics, the heat line and music answers on kept-open, gzip'd connections (#453)
+- **Caddy** compresses HLS and DASH playlists too (#447); the **Docker** health check uses curl instead of starting Python every 30 s (#477)
+- **Web music:** menu over the bar, right song length, liked songs page, like a whole album; Back exits on the first screen; no Korean before the page is translated
+
 ## v2.8.0 — 2026-12-10
 
 ### Added
