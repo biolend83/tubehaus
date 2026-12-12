@@ -171,14 +171,15 @@ fun SearchScreen(app: AppState, initial: String) {
                     }
                 }
                 items(recent, key = { "r$it" }) { s ->
-                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // a removed search slides out and the rest close up; new suggestions settle into place as you type
+                    Row(Modifier.animateItem().fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         WordIcon(Sym.History)
                         Text(s, Modifier.weight(1f).padding(start = 14.dp, top = 12.dp, bottom = 12.dp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = { forget(s) }) { Icon(Sym.Close.outline, tr("Remove")) }
                     }
                 }
                 items(suggestions.filter { s -> recent.none { it.equals(s, true) } }, key = { "s$it" }) { s ->
-                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.animateItem().fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         WordIcon(Sym.Search)
                         // the words typed so far plain, the rest in bold: what the suggestion adds stands out
                         val typed = text.trim()

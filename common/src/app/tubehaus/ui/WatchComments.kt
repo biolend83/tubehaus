@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CircleShape
 import app.tubehaus.engine.Details
@@ -217,7 +219,15 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
 @Composable
 internal fun CommentsTeaser(token: String, count: String = "", open: () -> Unit) {
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
-    val first = pager.items.firstOrNull()
+    // the top comments take turns in the card, each sliding up in place of the last, as YouTube's teaser does
+    val top = pager.items.take(5).filter { it.text.isNotBlank() }
+    var turn by remember(token) { mutableStateOf(0) }
+    val calmTv = LocalPlatform.current.tv
+    LaunchedEffect(token, top.size) {
+        if (calmTv) return@LaunchedEffect
+        while (top.size > 1) { kotlinx.coroutines.delay(5000); turn = (turn + 1) % top.size }
+    }
+    val first = top.getOrNull(turn.coerceAtMost((top.size - 1).coerceAtLeast(0))) ?: pager.items.firstOrNull()
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -230,10 +240,16 @@ internal fun CommentsTeaser(token: String, count: String = "", open: () -> Unit)
             Spacer(Modifier.weight(1f))
             Icon(Sym.KeyboardArrowDown.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (first != null) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(first.avatar, 28)
-            Text(first.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 10.dp))
+        if (first != null) androidx.compose.animation.AnimatedContent(first, transitionSpec = {
+            (androidx.compose.animation.slideInVertically(spring(0.85f, 260f)) { it / 2 } + androidx.compose.animation.fadeIn(tween(Motion.MEDIUM)))
+                .togetherWith(androidx.compose.animation.slideOutVertically(tween(Motion.SHORT)) { -it / 2 } + androidx.compose.animation.fadeOut(tween(Motion.SHORT)))
+                .using(androidx.compose.animation.SizeTransform(clip = true))
+        }, contentKey = { it.id }, label = "teaser") { one ->
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(one.avatar, 28)
+                Text(one.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 10.dp))
+            }
         } else if (pager.loading) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             // a stand-in line while the first comment loads, so the card doesn't jump
             Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest))

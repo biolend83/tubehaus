@@ -340,7 +340,7 @@ private fun NotifRow(v: Video, app: AppState, unread: Boolean) {
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.width(16.dp).padding(top = 18.dp), contentAlignment = Alignment.Center) {
-            if (unread) Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF3EA6FF)))
+            if (unread) Box(Modifier.breathe(0.5f, 1400).size(6.dp).clip(CircleShape).background(Color(0xFF3EA6FF)))
         }
         Avatar(channelAvatar(app, v.channelId, v.avatar), 44, Modifier.clickable { app.go(Screen.Channel(v.channelId, v.author)) })
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {

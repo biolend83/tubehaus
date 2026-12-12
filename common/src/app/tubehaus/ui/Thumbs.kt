@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.spring
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -214,7 +215,10 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
         // how much was watched fills from the left in every language, as the player's bar and the time beside it (#390)
         if (progress != null) TimeLtr {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x59FFFFFF))) {
-                Box(Modifier.fillMaxWidth(progress).height(4.dp).clip(Round(topEnd = 2.dp, bottomEnd = 2.dp)).background(Red))
+                // it fills to where you stopped as the card comes in, rather than being drawn there
+                val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(progress) { grow.animateTo(progress, spring(0.9f, 120f)) }
+                Box(Modifier.fillMaxWidth(grow.value.coerceIn(0f, 1f)).height(4.dp).clip(Round(topEnd = 2.dp, bottomEnd = 2.dp)).background(Red))
             }
         }
     }
