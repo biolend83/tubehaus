@@ -798,7 +798,7 @@ export async function render() {
     const restoring = _restore;
     _restore = false;
     if (!restoring) scrollTo(0, 0);
-    try { await fn(page, m, () => seq === renderSeq); }
+    try { await fn(page, m, () => seq === renderSeq, restoring); }   // restoring: back (or forward) to it
     catch (e) {
       console.error(e);
       if (seq === renderSeq) page.innerHTML = `<div class="empty">${icon("info")}<p>${esc(e.message || $t("문제가 생겼어요"))}</p><button class="pill" onclick="location.reload()">${$t("다시 시도")}</button></div>`;

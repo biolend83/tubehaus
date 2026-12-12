@@ -510,19 +510,47 @@ export async function loadPlaylist(id, seed) {
     const p = await api(`/api/v1/mixes/${id}${seed ? `?seed=${seed}` : ""}`, { ttl: 600000 });
     return { id, title: p.title || $t("믹스"), author: "YouTube", videos: norm(p.videos || []) };
   }
-  const p = await api(`/api/v1/playlists/${id}`, { ttl: 600000 });
-  let videos = p.videos || [];
-  // long playlists: load the next pages too (up to 5)
-  for (let pg = 2; videos.length < (p.videoCount || 0) && pg <= 5; pg++) {
-    const more = await api(`/api/v1/playlists/${id}?page=${pg}`, { ttl: 600000 }).catch(() => null);
-    if (!more || !more.videos?.length) break;
-    const seen = new Set(videos.map((v) => v.videoId));
-    const add = more.videos.filter((v) => !seen.has(v.videoId));
-    if (!add.length) break;
-    videos = videos.concat(add);
-  }
-  return { id, title: p.title, author: p.author, authorId: p.authorId, desc: p.description, count: p.videoCount, views: p.viewCount, updated: p.updated, videos: norm(videos) };
+  return ytList(id);
 }
+// a YouTube playlist: its first page at once, then the rest of its first 500 (as before, when all of them came before
+// anything was shown), and later ones as they're wanted: more() loads the next page (the playlist page as it's
+// scrolled, the watch page near the end). Kept for 10 minutes, so the pages loaded stay from video to video and back.
+const YTL = new Map();
+async function ytList(id) {
+  const had = YTL.get(id);
+  // kept 10 minutes from its last use, 30 at most: then asked for again, as it may have changed
+  if (had && Date.now() - had.at < 600000 && Date.now() - had.born < 1800000) { had.at = Date.now(); return had; }
+  const p = await api(`/api/v1/playlists/${id}`, { ttl: 600000 });
+  const pl = { id, title: p.title, author: p.author, authorId: p.authorId, desc: p.description, count: p.videoCount, views: p.viewCount, updated: p.updated, videos: norm(p.videos || []), page: 1, busy: null, at: Date.now(), born: Date.now() };
+  // whether there's a next page: the server says (hasMore); YouTube's count is known in some languages only
+  const next = (r, n) => r.hasMore ?? (pl.count || 0) > n;
+  pl.next = next(p, pl.videos.length);
+  pl.more = () => pl.busy || (pl.busy = (async () => {
+    if (!pl.next) return false;
+    const r = await api(`/api/v1/playlists/${id}?page=${pl.page + 1}`, { ttl: 600000 });
+    // one video twice in a list is kept twice, as YouTube numbers them; but not twice in a row across two pages, where
+    // the server kept one page longer than the other and the list moved in between
+    const add = norm(r.videos || []);
+    if (add.length && add[0].id === pl.videos.at(-1)?.id) add.shift();
+    pl.videos.push(...add);
+    pl.page++;
+    pl.next = pl.page < 50 && (r.videos || []).length > 0 && next(r, pl.videos.length);
+    // the watch page may wait for it: its video ended on the last one loaded ("plmore" in watch.js)
+    if (add.length) dispatchEvent(new CustomEvent("plmore", { detail: pl }));
+    return add.length > 0 || pl.next;
+  })().finally(() => { pl.busy = null; }));
+  pl.ready = plFill(pl, 500);
+  for (const [k, v] of YTL) if (Date.now() - v.at >= 600000) YTL.delete(k);
+  YTL.set(id, pl);
+  return pl;
+}
+// a list with more(): load on until it holds n videos (or has no more)
+export async function plFill(p, n) {
+  while (p?.more && p.videos.length < n && await p.more().catch(() => false));
+}
+// how many a list has: YouTube's count, or the ones loaded when there are more of them (some are hidden, or the count
+// wasn't understood)
+export const plTotal = (p) => Math.max(p.count || 0, p.videos.length);
 // a channel's tab played as a list, in the order picked there (#395): CH:<channel id>:<tab>:<sort>. Kept for the
 // visit, and longer as it is played: more() loads the next page, which the watch page asks for near the end.
 const CHL = new Map();
@@ -549,29 +577,61 @@ async function channelList(id) {
   CHL.set(id, p);
   return p;
 }
-export async function playlist(page, m, alive) {
+export async function playlist(page, m, alive, restoring) {
   const id = new URLSearchParams(location.search).get("list");
   if (!id) return navigate("/feed/playlists", { replace: true });
   page.innerHTML = spinner;
   const p = await loadPlaylist(id);
+  // back to a long list scrolled down: its first 500 before it's shown, so the place comes back
+  const k = history.state?.k;
+  if (restoring && p.ready && k && JSON.parse(sessionStorage.getItem("yt.scroll") || "{}")[k] > 0) await p.ready;
   if (!alive()) return;
   document.title = (p.title || "") + " - " + siteName();
   const first = p.videos[0];
   const ctxParam = (v, i) => `&list=${encodeURIComponent(id)}&index=${i + 1}`;
+  const heroLine = () => $t("동영상 {0}개{1}{2}", plTotal(p), p.views ? " • " + fmtViews(p.views) : "", p.updated ? " • " + $t("{0} 업데이트", ago(p.updated)) : "");
+  const row = (v, i) => `<div class="plrow" data-vid="${esc(v.id)}"><span class="idx">${i + 1}</span>${card(v, "row", ctxParam(v, i)).replace('class="card row"', 'class="card row slim"')}</div>`;
   page.innerHTML = `<div class="plpage" ${p.mine ? `data-pl="${esc(id === "WL" ? "wl" : id === "LL" ? "likes" : id)}" data-ctx="pl"` : ""}>
     <aside class="pl-hero" style="--cover:url('${first ? thumb(first.id) : ""}')"><div class="pl-hero-in">
       ${first ? `<a href="/watch?v=${first.id}${ctxParam(first, 0)}" data-nav class="pl-cover"><img src="${thumb(first.id)}" alt=""><span>${$t("{0} 모두 재생", icon("play"))}</span></a>` : ""}
       <h1 dir="auto">${esc(p.title)}</h1>
       <div class="pl-by">${p.authorId ? `<a href="/channel/${esc(p.authorId)}" data-nav dir="auto">${esc(p.author)}</a>` : esc(p.author || "")}</div>
-      <div class="s">${$t("동영상 {0}개{1}{2}", p.count ?? p.videos.length, p.views ? " • " + fmtViews(p.views) : "", p.updated ? " • " + $t("{0} 업데이트", ago(p.updated)) : "")}</div>
+      <div class="s">${heroLine()}</div>
       ${p.desc ? `<div class="pl-desc">${esc(p.desc)}</div>` : ""}
       <div class="pl-btns">
         ${first ? `<a class="pill white" href="/watch?v=${first.id}${ctxParam(first, 0)}" data-nav>${$t("{0} 모두 재생", icon("play"))}</a><button class="pill ghost shuf">${$t("{0} 셔플", icon("shuffle"))}</button>` : ""}
         ${p.mine && /^HP/.test(id) ? `<button class="pill ghost ren">${icon("notes")}</button><button class="pill ghost del">${icon("trash")}</button>` : ""}
       </div></div></aside>
-    <div class="pl-list">${p.videos.map((v, i) => `<div class="plrow" data-vid="${esc(v.id)}"><span class="idx">${i + 1}</span>${card(v, "row", ctxParam(v, i)).replace('class="card row"', 'class="card row slim"')}</div>`).join("") || empty("playlists", $t("재생목록에 동영상이 없어요"))}</div></div>`;
+    <div class="pl-list"><div class="pl-rows">${p.videos.map(row).join("") || empty("playlists", $t("재생목록에 동영상이 없어요"))}</div></div></div>`;
   fillProgress(page);
-  $(".shuf", page)?.addEventListener("click", () => {
+  // a long YouTube playlist: the rest of its first 500 when they're there, later pages as it's scrolled
+  const rows = $(".pl-rows", page);
+  const show = () => {
+    const n = rows.querySelectorAll(".plrow").length;
+    if (p.videos.length <= n) return;
+    rows.insertAdjacentHTML("beforeend", p.videos.slice(n).map((v, k) => row(v, n + k)).join(""));
+    $(".pl-hero .s", page).textContent = heroLine();
+    fillProgress(page);
+  };
+  if (p.ready && p.videos.length) {
+    p.ready.then(() => {
+      if (!alive()) return;
+      show();
+      if (!p.next) rows.parentElement.querySelector(".sentinel")?.remove();   // all there: no spinner below them
+    });
+    infinite(rows, async () => {   // the next page when it's there (the one coming, or one more); its spinner shows meanwhile
+      if (p.videos.length <= rows.querySelectorAll(".plrow").length) await p.more();
+      if (!alive()) return false;
+      show();
+      return !!p.next;
+    });
+  }
+  $(".shuf", page)?.addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    await p.ready;   // a long YouTube playlist: shuffled from its first 500 at least, as before
+    b.disabled = false;
+    if (!alive()) return;
     const i = Math.floor(Math.random() * p.videos.length);
     sessionStorage.setItem("yt.shuffle", id);
     navigate(`/watch?v=${p.videos[i].id}${ctxParam(p.videos[i], i)}`);
