@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -44,8 +47,14 @@ fun Sheet(
     count: String? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape: Shape = Round(topStart = 28.dp, topEnd = 28.dp),
+    /** keep clear of the video at the top: the sheet stops under it and the video is not dimmed */
+    belowVideo: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val win = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens)
+    val cap = if (belowVideo && win.height > win.width) with(dens) { (win.height - statusTop - win.width * 9 / 16).toDp() - 8.dp } else null
     val open = remember { Animatable(0f) }
     LaunchedEffect(Unit) { open.animateTo(1f, spring(0.8f, 220f)) }
     ModalBottomSheet(
@@ -53,6 +62,7 @@ fun Sheet(
         sheetState = sheetState,
         containerColor = containerColor,
         shape = shape,
+        scrimColor = if (cap != null) Color.Transparent else androidx.compose.material3.BottomSheetDefaults.ScrimColor,
         dragHandle = {
             val c = MaterialTheme.colorScheme
             Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
@@ -62,7 +72,7 @@ fun Sheet(
             }
         },
     ) {
-        androidx.compose.foundation.layout.Column(Modifier.graphicsLayer {
+        androidx.compose.foundation.layout.Column(Modifier.then(if (cap != null) Modifier.heightIn(max = cap) else Modifier).graphicsLayer {
             alpha = open.value
             translationY = (1f - open.value) * 24.dp.toPx()
         }) {

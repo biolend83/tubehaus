@@ -717,7 +717,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     } }
     if (touch && settings) {
         // opened all the way and scrolling: a phone held sideways has room for only a few rows
-        Sheet(onDismissRequest = { settings = false }) {
+        Sheet(onDismissRequest = { settings = false }, belowVideo = !app.fullscreen) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { SettingsPages(app) { settings = false } }
         }
     }
