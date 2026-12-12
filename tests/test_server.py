@@ -5664,6 +5664,33 @@ class FeedPersist(unittest.TestCase):
         self.assertEqual(self.mine("/api/v1/channels/"), ["/api/v1/channels/%s/videos" % self.CID])
         self.assertEqual([e["len"] for e in ts.yt_feed["items"][self.CID]], [61, 62])
 
+    def test_a_gone_channel_isnt_asked_for_its_picture_either(self):
+        # its feed and its page said it isn't there: its picture isn't asked for every 15 minutes either
+        saved = ts.ACCOUNTS, ts.PUBLIC_MODE, ts.jsave
+        ts.ACCOUNTS, ts.PUBLIC_MODE = False, False
+        self.addCleanup(lambda: (setattr(ts, "ACCOUNTS", saved[0]), setattr(ts, "PUBLIC_MODE", saved[1]),
+                                 setattr(ts, "jsave", saved[2]), ts.CH_GONE.pop(self.CID, None)))
+        saved[2](ts.YTLIB, {"subs": {self.CID: {"name": "Gone", "thumb": ""}}})   # imported without a picture
+        self.addCleanup(os.remove, ts.YTLIB)
+
+        def get(url, *a, **k):
+            self.calls.append(url)
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+        def inv(path, *a, **k):
+            self.calls.append(path)
+            raise ts.EngError("This channel does not exist", 404)
+        ts.get, ts._inv = get, inv
+        saves = []
+        ts.jsave = lambda path, d: saves.append(path)
+        for _ in range(3):                                    # three refreshes, in yt_feed_refresh's order
+            ts.yt_feed_one(self.CID)
+            ts.yt_fill_thumbs()
+        self.assertGreater(ts.CH_GONE.get(self.CID, 0), time.time())
+        self.assertIn("/api/v1/channels/%s/videos" % self.CID, self.mine("/api/v1/channels/"))
+        self.assertEqual(self.mine("?fields=author,authorThumbnails"), [])
+        self.assertNotIn(ts.YTLIB, saves)                    # other tests' feed refreshes may save theirs
+
 
 
 class ImageCache(unittest.TestCase):

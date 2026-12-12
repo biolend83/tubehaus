@@ -131,9 +131,10 @@ def with_live(items, cids):
 def yt_fill_thumbs():
     """Imported subscriptions often come without a channel picture, and some import formats
     without a name either; fill both in from the channel's page."""
-    with yt_lock:
+    now = time.time()
+    with yt_lock:            # not a gone channel (CH_GONE): its page is gone too, and each refresh would ask again
         missing = list(dict.fromkeys(c for u in _lib_owners() for c, v in _yt_load(u)["subs"].items()
-                                     if not v.get("thumb") or v.get("name") in ("", c)))
+                                     if (not v.get("thumb") or v.get("name") in ("", c)) and CH_GONE.get(c, 0) <= now))
     got = {}
     for cid in missing[:200]:
         try:
