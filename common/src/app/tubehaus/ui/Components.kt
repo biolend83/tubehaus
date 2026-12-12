@@ -162,18 +162,18 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
     val c = MaterialTheme.colorScheme
     // YouTube's chips: rounded rectangles (a TV keeps the pills, easier to see from the sofa)
     val tvChip = LocalPlatform.current.tv
-    val shape = if (tvChip) Round(50) else Round(8.dp)
+    val shape = if (tvChip) Round(50) else Round(10.dp)
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
     Row(
-        Modifier.height(if (tvChip) 36.dp else 32.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
-            .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 12.dp),
+        Modifier.height(if (tvChip) 36.dp else 34.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
+            .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = fg)
         if (icon != null && label.isNotEmpty()) Spacer(Modifier.width(6.dp))
-        if (label.isNotEmpty()) Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        if (label.isNotEmpty()) Text(label, color = fg, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
     }
 }
 

@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 
 import androidx.compose.foundation.background
@@ -183,7 +184,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             // a tap on the picture shows it big (Discord: "Channel refresh")
             var big by remember { mutableStateOf(false) }
-            Avatar(h?.avatar ?: "", 72, Modifier.clickable(enabled = !h?.avatar.isNullOrEmpty()) { big = true })
+            Avatar(h?.avatar ?: "", if (LocalCompact.current) 80 else 96, Modifier.border(3.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(3.dp).clickable(enabled = !h?.avatar.isNullOrEmpty()) { big = true })
             if (big && h != null) androidx.compose.ui.window.Dialog(onDismissRequest = { big = false }) {
                 // YouTube's picture addresses carry their size (=s176-...): the biggest one asked for
                 Img(h.avatar.replace(Regex("=s[0-9]+"), "=s900"),
@@ -227,10 +228,10 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
-            OutlinedButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
-                contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
+                contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.height(40.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))
-                Text(tr("Share"), fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                Text(tr("Share"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
             }
         }
     }

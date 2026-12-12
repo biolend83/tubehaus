@@ -516,6 +516,24 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             if (showSub) SubscribeButton(v.channelId, v.author, d?.avatar?.ifEmpty { null } ?: v.avatar, app)
         }
         Actions(app, v, ::has)
+        // a phone with chapters: the one playing in a row of its own, as YouTube's app; a tap opens the list
+        if (!desk && app.playback.chapters.isNotEmpty()) {
+            val pos = app.player.state.collectAsState().value.positionMs
+            val chs = app.playback.chapters
+            val i = chs.indexOfLast { it.startMs <= pos }.coerceAtLeast(0)
+            val ch = chs[i]
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                .clickable { if (openDescription != null) openDescription() else sheet = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (ch.thumb.isNotEmpty()) Img(ch.thumb, Modifier.width(64.dp).aspectRatio(16f / 9f).clip(Round(8.dp)))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(tr("Chapter") + " ${i + 1}/${chs.size} · " + durationMs(ch.startMs), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text(ch.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Sym.ChevronRight.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         // a phone: the numbers and the start of the description in a soft card; a tap opens all of it
         if (!desk && desc.isNotEmpty()) Column(
             Modifier.fillMaxWidth().padding(top = 12.dp).clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -643,10 +661,19 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
         Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chapters) { c ->
-                Column(Modifier.width(160.dp).clip(Round(8.dp)).clickable { app.player.seekTo(c.startMs); after() }) {
-                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(8.dp)))
-                    Text(c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                    Text(durationMs(c.startMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                // the chapter playing now framed in the accent colour; the start time on the picture, as YouTube
+                val pos = app.player.state.collectAsState().value.positionMs
+                val now = chapters.lastOrNull { it.startMs <= pos } === c
+                Column(Modifier.width(168.dp).clip(Round(16.dp))
+                    .background(if (now) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .clickable { app.player.seekTo(c.startMs); after() }.padding(if (now) 6.dp else 0.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxSize())
+                        Text(durationMs(c.startMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color(0xCC000000), Round(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    Text(c.title, style = MaterialTheme.typography.bodyMedium, fontWeight = if (now) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
                 }
             }
         }
