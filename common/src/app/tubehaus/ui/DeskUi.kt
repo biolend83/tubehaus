@@ -128,7 +128,7 @@ private fun AppState.openSearch(t: String) {
 @Composable
 fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val focusManager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
     // the search the open page came from: a video opened from the results keeps it in the box (the × clears it)

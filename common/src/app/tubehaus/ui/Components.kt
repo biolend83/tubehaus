@@ -249,7 +249,7 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
     val pp = app.platform.previewPlayer ?: return
     if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     DisposableEffect(v.id) {
         val job = scope.launch {
             delay(HOVER_WAIT_MS)

@@ -1,5 +1,6 @@
 package app.tubehaus.android
 
+import app.tubehaus.ui.Quiet
 import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -118,7 +119,7 @@ object UploadAlerts {
 
 /** Android's job scheduler runs this about every 15 minutes (UploadAlerts) */
 class UploadAlertJob : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + Quiet)
     private var work: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {

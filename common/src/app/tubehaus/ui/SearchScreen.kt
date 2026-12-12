@@ -73,7 +73,7 @@ fun SearchScreen(app: AppState, initial: String) {
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     // read as state, so switching list/grid or moving the box redraws at once
     val prefs by app.store.settings.state.collectAsState()
 

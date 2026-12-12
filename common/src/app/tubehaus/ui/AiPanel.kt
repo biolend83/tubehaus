@@ -50,7 +50,7 @@ fun AiPanel(app: AppState, videoId: String, title: String, lines: List<Vtt.Line>
     val turns = remember(videoId) { mutableStateListOf<AiAssist.Turn>().apply { addAll(talks[videoId].orEmpty()) } }
     var busy by remember(videoId) { mutableStateOf(false) }
     var q by remember(videoId) { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     val list = rememberLazyListState()
     LaunchedEffect(turns.size, busy) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size - 1 + if (busy) 1 else 0) }
     fun send(text: String) {

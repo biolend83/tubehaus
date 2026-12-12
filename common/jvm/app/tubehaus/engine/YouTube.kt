@@ -1,5 +1,6 @@
 package app.tubehaus.engine
 
+import app.tubehaus.ui.Quiet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlin.concurrent.Volatile
@@ -98,7 +99,7 @@ object YouTube {
     @Volatile private var warming = false
     /** a video always there, asked once to see the page answer well */
     private const val WARM_ID = "jNQXAC9IVRw"
-    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + Quiet)
 
     /** opens the front door in the background (at start, a few seconds in, so the first video is fast too) */
     fun prewarm(delayMs: Long = 0) {
@@ -226,9 +227,15 @@ object YouTube {
             throw YtError(reason, kind)
         }
         val vd = d.at("videoDetails")
+        // now and then the answer is for another video (yt-dlp checks this too): the next client is asked instead
+        vd.at("videoId").str?.let { if (it != id) throw YtError("The answer was for another video", YtError.Kind.UNAVAILABLE) }
         val sd = d.at("streamingData")
-        val formats = sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.filter { !it.drc }
         val hls = sd.at("hlsManifestUrl").str
+        // an ended live stream YouTube hasn't finished processing (isPostLiveDvr): its formats are live segments
+        // without an index, which the DASH manifest can't use; its HLS playlist is whole (it ends), so play that (#454)
+        val postLive = vd.at("isPostLiveDvr").bool && hls != null
+        val formats = if (postLive) emptyList()
+            else sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.filter { !it.drc }
         if (formats.isEmpty() && hls == null) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         val caps = d.at("captions.playerCaptionsTracklistRenderer.captionTracks").arr.mapNotNull { t ->
             val url = t.at("baseUrl").str ?: return@mapNotNull null
@@ -548,7 +555,7 @@ object YouTube {
             title = head.at("title").text ?: d.at("metadata.playlistMetadataRenderer.title").str ?: "",
             author = rows.firstOrNull()?.firstOrNull() ?: "",
             countText = rows.flatten().firstOrNull { it.any(Char::isDigit) } ?: "",
-            items = Page(parseItems(content).filterIsInstance<Video>(), continuationOf(content)),
+            items = Page(parseItems(content).filterIsInstance<Video>(), playlistContinuationOf(content)),
         )
     }
 

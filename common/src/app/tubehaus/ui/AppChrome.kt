@@ -194,7 +194,8 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
             // a computer: the bell beside the search box, as on YouTube's website
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv && app.bellShown()) NotifBell(app)
             // the person using it, with a quick switch to someone else (a TV asks who's watching instead)
-            if (!app.platform.tv && !LocalCompact.current) PersonButton(app)
+            // a phone: only once there is someone to switch to (#437: an account each, a tap apart)
+            if (!app.platform.tv && (!LocalCompact.current || app.store.people.state.collectAsState().value.names.size > 1)) PersonButton(app)
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed && !app.desk)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves

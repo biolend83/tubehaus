@@ -228,7 +228,7 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
             val likes = !calm && c.likes.isNotEmpty()
             if (canTr || likes) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (canTr) {
-                    val scope = rememberCoroutineScope()
+                    val scope = rememberCoroutineScope { Quiet }
                     val busy = app.translations.busy(c.id)
                     // plain text, not a TextButton: its minimum width would push the word off the comment's left edge
                     Text(
@@ -262,7 +262,7 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     }
     if (showReplies && c.repliesToken != null) {
         val pager = rememberPager(c.repliesToken, { YouTube.comments(c.repliesToken) }, { YouTube.comments(it) })
-        val scope = rememberCoroutineScope()
+        val scope = rememberCoroutineScope { Quiet }
         for (r in pager.items) CommentView(app, r, reply = true)
         if (pager.loading) Busy()
         if (pager.next != null && !pager.loading) TextButton(onClick = { scope.launch { pager.loadMore() } }, modifier = Modifier.padding(start = 52.dp)) {
@@ -304,7 +304,7 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
     var saving by remember { mutableStateOf(false) }
     val shape = Round(12.dp)
     val state = rememberLazyListState()
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Quiet }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {
         // the header in a box colour of its own (the description's), as YouTube's: it sets the box apart from the page
         Row(Modifier.fillMaxWidth().background(c.surfaceContainer).clickable { open = !open }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
