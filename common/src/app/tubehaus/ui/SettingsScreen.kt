@@ -564,9 +564,10 @@ private fun SettingsRows(
         }
         if (android && !app.platform.tv) r.row("player", tr("Ambient mode")) {
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
-            if (!app.platform.touch && !app.platform.tv)
-                Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
-                Toggle(tr("Only the video"), tr("No up next beside it; the comments open with a button"), s.watchFocus) { b -> set { it.copy(watchFocus = b) } }
+        }
+        // a computer (#434): a row of its own; two switches in one row are drawn over each other (#483)
+        if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Only the video") + " up next comments focus") {
+            Toggle(tr("Only the video"), tr("No up next beside it; the comments open with a button"), s.watchFocus) { b -> set { it.copy(watchFocus = b) } }
         }
         if (android) r.row("player", tr("Background play")) {
             Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
