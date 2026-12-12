@@ -238,6 +238,9 @@ object Transfer {
         return (TAKEOUT_SUFFIXES.firstOrNull { b.endsWith(it, true) }?.let { b.dropLast(it.length) } ?: b).trim()
     }
 
+    /** a name to compare with the liked and Watch later names, brought to their form the same way: lower case, "-" and "_" as spaces */
+    private fun words(s: String) = s.lowercase().replace('-', ' ').replace('_', ' ')
+
     /**
      * A list of videos that isn't a watch history (no dates): a liked list someone made, a playlist from another tool.
      * Its file's name says which: liked videos, Watch later, or else a playlist of that name. Never history (every
@@ -245,10 +248,11 @@ object Transfer {
      */
     private fun videoListAs(name: String, items: List<Meta>): Imported {
         val base = baseName(name)
-        val words = base.lowercase().replace('-', ' ').replace('_', ' ')
+        // the whole name, Takeout's "-videos" still on it: taken off, "Mag ich-Videos" (Liked videos) would leave "Mag ich"
+        val words = words(name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.'))
         return when {
-            LIKED.any { it in words } || Regex("""\blike[sd]?\b""").containsMatchIn(words) -> Imported("video-list", likes = items)
-            LATER.any { it in words } -> Imported("video-list", wl = items)
+            LIKED.any { words(it) in words } || Regex("""\blike[sd]?\b""").containsMatchIn(words) -> Imported("video-list", likes = items)
+            LATER.any { words(it) in words } -> Imported("video-list", wl = items)
             else -> Imported("video-list", playlists = listOf(base.ifEmpty { "Imported" }.take(150) to items))
         }
     }
@@ -571,8 +575,9 @@ object Transfer {
             inDir(LIST_DIRS) && ext == "csv" -> {
                 // the folder's own list of the playlists (named as the folder, or playlists.csv): their names only, no videos
                 if (base == parent || base == baseName(parent).lowercase() || base == "playlists") return none
-                val words = base.replace('-', ' ').replace('_', ' ')
-                takeout(when { LIKED.any { it in words } -> "liked"; LATER.any { it in words } -> "later"; else -> "playlist" }, raw, named)
+                // the playlist's title (Takeout always adds "-videos"), compared in the same form as the names: "Mag ich-Videos"
+                val words = words(base)
+                takeout(when { LIKED.any { words(it) in words } -> "liked"; LATER.any { words(it) in words } -> "later"; else -> "playlist" }, raw, named)
             }
             else -> none
         }
@@ -725,6 +730,10 @@ object Transfer {
             data.forEach { s -> sub(s.at("authorId").str ?: s.at("id").str, s.at("author").str ?: s.at("name").str) }
             return Imported("invidious-subscriptions", subs)
         }
+        // nothing but video links: a list of videos, with no header for the CSV reading below to take
+        // (one link without https:// reads as a bare JSON word, hence the JsonPrimitive). Before the Takeout
+        // history page and OPML, which never are one: a list's comment lines are left out, whatever they hold
+        if (data == null || data is JsonPrimitive) linkList(text)?.let { return videoListAs(name, it) }
         if (data == null && "content-cell" in text && "youtube.com/watch?v=" in text) {
             val hist = takeoutHtml(text)
             if (hist.isNotEmpty()) return Imported("takeout-history", hist = hist)
@@ -738,9 +747,6 @@ object Transfer {
             }
             return Imported(if (subs.isEmpty()) null else "opml", subs)
         }
-        // nothing but video links: a list of videos, with no header for the CSV reading below to take
-        // (one link without https:// reads as a bare JSON word, hence the JsonPrimitive)
-        if (data == null || data is JsonPrimitive) linkList(text)?.let { return videoListAs(name, it) }
         if (data == null && "youtube.com/watch?" in text) {
             val list = takeoutHistoryCsv(text)
             if (list.isNotEmpty()) {

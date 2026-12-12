@@ -66,6 +66,31 @@ class LinkListTest {
     }
 
     @Test
+    fun likedAndWatchLaterByTheWholeName() {
+        // the name is read before Takeout's "-videos" comes off: "Mag ich-Videos" is German for Liked videos, not a playlist "Mag ich"
+        val text = "https://youtu.be/$a\nhttps://youtu.be/$b\n"
+        val csv = "Title,URL\nSong one,https://www.youtube.com/watch?v=$a\nSong two,https://www.youtube.com/watch?v=$b\n"
+        for (t in listOf(text, csv)) {
+            for (n in listOf("Mag ich-Videos.txt", "Mag ich-Videos-videos.csv", "mag_ich_videos.txt", "Liked videos-videos.txt", "Liked videos.txt", "my_likes.txt")) {
+                val p = Transfer.parse(t, n)
+                assertEquals(n, listOf(a, b), p.likes.map { it.id })
+                assertTrue(n, p.playlists.isEmpty() && p.wl.isEmpty())
+            }
+            for (n in listOf("Später ansehen.txt", "Später ansehen-videos.txt", "Watch later-videos.txt", "watch_later.csv")) {
+                val p = Transfer.parse(t, n)
+                assertEquals(n, listOf(a, b), p.wl.map { it.id })
+                assertTrue(n, p.playlists.isEmpty() && p.likes.isEmpty())
+            }
+            // other names: a playlist, named without Takeout's "-videos"
+            for ((n, title) in listOf("Cats-videos.txt" to "Cats", "Unlikely.txt" to "Unlikely", "Mag ich.txt" to "Mag ich", "Later.txt" to "Later")) {
+                val p = Transfer.parse(t, n)
+                assertEquals(n, title, p.playlists.single().first)
+                assertTrue(n, p.likes.isEmpty() && p.wl.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun atMost5000() {
         val text = (0 until 6000).joinToString("\n") { "https://youtu.be/" + it.toString().padStart(11, '0') }
         assertEquals(5000, Transfer.parse(text, "Big.txt").playlists.single().second.size)
@@ -116,4 +141,17 @@ class LinkListTest {
         val subs = Transfer.takeout("subs", "https://youtu.be/$b\nhttps://www.youtube.com/channel/$ch\n", "list.txt")
         assertTrue(subs.subs.isEmpty() && subs.videosNotSubs)
     }
+
+    @Test
+    fun commentLinesHoldAnything() {
+        // a comment line is left out, even one holding a Takeout history cell or an OPML outline (the same on the server)
+        val cell = "# <div class=\"content-cell mdl-cell body-1\">Watched <a href=\"https://www.youtube.com/watch?v=$b\">x</a></div>"
+        val p = Transfer.parse("$cell\nhttps://youtu.be/$a\n", "Mix.txt")
+        assertEquals("video-list", p.format)
+        assertEquals(listOf(a), p.playlists.single().second.map { it.id })
+        val o = Transfer.parse("# <outline text=\"x\" xmlUrl=\"https://www.youtube.com/feeds/videos.xml?channel_id=UC${"a".repeat(22)}\"/>\nhttps://youtu.be/$a\n", "Mix.txt")
+        assertEquals("video-list", o.format)
+        assertEquals(0, o.subs.size)
+    }
+
 }
