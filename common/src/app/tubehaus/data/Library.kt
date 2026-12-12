@@ -368,6 +368,8 @@ data class Settings(
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
      *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
     val kids: Boolean = false,
+    /** simple mode (ui/SimpleMode.kt): three big tabs, big cards, a plain video page */
+    val simple: Boolean = false,
     val kidsPin: String = "",
     val kidsChannels: List<String> = emptyList(),
     val kidsMinutes: Int = 0,
