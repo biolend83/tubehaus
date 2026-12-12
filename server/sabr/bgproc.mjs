@@ -16,14 +16,15 @@ async function next() {
     buf += value;
   }
 }
-const { page, tries } = await next();
+const { page, tries, want = 65, until = 0 } = await next();
 let best = null;
+// tries until the token is [want] bytes or smaller; past [until] (a time), a trusted one (65) will do
 for (let n = 0; n < tries; n++) {
   const got = await jsdomOnce(page).catch(() => null);
   if (!got) continue;
   got.size = bytes(got.t.integrityToken);
   if (!best || got.size < best.size) best = got;
-  if (got.size <= 65) break;
+  if (best.size <= want || (best.size <= 65 && Date.now() > until)) break;
 }
 if (!best) { out({ size: 0 }); Deno.exit(1); }
 out({ size: best.size, ttl: best.t.estimatedTtlSecs || 3600 });

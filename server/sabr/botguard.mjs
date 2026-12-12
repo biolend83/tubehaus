@@ -345,6 +345,10 @@ export { bytes };
 // (HT_SABR_PAR), the first trusted one is kept and mints; the others stop. Without them (no subprocesses
 // allowed), one run after another in this process as before.
 const PAR = Math.max(1, +(Deno.env.get("HT_SABR_PAR") || 3));
+// The smaller the token, the more YouTube trusts it (a browser's is about 62): the processes go on for a
+// while for one this small (HT_SABR_WANT, e.g. 63; 65 by default: a smaller one did not get YouTube's caption translations
+// past a data centre address either), then take the best trusted one they have
+const WANT = +(Deno.env.get("HT_SABR_WANT") || 65), WAIT = 10e3;
 async function parallelMinter(log) {
   const page = await fetchPage(CHROME_UA);
   const me = new URL(import.meta.url), script = new URL("./bgproc.mjs", me);
@@ -355,16 +359,16 @@ async function parallelMinter(log) {
     const r = c.stdout.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
     const read = async () => { for (;;) { const i = buf.indexOf("\n"); if (i >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); return JSON.parse(l); } const { value, done } = await r.read(); if (done) throw new Error("BotGuard process ended"); buf += value; } };
-    send({ page, tries: Math.ceil(40 / PAR) });
+    send({ page, tries: Math.ceil(60 / PAR), want: WANT, until: Date.now() + WAIT });
     return { c, send, read, first: read() };
   });
-  // the first trusted answer, else the best once all have answered
+  // the first answer as small as wanted; else, once all have answered, the smallest
   const t0 = Date.now();
   const win = await new Promise((done) => {
     let left = procs.length, best = null;
     for (const p of procs) p.first.then((a) => {
       p.size = a.size; p.ttl = a.ttl;
-      if (a.size && a.size <= 65) return done(p);
+      if (a.size && a.size <= WANT) return done(p);
       if (a.size && (!best || a.size < best.size)) best = p;
       if (--left === 0) done(best);
     }, () => { if (--left === 0) done(best); });
