@@ -141,7 +141,7 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
         }
         if (pager.items.isEmpty() && pager.loading) items(6) { BoneComment() }
         if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
-        items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
+        items(pager.items, key = { "c" + it.id }) { Box(Modifier.animateItem()) { CommentView(app, it) } }
         if (pager.next != null) item("more") {
             // reaching the end asks for the next page (again after a page that brought nothing new)
             LaunchedEffect(pager.items.size, pager.next) { pager.loadMore() }

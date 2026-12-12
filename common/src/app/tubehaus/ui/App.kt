@@ -523,7 +523,8 @@ internal fun Shell(app: AppState) {
                   // surface shouldn't be see-through or moving while it starts)
                   val move = remember { app.lastMove }
                   val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts) 1f else 0f) }
-                  LaunchedEffect(Unit) { shown.animateTo(1f, if (move == 0) tween(400, easing = Motion.out) else tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) }
+                  // a spring, not a timed curve: it settles softly, and a quick tap after tap never jumps
+                  LaunchedEffect(Unit) { shown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = if (move == 0) 380f else 520f)) }
                   Box(Modifier.fillMaxSize().then(if (swipeBack && !shortsOver) backSwipe else Modifier).graphicsLayer {
                       translationX = if (shortsOver) 0f else edge.value * size.width
                       // Android's predictive back: the page draws in a little and leans away from the edge being swiped
@@ -538,10 +539,10 @@ internal fun Shell(app: AppState) {
                       alpha = shown.value
                       when (move) {
                           // the music player rises from the mini player, as a sheet
-                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX += rest * 40.dp.toPx()
-                          -1 -> translationX += -rest * 24.dp.toPx()
-                          // a tab: the page rises in a little, as on the web
-                          else -> translationY = rest * 10.dp.toPx()
+                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else { translationX += rest * 56.dp.toPx(); scaleX *= 1f - rest * 0.02f; scaleY *= 1f - rest * 0.02f }
+                          -1 -> { translationX += -rest * 32.dp.toPx(); scaleX *= 1f - rest * 0.02f; scaleY *= 1f - rest * 0.02f }
+                          // a tab: the page rises in a little and settles from a touch smaller
+                          else -> { translationY = rest * 14.dp.toPx(); scaleX *= 1f - rest * 0.03f; scaleY *= 1f - rest * 0.03f }
                       }
                   }) { key(app.reload.value) {
                     when (cur) {
