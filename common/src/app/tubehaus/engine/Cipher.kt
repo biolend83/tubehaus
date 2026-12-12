@@ -33,7 +33,7 @@ object Cipher {
     private var sts = 0
     private var checkedAt = 0L
     private const val RECHECK_S = 6 * 3600L
-    private const val UA = CHROME_UA
+    private val UA get() = Web.ua
 
     val available: Boolean get() = solver != null
 

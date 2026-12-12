@@ -35,14 +35,22 @@ data class Client(
     val host: String = "www.youtube.com",
 )
 
-/** what Chrome sends today (checked December 2026) */
-const val CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36"
+/**
+ * What Chrome and YouTube's web site send today (checked December 2026): one set, as they change together.
+ * clients.json's "web" part replaces it without a new release ([Remote]).
+ */
+object Web {
+    @Volatile var chrome = "160"
+    @Volatile var year = "2026"
+    @Volatile var version = "2.20261210.10.00"
+    @Volatile var pageCl = "1041723927"
+    @Volatile var pageLabel = "youtube.desktop.web_20261210_10_RC00"
+    val ua: String get() = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome.0.0.0 Safari/537.36"
+    fun isChrome(c: Client) = c.userAgent.contains("Chrome/")
+}
 
 object Clients {
-    val WEB = Client(
-        "WEB", "2.20261210.10.00", 1,
-        CHROME_UA,
-    )
+    @Volatile var WEB = Client("WEB", Web.version, 1, Web.ua)
     val VISIONOS = Client(
         "VISIONOS", "1.02", 101,
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -63,9 +71,9 @@ object Clients {
         mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
     )
     /** YouTube Music's web site: albums and artists (its songs and charts are Premium-only in some countries) */
-    val MUSIC = Client(
+    @Volatile var MUSIC = Client(
         "WEB_REMIX", "1.20261104.00.00", 67,
-        CHROME_UA,
+        Web.ua,
         host = "music.youtube.com",
     )
     /**
@@ -165,7 +173,7 @@ object InnerTube {
 
     private suspend fun pageVisitor(): String? = try {
         val html = Net.get("https://www.youtube.com/?hl=$hl&gl=$gl&persist_gl=1&persist_hl=1",
-            mapOf("User-Agent" to CHROME_UA, "Accept-Language" to hl, "X-Browser-Channel" to "stable", "X-Browser-Year" to "2026"))
+            mapOf("User-Agent" to Web.ua, "Accept-Language" to hl, "X-Browser-Channel" to "stable", "X-Browser-Year" to Web.year))
         Regex(""""VISITOR_DATA":"([^"]{20,})"""").find(html)?.groupValues?.get(1)?.also(::save)
     } catch (e: Exception) { null }
 
@@ -195,12 +203,12 @@ object InnerTube {
         put("Referer", "https://${c.host}/")
         put("Accept-Language", hl)
         if (visitor != null) put("X-Goog-Visitor-Id", visitor)
-        if (c.userAgent == CHROME_UA) {
-            put("X-Browser-Channel", "stable"); put("X-Browser-Year", "2026")
-            put("X-YouTube-Device", "cbr=Chrome&cbrver=160.0.0.0&ceng=WebKit&cengver=537.36&cos=Windows&cosver=10.0&cplatform=DESKTOP")
+        if (Web.isChrome(c)) {
+            put("X-Browser-Channel", "stable"); put("X-Browser-Year", Web.year)
+            put("X-YouTube-Device", "cbr=Chrome&cbrver=${Web.chrome}.0.0.0&ceng=WebKit&cengver=537.36&cos=Windows&cosver=10.0&cplatform=DESKTOP")
             put("X-YouTube-Time-Zone", timeZone); put("X-YouTube-Utc-Offset", utcOffset.toString())
         }
-        if (c === Clients.WEB) { put("X-YouTube-Page-Cl", "1041723927"); put("X-YouTube-Page-Label", "youtube.desktop.web_20261210_10_RC00") }
+        if (c.name == "WEB") { put("X-YouTube-Page-Cl", Web.pageCl); put("X-YouTube-Page-Label", Web.pageLabel) }
     }
 
     private fun context(c: Client, visitor: String?): JsonObject = buildJsonObject {

@@ -1,5 +1,12 @@
 {
   "_comment": "Read by the TubeHaus apps once a day (common/src/app/tubehaus/engine/Remote.kt): the InnerTube clients asked for video streams, in order. Update the versions here when YouTube retires one; installed apps pick it up without a new release.",
+  "web": {
+    "chrome": "160",
+    "year": "2026",
+    "version": "2.20261210.10.00",
+    "pageCl": "1041723927",
+    "pageLabel": "youtube.desktop.web_20261210_10_RC00"
+  },
   "players": [
     {
       "name": "VISIONOS",
