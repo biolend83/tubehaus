@@ -370,6 +370,8 @@ fun LanguagePicker(app: AppState) {
 fun Welcome(app: AppState) {
     fun finish() = app.store.settings.update { it.copy(welcomed = true) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // Skip always in sight, top right: on a short window (display scaling) the one at the bottom was below the edge
+        TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { Text(tr("Skip for now")) }
         Column(
             Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
