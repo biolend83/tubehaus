@@ -160,16 +160,18 @@ fun HistoryScreen(app: AppState) {
                 }
             }
             if (list.isEmpty()) item(key = "empty") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Sym.History.outline, null, Modifier.size(64.dp), tint = c.onSurfaceVariant)
-                    Text(if (lib.hist.isEmpty()) tr("Videos you watch show up here") else tr("Nothing here"),
-                        color = c.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
-                }
+                Empty(if (lib.hist.isEmpty()) tr("Videos you watch show up here") else tr("Nothing here"))
             }
             for ((label, ms) in groups) {
-                item(key = "h:$label") {
-                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
+                // the day stays at the top while its videos scroll under it, with how many there were
+                @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+                stickyHeader(key = "h:$label") {
+                    Row(Modifier.fillMaxWidth().background(c.background).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        Text("${ms.size}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = c.onSecondaryContainer,
+                            modifier = Modifier.padding(start = 8.dp).clip(CircleShape).background(c.secondaryContainer).padding(horizontal = 8.dp, vertical = 1.dp))
+                    }
                 }
                 items(ms, key = { "v:" + it.id }) { m ->
                     VideoRow(m.video(), app, big = phone, extra = listOf(tr("Remove from history") to {

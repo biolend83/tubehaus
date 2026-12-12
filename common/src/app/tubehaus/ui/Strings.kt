@@ -51,6 +51,9 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Couldn't load this" to "이 내용을 불러오지 못했어요",
+    "Pinned" to "고정됨",
+    "Chapter" to "챕터",
     "Select" to "선택",
     "{n} selected" to "{n}개 선택됨",
     "Add to group" to "그룹에 추가",
@@ -1247,6 +1250,9 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Couldn't load this" to "No se pudo cargar",
+    "Pinned" to "Fijado",
+    "Chapter" to "Capítulo",
     "Select" to "Seleccionar",
     "{n} selected" to "{n} seleccionados",
     "Add to group" to "Añadir a un grupo",
@@ -2306,6 +2312,9 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Couldn't load this" to "読み込めませんでした",
+    "Pinned" to "固定",
+    "Chapter" to "チャプター",
     "Select" to "選択",
     "{n} selected" to "{n} 件を選択",
     "Add to group" to "グループに追加",
@@ -3365,6 +3374,9 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Couldn't load this" to "Konnte nicht geladen werden",
+    "Pinned" to "Angepinnt",
+    "Chapter" to "Kapitel",
     "Select" to "Auswählen",
     "{n} selected" to "{n} ausgewählt",
     "Add to group" to "Zu Gruppe hinzufügen",
@@ -4424,6 +4436,9 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Couldn't load this" to "无法加载",
+    "Pinned" to "已置顶",
+    "Chapter" to "章节",
     "Select" to "选择",
     "{n} selected" to "已选择 {n} 个",
     "Add to group" to "加入分组",
@@ -5483,6 +5498,9 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Couldn't load this" to "Não foi possível carregar",
+    "Pinned" to "Fixado",
+    "Chapter" to "Capítulo",
     "Select" to "Selecionar",
     "{n} selected" to "{n} selecionados",
     "Add to group" to "Adicionar a um grupo",
@@ -6542,6 +6560,9 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Couldn't load this" to "Impossible de charger",
+    "Pinned" to "Épinglé",
+    "Chapter" to "Chapitre",
     "Select" to "Sélectionner",
     "{n} selected" to "{n} sélectionnés",
     "Add to group" to "Ajouter à un groupe",
@@ -7601,6 +7622,9 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Couldn't load this" to "Не удалось загрузить",
+    "Pinned" to "Закреплено",
+    "Chapter" to "Глава",
     "Select" to "Выбрать",
     "{n} selected" to "Выбрано: {n}",
     "Add to group" to "Добавить в группу",
@@ -8660,6 +8684,9 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Couldn't load this" to "लोड नहीं हो सका",
+    "Pinned" to "पिन किया गया",
+    "Chapter" to "अध्याय",
     "Select" to "चुनें",
     "{n} selected" to "{n} चुने गए",
     "Add to group" to "समूह में जोड़ें",
@@ -9719,6 +9746,9 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Couldn't load this" to "Tidak dapat dimuat",
+    "Pinned" to "Disematkan",
+    "Chapter" to "Bab",
     "Select" to "Pilih",
     "{n} selected" to "{n} dipilih",
     "Add to group" to "Tambahkan ke grup",
@@ -10778,6 +10808,9 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Couldn't load this" to "Yüklenemedi",
+    "Pinned" to "Sabitlendi",
+    "Chapter" to "Bölüm",
     "Select" to "Seç",
     "{n} selected" to "{n} seçildi",
     "Add to group" to "Gruba ekle",
@@ -11969,6 +12002,9 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Couldn't load this" to "লোড করা যায়নি",
+    "Pinned" to "পিন করা",
+    "Chapter" to "অধ্যায়",
     "Select" to "বাছুন",
     "{n} selected" to "{n}টি বাছা হয়েছে",
     "Add to group" to "দলে যোগ করুন",
@@ -13027,6 +13063,9 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Couldn't load this" to "Не вдалося завантажити",
+    "Pinned" to "Закріплено",
+    "Chapter" to "Розділ",
     "AI assistant" to "ШІ-помічник",
     "Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript" to "Питайте про відео у свого ШІ: субтитри й запитання надсилаються на цю адресу лише тоді, коли ви питаєте. Підходить будь-який сервіс із чат-API OpenAI, а також Ollama чи LM Studio на вашому комп'ютері (http://localhost:11434/v1). Тоді в розшифровці з'явиться «Запитати ШІ»",
     "Address" to "Адреса",
@@ -14181,6 +14220,9 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Couldn't load this" to "Không tải được",
+    "Pinned" to "Đã ghim",
+    "Chapter" to "Chương",
     "Select" to "Chọn",
     "{n} selected" to "Đã chọn {n}",
     "Add to group" to "Thêm vào nhóm",
@@ -15367,6 +15409,9 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Couldn't load this" to "Nie udało się wczytać",
+    "Pinned" to "Przypięty",
+    "Chapter" to "Rozdział",
     "Select" to "Zaznacz",
     "{n} selected" to "Zaznaczono: {n}",
     "Add to group" to "Dodaj do grupy",
@@ -16576,6 +16621,9 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Couldn't load this" to "تعذّر التحميل",
+    "Pinned" to "مثبّت",
+    "Chapter" to "فصل",
     "Select" to "تحديد",
     "{n} selected" to "تم تحديد {n}",
     "Add to group" to "إضافة إلى مجموعة",
@@ -17745,6 +17793,9 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Couldn't load this" to "無法載入",
+    "Pinned" to "已置頂",
+    "Chapter" to "章節",
     "Select" to "選擇",
     "{n} selected" to "已選擇 {n} 個",
     "Add to group" to "加入分組",
@@ -18803,6 +18854,9 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Couldn't load this" to "Impossibile caricare",
+    "Pinned" to "Fissato",
+    "Chapter" to "Capitolo",
     "Select" to "Seleziona",
     "{n} selected" to "Selezionati: {n}",
     "Add to group" to "Aggiungi al gruppo",
