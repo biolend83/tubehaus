@@ -737,7 +737,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
     val pill by animateFloatAsState(if (sel) 1f else 0f,
         if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
     val m3 = LocalM3Bar.current
-    val pillInk = if (m3) c.secondaryContainer else ink
+    val pillInk = if (m3) c.secondaryContainer else c.primaryContainer
     Column(
         Modifier.weight(1f).fillMaxHeight()
             .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = {
@@ -748,18 +748,18 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
         // the open tab sits in a plain grey pill that grows in; pressing one shades it the same way
         Box(
             Modifier.size(width = if (m3) 64.dp else 56.dp, height = 32.dp.takeIf { m3 } ?: 30.dp).drawBehind {
-                val a = if (m3) maxOf(pill.coerceIn(0f, 1f), shade) else maxOf(pill.coerceIn(0f, 1f) * 0.14f, shade)
+                val a = maxOf(pill.coerceIn(0f, 1f), shade)
                 if (a > 0.005f) {
                     val p = pill.coerceIn(0f, 1.1f)
-                    val w = size.width * (if (shade > pill * (if (m3) 1f else 0.14f)) 1f else 0.7f + 0.3f * p)
-                    drawRoundRect((if (m3 && pill < 0.05f) ink else pillInk).copy(alpha = a.coerceAtMost(1f)), topLeft = Offset((size.width - w) / 2, 0f),
+                    val w = size.width * (if (shade > pill) 1f else 0.7f + 0.3f * p)
+                    drawRoundRect((if (pill < 0.05f) ink else pillInk).copy(alpha = a.coerceAtMost(1f)), topLeft = Offset((size.width - w) / 2, 0f),
                         size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
                 }
             },
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
-                tint = if (sel) (if (m3) c.onSecondaryContainer else c.onSurface) else c.onSurfaceVariant)
+                tint = if (sel) (if (m3) c.onSecondaryContainer else c.onPrimaryContainer) else c.onSurfaceVariant)
         }
         Text(t.label, fontSize = if (apple) 10.sp else if (m3) 12.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else if (m3) 4.dp else 3.dp, start = 2.dp, end = 2.dp))

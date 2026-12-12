@@ -490,7 +490,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         } else {
             // the title and one quiet line under it; either opens the description
             Column(Modifier.fillMaxWidth().clip(Round(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
-                if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -501,10 +501,11 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         }
         // the channel and its subscribe button side by side, then the buttons
         val showSub = v.channelId.isNotEmpty() && has("subscribe")
-        if (has("channel") || showSub) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (has("channel") || showSub) Row(Modifier.fillMaxWidth().padding(top = 14.dp).clip(Round(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (has("channel")) {
                 val open = { if (v.channelId.isNotEmpty()) app.go(Screen.Channel(v.channelId, v.author)) }
-                Avatar(d?.avatar?.ifEmpty { null } ?: v.avatar.ifEmpty { null } ?: lib.subs[v.channelId]?.thumb ?: "", if (desk) 40 else 36, Modifier.clickable { open() })
+                Avatar(d?.avatar?.ifEmpty { null } ?: v.avatar.ifEmpty { null } ?: lib.subs[v.channelId]?.thumb ?: "", if (desk) 44 else 42, Modifier.clickable { open() })
                 Column(Modifier.weight(1f, fill = !desk).padding(start = if (desk) 12.dp else 10.dp).clickable { open() }) {
                     Text(v.author, style = if (desk) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!calm && has("subscribers") && !d?.subsText.isNullOrEmpty())
@@ -515,6 +516,16 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             if (showSub) SubscribeButton(v.channelId, v.author, d?.avatar?.ifEmpty { null } ?: v.avatar, app)
         }
         Actions(app, v, ::has)
+        // a phone: the numbers and the start of the description in a soft card; a tap opens all of it
+        if (!desk && desc.isNotEmpty()) Column(
+            Modifier.fillMaxWidth().padding(top = 12.dp).clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                .clickable { if (openDescription != null) openDescription() else sheet = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Text(tr("...more"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        }
         // a computer opens the description in place, as YouTube's website does (a sheet from the bottom
         // in the middle of a wide window looked like a phone's); "Show less" folds it back
         if (desk && (line.isNotEmpty() || desc.isNotEmpty())) Column(
@@ -682,32 +693,33 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     }
     LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (has("likes")) item {
-          Box(Modifier.clip(Round(20.dp))) {
-            Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
+          Box(Modifier.clip(Round(22.dp))) {
+            val lc = MaterialTheme.colorScheme
+            Row(Modifier.height(44.dp).background(if (liked) lc.primary else lc.secondaryContainer),
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
                     if (vote(app.store, v, like = true)) pop(upPop)
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
+                    Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), tint = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
                     // YouTube's count; where the channel hides it, the estimate
                     val n = pb.details?.likesText?.takeIf { !calm && it.any(Char::isDigit) }
                         ?: votes?.likes?.takeIf { showVotes && it > 0 }?.let(::compact) ?: pb.details?.likesText?.takeIf { !calm } ?: ""
-                    if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                    if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
                 }
-                Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
+                Box(Modifier.width(1.dp).height(20.dp).background((if (liked) lc.onPrimary else lc.onSecondaryContainer).copy(alpha = 0.3f)))
                 Box(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
                     if (vote(app.store, v, like = false)) pop(downPop)
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })
+                        Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), tint = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })
                         val d = votes?.dislikes?.takeIf { showVotes }
-                        if (d != null) Text(compact(d), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                        if (d != null) Text(compact(d), style = MaterialTheme.typography.labelLarge, color = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
           }
         }
-        if (has("later")) item { ActionChip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
+        if (has("later")) item { ActionChip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later"), on = saved) { app.store.setInList("wl", v, !saved) } }
         if (has("save")) item { ActionChip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
         if (has("share")) item { ActionChip(Sym.Share.outline, tr("Share")) { app.share(v.title, app.videoLink(v.id)) } }
         // nearby devices: carry on with this video on the TV or the computer
@@ -728,7 +740,7 @@ private fun DownloadChip(app: AppState, v: Video) {
     val saved by app.offline.saved.collectAsState()
     val p = app.offline.progress[v.id]
     when {
-        v.id in saved.items -> ActionChip(Sym.DownloadDone.fill, tr("Downloaded")) { app.go(Screen.Downloads) }
+        v.id in saved.items -> ActionChip(Sym.DownloadDone.fill, tr("Downloaded"), on = true) { app.go(Screen.Downloads) }
         p != null -> ActionChip(Sym.Downloading.outline, "${(p * 100).toInt()}%") { app.go(Screen.Downloads) }
         else -> ActionChip(Sym.Download.outline, tr("Download")) { app.offline.asking = v }
     }
@@ -736,14 +748,16 @@ private fun DownloadChip(app: AppState, v: Video) {
 
 /** A grey pill, 36dp tall: an icon and a short label */
 @Composable
-private fun ActionChip(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun ActionChip(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.height(40.dp).tvClickable(Round(20.dp), sink = 0.94f, onClick = onClick).clip(Round(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
+        Modifier.height(44.dp).tvClickable(Round(22.dp), sink = 0.94f, onClick = onClick).clip(Round(22.dp))
+            .background(if (on) c.primary else c.secondaryContainer).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(20.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        val fg = if (on) c.onPrimary else c.onSecondaryContainer
+        Icon(icon, null, Modifier.size(20.dp), tint = fg)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
