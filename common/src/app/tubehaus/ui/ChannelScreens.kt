@@ -431,8 +431,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
         val t = h.aboutToken ?: return@LaunchedEffect
         try { info = YouTube.channelAbout(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = true }
     }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = Round(topStart = 12.dp, topEnd = 12.dp)) {
+    Sheet(onDismissRequest = onClose) {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             item {
                 Text(h.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))

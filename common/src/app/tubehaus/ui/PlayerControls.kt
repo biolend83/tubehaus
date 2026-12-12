@@ -717,7 +717,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     } }
     if (touch && settings) {
         // opened all the way and scrolling: a phone held sideways has room for only a few rows
-        ModalBottomSheet(onDismissRequest = { settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Sheet(onDismissRequest = { settings = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { SettingsPages(app) { settings = false } }
         }
     }
@@ -1152,8 +1152,7 @@ internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
     val pos = player.state.collectAsState().value.positionMs
     val chapters = app.playback.chapters
     val now = chapters.lastOrNull { it.startMs <= pos }
-    ModalBottomSheet(onDismissRequest = onClose) {
-        Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Sheet(onDismissRequest = onClose, title = tr("Chapters"), count = chapters.size.toString()) {
         LazyColumn(Modifier.fillMaxWidth()) {
             items(chapters) { c ->
                 Row(

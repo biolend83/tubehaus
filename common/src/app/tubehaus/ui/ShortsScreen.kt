@@ -467,7 +467,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
             }
         }
     }
-    if (comments) ModalBottomSheet(onDismissRequest = { comments = false }) {
+    if (comments) Sheet(onDismissRequest = { comments = false }) {
         val d = info
         val token = d?.commentsToken
         Box(Modifier.fillMaxWidth().fillMaxHeight(0.7f)) {

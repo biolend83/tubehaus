@@ -180,11 +180,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
 @Composable
 private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = c.surfaceContainer,
-    ) {
+    Sheet(onDismissRequest = close, containerColor = c.surfaceContainer) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             // which video this is about
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -458,7 +458,7 @@ internal fun Shell(app: AppState) {
                     Spacer(Modifier.windowInsetsBottomHeight(androidx.compose.foundation.layout.WindowInsets.navigationBars))
             }
         },
-        snackbarHost = { SnackbarHost(app.snackbar) },
+        snackbarHost = { ToastHost(app.snackbar) },
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide && cur !is Screen.Shorts) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room

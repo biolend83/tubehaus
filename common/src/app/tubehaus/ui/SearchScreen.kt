@@ -289,7 +289,7 @@ fun SearchScreen(app: AppState, initial: String) {
  */
 @Composable
 private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: SearchRefine, setR: (SearchRefine) -> Unit, close: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close) {
+    Sheet(onDismissRequest = close, title = tr("Filters")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             @Composable
             fun group(title: String, options: List<Pair<Int, String>>, now: Int, pick: (Int) -> Unit) {

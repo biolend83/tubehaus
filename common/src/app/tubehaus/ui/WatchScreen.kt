@@ -576,8 +576,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
 @Composable
 private fun DescriptionSheet(app: AppState, v: Video, viewsText: String, onClose: () -> Unit) {
     // open all the way at once, as the player's settings sheet does
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = Round(topStart = 24.dp, topEnd = 24.dp)) {
+    Sheet(onDismissRequest = onClose) {
         DescriptionBody(app, v, viewsText, onClose)
     }
 }

@@ -107,7 +107,7 @@ fun AskSheet(app: AppState, q: String, found: List<Item>, close: () -> Unit) {
         finished = true
     }
     val c = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = close) {
+    Sheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(tr("Answers in the videos"), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleMedium)
             Text(tr("Where the first videos found talk about \"{q}\", from their captions").replace("{q}", q),
