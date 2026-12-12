@@ -18,7 +18,7 @@ android {
         minSdk = 25
         targetSdk = 36
         versionCode = appVersionCode
-        versionName = appVersion
+        versionName = providers.gradleProperty("app.versionName").orNull ?: appVersion
         // -PsabrOnly=true: a test build that plays every video the SABR way
         val sabrOnly = (findProperty("sabrOnly") ?: "false").toString()
         manifestPlaceholders["sabrOnly"] = sabrOnly
