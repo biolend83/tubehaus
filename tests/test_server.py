@@ -3,6 +3,7 @@
     python3 -m unittest discover -s tests
 """
 import base64
+import gzip
 import importlib.util
 import json
 import os
@@ -4432,6 +4433,91 @@ class MostReplayed(unittest.TestCase):
     def test_dearrow_thumb_checks_its_input(self):
         self.assertEqual(ts.dearrow_thumb({"v": "aaaaaaaaaaa", "t": "1;x"})[0], 400)
         self.assertEqual(ts.dearrow_thumb({"v": "a/b", "t": "1.5"})[0], 400)
+
+
+class YoutubeiKeptOpen(unittest.TestCase):
+    """topics (yt_browse), the heat line (yt_next) and yt_call ask www.youtube.com through _it_post (kept-open,
+    gzip'd) instead of a new connection and an uncompressed answer per request; music's answer comes gzip'd"""
+
+    def setUp(self):
+        self.sent, self.answer, self.it_post = [], (200, b'{"ok": 1}'), ts._it_post
+
+        class NoUrllib:
+            def open(self, req, timeout=None):
+                raise AssertionError("a new urllib connection for " + req.full_url)
+        for k in ("_it_post", "YT"):
+            self.addCleanup(setattr, ts, k, getattr(ts, k))
+        ts.YT = NoUrllib()
+        ts._it_post = lambda path, data, headers, timeout: self.sent.append((path, json.loads(data), headers)) or self.answer
+
+    def test_topics_heat_and_yt_call_go_through_it_post(self):
+        self.assertEqual(ts.yt_browse({"browseId": "UCx"}, "KR", "ko"), {"ok": 1})
+        self.assertEqual(ts.yt_next("aaaaaaaaaaa"), {"ok": 1})
+        self.assertEqual(ts.yt_call("search", {"query": "q"}, region="DE"), {"ok": 1})
+        self.assertEqual([(p, b.get("browseId") or b.get("videoId") or b["query"], b["context"]["client"]["gl"],
+                           b["context"]["client"]["hl"]) for p, b, _ in self.sent],
+                         [("/youtubei/v1/browse?prettyPrint=false", "UCx", "KR", "ko"),
+                          ("/youtubei/v1/next?prettyPrint=false", "aaaaaaaaaaa", "US", "en"),
+                          ("/youtubei/v1/search?prettyPrint=false", "q", "DE", "en")])
+        self.assertFalse(any("Origin" in h for _, _, h in self.sent))       # music's alone
+        self.answer = (404, b"")
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            ts.yt_next("aaaaaaaaaaa")
+        cm.exception.close()
+        self.assertEqual((cm.exception.code, cm.exception.reason), (404, "Not Found"))
+
+    def test_after_a_pause_one_new_connection_not_the_next_dead_one(self):
+        made, http, me = [], ts.http.client, threading.current_thread()
+
+        class C:
+            sock, will_close, status, dead = None, False, 200, False
+
+            def __init__(self, *a, **k):
+                if threading.current_thread() is me:
+                    made.append(self)
+
+            def request(self, *a, **k):
+                if self.dead:
+                    raise ConnectionResetError(104, "Connection reset by peer")
+
+            def getresponse(self):
+                return self
+
+            def read(self):
+                return gzip.compress(b'{"ok": 1}')
+
+            def getheader(self, k, d=None):
+                return "gzip" if k == "Content-Encoding" else d
+
+            def close(self):
+                pass
+
+        def empty():
+            while not ts._it_idle.empty():
+                ts._it_idle.get_nowait()
+        self.addCleanup(empty)
+        self.addCleanup(setattr, http, "HTTPSConnection", http.HTTPSConnection)
+        http.HTTPSConnection, ts._it_post = C, self.it_post
+        empty()
+        for _ in range(4):                  # YouTube closed them all while they sat idle
+            C().dead = True
+            ts._it_idle.put(made.pop())
+        self.assertEqual((ts.yt_next("aaaaaaaaaaa"), ts.yt_browse({"browseId": "UCx"})), ({"ok": 1}, {"ok": 1}))
+        self.assertEqual(len(made), 1)
+
+    def test_music_answer_comes_gzipd(self):
+        got = []
+
+        class Music:
+            def open(self, req, timeout=None):
+                got.append((req.full_url, req.headers))
+                return type("R", (), {"headers": {"Content-Encoding": "gzip"}, "read": lambda r: gzip.compress(b'{"n": 1}')})()
+        ts.YT = Music()
+        self.assertEqual(ts.yt_call("browse", {"browseId": "MPREb"}, music=True), {"n": 1})
+        (url, h), = got
+        self.assertEqual((url, h["Accept-encoding"], h["Origin"], h["Referer"], self.sent),
+                         ("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", "gzip",
+                          "https://music.youtube.com", "https://music.youtube.com/", []))
 
 
 class Sidx(unittest.TestCase):

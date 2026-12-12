@@ -19,9 +19,8 @@ BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 
 def yt_browse(body, region="US", hl="en", timeout=15):
     data = json.dumps({"context": {"client": dict(WEB_CLIENT, hl=hl, gl=region)}, **body}).encode()
-    req = urllib.request.Request("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false", data=data,
-                                 headers={"Content-Type": "application/json", "User-Agent": BROWSER_UA})
-    return json.loads(YT.open(req, timeout=timeout).read())
+    return yt_post("/youtubei/v1/browse?prettyPrint=false", data,
+                   {"Content-Type": "application/json", "User-Agent": BROWSER_UA}, timeout)
 
 
 def _dig(o, *path):
