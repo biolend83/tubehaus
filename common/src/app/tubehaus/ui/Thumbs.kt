@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.BoxScope
@@ -57,11 +58,23 @@ fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
     // a new address starts afresh: Coil otherwise keeps showing the last picture until the new one arrives,
     // and the next video's page showed the previous video's picture for a second or two
     androidx.compose.runtime.key(url) {
+        // a picture that had to be fetched fades in (and settles from a touch larger) over the grey; one already
+        // in memory is simply there, so scrolling back up never flickers
+        val shown = remember { androidx.compose.animation.core.Animatable(1f) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val still = LocalPlatform.current.tv
         AsyncImage(
             model = app.tubehaus.engine.imageUrl(url).ifEmpty { null },
             contentDescription = null,
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                .graphicsLayer { alpha = shown.value; val k = 1f + (1f - shown.value) * 0.04f; scaleX = k; scaleY = k },
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+            onLoading = { if (!still) scope.launch { shown.snapTo(0f) } },
+            onSuccess = { st ->
+                if (st.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE || still) scope.launch { shown.snapTo(1f) }
+                else scope.launch { shown.animateTo(1f, androidx.compose.animation.core.tween(380, easing = Motion.out)) }
+            },
+            onError = { scope.launch { shown.snapTo(1f) } },
         )
     }
 }

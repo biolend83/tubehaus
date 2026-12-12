@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
@@ -325,6 +328,36 @@ fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Bool
     val home = app.homeKey
     val homeStart = remember { home }
     LaunchedEffect(home) { if (home != homeStart && !atTop()) toTop() }
+    // a long way down and turning back up: a round arrow comes down at the top that takes you all the way there
+    // (it goes again as you scroll on down, or once you're at the top)
+    var upward by remember { mutableStateOf(0f) }
+    val back = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                upward = if (available.y > 0) (upward + available.y).coerceAtMost(4000f) else 0f
+                return Offset.Zero
+            }
+        }
+    }
+    val far by remember { derivedStateOf { !atTop() } }
+    val wanted = far && upward > 600f && app.platform.touch && !app.platform.tv
+    Box(Modifier.fillMaxSize().nestedScroll(back)) {
+        RefreshBody(app, refresh, busy, again, content)
+        androidx.compose.animation.AnimatedVisibility(wanted, Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+            enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(0.6f, 400f)) { -it * 2 } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically(tween(Motion.SHORT)) { -it * 2 } + androidx.compose.animation.fadeOut(tween(Motion.SHORT)),
+        ) {
+            val c = MaterialTheme.colorScheme
+            Box(Modifier.shadow(8.dp, CircleShape).clip(CircleShape).background(c.primaryContainer)
+                .tvClickable(CircleShape) { upward = 0f; scope.launch { toTop() } }.size(44.dp), contentAlignment = Alignment.Center) {
+                Icon(Sym.ArrowBack.outline, tr("Top"), Modifier.size(22.dp).graphicsLayer { rotationZ = 90f }, tint = c.onPrimaryContainer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RefreshBody(app: AppState, refresh: (suspend () -> Unit)?, busy: Boolean, again: () -> Unit, content: @Composable () -> Unit) {
     if (refresh != null && app.platform.touch && !app.platform.tv) {
         val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(busy, again, Modifier.fillMaxSize(), state = pull,
