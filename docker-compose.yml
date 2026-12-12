@@ -20,6 +20,7 @@ services:
       TUBEHAUS_AUTH: ${TUBEHAUS_AUTH:-auto}
       TUBEHAUS_USER: ${TUBEHAUS_USER:-}
       TUBEHAUS_PASSWORD_HASH: ${TUBEHAUS_PASSWORD_HASH:-}
+      TUBEHAUS_TRUSTED_PROXIES: ${TUBEHAUS_TRUSTED_PROXIES:-}   # your own reverse proxy in front (see README)
     volumes:
       - ./deploy/Caddyfile.docker:/etc/caddy/Caddyfile:ro${TUBEHAUS_MOUNT_LABEL:-}
       - ./web:/srv/web:ro${TUBEHAUS_MOUNT_LABEL:-}
@@ -58,6 +59,7 @@ services:
       HT_NAME: ${TUBEHAUS_NAME:-}
       HT_LOGO: ${TUBEHAUS_LOGO:-}
       HT_LINKS: ${TUBEHAUS_LINKS:-}
+      HT_PUBLIC_PROXIES: ${TUBEHAUS_PUBLIC_PROXIES:-}   # proxies with public addresses (Cloudflare) in front of yours
     volumes:
       - tubehaus-data:/data
       - warp-data:/var/lib/cloudflare-warp
