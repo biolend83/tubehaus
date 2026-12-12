@@ -333,7 +333,59 @@ export async function jsdomBotGuard(UA, page) {
 // video). An untrusted one is asked for again, up to 40 times (the home page fetched again every 4), and
 // failing that the smallest is used.
 const bytes = (s) => atob(s.replace(/-/g, "+").replace(/_/g, "/")).length;
+// one run on a home page fetched before; for bgproc.mjs
+export const jsdomOnce = (page) => asX86(() => jsdomBotGuard(CHROME_UA, page));
+export async function mintFrom({ t, out }) {
+  const w = await asX86(() => WebPoMinter.create({ integrityToken: t.integrityToken, estimatedTtlSecs: t.estimatedTtlSecs, mintRefreshThreshold: t.mintRefreshThreshold }, out));
+  return { mintAsWebsafeString: (id) => asX86(() => w.mintAsWebsafeString(id)), mint: (id) => asX86(() => w.mint(id)) };
+}
+export { bytes };
+
+// A trusted token can take a dozen runs, one after another half a second each. Three processes try at once
+// (HT_SABR_PAR), the first trusted one is kept and mints; the others stop. Without them (no subprocesses
+// allowed), one run after another in this process as before.
+const PAR = Math.max(1, +(Deno.env.get("HT_SABR_PAR") || 3));
+async function parallelMinter(log) {
+  const page = await fetchPage(CHROME_UA);
+  const me = new URL(import.meta.url), script = new URL("./bgproc.mjs", me);
+  const procs = [...Array(PAR)].map(() => {
+    const c = new Deno.Command(Deno.execPath(), { args: ["run", "-A", "--quiet", script.href], stdin: "piped", stdout: "piped", stderr: "null" }).spawn();
+    const w = c.stdin.getWriter(), enc = new TextEncoder();
+    const send = (o) => w.write(enc.encode(JSON.stringify(o) + "\n"));
+    const r = c.stdout.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    const read = async () => { for (;;) { const i = buf.indexOf("\n"); if (i >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); return JSON.parse(l); } const { value, done } = await r.read(); if (done) throw new Error("BotGuard process ended"); buf += value; } };
+    send({ page, tries: Math.ceil(40 / PAR) });
+    return { c, send, read, first: read() };
+  });
+  // the first trusted answer, else the best once all have answered
+  const t0 = Date.now();
+  const win = await new Promise((done) => {
+    let left = procs.length, best = null;
+    for (const p of procs) p.first.then((a) => {
+      p.size = a.size; p.ttl = a.ttl;
+      if (a.size && a.size <= 65) return done(p);
+      if (a.size && (!best || a.size < best.size)) best = p;
+      if (--left === 0) done(best);
+    }, () => { if (--left === 0) done(best); });
+  });
+  for (const p of procs) if (p !== win) { try { p.c.kill(); } catch { /* gone */ } }
+  if (!win) throw new Error("no BotGuard answer from " + PAR + " processes");
+  win.send({ win: true });
+  log((win.size <= 65 ? "trusted" : "no trusted") + " integrity token (" + win.size + " bytes) from " + PAR + " at once in " + (Date.now() - t0) + " ms");
+  let id = 0; const waiting = new Map();
+  (async () => { try { for (;;) { const a = await win.read(); const w = waiting.get(a.id); waiting.delete(a.id); if (w) a.err ? w[1](new Error(a.err)) : w[0](a.tok); } }
+    catch (e) { for (const w of waiting.values()) w[1](e); waiting.clear(); } })();
+  const mintStr = (vid) => new Promise((ok, no) => { const k = ++id; waiting.set(k, [ok, no]); win.send({ id: k, vid }).catch(no); });
+  const m = { mintAsWebsafeString: mintStr, mint: async (vid) => Uint8Array.from(atob((await mintStr(vid)).replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)) };
+  return { m, ttl: (win.ttl || 3600) * 1000, trusted: win.size <= 65 };
+}
+
 export async function makeJsdomMinter(UA, log = () => {}) {
+  if (PAR > 1) {
+    try { return await parallelMinter(log); }
+    catch (e) { log("parallel BotGuard: " + (e.message || e) + "; one at a time"); }
+  }
   UA = CHROME_UA;
   let best = null, page = null, n = 0;
   for (; n < 40; n++) {
@@ -345,8 +397,6 @@ export async function makeJsdomMinter(UA, log = () => {}) {
   }
   if (best.size > 65) log("no trusted integrity token in " + n + " tries (" + best.size + " bytes)");
   else if (n) log("trusted integrity token after " + (n + 1) + " tries");
-  const { t, out } = best;
-  const w = await asX86(() => WebPoMinter.create({ integrityToken: t.integrityToken, estimatedTtlSecs: t.estimatedTtlSecs, mintRefreshThreshold: t.mintRefreshThreshold }, out));
-  const m = { mintAsWebsafeString: (id) => asX86(() => w.mintAsWebsafeString(id)), mint: (id) => asX86(() => w.mint(id)) };
-  return { m, ttl: (t.estimatedTtlSecs || 3600) * 1000, trusted: best.size <= 65 };
+  const { m } = { m: await mintFrom(best) };
+  return { m, ttl: (best.t.estimatedTtlSecs || 3600) * 1000, trusted: best.size <= 65 };
 }
