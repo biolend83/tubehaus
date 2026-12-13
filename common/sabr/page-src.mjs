@@ -57,7 +57,9 @@ async function makeMinter() {
   if (challenge) {
     const c = cfg ? JSON.parse(cfg) : {};
     const visitorData = c.VISITOR_DATA || c.INNERTUBE_CONTEXT?.client?.visitorData || "", ver = c.INNERTUBE_CLIENT_VERSION || "2.20261202.10.00";
-    for (let n = 0; n < (globalThis.__thQjs ? 30 : 3) && size > 65; n++) try {
+    // 64 bytes wanted for the first ten (2026-12-13: 65-byte ones were kept pending through a data centre address,
+    // a 64-byte one taken at once), then 65 will do
+    for (let n = 0; n < (globalThis.__thQjs ? 30 : 3) && size > (n < 10 ? 64 : 65); n++) try {
       const b = n ? await newBg() : bg, out = [];
       const resp = await b.snapshot({ contentBinding: { e: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", c: challenge }, webPoSignalOutput: out });
       const body = { context: { client: { hl: "en", gl: "US", visitorData, clientName: "WEB", clientVersion: ver, platform: "DESKTOP", originalUrl: "https://www.youtube.com/" } },
