@@ -1106,6 +1106,8 @@ export async function shorts(page, m, alive) {
     if (!hasPos(id)) ensurePos(id);
     player.video.loop = true;
     loaded = id;
+    // the next Short's first pieces, now that this one is under way (#459)
+    { const nx = [...slides.keys()]; player.preloadShort(nx[nx.indexOf(id) + 1]); }
     syncAudio(s);
     watched = 0; lastT = 0; cur = { id, info };
     const fill = (i) => {
@@ -1164,6 +1166,7 @@ export async function shorts(page, m, alive) {
     aTracks?.removeEventListener?.("change", onTracks);
     removeEventListener("keydown", onKey, true);
     io.disconnect();
+    player.dropPreloads();
     saveProgress(true);
     player.video.loop = false;
     stopPlayer();

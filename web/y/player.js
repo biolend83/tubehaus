@@ -324,8 +324,12 @@ export class Player {
       // VOD: the server's own list (every quality, VP9 too); the companion's list (MP4 only, so up to 1080p
       // on many videos) only if that fails, e.g. on an older server
       const src = this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : `/api/p/dash/${info.videoId}.mpd`;
+      // a Short got ready while the last one played (preloadShort): its first pieces are here already
+      const pre = !this.live && !start ? this.takePreload(info.videoId) : null;
       try {
-        await this.sp.load(src, this.live ? null : start || 0);
+        const pm = pre && await pre.catch(() => null);
+        if (pm) await this.sp.load(pm).catch((e) => { if (e?.code === 7000) throw e; return this.sp.load(src, 0); });
+        else await this.sp.load(src, this.live ? null : start || 0);
       } catch (e) {
         if (e && e.code === 7000) return;   // interrupted by switching to another video
         if (this.live || this.info !== info) { this.onError(e); return; }
@@ -519,6 +523,25 @@ export class Player {
     const goal = Math.max(8, Math.min(+settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120), Math.floor(secs * 0.8)));
     const behind = Math.max(3, Math.min(TV_DEVICE ? 10 : 30, Math.floor(secs * 0.2)));
     this.sp.configure({ streaming: { bufferingGoal: goal, bufferBehind: behind } });
+  }
+  // The next Short, as YouTube's own Shorts do: its list and the first pieces of sound and picture fetched while
+  // this one plays, so a swipe starts it at once instead of after a spinner (#459). One ahead (about 1 MB); none
+  // with data saver, or on the device's own player (iPhone, iPad), which Shaka doesn't drive.
+  preloadShort(id) {
+    if (!id || settings.dataSaver || this.native || !this.sp || !this.sp.preload) return;
+    this.preloads ||= new Map();
+    if (this.preloads.has(id)) return;
+    for (const [k, p] of this.preloads) { this.preloads.delete(k); p.then((m) => m?.destroy(), () => { }); }
+    this.preloads.set(id, this.sp.preload(`/api/p/dash/${id}.mpd`, 0).catch(() => null));
+  }
+  takePreload(id) {
+    const p = this.preloads?.get(id);
+    if (p) this.preloads.delete(id);
+    return p || null;
+  }
+  dropPreloads() {
+    for (const p of this.preloads?.values() || []) p.then((m) => m?.destroy(), () => { });
+    this.preloads?.clear();
   }
   capHeight() {
     return Math.min(SERVER_MAX_H, this.userCap());
