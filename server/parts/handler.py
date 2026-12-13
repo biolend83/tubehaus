@@ -953,8 +953,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            m = re.search(r"clen=(\d+)", url)
-            size = int(m.group(1)) if m else None
+            size = eng_format_size(vid, itag, url)
         except Exception as ex:
             log("download", f"latest_version {vid}/{itag} FAIL 502 {repr(ex)[:120]}", t0, every=0)
             return self.send(502, {"error": f"Couldn't get the video URL: {ex}"})

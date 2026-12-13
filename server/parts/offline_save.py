@@ -11,10 +11,9 @@ def _ytdl_part(vid, itag, path, prog, url=None):
     own_url = bool(url)
     if not url:
         url = eng_format_url(vid, itag)
-    m = re.search(r"clen=(\d+)", url)
-    if not m:
+    size = eng_format_size(vid, itag, url)
+    if not size:
         raise IOError(f"itag {itag}: size unknown")
-    size = int(m.group(1))
     prog[itag] = [0, size]
     with open(path, "wb") as f:
         f.truncate(size)
@@ -35,8 +34,7 @@ def _ytdl_part(vid, itag, path, prog, url=None):
                 for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
                     vid_cache.pop(k, None)
             new = eng_format_url(vid, itag)
-            m2 = re.search(r"clen=(\d+)", new)
-            if not m2 or int(m2.group(1)) != size:
+            if eng_format_size(vid, itag, new) != size:
                 raise IOError("the stream changed while it was saved")
             cur["url"] = new
 

@@ -168,6 +168,23 @@ def eng_format_url(vid, itag):
 
 
 
+def eng_format_size(vid, itag, url):
+    """the byte size of one format: in its address (clen=), or, for one that has none there (a SABR format at
+    /companion/sabr), in the format's own entry; None when neither says"""
+    m = re.search(r"clen=(\d+)", url or "")
+    if m:
+        return int(m.group(1))
+    try:
+        d = _video_json(vid)
+    except Exception:
+        return None
+    for f in (d.get("adaptiveFormats") or []) + (d.get("formatStreams") or []):
+        if str(f.get("itag")) == str(itag) and f.get("url") == url:
+            n = str(f.get("clen") or f.get("contentLength") or "")
+            return int(n) if n.isdigit() and int(n) > 0 else None
+    return None
+
+
 def eng_json(path, timeout=None):
     """an Invidious API path as the JSON text Invidious would have sent (for the parts of this file that used to ask it)"""
     u = urllib.parse.urlsplit(path)
