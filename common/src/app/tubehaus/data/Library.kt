@@ -315,6 +315,8 @@ data class Settings(
     val ambient: Boolean = true,
     /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
     val noNeon: Boolean = false,
+    /** Android: video bytes over Chrome's network stack (Cronet, QUIC) instead of OkHttp; off = OkHttp only */
+    val noQuic: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
     /** dots on the seek bar where the top comments mention a time, and chapters from a comment that lists them (ui/Moments) */

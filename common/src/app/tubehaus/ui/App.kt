@@ -224,6 +224,7 @@ fun App(app: AppState) {
                     }
                     LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
                     LaunchedEffect(settings.longBuffer, settings.bufferMb) { app.player.setReadAhead(settings.longBuffer); app.player.setBufferMb(settings.bufferMb) }
+                    LaunchedEffect(settings.noQuic) { app.player.setQuic(!settings.noQuic) }
                     LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
                         app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                     }

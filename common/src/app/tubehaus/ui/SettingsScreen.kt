@@ -581,6 +581,9 @@ private fun SettingsRows(
             Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
         }
+        if (android) r.row("player", tr("Fast video connection") + " quic cronet network http3") {
+            Toggle(tr("Fast video connection"), tr("Video downloads over QUIC, as Chrome does: faster starts and seeks. Turn off if videos stall on your network"), !s.noQuic) { b -> set { it.copy(noQuic = !b) } }
+        }
         if (app.platform.player.memoryLimit) r.row("player", tr("Memory for the video (MB)") + " memory buffer ram") {
             // an exact number of MB (#87); 0 = automatic
             var text by remember { mutableStateOf(if (s.bufferMb > 0) s.bufferMb.toString() else "0") }
