@@ -164,7 +164,9 @@ def eng_visitor():
         if _vis["v"]:
             return _vis["v"]
         saved = jload(ENG_VISITOR, {})
-        v = saved.get("visitorData") if 0 <= time.time() - (saved.get("at") or 0) < 7 * 86400 else None
+        # a week; a short one (the bare visitor_id call's, when the home page failed) an hour, then the page again
+        keep = 7 * 86400 if len(saved.get("visitorData") or "") >= 200 else 3600
+        v = saved.get("visitorData") if 0 <= time.time() - (saved.get("at") or 0) < keep else None
         _vis["v"] = v or _eng_fetch_visitor()
         return _vis["v"]
 

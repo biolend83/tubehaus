@@ -219,6 +219,9 @@ def gv_cut_off(url, rng):
             eng_futs.pop(k, None)
     if fresh:
         log("engine", "video %s: %s stream cut off at %s, SABR from now on" % (vid, hit[1], m.group(1)), every=0)
+        # the cut-off came with the visitor identity (2026-12-13: a short one in one of YouTube's trials, fexp 52227522;
+        # a fresh one from the home page streams whole): a new identity for the next videos (at most twice in 6 h)
+        threading.Thread(target=eng_reroll, daemon=True).start()
     return vid
 
 
