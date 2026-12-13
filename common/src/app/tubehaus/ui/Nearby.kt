@@ -53,7 +53,7 @@ import kotlin.random.Random
 data class NearNow(val id: String, val title: String, val author: String, val posMs: Long, val lenMs: Long, val playing: Boolean)
 data class NearDevice(val id: String, val name: String, val kind: String, val host: String, val port: Int, val now: NearNow?, val seenAt: Long)
 
-/** what a platform supplies for it (Android and the desktop; none on iOS for now) */
+/** what a platform supplies for it (Android and the desktop: cast/Lan.kt; iPhone and iPad: NearIos.kt) */
 interface Nearby {
     /** the devices heard lately (not this one) */
     val devices: StateFlow<List<NearDevice>>

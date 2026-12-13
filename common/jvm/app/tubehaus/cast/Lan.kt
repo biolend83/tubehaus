@@ -31,6 +31,11 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
     private val list = MutableStateFlow<List<NearDevice>>(emptyList())
     override val devices: StateFlow<List<NearDevice>> get() = list
     private val seen = java.util.concurrent.ConcurrentHashMap<String, NearDevice>()
+    /**
+     * Devices that hear no broadcasts (an iPhone or iPad: iOS lets an app send and take them only with a permission
+     * Apple gives few apps); they say so in their hello ("u") and get ours sent to them straight instead.
+     */
+    private val direct = java.util.concurrent.ConcurrentHashMap<String, Pair<InetAddress, Int>>()
     @Volatile private var sock: DatagramSocket? = null
     @Volatile private var me: Map<String, String> = emptyMap()
     @Volatile private var now: NearNow? = null
@@ -61,6 +66,7 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
                             NearNow(it, m["vt"] ?: "", m["va"] ?: "", m["vp"]?.toLongOrNull() ?: 0, m["vl"]?.toLongOrNull() ?: 0, m["vs"] == "1")
                         }
                         seen[from] = NearDevice(from, m["name"] ?: from, m["kind"] ?: "", p.address.hostAddress ?: "", port, playing, System.currentTimeMillis())
+                        if (m["u"] == "1") direct[from] = p.address to port else direct.remove(from)
                         publish()
                         // a newcomer hears from us at once instead of at our next hello
                         if (fresh) hello(p.address, port)
@@ -72,6 +78,7 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
         thread(isDaemon = true, name = "tubehaus-near-out") {
             while (on) {
                 for (a in broadcasts()) hello(a, PORT)
+                for ((a, port) in direct.values) hello(a, port)
                 expire()
                 Thread.sleep(3000)
             }
@@ -83,6 +90,7 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
         runCatching { sock?.close() }
         sock = null
         seen.clear()
+        direct.clear()
         publish()
         awake(false)
     }
@@ -165,6 +173,7 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
     private fun expire() {
         val old = System.currentTimeMillis() - 10_000
         if (seen.values.removeIf { it.seenAt < old }) publish()
+        direct.keys.retainAll(seen.keys)
     }
 
     private fun publish() { list.value = seen.values.sortedBy { it.name } }
