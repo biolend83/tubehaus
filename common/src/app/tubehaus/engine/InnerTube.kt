@@ -110,6 +110,16 @@ object Clients {
     val WEB_SABR = Client("WEB_SABR", "2.20261119.01.00", 1, "")
     /** in the order the player tries them; replaced by the list on GitHub when there is a newer one (Remote) */
     @Volatile var PLAYERS = listOf(VISIONOS, IOS_PRODUCER)
+
+    /**
+     * The app a video link was made for (its c= part) as that app's User-Agent: the video servers are asked as that
+     * app would ask them, as yt-dlp and NewPipe do. Null for anything else (the web player's links, other sites).
+     */
+    fun mediaAgent(url: String): String? {
+        if (!url.contains(".googlevideo.com/")) return null
+        val c = Regex("[?&]c=([A-Z_0-9]+)").find(url)?.groupValues?.get(1) ?: return null
+        return (PLAYERS + listOf(VISIONOS, IOS_PRODUCER, KIDS, TV, MUSIC_ANDROID)).firstOrNull { it.name == c }?.userAgent?.ifEmpty { null }
+    }
 }
 
 object InnerTube {

@@ -239,7 +239,8 @@ internal object Play {
                 status == "LOGIN_REQUIRED" -> YtError.Kind.LOGIN
                 else -> YtError.Kind.UNAVAILABLE
             }
-            val gone = status == "ERROR" || Regex("private|removed|terminated|does not exist|no longer available", RegexOption.IGNORE_CASE).containsMatchIn(reason)
+            val gone = status == "ERROR" || Regex("private|removed|terminated|does not exist|no longer available", RegexOption.IGNORE_CASE).let { r ->
+                r.containsMatchIn(reason) || ps.at("messages").arr.any { m -> m.str?.let(r::containsMatchIn) == true } }   // "private" can be in messages only
             throw YtError(reason, if (gone && kind == YtError.Kind.LOGIN) YtError.Kind.UNAVAILABLE else kind, gone)
         }
         val vd = d.at("videoDetails")

@@ -807,4 +807,8 @@ internal fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
         }
     }
+    // a live stream's chat (or its replay), folded under the details
+    app.playback.details?.takeIf { it.chatToken != null && !app.store.settings.value.hideComments }?.let { d ->
+        item(key = "chat" + d.chatToken) { LiveChat(app, d.chatToken!!, d.chatReplay) }
+    }
 }

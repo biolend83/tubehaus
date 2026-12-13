@@ -128,6 +128,12 @@ object Net {
             if (auth != null) b.header("Authorization", auth)
             chain.proceed(b.build())
         }
+        // a video link asked for as the app it was made for (Clients.mediaAgent)
+        .addInterceptor { chain ->
+            val req = chain.request()
+            val ua = if (req.header("User-Agent") == null) Clients.mediaAgent(req.url.toString()) else null
+            chain.proceed(if (ua == null) req else req.newBuilder().header("User-Agent", ua).build())
+        }
         // subtitles arrive cleaned (Vtt): the player never sees YouTube's repeated lines
         // the first bytes of a video that came with its fast start (see [Onesie]) are answered from memory
         .addInterceptor { chain -> Onesie.serve(chain.request()) ?: chain.proceed(chain.request()) }
