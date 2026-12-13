@@ -100,9 +100,11 @@ fun jumpAheadTarget(heat: Heat, nowMs: Long, durMs: Long): Long? {
 fun BoxScope.JumpAheadPill(app: AppState, trigger: Int) {
     val set by app.store.settings.state.collectAsState()
     var visible by remember { mutableStateOf(false) }
+    var shownAt by remember { mutableStateOf(0L) }
     LaunchedEffect(trigger) {
         if (trigger < 0) return@LaunchedEffect
         visible = true
+        shownAt = Sys.nowMs()
         delay(5000)
         visible = false
     }
@@ -112,11 +114,14 @@ fun BoxScope.JumpAheadPill(app: AppState, trigger: Int) {
     AnimatedVisibility(visible && to != null,
         enter = fadeIn(tween(Motion.SHORT)) + slideInHorizontally(tween(Motion.SHORT)) { it / 3 },
         exit = fadeOut(tween(Motion.SHORT)) + slideOutHorizontally(tween(Motion.SHORT)) { it / 3 },
-        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 72.dp)) {
+        // low on the right, above the seek bar: in the middle it came up under the finger still tapping forward, and
+        // a third tap jumped minutes ahead (#456); taps in its first moment are still the forward taps
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 72.dp)) {
         Row(
             Modifier.clip(Round(50)).background(Color(0xCC000000))
                 .border(1.dp, Color(0x40FFFFFF), Round(50))
                 .clickable {
+                    if (Sys.nowMs() - shownAt < 1200) return@clickable
                     val t = to ?: return@clickable
                     app.player.seekTo(t)
                     visible = false
