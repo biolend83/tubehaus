@@ -47,6 +47,9 @@ object Ahead {
     private const val SKIP = "x-th-ahead"
 
     /** for the app's HTTP client: a range starting inside kept bytes, answered from them (and the network for the rest) */
+    /** whether the start of [url] is kept here */
+    fun holds(url: String) = kept.containsKey(url)
+
     fun serve(chain: Interceptor.Chain): Response? {
         val req = chain.request()
         if (req.header(SKIP) != null) return chain.proceed(req.newBuilder().removeHeader(SKIP).build())

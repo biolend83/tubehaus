@@ -249,6 +249,8 @@ interface VideoPlayer {
     fun setAspect(ratio: Float) {}
     /** read about 20 minutes ahead instead of 5 */
     fun setReadAhead(long: Boolean) {}
+    /** Android: video over QUIC (Cronet) or OkHttp only */
+    fun setQuic(on: Boolean) {}
     /** players whose memory for the video can be set exactly (the desktop's mpv) */
     val memoryLimit: Boolean get() = false
     /** that memory in MB; 0 = automatic */

@@ -189,6 +189,9 @@ object Onesie {
      * For the app's HTTP client: a range of a format that came with the fast start, answered from memory.
      * Only a range wholly inside what came; anything else goes to the network as usual.
      */
+    /** whether some of [url] is kept here (the player's network must ask through [serve] then) */
+    fun holds(url: String) = pieces.containsKey(url)
+
     fun serve(req: Request): Response? {
         if (pieces.isEmpty() || req.method != "GET") return null
         val url = req.url.toString()

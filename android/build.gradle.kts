@@ -120,6 +120,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.7.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.7.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.7.1")
+    // video bytes over QUIC (Chrome's network stack, inside the app: no Play Services)
+    implementation("androidx.media3:media3-datasource-cronet:1.7.1")
+    implementation("org.chromium.net:cronet-embedded:143.7445.0")
     implementation("androidx.media3:media3-session:1.7.1")
     implementation("androidx.media3:media3-ui:1.7.1")
 

@@ -91,6 +91,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
+    override fun setQuic(on: Boolean) { QuickNet.on = on; QuickNet.warm(ctx) }
 
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
@@ -102,7 +103,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
-    private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client))
+    private val dataSource = DefaultDataSource.Factory(ctx, QuickNet.factory(ctx, OkHttpDataSource.Factory(Net.client)))
 
     /**
      * The memory this app may use. The read-ahead lives there: ExoPlayer's usual ~130 MB of video is more than a

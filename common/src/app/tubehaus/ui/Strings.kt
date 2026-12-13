@@ -596,6 +596,8 @@ private val KO by lazy { mapOf(
     "Tap the video to pause" to "영상을 탭해서 일시정지",
     "A tap plays or pauses; the controls show with it" to "탭하면 재생하거나 멈추고, 조작 버튼도 함께 보여요",
     "Read further ahead" to "더 멀리 미리 받기",
+    "Fast video connection" to "빠른 영상 연결",
+    "Video downloads over QUIC, as Chrome does: faster starts and seeks. Turn off if videos stall on your network" to "Chrome처럼 QUIC으로 영상을 받아요: 시작과 이동이 더 빨라요. 영상이 자꾸 멈추는 네트워크라면 끄세요",
     "Sound output" to "소리 출력",
     "What's new" to "새로운 기능",
     "Support TubeHaus" to "TubeHaus 후원하기",
