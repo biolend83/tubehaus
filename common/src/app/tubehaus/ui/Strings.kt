@@ -392,6 +392,7 @@ private val KO by lazy { mapOf(
     "Saved to Watch later" to "나중에 볼 동영상에 저장했어요",
     "Removed from Watch later" to "나중에 볼 동영상에서 뺐어요",
     "Removed from this list" to "이 목록에서 뺐어요",
+    "Ungrouped" to "그룹 없음",
     "This device has no file picker. Import on a phone or computer connected to the same TubeHaus server, or install a file manager." to "이 기기에는 파일 선택 화면이 없어요. 같은 TubeHaus 서버에 연결된 휴대폰이나 컴퓨터에서 가져오거나, 파일 관리자 앱을 설치하세요.",
     "TubeHaus closed unexpectedly" to "TubeHaus가 갑자기 닫혔어요",
     "Last time TubeHaus closed on an error. Copy the report and paste it into a bug report on GitHub or Discord, so it can be fixed." to "지난번에 오류로 TubeHaus가 닫혔어요. 보고서를 복사해서 GitHub나 Discord 버그 신고에 붙여 주시면 고칠 수 있어요.",

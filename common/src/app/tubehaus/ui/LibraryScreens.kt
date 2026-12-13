@@ -78,9 +78,12 @@ fun SubsScreen(app: AppState) {
     // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
     val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
-    val group = lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
-    val shown: Set<String> = group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
-    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, group?.name, hideAll) }
+    // "Ungrouped" (#468): the channels in no group, kept by the app itself
+    val ungrouped = set.subsGroup == UNGROUPED && lib.groups.isNotEmpty()
+    val group = if (ungrouped) null else lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
+    val shown: Set<String> = if (ungrouped) lib.groups.flatMapTo(HashSet()) { it.channels }.let { inSome -> lib.subs.keys.filterTo(HashSet()) { it !in inSome } }
+        else group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
+    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, if (ungrouped) UNGROUPED else group?.name, hideAll) }
     // typed words narrow the feed as you type (title or channel)
     var query by remember { mutableStateOf("") }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
@@ -240,8 +243,12 @@ private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, 
         items(groups, key = { "g" + it.name }) { g ->
             Chip(selected == g.name, onClick = { pick(g.name) }, label = g.name)
         }
+        if (groups.isNotEmpty()) item { Chip(selected == UNGROUPED, onClick = { pick(UNGROUPED) }, label = tr("Ungrouped")) }
     }
 }
+
+/** the "Ungrouped" tab's value in Settings.subsGroup: a group's name is trimmed, so it can never be this (#468) */
+private const val UNGROUPED = "\u0000ungrouped"
 
 /** Every subscribed channel, to remove one or all of them, and the groups they are sorted into. */
 @Composable
