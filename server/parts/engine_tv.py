@@ -466,6 +466,11 @@ def eng_video(vid, hl="", gl="", fast=False):
     }
     if more:
         out["relatedContinuation"] = more
+    # the live chat (a live stream, or the replay of one that ended): /api/v1/chat with this token
+    lc = _dig(watch, "conversationBar", "liveChatRenderer") or {}
+    tok = _first((lc.get("continuations") or [{}])[0], "continuation")
+    if isinstance(tok, str) and tok:
+        out["chatToken"], out["chatReplay"] = tok, bool(lc.get("isReplay"))
     start = _dig(meta, "liveBroadcastDetails", "startTimestamp")
     if vd.get("isUpcoming") and start:
         try:

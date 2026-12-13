@@ -158,6 +158,45 @@ def _comments_token(vid, newest=False):
 comments_off = Cache("comments-off", 0.25, 600, count_keys=True)
 
 
+def eng_chat(token, replay, offset_ms, hl, gl):
+    """/api/v1/chat?continuation=&replay=1&t=<ms>: a piece of a live chat (the chatToken of /api/v1/videos/<id>).
+    Live: the newest lines and how long to wait before asking again. A replay: the lines around t ms into the video,
+    each with its time (offsetMs), to be shown as the video reaches them."""
+    if not re.fullmatch(r"[\w%=-]{20,2000}", token or ""):
+        raise EngError("No chat token", 400)
+    body = {"continuation": token}
+    if replay:
+        body["currentPlayerState"] = {"playerOffsetMs": str(int(offset_ms)) if str(offset_ms).isdigit() else "0"}
+    d = it_call("live_chat/get_live_chat_replay" if replay else "live_chat/get_live_chat", body, hl=hl, gl=gl)
+    c = _dig(d, "continuationContents", "liveChatContinuation") or {}
+
+    def line(a, off):
+        item = _dig(a, "addChatItemAction", "item") or {}
+        r = item.get("liveChatTextMessageRenderer") or item.get("liveChatPaidMessageRenderer")
+        if not r:
+            return None
+        text = "".join(run.get("text") or ((_dig(run, "emoji", "shortcuts") or [""])[0]) for run in _dig(r, "message", "runs") or [])
+        th = _imgs(r.get("authorPhoto") or {})
+        return {"id": r.get("id") or "", "author": _txt(r.get("authorName")), "text": text, "photo": _https(th[-1]["url"]) if th else "",
+                "offsetMs": off, "paid": _txt(r.get("purchaseAmountText"))}
+
+    items = []
+    for a in c.get("actions") or []:
+        rp = a.get("replayChatItemAction")
+        if rp:
+            off = int(rp.get("videoOffsetTimeMsec") or 0)
+            items += [m for m in (line(x, off) for x in rp.get("actions") or []) if m]
+        else:
+            m = line(a, 0)
+            if m:
+                items.append(m)
+    cont = (c.get("continuations") or [{}])[0]
+    data = next((cont[k] for k in ("invalidationContinuationData", "timedContinuationData", "liveChatReplayContinuationData",
+                                   "reloadContinuationData") if k in cont), {})
+    wait = int(data.get("timeoutMs") or 5000)
+    return {"items": items, "next": data.get("continuation"), "waitMs": min(20000, max(1000, wait))}
+
+
 def eng_comments(vid, qs, hl, gl):
     cont = qs.get("continuation")
     count = None

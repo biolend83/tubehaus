@@ -176,7 +176,7 @@ def topic_item(kind, v, lists=False):
             vid = ent.rsplit("-", 1)[-1] if isinstance(ent, str) else ""
         if not re.fullmatch(r"[\w-]{11}", vid or ""):
             return None
-        return _video(vid, _txt(_dig(v, "overlayMetadata", "primaryText")), views_text=_txt(_dig(v, "overlayMetadata", "secondaryText")), short=True)
+        return _video(vid, _txt(_dig(v, "overlayMetadata", "primaryText")), views_text=_txt(_dig(v, "overlayMetadata", "secondRow", "metadataParts", 0, "text")) or _txt(_dig(v, "overlayMetadata", "secondaryText")), short=True)
     if kind == "reelItemRenderer":
         vid = v.get("videoId")
         if not isinstance(vid, str) or not re.fullmatch(r"[\w-]{11}", vid):

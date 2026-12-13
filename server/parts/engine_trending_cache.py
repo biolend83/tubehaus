@@ -159,6 +159,8 @@ def eng_api_now(path, qs, hl="", gl=""):
         m = re.fullmatch(r"/api/v1/comments/([\w-]{11})", p)
         if m:
             return 200, eng_comments(m.group(1), qs, hl, gl)
+        if p == "/api/v1/chat":
+            return 200, eng_chat(qs.get("continuation") or "", (qs.get("replay") or "") in ("1", "true"), qs.get("t") or "0", hl, gl)
         if p == "/api/v1/resolveurl":
             return 200, eng_resolve(qs.get("url") or "", hl, gl)
         if p == "/api/v1/stats":

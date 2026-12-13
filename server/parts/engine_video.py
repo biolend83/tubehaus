@@ -31,6 +31,18 @@ def eng_player(vid):
     return d, client
 
 
+_GONE = re.compile(r"private|removed|terminated|does not exist|no longer available", re.I)
+
+
+def video_gone(d):
+    """the answer says the video is removed, private or not there (not a wall, not an age check)"""
+    ps = d.get("playabilityStatus") or {}
+    if ps.get("status") in (None, "OK") or yt_blocked(d):
+        return False
+    texts = [ps.get("reason") or ""] + [m for m in ps.get("messages") or [] if isinstance(m, str)]
+    return ps.get("status") == "ERROR" or any(_GONE.search(t) for t in texts)
+
+
 def _eng_player(vid, tries):
     t0, first = time.time(), None
     for attempt in range(tries):
@@ -51,6 +63,9 @@ def _eng_player(vid, tries):
                 continue
             if ps.get("status") == "OK" and (any(f.get("url") for f in sd.get("adaptiveFormats") or []) or sd.get("hlsManifestUrl")):
                 return d, client["clientName"]
+            if video_gone(d):
+                # removed, private or never there: every other client would say the same
+                return d, None
             if not yt_blocked(d):
                 walled = False
                 if first is None or yt_blocked(first) or (first.get("playabilityStatus") or {}).get("status") == "OK":
