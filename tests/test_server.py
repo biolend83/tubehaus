@@ -365,6 +365,97 @@ class Subtitles(unittest.TestCase):
     def test_cc_time(self):
         self.assertAlmostEqual(ts._cc_time("01:02:03.500"), 3723.5)
 
+    def test_translate_splits_chunks_by_url_length_and_tracks_offsets(self):
+        lines = ["안녕하세요 자막 번역 테스트를 위한 조금 더 긴 한국어 문장 번호 %02d 입니다 오늘도 좋은 하루 보내세요" % i for i in range(20)]
+        seen_urls = []
+        placed = [None] * len(lines)
+
+        class FakeResp:
+            def __init__(self, body):
+                self._body = body
+            def read(self):
+                return self._body
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=60):
+            url = req.full_url
+            seen_urls.append(url)
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            out = ["TR:" + q for q in qs.get("q", [])]
+            return FakeResp(json.dumps(out).encode("utf-8"))
+
+        def on_chunk(at, texts):
+            placed[at:at + len(texts)] = texts
+
+        real_urlopen = ts.urllib.request.urlopen
+        ts.urllib.request.urlopen = fake_urlopen
+        try:
+            got = ts._translate(lines, tl="en", on_chunk=on_chunk)
+        finally:
+            ts.urllib.request.urlopen = real_urlopen
+
+        expected = ["TR:" + x for x in lines]
+        self.assertGreater(len(seen_urls), 1)
+        self.assertTrue(all(len(u) <= 7000 for u in seen_urls))
+        self.assertEqual(got, expected)
+        self.assertEqual(placed, expected)
+
+    def test_sub_vtt_uses_track_source_language(self):
+        vid = "jaSubTest01"
+        cache = os.path.join(ts.SUBS, "%s.en.vtt" % vid)
+        if os.path.exists(cache):
+            os.remove(cache)
+        seen_sl = []
+
+        class FakeResp:
+            def __init__(self, body):
+                self._body = body
+            def read(self):
+                return self._body
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=60):
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)
+            seen_sl.append((qs.get("sl", [""])[0], qs.get("tl", [""])[0]))
+            return FakeResp(json.dumps(["Hello"]).encode("utf-8"))
+
+        real_list, real_cap, real_open = ts.eng_caption_list, ts.eng_caption, ts.urllib.request.urlopen
+        ts.eng_caption_list = lambda v: [{"label": "Japanese", "languageCode": "ja"}]
+        ts.eng_caption = lambda v, lbl: b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n\xe3\x81\x93\xe3\x82\x93\xe3\x81\xab\xe3\x81\xa1\xe3\x81\xaf\n"
+        ts.urllib.request.urlopen = fake_urlopen
+        try:
+            vtt = ts.sub_vtt(vid, "en").decode("utf-8")
+        finally:
+            ts.eng_caption_list, ts.eng_caption, ts.urllib.request.urlopen = real_list, real_cap, real_open
+            if os.path.exists(cache):
+                os.remove(cache)
+
+        self.assertEqual(seen_sl, [("ja", "en")])
+        self.assertIn("Hello", vtt)
+
+        seen_sl.clear()
+        vid2 = "unSubTest02"
+        cache2 = os.path.join(ts.SUBS, "%s.en.vtt" % vid2)
+        if os.path.exists(cache2):
+            os.remove(cache2)
+        ts.eng_caption_list = lambda v: [{"label": "Unknown"}]
+        ts.eng_caption = lambda v, lbl: b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nBonjour\n"
+        ts.urllib.request.urlopen = fake_urlopen
+        try:
+            ts.sub_vtt(vid2, "en")
+        finally:
+            ts.eng_caption_list, ts.eng_caption, ts.urllib.request.urlopen = real_list, real_cap, real_open
+            if os.path.exists(cache2):
+                os.remove(cache2)
+
+        self.assertEqual(seen_sl, [("auto", "en")])
+
 
 class Library(unittest.TestCase):
     def setUp(self):

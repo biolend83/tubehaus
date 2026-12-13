@@ -29,7 +29,7 @@ def _vtt_cues(text):
     return out
 
 
-def _translate(lines, tl=SUB_LANG, on_chunk=None):
+def _translate(lines, tl=SUB_LANG, on_chunk=None, sl="auto"):
     """Google first - a small local model turns "All right" into nonsense - and fall
     back to LibreTranslate (if configured) when Google refuses. Google's dict-chrome endpoint
     takes repeated q= parameters and answers one string per line, in order.
@@ -37,7 +37,8 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
     one does not.)"""
     UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
-    GOOGLE = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=" + tl
+    src = sl if isinstance(sl, str) and re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?", sl) else "auto"
+    GOOGLE = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + urllib.parse.quote(src) + "&tl=" + urllib.parse.quote(tl)
 
     def google(chunk):
         url = GOOGLE + "".join("&q=" + urllib.parse.quote(x) for x in chunk)
@@ -53,7 +54,7 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
     def libre(chunk):
         if not LT:
             return chunk
-        body = json.dumps({"q": chunk, "source": "en", "target": tl,
+        body = json.dumps({"q": chunk, "source": src.split("-")[0].lower(), "target": tl,
                            "format": "text"}).encode()
         req = urllib.request.Request(LT + "/translate", data=body,
                                      headers={"Content-Type": "application/json"})
@@ -75,15 +76,26 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
                 return chunk
     # a few chunks at once: one after another a long video took a minute and a half
     import concurrent.futures
-    chunks = [lines[i:i + 20] for i in range(0, len(lines), 20)]
+    chunks = []
+    i = 0
+    while i < len(lines):
+        start, chunk, size = i, [], len(GOOGLE)
+        while i < len(lines) and len(chunk) < 20:
+            q_len = 3 + len(urllib.parse.quote(lines[i]))
+            if chunk and size + q_len > 6000:
+                break
+            size += q_len
+            chunk.append(lines[i])
+            i += 1
+        chunks.append((start, chunk))
     parts = [None] * len(chunks)
     with concurrent.futures.ThreadPoolExecutor(SUB_PAR) as ex:
-        futs = {ex.submit(one, c): i for i, c in enumerate(chunks)}
+        futs = {ex.submit(one, c): i for i, (_, c) in enumerate(chunks)}
         for fu in concurrent.futures.as_completed(futs):
             i = futs[fu]
             parts[i] = fu.result()
             if on_chunk:
-                on_chunk(i * 20, parts[i])
+                on_chunk(chunks[i][0], parts[i])
     done = [x for part in parts for x in part]
     engine = engine[0]
     log("sub", "translated %d lines via %s" % (len(lines), engine), every=0)
@@ -249,7 +261,7 @@ def _sub_vtt(vid, tl):
         sub_part[key] = vtt()
     sub_part[key] = vtt()
     try:
-        _translate(flat, tl, landed)
+        _translate(flat, tl, landed, sl=src)
     finally:
         sub_part.pop(key, None)
     data = vtt()
