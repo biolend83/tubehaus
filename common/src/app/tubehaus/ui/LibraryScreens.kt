@@ -809,8 +809,16 @@ fun LocalListScreen(app: AppState, key: String) {
             }
             // swiped aside it leaves the list; the handle at the end drags it to another place (Discord)
             ListRow(movable && videos.size > 1, i, onRemove = if (key == "likes") null else ({
+                // a swipe taken by mistake (the edge's back gesture, a scroll a little sideways) is put back with Undo,
+                // in its place (#495)
+                val at = items.indexOfFirst { it.id == v.id }
                 app.store.setInList(key, v, false)
-                if (key == "wl") app.toast(tr("Removed from Watch later"))
+                app.toast(tr(if (key == "wl") "Removed from Watch later" else "Removed from this list"), tr("Undo")) {
+                    app.store.setInList(key, v, true)
+                    val now = if (key == "wl") app.store.lib.value.wl else app.store.lib.value.playlists[key]?.items.orEmpty()
+                    val from = now.indexOfFirst { it.id == v.id }
+                    if (at >= 0 && from >= 0 && from != at) app.store.movePlaylistItem(key, from, at.coerceAtMost(now.lastIndex))
+                }
             }), onMove = { to -> app.store.movePlaylistItem(key, i, to.coerceIn(0, videos.lastIndex)) }) {
                 // the list from here: the whole of it in the watch page's box (the ones above too), under its name
                 VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
@@ -845,7 +853,9 @@ fun LocalListScreen(app: AppState, key: String) {
 @Composable
 private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: (Int) -> Unit, row: @Composable () -> Unit) {
     val touch = LocalPlatform.current.touch
+    val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
     var dx by remember { mutableStateOf(0f) }
+    var fromEdge by remember { mutableStateOf(false) }
     var dy by remember { mutableStateOf(0f) }
     var w by remember { mutableStateOf(1) }
     var h by remember { mutableStateOf(1) }
@@ -857,10 +867,12 @@ private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: 
         }
         Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx }.background(c.background)
             .then(if (touch && onRemove != null) Modifier.pointerInput(at) {
+                // a drag from the screen's edge is the system's back gesture, not this row's
                 detectHorizontalDragGestures(
-                    onDragEnd = { if (kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
+                    onDragStart = { o -> fromEdge = o.x < edge || o.x > w - edge },
+                    onDragEnd = { if (!fromEdge && kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
                     onDragCancel = { dx = 0f },
-                ) { ch, d -> ch.consume(); dx += d }
+                ) { ch, d -> if (!fromEdge) { ch.consume(); dx += d } }
             } else Modifier),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { row() }
