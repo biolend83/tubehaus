@@ -658,12 +658,15 @@ export async function subscriptions(page, m, alive) {
   // groups (#171): a tab each, "All" first; the one picked is remembered
   const groups = state.lib.groups || [];
   const want = new URLSearchParams(location.search).get("g") ?? local.get("subsGroup", "");
-  const group = groups.find((g) => g.name === want) || null;
+  // "Ungrouped" (#468): the channels in no group, as a group of its own; a group's name is trimmed, so it can't be "\0"
+  const NONE = "\0";
+  const grouped = new Set(groups.flatMap((g) => g.channels));
+  const group = groups.find((g) => g.name === want) || (want === NONE && groups.length ? { name: NONE, channels: Object.keys(state.lib.subs).filter((c) => !grouped.has(c)) } : null);
   local.set("subsGroup", group ? group.name : "");
   const inGroup = (cid) => !group || group.channels.includes(cid);
   const subs = Object.entries(state.lib.subs).filter(([id]) => inGroup(id));
   const tabs = groups.length ? `<div class="chips small sub-groups"><a class="chip ${group ? "" : "on"}" href="/feed/subscriptions?g=" data-nav>${$t("전체")}</a>${groups.map((g) =>
-    `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}</div>` : "";
+    `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}<a class="chip ${group?.name === NONE ? "on" : ""}" href="/feed/subscriptions?g=%00" data-nav>${$t("그룹 없음")}</a></div>` : "";
   page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>${tabs}
     <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a>`).join("")}</div>
     <div class="shorts-shelf" hidden></div>${grid()}`;

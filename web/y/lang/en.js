@@ -892,4 +892,5 @@ export default {
  "건너뛰기 버튼": "Skip button",
  "표시 안 함": "Not shown",
  "하이라이트로 건너뛰기 버튼": "Jump to the highlight button",
+ "그룹 없음": "Ungrouped",
 };
