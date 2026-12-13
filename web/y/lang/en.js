@@ -886,4 +886,10 @@ export default {
  "YouTube 추천 {0}개 숨김": "{0} suggestions from YouTube hidden",
  "YouTube가 보탠 추천이에요. 검색어의 결과가 아니에요": "Suggested by YouTube, not results for your words",
  "숨기기": "Hide",
+ "댓글 숨기기": "Hide comments",
+ "영상 아래에 댓글을 보이지 않아요": "No comments under videos",
+ "자동으로 건너뛰기": "Skip by itself",
+ "건너뛰기 버튼": "Skip button",
+ "표시 안 함": "Not shown",
+ "하이라이트로 건너뛰기 버튼": "Jump to the highlight button",
 };

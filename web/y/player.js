@@ -96,7 +96,9 @@ async function sponsorSegments(id) {
     const h = sha256Prefix(id);
     // 'filler' is so frequent that it is fetched only when chosen for auto-skip
     // and the highlight: a point to jump to, not a part to skip
-    const cats = encodeURIComponent(JSON.stringify([...Object.keys(SB_CATS).filter((c) => c !== "filler" || settings.sponsorCats.includes(c)), HIGHLIGHT]));
+    // the kinds set to "not shown" aren't asked for at all
+    const ign = settings.sponsorIgnore || [];
+    const cats = encodeURIComponent(JSON.stringify([...Object.keys(SB_CATS).filter((c) => c !== "filler" || settings.sponsorCats.includes(c)), HIGHLIGHT].filter((c) => !ign.includes(c))));
     const acts = encodeURIComponent(JSON.stringify(["skip", "poi"]));
     const r = await fetch(`https://sponsor.ajay.app/api/skipSegments/${h}?categories=${cats}&actionTypes=${acts}`, { referrerPolicy: "no-referrer" });
     if (!r.ok) return [];

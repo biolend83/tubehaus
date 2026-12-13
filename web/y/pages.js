@@ -1069,6 +1069,7 @@ export function settingsPage(page) {
       ${tog("homeTrending", $t("인기 영상"))}
       ${tog("homeMusic", $t("음악"), $t("끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요"))}`],
     ["play", "play", $t("재생"), `
+      ${tog("hideComments", $t("댓글 숨기기"), $t("영상 아래에 댓글을 보이지 않아요"))}
       ${tog("calm", $t("차분 모드"), $t("홈은 구독 채널의 새 영상만, 쇼츠·인기·추천 영상은 숨기고, 자동재생은 끄고, 댓글은 눌러야 보여요"))}
       ${tog("autoplay", $t("자동재생"), $t("영상이 끝나면 다음 영상을 재생해요"))}
       ${row($t("기본 재생 속도"), sel("speed", speeds), $t("새 영상은 이 속도로 시작해요. 보는 중에 바꾼 속도는 그 영상에만 써요"))}
@@ -1094,7 +1095,12 @@ export function settingsPage(page) {
       ${row($t("자막 크기"), seg("capSize", [[50, "50%"], [75, "75%"], [100, "100%"], [150, "150%"], [200, "200%"]]), "", "wide")}`],
     ["sb", "skip", $t("SponsorBlock · 싫어요 수"), `
       ${tog("sponsor", "SponsorBlock", $t("영상 속 협찬·광고 구간을 건너뛰어요 (sponsor.ajay.app, 영상 ID 앞 4글자만 보내요)"))}
-      <div class="sx-cats${S.sponsor ? "" : " off"}">${Object.entries(SB_CATS).map(([k, [l, c]]) => `<label class="sx-cat"><input type="checkbox" data-cat="${k}" ${S.sponsorCats.includes(k) ? "checked" : ""}><i style="--c:${c}">${icon("check", "sm")}</i><span>${$t("{0} 자동 건너뛰기", l)}</span></label>`).join("")}</div>
+      <div class="sx-cats${S.sponsor ? "" : " off"}">${Object.entries(SB_CATS).map(([k, [l, c]]) => {
+        // each kind: skipped by itself, a skip button, or not shown at all (as in the apps, #460)
+        const now = (S.sponsorIgnore || []).includes(k) ? "off" : S.sponsorCats.includes(k) ? "auto" : "ask";
+        return `<label class="sx-cat"><i style="--c:${c};background:var(--c)"></i><span>${esc(l)}</span><select class="sx-in" data-sbcat="${k}">${[["auto", $t("자동으로 건너뛰기")], ["ask", $t("건너뛰기 버튼")], ["off", $t("표시 안 함")]].map(([v, t]) => `<option value="${v}"${v === now ? " selected" : ""}>${t}</option>`).join("")}</select></label>`;
+      }).join("")}
+      <label class="sx-cat"><input type="checkbox" data-hl ${(S.sponsorIgnore || []).includes("poi_highlight") ? "" : "checked"}><i style="--c:#ff1684">${icon("check", "sm")}</i><span>${$t("하이라이트로 건너뛰기 버튼")}</span></label></div>
       ${tog("dislikes", $t("싫어요 수 보기"), $t("Return YouTube Dislike 의 추정치"))}
       ${tog("dearrow", "DeArrow", $t("낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)"))}
       ${tog("dearrowThumbs", $t("DeArrow 썸네일"), $t("사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)"))}`],
@@ -1183,10 +1189,18 @@ export function settingsPage(page) {
       toast($t("저장됨"));
       return;
     }
-    if (t.dataset.cat) {
-      const s = new Set(S.sponsorCats);
-      t.checked ? s.add(t.dataset.cat) : s.delete(t.dataset.cat);
-      S.sponsorCats = [...s];
+    if (t.dataset.sbcat) {
+      const k = t.dataset.sbcat, cats = new Set(S.sponsorCats), ign = new Set(S.sponsorIgnore || []);
+      cats.delete(k); ign.delete(k);
+      if (t.value === "auto") cats.add(k); else if (t.value === "off") ign.add(k);
+      S.sponsorCats = [...cats]; S.sponsorIgnore = [...ign];
+      toast($t("저장됨"));
+      return;
+    }
+    if (t.dataset.hl != null) {
+      const ign = new Set(S.sponsorIgnore || []);
+      t.checked ? ign.delete("poi_highlight") : ign.add("poi_highlight");
+      S.sponsorIgnore = [...ign];
       return;
     }
     const k = t.dataset.k;

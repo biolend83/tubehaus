@@ -90,6 +90,8 @@ const DEFAULTS = {
   resume: true,
   sponsor: true,
   sponsorCats: ["sponsor", "selfpromo", "interaction"],
+  sponsorIgnore: [],       // kinds not shown at all: no skip button, no mark on the seek bar (as in the apps, #460)
+  hideComments: false,     // no comments under videos (#460)
   dislikes: true,
   heatmap: true,          // "Most replayed" over the progress bar
   dearrow: true,          // DeArrow titles
