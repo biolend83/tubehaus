@@ -893,4 +893,6 @@ export default {
  "표시 안 함": "Not shown",
  "하이라이트로 건너뛰기 버튼": "Jump to the highlight button",
  "그룹 없음": "Ungrouped",
+ "내 음악 재생목록": "My music playlists",
+ "{0}곡": "{0} songs",
 };

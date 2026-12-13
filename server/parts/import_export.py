@@ -265,7 +265,7 @@ def ytlib_parse_import(text, name=""):
         out["likes"] = [m for m in (meta(x) for x in data.get("likes") or []) if m]
         out["dislikes"] = [x for x in data.get("dislikes") or [] if isinstance(x, str) and VID.fullmatch(x)]
         for pid, p in (data.get("playlists") or {}).items():
-            out["playlists"].append({"id": pid, "title": str(p.get("title", ""))[:150],
+            out["playlists"].append({"id": pid, "title": str(p.get("title", ""))[:150], "music": p.get("music") is True,
                                      "items": [m for m in (meta(x) for x in p.get("items") or []) if m]})
         out["pos"] = {k: v for k, v in (data.get("pos") or {}).items()
                       if VID.fullmatch(k) and isinstance(v, list) and len(v) == 3}
@@ -439,6 +439,8 @@ def ytlib_import(b):
             into = pid if pid in d["playlists"] else by_title.get(title)
             if into:
                 have = d["playlists"][into]
+                if pl.get("music"):
+                    have["music"] = True
                 ids = {x["id"] for x in have.get("items", [])}
                 add = [x for x in items if x["id"] not in ids]
                 if add:
@@ -447,7 +449,7 @@ def ytlib_import(b):
                     n["merged"] = n.get("merged", 0) + len(add)
                 continue
             pid = pid or "HP" + secrets.token_hex(8)
-            d["playlists"][pid] = {"title": title, "items": items[:5000], "updated": now}
+            d["playlists"][pid] = {"title": title, "items": items[:5000], "updated": now, **({"music": True} if pl.get("music") else {})}
             by_title.setdefault(title, pid)
             n["playlists"] += 1
         jsave(_ytlib_file(), d)

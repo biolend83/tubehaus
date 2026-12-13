@@ -1,8 +1,8 @@
 // Music: the apps' Music tab on the web. Albums and artists from YouTube Music, songs from YouTube,
 // lyrics from LRCLIB, all through this server (/api/p/yt/music/*). Sound only: an <audio> element with
 // Shaka leaving the video streams out, so a song plays like in a music app and keeps going on a locked phone.
-import { $, $$, esc, icon, api, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito, MUSIC_LIKES_MAX } from "./util.js";
-import { player, navigate, popup, mi, videoInfoFast } from "./core.js";
+import { $, $$, esc, icon, api, lib, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito, MUSIC_LIKES_MAX } from "./util.js";
+import { player, navigate, popup, mi, videoInfoFast, state } from "./core.js";
 import { sound } from "./sound.js";
 import { loadShaka } from "./player.js";
 import { $t, LANG, REGION } from "./i18n.js";
@@ -762,6 +762,12 @@ async function playCard(c) {
       const a = await get("artist", { id: c.id });
       if (a.shuffleId) playMix(a.shuffleId, { from: a.name });
       else playList(a.songs, 0, { shuffle: true, from: a.name });
+    } else if (c.kind === "playlist" && /^HP[0-9a-f]{16}$/.test(c.id)) {
+      // one of this library's own playlists: its videos as songs, in order
+      const p = await lib(`pl?id=${c.id}`);
+      const songs = (p.items || []).map((v) => ({ id: v.id, title: v.title, artist: v.author || "", len: v.len || 0 }));
+      if (!songs.length) throw new Error("empty");
+      playList(songs, 0, { from: c.title });
     } else if (c.kind === "playlist") playMix(c.id.replace(/^VL/, ""), { from: c.title });
   } catch { toast($t("불러오지 못했어요")); }
 }
@@ -890,6 +896,11 @@ export async function musicHome(page, m, alive) {
     html += sec(`${$t("좋아요 표시한 곡")} <span class="m-count">${likes.length}</span>`, songList(likes.slice(0, 20), { cls: "m-quick" }),
       `<div class="m-hb">${playAll("likes")}${playAll("likes:shuffle", $t("셔플"))}<a class="pill" href="/feed/music/liked" data-nav>${$t("모두 보기")}</a></div>`);
   }
+  // the playlists made in an app's Music tab (#463): open as a playlist, the button plays them as songs
+  const mine = Object.entries(state.lib?.playlists || {}).filter(([, p]) => p.music && p.count)
+    .sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0))
+    .map(([id, p]) => ({ kind: "playlist", id, title: p.title, sub: $t("{0}곡", p.count), art: p.first ? `https://i.ytimg.com/vi/${p.first}/mqdefault.jpg` : "" }));
+  if (mine.length) html += sec($t("내 음악 재생목록"), cardRow(mine));
   if (opened.length) html += sec($t("최근에 본 앨범·아티스트"), cardRow(opened));
   if (!recent.length && !likes.length) {
     html += `<div class="m-welcome">${icon("music", "fill")}<h2>${$t("듣고 싶은 노래를 찾아보세요")}</h2>

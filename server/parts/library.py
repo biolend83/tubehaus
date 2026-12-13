@@ -130,7 +130,7 @@ def _yt_trim_pos(d):
 def _pl_summary(pl):
     items = pl.get("items", [])
     return {"title": pl.get("title", ""), "count": len(items), "first": items[0]["id"] if items else None,
-            "updated": pl.get("updated", 0), "ids": [x["id"] for x in items]}
+            "updated": pl.get("updated", 0), "ids": [x["id"] for x in items], **({"music": True} if pl.get("music") else {})}
 
 
 # The music tab's memory (songs played, liked songs, albums and artists opened, searches), kept with
@@ -279,6 +279,8 @@ def ytlib_post(path, b):
                 pid = "HP" + secrets.token_hex(8)
             meta = _yt_meta(b.get("video")) if b.get("video") else None
             d["playlists"][pid] = {"title": title, "items": [meta] if meta else [], "updated": now}
+            if b.get("music") is True:            # made in an app's Music tab: listed there, and in the web's (#463)
+                d["playlists"][pid]["music"] = True
             res.update(id=pid, playlist=_pl_summary(d["playlists"][pid]))
         elif path.endswith("/yt/pl/del"):
             d["playlists"].pop(str(b.get("id")), None)
