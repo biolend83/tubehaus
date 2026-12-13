@@ -194,15 +194,26 @@ export function libMerge(p) {
     else d.groups.push(g);
   }
   d.groups = cleanGroups(d.groups);
-  // compared as kept (as on the server): "Imported" for no title, 5,000 videos at most
-  const same = (pl) => (pl.title || "Imported") + "\n" + pl.items.slice(0, 5000).map((x) => x.id).join(",");
-  const seen = new Set(Object.values(d.playlists).map(same));
+  // as on the server: a video once per playlist (#499); a playlist already here, or one with the same name (#497),
+  // gets the videos it didn't have; anything else is a new playlist
+  const uniq = (items) => { const seen = new Set(); return items.filter((x) => !seen.has(x.id) && seen.add(x.id)); };
+  const byTitle = {};
+  for (const [k, have] of Object.entries(d.playlists)) byTitle[have.title || "Imported"] ??= k;
   for (const pl of p.playlists || []) {
-    if (!pl.items?.length || seen.has(same(pl))) continue;
-    seen.add(same(pl));
-    const pid = PLID.test(pl.id || "") && !Object.hasOwn(d.playlists, pl.id) ? pl.id
-      : "HP" + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
-    d.playlists[pid] = { title: pl.title || "Imported", items: pl.items.slice(0, 5000), updated: t };
+    const items = uniq(pl.items || []);
+    if (!items.length) continue;
+    const title = pl.title || "Imported";
+    const pid = PLID.test(pl.id || "") ? pl.id : null;
+    const into = pid && Object.hasOwn(d.playlists, pid) ? pid : byTitle[title];
+    if (into) {
+      const have = d.playlists[into], ids = new Set(have.items.map((x) => x.id));
+      const add = items.filter((x) => !ids.has(x.id));
+      if (add.length) { have.items = uniq(have.items.concat(add)).slice(0, 5000); have.updated = t; }
+      continue;
+    }
+    const id = pid || "HP" + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    d.playlists[id] = { title, items: items.slice(0, 5000), updated: t };
+    byTitle[title] ??= id;
     n.playlists++;
   }
   save(d);

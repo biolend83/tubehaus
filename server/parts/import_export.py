@@ -421,18 +421,34 @@ def ytlib_import(b):
             else:
                 d["groups"].append(g)
         d["groups"] = _yt_groups(d["groups"])
-        # a playlist already here is not added again: compared as it is kept (the title "Imported" when it has none,
-        # 5,000 videos at most), so the same backup imported twice adds nothing
-        def same(title, items):
-            return title or "Imported", tuple(x["id"] for x in items[:5000])
-        titles = {same(pl.get("title"), pl.get("items", [])) for pl in d["playlists"].values()}
+        # a video once per playlist (a list with the same link twice crashed the apps, #499). A playlist this server
+        # has already (an app sending its library back), or one with the same name (the next export of the same
+        # list, #497), gets the videos it didn't have; anything else is a new playlist
+        def uniq(items):
+            seen = set()
+            return [x for x in items if not (x["id"] in seen or seen.add(x["id"]))]
+        by_title = {}
+        for k, have in d["playlists"].items():
+            by_title.setdefault(have.get("title") or "Imported", k)
         for pl in p["playlists"]:
-            if same(pl["title"], pl["items"]) in titles or not pl["items"]:
+            items = uniq(pl["items"])
+            if not items:
                 continue
-            titles.add(same(pl["title"], pl["items"]))
-            pid = pl.get("id") if re.fullmatch(r"HP[0-9a-f]{16}", str(pl.get("id"))) and pl.get("id") not in d["playlists"] \
-                else "HP" + secrets.token_hex(8)
-            d["playlists"][pid] = {"title": pl["title"] or "Imported", "items": pl["items"][:5000], "updated": now}
+            title = pl["title"] or "Imported"
+            pid = pl.get("id") if re.fullmatch(r"HP[0-9a-f]{16}", str(pl.get("id"))) else None
+            into = pid if pid in d["playlists"] else by_title.get(title)
+            if into:
+                have = d["playlists"][into]
+                ids = {x["id"] for x in have.get("items", [])}
+                add = [x for x in items if x["id"] not in ids]
+                if add:
+                    have["items"] = uniq(have.get("items", []) + add)[:5000]
+                    have["updated"] = now
+                    n["merged"] = n.get("merged", 0) + len(add)
+                continue
+            pid = pid or "HP" + secrets.token_hex(8)
+            d["playlists"][pid] = {"title": title, "items": items[:5000], "updated": now}
+            by_title.setdefault(title, pid)
             n["playlists"] += 1
         jsave(_ytlib_file(), d)
     got = _shorts_import(p["shorts"]) if p["shorts"] else None

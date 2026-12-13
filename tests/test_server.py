@@ -2132,6 +2132,18 @@ class ImportExport(unittest.TestCase):
         pls = ts._yt_load()["playlists"].values()
         self.assertEqual(sorted((pl["title"], len(pl["items"])) for pl in pls), [("Big", 5000), ("Imported", 1), ("Twice", 1)])
 
+    def test_import_merges_same_name_and_drops_repeats(self):
+        # #499: the same link twice is one video; #497: the next export of "Mix" adds to "Mix" instead of a second one
+        one = {"format": "tubehaus-backup", "playlists": {"HP" + "4" * 16: {"title": "Mix", "items": [
+            {"id": "dQw4w9WgXcQ"}, {"id": "9bZkp7q19f0"}, {"id": "dQw4w9WgXcQ"}]}}}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(one)})[1]["playlists"], 1)
+        two = {"format": "tubehaus-backup", "playlists": {"HP" + "5" * 16: {"title": "Mix", "items": [
+            {"id": "9bZkp7q19f0"}, {"id": "kJQP7kiw5Fk"}]}}}
+        r = ts.ytlib_import({"text": json.dumps(two)})[1]
+        self.assertEqual((r["playlists"], r.get("merged")), (0, 1))
+        pls = list(ts._yt_load()["playlists"].values())
+        self.assertEqual([[x["id"] for x in pl["items"]] for pl in pls], [["dQw4w9WgXcQ", "9bZkp7q19f0", "kJQP7kiw5Fk"]])
+
     def test_import_video_link_list(self):
         text = "https://youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/9bZkp7q19f0\n"
         code, n = ts.ytlib_import({"text": text, "name": "My Mix.txt"})
