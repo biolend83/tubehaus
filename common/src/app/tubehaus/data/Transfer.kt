@@ -808,12 +808,29 @@ object Transfer {
             fun add(a: List<Meta>, b: List<Meta>) = (a + b.filter { m -> a.none { it.id == m.id } }).take(5000)
             val pos = l.pos.toMutableMap()
             p.pos.forEach { (k, v) -> if ((pos[k]?.getOrNull(2) ?: -1) < v[2]) pos[k] = v }
+            // a video once per playlist (the same link twice crashed the list, #499); a playlist with the same name
+            // (the next export of the same list, #497) gets the videos it didn't have, as on the server
             val pls = l.playlists.toMutableMap()
-            val existing = pls.values.map { it.title to it.items.map { m -> m.id } }.toSet()
-            for ((title, items) in p.playlists) {
-                if (items.isEmpty() || (title to items.map { it.id }) in existing) continue
-
-                pls["HP" + Random.nextBytes(8).hex()] = PlaylistData(title.ifEmpty { "Imported" }, items.take(5000), t)
+            val byTitle = LinkedHashMap<String, String>()
+            pls.forEach { (k, v) -> byTitle.putIfAbsent(v.title.ifEmpty { "Imported" }, k) }
+            for ((title0, items0) in p.playlists) {
+                val items = items0.distinctBy { it.id }
+                if (items.isEmpty()) continue
+                val title = title0.ifEmpty { "Imported" }
+                val into = byTitle[title]
+                if (into != null) {
+                    val have = pls.getValue(into)
+                    val ids = have.items.mapTo(HashSet()) { it.id }
+                    val add = items.filter { it.id !in ids }
+                    if (add.isNotEmpty()) {
+                        pls[into] = have.copy(items = (have.items + add).distinctBy { it.id }.take(5000), updated = t)
+                        n = n.copy(videos = n.videos + add.size)
+                    }
+                    continue
+                }
+                val id = "HP" + Random.nextBytes(8).hex()
+                pls[id] = PlaylistData(title, items.take(5000), t)
+                byTitle[title] = id
                 n = n.copy(playlists = n.playlists + 1, videos = n.videos + items.size)
             }
             // groups: a new name is added, one already there gets the channels it didn't have

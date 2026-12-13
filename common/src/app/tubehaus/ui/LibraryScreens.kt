@@ -693,7 +693,9 @@ fun LocalListScreen(app: AppState, key: String) {
     var clean by remember { mutableStateOf(false) }
     var empty by remember { mutableStateOf(false) }
     var fitMenu by remember { mutableStateOf(false) }
-    val all = items.map { it.video() }
+    // a video once (a list from before #499 can have the same one twice: as rows they'd crash the list)
+    val all = items.map { it.video() }.distinctBy { it.id }
+    val repeats = all.size != items.size
     // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
     val watched = all.filter { v ->
         val p = lib.pos[v.id] ?: return@filter false
@@ -714,7 +716,7 @@ fun LocalListScreen(app: AppState, key: String) {
             }
         }
     // moving by hand only makes sense in your own order with the whole list showing
-    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty()
+    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty() && !repeats
     val total = all.sumOf { it.lengthSec.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val line = tr("{n} videos").replace("{n}", "${items.size}") + if (total > 0) " · " + duration(total) else ""
     val canSave = LocalPlatform.current.canDownload
