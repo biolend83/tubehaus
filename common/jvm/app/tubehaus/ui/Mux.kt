@@ -22,11 +22,14 @@ object Mux {
         if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
     }
 
+    /** a song's name, artist and cover, written into the file so music apps show them (#506) */
+    class Tags(val title: String, val artist: String, val cover: ByteArray? = null)
+
     /** one track alone (a song's sound) as an ordinary MP4: the index at the front, the samples after it */
-    fun single(input: File, out: File) {
+    fun single(input: File, out: File, tags: Tags? = null) {
         val tmp = File(out.path + ".part")
         try {
-            tmp.outputStream().buffered(1 shl 20).use { o -> RandomAccessFile(input, "r").use { f -> mp4(listOf(track(f)), o) } }
+            tmp.outputStream().buffered(1 shl 20).use { o -> RandomAccessFile(input, "r").use { f -> mp4(listOf(track(f)), o, tags?.let(::udta)) } }
             if (out.exists()) out.delete()
             if (!tmp.renameTo(out)) error("rename")
         } finally { tmp.delete() }
@@ -277,7 +280,22 @@ object Mux {
         RandomAccessFile(video, "r").use { vf -> RandomAccessFile(audio, "r").use { af -> mp4(listOf(track(vf), track(af)), o) } }
     }
 
-    private fun mp4(tracks: List<Pair<Track, ByteArray>>, o: OutputStream) {
+    /** iTunes-style tags: moov/udta/meta/ilst with the name, artist and cover picture */
+    private fun udta(t: Tags): ByteArray {
+        fun item(type: String, kind: Int, value: ByteArray) = box(type, box("data", i32(kind.toLong()), i32(0), value))
+        val items = listOfNotNull(
+            t.title.takeIf { it.isNotBlank() }?.let { item("\u00a9nam", 1, it.toByteArray(Charsets.UTF_8)) },
+            t.artist.takeIf { it.isNotBlank() }?.let { item("\u00a9ART", 1, it.toByteArray(Charsets.UTF_8)) },
+            t.cover?.takeIf { it.size > 4 }?.let { c ->
+                val png = c[0] == 0x89.toByte() && c[1] == 'P'.code.toByte()
+                item("covr", if (png) 14 else 13, c)
+            },
+        )
+        val hdlr = full("hdlr", 0, 0, i32(0) + "mdirappl".toByteArray() + ByteArray(9))
+        return box("udta", full("meta", 0, 0, hdlr + box("ilst", *items.toTypedArray())))
+    }
+
+    private fun mp4(tracks: List<Pair<Track, ByteArray>>, o: OutputStream, udta: ByteArray? = null) {
         run {
             val mvhd = tracks[0].second
             val ts = tracks.map { it.first }
@@ -291,7 +309,7 @@ object Mux {
             val ftyp = if (ts.size == 1 && !ts[0].video) box("ftyp", "M4A ".toByteArray(), i32(0), "M4A isomiso2mp41".toByteArray())
                 else box("ftyp", "isom".toByteArray(), i32(512), "isomiso2avc1mp41".toByteArray())
             val order = ts.flatMap { it.runs }.sortedBy { it.time }
-            fun moov(offs: Map<Run, Long>) = box("moov", mv, *ts.mapIndexed { i, t -> trak(t, i + 1, movieScale, t.runs.map { offs[it] ?: 0L }) }.toTypedArray())
+            fun moov(offs: Map<Run, Long>) = box("moov", mv, *ts.mapIndexed { i, t -> trak(t, i + 1, movieScale, t.runs.map { offs[it] ?: 0L }) }.toTypedArray(), udta ?: ByteArray(0))
             // the index's size doesn't depend on the offsets in it (64-bit each): measure it, then place the data
             val head = ftyp.size + moov(emptyMap()).size + 16L
             val offs = HashMap<Run, Long>()

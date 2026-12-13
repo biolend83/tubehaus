@@ -270,6 +270,15 @@ class Offline(private val app: AppState) {
         )
     }
 
+    /** the video's picture as JPEG bytes for a song's cover: the large one, else the one every video has */
+    private fun cover(id: String): ByteArray? = listOf("maxresdefault", "hqdefault").firstNotNullOfOrNull { n ->
+        runCatching {
+            Net.client.newCall(okhttp3.Request.Builder().url("https://i.ytimg.com/vi/$id/$n.jpg").build()).execute().use { r ->
+                if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size in 1000..2_000_000 } else null
+            }
+        }.getOrNull()
+    }
+
     /** a song's sound alone: the best mp4 (AAC) track, which every player opens, saved as one file */
     private suspend fun downloadSound(v: Video, audioKbps: Int = 0): SavedVideo {
         val s = YouTube.stream(v.id)
@@ -284,7 +293,9 @@ class Offline(private val app: AppState) {
         fetch(v.id, audio, raw) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // an ordinary .m4a, not YouTube's pieces: phones' music and file apps played those crackling (Discord)
-        if (ext(audio) == "m4a") runCatching { Mux.single(raw, File(dir, name)) }.onFailure { raw.copyTo(File(dir, name), overwrite = true) }
+        // with the song's name, artist and cover inside, so music apps list it properly (#506)
+        val tags = Mux.Tags(shownTitle(null, v.title, s.title), s.author.ifEmpty { v.author }, cover(v.id))
+        if (ext(audio) == "m4a") runCatching { Mux.single(raw, File(dir, name), tags) }.onFailure { raw.copyTo(File(dir, name), overwrite = true) }
         else raw.copyTo(File(dir, name), overwrite = true)
         raw.delete()
         val size = File(dir, name).length()
