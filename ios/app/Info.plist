@@ -43,6 +43,8 @@
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!-- the sound goes on with the screen locked -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>TubeHaus finds your other TubeHaus devices on this Wi-Fi, to hand a video over or sync your library. Nothing leaves your home network.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

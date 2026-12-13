@@ -167,6 +167,9 @@ class IosPlatform : Platform {
     // a video standing up stays upright in full screen on an iPhone (App.swift reads it), as Shorts-like videos do on Android
     override fun fullscreenPortrait(portrait: Boolean) { uprightFull = portrait }
 
+    /** the other TubeHaus apps on this Wi-Fi (NearIos.kt: no broadcasts on iOS, so hellos go to each address) */
+    override val nearby: app.tubehaus.ui.Nearby by lazy { NearIos() }
+
     override fun vibrate(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType): Boolean = PhoneBits.haptic(type)
 
     override fun brightness(): Float = UIScreen.mainScreen.brightness.toFloat()
