@@ -372,6 +372,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
                 val s = stream ?: return
+                // refused past the start (YouTube cuts token-free streams off): the fresh links below come the SABR way
+                (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.let { e ->
+                    if (e.responseCode == 403) YouTube.streamCut(e.dataSpec.uri.toString(), e.dataSpec.position)
+                }
                 // a live stream fallen out of its window: back to the live edge
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     exo.seekToDefaultPosition(); exo.prepare(); return

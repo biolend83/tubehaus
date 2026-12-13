@@ -59,6 +59,8 @@ object YouTube {
     val methods: List<String> get() = Play.methods
     suspend fun stream(id: String): Stream = Play.stream(id)
     fun prewarm(delayMs: Long = 0) = Play.prewarm(delayMs)
+    /** a stream address refused (403) at byte [from]: see [Play.cut] */
+    fun streamCut(url: String, from: Long): Boolean = Play.cut(url, from)
     internal suspend fun sabr(id: String): Stream = Play.sabr(id)
     suspend fun playerWith(id: String, c: Client): Stream = Play.playerWith(id, c)
 

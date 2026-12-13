@@ -27,6 +27,48 @@ internal object Play {
         if (ServerVideo.on) "SERVER" else null)
 
     suspend fun stream(id: String): Stream {
+        // YouTube cut this video's plain streams off a while ago (no token, past the start): SABR straight away
+        if (force == "" && !ServerVideo.plays && Sabr.available && isCut(id)) {
+            try { return sabr(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
+        return streamAny(id).also { remember(it) }
+    }
+
+    // ---- streams cut off: since 2026-12-13 YouTube answers a token-free client's stream with 403 a megabyte or so
+    // in (seen with VISIONOS, many videos); playing or saving one, the refusal is told here and the video goes the
+    // web player's way (SABR) for a while — the same as the TubeHaus server's gv_cut_off
+    private val gvIds = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>?) = size > 300
+    }
+    private val cutUntil = HashMap<String, Long>()
+    private const val CUT_MS = 6 * 3600_000L
+
+    private fun gvId(url: String) = Regex("[?&]id=([^&]+)").find(url)?.groupValues?.get(1)
+
+    private fun remember(s: Stream) {
+        if (s.client == Clients.WEB_SABR.name) return
+        synchronized(gvIds) { for (f in s.video + s.audio) gvId(f.url)?.let { gvIds[it] = s.id } }
+    }
+
+    private fun isCut(id: String) = synchronized(gvIds) {
+        val until = cutUntil[id] ?: return false
+        if (until < System.currentTimeMillis()) { cutUntil.remove(id); false } else true
+    }
+
+    /**
+     * A stream address answered 403 at byte [from]: past the start, it was cut off — its video plays the SABR way
+     * from the next ask on (true); at the very start it only expired (false, fresh links do)
+     */
+    fun cut(url: String, from: Long): Boolean {
+        if (from <= 0 || !Sabr.available || !url.contains("googlevideo.com")) return false
+        val id = synchronized(gvIds) { gvId(url)?.let { gvIds[it] } } ?: return false
+        synchronized(gvIds) { cutUntil[id] = System.currentTimeMillis() + CUT_MS; if (cutUntil.size > 500) cutUntil.clear() }
+        Diag.note("stream $id", "cut off at $from: SABR from now on")
+        return true
+    }
+
+    private suspend fun streamAny(id: String): Stream {
         when (force) {
             "VISIONOS" -> return player(id, Clients.VISIONOS)
             "IOS_PRODUCER" -> return player(id, Clients.IOS_PRODUCER)

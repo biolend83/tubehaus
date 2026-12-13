@@ -327,6 +327,9 @@ class Offline(private val app: AppState) {
                     if (renewed++ >= 3) error("HTTP $code")
                     // the very same file: dubs and the steady-volume sound share an itag, and their bytes carried on in
                     // the middle of another's left the sound crackling (Discord)
+                    // refused past its start, or again at once on a fresh link: YouTube cuts this client's streams off
+                    // without a token (12-13, a megabyte in) — the same file the web player's way, SABR, from here on
+                    if (have > 0 || renewed > 1) YouTube.streamCut(url, maxOf(have, 1))
                     url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { same(it, f) }?.url } ?: error("HTTP $code")
                     continue
                 }
