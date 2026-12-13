@@ -42,7 +42,7 @@ internal object Play {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>?) = size > 300
     }
     private val cutUntil = HashMap<String, Long>()
-    private const val CUT_MS = 6 * 3600_000L
+    private const val CUT_MS = 3600_000L
 
     private fun gvId(url: String) = Regex("[?&]id=([^&]+)").find(url)?.groupValues?.get(1)
 
@@ -65,6 +65,9 @@ internal object Play {
         val id = synchronized(gvIds) { gvId(url)?.let { gvIds[it] } } ?: return false
         synchronized(gvIds) { cutUntil[id] = System.currentTimeMillis() + CUT_MS; if (cutUntil.size > 500) cutUntil.clear() }
         Diag.note("stream $id", "cut off at $from: SABR from now on")
+        // the cut-off came with the visitor identity (2026-12-13: an identity in one of YouTube's trials, a fresh one
+        // streams whole): a new identity for the next videos (at most twice in six hours, see InnerTube.reroll)
+        warmScope.launch { runCatching { InnerTube.reroll() } }
         return true
     }
 
