@@ -23,6 +23,9 @@ final class ShortsModel {
     @ObservationIgnored private var playing: Task<Void, Never>?
     @ObservationIgnored private var watched: Double = 0
     @ObservationIgnored private var fetchingMore = false
+    /// the next page of YouTube's own Shorts list, and the Short it follows
+    @ObservationIgnored private var reelNext: String?
+    @ObservationIgnored private var reelSeed: String?
 
     var current: Video? { items.indices.contains(index) ? items[index] : nil }
 
@@ -90,6 +93,14 @@ final class ShortsModel {
         if let u = urls[id] { return u }
         guard let s = try? await YT.stream(id), let u = s.hls else { return nil }
         urls[id] = u
+        // YouTube's Shorts list gives ids only: the title and channel come with the stream
+        if let i = items.firstIndex(where: { $0.id == id }), items[i].title.isEmpty {
+            items[i].title = s.title
+            items[i].author = s.author
+            items[i].channelId = s.channelId
+            items[i].lengthSec = s.lengthSec
+            items[i].views = s.views
+        }
         return u
     }
 
@@ -97,9 +108,30 @@ final class ShortsModel {
         guard !fetchingMore else { return }
         fetchingMore = true
         defer { fetchingMore = false }
-        let got = await Recommender.shared.shorts(skip: Set(items.map(\.id)))
         let have = Set(items.map(\.id))
-        items += got.filter { !have.contains($0.id) }
+        // what YouTube's own app plays next after the Short on screen (its Shorts-only list), as the phone app
+        // does; a few of this device's own picks go in between so it keeps to what is watched here
+        var reel: [Video] = []
+        if let seed = current?.id {
+            if seed != reelSeed && reelNext == nil { reelSeed = seed }
+            if let page = try? await YT.shortsAfter(reelSeed ?? seed, reelNext) {
+                reelNext = page.next
+                reel = page.items.compactMap(\.video).filter { !have.contains($0.id) }
+                if page.next == nil { reelSeed = nil }
+            } else {
+                reelSeed = nil; reelNext = nil
+            }
+        }
+        let own = await Recommender.shared.shorts(skip: have.union(reel.map(\.id)))
+        var mixed: [Video] = []
+        var o = own.makeIterator()
+        for (k, v) in reel.enumerated() {
+            mixed.append(v)
+            if k % 3 == 2, let x = o.next() { mixed.append(x) }
+        }
+        if reel.isEmpty { mixed = own }
+        var seen = have
+        items += mixed.filter { seen.insert($0.id).inserted }
     }
 
     private func ticked(_ t: Double) {

@@ -264,6 +264,11 @@ enum YT {
         try await Engine.shared.call("suggestions", [q]) as? [String] ?? []
     }
 
+    /// the Shorts YouTube's own app plays after `seed` (its Shorts-only list), ids only; `next` for the page after
+    static func shortsAfter(_ seed: String, _ cont: String?) async throws -> Page {
+        Page(try await Engine.shared.call("shortsAfter", [seed, cont ?? NSNull()]))
+    }
+
     static func stream(_ id: String) async throws -> StreamInfo {
         let o = try await Engine.shared.call("stream", [id]) as? [String: Any] ?? [:]
         let audio = (o["audio"] as? [[String: Any]] ?? []).filter { $0["audioTrack"] is String }
