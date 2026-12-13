@@ -386,7 +386,7 @@ private fun SettingsRows(
                 Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
             }
             if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards") {
-                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
+                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("4" to "YouTube", "3" to tr("TubeHaus 1.5"), "0" to tr("Classic"))) { c -> set { it.copy(look = c.toInt()) } }
             }
             if (!app.platform.tv) r.row("display", tr("Corners") + " round rounded square shape radius") {
                 val steps = listOf("0" to tr("Square"), "50" to tr("Less round"), "100" to tr("Normal"), "150" to tr("Rounder"), "200" to tr("Round"))
@@ -425,9 +425,9 @@ private fun SettingsRows(
         if (android) r.row("display", tr("Hide system bars")) {
             Toggle(tr("Hide system bars"), tr("Hide the status and navigation bars everywhere. Swipe from the edge to see them."), s.hideBars) { b -> set { it.copy(hideBars = b) } }
         }
-        if (app.platform.touch && app.platform.name != "ios") r.row("display", tr("Tab bar") + " navigation bottom material floating") {
-            Choice(tr("Tab bar"), tr(if (s.phoneBar == "m3") "Material" else "Floating"),
-                listOf("" to tr("Floating"), "m3" to tr("Material"))) { c -> set { it.copy(phoneBar = c) } }
+        if (app.platform.touch) r.row("display", tr("Tab bar") + " navigation bottom material floating youtube") {
+            Choice(tr("Tab bar"), when (s.phoneBar) { "m3" -> tr("Material"); "yt" -> "YouTube"; "fl" -> tr("Floating"); else -> tr("Automatic") },
+                listOf("" to tr("Automatic"), "fl" to tr("Floating"), "yt" to "YouTube", "m3" to tr("Material")).filter { it.first != "m3" || app.platform.name != "ios" }) { c -> set { it.copy(phoneBar = c) } }
         }
         r.row("display", tr("Beside the video") + tr("Comments") + tr("Up next")) {
             Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),

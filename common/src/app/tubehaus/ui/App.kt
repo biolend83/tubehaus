@@ -145,7 +145,7 @@ fun App(app: AppState) {
             .components { Sys.imageNetwork(this) }
             .diskCache { DiskCache.Builder().directory(app.platform.cacheDir / "images").maxSizeBytes(150L shl 20).build() }
             // a small TV stick: a smaller picture memory and no fades, so scrolling a row doesn't stall
-            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, if (app.platform.weak) 0.12 else 0.25).build() }
+            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, if (app.platform.weak || app.platform.name == "ios") 0.12 else 0.25).build() }
             .crossfade(!app.platform.weak)
             .build()
     }
@@ -673,12 +673,19 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     val apple = app.platform.name == "ios"
     val shape = Round(BAR_R)
     // Material's own bar: flat, full width, on the bottom edge, the open tab in a coloured pill
-    val m3 = !apple && app.store.settings.state.collectAsState().value.phoneBar == "m3"
-    Column(if (m3) Modifier.fillMaxWidth().background(c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)
+    val barSet = app.store.settings.state.collectAsState().value
+    val m3 = !apple && barSet.phoneBar == "m3"
+    // YouTube's own bar: flat on the page's colour, a hairline above, no pill (Settings → Tab bar, or the YouTube design)
+    val yt = barSet.phoneBar == "yt" || (barSet.phoneBar == "" && LocalLook.current == 4)
+    Column(if (yt) Modifier.fillMaxWidth().background(c.background).drawBehind {
+            drawLine(c.outlineVariant.copy(alpha = 0.5f), Offset(0f, 0f), Offset(size.width, 0f), 1f)
+        }.windowInsetsPadding(NavigationBarDefaults.windowInsets)
+        else if (m3) Modifier.fillMaxWidth().background(c.surfaceContainer).windowInsetsPadding(NavigationBarDefaults.windowInsets)
         else Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(start = BAR_SIDE, end = BAR_SIDE, top = 4.dp, bottom = 8.dp)) {
-        CompositionLocalProvider(LocalM3Bar provides m3) {
+        CompositionLocalProvider(LocalM3Bar provides m3, LocalYtBar provides yt) {
         Box(
-            if (m3) Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 4.dp)
+            if (yt) Modifier.fillMaxWidth().height(54.dp)
+            else if (m3) Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 4.dp)
             else Modifier.fillMaxWidth().height(if (apple) 58.dp else 62.dp)
                 .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(shape).background(c.surfaceContainerHigh.copy(alpha = 0.97f))
@@ -726,6 +733,8 @@ private fun PhoneBar(app: AppState, root: Screen?) {
 
 /** the phone's bar is Material's flat one (Settings → Tab bar) */
 private val LocalM3Bar = androidx.compose.runtime.staticCompositionLocalOf { false }
+/** the phone's bar is YouTube's flat one */
+private val LocalYtBar = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
  * One tab of the phone's bar. Pressed as in YouTube's app: a grey circle swells behind the icon, which
@@ -746,6 +755,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
     val pill by animateFloatAsState(if (sel) 1f else 0f,
         if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
     val m3 = LocalM3Bar.current
+    val yt = LocalYtBar.current
     val pillInk = if (m3) c.secondaryContainer else c.primaryContainer
     Column(
         Modifier.weight(1f).fillMaxHeight()
@@ -757,7 +767,8 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
         // the open tab sits in a plain grey pill that grows in; pressing one shades it the same way
         Box(
             Modifier.size(width = if (m3) 64.dp else 56.dp, height = 32.dp.takeIf { m3 } ?: 30.dp).drawBehind {
-                val a = maxOf(pill.coerceIn(0f, 1f), shade)
+                // YouTube's: no pill for the open tab, only the filled icon and the press shade
+                val a = if (yt) shade else maxOf(pill.coerceIn(0f, 1f), shade)
                 if (a > 0.005f) {
                     val p = pill.coerceIn(0f, 1.1f)
                     val w = size.width * (if (shade > pill) 1f else 0.7f + 0.3f * p)
@@ -776,7 +787,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
                 Icon(if (on) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip }, tint = tint)
             }
         }
-        Text(t.label, fontSize = if (apple) 10.sp else if (m3) 12.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
+        Text(t.label, fontSize = if (yt) 10.sp else if (apple) 10.sp else if (m3) 12.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else if (m3) 4.dp else 3.dp, start = 2.dp, end = 2.dp))
     }
 }
