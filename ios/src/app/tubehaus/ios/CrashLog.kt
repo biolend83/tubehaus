@@ -20,6 +20,7 @@ import kotlin.experimental.ExperimentalNativeApi
  *  - everything else (a crash in native code, iOS ending it for using too much memory, the watchdog): nothing runs
  *    then, so session.txt says what was on screen while the app is in front; still there on the next start
  *    (it is deleted when the app ends normally) and written "front", the app ended in front of the person.
+ *    The version is part of it: installing an update over the open app (AltStore, Sideloadly) ends it too, and isn't one.
  * An app iOS ends in the background (as it does all the time) says nothing.
  */
 object CrashLog {
@@ -38,7 +39,7 @@ object CrashLog {
         dir = dataDir
         runCatching { FileSystem.SYSTEM.createDirectories(dataDir) }
         val last = runCatching { FileSystem.SYSTEM.read(session) { readUtf8() } }.getOrNull()
-        if (last != null && last.lineSequence().firstOrNull() == "front" && !FileSystem.SYSTEM.exists(crash)) {
+        if (last != null && last.lineSequence().firstOrNull() == "front $VERSION" && !FileSystem.SYSTEM.exists(crash)) {
             write(crash, header() + "\nThe app closed by itself last time while it was open (no error was caught: " +
                 "most often iOS ending it for using too much memory).\n" + last.lineSequence().drop(1).joinToString("\n"))
         }
@@ -75,7 +76,7 @@ object CrashLog {
 
     private fun save() {
         if (dir == null) return
-        write(session, (if (front) "front" else "back") + "\n" + state())
+        write(session, (if (front) "front " else "back ") + VERSION + "\n" + state())
     }
 
     private fun header(): String {

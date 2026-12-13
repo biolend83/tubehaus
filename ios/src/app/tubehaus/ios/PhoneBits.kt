@@ -8,7 +8,10 @@ import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.AVFAudio.outputVolume
 import platform.AVFAudio.setActive
 import platform.CoreGraphics.CGRectMake
+import kotlinx.coroutines.launch
+import platform.Foundation.NSDate
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
 import platform.MediaPlayer.MPVolumeView
@@ -56,12 +59,16 @@ internal object PhoneBits {
      */
     private fun resumeAfterCalls(app: AppState) {
         var wasPlaying = false
+        // the player's state is read on a timer, so by the time iOS says "began" it may already say paused:
+        // what counts is whether it played a moment ago
+        var lastPlaying = 0.0
+        app.scope.launch { app.player.state.collect { if (it.playing) lastPlaying = NSDate().timeIntervalSince1970 } }
         NSNotificationCenter.defaultCenter.addObserverForName(AVAudioSessionInterruptionNotification, null, NSOperationQueue.mainQueue) { n ->
             val info = n?.userInfo ?: return@addObserverForName
             val type = (info[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.unsignedIntegerValue?.toLong() ?: return@addObserverForName
             if (type == 1L) {
                 // began
-                wasPlaying = app.player.state.value.playing
+                wasPlaying = app.player.state.value.playing || NSDate().timeIntervalSince1970 - lastPlaying < 1.5
             } else {
                 val options = (info[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.unsignedIntegerValue?.toLong() ?: 0L
                 runCatching { AVAudioSession.sharedInstance().setActive(true, error = null) }
