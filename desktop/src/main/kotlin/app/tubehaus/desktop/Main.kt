@@ -178,6 +178,7 @@ fun crashed(where: String, e: Throwable) {
 }
 
 fun main() {
+    safeSocketDir()
     Thread.setDefaultUncaughtExceptionHandler { t, e -> crashed("thread " + t.name, e) }
     try {
         startApp()
@@ -185,6 +186,21 @@ fun main() {
         crashed("start", e)
         Runtime.getRuntime().halt(1)
     }
+}
+
+/**
+ * Windows: Java's Selector (the local server, OkHttp) talks to itself over a socket file in the temp folder, and
+ * that fails ("Unable to establish loopback connection") when the user's folder has a space or an apostrophe.
+ * Before anything uses it, a plain folder is picked for that file.
+ */
+private fun safeSocketDir() {
+    if (!System.getProperty("os.name").startsWith("Windows") || System.getProperty("jdk.net.unixdomain.tmpdir") != null) return
+    val plain = Regex("""^[A-Za-z]:[\\/][A-Za-z0-9_.\\/-]*$""")
+    if (plain.matches(System.getProperty("java.io.tmpdir").trimEnd('\\', '/'))) return
+    val dir = listOfNotNull(System.getenv("PUBLIC"), System.getenv("ProgramData"), "C:\\Users\\Public")
+        .map { File(it, "TubeHaus") }
+        .firstOrNull { plain.matches(it.path) && (it.isDirectory || it.mkdirs()) && it.canWrite() } ?: return
+    System.setProperty("jdk.net.unixdomain.tmpdir", dir.path)
 }
 
 private fun startApp() {
