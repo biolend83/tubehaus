@@ -190,6 +190,19 @@ struct Details {
     var related: [Item]
     var relatedNext: String?
     var commentsToken: String?
+    /// the live chat (a live stream, or the replay of one that ended)
+    var chatToken: String? = nil
+    var chatReplay = false
+}
+
+/// a line of a live chat; offsetMs is where in the video it was said (a replay), paid a Super Chat's amount
+struct ChatLine: Identifiable, Hashable {
+    var id: String
+    var author: String
+    var text: String
+    var photo: String
+    var offsetMs: Int
+    var paid: String
 }
 
 struct Comment: Identifiable, Hashable {
@@ -279,7 +292,18 @@ enum YT {
                        avatar: o["avatar"] as? String ?? "", publishedText: o["publishedText"] as? String ?? "",
                        viewsText: o["viewsText"] as? String ?? "",
                        related: (o["related"] as? [[String: Any]] ?? []).compactMap(Item.init),
-                       relatedNext: o["relatedNext"] as? String, commentsToken: o["commentsToken"] as? String)
+                       relatedNext: o["relatedNext"] as? String, commentsToken: o["commentsToken"] as? String,
+                       chatToken: o["chatToken"] as? String, chatReplay: o["chatReplay"] as? Bool ?? false)
+    }
+
+    /// a piece of a live chat (the engine's chat): its lines, the next piece's token, how long to wait for it
+    static func chat(_ token: String, replay: Bool, offsetMs: Int) async throws -> (items: [ChatLine], next: String?, waitMs: Int) {
+        let o = try await Engine.shared.call("chat", [token, replay, offsetMs]) as? [String: Any] ?? [:]
+        let items = (o["items"] as? [[String: Any]] ?? []).map { m in
+            ChatLine(id: m["id"] as? String ?? UUID().uuidString, author: m["author"] as? String ?? "", text: m["text"] as? String ?? "",
+                     photo: m["photo"] as? String ?? "", offsetMs: (m["offsetMs"] as? NSNumber)?.intValue ?? 0, paid: m["paid"] as? String ?? "")
+        }
+        return (items, o["next"] as? String, (o["waitMs"] as? NSNumber)?.intValue ?? 5000)
     }
 
     static func comments(_ token: String) async throws -> (items: [Comment], next: String?) {

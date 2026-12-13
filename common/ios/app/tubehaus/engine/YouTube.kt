@@ -93,6 +93,15 @@ object YouTube {
             Page(emptyList(), null)
         }
 
+    /** a piece of a live chat (see the engine's chat) */
+    suspend fun chat(token: String, replay: Boolean, offsetMs: Long = 0): ChatPage {
+        val d = run("chat", token, replay, offsetMs)
+        return ChatPage(d.at("items").arr.map { m ->
+            ChatMessage(m.at("id").str ?: "", m.at("author").str ?: "", m.at("text").str ?: "", m.at("photo").str ?: "",
+                m.at("offsetMs").long ?: 0, m.at("paid").str ?: "")
+        }, d.at("next").str, d.at("waitMs").long ?: 5000)
+    }
+
     suspend fun comments(token: String): Page<Comment> {
         val d = run("comments", token)
         return Page(d.at("items").arr.map(::comment), d.at("next").str)
@@ -245,6 +254,7 @@ object YouTube {
         likesText = d.at("likesText").str ?: "", subsText = d.at("subsText").str ?: "", avatar = d.at("avatar").str ?: "",
         publishedText = d.at("publishedText").str ?: "", viewsText = d.at("viewsText").str ?: "",
         related = d.at("related").arr.mapNotNull(::item), relatedNext = d.at("relatedNext").str, commentsToken = d.at("commentsToken").str,
+        chatToken = d.at("chatToken").str, chatReplay = d.at("chatReplay").bool,
         commentSorts = d.at("commentSorts").arr.mapNotNull { m ->
             val a = m.arr
             (a.getOrNull(0).str ?: return@mapNotNull null) to (a.getOrNull(1).str ?: return@mapNotNull null)

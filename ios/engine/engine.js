@@ -14,7 +14,7 @@
 // collects those with __drain(), answers each with __reply(rid, json), and reads the outcome
 // with __take(id).
 
-var ENGINE_VERSION = 12;
+var ENGINE_VERSION = 13;
 
 // ------------------------------------------------------------------------------ host bridge
 var ENV = { hl: "en", gl: "US", players: null };
@@ -361,7 +361,8 @@ function shortsLockup(v) {
     id = tail && ID.test(tail) ? tail : null;
   }
   if (!id) return null;
-  var views = text(at(v, "overlayMetadata.secondaryText")) || "";
+  // the newer layout keeps the views in a second row of parts
+  var views = text(at(v, "overlayMetadata.secondRow.metadataParts.0.text")) || text(at(v, "overlayMetadata.secondaryText")) || "";
   return video({ id: id, title: text(at(v, "overlayMetadata.primaryText")) || "", viewsText: views, views: countOf(views), short: true });
 }
 
@@ -473,20 +474,34 @@ async function suggestions(q) {
 }
 
 /** the streams of one video: each player client in turn until one gives playable URLs */
+/** until when the token-free clients are skipped: they all asked to sign in, a new identity too */
+var wallUntil = 0;
+var WALL_MS = 10 * 60000;
+
 async function stream(id) {
   var first = null;
+  // the token-free clients were walled here a moment ago, even with a new identity: straight to the other ways
+  var skipWhole = Date.now() < wallUntil;
   for (var attempt = 0; attempt <= 1; attempt++) {
-    var walled = true;
-    var list = players();
+    var walled = !skipWhole || attempt > 0;
+    var list = skipWhole && attempt === 0 ? [] : players();
+    var errs = [];
     for (var i = 0; i < list.length; i++) {
       try {
-        return await player(id, list[i]);
+        var s = await player(id, list[i]);
+        if (attempt > 0) wallUntil = 0;
+        return s;
       } catch (e) {
         if (!first || first.kind === "LOGIN") first = e;
         if (e.kind === "NETWORK") throw e;
         if (e.kind !== "LOGIN") walled = false;
+        errs.push(e);
       }
     }
+    // every client says the video is removed, private or not there: the other ways would say so too
+    if (errs.length && errs.length === list.length && errs.every(function (e) { return e.gone; })) throw errs[0];
+    // all walled: the next videos go straight to the other ways for a while
+    if (attempt === 0 && walled && errs.length) wallUntil = Date.now() + WALL_MS;
     // "not available" to the token-free clients (made for kids, some labels) or walled: YouTube Kids serves
     // the ones made for kids as they are; the TV client, its locked links opened by yt-dlp's solver
     // (at the end of this file), the rest
@@ -498,6 +513,8 @@ async function stream(id) {
     if (!walled || attempt === 1 || !(await host({ kind: "reroll" })).value) break;
     first = null;
   }
+  // the other ways failed too: next time the usual clients are asked again
+  if (skipWhole) wallUntil = 0;
   throw first || ytError("This video can't be played");
 }
 
@@ -650,7 +667,12 @@ function parsePlayer(id, d, c, unlocked) {
     var es = at(ps, "errorScreen");
     var reason = str(at(ps, "reason")) || (es ? text(findFirst(es, "reason")) : null) || "This video is unavailable";
     var kind = status === "LOGIN_REQUIRED" && /age/i.test(reason) ? "AGE" : status === "LOGIN_REQUIRED" ? "LOGIN" : "UNAVAILABLE";
-    throw ytError(reason, kind);
+    // removed, private or never there: no other client will play it ("private" can be in messages only)
+    var goneRe = /private|removed|terminated|does not exist|no longer available/i;
+    var gone = status === "ERROR" || goneRe.test(reason) || arr(at(ps, "messages")).some(function (m) { return typeof m === "string" && goneRe.test(m); });
+    var e = ytError(reason, gone && kind === "LOGIN" ? "UNAVAILABLE" : kind);
+    e.gone = gone;
+    throw e;
   }
   var vd = at(d, "videoDetails");
   var sd = at(d, "streamingData");
@@ -671,6 +693,41 @@ function parsePlayer(id, d, c, unlocked) {
     captions: caps, expiresAt: nowSec() + (num(at(sd, "expiresInSeconds")) || 18000), client: c.name,
     storyboard: str(at(d, "storyboards.playerStoryboardSpecRenderer.spec")),
   };
+}
+
+/**
+ * A piece of a live chat. Live: the newest lines, then ask again after waitMs. A replay: the lines around offsetMs
+ * in the video, each with its time, so they can be shown as the video reaches them.
+ */
+async function chat(token, replay, offsetMs) {
+  var body = { continuation: token };
+  if (replay) body.currentPlayerState = { playerOffsetMs: String(offsetMs || 0) };
+  var d = await call(replay ? "live_chat/get_live_chat_replay" : "live_chat/get_live_chat", body);
+  var c = at(d, "continuationContents.liveChatContinuation");
+  var items = [];
+  arr(at(c, "actions")).forEach(function (a) {
+    var r = at(a, "replayChatItemAction");
+    if (r) {
+      var off = num(at(r, "videoOffsetTimeMsec")) || 0;
+      arr(at(r, "actions")).forEach(function (x) { var m = chatLine(x, off); if (m) items.push(m); });
+    } else { var m = chatLine(a, 0); if (m) items.push(m); }
+  });
+  var cont = arr(at(c, "continuations"))[0] || null;
+  var data = cont ? (at(cont, "invalidationContinuationData") || at(cont, "timedContinuationData") || at(cont, "liveChatReplayContinuationData") || at(cont, "reloadContinuationData")) : null;
+  var wait = num(at(data, "timeoutMs")) || 5000;
+  return { items: items, next: str(at(data, "continuation")), waitMs: Math.min(20000, Math.max(1000, wait)) };
+}
+
+function chatLine(a, offsetMs) {
+  var item = at(a, "addChatItemAction.item");
+  if (!item) return null;
+  var r = at(item, "liveChatTextMessageRenderer") || at(item, "liveChatPaidMessageRenderer");
+  if (!r) return null;
+  var t = arr(at(r, "message.runs")).map(function (run) {
+    return str(at(run, "text")) || str(arr(at(run, "emoji.shortcuts"))[0]) || "";
+  }).join("");
+  return { id: str(at(r, "id")) || "", author: text(at(r, "authorName")) || "", text: t, photo: bestImage(at(r, "authorPhoto")),
+    offsetMs: offsetMs, paid: text(at(r, "purchaseAmountText")) || "" };
 }
 
 async function details(id) {
@@ -697,6 +754,9 @@ async function details(id) {
     publishedText: text(at(primary, "relativeDateText")) || text(at(primary, "dateText")) || "",
     viewsText: text(at(primary, "viewCount.videoViewCountRenderer.viewCount")) || "",
     related: parseItems(related), relatedNext: continuationOf(related), commentsToken: token,
+    // the live chat (a live stream, or the replay of one that ended)
+    chatToken: str(findFirst(arr(at(watch, "conversationBar.liveChatRenderer.continuations"))[0] || null, "continuation")),
+    chatReplay: bool(at(watch, "conversationBar.liveChatRenderer.isReplay")) || at(watch, "conversationBar.liveChatRenderer.isReplay") === true,
     // "Top" / "Newest" sit in the comments panel's header
     commentSorts: arr(at(findFirst(at(comments, "header"), "sortFilterSubMenuRenderer", {}), "subMenuItems")).map(function (m) {
       var t = str(findFirst(m, "token", {})), title = str(at(m, "title"));
@@ -1131,6 +1191,7 @@ async function rss(channelId) {
 }
 
 var OPS = {
+  chat: chat,
   search: search, searchMore: searchMore, suggestions: suggestions, stream: stream, details: details,
   relatedMore: relatedMore, comments: comments, channel: channel, browseMore: browseMore, playlist: playlist,
   resolve: resolve, feed: feed, shortsAfter: shortsAfter,

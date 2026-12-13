@@ -463,11 +463,13 @@ struct WatchView: View {
     @State private var comments: [Comment] = []
     @State private var commentsNext: String?
     @State private var commentsLoaded = false
+    @State private var chat: [ChatLine] = []
+    @State private var chatFailed = false
     @State private var replies: [String: [Comment]] = [:]
     @State private var reading: Reading?
     @FocusState private var playerFocused: Bool
 
-    enum Side { case next, comments }
+    enum Side { case next, comments, chat }
 
     var body: some View {
         GeometryReader { g in
@@ -498,6 +500,7 @@ struct WatchView: View {
             }
         }
         .task(id: commentsKey) { await firstComments() }
+        .task(id: chatKey) { await followChat() }
         .onPlayPauseCommand { model.toggle() }
         .sheet(item: $reading) { ReadingView(reading: $0) }
     }
@@ -505,6 +508,7 @@ struct WatchView: View {
     private var current: Video { model.video?.id == video.id ? model.video! : video }
     private var mine: Bool { model.video?.id == video.id }
     private var showsSide: Bool { !(Settings.hideRelated && Settings.hideComments) }
+    private var chatKey: String { "\(video.id)|\(side == .chat)|\(model.details?.chatToken ?? "")" }
     private var commentsKey: String { "\(video.id)|\(side == .comments)|\(model.details?.commentsToken != nil)" }
 
     // MARK: the player
@@ -680,11 +684,16 @@ struct WatchView: View {
             HStack(spacing: 16) {
                 if !Settings.hideRelated { Chip("Up next", selected: side == .next, filter: true) { side = .next } }
                 if !Settings.hideComments { Chip("Comments", selected: side == .comments, filter: true) { side = .comments } }
+                if !Settings.hideComments, mine, let d = model.details, d.chatToken != nil {
+                    Chip(d.chatReplay ? "Chat replay" : "Live chat", selected: side == .chat, filter: true) { side = .chat }
+                }
             }
             .padding(.horizontal, 16).padding(.top, 32).padding(.bottom, 16)
             .focusSection()
             if side == .next {
                 upNext
+            } else if side == .chat {
+                chatList
             } else {
                 commentList
             }
@@ -743,6 +752,74 @@ struct WatchView: View {
                 }
             }
             .padding(.horizontal, 8).padding(.bottom, 32)
+        }
+    }
+
+    /// the chat as it goes: the newest at the bottom, scrolled to while it is in sight
+    private var chatList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if chat.isEmpty {
+                        Status(error: chatFailed ? "The chat couldn't be loaded" : nil).frame(height: 400)
+                    }
+                    ForEach(chat) { m in
+                        HStack(alignment: .top, spacing: 16) {
+                            Avatar(url: URL(string: m.photo), name: m.author, size: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(m.paid.isEmpty ? m.author : m.author + "  " + m.paid)
+                                    .font(.system(size: 20, weight: m.paid.isEmpty ? .regular : .bold))
+                                    .foregroundStyle(Theme.sub).lineLimit(1)
+                                if !m.text.isEmpty { Text(m.text).font(Fonts.bodySmall).foregroundStyle(Theme.text) }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .id(m.id)
+                    }
+                }
+                .padding(.bottom, 32)
+            }
+            .onChange(of: chat.count) { if let last = chat.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+        }
+    }
+
+    /// Live: asks again as YouTube says. A replay: pieces a little ahead of the video, each line let out when the
+    /// video reaches it; a jump back or far ahead starts again from there.
+    /// where the video is, in ms (0 before it has a time: currentTime is NaN then)
+    private var playedMs: Int { let t = model.player.currentTime().seconds; return t.isFinite && t > 0 ? Int(t * 1000) : 0 }
+
+    private func followChat() async {
+        guard side == .chat, mine, let d = model.details, let token = d.chatToken else { return }
+        chat = []; chatFailed = false
+        var next: String? = token
+        var ahead: [ChatLine] = []
+        while !Task.isCancelled {
+            if !d.chatReplay {
+                guard let t = next else { return }
+                do {
+                    let p = try await YT.chat(t, replay: false, offsetMs: 0)
+                    let seen = Set(chat.map(\.id))
+                    chat += p.items.filter { !seen.contains($0.id) }
+                    if chat.count > 200 { chat.removeFirst(chat.count - 200) }
+                    next = p.next; chatFailed = false
+                    try? await Task.sleep(nanoseconds: UInt64(p.waitMs) * 1_000_000)
+                } catch { chatFailed = true; try? await Task.sleep(nanoseconds: 5_000_000_000) }
+                continue
+            }
+            let now = playedMs
+            let last = ahead.last?.offsetMs ?? chat.last?.offsetMs ?? -1
+            if let first = chat.first, now < first.offsetMs - 5000 || now > last + 60000 { chat = []; ahead = []; next = token }
+            if let t = next, last < now + 15000 {
+                if let p = try? await YT.chat(t, replay: true, offsetMs: now) {
+                    let seen = Set(chat.map(\.id) + ahead.map(\.id))
+                    ahead = (ahead + p.items.filter { !seen.contains($0.id) }).sorted { $0.offsetMs < $1.offsetMs }
+                    next = p.next; chatFailed = false
+                } else { chatFailed = true }
+            }
+            let at = playedMs
+            while let f = ahead.first, f.offsetMs <= at { chat.append(ahead.removeFirst()) }
+            if chat.count > 200 { chat.removeFirst(chat.count - 200) }
+            try? await Task.sleep(nanoseconds: 500_000_000)
         }
     }
 
