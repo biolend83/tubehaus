@@ -73,17 +73,26 @@ object YouTube {
     /** From this device. Tries each player client until one gives playable URLs. */
     private suspend fun device(id: String): Stream {
         var first: YtError? = null
+        // the token-free clients were walled here a moment ago, even with a new identity: straight to the other ways
+        val skipWhole = System.currentTimeMillis() < wallUntil
         for (attempt in 0..1) {
-            var walled = true
-            for (c in Clients.PLAYERS) {
+            var walled = !skipWhole || attempt > 0
+            val whole = if (skipWhole && attempt == 0) emptyList() else Clients.PLAYERS
+            val errs = ArrayList<YtError>()
+            for (c in whole) {
                 try {
-                    return player(id, c)
+                    return player(id, c).also { if (attempt > 0) wallUntil = 0 }
                 } catch (e: YtError) {
                     if (first == null || first.kind == YtError.Kind.LOGIN) first = e
                     if (e.kind == YtError.Kind.NETWORK) throw e
                     if (e.kind != YtError.Kind.LOGIN) walled = false
+                    errs += e
                 }
             }
+            // every client says the video is removed, private or not there: the other ways would say so too
+            if (errs.isNotEmpty() && errs.size == whole.size && errs.all { it.gone }) throw errs.first()
+            // all walled: the next videos go straight to the other ways for a while (cleared when a new identity gets through)
+            if (attempt == 0 && walled && errs.isNotEmpty()) wallUntil = System.currentTimeMillis() + WALL_MS
             // the token-free clients said "not available" (made for kids, some labels) or are walled:
             // YouTube Kids serves the ones made for kids as they are, SABR or the TV client (links unlocked) the rest
             // the SABR host (a hidden browser on a computer) starts while YouTube Kids is asked, so it is
@@ -103,8 +112,14 @@ object YouTube {
             if (!walled || attempt == 1 || !InnerTube.reroll()) break
             first = null
         }
+        // the other ways failed too: next time the usual clients are asked again
+        if (skipWhole) wallUntil = 0
         throw first ?: YtError("This video can't be played")
     }
+
+    /** until when the token-free clients are skipped: they all asked to sign in, a new identity too */
+    @Volatile private var wallUntil = 0L
+    private const val WALL_MS = 10 * 60_000L
 
     /** the TV client's answer, its locked links opened by [Cipher] */
     private suspend fun tv(id: String): Stream {
@@ -161,7 +176,9 @@ object YouTube {
                 status == "LOGIN_REQUIRED" -> YtError.Kind.LOGIN
                 else -> YtError.Kind.UNAVAILABLE
             }
-            throw YtError(reason, kind)
+            val gone = status == "ERROR" || Regex("private|removed|terminated|does not exist|no longer available", RegexOption.IGNORE_CASE).let { r ->
+                r.containsMatchIn(reason) || ps.at("messages").arr.any { m -> m.str?.let(r::containsMatchIn) == true } }   // "private" can be in messages only
+            throw YtError(reason, if (gone && kind == YtError.Kind.LOGIN) YtError.Kind.UNAVAILABLE else kind, gone)
         }
         val vd = d.at("videoDetails")
         val sd = d.at("streamingData")
