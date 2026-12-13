@@ -22,17 +22,21 @@ def _ytdl_part(vid, itag, path, prog, url=None):
     cur = {"url": url, "renewed": 0}
     renew_lk = threading.Lock()
 
-    def renew(old):
-        """the address stopped working (403: expired, or made for the address WARP had before): a new one, once for all"""
+    def renew(old, start):
+        """the address stopped working (403: expired, made for the address WARP had before, or a plain stream YouTube
+        cuts off past its start without a token): a new one, once for all; a cut-off one turns the video to SABR"""
         with renew_lk:
             if cur["url"] != old:
                 return
             if own_url or cur["renewed"] >= 3:
                 raise IOError("YouTube refused the stream (403)")
             cur["renewed"] += 1
-            with vid_lk:
-                for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
-                    vid_cache.pop(k, None)
+            # a 403 past the start, or again at the start on a fresh address: cut off (a short file is one piece from 0)
+            cut = (start or cur["renewed"] > 1) and old.startswith("https://")
+            if not (cut and gv_cut_off(old, "bytes=%d-" % max(start, 1))):
+                with vid_lk:
+                    for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
+                        vid_cache.pop(k, None)
             new = eng_format_url(vid, itag)
             if eng_format_size(vid, itag, new) != size:
                 raise IOError("the stream changed while it was saved")
@@ -54,7 +58,7 @@ def _ytdl_part(vid, itag, path, prog, url=None):
                 return
             except urllib.error.HTTPError as e:
                 if e.code in (403, 410) and attempt < 4:
-                    renew(u)
+                    renew(u, start)
                     continue
                 raise
             except Exception:
