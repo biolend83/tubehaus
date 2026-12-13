@@ -155,19 +155,37 @@ def _eng_fetch_visitor():
         return None
 
 
+def _vis_keep(v):
+    """how long an identity is used: a week; a short one (the bare visitor_id call's, when the home page failed,
+    e.g. while WARP's address was walled) an hour, then the home page again — on 2026-12-13 such a one sat in one of
+    YouTube's trials that cut token-free streams off a megabyte in"""
+    return 7 * 86400 if len(v or "") >= 200 else 3600
+
+
 def eng_visitor():
-    """the visitor identity in use: the saved one while it is under a week old, else a new one"""
+    """the visitor identity in use: the saved one while it is young enough (see _vis_keep), else a new one"""
     v = _vis["v"]
-    if v:
+    if v and time.time() < _vis.get("until", 0):
         return v
     with _vis_lk:
+        if _vis["v"] and time.time() < _vis.get("until", 0):
+            return _vis["v"]
         if _vis["v"]:
+            # its time is up (a short one): the home page again; keep it if that fails, try again in 10 minutes
+            nv = _eng_fetch_visitor()
+            if nv:
+                _vis.update(v=nv, until=time.time() + _vis_keep(nv))
+                log("engine", "new visitor identity (%d chars)" % len(nv), every=0)
+            else:
+                _vis["until"] = time.time() + 600
             return _vis["v"]
         saved = jload(ENG_VISITOR, {})
-        # a week; a short one (the bare visitor_id call's, when the home page failed) an hour, then the page again
-        keep = 7 * 86400 if len(saved.get("visitorData") or "") >= 200 else 3600
-        v = saved.get("visitorData") if 0 <= time.time() - (saved.get("at") or 0) < keep else None
-        _vis["v"] = v or _eng_fetch_visitor()
+        sv, at = saved.get("visitorData"), saved.get("at") or 0
+        if sv and 0 <= time.time() - at < _vis_keep(sv):
+            _vis.update(v=sv, until=at + _vis_keep(sv))
+        else:
+            nv = _eng_fetch_visitor()
+            _vis.update(v=nv, until=time.time() + (_vis_keep(nv) if nv else 600))
         return _vis["v"]
 
 
@@ -182,8 +200,8 @@ def eng_reroll():
         if not v:
             return False
         _vis_rerolls.append(now)
-        _vis["v"] = v
-        log("engine", "new visitor identity", every=0)
+        _vis.update(v=v, until=now + _vis_keep(v))
+        log("engine", "new visitor identity (%d chars)" % len(v), every=0)
         return True
 
 

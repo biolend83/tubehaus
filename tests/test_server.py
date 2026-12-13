@@ -28,6 +28,35 @@ ts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ts)
 
 
+class VisitorIdentity(unittest.TestCase):
+    """a short identity (the home page failed) is used an hour, then the home page is asked again, while running"""
+    def setUp(self):
+        self.real = ts._eng_fetch_visitor
+        self.saved = dict(ts._vis)
+
+    def tearDown(self):
+        ts._eng_fetch_visitor = self.real
+        ts._vis.clear(); ts._vis.update(self.saved)
+
+    def test_short_identity_is_replaced_after_an_hour(self):
+        long_v = "L" * 450
+        got = iter(["s" * 60, long_v])
+        ts._eng_fetch_visitor = lambda: next(got)
+        ts._vis.clear(); ts._vis.update(v=None)
+        ts.jsave(ts.ENG_VISITOR, {})
+        self.assertEqual(ts.eng_visitor(), "s" * 60)
+        self.assertEqual(ts.eng_visitor(), "s" * 60)          # within the hour: kept
+        ts._vis["until"] = time.time() - 1                    # the hour is up
+        self.assertEqual(ts.eng_visitor(), long_v)
+        self.assertGreater(ts._vis["until"], time.time() + 6 * 86400)
+
+    def test_failed_refresh_keeps_the_old_one(self):
+        ts._eng_fetch_visitor = lambda: None
+        ts._vis.clear(); ts._vis.update(v="s" * 60, until=time.time() - 1)
+        self.assertEqual(ts.eng_visitor(), "s" * 60)
+        self.assertGreater(ts._vis["until"], time.time() + 500)
+
+
 class BotDetection(unittest.TestCase):
     def test_bot_wall(self):
         d = {"playabilityStatus": {"status": "LOGIN_REQUIRED",
