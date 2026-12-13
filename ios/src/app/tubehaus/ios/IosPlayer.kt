@@ -107,6 +107,9 @@ class IosPlayer : VideoPlayer {
     private var startAt = -1L
     /** the player's picture-in-picture button (nothing happens while AVPlayer can't yet) */
     fun startPip() { picture.pip?.startPictureInPicture() }
+    /** the video is in the picture-in-picture window now */
+    var inPip by mutableStateOf(false)
+        private set
 
     /** the original audio is chosen once per video, as soon as AVPlayer has read the list */
     private var audioPicked = false
@@ -135,7 +138,7 @@ class IosPlayer : VideoPlayer {
      * controller each time the video changed place piled up on the same AVPlayer and fought over it
      * (a black or misplaced picture, PiP that stopped working) after going back and forth a few times.
      */
-    private val picture by lazy { PlayerView(av) }
+    private val picture by lazy { PlayerView(av) { inPip = it } }
     /** the places on screen, newest last: the newest one gets the picture */
     private val hosts = ArrayList<PlayerHost>()
 
@@ -451,10 +454,12 @@ private class PlayerHost(private val moved: (PlayerHost, Boolean) -> Unit) : UIV
  * The picture: an AVPlayerLayer that follows the view's size; taps go through to the controls.
  * Going to the home screen while it plays moves the video into a picture-in-picture window.
  */
-private class PlayerView(player: AVPlayer) : UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) {
+private class PlayerView(player: AVPlayer, pipChanged: (Boolean) -> Unit) : UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) {
     private val picture = AVPlayerLayer.playerLayerWithPlayer(player)
     val pip: AVPictureInPictureController? =
         if (AVPictureInPictureController.isPictureInPictureSupported()) AVPictureInPictureController(playerLayer = picture) else null
+    /** the controller holds its delegate weakly: kept here */
+    private val pipWatch = PipWatch(pipChanged)
 
     init {
         backgroundColor = UIColor.blackColor
@@ -462,6 +467,7 @@ private class PlayerView(player: AVPlayer) : UIView(frame = CGRectMake(0.0, 0.0,
         picture.videoGravity = AVLayerVideoGravityResizeAspect
         layer.addSublayer(picture)
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
+        pip?.delegate = pipWatch
     }
 
     fun fill(on: Boolean) { picture.videoGravity = if (on) AVLayerVideoGravityResizeAspectFill else AVLayerVideoGravityResizeAspect }
@@ -474,6 +480,11 @@ private class PlayerView(player: AVPlayer) : UIView(frame = CGRectMake(0.0, 0.0,
         picture.frame = bounds
         CATransaction.commit()
     }
+}
+
+private class PipWatch(val changed: (Boolean) -> Unit) : platform.darwin.NSObject(), platform.AVKit.AVPictureInPictureControllerDelegateProtocol {
+    override fun pictureInPictureControllerDidStartPictureInPicture(pictureInPictureController: AVPictureInPictureController) = changed(true)
+    override fun pictureInPictureControllerDidStopPictureInPicture(pictureInPictureController: AVPictureInPictureController) = changed(false)
 }
 
 private class Cue(val start: Long, val end: Long, val text: String)

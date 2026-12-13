@@ -54,6 +54,8 @@ struct ComposeView: UIViewControllerRepresentable {
         guard UIDevice.current.userInterfaceIdiom == .phone,
               let scene = UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene
         else { return }
+        // a video that stands up fills an upright phone best: no turning for it
+        if sideways && MainKt.fullscreenUpright() { return }
         if scene.interfaceOrientation.isLandscape == sideways { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: sideways ? .landscapeRight : .portrait)) { _ in }
     }

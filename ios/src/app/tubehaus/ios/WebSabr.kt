@@ -64,6 +64,20 @@ class WebSabr : SabrHost {
         }
     }
 
+    /**
+     * iOS ends the hidden page's process when memory runs short (an iPhone, a long video): the view is then dead
+     * and every call to it would wait out its timeout. It is let go, and made again for the next video.
+     */
+    private inner class Gone : NSObject(), platform.WebKit.WKNavigationDelegateProtocol {
+        override fun webViewWebContentProcessDidTerminate(webView: WKWebView) {
+            if (web === webView) web = null
+            webView.removeFromSuperview()
+            val waiting = lockedReply { replies.values.toList().also { replies.clear() } }
+            waiting.forEach { it.complete(null) }
+        }
+    }
+    private val gone = Gone()
+
     private fun onMessage(text: String) {
         val o = Json.parseToJsonElement(text).jsonObject
         when (o["t"]?.jsonPrimitive?.content) {
@@ -99,6 +113,7 @@ class WebSabr : SabrHost {
             val cfg = WKWebViewConfiguration()
             cfg.userContentController.addScriptMessageHandler(Handler { m -> inbox.trySend(m) }, "thHost")
             val v = WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = cfg)
+            v.navigationDelegate = gone
             v.alpha = 0.01
             v.userInteractionEnabled = false
             (UIApplication.sharedApplication.keyWindow ?: UIApplication.sharedApplication.windows.firstOrNull() as? UIWindow)?.addSubview(v)

@@ -30,6 +30,9 @@ import platform.CoreGraphics.CGRectMake
 import kotlinx.cinterop.useContents
 
 /** What iOS supplies: folders, the share sheet, Files for import/export, the screen brightness. */
+/** the video in full screen stands up: an iPhone doesn't turn sideways for it */
+internal var uprightFull = false
+
 class IosPlatform : Platform {
     override val name = "ios"
     override val dataDir: Path = folder(NSApplicationSupportDirectory) / "tubehaus"
@@ -155,6 +158,14 @@ class IosPlatform : Platform {
         runCatching { app.tubehaus.patch.TubePatch.update(force = true) }
         return r
     }
+
+    // as on Android: mobile data (or Low Data Mode) takes the lower quality and doesn't save ahead
+    override fun metered(): Boolean = PhoneBits.metered
+    override fun mediaVolume(): Float? = PhoneBits.volume()
+    override fun setMediaVolume(v: Float) = PhoneBits.setVolume(v)
+    override val inPip: Boolean get() = player.inPip
+    // a video standing up stays upright in full screen on an iPhone (App.swift reads it), as Shorts-like videos do on Android
+    override fun fullscreenPortrait(portrait: Boolean) { uprightFull = portrait }
 
     override fun brightness(): Float = UIScreen.mainScreen.brightness.toFloat()
     override fun setBrightness(v: Float) { UIScreen.mainScreen.brightness = v.toDouble().coerceIn(0.0, 1.0) }

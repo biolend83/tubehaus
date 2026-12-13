@@ -44,6 +44,8 @@ import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSProcessInfo
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.UIKit.UIApplicationWillTerminateNotification
+import platform.UIKit.UIApplicationDidReceiveMemoryWarningNotification
 import platform.UIKit.UIViewController
 
 /**
@@ -53,15 +55,30 @@ import platform.UIKit.UIViewController
 fun MainViewController(hideBars: (Boolean) -> Unit): UIViewController {
     val platform = IosPlatform()
     platform.hideBars = hideBars
+    // what ended the app last time, for the "Copy report" dialog (read by AppState)
+    CrashLog.start(platform.dataDir)
     val state = AppState(platform, Store(platform.dataDir))
     app = state
     shared?.let { shared = null; openShared(it) }
     // Control Center and the lock screen: what plays and its buttons
     MediaControls(state).start()
+    PhoneBits.start(state)
     val center = NSNotificationCenter.defaultCenter
     // written to disk before iOS may end the app; synced when it comes back
-    center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ -> state.store.flush() }
+    center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ -> state.store.flush(); CrashLog.front(false) }
+    center.addObserverForName(UIApplicationWillTerminateNotification, null, NSOperationQueue.mainQueue) { _ -> state.store.flush(); CrashLog.ended() }
+    // iOS is short of memory: the pictures kept in memory go first (they come back from the disk cache), so iOS
+    // doesn't end the app for it (an iPhone has far less room than the iPad this app was first made on)
+    center.addObserverForName(UIApplicationDidReceiveMemoryWarningNotification, null, NSOperationQueue.mainQueue) { _ ->
+        CrashLog.memoryWarning()
+        runCatching { coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE).memoryCache?.clear() }
+    }
+    state.scope.launch {
+        androidx.compose.runtime.snapshotFlow { (state.current::class.simpleName ?: "") + " " + (state.playback.video?.id ?: "") }
+            .collect { CrashLog.at(it) }
+    }
     center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { _ ->
+        CrashLog.front(true)
         state.sync.refreshSoon()
         state.scope.launch { Engine.update(); TubePatch.update() }
     }
@@ -135,6 +152,9 @@ fun openShared(link: String) {
         }
     }
 }
+
+/** for App.swift: full screen keeps the phone upright (a video that stands up) */
+fun fullscreenUpright(): Boolean = uprightFull
 
 /** what the TubeHaus folder in Files is for */
 private fun writeFolderNote() {

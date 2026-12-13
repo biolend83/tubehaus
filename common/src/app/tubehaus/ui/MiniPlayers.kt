@@ -168,6 +168,7 @@ internal fun MiniPlayer(app: AppState) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slide = remember(v.id) { Animatable(0f) }
     var wide by remember { mutableStateOf(1f) }
+    val ytMini = LocalLook.current == 4 && !app.platform.tv
     Column(Modifier.fillMaxWidth().onSizeChanged { wide = it.width.toFloat().coerceAtLeast(1f) }
         .graphicsLayer { translationX = slide.value; alpha = 1f - (kotlin.math.abs(slide.value) / wide).coerceIn(0f, 1f) * 0.9f }
         .pointerInput(v.id) {
@@ -200,11 +201,10 @@ internal fun MiniPlayer(app: AppState) {
                 },
             )
         }
-        // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
-        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
-        .shadow(6.dp, Round(14.dp))
-        .clip(Round(14.dp))
-        .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        // a card floating over the tabs, as the video's mini player; a song's in its cover's colour.
+        // The YouTube design: flat and full width, resting on the tab bar as in YouTube's app
+        .let { m -> if (ytMini) m else m.padding(start = 8.dp, end = 8.dp, bottom = 6.dp).shadow(6.dp, Round(14.dp)).clip(Round(14.dp)) }
+        .background(if (song != null) tone else if (ytMini) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh)) {
       CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
         Row(
             Modifier.fillMaxWidth().tvClickable(Round(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
