@@ -1172,11 +1172,14 @@ class H(BaseHTTPRequestHandler):
             else:                                      # media playlist
                 pl = live_pull(vid, itag) if itag in e["variants"] else None
                 text = pl.playlist() if pl else None
-                win = pl.window() if text else None
+                # Apple's own player (AVPlayer: the Apple apps, Safari on iPhone and iPad) stops following a live
+                # playlist with the hour of history in front (#466): it gets the plain live window
+                back = "AppleCoreMedia" not in (self.headers.get("User-Agent") or "")
+                win = pl.window(back) if text else None
                 if win:
                     body = win.encode()
                 elif text:
-                    body = live_window(text, vid, itag).encode()
+                    body = live_window(text, vid, itag, back).encode()
                 else:
                   try:
                     text = YT.open(e["variants"][itag][1], timeout=20).read().decode()
@@ -1184,7 +1187,7 @@ class H(BaseHTTPRequestHandler):
                     log("live", f"playlist {vid}/{itag} stale ({repr(ex)[:80]}) -> re-resolve", t0, every=0)
                     e = live_entry(vid, force=True)
                     text = YT.open(e["variants"][itag][1], timeout=20).read().decode()
-                  body = live_window(text, vid, itag).encode()
+                  body = live_window(text, vid, itag, back).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/vnd.apple.mpegurl")
             self.send_header("Cache-Control", "no-store")
