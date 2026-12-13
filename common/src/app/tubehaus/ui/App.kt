@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -465,7 +466,9 @@ internal fun Shell(app: AppState) {
         },
         snackbarHost = { ToastHost(app.snackbar) },
     ) { pad ->
-        Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide && cur !is Screen.Shorts) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
+        // the bars' room counts as already given: a bottom search box with imePadding rises by the keyboard's height
+        // minus the tab bar under it, not by the whole keyboard on top of the tab bar (an empty gap above the keyboard)
+        Row(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).let { if (autoHide && cur !is Screen.Shorts) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
             if (guideShown) DeskGuide(app, cur, root, tabs(app, phone = false))
             else if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
