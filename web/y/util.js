@@ -208,6 +208,7 @@ export let LOGO = "";   // HT_LOGO: the instance's own picture in place of the h
 export let LIVE_CC_ENGINES = [];
 // the server's release (health), shown at the end of the menu so a self-hoster can tell what runs
 export let SERVER_VERSION = "";
+export let MUSIC_LIKES_MAX = 5000;   // the server's HT_MUSIC_LIKES_MAX (#463)
 // that version's release notes (the list of releases for a build that isn't a release)
 export const releaseUrl = (v) => "https://github.com/biolend83/tubehaus/releases/" + (/^\d+\.\d+\.\d+$/.test(v) ? "tag/v" + v : "");
 // the server keeps videos for everyone on it (#126): the download dialog offers it, kept ones play from the server
@@ -229,6 +230,7 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     }
     SERVER_VERSION = typeof h.version === "string" ? h.version : "";
     KEEP = !!h.keep_on_server;
+    if (h.music_likes_max > 0) MUSIC_LIKES_MAX = h.music_likes_max;
     LIVE_CC_ENGINES = Array.isArray(h.live_caption_engines) ? h.live_caption_engines : h.live_captions ? ["whisper"] : [];
     if (h.accounts && !window.TUBEHAUS_LOGIN_URL) window.TUBEHAUS_LOGIN_URL = "/login?r=";   // sign-up required
     // a new server: how it will be used comes first

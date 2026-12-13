@@ -135,7 +135,8 @@ def _pl_summary(pl):
 
 # The music tab's memory (songs played, liked songs, albums and artists opened, searches), kept with
 # the library so the web and the apps share it. Newest first, each list capped.
-MUSIC_LISTS = {"recent": 200, "likes": 5000, "opened": 40, "searches": 30}
+# liked songs: 5,000 by default, more with HT_MUSIC_LIKES_MAX (#463)
+MUSIC_LISTS = {"recent": 200, "likes": max(100, env_int("HT_MUSIC_LIKES_MAX", 5000)), "opened": 40, "searches": 30}
 
 
 def _music_item(k, x):

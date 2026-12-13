@@ -1,7 +1,7 @@
 // Music: the apps' Music tab on the web. Albums and artists from YouTube Music, songs from YouTube,
 // lyrics from LRCLIB, all through this server (/api/p/yt/music/*). Sound only: an <audio> element with
 // Shaka leaving the video streams out, so a song plays like in a music app and keeps going on a locked phone.
-import { $, $$, esc, icon, api, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito } from "./util.js";
+import { $, $$, esc, icon, api, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito, MUSIC_LIKES_MAX } from "./util.js";
 import { player, navigate, popup, mi, videoInfoFast } from "./core.js";
 import { sound } from "./sound.js";
 import { loadShaka } from "./player.js";
@@ -48,7 +48,7 @@ const liked = (id) => store.get("likes").some((x) => x.id === id);
 function toggleLike(s) {
   if (!s) return;
   if (liked(s.id)) { store.drop("likes", s.id); toast($t("좋아요를 취소했어요")); }
-  else { store.push("likes", slim(s), 5000); toast($t("좋아요 표시한 곡에 추가했어요")); }
+  else { store.push("likes", slim(s), MUSIC_LIKES_MAX); toast($t("좋아요 표시한 곡에 추가했어요")); }
   paint();
 }
 
@@ -987,7 +987,7 @@ export async function musicAlbum(page, m, alive) {
   drawAll();
   all?.addEventListener("click", () => {
     if (allLiked()) { for (const s of a.songs) store.drop("likes", s.id); toast($t("좋아요를 취소했어요")); }
-    else { for (const s of [...a.songs].reverse()) if (!liked(s.id)) store.push("likes", slim(s), 5000); toast($t("좋아요 표시한 곡에 추가했어요")); }
+    else { for (const s of [...a.songs].reverse()) if (!liked(s.id)) store.push("likes", slim(s), MUSIC_LIKES_MAX); toast($t("좋아요 표시한 곡에 추가했어요")); }
     drawAll(); paint();
   });
   marked(page);

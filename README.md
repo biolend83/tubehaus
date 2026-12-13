@@ -1117,6 +1117,7 @@ Running one? [Add it here](https://github.com/biolend83/tubehaus/issues/new?temp
 | `HT_PUBLIC_PROXIES` (`TUBEHAUS_PUBLIC_PROXIES`) | `0` | proxies with public addresses in front of your own (they can't be told from visitors); see [Security](#security) |
 | `TUBEHAUS_TRUSTED_PROXIES` | empty | Docker: the addresses of your own reverse proxy in front of TubeHaus's Caddy (ranges or addresses separated by spaces, or `private_ranges`), whose `X-Forwarded-For` Caddy passes on; see [Running TubeHaus behind your own reverse proxy](#running-tubehaus-behind-your-own-reverse-proxy) |
 | `HT_MAX_BODY_MB` | `64` | largest request body (YouTube history imports) |
+| `HT_MUSIC_LIKES_MAX` | `5000` | most liked songs kept for each person (the newest first) |
 | `HT_LOGO` (`TUBEHAUS_LOGO`) | empty | a picture's address (`https://…` or `/path`) shown in the header in place of the house; also on the server's settings page |
 | `HT_NAME`, `HT_LINKS` (`TUBEHAUS_NAME`, `TUBEHAUS_LINKS`) | empty | your instance's own name, and extra side-menu links as JSON `[{"name": "…", "url": "https://…"}]` (or `/path`; a `.apk` link downloads). Any name can be one per language, `{"ko": "홈튜브", "en": "HomeTube"}`: visitors see theirs, else English |
 

@@ -78,7 +78,7 @@ def health():
             "max_height": MAX_HEIGHT or None, "viewers": len([1 for t in list(viewers.values()) if now - t < 180]),
             "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "logo": LOGO or None, "links": LINKS, "defaults": CLIENT_DEFAULTS or None,
             "sso": OIDC_NAME if OIDC else None, "app_sign_in": ACCOUNTS, "guests": GUESTS, "invite_only": INVITE_ONLY,
-            "keep_on_server": not PUBLIC_MODE, "version": VERSION,
+            "keep_on_server": not PUBLIC_MODE, "version": VERSION, "music_likes_max": MUSIC_LISTS["likes"],
             "setup": setup["needed"]}
 
 
