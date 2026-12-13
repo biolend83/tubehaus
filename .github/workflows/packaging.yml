@@ -61,7 +61,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate the manifests
         shell: pwsh
         run: |
@@ -72,7 +72,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Pack and install from this folder
         shell: pwsh
         run: |
@@ -93,7 +93,7 @@ jobs:
     timeout-minutes: 20
     container: archlinux:base-devel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the package
         run: |
           useradd -m build
