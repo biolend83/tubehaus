@@ -170,7 +170,9 @@ internal fun MiniPlayer(app: AppState) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slide = remember(v.id) { Animatable(0f) }
     var wide by remember { mutableStateOf(1f) }
-    val ytMini = LocalLook.current == 4 && !app.platform.tv
+    // flat only on YouTube's flat tab bar: a floating card stays on the floating bar
+    val barPick = app.store.settings.state.collectAsState().value.phoneBar
+    val ytMini = !app.platform.tv && (barPick == "yt" || (barPick == "" && LocalLook.current == 4))
     Column(Modifier.fillMaxWidth().onSizeChanged { wide = it.width.toFloat().coerceAtLeast(1f) }
         .graphicsLayer { translationX = slide.value; alpha = 1f - (kotlin.math.abs(slide.value) / wide).coerceIn(0f, 1f) * 0.9f }
         .pointerInput(v.id) {
