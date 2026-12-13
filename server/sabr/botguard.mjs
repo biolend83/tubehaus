@@ -346,9 +346,9 @@ export { bytes };
 // allowed), one run after another in this process as before.
 const PAR = Math.max(1, +(Deno.env.get("HT_SABR_PAR") || 3));
 // The smaller the token, the more YouTube trusts it (a browser's is about 62): the processes go on for a
-// while for one this small (HT_SABR_WANT, e.g. 63; 65 by default: a smaller one did not get YouTube's caption translations
-// past a data centre address either), then take the best trusted one they have
-const WANT = +(Deno.env.get("HT_SABR_WANT") || 65), WAIT = 10e3;
+// while for one this small (HT_SABR_WANT, e.g. 63; 64 by default: on 2026-12-13 three 65-byte ones in a row were kept
+// pending through WARP and a 64-byte one was taken at once, 20 MB in 7 s), then take the best trusted one they have
+const WANT = +(Deno.env.get("HT_SABR_WANT") || 64), WAIT = 10e3;
 async function parallelMinter(log) {
   const page = await fetchPage(CHROME_UA);
   const me = new URL(import.meta.url), script = new URL("./bgproc.mjs", me);

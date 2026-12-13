@@ -179,6 +179,21 @@ async function solveWith(url, jsUrl) {
   return u.toString();
 }
 
+// the n solver and YouTube's current player script made ready before the first video needs them (they took four of
+// the five seconds of the first video after a start), and again each hour, so a new player version is ready too
+const WARM_ID = "jNQXAC9IVRw";
+async function warmPlayer() {
+  const t = Date.now();
+  try {
+    const r = await fetch(`https://www.youtube.com/watch?v=${WARM_ID}&hl=en&has_verified=1`, { headers: { "User-Agent": UA, "Accept-Language": "en" } });
+    const html = await r.text();
+    const js = (html.match(/"PLAYER_JS_URL":"([^"]+)"/) || html.match(/"jsUrl":"([^"]+)"/) || [])[1];
+    const sd = JSON.parse((html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s) || [])[1] || "{}").streamingData || {};
+    if (js && sd.serverAbrStreamingUrl && !players.has(js)) { await solveN(sd.serverAbrStreamingUrl, js); log("player ready", js.split("/")[3], Date.now() - t, "ms"); }
+  } catch (e) { log("player warm-up:", String(e?.message || e).slice(0, 120)); }
+  finally { setTimeout(warmPlayer, 3600e3); }
+}
+
 // ---------------------------------------------------------------- the watch page's answer
 const sessions = new Map();   // video id -> {at, d, sabrUrl, ustreamer, ver, formats}
 const preparing = new Map();
@@ -373,9 +388,17 @@ async function fetchFrom(t, n, back, run) {
   // minute of the video, and the stream asks onMintPoToken for one then, so nobody waits for a minter to be made.
   // m: the minter whose token went out, judged by the answer after the next (one may already be on its way)
   let m = null, judge = 0, reloadedAt = 0;
+  // a minter already made (and not turned down): its token goes with the first request, so the answers never go
+  // pending and stop after a minute (a whole save took 32 s for 18 MB that way); minting is a few milliseconds
+  let poToken;
+  const ready = minter && Date.now() - minter.at < minter.ttl * 0.8 && minter.good !== false ? minter : null;
+  if (ready) {
+    try { poToken = await ready.m.mintAsWebsafeString(t.vid); m = ready; judge = 2; } catch { poToken = undefined; }
+  }
   const stream = new SabrStream({
     videoId: t.vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
     clientInfo: { clientName: 1, clientVersion: s.ver, osName: "Windows", osVersion: "10.0" },
+    poToken,
     callbacks: { onMintPoToken: async () => { const x = await getMinter(); const k = await x.m.mint(t.vid); m = x; judge = 2; return k; }, onReloadPlayerResponse: () => reloaded(t.vid) },
     fetchFunction: async (u, o = {}) => {
       const r = await fetch(u, { ...o, headers: { ...(o.headers || {}), "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" } });
@@ -479,7 +502,7 @@ async function fetchFrom(t, n, back, run) {
   }
   return run;
 }
-const PENDING_MS = 8e3;   // see fetchFrom: a pending token's stream that has gone quiet
+const PENDING_MS = 3e3;   // see fetchFrom: a pending token's stream that has gone quiet (its minute comes in a second or two)
 const FAIL_MS = 120e3;   // a format that failed is tried again after two minutes, not only once it is swept
 function failed(t) {
   if (t.failed && Date.now() - t.failedAt > FAIL_MS) { t.failed = false; t.fails = 0; t.retryAt = 0; }
@@ -874,7 +897,7 @@ async function serveLive(url) {
 }
 setInterval(() => { for (const [k, L] of lives) if (!L.running && Date.now() - L.used > 5 * LIVE_IDLE_MS) lives.delete(k); }, 60e3);
 
-Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => { log("listening on 127.0.0.1:" + PORT); setTimeout(() => getMinter().catch((e) => log("token minter:", String(e?.message || e))), 2000); } }, async (req) => {
+Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => { log("listening on 127.0.0.1:" + PORT); setTimeout(() => getMinter().catch((e) => log("token minter:", String(e?.message || e))), 2000); setTimeout(warmPlayer, 4000); } }, async (req) => {
   const url = new URL(req.url);
   try {
     if (url.pathname === "/health") return Response.json({ ok: true, tracks: tracks.size, sessions: sessions.size, minter: !!minter, good: !!minter?.good });
