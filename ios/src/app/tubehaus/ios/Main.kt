@@ -60,12 +60,15 @@ fun MainViewController(hideBars: (Boolean) -> Unit): UIViewController {
     val state = AppState(platform, Store(platform.dataDir))
     app = state
     shared?.let { shared = null; openShared(it) }
+    pendingQuick?.let { pendingQuick = null; Handoff.quick(state, it) }
+    pendingHandoff?.let { pendingHandoff = null; it(state) }
+    Handoff.start(state)
     // Control Center and the lock screen: what plays and its buttons
     MediaControls(state).start()
     PhoneBits.start(state)
     val center = NSNotificationCenter.defaultCenter
     // written to disk before iOS may end the app; synced when it comes back
-    center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ -> state.store.flush(); CrashLog.front(false) }
+    center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ -> state.store.flush(); CrashLog.front(false); Handoff.update(state) }
     center.addObserverForName(UIApplicationWillTerminateNotification, null, NSOperationQueue.mainQueue) { _ -> state.store.flush(); CrashLog.ended() }
     // iOS is short of memory: the pictures kept in memory go first (they come back from the disk cache), so iOS
     // doesn't end the app for it (an iPhone has far less room than the iPad this app was first made on)
@@ -151,6 +154,22 @@ fun openShared(link: String) {
             "channel" -> state.go(Screen.Channel(r.second))
         }
     }
+}
+
+private var pendingQuick: String? = null
+private var pendingHandoff: ((AppState) -> Unit)? = null
+
+/** for App.swift: a quick action of the home-screen icon (Search, Subscriptions, Downloads, Continue watching) */
+fun quickAction(type: String) {
+    val state = app ?: run { pendingQuick = type; return }
+    Handoff.quick(state, type)
+}
+
+/** for App.swift: a video handed over from another iPhone, iPad or Mac (Handoff) */
+fun handoff(id: String, seconds: Long, length: Long, title: String, author: String) {
+    val take: (AppState) -> Unit = { Handoff.take(it, id, seconds, length, title, author) }
+    val state = app ?: run { pendingHandoff = take; return }
+    take(state)
 }
 
 /** for App.swift: full screen keeps the phone upright (a video that stands up) */

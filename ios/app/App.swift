@@ -6,6 +6,8 @@ import TubeHausKit
 struct TubeHausApp: App {
     init() { setUpCommentTranslation() }
 
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
     @StateObject private var bars = Bars()
 
     var body: some Scene {
@@ -22,6 +24,16 @@ struct TubeHausApp: App {
                               .queryItems?.first(where: { $0.name == "url" })?.value
                     else { return }
                     MainKt.openShared(link: link)
+                }
+                // a video handed over from another iPhone, iPad or Mac (Handoff.kt)
+                .onContinueUserActivity("app.tubehaus.watch") { activity in
+                    let info = activity.userInfo ?? [:]
+                    guard let id = info["id"] as? String else { return }
+                    MainKt.handoff(id: id,
+                                   seconds: (info["t"] as? NSNumber)?.int64Value ?? 0,
+                                   length: (info["len"] as? NSNumber)?.int64Value ?? 0,
+                                   title: info["title"] as? String ?? "",
+                                   author: info["author"] as? String ?? "")
                 }
         }
     }
@@ -60,4 +72,26 @@ struct ComposeView: UIViewControllerRepresentable {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: sideways ? .landscapeRight : .portrait)) { _ in }
     }
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
+}
+
+/**
+ * The quick actions of the app's icon on the home screen (Info.plist: Continue watching, Search, Subscriptions,
+ * Downloads): on a cold start they come with the scene's connection, while it runs through the scene delegate.
+ */
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { MainKt.quickAction(type: item.type) }
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        config.delegateClass = QuickActions.self
+        return config
+    }
+}
+
+final class QuickActions: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        MainKt.quickAction(type: shortcutItem.type)
+        completionHandler(true)
+    }
 }

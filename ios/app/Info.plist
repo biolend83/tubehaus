@@ -43,6 +43,45 @@
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!-- the sound goes on with the screen locked -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>app.tubehaus.watch</string>
+	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.tubehaus.resume</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Continue watching</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>play.circle</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.tubehaus.search</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Search</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>magnifyingglass</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.tubehaus.subs</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Subscriptions</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>play.rectangle.on.rectangle</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.tubehaus.downloads</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Downloads</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.down.circle</string>
+		</dict>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>TubeHaus finds your other TubeHaus devices on this Wi-Fi, to hand a video over or sync your library. Nothing leaves your home network.</string>
 	<key>UIBackgroundModes</key>
