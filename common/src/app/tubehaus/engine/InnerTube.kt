@@ -150,22 +150,46 @@ object InnerTube {
 
     private fun now() = Sys.nowMs() / 1000
 
-    /** The visitor identity in use: the saved one while it is under a week old, else a new one. */
+    @Volatile private var visitorUntil = 0L
+
+    /**
+     * How long an identity is used: a week; a short one (the bare visitor_id call's, when the home page failed) an
+     * hour, then the home page again — on 2026-12-13 such a one sat in one of YouTube's trials that cut token-free
+     * streams off a megabyte in.
+     */
+    private fun keep(v: String) = if (v.length >= 200) VISITOR_MAX_AGE else SHORT_MAX_AGE
+    private const val SHORT_MAX_AGE = 3600L
+
+    /** The visitor identity in use: the saved one while it is young enough (see [keep]), else a new one. */
     suspend fun visitor(): String? {
         // the identity carries the region it was made in (#438): another region set, another identity
-        visitorData?.takeIf { visitorGl == gl }?.let { return it }
+        visitorData?.takeIf { visitorGl == gl && now() < visitorUntil }?.let { return it }
         return visitorLock.withLock {
-            visitorData?.takeIf { visitorGl == gl } ?: (restore() ?: fetchVisitor())?.also { visitorData = it; visitorGl = gl }
+            val v = visitorData
+            if (v != null && visitorGl == gl) {
+                if (now() < visitorUntil) return@withLock v
+                // its time is up (a short one): the home page again; kept when that fails, asked again in 10 minutes
+                val nv = pageVisitor()
+                if (nv != null) { visitorData = nv; visitorUntil = now() + keep(nv); return@withLock nv }
+                visitorUntil = now() + 600
+                return@withLock v
+            }
+            val saved = restore()
+            (saved?.first ?: fetchVisitor())?.also {
+                visitorData = it; visitorGl = gl
+                visitorUntil = (saved?.second ?: now()) + keep(it)
+            }
         }
     }
 
-    private fun restore(): String? = try {
+    /** the saved identity and when it was made, while it is young enough */
+    private fun restore(): Pair<String, Long>? = try {
         val o = identityFile?.readTextOrNull()?.let(::parse)
         val v = o.at("visitorData").str
         val at = o.at("at").long ?: 0
         // one saved before the region was kept with it counts as made here
         val made = o.at("gl").str ?: gl
-        v?.takeIf { it.isNotBlank() && now() - at in 0 until VISITOR_MAX_AGE && made == gl }
+        v?.takeIf { it.isNotBlank() && now() - at in 0 until keep(it) && made == gl }?.let { it to at }
     } catch (e: Exception) { null }
 
     private fun save(v: String) {
@@ -200,7 +224,7 @@ object InnerTube {
         if (rerolls.size >= REROLL_LIMIT) return@withLock false
         val fresh = fetchVisitor() ?: return@withLock false
         rerolls += t
-        visitorData = fresh; visitorGl = gl
+        visitorData = fresh; visitorGl = gl; visitorUntil = t + keep(fresh)
         true
     }
 
