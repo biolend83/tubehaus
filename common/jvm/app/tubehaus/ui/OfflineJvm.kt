@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.tubehaus.data.JsonFile
+import app.tubehaus.data.meta
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Vtt
@@ -54,6 +55,10 @@ class Offline(private val app: AppState) {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO + Quiet)
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
+    /** the downloads under way, so the ones the app was closed during start again (discussion #455) */
+    private val queue = JsonFile(File(home, "queue.json").toOkioPath(), DownloadQueue.serializer(), DownloadQueue(), io)
+    /** the ones stopped by hand: a cancel that isn't the app closing */
+    private val stopped = HashSet<String>()
 
     /** a folder of the user's own (not the app's): the files go straight into it under their titles, where a
      *  gallery shows them (Discord: they were in folders named with the video's id) */
@@ -81,6 +86,14 @@ class Offline(private val app: AppState) {
     }
 
     init {
+        // the downloads the app was closed during go on (without captions picked for them: those were asked again)
+        app.scope.launch {
+            kotlinx.coroutines.delay(5_000)
+            for (q in queue.value.items.values.toList()) {
+                if (has(q.v.id)) { queue.update { it.copy(items = it.items - q.v.id) }; continue }
+                start(q.v.video(), q.height, q.track, null, q.audioOnly, q.h264, q.kbps)
+            }
+        }
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
         io.launch {
             kotlinx.coroutines.delay(15_000)
@@ -172,6 +185,7 @@ class Offline(private val app: AppState) {
         if (has(v.id) || downloading(v.id)) return
         progress[v.id] = 0f
         pending[v.id] = v
+        queue.update { it.copy(items = it.items + (v.id to QueuedDownload(v.meta(), maxHeight, track, audioOnly, h264, audioKbps))) }
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         jobs[v.id] = app.scope.launch {
             try {
@@ -185,13 +199,17 @@ class Offline(private val app: AppState) {
                     } else s
                 } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
+                queue.update { it.copy(items = it.items - v.id) }
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
             } catch (e: CancellationException) {
                 withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, v.id).deleteRecursively() }
+                // stopped by hand: gone from the queue; the app closing: kept, to start again next time
+                if (stopped.remove(v.id)) queue.update { it.copy(items = it.items - v.id) }
                 throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.IO) { File(dir, v.id).deleteRecursively() }
+                queue.update { it.copy(items = it.items - v.id) }
                 app.toast(tr("Couldn't download: {e}").replace("{e}", e.message ?: e.toString()))
             } finally {
                 progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id)
@@ -199,7 +217,7 @@ class Offline(private val app: AppState) {
         }
     }
 
-    fun cancel(id: String) { jobs[id]?.cancel() }
+    fun cancel(id: String) { stopped += id; jobs[id]?.cancel(); if (id !in jobs) queue.update { it.copy(items = it.items - id) } }
 
     /** the picture and the sound put together into one file next to the downloads; [done] gets its path, or null */
     fun export(id: String, done: (String?) -> Unit) {
