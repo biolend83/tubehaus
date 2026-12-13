@@ -111,4 +111,32 @@ internal object PhoneBits {
     fun setVolume(v: Float) {
         slider()?.setValue(v.coerceIn(0f, 1f), animated = false)
     }
+
+    // ------------------------------------------------------------------ haptics
+
+    private val light by lazy { platform.UIKit.UIImpactFeedbackGenerator(platform.UIKit.UIImpactFeedbackStyle.UIImpactFeedbackStyleLight) }
+    private val medium by lazy { platform.UIKit.UIImpactFeedbackGenerator(platform.UIKit.UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium) }
+    private val heavy by lazy { platform.UIKit.UIImpactFeedbackGenerator(platform.UIKit.UIImpactFeedbackStyle.UIImpactFeedbackStyleHeavy) }
+    private val select by lazy { platform.UIKit.UISelectionFeedbackGenerator() }
+    private val note by lazy { platform.UIKit.UINotificationFeedbackGenerator() }
+
+    /**
+     * The Taptic Engine for every kind the app plays, as Android's motor does (Compose's own path on iOS knows
+     * only a long press and a text handle): the same weights, iOS's own feel. False: not played.
+     */
+    fun haptic(t: androidx.compose.ui.hapticfeedback.HapticFeedbackType): Boolean {
+        val k = androidx.compose.ui.hapticfeedback.HapticFeedbackType
+        return runCatching {
+            when (t) {
+                k.SegmentFrequentTick, k.TextHandleMove, k.SegmentTick -> select.selectionChanged()
+                k.GestureThresholdActivate, k.ContextClick, k.ToggleOff, k.VirtualKey -> light.impactOccurred()
+                k.ToggleOn, k.GestureEnd -> medium.impactOccurred()
+                k.LongPress -> heavy.impactOccurred()
+                k.Confirm -> note.notificationOccurred(platform.UIKit.UINotificationFeedbackType.UINotificationFeedbackTypeSuccess)
+                k.Reject -> note.notificationOccurred(platform.UIKit.UINotificationFeedbackType.UINotificationFeedbackTypeError)
+                else -> return false
+            }
+            true
+        }.getOrDefault(false)
+    }
 }

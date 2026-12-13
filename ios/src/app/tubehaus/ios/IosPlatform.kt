@@ -167,6 +167,8 @@ class IosPlatform : Platform {
     // a video standing up stays upright in full screen on an iPhone (App.swift reads it), as Shorts-like videos do on Android
     override fun fullscreenPortrait(portrait: Boolean) { uprightFull = portrait }
 
+    override fun vibrate(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType): Boolean = PhoneBits.haptic(type)
+
     override fun brightness(): Float = UIScreen.mainScreen.brightness.toFloat()
     override fun setBrightness(v: Float) { UIScreen.mainScreen.brightness = v.toDouble().coerceIn(0.0, 1.0) }
 }
