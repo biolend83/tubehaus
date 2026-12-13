@@ -82,16 +82,22 @@ internal object Play {
             catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; Sabr.cool() }
         } else prewarm()
         var first: YtError? = null
+        // the token-free clients were walled here a moment ago, even with a new identity: straight to the other ways
+        val skipWhole = System.currentTimeMillis() < wallUntil
         for (attempt in 0..1) {
-            var walled = true
+            var walled = !skipWhole || attempt > 0
             // never Android VR: its streams stop about a minute in, a video cut short is worse than one that says it can't play
-            val whole = Clients.PLAYERS.filter { it.name != "ANDROID_VR" }
+            val whole = if (skipWhole && attempt == 0) emptyList() else Clients.PLAYERS.filter { it.name != "ANDROID_VR" }
             val errs = ArrayList<YtError>()
-            race(id, whole, errs)?.let { return it }
+            race(id, whole, errs)?.let { if (attempt > 0) wallUntil = 0; return it }
             for (e in errs) {
                 if (first == null || first.kind == YtError.Kind.LOGIN) first = e
                 if (e.kind != YtError.Kind.LOGIN) walled = false
             }
+            // every client says the video is removed, private or not there: the other ways would say so too
+            if (errs.isNotEmpty() && errs.size == whole.size && errs.all { it.gone } && !TvAccount.signedIn) throw errs.first()
+            // all walled: the next videos go straight to the other ways for a while (cleared when a new identity gets through)
+            if (attempt == 0 && walled && errs.isNotEmpty()) wallUntil = System.currentTimeMillis() + WALL_MS
             // the token-free clients said "not available" (made for kids, some labels) or are walled:
             // YouTube Kids serves the ones made for kids as they are, SABR or the TV client (links unlocked) the rest
             // the SABR host (a hidden browser on a computer) starts while YouTube Kids is asked, so it is
@@ -115,8 +121,14 @@ internal object Play {
             if (!walled || attempt == 1 || !InnerTube.reroll()) break
             first = null
         }
+        // the other ways failed too: next time the usual clients are asked again
+        if (skipWhole) wallUntil = 0
         throw first ?: YtError("This video can't be played")
     }
+
+    /** until when the token-free clients are skipped: they all asked to sign in, a new identity too */
+    @Volatile private var wallUntil = 0L
+    private const val WALL_MS = 10 * 60_000L
 
     /** how long one client may take before the next one is asked as well (an answer usually comes in 200-300 ms) */
     private const val HEDGE_MS = 700L
@@ -227,7 +239,8 @@ internal object Play {
                 status == "LOGIN_REQUIRED" -> YtError.Kind.LOGIN
                 else -> YtError.Kind.UNAVAILABLE
             }
-            throw YtError(reason, kind)
+            val gone = status == "ERROR" || Regex("private|removed|terminated|does not exist|no longer available", RegexOption.IGNORE_CASE).containsMatchIn(reason)
+            throw YtError(reason, if (gone && kind == YtError.Kind.LOGIN) YtError.Kind.UNAVAILABLE else kind, gone)
         }
         val vd = d.at("videoDetails")
         // now and then the answer is for another video (yt-dlp checks this too): the next client is asked instead

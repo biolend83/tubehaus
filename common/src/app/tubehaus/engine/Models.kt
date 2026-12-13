@@ -279,6 +279,6 @@ data class PlaylistPage(
     val items: Page<Item>,
 )
 
-class YtError(message: String, val kind: Kind = Kind.OTHER) : Exception(message) {
+class YtError(message: String, val kind: Kind = Kind.OTHER, /** removed, private or never there: no other client will play it */ val gone: Boolean = false) : Exception(message) {
     enum class Kind { UNAVAILABLE, AGE, LOGIN, NETWORK, OTHER }
 }
