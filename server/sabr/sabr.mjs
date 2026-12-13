@@ -190,6 +190,8 @@ async function warmPlayer() {
     const js = (html.match(/"PLAYER_JS_URL":"([^"]+)"/) || html.match(/"jsUrl":"([^"]+)"/) || [])[1];
     const sd = JSON.parse((html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s) || [])[1] || "{}").streamingData || {};
     if (js && sd.serverAbrStreamingUrl && !players.has(js)) { await solveN(sd.serverAbrStreamingUrl, js); log("player ready", js.split("/")[3], Date.now() - t, "ms"); }
+    const sts = +((html.match(/"STS":(\d+)/) || [])[1] || 0), ver = (html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1];
+    if (js && sts && ver) fast = { js, sts, ver };
   } catch (e) { log("player warm-up:", String(e?.message || e).slice(0, 120)); }
   finally { setTimeout(warmPlayer, 3600e3); }
 }
@@ -206,12 +208,46 @@ function pick(s, itag, xtags) {
   const original = (x) => { try { return /original/.test(atob(decodeURIComponent(x.xtags).replace(/-/g, "+").replace(/_/g, "/"))); } catch { return false; } };
   return same.find((x) => x.audioTrack?.audioIsDefault) || same.find((x) => !x.xtags || original(x)) || same[0];
 }
+// As YouTube's own page does when it moves to a video: one player request (a few kB) instead of the watch page (over
+// 1 MB), with the player script, its signature timestamp and the client version from the hourly warm-up, and a token
+// for the video when a minter is ready. No visitor: one visitor for every video had the first SABR answer say "back
+// off 4.8 s" (2026-12-13); without one YouTube makes a new one each time, as for the watch page, and media comes at
+// once. Anything short of a playable answer: the watch page. HT_SABR_FAST=0: the watch page only.
+let fast = null;   // {js, sts, ver} from warmPlayer
+async function playerApi(vid, hl, gl) {
+  const f = fast;
+  if (!f || Deno.env.get("HT_SABR_FAST") === "0") return null;
+  let poToken;
+  const m = minter && Date.now() - minter.at < minter.ttl * 0.8 && minter.good !== false ? minter : null;
+  if (m) try { poToken = await m.m.mintAsWebsafeString(vid); } catch { poToken = undefined; }
+  const r = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST",
+    headers: { "User-Agent": UA, "Content-Type": "application/json", "Accept-Language": hl + ",en;q=0.8", Origin: "https://www.youtube.com",
+      Referer: "https://www.youtube.com/watch?v=" + vid, "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": f.ver },
+    body: JSON.stringify({ context: { client: { hl, gl, userAgent: UA, clientName: "WEB", clientVersion: f.ver, platform: "DESKTOP",
+      originalUrl: "https://www.youtube.com/watch?v=" + vid } },
+      videoId: vid, racyCheckOk: true, contentCheckOk: true,
+      playbackContext: { contentPlaybackContext: { html5Preference: "HTML5_PREF_WANTS", signatureTimestamp: f.sts, currentUrl: "/watch?v=" + vid } },
+      ...(poToken ? { serviceIntegrityDimensions: { poToken } } : {}) }) });
+  if (!r.ok) return null;
+  const d = await r.json();
+  const sd = d.streamingData || {}, ustreamer = d.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
+  if (d.playabilityStatus?.status !== "OK" || !sd.serverAbrStreamingUrl || !ustreamer) return null;
+  return { d, sd, ustreamer, js: f.js, ver: f.ver };
+}
 async function prepare(vid, hl = "en", gl = "US") {
   const s = sessions.get(vid);
   if (s && Date.now() - s.at < SESSION_MS) return s;
   if (preparing.has(vid)) return preparing.get(vid);
   const p = (async () => {
     const t = Date.now();
+    const q = await playerApi(vid, hl, gl).catch(() => null);
+    if (q) {
+      const sabrUrl = await solveN(q.sd.serverAbrStreamingUrl, q.js, forbidden.get(vid) || 0);
+      const out = { at: Date.now(), d: q.d, sabrUrl, ustreamer: q.ustreamer, ver: q.ver, formats: new Map() };
+      for (const f of q.sd.adaptiveFormats || []) out.formats.set(fkey(f), f);
+      log("video", vid, "SABR ready (player request),", out.formats.size, "formats", Date.now() - t, "ms");
+      return out;
+    }
     const r = await fetch(`https://www.youtube.com/watch?v=${vid}&hl=${encodeURIComponent(hl)}&gl=${encodeURIComponent(gl)}&has_verified=1&bpctr=9999999999`,
       { headers: { "User-Agent": UA, "Accept-Language": hl + ",en;q=0.8" } });
     const html = await r.text();
