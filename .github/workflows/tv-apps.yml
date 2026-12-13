@@ -53,7 +53,7 @@ jobs:
         run: |
           (cd out/tizen && zip -qr "$GITHUB_WORKSPACE/TubeHaus-Tizen-project-${{ steps.v.outputs.v }}.zip" .)
           unzip -l TubeHaus-Tizen-project-*.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tv-apps
           path: |
