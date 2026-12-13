@@ -12,10 +12,20 @@
 #   TUBEHAUS_AUTH=accounts    everyone signs up with a name and password and gets a library of their own
 #     (TUBEHAUS_MAX_ACCOUNTS=4 closes sign-ups once the household has its accounts)
 # or put Authelia / Authentik / a passkey gate in front with forward_auth instead.
+#
+# Behind your own reverse proxy (nginx, Traefik, another Caddy), say which addresses it connects from, or every
+# visitor looks like that proxy to the TubeHaus server and they all share one set of sign-in and rate limits:
+#   TUBEHAUS_TRUSTED_PROXIES=172.16.0.0/12      one or more ranges or addresses, separated by spaces
+#   TUBEHAUS_TRUSTED_PROXIES=private_ranges     any private address (only when nothing on those networks is untrusted)
+# Empty (the default) trusts nobody: the X-Forwarded-For a request brings is replaced with the address it came from.
 
 {
 	# TUBEHAUS_AUTH=basic: the wrong-password limit (forward_auth) is asked before the password (basic_auth)
 	order forward_auth before basic_auth
+	servers {
+		# the proxies in front whose X-Forwarded-For is passed on to the TubeHaus server (see above)
+		trusted_proxies static {$TUBEHAUS_TRUSTED_PROXIES}
+	}
 }
 
 (auth-none) {
