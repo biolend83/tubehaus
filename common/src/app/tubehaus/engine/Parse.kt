@@ -200,7 +200,8 @@ private fun shortsLockup(v: JsonElement): Video? {
     val id = v.at("onTap.innertubeCommand.reelWatchEndpoint.videoId").str
         ?: v.at("entityId").str?.substringAfterLast('-')?.takeIf { ID.matches(it) }
         ?: return null
-    val views = v.at("overlayMetadata.secondaryText").text ?: ""
+    // the newer layout keeps the views in a second row of parts
+    val views = v.at("overlayMetadata.secondRow.metadataParts")?.arr?.firstOrNull()?.at("text")?.text ?: v.at("overlayMetadata.secondaryText").text ?: ""
     return Video(id, v.at("overlayMetadata.primaryText").text ?: "", viewsText = views, views = countOf(views), short = true)
 }
 

@@ -78,7 +78,9 @@ object QuickNet {
             if (q != null) {
                 try {
                     cur = q
-                    return q.open(dataSpec)
+                    val ua = app.tubehaus.engine.Clients.mediaAgent(dataSpec.uri.toString())
+                    return q.open(if (ua == null || dataSpec.httpRequestHeaders.keys.any { it.equals("User-Agent", true) }) dataSpec
+                        else dataSpec.withAdditionalHeaders(mapOf("User-Agent" to ua)))
                 } catch (e: HttpDataSource.InvalidResponseCodeException) {
                     throw e   // the server answered (403, 404...): OkHttp would hear the same, the player deals with it
                 } catch (e: IOException) {

@@ -244,6 +244,37 @@ object YouTube {
     }
 
     // ------------------------------------------------------------------ watch page
+    /**
+     * A piece of a live chat. Live: the newest lines, then ask again after [ChatPage.waitMs]. A replay: the lines
+     * around [offsetMs] in the video, each with its time, so they can be shown as the video reaches them.
+     */
+    suspend fun chat(token: String, replay: Boolean, offsetMs: Long = 0): ChatPage {
+        val body = buildMap<String, Any?> {
+            put("continuation", token)
+            if (replay) put("currentPlayerState", mapOf("playerOffsetMs" to offsetMs.toString()))
+        }
+        val d = InnerTube.call(if (replay) "live_chat/get_live_chat_replay" else "live_chat/get_live_chat", body)
+        val c = d.at("continuationContents.liveChatContinuation")
+        val items = c.at("actions").arr.flatMap { a ->
+            val r = a.at("replayChatItemAction")
+            if (r != null) {
+                val off = r.at("videoOffsetTimeMsec").str?.toLongOrNull() ?: 0
+                r.at("actions").arr.mapNotNull { chatLine(it, off) }
+            } else listOfNotNull(chatLine(a, 0))
+        }
+        val cont = c.at("continuations").arr.firstOrNull()
+        val data = cont?.let { it.at("invalidationContinuationData") ?: it.at("timedContinuationData") ?: it.at("liveChatReplayContinuationData") ?: it.at("reloadContinuationData") }
+        return ChatPage(items, data.at("continuation").str, (data.at("timeoutMs").long ?: 5000).coerceIn(1000, 20_000))
+    }
+
+    private fun chatLine(a: JsonElement, offsetMs: Long): ChatMessage? {
+        val item = a.at("addChatItemAction.item") ?: return null
+        val r = item.at("liveChatTextMessageRenderer") ?: item.at("liveChatPaidMessageRenderer") ?: return null
+        val text = r.at("message.runs").arr.joinToString("") { run -> run.at("text").str ?: run.at("emoji.shortcuts").arr.firstOrNull()?.str ?: "" }
+        return ChatMessage(r.at("id").str ?: "", r.at("authorName").text ?: "", text, bestImage(r.at("authorPhoto")), offsetMs,
+            r.at("purchaseAmountText").text ?: "")
+    }
+
     suspend fun details(id: String): Details {
         val d = InnerTube.call("next", mapOf("videoId" to id))
         val watch = d.at("contents.twoColumnWatchNextResults")
@@ -268,6 +299,8 @@ object YouTube {
             related = parseItems(related),
             relatedNext = continuationOf(related),
             commentsToken = commentsToken,
+            chatToken = watch.at("conversationBar.liveChatRenderer.continuations").arr.firstOrNull()?.findFirst("continuation").str,
+            chatReplay = watch.at("conversationBar.liveChatRenderer.isReplay").bool,
             // "Top" / "Newest" sit in the comments panel's header
             commentSorts = comments.at("header")?.findFirst("sortFilterSubMenuRenderer", emptySet()).at("subMenuItems").arr.mapNotNull { m ->
                 val t = m.findFirst("token", emptySet()).str ?: return@mapNotNull null

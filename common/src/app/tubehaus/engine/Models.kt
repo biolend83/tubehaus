@@ -161,6 +161,9 @@ data class Details(
     val related: List<Item> = emptyList(),
     val relatedNext: String? = null,
     val commentsToken: String? = null,
+    /** the live chat (a live stream, or the replay of one that ended) */
+    val chatToken: String? = null,
+    val chatReplay: Boolean = false,
     /** "Top" and "Newest", each with the token that loads the comments in that order */
     val commentSorts: List<Pair<String, String>> = emptyList(),
     val commentsCount: String = "",
@@ -183,6 +186,11 @@ fun shownTitle(watchPage: String?, list: String, player: String): String =
 
 /** A chapter of a video: its title, where it starts and its picture. */
 data class Chapter(val title: String, val startMs: Long, val thumb: String = "")
+
+/** a live stream's chat line; [offsetMs] is where in the video it was said (a replay), [paid] a Super Chat's amount */
+data class ChatMessage(val id: String, val author: String, val text: String, val photo: String = "", val offsetMs: Long = 0, val paid: String = "")
+/** a piece of a live chat: its lines, the token for the next piece and how long to wait before asking for it */
+data class ChatPage(val items: List<ChatMessage>, val next: String?, val waitMs: Long = 5000)
 
 data class Comment(
     val id: String,
