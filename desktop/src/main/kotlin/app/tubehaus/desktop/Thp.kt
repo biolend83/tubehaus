@@ -76,4 +76,8 @@ internal class ThpState : Structure() {
     @JvmField var first_frame: Int = 0
     @JvmField var live: Int = 0
     @JvmField var speed: Double = 1.0
+    // pictures dropped: decoded too late, or passed over when drawing; and whether the graphics card decodes
+    @JvmField var late_frames: Long = 0
+    @JvmField var passed_frames: Long = 0
+    @JvmField var hw_decoding: Int = 0
 }

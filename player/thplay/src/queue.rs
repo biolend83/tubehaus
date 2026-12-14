@@ -4,7 +4,7 @@
 
 use crate::ff::{Frame, Packet};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -134,10 +134,12 @@ pub struct FrameQueue {
     q: Mutex<(VecDeque<VFrame>, u64)>,
     cv: Condvar,
     pub cap: usize,
+    /// pictures passed over because a later one was already due
+    pub passed: AtomicU64,
 }
 
 impl FrameQueue {
-    pub fn new(gen: u64) -> Self { FrameQueue { q: Mutex::new((VecDeque::new(), gen)), cv: Condvar::new(), cap: 4 } }
+    pub fn new(gen: u64) -> Self { FrameQueue { q: Mutex::new((VecDeque::new(), gen)), cv: Condvar::new(), cap: 4, passed: AtomicU64::new(0) } }
 
     /// waits for room; false when [stop] says so or the generation moved on
     pub fn push(&self, f: VFrame, stop: &dyn Fn() -> bool) -> bool {
@@ -166,7 +168,10 @@ impl FrameQueue {
             pick = q.0.pop_front();
         }
         while let Some(f) = q.0.front() {
-            if f.pts <= t + 0.004 { pick = q.0.pop_front(); } else { break; }
+            if f.pts <= t + 0.004 {
+                if pick.is_some() { self.passed.fetch_add(1, Ordering::Relaxed); }
+                pick = q.0.pop_front();
+            } else { break; }
         }
         if pick.is_some() { self.cv.notify_all(); }
         pick

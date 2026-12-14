@@ -6,6 +6,7 @@ use crate::player::Session;
 use crate::queue::{Item, VFrame};
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 #[cfg(windows)]
@@ -138,6 +139,7 @@ impl Dec {
                 // FFmpeg's AV1 decoder without the card gives nothing usable
                 return Out::Fail;
             }
+            if self.unproven { s.hw_on.store(self.codec.hw_fmt >= 0, Ordering::Relaxed); }
             self.unproven = false;
             self.replay.clear();
             let dur = {
@@ -149,7 +151,10 @@ impl Dec {
             // a precise seek: the frames between the key frame and the place asked for are decoded, not shown
             if pts + dur * 0.5 < self.skip { continue; }
             // far behind (a slow processor at a high speed): dropped here, before it is ever scaled
-            if s.clock_running() && s.frames.len() > 0 && pts < s.clock_now() - 0.25 { continue; }
+            if s.clock_running() && s.frames.len() > 0 && pts < s.clock_now() - 0.25 {
+                s.late.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
             let gen = self.gen;
             if !s.frames.push(VFrame { f, pts, gen }, &|| s.aborted() || s.gen() != gen) { return Out::Ok; }
             s.wake();

@@ -2,6 +2,10 @@
 // library; Rust links without it, so it is named here.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // the app loads the library by its path; its own name inside stays relative, not this build's folder
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libthplay.dylib");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") || std::env::var_os("CARGO_FEATURE_FFMPEG").is_none() {
         return;
     }

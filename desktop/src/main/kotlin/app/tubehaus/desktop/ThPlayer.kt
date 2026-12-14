@@ -357,6 +357,7 @@ class ThPlayer : VideoPlayer {
             } else null
             val sound = soundProblem(x, playing = x.playing != 0 && x.paused == 0 && x.ended == 0 && x.first_frame != 0)
             watchStuck(s, x.pos_ms, x.playing != 0 && x.paused == 0 && x.ended == 0)
+            report(s, x)
             st.update {
                 if (it.videoId != s.id) return@update it
                 it.copy(
@@ -373,6 +374,21 @@ class ThPlayer : VideoPlayer {
             StayAwake.set(this, st.value.playing)       // the screen stays on while a video plays (#137)
         }
         StayAwake.set(this, false)
+    }
+
+    private var reported: Stream? = null
+    private var reportedEnd: Stream? = null
+
+    /** a line in the log per video: how it was decoded, and at the end how many pictures were dropped */
+    private fun report(s: Stream, x: ThpState) {
+        if (x.first_frame != 0 && reported !== s) {
+            reported = s
+            System.err.println("thplay: ${s.id} decoded by the ${if (x.hw_decoding != 0) "graphics card" else "processor"}")
+        }
+        if (x.ended != 0 && reportedEnd !== s) {
+            reportedEnd = s
+            if (x.late_frames + x.passed_frames > 0) System.err.println("thplay: ${s.id} dropped ${x.late_frames} late and ${x.passed_frames} passed-over pictures")
+        }
     }
 
     /** the picture plays on in silence when the sound can't: find out why, so the app can say it (once it lasts a second) */

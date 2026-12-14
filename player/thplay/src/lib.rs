@@ -49,6 +49,11 @@ mod capi {
         pub first_frame: c_int,
         pub live: c_int,
         pub speed: f64,
+        /// pictures dropped: decoded too late, or passed over when drawing
+        pub late_frames: i64,
+        pub passed_frames: i64,
+        /// the graphics card decodes
+        pub hw_decoding: c_int,
     }
 
     fn guard<T>(dflt: T, f: impl FnOnce() -> T) -> T { catch_unwind(AssertUnwindSafe(f)).unwrap_or(dflt) }
@@ -177,6 +182,9 @@ mod capi {
             o.has_audio = info.has_audio as c_int;
             o.live = info.live as c_int;
             o.first_frame = s.first_frame.load(Ordering::Relaxed) as c_int;
+            o.late_frames = s.late.load(Ordering::Relaxed) as i64;
+            o.passed_frames = s.frames.passed.load(Ordering::Relaxed) as i64;
+            o.hw_decoding = s.hw_on.load(Ordering::Relaxed) as c_int;
             o.dur_ms = (info.duration * 1000.0) as i64;
             o.pos_ms = (s.pos() * 1000.0) as i64;
             o.buffered_ms = if info.opened { (s.buffered() * 1000.0) as i64 } else { 0 };

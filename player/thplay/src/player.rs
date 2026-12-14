@@ -163,6 +163,9 @@ pub struct Session {
     pub paused: AtomicBool,
     pub need_first: AtomicBool,
     pub first_frame: AtomicBool,
+    /// pictures decoded too late to show, and whether the graphics card decodes
+    pub late: AtomicU64,
+    pub hw_on: AtomicBool,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -446,6 +449,8 @@ impl Player {
             paused: AtomicBool::new(paused),
             need_first: AtomicBool::new(true),
             first_frame: AtomicBool::new(false),
+            late: AtomicU64::new(0),
+            hw_on: AtomicBool::new(false),
             threads: Mutex::new(Vec::new()),
         });
         self.out.clear(g);
