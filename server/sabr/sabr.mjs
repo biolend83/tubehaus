@@ -234,10 +234,15 @@ async function playerApi(vid, hl, gl) {
   if (d.playabilityStatus?.status !== "OK" || !sd.serverAbrStreamingUrl || !ustreamer) return null;
   return { d, sd, ustreamer, js: f.js, ver: f.ver };
 }
+// a watch page with no player answer (a "sorry" page, 429): the same error for 30 s instead of a fetch on
+// every /track request, which kept the address blocked (#513)
+const prepFailed = new Map();
 async function prepare(vid, hl = "en", gl = "US") {
   const s = sessions.get(vid);
   if (s && Date.now() - s.at < SESSION_MS) return s;
   if (preparing.has(vid)) return preparing.get(vid);
+  const bad = prepFailed.get(vid);
+  if (bad && Date.now() - bad.at < 30_000) throw bad.err;
   const p = (async () => {
     const t = Date.now();
     const q = await playerApi(vid, hl, gl).catch(() => null);
@@ -253,7 +258,12 @@ async function prepare(vid, hl = "en", gl = "US") {
     const html = await r.text();
     const cfg = (k) => (html.match(new RegExp(`"${k}":"([^"]+)"`)) || [])[1];
     const m = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s);
-    if (!m) throw Object.assign(new Error("no player answer on the watch page"), { code: 502 });
+    if (!m) {
+      const err = Object.assign(new Error(`no player answer on the watch page (${r.status})`), { code: 502 });
+      prepFailed.set(vid, { at: Date.now(), err });
+      if (prepFailed.size > 500) prepFailed.delete(prepFailed.keys().next().value);
+      throw err;
+    }
     const d = JSON.parse(m[1]);
     const ps = d.playabilityStatus || {};
     const sd = d.streamingData || {};

@@ -165,6 +165,15 @@ class AgeGateAndSabrFallback(unittest.TestCase):
         ts._sabr_prefer["IltsOcCj1Ak"] = time.time() - 1             # expires
         self.assertFalse(ts.sabr_preferred("IltsOcCj1Ak"))
 
+    def test_an_expired_address_is_no_cut_off(self):
+        # #513: a video paused past its address's expire= time is refused anywhere; a reload fixes it, SABR doesn't
+        url = "https://rr1---sn-x.googlevideo.com/videoplayback?id=o-old&itag=140&expire=%d" % (time.time() - 3600)
+        ts.gv_remember("dQw4w9WgXcQ", "VISIONOS", [{"url": url}])
+        ts.vid_cache["/api/v1/videos/dQw4w9WgXcQ"] = (time.time(), 200, b"{}")
+        self.assertEqual(ts.gv_cut_off(url, "bytes=8214678607-"), "dQw4w9WgXcQ")
+        self.assertFalse(ts.sabr_preferred("dQw4w9WgXcQ"))
+        self.assertNotIn("/api/v1/videos/dQw4w9WgXcQ", ts.vid_cache)   # the reload gets fresh plain addresses
+
     def test_sabr_streams_are_not_switched(self):
         url = "https://rr1---sn-x.googlevideo.com/videoplayback?id=o-sabr"
         ts.gv_remember("GCvt9C4FLgA", "WEB_SABR", [{"url": url}])
