@@ -160,6 +160,8 @@ data class Settings(
     val discordAsked: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
+    /** the computer: a video plays silently over its picture while the pointer rests on it (#362, #516) */
+    val hoverPreview: Boolean = true,
     /** a Short opened on a channel goes on with that channel's Shorts (off: the usual mix) */
     val shortsSameChannel: Boolean = true,
     val hideComments: Boolean = false,

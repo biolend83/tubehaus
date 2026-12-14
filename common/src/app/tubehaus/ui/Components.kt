@@ -248,21 +248,30 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 @Composable
 internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
     val pp = app.platform.previewPlayer ?: return
-    if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
+    val set0 = app.store.settings.value
+    // off in Settings, or in calm mode (nothing plays by itself)
+    if (!hovered || v.live || app.platform.touch || app.platform.tv || set0.hideThumbs || !set0.hoverPreview || set0.calm) return
     val scope = rememberCoroutineScope { Quiet }
     DisposableEffect(v.id) {
+        PreviewLane.want = v.id
         val job = scope.launch {
             delay(HOVER_WAIT_MS)
-            val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
+            // a preview is worth a quick answer only: a video YouTube walls off (asks to sign in) or one not there yet goes
+            // through every other way of asking, and that is for when it is clicked
+            val s = withTimeoutOrNull(PREVIEW_ASK_MS) { runCatching { Streams.get(scope, v.id) }.getOrNull() } ?: return@launch
             // only a video that's there to watch: an upcoming stream or premiere (live, no length, no formats yet)
             // left the preview player hanging, and with it the whole window (#362)
             if (s.live || s.lengthSec <= 0 || s.video.isEmpty()) return@launch
-            val set = app.store.settings.value
-            pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
+            // and only one the player opens straight from YouTube: one served on this computer (the SABR page, what a walled
+            // address plays through) can keep the player waiting on it, and a preview isn't worth that (#516)
+            if (s.video.any { it.url.startsWith("http://127.0.0.1:") }) return@launch
+            val o = PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = app.store.settings.value.codec)
+            PreviewLane.post { if (PreviewLane.want == v.id) pp.load(s, o) }
         }
         onDispose {
             job.cancel()
-            if (pp.state.value.videoId == v.id) pp.stop()
+            if (PreviewLane.want == v.id) PreviewLane.want = null
+            PreviewLane.post { if (PreviewLane.want != v.id && pp.state.value.videoId == v.id) pp.stop() }
         }
     }
     val st by pp.state.collectAsState()
@@ -271,3 +280,16 @@ internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
 }
 
 private const val HOVER_WAIT_MS = 500L
+private const val PREVIEW_ASK_MS = 8_000L
+
+/**
+ * The preview player's calls, one at a time and never on the window's thread: the player answers them only once it is free,
+ * and while it waited on a video that wouldn't open, the whole window waited with it (#362, #516). What was asked for
+ * meanwhile and is no longer wanted is skipped.
+ */
+private object PreviewLane {
+    @kotlin.concurrent.Volatile var want: String? = null
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1) + Quiet)
+    fun post(f: () -> Unit) { scope.launch { f() } }
+}

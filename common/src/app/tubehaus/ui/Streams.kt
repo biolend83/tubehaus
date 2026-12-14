@@ -47,7 +47,9 @@ object Streams {
     private suspend fun tries(id: String): Stream {
         var n = 0
         while (true) {
-            try { return YouTube.stream(id) }
+            // off the window's thread: a walled or upcoming video goes through every way of asking, the SABR page's engine
+            // starting among them, and the window stood still meanwhile (#362, #516)
+            try { return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { YouTube.stream(id) } }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 val final = e is app.tubehaus.engine.YtError && e.kind != app.tubehaus.engine.YtError.Kind.NETWORK &&

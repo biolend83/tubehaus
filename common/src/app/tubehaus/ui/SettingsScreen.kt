@@ -667,6 +667,10 @@ private fun SettingsRows(
         }
         // ------------------------------------------------------------------ focus
         r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
+        if (!app.platform.touch && !app.platform.tv && app.platform.previewPlayer != null)
+            r.row("focus", tr("Play videos on hover") + " preview autoplay thumbnail") {
+                Toggle(tr("Play videos on hover"), tr("A video plays silently over its picture while the pointer rests on it"), s.hoverPreview) { b -> set { it.copy(hoverPreview = b) } }
+            }
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
         r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
         r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b, dimWatched = it.dimWatched && !b) } } }
