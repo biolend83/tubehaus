@@ -1,11 +1,13 @@
 package app.tubehaus.engine
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 /**
  * YouTube's "Most replayed": how often each slice of the video is watched again (0..1, equal slices
  * covering [spanMs]), and the peak YouTube labels. Empty for videos too new or too small to have one.
  */
+@Serializable
 data class Heat(val points: List<Float> = emptyList(), val spanMs: Long = 0, val peakMs: Long? = null)
 
 /** read from the watch page's answer (/next): frameworkUpdates' markers list of type HEATMAP */

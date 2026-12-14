@@ -1,8 +1,14 @@
 package app.tubehaus.engine
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+
 /** Something in a list: a video, a channel or a playlist. */
+@Serializable
 sealed interface Item { val id: String }
 
+@Serializable @SerialName("video")
 data class Video(
     override val id: String,
     val title: String,
@@ -29,6 +35,7 @@ data class Video(
     val thumbHigh: String get() = "https://i.ytimg.com/vi/$id/maxresdefault.jpg"
 }
 
+@Serializable @SerialName("channel")
 data class Channel(
     override val id: String,
     val name: String,
@@ -37,6 +44,7 @@ data class Channel(
     val handle: String = "",
 ) : Item
 
+@Serializable @SerialName("playlist")
 data class Playlist(
     override val id: String,
     val title: String,
@@ -51,9 +59,11 @@ data class Playlist(
     enum class Kind { PLAYLIST, MIX, ALBUM }
 }
 
+@Serializable
 data class Page<T>(val items: List<T>, val next: String? = null)
 
 /** One downloadable stream from the player response. */
+@Serializable
 data class Format(
     val itag: Int,
     val url: String,
@@ -64,8 +74,8 @@ data class Format(
     val fps: Int = 0,
     val bitrate: Int = 0,
     val contentLength: Long = 0,
-    val initRange: LongRange? = null,
-    val indexRange: LongRange? = null,
+    @Transient val initRange: LongRange? = null,
+    @Transient val indexRange: LongRange? = null,
     val qualityLabel: String = "",
     val sampleRate: Int = 0,
     val channels: Int = 2,
@@ -122,9 +132,11 @@ fun loudnessIn(d: kotlinx.serialization.json.JsonElement?): Float? {
 
 fun latencyClass(s: String?): String? = s?.substringAfter("LATENCY_", "")?.takeIf { it.isNotEmpty() }
 
+@Serializable
 data class Caption(val lang: String, val name: String, val url: String, val auto: Boolean)
 
 /** What the player needs. URLs expire after a few hours ([expiresAt], epoch seconds). */
+@Serializable
 data class Stream(
     val id: String,
     val title: String,
@@ -152,6 +164,7 @@ data class Stream(
 }
 
 /** The watch page around a video: owner, likes, related videos, the comments' entry point. */
+@Serializable
 data class Details(
     val likesText: String = "",
     val subsText: String = "",
@@ -182,8 +195,10 @@ fun shownTitle(watchPage: String?, list: String, player: String): String =
     watchPage?.takeIf { it.isNotBlank() } ?: list.ifBlank { player }
 
 /** A chapter of a video: its title, where it starts and its picture. */
+@Serializable
 data class Chapter(val title: String, val startMs: Long, val thumb: String = "")
 
+@Serializable
 data class Comment(
     val id: String,
     val author: String,
@@ -198,6 +213,7 @@ data class Comment(
     val pinned: Boolean = false,
 )
 
+@Serializable
 data class ChannelPage(
     val id: String,
     val name: String,
@@ -227,14 +243,17 @@ data class ChannelPage(
 )
 
 /** One tab of a channel: its name as YouTube shows it, what to ask for it, and what it is ("videos", "posts"...). */
+@Serializable
 data class ChannelTab(val title: String, val params: String, val kind: String)
 
 /** A row on a channel's Home tab: a title and its videos, shorts or playlists, and where "Play all" goes. */
+@Serializable
 data class Shelf(val title: String, val items: List<Item>, val playlistId: String? = null, val tabParams: String? = null) {
     val id: String get() = title + (items.firstOrNull()?.id ?: "")
 }
 
 /** A post on a channel's Posts tab. [links] mark the parts of [text] that are links. */
+@Serializable
 data class Post(
     val id: String,
     val author: String,
@@ -252,9 +271,11 @@ data class Post(
 )
 
 /** characters [start] until [end] of a text are a link to [url] */
+@Serializable
 data class TextLink(val start: Int, val end: Int, val url: String)
 
 /** A channel's "more about this channel": the whole description, its links and the numbers. */
+@Serializable
 data class ChannelAbout(
     val description: String,
     val links: List<ChannelLink>,
@@ -267,8 +288,10 @@ data class ChannelAbout(
 )
 
 /** a link the channel lists: its title, the address as shown, where it goes, and the site's icon */
+@Serializable
 data class ChannelLink(val title: String, val text: String, val url: String, val icon: String)
 
+@Serializable
 data class PlaylistPage(
     val id: String,
     val title: String,

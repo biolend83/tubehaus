@@ -165,6 +165,11 @@ object Net {
         }
     }
 
+    /** whether [url] answers with success */
+    suspend fun ok(url: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { client.newCall(Request.Builder().url(url).build()).execute().use { it.isSuccessful } }.getOrDefault(false)
+    }
+
     /** [waitSec]: how long the answer may take to start, for one that's worked out first (an AI's, #314) */
     suspend fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), waitSec: Long = 0): String = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(url).post(body.toRequestBody(JSON))

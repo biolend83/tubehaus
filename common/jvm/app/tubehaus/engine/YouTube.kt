@@ -99,7 +99,7 @@ object YouTube {
     @Volatile private var warming = false
     /** a video always there, asked once to see the page answer well */
     private const val WARM_ID = "jNQXAC9IVRw"
-    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + Quiet)
+    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Sys.IO + Quiet)
 
     /** opens the front door in the background (at start, a few seconds in, so the first video is fast too) */
     fun prewarm(delayMs: Long = 0) {
@@ -175,13 +175,7 @@ object YouTube {
         // the sound too: the player needs both, and one open does not always mean the other is
         val probes = listOf(s.video.first().url, s.audio.first().url)
         while (Sys.nowMs() < until) {
-            val open = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                probes.all { probe ->
-                    runCatching {
-                        Net.client.newCall(okhttp3.Request.Builder().url("$probe&range=0-0").build()).execute().use { it.isSuccessful }
-                    }.getOrDefault(false)
-                }
-            }
+            val open = probes.all { Net.ok("$it&range=0-0") }
             if (open) break
             kotlinx.coroutines.delay(500)
         }
@@ -298,13 +292,14 @@ object YouTube {
     }
 
     /** the format's "xtags" (url-safe base64 of key/value pairs) as "acont=original:lang=en-US"; null when unreadable */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
     private fun xtags(b64: String): String? = runCatching {
-        val b = java.util.Base64.getUrlDecoder().decode(b64.trimEnd('='))
+        val b = kotlin.io.encoding.Base64.UrlSafe.withPadding(kotlin.io.encoding.Base64.PaddingOption.ABSENT_OPTIONAL).decode(b64.trimEnd('='))
         var i = 0
         fun varint(): Int { var r = 0; var sh = 0; while (true) { val x = b[i++].toInt() and 0xff; r = r or ((x and 0x7f) shl sh); if (x < 0x80) return r; sh += 7 } }
         fun str(end: Int): Map<Int, String> {
             val m = HashMap<Int, String>()
-            while (i < end) { val tag = varint(); if (tag and 7 != 2) return m; val n = varint(); m[tag shr 3] = String(b, i, n, Charsets.UTF_8); i += n }
+            while (i < end) { val tag = varint(); if (tag and 7 != 2) return m; val n = varint(); m[tag shr 3] = b.decodeToString(i, i + n); i += n }
             return m
         }
         val out = ArrayList<String>()
