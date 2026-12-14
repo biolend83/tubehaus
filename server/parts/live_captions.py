@@ -20,7 +20,7 @@ def _livecc_engines():
 
 
 LIVECC_ENGINES = _livecc_engines()     # name -> program; the first is the default
-CC_TAG = re.compile(r"[\[(（【♪*].*[\])）】♪*]")   # sound tags like [Music] (applause)
+CC_TAG = re.compile(r"(?:\s*(?:\[[^\[\]]*\]|\([^()]*\)|（[^（）]*）|【[^【】]*】|♪[^♪]*♪|\*[^*]*\*))+\s*")   # sound tags like [Music] (applause)
 # phrases whisper invents over music or silence (mostly Korean broadcast sign-offs)
 CC_JUNK = re.compile(r"^(감사합니다|시청해 ?주셔서 감사합니다|구독과 좋아요|자막 제공|"
                      r"Thanks? (you )?for watching|Subscribe|[.\-…♪\s]*)[.!]?$", re.I)
