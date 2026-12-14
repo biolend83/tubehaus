@@ -403,11 +403,13 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     fun switchPerson(id: String): Boolean {
         if (id == store.people.value.current) return true
         playback.close()
+        sync.personLeaves()
         try { store.switchPerson(id) } catch (e: Exception) {
             app.tubehaus.engine.Diag.note("person", e)
             // the video is closed by now: its page would be empty
             stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
             if (stack.isEmpty()) stack.add(homeRoot)
+            sync.refreshSoon()
             toast(tr("Something went wrong"))
             return false
         }

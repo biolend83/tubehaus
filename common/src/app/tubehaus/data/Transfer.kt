@@ -805,7 +805,8 @@ object Transfer {
             val newHist = p.hist.filter { it.id !in have }.distinctBy { it.id }.map { if (it.at == 0L) it.copy(at = t) else it }
             n = n.copy(hist = newHist.size)
             val hist = (l.hist + newHist).sortedByDescending { it.at }.take(Watched.MAX_HIST)
-            fun add(a: List<Meta>, b: List<Meta>) = (a + b.filter { m -> a.none { it.id == m.id } }).take(5000)
+            fun fresh(a: List<Meta>, b: List<Meta>) = a.mapTo(HashSet()) { it.id }.let { ids -> b.filter { it.id !in ids } }
+            fun add(a: List<Meta>, b: List<Meta>) = (a + fresh(a, b)).take(5000)
             val pos = l.pos.toMutableMap()
             p.pos.forEach { (k, v) -> if ((pos[k]?.getOrNull(2) ?: -1) < v[2]) pos[k] = v }
             // a video once per playlist (the same link twice crashed the list, #499); a playlist with the same name
@@ -839,7 +840,7 @@ object Transfer {
                 val i = groups.indexOfFirst { it.name == name }
                 if (i < 0) groups += SubGroup(name, ids) else groups[i] = groups[i].copy(channels = (groups[i].channels + ids).distinct())
             }
-            n = n.copy(videos = n.videos + p.likes.count { m -> l.likes.none { it.id == m.id } } + p.wl.count { m -> l.wl.none { it.id == m.id } })
+            n = n.copy(videos = n.videos + fresh(l.likes, p.likes).size + fresh(l.wl, p.wl).size)
             l.copy(
                 subs = subs, hist = hist, pos = pos, playlists = pls, groups = groups,
                 wl = add(l.wl, p.wl), likes = add(l.likes, p.likes),
@@ -851,7 +852,8 @@ object Transfer {
             val have = m.liked.map { it.id }.toSet()
             val add = p.songs.filter { it.id !in have }
             n = n.copy(songs = add.size)
-            m.copy(liked = m.liked + add)
+            // (a server hears of them when the lists go up again)
+            if (add.isEmpty()) m else m.copy(liked = m.liked + add, sentTo = "")
         }
         return n
     }

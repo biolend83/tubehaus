@@ -455,4 +455,6 @@ data class MusicData(
     val savedSorted: Boolean = false,
     /** true when the last playback session was Music (for Android Auto playback resumption) */
     val lastWasMusic: Boolean = false,
+    /** the server that has these lists (data/ServerSync): they went up once, and from then on only what changes does */
+    val sentTo: String = "",
 )
