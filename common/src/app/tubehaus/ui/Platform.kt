@@ -255,6 +255,9 @@ interface VideoPlayer {
     fun audioDevices(): List<Pair<String, String>> = emptyList()
     /** one of [audioDevices]; "" = the system's default */
     fun setAudioDevice(name: String) {}
+    /** the desktop draws each frame on the processor: [setLightPicture] makes that cheaper */
+    val canLightPicture: Boolean get() = false
+    fun setLightPicture(on: Boolean) {}
     /**
      * A small, already softened picture of the frame showing now, for the glow around the video
      * in the dark theme (Ambient mode); null where the platform can't take one
