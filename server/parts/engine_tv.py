@@ -466,6 +466,9 @@ def eng_video(vid, hl="", gl="", fast=False):
     }
     if more:
         out["relatedContinuation"] = more
+    songs = video_music(nx)
+    if songs:
+        out["music"] = songs
     # the live chat (a live stream, or the replay of one that ended): /api/v1/chat with this token
     lc = _dig(watch, "conversationBar", "liveChatRenderer") or {}
     tok = _first((lc.get("continuations") or [{}])[0], "continuation")

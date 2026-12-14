@@ -71,6 +71,31 @@ def _m_two_row(t):
             "art": _square(_best_img(t.get("thumbnailRenderer") or {})), "kind": _m_kind(b)}
 
 
+def video_music(nx):
+    """[{song, artist, album, cover, videoId}]: the songs YouTube names in a video's description ("Music"), from the
+    watch page's answer (next). videoId, the song itself, only where the card opens one. The list is told from others
+    of its kind (chapters, people) by its button's icon: the headings are in the asked language"""
+    out = []
+    for cards in _all(_dig(nx, "engagementPanels"), "horizontalCardListRenderer"):
+        if _dig(cards, "footerButton", "buttonViewModel", "iconName") != "MUSIC":
+            continue
+        for c in _dig(cards, "cards") or []:
+            v = _dig(c, "videoAttributeViewModel")
+            song = _txt(_dig(v, "title"))
+            if not song:
+                continue
+            cover = _dig(v, "image", "sources", 0, "url")
+            host = re.match(r"https://([\w.-]+)/", cover) if isinstance(cover, str) else None
+            if not host or host.group(1) not in MUSIC_IMG_HOSTS:
+                cover = ""
+            m = {"song": song, "artist": _txt(_dig(v, "subtitle")), "album": _txt(_dig(v, "secondarySubtitle")), "cover": cover}
+            vid = _dig(v, "onTap", "innertubeCommand", "watchEndpoint", "videoId")
+            if isinstance(vid, str) and re.fullmatch(r"[\w-]{11}", vid):
+                m["videoId"] = vid
+            out.append(m)
+    return out
+
+
 def music_songs_for(q, hl, region):
     """YouTube's videos for q that look like songs: not live, not Shorts, a song's length"""
     d = yt_call("search", {"query": q, "params": YT_ONLY_VIDEOS}, hl=hl, region=region)
