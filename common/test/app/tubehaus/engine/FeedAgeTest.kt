@@ -13,11 +13,13 @@ class FeedAgeTest {
         assertEquals(21 * day, feedAge("3 wk ago", "en"))
         assertEquals(14 * day, feedAge("Streamed 2 weeks ago", "en"))
         assertEquals(3 * day, feedAge("3일 전", "ko"))
+        assertEquals(18 * 3600L, feedAge("스트리밍 시간: 18시간 전", "ko"))
+        assertEquals(3 * day, feedAge("최초 공개: 3일 전", "ko"))
     }
 
     @Test fun languagesReadFromTheirOwnPage() {
         assertEquals(3 * day, feedAge("vor 3 Tagen", "de"))
-        assertEquals(3 * day, feedAge("vor 3 Tagen", "de"))
+        assertEquals(3 * day, feedAge("vor\u00a03\u00a0Tagen", "de"))
         assertEquals(3 * day, feedAge("il y a 3 jours", "fr"))
         assertEquals(3 * day, feedAge("hace 3 días", "es"))
         assertEquals(3 * day, feedAge("há 3 dias", "pt"))
@@ -50,5 +52,6 @@ class FeedAgeTest {
     @Test fun aPlannedPremiereHasNoAge() {
         assertNull(feedAge("Premieres 12/20/26, 6:00 PM", "en"))
         assertNull(feedAge("12月20日 15:00 に公開予定", "ja"))
+        assertNull(feedAge("Première le 20/12/2026 15h00", "fr"))
     }
 }

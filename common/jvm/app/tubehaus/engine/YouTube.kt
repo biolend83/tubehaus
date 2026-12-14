@@ -594,19 +594,22 @@ object YouTube {
      * fails its Videos tab, with the times worked out from "3 days ago".
      */
     suspend fun feed(channelId: String): List<Video> {
-        val ask = !rssState.down(Sys.nowMs())
-        if (ask) {
+        var failed = false
+        if (!rssState.down(Sys.nowMs())) {
             try {
                 return rss(channelId).also { rssState.ok() }
             } catch (e: okio.IOException) {
                 if (e is HttpError && e.code !in 500..599 && e.code != 404) throw e
+                // YouTube's own answer, or none in time. A connection lost while the phone changes networks says nothing
+                // about the feeds, and the page, which is asked again then, often still loads
+                failed = e is HttpError || e is java.net.SocketTimeoutException
             }
         }
         val lang = InnerTube.hl
         val c = channel(channelId, Tab.VIDEOS.params, lang)
         // the channel's Videos tab (when the RSS feed is down) also lists members-only videos, which won't play here
         val videos = c.items.items.filterIsInstance<Video>().filter { !it.members }
-        if (ask && videos.isNotEmpty()) rssState.failed(Sys.nowMs())
+        if (failed && videos.isNotEmpty()) rssState.failed(Sys.nowMs())
         // titles and words stay in the app's language. Where its "3 hours ago" can't be read, the dates come from
         // the same page in English: without them the feed lay one channel after the other (#512)
         val english = if (lang != "en" && videos.any { it.publishedText.isNotBlank() } && videos.none { feedAge(it.publishedText, lang) != null })
