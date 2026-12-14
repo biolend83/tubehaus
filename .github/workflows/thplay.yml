@@ -88,6 +88,9 @@ jobs:
           export PKG_CONFIG_PATH="$(cygpath -m "$RUNNER_TEMP/ff")/lib/pkgconfig"
           export LIBCLANG_PATH="$(cygpath -m "$MINGW_PREFIX/bin")"
           export RUSTFLAGS="-C target-feature=+crt-static"
+          # clang's x86 intrinsics headers pull in AMX tile types that bindgen can't lay out in Rust; with __SCE__
+          # immintrin.h only reads the headers of features that are switched on, which leaves those out
+          [ "$MSYSTEM_CARCH" = x86_64 ] && export BINDGEN_EXTRA_CLANG_ARGS="-D__SCE__"
           cd player/thplay
           cargo build --release --features static
           cargo build --release --features static --example smoke
