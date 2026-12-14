@@ -8,8 +8,10 @@ import app.tubehaus.data.Taste
 import app.tubehaus.data.storeJson
 import kotlinx.serialization.Serializable
 import app.tubehaus.data.meta
+import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
+import app.tubehaus.engine.feedAge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -367,13 +369,14 @@ class Feed(private val store: Store) {
     private suspend fun readLive(cid: String) {
         val t = now()
         liveTried[cid] = t
+        val lang = InnerTube.hl
         val page = try { YouTube.channel(cid, YouTube.Tab.LIVE) } catch (e: Exception) { return }
         val vs = page.items.items.filterIsInstance<Video>()
         val old = live[cid]?.seen.orEmpty()
         val on = vs.filter { it.live }.sortedByDescending { it.views }
         // a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
         val seen = on.associate { it.id to (old[it.id] ?: t) }
-        val recent = on.isNotEmpty() || vs.any { v -> (YouTube.ago(v.publishedText) ?: Long.MAX_VALUE) < 30 * 86400 }
+        val recent = on.isNotEmpty() || vs.any { v -> (feedAge(v.publishedText, lang) ?: Long.MAX_VALUE) < 30 * 86400 }
         live[cid] = LiveNow(t, recent, on.take(LIVE_PER_CHANNEL).map { v ->
             v.copy(channelId = cid, author = v.author.ifEmpty { page.name }, publishedAt = seen[v.id] ?: t, live = true)
         }, seen)

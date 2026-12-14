@@ -587,30 +587,35 @@ object YouTube {
     }
 
     // ------------------------------------------------------------------ feeds
-    /** A channel's latest 15 uploads from its public RSS feed (cheap: one small request). */
-    /** RSS failed lately (YouTube takes it down for hours now and then): go straight to the channel page */
-    @Volatile private var rssDownUntil = 0L
+    private val rssState = RssState()
 
     /**
      * A channel's latest uploads: its RSS feed (exact times, one small request), or when that
      * fails its Videos tab, with the times worked out from "3 days ago".
      */
     suspend fun feed(channelId: String): List<Video> {
-        if (Sys.nowMs() > rssDownUntil) {
+        val ask = !rssState.down(Sys.nowMs())
+        if (ask) {
             try {
-                return rss(channelId)
+                return rss(channelId).also { rssState.ok() }
             } catch (e: okio.IOException) {
                 if (e is HttpError && e.code !in 500..599 && e.code != 404) throw e
-                rssDownUntil = Sys.nowMs() + 3_600_000
             }
         }
-        // asked in English: the dates come only as "3 hours ago", and [ago] reads English (and Korean). In the
-        // app's other languages every video got 0, so the feed lay one channel after the other (#512)
-        val c = channel(channelId, Tab.VIDEOS.params, "en")
-        val now = Sys.nowMs() / 1000
+        val lang = InnerTube.hl
+        val c = channel(channelId, Tab.VIDEOS.params, lang)
         // the channel's Videos tab (when the RSS feed is down) also lists members-only videos, which won't play here
-        return c.items.items.filterIsInstance<Video>().filter { !it.members }.map { v ->
-            v.copy(author = v.author.ifEmpty { c.name }, channelId = channelId, publishedAt = ago(v.publishedText)?.let { now - it } ?: 0)
+        val videos = c.items.items.filterIsInstance<Video>().filter { !it.members }
+        if (ask && videos.isNotEmpty()) rssState.failed(Sys.nowMs())
+        // titles and words stay in the app's language. Where its "3 hours ago" can't be read, the dates come from
+        // the same page in English: without them the feed lay one channel after the other (#512)
+        val english = if (lang != "en" && videos.any { it.publishedText.isNotBlank() } && videos.none { feedAge(it.publishedText, lang) != null })
+            channel(channelId, Tab.VIDEOS.params, "en").items.items.filterIsInstance<Video>().associate { it.id to feedAge(it.publishedText, "en") }
+            else emptyMap()
+        val now = Sys.nowMs() / 1000
+        return videos.map { v ->
+            val age = feedAge(v.publishedText, lang) ?: english[v.id]
+            v.copy(author = v.author.ifEmpty { c.name }, channelId = channelId, publishedAt = age?.let { now - it } ?: 0)
         }
     }
 

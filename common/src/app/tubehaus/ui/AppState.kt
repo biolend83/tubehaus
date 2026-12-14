@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.tubehaus.data.Settings
 import app.tubehaus.data.Store
 import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Remote
@@ -89,6 +90,16 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         InnerTube.identityFile = platform.dataDir / "identity.json"
         Remote.clientsFile = platform.dataDir / "clients.json"
         Remote.restoreClients()
+        // not only once a window draws: the upload alerts and the car read the same feeds without one
+        useLanguage(store.settings.value)
+    }
+
+    /** the language of the app's words, and the language and region YouTube is asked in */
+    fun useLanguage(s: Settings) {
+        val lang = s.lang.ifEmpty { "en" }
+        L.lang = lang
+        InnerTube.hl = if (lang == "zh") "zh-CN" else lang
+        InnerTube.gl = InnerTube.region(s.region.ifEmpty { platform.deviceRegion() })
     }
 
     @Volatile private var filling = false
