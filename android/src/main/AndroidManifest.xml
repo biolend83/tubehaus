@@ -31,8 +31,11 @@
         <package android:name="com.junkfood.seal.foss" />
     </queries>
 
+    <!-- largeHeap: phones give an app 256 MB by default, and the player's read-ahead next to the screens filled it
+         (Discord: OutOfMemoryError on ExoPlayer's thread, moto g power 5G 2024); most give 512 MB with it -->
     <application
         android:name=".TubeApp"
+        android:largeHeap="true"
         android:networkSecurityConfig="@xml/network_security"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
