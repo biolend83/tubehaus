@@ -431,8 +431,8 @@ object YouTube {
     suspend fun channel(id: String, tab: Tab = Tab.VIDEOS): ChannelPage = channel(id, tab.params)
 
     /** The tab [params] stands for (one of [ChannelPage.tabs]); null is the channel's first tab, Home. */
-    suspend fun channel(id: String, params: String?): ChannelPage {
-        val d = InnerTube.call("browse", mapOf("browseId" to id, "params" to params?.let(::urlDecode)))
+    suspend fun channel(id: String, params: String?, lang: String = InnerTube.hl): ChannelPage {
+        val d = InnerTube.call("browse", mapOf("browseId" to id, "params" to params?.let(::urlDecode)), lang = lang)
         val tabs = d.at("contents.twoColumnBrowseResultsRenderer.tabs").arr
         val sel = selectedTab(d)
         val sections = sel.at("sectionListRenderer.contents").arr
@@ -604,7 +604,9 @@ object YouTube {
                 rssDownUntil = Sys.nowMs() + 3_600_000
             }
         }
-        val c = channel(channelId, Tab.VIDEOS)
+        // asked in English: the dates come only as "3 hours ago", and [ago] reads English (and Korean). In the
+        // app's other languages every video got 0, so the feed lay one channel after the other (#512)
+        val c = channel(channelId, Tab.VIDEOS.params, "en")
         val now = Sys.nowMs() / 1000
         // the channel's Videos tab (when the RSS feed is down) also lists members-only videos, which won't play here
         return c.items.items.filterIsInstance<Video>().filter { !it.members }.map { v ->
