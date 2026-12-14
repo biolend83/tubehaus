@@ -317,6 +317,8 @@ data class Settings(
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
+    /** desktop: a lighter picture for an older processor: drawn at most 1280x720 with a quicker scaler */
+    val lightPicture: Boolean = false,
     /** the TV layout and remote keys: Android 0 when the device is a TV, 1 always, 2 never; a computer only with 1 (#422) */
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */

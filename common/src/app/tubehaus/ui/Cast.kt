@@ -111,6 +111,8 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setCaptionLift(up: Boolean) = local.setCaptionLift(up)
     override fun audioDevices() = local.audioDevices()
     override fun setAudioDevice(name: String) = local.setAudioDevice(name)
+    override val canLightPicture: Boolean get() = local.canLightPicture
+    override fun setLightPicture(on: Boolean) = local.setLightPicture(on)
     override suspend fun frame() = p.frame()
     override fun stop() = p.stop()
     override val hasVolume: Boolean get() = p.hasVolume

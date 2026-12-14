@@ -602,6 +602,8 @@ private val KO by lazy { mapOf(
     "The chat couldn't be loaded" to "채팅을 불러오지 못했어요",
     "Lines appear as the video plays" to "영상이 재생되면 채팅이 나와요",
     "Video downloads over QUIC, as Chrome does: faster starts and seeks. Turn off if videos stall on your network" to "Chrome처럼 QUIC으로 영상을 받아요: 시작과 이동이 더 빨라요. 영상이 자꾸 멈추는 네트워크라면 끄세요",
+    "Lower processor use" to "프로세서 사용 줄이기",
+    "The picture is drawn at most 720p with a quicker scaler: less work for an older processor, a little less sharp" to "화면을 최대 720p로, 더 빠른 방식으로 그려요: 오래된 프로세서의 일이 줄고, 조금 덜 선명해요",
     "Sound output" to "소리 출력",
     "What's new" to "새로운 기능",
     "Support TubeHaus" to "TubeHaus 후원하기",
