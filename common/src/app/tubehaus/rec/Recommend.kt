@@ -341,6 +341,7 @@ class Feed(private val store: Store) {
         }
         lives(subs.keys.toList(), gate)
         updated = now()
+        Lengths.feedRead()
         withLive(lists.flatten().sortedByDescending { it.publishedAt }, subs.keys).map { v ->
             // the feed has no avatar; the subscription remembers one
             if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
@@ -372,6 +373,7 @@ class Feed(private val store: Store) {
         val lang = InnerTube.hl
         val page = try { YouTube.channel(cid, YouTube.Tab.LIVE) } catch (e: Exception) { return }
         val vs = page.items.items.filterIsInstance<Video>()
+        Lengths.learn(vs)   // the streams that ended
         val old = live[cid]?.seen.orEmpty()
         val on = vs.filter { it.live }.sortedByDescending { it.views }
         // a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh

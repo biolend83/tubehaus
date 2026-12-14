@@ -74,7 +74,7 @@ fun Avatar(url: String, size: Int = 36, modifier: Modifier = Modifier) {
 @Composable
 fun Video.badge(): String {
     // a subscription feed video comes without its length: its channel is asked for it (#131)
-    if (lengthSec <= 0 && !live && !short) LaunchedEffect(id) { app.tubehaus.rec.Lengths.want(this@badge) }
+    if (lengthSec <= 0 && !live && !short) LaunchedEffect(id, app.tubehaus.rec.Lengths.round) { app.tubehaus.rec.Lengths.want(this@badge) }
     return when {
         live -> tr("LIVE")
         short -> tr("SHORTS")
