@@ -188,6 +188,7 @@ class MpvPlayer : VideoPlayer {
             capOpts { k, v -> o(k, v) }
             o("audio-display", "no"); o("audio-client-name", "TubeHaus")
             o("audio-device", audioDevice.ifEmpty { "auto" })
+            if (light) { o("sws-scaler", "fast-bilinear"); o("sws-allow-zimg", "no") }
             o("terminal", "no"); o("msg-level", "all=warn")
             if (l.mpv_initialize(p) < 0) { l.mpv_terminate_destroy(p); return null }
             val res = PointerByReference()
@@ -245,7 +246,8 @@ class MpvPlayer : VideoPlayer {
     private fun target(): Pair<Int, Int>? {
         val v = view
         if (v.width < 2 || v.height < 2) return null
-        val s = min(1.0, min(1920.0 / v.width, 1080.0 / v.height))
+        val (mw, mh) = if (light) 1280.0 to 720.0 else 1920.0 to 1080.0
+        val s = min(1.0, min(mw / v.width, mh / v.height))
         return (v.width * s).roundToInt().coerceAtLeast(2) to (v.height * s).roundToInt().coerceAtLeast(2)
     }
 
@@ -336,6 +338,21 @@ class MpvPlayer : VideoPlayer {
         } else {
             set("demuxer-max-bytes", if (longAhead) "2GiB" else "150MiB"); set("demuxer-max-back-bytes", "50MiB")
         }
+    }
+
+    /**
+     * Settings → Lower processor use: every frame is scaled and turned into RGB on the processor here (the sw
+     * render API), so even with the GPU decoding an older processor (i7-3770) ran at 80%. Drawn at most 720p with
+     * swscale's quickest scaler instead.
+     */
+    @Volatile private var light = false
+    override val canLightPicture get() = true
+    override fun setLightPicture(on: Boolean) {
+        if (on == light) return
+        light = on
+        if (h == null) return
+        set("sws-scaler", if (on) "fast-bilinear" else "bicubic"); set("sws-allow-zimg", if (on) "no" else "yes")
+        redraw = true; wake.release()
     }
 
     /** Settings → Sound output (#46): for example ALSA when PipeWire's default doesn't play */

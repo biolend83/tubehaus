@@ -27,6 +27,11 @@ class TakeoutFolderTest {
         assertEquals(2, Transfer.takeoutFile("$top/playlists/Watch later-videos.csv", list).wl.size)
         // Korean folders and names
         assertEquals(2, Transfer.takeoutFile("Takeout/YouTube 및 YouTube Music/재생목록/나중에 볼 동영상-동영상.csv", list).wl.size)
+        // German: the liked list's own name has a hyphen ("Mag ich-Videos")
+        val de = "Takeout/YouTube und YouTube Music/Playlists"
+        assertEquals(2, Transfer.takeoutFile("$de/Mag ich-Videos-videos.csv", list).likes.size)
+        assertEquals(2, Transfer.takeoutFile("$de/Später ansehen-videos.csv", list).wl.size)
+        assertEquals("Mag ich", Transfer.takeoutFile("$de/Mag ich-videos.csv", list).playlists.single().first)
     }
 
     @Test

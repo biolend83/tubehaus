@@ -78,9 +78,12 @@ fun SubsScreen(app: AppState) {
     // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
     val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
-    val group = lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
-    val shown: Set<String> = group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
-    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, group?.name, hideAll) }
+    // "Ungrouped" (#468): the channels in no group, kept by the app itself
+    val ungrouped = set.subsGroup == UNGROUPED && lib.groups.isNotEmpty()
+    val group = if (ungrouped) null else lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
+    val shown: Set<String> = if (ungrouped) lib.groups.flatMapTo(HashSet()) { it.channels }.let { inSome -> lib.subs.keys.filterTo(HashSet()) { it !in inSome } }
+        else group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
+    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, if (ungrouped) UNGROUPED else group?.name, hideAll) }
     // typed words narrow the feed as you type (title or channel)
     var query by remember { mutableStateOf("") }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
@@ -240,8 +243,12 @@ private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, 
         items(groups, key = { "g" + it.name }) { g ->
             Chip(selected == g.name, onClick = { pick(g.name) }, label = g.name)
         }
+        if (groups.isNotEmpty()) item { Chip(selected == UNGROUPED, onClick = { pick(UNGROUPED) }, label = tr("Ungrouped")) }
     }
 }
+
+/** the "Ungrouped" tab's value in Settings.subsGroup: a group's name is trimmed, so it can never be this (#468) */
+private const val UNGROUPED = "\u0000ungrouped"
 
 /** Every subscribed channel, to remove one or all of them, and the groups they are sorted into. */
 @Composable
@@ -693,7 +700,9 @@ fun LocalListScreen(app: AppState, key: String) {
     var clean by remember { mutableStateOf(false) }
     var empty by remember { mutableStateOf(false) }
     var fitMenu by remember { mutableStateOf(false) }
-    val all = items.map { it.video() }
+    // a video once (a list from before #499 can have the same one twice: as rows they'd crash the list)
+    val all = items.map { it.video() }.distinctBy { it.id }
+    val repeats = all.size != items.size
     // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
     val watched = all.filter { v ->
         val p = lib.pos[v.id] ?: return@filter false
@@ -714,7 +723,7 @@ fun LocalListScreen(app: AppState, key: String) {
             }
         }
     // moving by hand only makes sense in your own order with the whole list showing
-    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty()
+    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty() && !repeats
     val total = all.sumOf { it.lengthSec.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val line = tr("{n} videos").replace("{n}", "${items.size}") + if (total > 0) " · " + duration(total) else ""
     val canSave = LocalPlatform.current.canDownload
@@ -807,8 +816,16 @@ fun LocalListScreen(app: AppState, key: String) {
             }
             // swiped aside it leaves the list; the handle at the end drags it to another place (Discord)
             ListRow(movable && videos.size > 1, i, onRemove = if (key == "likes") null else ({
+                // a swipe taken by mistake (the edge's back gesture, a scroll a little sideways) is put back with Undo,
+                // in its place (#495)
+                val at = items.indexOfFirst { it.id == v.id }
                 app.store.setInList(key, v, false)
-                if (key == "wl") app.toast(tr("Removed from Watch later"))
+                app.toast(tr(if (key == "wl") "Removed from Watch later" else "Removed from this list"), tr("Undo")) {
+                    app.store.setInList(key, v, true)
+                    val now = if (key == "wl") app.store.lib.value.wl else app.store.lib.value.playlists[key]?.items.orEmpty()
+                    val from = now.indexOfFirst { it.id == v.id }
+                    if (at >= 0 && from >= 0 && from != at) app.store.movePlaylistItem(key, from, at.coerceAtMost(now.lastIndex))
+                }
             }), onMove = { to -> app.store.movePlaylistItem(key, i, to.coerceIn(0, videos.lastIndex)) }) {
                 // the list from here: the whole of it in the watch page's box (the ones above too), under its name
                 VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
@@ -843,7 +860,9 @@ fun LocalListScreen(app: AppState, key: String) {
 @Composable
 private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: (Int) -> Unit, row: @Composable () -> Unit) {
     val touch = LocalPlatform.current.touch
+    val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
     var dx by remember { mutableStateOf(0f) }
+    var fromEdge by remember { mutableStateOf(false) }
     var dy by remember { mutableStateOf(0f) }
     var w by remember { mutableStateOf(1) }
     var h by remember { mutableStateOf(1) }
@@ -855,10 +874,12 @@ private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: 
         }
         Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx }.background(c.background)
             .then(if (touch && onRemove != null) Modifier.pointerInput(at) {
+                // a drag from the screen's edge is the system's back gesture, not this row's
                 detectHorizontalDragGestures(
-                    onDragEnd = { if (kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
+                    onDragStart = { o -> fromEdge = o.x < edge || o.x > w - edge },
+                    onDragEnd = { if (!fromEdge && kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
                     onDragCancel = { dx = 0f },
-                ) { ch, d -> ch.consume(); dx += d }
+                ) { ch, d -> if (!fromEdge) { ch.consume(); dx += d } }
             } else Modifier),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { row() }

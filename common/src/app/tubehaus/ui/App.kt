@@ -228,6 +228,7 @@ fun App(app: AppState) {
                         app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                     }
                     LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
+                    LaunchedEffect(settings.lightPicture) { app.player.setLightPicture(settings.lightPicture) }
                     app.update?.let { UpdateDialog(app, it) }
                     if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
                     if (app.casting.picking) CastDialog(app)

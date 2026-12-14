@@ -20,11 +20,16 @@ import kotlin.random.Random
 // Import and export, so your data is never stuck in the app. The same formats the TubeHaus
 // server reads and writes: a full TubeHaus backup, Invidious' export, the CSV Google Takeout
 // uses for subscriptions and OPML; on import also NewPipe, FreeTube (profiles, playlists, history)
-// and Takeout's history (JSON, HTML or CSV) and playlists (one CSV per playlist).
+// and Takeout's history (JSON, HTML or CSV) and playlists (one CSV per playlist), and a plain list of video links.
 
 private val UCID = Regex("UC[\\w-]{22}")
 private val VID = Regex("[\\w-]{11}")
 private val WATCH_URL = Regex("""^https?://(?:(?:www|music|m)\.)?youtube\.com/watch\?(?:[^&\s]*&)*v=([\w-]{11})(?:[&#].*)?$""")
+/** a video's link as people copy it: watch?v=, youtu.be/, Shorts, lives and embeds (not a playlist's embed/videoseries), with or without https:// */
+private val VIDEO_LINK = Regex(
+    """^(?:https?://)?(?:(?:(?:www|music|m)\.)?youtube\.com/watch\?(?:[^&#\s]*&)*v=([\w-]{11})(?:[&#]\S*)?""" +
+        """|youtu\.be/([\w-]{11})(?:[?#]\S*)?|(?:(?:www|music|m)\.)?youtube\.com/(?:shorts|live|embed)/(?!videoseries)([\w-]{11})(?:[?#]\S*)?)$""",
+)
 
 data class Imported(
     val format: String?,
@@ -233,6 +238,9 @@ object Transfer {
         return (TAKEOUT_SUFFIXES.firstOrNull { b.endsWith(it, true) }?.let { b.dropLast(it.length) } ?: b).trim()
     }
 
+    /** a name to compare with the liked and Watch later names, brought to their form the same way: lower case, "-" and "_" as spaces */
+    private fun words(s: String) = s.lowercase().replace('-', ' ').replace('_', ' ')
+
     /**
      * A list of videos that isn't a watch history (no dates): a liked list someone made, a playlist from another tool.
      * Its file's name says which: liked videos, Watch later, or else a playlist of that name. Never history (every
@@ -240,12 +248,29 @@ object Transfer {
      */
     private fun videoListAs(name: String, items: List<Meta>): Imported {
         val base = baseName(name)
-        val words = base.lowercase().replace('-', ' ').replace('_', ' ')
+        // the whole name, Takeout's "-videos" still on it: taken off, "Mag ich-Videos" (Liked videos) would leave "Mag ich"
+        val words = words(name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.'))
         return when {
-            LIKED.any { it in words } || Regex("""\blike[sd]?\b""").containsMatchIn(words) -> Imported("video-list", likes = items)
-            LATER.any { it in words } -> Imported("video-list", wl = items)
+            LIKED.any { words(it) in words } || Regex("""\blike[sd]?\b""").containsMatchIn(words) -> Imported("video-list", likes = items)
+            LATER.any { words(it) in words } -> Imported("video-list", wl = items)
             else -> Imported("video-list", playlists = listOf(base.ifEmpty { "Imported" }.take(150) to items))
         }
+    }
+
+    /**
+     * A plain list of video links, one per line, as people keep them in a .txt (#482): empty lines and comment lines
+     * (#, ; or ], as in yt-dlp's batch files) left out, each video once. Null when any other line is in it: then it is read as before.
+     */
+    private fun linkList(text: String): List<Meta>? {
+        val out = LinkedHashMap<String, Meta>()
+        for (line in text.lineSequence()) {
+            val s = line.trim()
+            if (s.isEmpty() || s[0] == '#' || s[0] == ';' || s[0] == ']') continue
+            val m = VIDEO_LINK.matchEntire(s) ?: return null
+            val id = m.groupValues.drop(1).first { it.isNotEmpty() }
+            if (out.size < 5000 && id !in out) out[id] = Meta(id)
+        }
+        return out.values.toList().takeIf { it.isNotEmpty() }
     }
 
     /** Reads RFC 4180 CSV records across arbitrary text chunks ([next] returns null at EOF) until [onRecord] returns false. */
@@ -550,8 +575,9 @@ object Transfer {
             inDir(LIST_DIRS) && ext == "csv" -> {
                 // the folder's own list of the playlists (named as the folder, or playlists.csv): their names only, no videos
                 if (base == parent || base == baseName(parent).lowercase() || base == "playlists") return none
-                val words = base.replace('-', ' ').replace('_', ' ')
-                takeout(when { LIKED.any { it in words } -> "liked"; LATER.any { it in words } -> "later"; else -> "playlist" }, raw, named)
+                // the playlist's title (Takeout always adds "-videos"), compared in the same form as the names: "Mag ich-Videos"
+                val words = words(base)
+                takeout(when { LIKED.any { words(it) in words } -> "liked"; LATER.any { words(it) in words } -> "later"; else -> "playlist" }, raw, named)
             }
             else -> none
         }
@@ -704,6 +730,10 @@ object Transfer {
             data.forEach { s -> sub(s.at("authorId").str ?: s.at("id").str, s.at("author").str ?: s.at("name").str) }
             return Imported("invidious-subscriptions", subs)
         }
+        // nothing but video links: a list of videos, with no header for the CSV reading below to take
+        // (one link without https:// reads as a bare JSON word, hence the JsonPrimitive). Before the Takeout
+        // history page and OPML, which never are one: a list's comment lines are left out, whatever they hold
+        if (data == null || data is JsonPrimitive) linkList(text)?.let { return videoListAs(name, it) }
         if (data == null && "content-cell" in text && "youtube.com/watch?v=" in text) {
             val hist = takeoutHtml(text)
             if (hist.isNotEmpty()) return Imported("takeout-history", hist = hist)
@@ -778,12 +808,29 @@ object Transfer {
             fun add(a: List<Meta>, b: List<Meta>) = (a + b.filter { m -> a.none { it.id == m.id } }).take(5000)
             val pos = l.pos.toMutableMap()
             p.pos.forEach { (k, v) -> if ((pos[k]?.getOrNull(2) ?: -1) < v[2]) pos[k] = v }
+            // a video once per playlist (the same link twice crashed the list, #499); a playlist with the same name
+            // (the next export of the same list, #497) gets the videos it didn't have, as on the server
             val pls = l.playlists.toMutableMap()
-            val existing = pls.values.map { it.title to it.items.map { m -> m.id } }.toSet()
-            for ((title, items) in p.playlists) {
-                if (items.isEmpty() || (title to items.map { it.id }) in existing) continue
-
-                pls["HP" + Random.nextBytes(8).hex()] = PlaylistData(title.ifEmpty { "Imported" }, items.take(5000), t)
+            val byTitle = LinkedHashMap<String, String>()
+            pls.forEach { (k, v) -> byTitle.putIfAbsent(v.title.ifEmpty { "Imported" }, k) }
+            for ((title0, items0) in p.playlists) {
+                val items = items0.distinctBy { it.id }
+                if (items.isEmpty()) continue
+                val title = title0.ifEmpty { "Imported" }
+                val into = byTitle[title]
+                if (into != null) {
+                    val have = pls.getValue(into)
+                    val ids = have.items.mapTo(HashSet()) { it.id }
+                    val add = items.filter { it.id !in ids }
+                    if (add.isNotEmpty()) {
+                        pls[into] = have.copy(items = (have.items + add).distinctBy { it.id }.take(5000), updated = t)
+                        n = n.copy(videos = n.videos + add.size)
+                    }
+                    continue
+                }
+                val id = "HP" + Random.nextBytes(8).hex()
+                pls[id] = PlaylistData(title, items.take(5000), t)
+                byTitle[title] = id
                 n = n.copy(playlists = n.playlists + 1, videos = n.videos + items.size)
             }
             // groups: a new name is added, one already there gets the channels it didn't have
