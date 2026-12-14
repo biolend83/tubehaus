@@ -135,7 +135,7 @@ private fun ShotButton(app: AppState, iconSize: Int) {
     IconButton(onClick = {
         if (busy) return@IconButton
         busy = true
-        scope.launch { takeScreenshot(app); busy = false }
+        scope.launch { try { takeScreenshot(app) } finally { busy = false } }
     }) { Icon(Sym.PhotoCamera.outline, tr("Screenshot"), tint = Color.White, modifier = Modifier.size(iconSize.dp)) }
 }
 

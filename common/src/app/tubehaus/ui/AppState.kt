@@ -398,15 +398,24 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the list of chapters is open (kept here, not in the player's controls: they hide while the video plays) */
     var chaptersOpen by mutableStateOf(false)
 
-    /** someone else uses the app now: their library, recommendations, settings and server login */
-    fun switchPerson(id: String) {
-        if (id == store.people.value.current) return
+    /** someone else uses the app now: their library, recommendations, settings and server login. False, with a message,
+     *  when this person's things couldn't be put away (a full disk, a file held by another program): they stay then */
+    fun switchPerson(id: String): Boolean {
+        if (id == store.people.value.current) return true
         playback.close()
-        store.switchPerson(id)
+        try { store.switchPerson(id) } catch (e: Exception) {
+            app.tubehaus.engine.Diag.note("person", e)
+            // the video is closed by now: its page would be empty
+            stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
+            if (stack.isEmpty()) stack.add(homeRoot)
+            toast(tr("Something went wrong"))
+            return false
+        }
         sync.personChanged()
         tabPages.clear()
         stack.clear(); stack.add(homeRoot)
         sync.refreshSoon()
+        return true
     }
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */

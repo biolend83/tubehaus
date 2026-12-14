@@ -115,7 +115,8 @@ class Offline(private val app: AppState) {
         if (progress.isNotEmpty()) return@withContext false
         val from = dir
         val to = File(path)
-        if (to.canonicalPath == from.canonicalPath) return@withContext true
+        val real = try { to.canonicalPath.also { if (it == from.canonicalPath) return@withContext true } }
+            catch (_: java.io.IOException) { return@withContext false }
         if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
         val moved = ArrayList<String>()
         fun move(a: File, b: File) = a.renameTo(b) || runCatching { a.copyRecursively(b, overwrite = true) }.isSuccess && a.deleteRecursively()
@@ -132,7 +133,7 @@ class Offline(private val app: AppState) {
                 return@withContext false
             }
         }
-        app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
+        app.store.settings.update { it.copy(offlineDir = if (real == home.canonicalPath) "" else to.absolutePath) }
         true
     }
     val saved: StateFlow<OfflineIndex> get() = index.state

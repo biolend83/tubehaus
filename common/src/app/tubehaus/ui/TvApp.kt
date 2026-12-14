@@ -336,20 +336,24 @@ internal fun WhoIsWatching(app: AppState, people: People) {
     var adding by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<String?>(null) }
     val names = people.names.ifEmpty { listOf("") }
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        Text(tr("Who's watching?"), fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(40.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            for (e in names) {
-                val id = Store.personId(e)
-                WhoTile(personLabel(app, e).take(1).uppercase(), personLabel(app, e), people.pins[id] != null,
-                    if (id == people.current) Modifier.focusRequester(first) else Modifier) { picking = id }
+    Box {
+        Column(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text(tr("Who's watching?"), fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(40.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                for (e in names) {
+                    val id = Store.personId(e)
+                    WhoTile(personLabel(app, e).take(1).uppercase(), personLabel(app, e), people.pins[id] != null,
+                        if (id == people.current) Modifier.focusRequester(first) else Modifier) { picking = id }
+                }
+                WhoTile("+", tr("Add a person"), false, Modifier) { adding = true }
             }
-            WhoTile("+", tr("Add a person"), false, Modifier) { adding = true }
         }
+        // a switch that failed says so here: the pages with the other host aren't drawn yet
+        SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     if (adding) AddPersonDialog(app) { adding = false; if (app.store.people.value.names.isNotEmpty()) app.whoAsked = true }
