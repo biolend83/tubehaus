@@ -50,44 +50,77 @@ fun SavedFile.format(f: File) = Format(
 class Offline(private val app: AppState) {
     /** the app's own folder: the list of saved videos always stays here */
     private val home = File(app.platform.dataDir.toString(), "offline")
-    /** where the videos' files are: the folder picked in Downloads, or the app's own */
-    private val dir: File get() = app.store.settings.value.offlineDir.ifEmpty { null }?.let(::File) ?: home
+    /** where new downloads go: the folder picked in Downloads, or the app's own. The same for everyone, like the list:
+     *  while each person had their own, one's videos went off the list when another opened it (#525) */
+    private val dir: File get() = at(index.value.dir ?: app.store.settings.value.offlineDir)
+    private fun at(d: String) = if (d.isEmpty()) home else File(d)
+    /** where [s]'s files are */
+    private fun place(s: SavedVideo) = s.dir?.let(::at) ?: dir
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO + Quiet)
-    private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
+    /** another window's: the list and the folder are kept once, or one window would write its own over the other's */
+    private val main: Offline? = app.first.takeIf { it !== app }?.offline
+    private val index: JsonFile<OfflineIndex> = main?.index ?: JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
     /** the downloads under way, so the ones the app was closed during start again (discussion #455) */
-    private val queue = JsonFile(File(home, "queue.json").toOkioPath(), DownloadQueue.serializer(), DownloadQueue(), io)
+    private val queue: JsonFile<DownloadQueue> = main?.queue ?: JsonFile(File(home, "queue.json").toOkioPath(), DownloadQueue.serializer(), DownloadQueue(), io)
     /** the ones stopped by hand: a cancel that isn't the app closing */
     private val stopped = HashSet<String>()
 
     /** a folder of the user's own (not the app's): the files go straight into it under their titles, where a
      *  gallery shows them (Discord: they were in folders named with the video's id) */
-    private val own get() = app.store.settings.value.offlineDir.isNotEmpty()
+    private val own get() = dir != home
 
     /** a saved file moved from its video's folder to the top of [dir], under a name not taken there yet */
     private fun flatten(name: String): String {
         if (!own) return name
         val f = File(dir, name)
-        val base = f.nameWithoutExtension; val ext = f.extension
-        var out = File(dir, "$base.$ext"); var n = 2
-        while (out.exists()) out = File(dir, "$base ($n).$ext").also { n++ }
+        val out = free(dir, f.name)
         if (!f.renameTo(out)) return name
         app.platform.mediaChanged(out.absolutePath)
         return out.name
     }
 
+    /** [name] in [folder], or "name (2)" when that's taken */
+    private fun free(folder: File, name: String): File {
+        val f = File(folder, name)
+        val base = f.nameWithoutExtension; val ext = f.extension
+        var out = f; var n = 2
+        while (out.exists()) out = File(folder, "$base ($n).$ext").also { n++ }
+        return out
+    }
+
+    /** the folder, up to 2.9.0 in each person's settings, for the device: the one this person picked, or another one
+     *  did. Videos in someone's other folder stay there, and the list says so */
+    private fun takeFolder() {
+        if (index.value.dir != null) return
+        // (someone's settings can't be read: the next start, and until then nothing goes off the list)
+        val others = try { app.store.othersSettings() } catch (e: okio.IOException) { return }
+        val all = (listOf(app.store.settings.value) + others).map { it.offlineDir }.distinct()
+        val picked = all.filter { it.isNotEmpty() }
+        val now = picked.firstOrNull { File(it).isDirectory } ?: picked.firstOrNull() ?: ""
+        val known = (listOf(now) + all + "").distinct()
+        index.update { x -> if (x.dir != null) x else x.copy(dir = now, items = x.items.mapValues { (_, s) ->
+            // (two folders can have a file of the same name: the one of the right size.) In none of them: in one that
+            // isn't there now (a card taken out), or deleted
+            val has = known.filter { File(at(it), s.video.file).isFile }
+            val d = has.firstOrNull { File(at(it), s.video.file).length() == s.video.size } ?: has.firstOrNull() ?: known.firstOrNull { !at(it).isDirectory } ?: now
+            if (d == now) s else s.copy(dir = d)
+        }) }
+    }
+
     /** a video deleted in the gallery or a file app goes from the list too (Discord); not while the folder itself is
      *  missing (a card taken out), when nothing is known */
     fun prune() = io.launch {
-        val d = dir
-        if (!d.isDirectory) return@launch
-        val gone = index.value.items.values.filter { s -> s.id !in progress && !File(d, s.video.file).isFile }.map { it.id }
+        takeFolder()
+        if (index.value.dir == null) return@launch
+        val gone = index.value.items.values.filter { s -> s.id !in progress && place(s).let { it.isDirectory && !File(it, s.video.file).isFile } }.map { it.id }
         if (gone.isNotEmpty()) index.update { it.copy(items = it.items - gone.toSet()) }
     }
 
     init {
+        takeFolder()
         // the downloads the app was closed during go on (without captions picked for them: those were asked again)
-        app.scope.launch {
+        if (main == null) app.scope.launch {
             kotlinx.coroutines.delay(5_000)
             for (q in queue.value.items.values.toList()) {
                 if (has(q.v.id)) { queue.update { it.copy(items = it.items - q.v.id) }; continue }
@@ -95,14 +128,14 @@ class Offline(private val app: AppState) {
             }
         }
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
-        io.launch {
+        if (main == null) io.launch {
             kotlinx.coroutines.delay(15_000)
             prune()
             for (s in index.value.items.values.toList()) {
                 if (s.video.file != s.audio.file || s.id in progress) continue
-                val mark = File(dir, "${s.id}/.seekable")
+                val mark = File(place(s), "${s.id}/.seekable")
                 if (mark.exists()) continue
-                if (MuxIndex.ensure(File(dir, s.video.file))) runCatching { mark.createNewFile() }
+                if (MuxIndex.ensure(File(place(s), s.video.file))) runCatching { mark.createNewFile() }
             }
         }
     }
@@ -113,27 +146,42 @@ class Offline(private val app: AppState) {
      */
     suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO) {
         if (progress.isNotEmpty()) return@withContext false
-        val from = dir
+        takeFolder()
+        if (index.value.dir == null) return@withContext false
         val to = File(path)
-        val real = try { to.canonicalPath.also { if (it == from.canonicalPath) return@withContext true } }
-            catch (_: java.io.IOException) { return@withContext false }
+        val real = try { to.canonicalPath } catch (_: java.io.IOException) { return@withContext false }
+        fun there(f: File) = try { f.canonicalPath == real } catch (_: java.io.IOException) { false }
+        if (there(dir) && index.value.items.values.all { there(place(it)) }) return@withContext true
         if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
-        val moved = ArrayList<String>()
+        val moved = LinkedHashMap<String, Pair<File, File>>()      // video id → from, to
         fun move(a: File, b: File) = a.renameTo(b) || runCatching { a.copyRecursively(b, overwrite = true) }.isSuccess && a.deleteRecursively()
         for (s in index.value.items.values) {
             // a file at the top of the folder (one saved straight into the user's): moved by its name
-            val id = if (s.video.file.contains('/')) s.id else s.video.file
-            val a = File(from, id)
-            if (!a.exists()) continue
-            if (move(a, File(to, id))) moved += id
+            val top = !s.video.file.contains('/')
+            val a = File(place(s), if (top) s.video.file else s.id)
+            if (!a.exists() || there(place(s))) continue
+            // (two folders can have a file of the same name, and so can the user's own)
+            val b = if (top) free(to, a.name) else File(to, s.id)
+            if (move(a, b)) moved[s.id] = a to b
             else {
                 // put back what already went, so every video still plays from where the list says
-                File(to, id).deleteRecursively()
-                for (m in moved) move(File(to, m), File(from, m))
+                b.deleteRecursively()
+                for ((was, now) in moved.values) move(now, was)
                 return@withContext false
             }
         }
-        app.store.settings.update { it.copy(offlineDir = if (real == home.canonicalPath) "" else to.absolutePath) }
+        val now = if (there(home)) "" else to.absolutePath
+        index.update { x ->
+            x.copy(dir = now, items = x.items.mapValues { (id, s) ->
+                val b = moved[id]?.second
+                when {
+                    b == null -> s.copy(dir = if (there(place(s))) null else s.dir ?: x.dir)
+                    s.video.file.contains('/') -> s.copy(dir = null)
+                    else -> s.copy(dir = null, video = s.video.copy(file = b.name), audio = s.audio.copy(file = b.name))
+                }
+            })
+        }
+        index.flushNow()
         true
     }
     val saved: StateFlow<OfflineIndex> get() = index.state
@@ -158,6 +206,7 @@ class Offline(private val app: AppState) {
     /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
     fun stream(id: String): Stream? {
         val s = index.value.items[id] ?: return null
+        val dir = place(s)
         val vf = File(dir, s.video.file)
         val af = File(dir, s.audio.file)
         if (!vf.isFile || !af.isFile) return null
@@ -227,8 +276,8 @@ class Offline(private val app: AppState) {
             done(runCatching {
                 val name = fileName(s.title, id)
                 val out = File(dir, name + "." + s.video.file.substringAfterLast('.'))
-                if (s.video.file == s.audio.file) File(dir, s.video.file).copyTo(out, overwrite = true)
-                else Mux.join(File(dir, s.video.file), File(dir, s.audio.file), out)
+                if (s.video.file == s.audio.file) File(place(s), s.video.file).copyTo(out, overwrite = true)
+                else Mux.join(File(place(s), s.video.file), File(place(s), s.audio.file), out)
                 out.absolutePath
             }.getOrNull())
         }
@@ -240,6 +289,7 @@ class Offline(private val app: AppState) {
 
     fun remove(id: String) {
         val s = index.value.items[id]
+        val dir = s?.let(::place) ?: dir
         index.update { it.copy(items = it.items - id) }
         io.launch {
             File(dir, id).deleteRecursively()

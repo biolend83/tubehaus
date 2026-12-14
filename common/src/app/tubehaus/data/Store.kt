@@ -176,6 +176,15 @@ class Store(dir: Path) {
         flush(); people.flushNow()
     }
 
+    /** the settings of the others on this device. Throws an IOException when one's can't be read now */
+    fun othersSettings(): List<Settings> =
+        (listOf("") + people.value.names.map { personId(it) }).distinct().filter { it != people.value.current }.mapNotNull { id ->
+            val f = folder(id.ifEmpty { "_first" }) / "settings.json"
+            if (!FileSystem.SYSTEM.exists(f)) return@mapNotNull null
+            val text = FileSystem.SYSTEM.read(f) { readUtf8() }
+            runCatching { storeJson.decodeFromString(Settings.serializer(), text) }.getOrNull()
+        }
+
     /** a new person (their library starts empty); returns their id */
     fun addPerson(name: String): String {
         val id = "p" + Sys.nowMs().toString(36)
