@@ -5,6 +5,8 @@ on:
   push:
     paths: ['player/**', '.github/workflows/thplay.yml']
   workflow_dispatch:
+  # the app's builds (build.yml) take the libraries from here
+  workflow_call:
 
 jobs:
   samples:
@@ -31,7 +33,7 @@ jobs:
       matrix:
         include:
           - { os: windows-x64, runner: windows-latest, msys: MINGW64, pfx: mingw-w64-x86_64, rust: stable-x86_64-pc-windows-gnu, lib: thplay.dll }
-          - { os: windows-arm64, runner: windows-11-arm, msys: CLANGARM64, pfx: mingw-w64-clang-aarch64, rust: stable-aarch64-pc-windows-gnullvm, lib: thplay.dll, cc: clang }
+          - { os: windows-arm64, runner: windows-11-arm, msys: CLANGARM64, pfx: mingw-w64-clang-aarch64, rust: stable-aarch64-pc-windows-gnullvm, lib: thplay.dll, cc: clang, ffarch: aarch64 }
           - { os: linux-x64, runner: ubuntu-22.04, rust: stable, lib: libthplay.so }
           - { os: linux-arm64, runner: ubuntu-22.04-arm, rust: stable, lib: libthplay.so }
           - { os: mac-arm64, runner: macos-15, rust: stable, lib: libthplay.dylib }
@@ -73,7 +75,7 @@ jobs:
       - name: FFmpeg (Windows)
         if: startsWith(matrix.os, 'windows') && steps.cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
-        env: { CC: '${{ matrix.cc }}' }
+        env: { CC: '${{ matrix.cc }}', FFARCH: '${{ matrix.ffarch }}' }
         run: bash player/thplay/build-ffmpeg.sh "$(cygpath -m "$RUNNER_TEMP/ff")"
       - name: FFmpeg
         if: "!startsWith(matrix.os, 'windows') && steps.cache.outputs.cache-hit != 'true'"

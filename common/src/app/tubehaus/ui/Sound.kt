@@ -26,7 +26,7 @@ import app.tubehaus.engine.Stream
 /**
  * The sound: loudness matching (YouTube's own loudness number for each video turns a loud one down), and for
  * those who want them an equalizer, stereo width, balance and a night mode. The player applies a [SoundFx]
- * (Android: an audio processor in ExoPlayer, the desktop: mpv's filters); players that can't leave it.
+ * (Android: an audio processor in ExoPlayer, the desktop: its own player library); players that can't leave it.
  */
 data class SoundFx(
     /** turned up (+) or down (-) by this many dB, before everything else */

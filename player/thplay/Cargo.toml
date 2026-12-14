@@ -2,7 +2,7 @@
 name = "thplay"
 version = "0.1.0"
 edition = "2021"
-license = "AGPL-3.0-only"
+license = "GPL-3.0-only"
 description = "TubeHaus's own video player: YouTube's separate picture and sound played together, drawn into the app's memory"
 
 [lib]
@@ -16,7 +16,7 @@ ffmpeg = ["dep:ffmpeg-sys-next", "dep:cpal", "dep:ureq"]
 static = ["ffmpeg-sys-next/static"]
 
 [dependencies]
-ffmpeg-sys-next = { version = "7.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"], optional = true }
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"], optional = true }
 cpal = { version = "0.15", optional = true }
 ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
 libc = "0.2"

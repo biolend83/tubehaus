@@ -1,5 +1,6 @@
 # TubeHaus as a snap (Ubuntu App Center): the desktop app as Gradle builds it (its own Java runtime
-# inside, put in packaging/snap/app by CI, see .github/workflows/snap.yml) and Ubuntu's libmpv.
+# and its own player library inside, put in packaging/snap/app by CI, see .github/workflows/snap.yml).
+# Sound: the player speaks ALSA, which the snap hands to PulseAudio/PipeWire (the audio-playback plug).
 # The menu entry and icon are in snap/gui.
 name: tubehaus
 title: TubeHaus
@@ -42,10 +43,18 @@ apps:
       - home              # saving a video or a transcript where you choose
       - removable-media
     environment:
-      # libmpv and the libraries it needs (BLAS/LAPACK sit in their own folders)
-      LD_LIBRARY_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/blas:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/lapack:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio:$LD_LIBRARY_PATH
+      LD_LIBRARY_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio:$LD_LIBRARY_PATH
       LC_NUMERIC: C
       _JAVA_AWT_WM_NONREPARENTING: '1'
+
+# ALSA looks for its plugins and settings at fixed places: the snap's own are put there
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/alsa-lib:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/alsa-lib
+  /usr/share/alsa:
+    bind: $SNAP/usr/share/alsa
+  /etc/asound.conf:
+    bind-file: $SNAP/etc/asound.conf
 
 parts:
   tubehaus:
@@ -53,16 +62,14 @@ parts:
     source: app
     organize:
       '*': tubehaus/
-  mpv:
+  alsa:
     plugin: nil
     stage-packages:
-      - libmpv2
-      - libegl1
-      - libva2
-      - libva-drm2
-      - libva-x11-2
-      - libva-wayland2
-      - libvdpau1
+      - libasound2t64
+      - libasound2-plugins
+    override-build: |
+      mkdir -p $CRAFT_PART_INSTALL/etc
+      printf '%s\n' 'pcm.!default { type pulse }' 'ctl.!default { type pulse }' > $CRAFT_PART_INSTALL/etc/asound.conf
     prime:
       - -usr/share/doc
       - -usr/share/man

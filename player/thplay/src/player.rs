@@ -285,7 +285,8 @@ fn open(s: Arc<Session>, req: LoadReq) {
     if vi.is_none() && main_ai.is_none() && sep_ai.is_none() { s.fail("nothing to play"); return; }
     let t0 = unsafe {
         let st = (*vin.ctx).start_time;
-        if st != sys::AV_NOPTS_VALUE && st > 0 && !req.live { st as f64 / 1e6 } else { 0.0 }
+        // a live stream counts from where it was joined
+        if st != sys::AV_NOPTS_VALUE && st > 0 { st as f64 / 1e6 } else { 0.0 }
     };
     let duration = if req.live { 0.0 } else { vin.duration().max(ain.as_ref().map(|i| i.duration()).unwrap_or(0.0)) };
     let (w, h, dar) = vi.map(|i| unsafe {
@@ -295,7 +296,7 @@ fn open(s: Arc<Session>, req: LoadReq) {
         ((*p).width, (*p).height, if (*p).height > 0 { (*p).width as f32 * s / (*p).height as f32 } else { 16.0 / 9.0 })
     }).unwrap_or((0, 0, 0.0));
     let has_audio = main_ai.is_some() || sep_ai.is_some();
-    let target = if req.live { 0.0 } else { req.start.max(0.0) + t0 };
+    let target = if req.live { t0 } else { req.start.max(0.0) + t0 };
     let g = s.gen();
     *s.want.lock().unwrap() = (g, target);
     *s.info.lock().unwrap() = Info { opened: true, duration, t0, width: w, height: h, dar, has_video: vi.is_some(), has_audio, live: req.live };

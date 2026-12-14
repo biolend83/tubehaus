@@ -5,8 +5,10 @@ local.properties
 .idea/
 *.iml
 .kotlin/
-# libmpv is downloaded separately (see README)
+# the player library comes from CI (player/thplay)
 desktop/resources/windows/*.dll
+desktop/resources/linux/*.so
+desktop/resources/macos/*.dylib
 *.jks
 *.keystore
 

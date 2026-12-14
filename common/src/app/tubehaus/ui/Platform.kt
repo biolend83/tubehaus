@@ -243,7 +243,7 @@ interface VideoPlayer {
     fun setAspect(ratio: Float) {}
     /** read about 20 minutes ahead instead of 5 */
     fun setReadAhead(long: Boolean) {}
-    /** players whose memory for the video can be set exactly (the desktop's mpv) */
+    /** players whose memory for the video can be set exactly (the desktop's) */
     val memoryLimit: Boolean get() = false
     /** that memory in MB; 0 = automatic */
     fun setBufferMb(mb: Int) {}

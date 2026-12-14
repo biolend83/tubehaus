@@ -307,7 +307,7 @@ data class Settings(
     val offlineAudioKbps: Int = 0,
     /** desktop: where downloads are kept; "" = the app's own folder */
     val offlineDir: String = "",
-    /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
+    /** desktop: the sound output the player plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
     /** desktop: a lighter picture for an older processor: drawn at most 1280x720 with a quicker scaler */
     val lightPicture: Boolean = false,

@@ -24,7 +24,7 @@ import kotlin.math.min
  * and a web token without which it stops after about a minute. Used when no client with plain addresses plays
  * a video (see [YouTube]).
  *
- * The players here (ExoPlayer, mpv) play addresses with byte ranges, so each format is made a file again:
+ * The players here (ExoPlayer, the desktop's) play addresses with byte ranges, so each format is made a file again:
  * every SABR piece says where in YouTube's file it belongs, and is written to that place in a file in the
  * cache (sparse: only what came takes room). A small web server on 127.0.0.1 answers ranges from it, and
  * where a range is missing, asks the page for SABR from the time that byte plays, so a jump ahead does not

@@ -3,6 +3,7 @@
 # network: the player reads by itself), with dav1d for AV1, static, into $1.
 set -euo pipefail
 PREFIX=$1
+# FFARCH: the processor when the shell says another (MSYS2 on Windows on ARM runs as x86-64)
 FFVER=7.1.1
 DAV1D=1.5.1
 OS=$(uname -s)
@@ -20,7 +21,7 @@ cd "ffmpeg-$FFVER"
 
 extra=()
 case "$OS" in
-  MINGW*|MSYS*)
+  MINGW*|MSYS*|CLANG*|UCRT*)
     extra+=(--enable-w32threads --enable-d3d11va
       --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2)
     ;;
@@ -46,6 +47,6 @@ PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" ./configure \
   --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,vp9_superframe_split,av1_frame_split \
   "${extra[@]}" \
   --pkg-config-flags=--static \
-  --extra-cflags="-O2" ${CC:+--cc=$CC}
+  --extra-cflags="-O2" ${CC:+--cc=$CC} ${FFARCH:+--arch=$FFARCH --enable-cross-compile --target-os=mingw32}
 make -j"$JOBS"
 make install

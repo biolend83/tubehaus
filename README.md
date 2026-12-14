@@ -79,7 +79,7 @@ switch on *Personal recommendations* for your account.
     swipe on the left/right in full screen for brightness/volume, and a wide layout on tablets.
   - iPad / iPhone: Apple's own player (AVPlayer, up to 4K), background play, picture-in-picture,
     offline downloads, and a YouTube engine that updates itself without reinstalling the app.
-  - Windows, macOS, Linux: mpv with GPU decoding, the same controls as on the phone plus a volume bar,
+  - Windows, macOS, Linux: TubeHaus's own small player (FFmpeg inside) with GPU decoding, the same controls as on the phone plus a volume bar,
     keyboard shortcuts (space/K, arrows, J/L, F, M) and the mouse wheel for Shorts.
 - **Comments beside the video** — on tablets and desktops in a side panel, on phones under the
   video, which keeps playing.
@@ -116,7 +116,7 @@ switch it off or disconnect. Nothing goes anywhere else.
 One set of Kotlin sources (`common/src`) is compiled twice: by the Android app with Jetpack
 Compose and by the desktop app with Compose for Desktop, and a third time by Kotlin/Native with
 Compose Multiplatform for iPad and iPhone. Only the player differs — ExoPlayer (Media3) on Android,
-libmpv on Windows, macOS and Linux, AVPlayer on iOS. Details for iOS are on the
+its own player ([`player/thplay`](player/thplay), Rust + FFmpeg) on Windows, macOS and Linux, AVPlayer on iOS. Details for iOS are on the
 [`ios-app`](https://github.com/biolend83/tubehaus/tree/ios-app) branch.
 
 ## Install
@@ -139,11 +139,11 @@ libmpv on Windows, macOS and Linux, AVPlayer on iOS. Details for iOS are on the
   then open the ⋮ menu → *Developer settings* and turn on *Unknown sources*.
 - **Windows 10/11** — [the installer](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0.msi) or [setup .exe](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-win-x64-setup.exe), or a
   [portable .zip](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-win-x64-portable.zip) that needs no install; on Windows on ARM, the
-  [ARM .zip](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-win-arm64-portable.zip) (beta, mpv built in). Windows may warn that the publisher is unknown, because the installer
+  [ARM .zip](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-win-arm64-portable.zip) (beta). Windows may warn that the publisher is unknown, because the installer
   isn't code-signed: choose *More info* → *Run anyway*.
 - **macOS** — [Apple Silicon .dmg](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-mac-arm64.dmg) or [Intel .dmg](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-mac-x64.dmg) (beta;
   .zip versions are on the release page).
-  mpv comes inside the app (1.5.1 and later), so there is nothing else to install. The app isn't signed by Apple yet, so the first time
+  The player comes inside the app, so there is nothing else to install. The app isn't signed by Apple yet, so the first time
   right-click it → *Open* → *Open*.
 - **iPad / iPhone (iOS 16+)** — [the .ipa](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-ipad.ipa) (beta). Apple installs only apps it signed, so
   you sign it yourself with **[Sideloadly](https://sideloadly.io/)** (free, Windows or Mac) and your Apple ID: connect the
@@ -158,10 +158,9 @@ libmpv on Windows, macOS and Linux, AVPlayer on iOS. Details for iOS are on the
   ARM64 (Raspberry Pi 4/5 and others): [.deb](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-linux-arm64.deb), [.rpm](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-linux-aarch64.rpm),
   [tar.gz](https://github.com/biolend83/tubehaus/releases/download/app-v2.10.0/TubeHaus-2.10.0-linux-arm64.tar.gz).
   From 1.0.6 also an **AppImage** (`TubeHaus-<version>-linux-x86_64.AppImage` / `-aarch64.AppImage` on the release page:
-  `chmod +x` it and run) and a **Flatpak** (`TubeHaus-<version>-linux-x86_64.flatpak`, mpv included:
+  `chmod +x` it and run) and a **Flatpak** (`TubeHaus-<version>-linux-x86_64.flatpak`:
   `flatpak install --user TubeHaus-<version>-linux-x86_64.flatpak`).
-  It uses your system's mpv when there is one; if not, it downloads mpv by itself the first time a video opens (2.0.0 and later),
-  so there is nothing to install. New and not yet tested much: reports welcome.
+  The player comes inside the app, so there is nothing else to install. New and not yet tested much: reports welcome.
 
 Don't want to re-sign every week? On iPhone and iPad the TubeHaus web app (the server version) needs no
 installing at all: add it to the home screen.
@@ -172,15 +171,18 @@ JDK 21+ and the Android SDK.
 
 ```sh
 ./gradlew :android:assembleRelease     # android/build/outputs/apk/release
-./gradlew :desktop:run                 # needs libmpv-2.dll in desktop/resources/windows
+./gradlew :desktop:run                 # needs the player library in desktop/resources/<os> (below)
 ./gradlew :desktop:packageMsi          # needs a JDK with jpackage
 ```
 
 The iPad / iPhone app needs a Mac with Xcode; see the
 [`ios-app`](https://github.com/biolend83/tubehaus/tree/ios-app) branch (CI builds it on GitHub's macOS runners).
 
-libmpv for Windows comes from [shinchiro's mpv builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
-(`mpv-dev-x86_64-*.7z`, the file `libmpv-2.dll`). The release workflow downloads it.
+The desktop player is [`player/thplay`](player/thplay): Rust with a small static FFmpeg. CI builds it for each system
+(`.github/workflows/thplay.yml`, the artifacts `thplay-<os>-<arch>`); put `thplay.dll`, `libthplay.so` or
+`libthplay.dylib` in `desktop/resources/windows`, `linux` or `macos`. To build it yourself: run
+`player/thplay/build-ffmpeg.sh <dir>`, then `cargo build --release --features static` with
+`PKG_CONFIG_PATH=<dir>/lib/pkgconfig` (on Windows in MSYS2 MINGW64).
 
 ## License
 

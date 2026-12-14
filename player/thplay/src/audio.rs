@@ -125,7 +125,13 @@ impl AudioOut {
     fn fill(&self, out: &mut [f32], rate: u32, lat: f64) {
         out.iter_mut().for_each(|x| *x = 0.0);
         let mut st = self.st.lock().unwrap();
-        if self.paused.load(Ordering::Relaxed) || !st.primed { return; }
+        if self.paused.load(Ordering::Relaxed) { return; }
+        if !st.primed {
+            // waiting for sound after running dry: the time waits too
+            drop(st);
+            self.clock.audio_stall();
+            return;
+        }
         let mut first: Option<(f64, f64)> = None;
         let mut i = 0;
         while i < out.len() {

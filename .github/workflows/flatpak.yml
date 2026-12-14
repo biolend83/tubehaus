@@ -1,4 +1,4 @@
-# TubeHaus as a .flatpak file (packaging/flatpak): libmpv inside, so nothing to install on the system.
+# TubeHaus as a .flatpak file (packaging/flatpak): the app's own player inside, nothing to install on the system.
 # Runs when the Flatpak files change and for each app release, which gets the file attached.
 name: Flatpak
 
@@ -14,7 +14,11 @@ on:
         required: false
 
 jobs:
+  thplay:
+    uses: ./.github/workflows/thplay.yml
+
   app:
+    needs: thplay
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +27,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with: { name: thplay-linux-x64, path: desktop/resources/linux }
       - name: Build the app
         run: |
           ./gradlew --no-daemon :desktop:createReleaseDistributable

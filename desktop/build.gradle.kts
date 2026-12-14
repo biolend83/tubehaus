@@ -69,7 +69,7 @@ compose.desktop {
             description = "YouTube on your own terms"
             vendor = "TubeHaus"
             copyright = "GPL-3.0"
-            // libmpv-2.dll goes in resources/windows (not in git: see README)
+            // the player library (player/thplay, built by CI) goes in resources/<os>: not in git
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             modules("java.net.http", "jdk.unsupported", "jdk.httpserver")
             windows {
@@ -80,8 +80,7 @@ compose.desktop {
                 upgradeUuid = "6f1d1c8e-3c43-4a8e-9a55-1b6a8f2a7c11"
                 iconFile.set(project.layout.projectDirectory.file("icon.ico"))
             }
-            // macOS: libmpv comes inside the app (resources/macos, filled by CI from Homebrew), else Homebrew's or
-            // MacPorts' mpv; the app isn't signed or notarized (right-click → Open the first time)
+            // macOS: the app isn't signed or notarized (right-click → Open the first time)
             macOS {
                 bundleID = "io.github.biolend83.tubehaus"
                 appCategory = "public.app-category.video"
@@ -89,7 +88,6 @@ compose.desktop {
                 packageVersion = "1." + appVersion.substringAfter('.')
                 project.layout.projectDirectory.file("icon.icns").asFile.takeIf { it.exists() }?.let { iconFile.set(it) }
             }
-            // Linux uses the system's libmpv, else the app downloads it once from the release (MpvDownload.kt)
             linux {
                 packageName = "tubehaus"
                 debMaintainer = "biolend83 <258010694+biolend83@users.noreply.github.com>"

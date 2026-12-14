@@ -101,10 +101,10 @@ class DesktopPlatform : Platform {
     // TUBEHAUS_TV=1: the TV layout on a computer, driven with the arrow keys, Enter and Escape (to try it without a TV)
     // Settings → TV mode (#422): a mini PC under the TV with a remote; the screen is drawn again when it changes
     override val tv: Boolean get() = System.getenv("TUBEHAUS_TV") == "1" || appState?.store?.settings?.value?.tvMode == 1
-    val mpv = MpvPlayer()
-    override val player get() = mpv
+    val vp = ThPlayer()
+    override val player get() = vp
     // made on the first hover, small and silent (no TV: no pointer there)
-    override val previewPlayer: app.tubehaus.ui.VideoPlayer? by lazy { if (tv) null else MpvPlayer() }
+    override val previewPlayer: app.tubehaus.ui.VideoPlayer? by lazy { if (tv) null else ThPlayer() }
     override val caster: app.tubehaus.ui.Caster by lazy {
         app.tubehaus.cast.GoogleCast(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main))
     }
@@ -215,7 +215,7 @@ class DesktopPlatform : Platform {
     val windowFullscreen: Boolean get() = (frame as? androidx.compose.ui.awt.ComposeWindow)?.placement == WindowPlacement.Fullscreen
 
     // picture in picture: the window itself becomes a small one at the bottom right, over every other window,
-    // with only the video in it (libmpv draws into this window, so the video can't move to another one).
+    // with only the video in it (the picture is drawn into this window, so the video can't move to another one).
     // Leaving full screen (Esc, the button, a double click) brings the window back as it was.
     override val canPip: Boolean get() = !tv
     override val canStayOnTop: Boolean get() = !tv
@@ -445,11 +445,10 @@ private fun startApp() {
         val theme = runCatching { Regex(""""dark"\s*:\s*(\d)""").find(File(dir, "settings.json").readText())?.groupValues?.get(1) }.getOrNull()
         System.setProperty("apple.awt.application.appearance", when (theme) { "2", "3" -> "NSAppearanceNameDarkAqua"; "1" -> "NSAppearanceNameAqua"; else -> "system" })
     }
-    // libmpv-2.dll: next to the installed app, or in desktop/resources/windows when run from Gradle;
-    // on macOS the libmpv inside the app first, else Homebrew's mpv (Apple Silicon /opt/homebrew, Intel /usr/local)
-    // or MacPorts' (/opt/local), which aren't on the default search path
-    val bundled = System.getProperty("compose.application.resources.dir") ?: File("resources/windows").absolutePath
-    System.setProperty("jna.library.path", if (isMac) "$bundled:/opt/homebrew/lib:/usr/local/lib:/opt/local/lib" else bundled)
+    // the app's own libraries (the player): next to the installed app, or in desktop/resources/<os> when run from Gradle
+    val bundled = System.getProperty("compose.application.resources.dir")
+        ?: File("resources/" + if (isMac) "macos" else if (File.separatorChar == '\\') "windows" else "linux").absolutePath
+    System.setProperty("jna.library.path", bundled)
     val platform = DesktopPlatform()
     // TubeHaus already open (in the tray too): its window comes forward, and this start ends here
     if (!SingleInstance.claim(File(platform.dataDir.toString()))) kotlin.system.exitProcess(0)
@@ -505,13 +504,13 @@ private fun startApp() {
             // nothing more is written from here: a TubeHaus opened again right away starts as usual, instead of
             // asking this one, on its way out, to show its window
             SingleInstance.release()
-            // the windows go at once. mpv takes a second or two to let go of its threads below (it waits for its audio
+            // the windows go at once. The player takes a moment to let go of its threads below (it waits for its sound
             // output and the stream it reads), and the window stood on screen, frozen, all that time
             for (x in extras) x.platform.frame?.isVisible = false
             platform.frame?.isVisible = false
-            // mpv lets go of its threads and the video drivers off the window's thread, a few seconds at most:
+            // the player lets go of its threads and the video drivers off the window's thread, a few seconds at most:
             // on Linux it could hold the window for 20 s and then crash while the window still drew (#212)
-            val players = extras.map { it.platform.mpv } + platform.mpv
+            val players = extras.map { it.platform.vp } + platform.vp
             Thread { for (m in players) runCatching { m.shutdown() } }.apply { isDaemon = true; start() }.join(4000)
             Thread { Thread.sleep(6000); Runtime.getRuntime().halt(0) }.apply { isDaemon = true; start() }
             exitWatch()
@@ -564,7 +563,7 @@ private fun startApp() {
                 // gone at once; its player lets go behind it (a second or two, which held every window still), and
                 // only then the window it draws into
                 x.platform.frame?.isVisible = false
-                Thread { runCatching { x.platform.mpv.shutdown() }; java.awt.EventQueue.invokeLater { extras.remove(x) } }
+                Thread { runCatching { x.platform.vp.shutdown() }; java.awt.EventQueue.invokeLater { extras.remove(x) } }
                     .apply { isDaemon = true; start() }
             }
             androidx.compose.runtime.LaunchedEffect(x) { x.state.watch(x.video, x.queue) }
@@ -620,8 +619,8 @@ private class TypingKeys : PlatformTextInputInterceptor {
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onQuit: () -> Unit, onClose: () -> Unit) {
         val keys = androidx.compose.runtime.remember { TypingKeys() }
-        // minimized or in the tray: nobody sees the video, so its frames aren't painted (mpv plays on, see MpvPlayer.hidden)
-        androidx.compose.runtime.LaunchedEffect(visible, ws.isMinimized) { platform.mpv.hidden = !visible || ws.isMinimized }
+        // minimized or in the tray: nobody sees the video, so its frames aren't painted (the video plays on, see ThPlayer.hidden)
+        androidx.compose.runtime.LaunchedEffect(visible, ws.isMinimized) { platform.vp.hidden = !visible || ws.isMinimized }
         Window(
             // the close button of picture in picture only closes it: the window comes back as it was
             onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },

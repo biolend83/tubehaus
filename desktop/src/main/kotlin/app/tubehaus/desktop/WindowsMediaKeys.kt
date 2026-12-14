@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The keyboard's media keys (play/pause, next, previous, stop) on Windows. Windows sends them to the window in
- * front, and the app's window (drawn by Compose, the picture by libmpv) doesn't answer them, so they did
+ * front, and the app's window (drawn by Compose, the picture too) doesn't answer them, so they did
  * nothing. A low-level keyboard hook on a thread of its own sees them. While TubeHaus is in front and a video or
  * song is loaded the app answers them; otherwise they pass on (to its media session too, see WindowsMediaSession).
  */

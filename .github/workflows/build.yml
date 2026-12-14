@@ -13,6 +13,10 @@ permissions:
   contents: read
 
 jobs:
+  # the app's own player library for each computer (player/thplay), tried on real files there
+  thplay:
+    uses: ./.github/workflows/thplay.yml
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -44,13 +48,14 @@ jobs:
 
   windows:
     # x64: the .msi (older apps update from it), a setup .exe and a portable .zip;
-    # arm64: a portable .zip (best effort: Windows-on-ARM runners and libmpv builds are newer)
+    # arm64: a portable .zip (best effort: Windows-on-ARM runners are newer)
+    needs: thplay
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: windows-latest, mpv: x86_64, vk: x64 }
-          - { arch: arm64, runner: windows-11-arm, mpv: aarch64, vk: ARM64 }
+          - { arch: x64, runner: windows-latest }
+          - { arch: arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.arch == 'arm64' }}
     steps:
@@ -60,32 +65,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - name: libmpv
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # with the workflow's token: GitHub's anonymous API limit is shared by all runners and sometimes runs out
-          $rel = Invoke-RestMethod https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
-          # the plain build, not -v3: that one needs AVX2 and won't start on older PCs
-          $asset = $rel.assets | Where-Object { $_.name -like 'mpv-dev-${{ matrix.mpv }}-*.7z' -and $_.name -notlike '*-v3-*' } | Select-Object -First 1
-          Invoke-WebRequest $asset.browser_download_url -OutFile mpv-dev.7z
-          7z e mpv-dev.7z libmpv-2.dll -odesktop/resources/windows -y
-          # libmpv needs vulkan-1.dll, which only comes with some graphics drivers: ship the official
-          # Khronos loader (Apache-2.0) next to it, or mpv won't load on PCs without one
-          # LunarG sometimes lists a new version before its file is up: then take the one before it
-          # (the list arrives as one array object, so it is indexed rather than piped)
-          $list = Invoke-RestMethod https://vulkan.lunarg.com/sdk/versions/windows.json
-          $vers = @('latest') + $list[0..2]
-          foreach ($v in $vers) {
-            try { Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/vulkan-runtime-components.zip?u=" -OutFile vkrt.zip; break }
-            catch { Write-Warning "no Vulkan runtime $v" }
-          }
-          7z x vkrt.zip -ovkrt -y | Out-Null
-          $vk = Get-ChildItem vkrt -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -like '*\${{ matrix.vk }}\*' } | Select-Object -First 1
-          if ($vk) { Copy-Item $vk.FullName desktop/resources/windows/ } else { Write-Warning "no ${{ matrix.vk }} vulkan-1.dll in the runtime components" }
-          Copy-Item (Get-ChildItem vkrt -Recurse -Filter VulkanRT-License.txt | Select-Object -First 1).FullName desktop/resources/windows/
-          Get-ChildItem desktop/resources/windows
+      - uses: actions/download-artifact@v4
+        with: { name: 'thplay-windows-${{ matrix.arch }}', path: desktop/resources/windows }
       - name: Build
         shell: bash
         run: |
@@ -114,8 +95,8 @@ jobs:
             TubeHaus-*.zip
 
   linux:
-    # the packages use the system's libmpv; where there is none the app downloads libmpv-linux-<arch>.tar.gz
-    # (libmpv and what it needs, packaging/linux/bundle-mpv.sh) from the release once
+    # libmpv-linux-<arch>.tar.gz is still made for apps before 2.11 on a Linux without libmpv, which download it
+    needs: thplay
     strategy:
       fail-fast: false
       matrix:
@@ -130,6 +111,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with: { name: 'thplay-linux-${{ matrix.tar }}', path: desktop/resources/linux }
       - name: libmpv for download
         run: |
           sudo apt-get update && sudo apt-get install -y libmpv2 patchelf
@@ -148,7 +131,7 @@ jobs:
           tar -C "$(dirname "$app")" -czf "TubeHaus-$ver-linux-${{ matrix.tar }}.tar.gz" "$(basename "$app")"
           ls -la TubeHaus-*
       - name: Build .AppImage
-        # one file to download, make executable and run; libmpv as for the other packages
+        # one file to download, make executable and run
         continue-on-error: true
         run: |
           ver=$(sed -n 's/^app.version=//p' gradle.properties)
@@ -176,8 +159,7 @@ jobs:
             libmpv-linux-*.tar.gz
 
   mac:
-    # libmpv and the libraries it needs are copied into the app from Homebrew, rewired to load from there,
-    # so the Mac needs no mpv of its own. If that step fails the app still looks for Homebrew's or MacPorts' mpv.
+    needs: thplay
     strategy:
       fail-fast: false
       matrix:
@@ -192,76 +174,16 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - name: Put libmpv inside the app
-        id: mpv
-        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with: { name: 'thplay-mac-${{ matrix.arch }}', path: desktop/resources/macos }
+      - name: The player library
         run: |
           d=desktop/resources/macos
-          rm -rf $d && mkdir -p $d
-          if [ "${{ matrix.arch }}" = x64 ]; then
-            # #399: Homebrew's libmpv and the libraries under it are built for the macOS of the build machine (15), and
-            # its window code in Swift for 14+, so an Intel Mac on Ventura (13) couldn't load them; nor are there Intel
-            # bottles for new versions any more (ffmpeg built from source for hours). media-kit's libmpv set is built
-            # for old macOS, has everything it needs inside, and the render API the app draws through
-            mk=libmpv-libs_v0.7.3_macos-amd64-video-full
-            curl -fsSL -o "$RUNNER_TEMP/mk.tgz" "https://github.com/media-kit/libmpv-darwin-build/releases/download/v0.7.3/$mk.tar.gz"
-            echo "a80df4079e8a15db2237993bd4787fdd87ecb1e3c36de5dd832f4e4385f77704  $RUNNER_TEMP/mk.tgz" | shasum -a 256 -c -
-            tar xzf "$RUNNER_TEMP/mk.tgz" -C "$RUNNER_TEMP"
-            cp "$RUNNER_TEMP/$mk"/*.dylib $d/ && chmod u+w $d/*.dylib
-            mv $d/libmpv.dylib $d/libmpv.2.dylib
-            # anything that named libmpv by its old file name follows it
-            for f in $d/*.dylib; do
-              old=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -E '/libmpv\.dylib$' || true)
-              [ -n "$old" ] && install_name_tool -change "$old" @loader_path/libmpv.2.dylib "$f"
-            done
-            for f in $d/*.dylib; do
-              m=$(otool -l "$f" | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' | awk '/minos|version/ {print $2; exit}')
-              case "$m" in 1[4-9].*) echo "$(basename $f) needs macOS $m"; exit 1;; esac
-            done
-          else
-            brew install mpv dylibbundler
-            cp "$(brew --prefix)/lib/libmpv.2.dylib" $d/libmpv.2.dylib && chmod u+w $d/libmpv.2.dylib
-            # every library libmpv needs, copied next to it and pointed at @loader_path
-            dylibbundler -of -b -x $d/libmpv.2.dylib -d $d/ -p @loader_path/
-          fi
-          install_name_tool -id @loader_path/libmpv.2.dylib $d/libmpv.2.dylib
-          chmod u+w $d/*.dylib
-          # one search path each: macOS refuses a library that lists the same one twice
-          rpaths() { otool -l "$1" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }'; }
-          for f in $d/*.dylib; do
-            for p in $(rpaths "$f" | sort -u); do
-              while rpaths "$f" | grep -qxF "$p"; do install_name_tool -delete_rpath "$p" "$f" || break; done
-            done
-            if otool -L "$f" | grep -q "@rpath/"; then install_name_tool -add_rpath @loader_path/ "$f"; fi
-          done
-          # changed files lose their signature, and Apple Silicon refuses unsigned code: sign them again (ad hoc)
-          for f in $d/*.dylib; do codesign --force --sign - "$f"; done
-          # nothing may still point at Homebrew
-          bad=0
-          for f in $d/*.dylib; do
-            if otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -vE '^(@loader_path|@rpath|/usr/lib|/System)' ; then echo "still outside: $f"; bad=1; fi
-          done
-          test $bad = 0
-          # and it loads, every library from inside the app and none from Homebrew (Apple's Python, not Homebrew's)
-          /usr/bin/python3 - $d/libmpv.2.dylib <<'PY'
-          import ctypes, sys
-          m = ctypes.CDLL(sys.argv[1]); m.mpv_client_api_version.restype = ctypes.c_ulong
-          print("libmpv api", hex(m.mpv_client_api_version()))
-          dyld = ctypes.CDLL("/usr/lib/libSystem.B.dylib"); dyld._dyld_get_image_name.restype = ctypes.c_char_p
-          names = [dyld._dyld_get_image_name(i).decode() for i in range(dyld._dyld_image_count())]
-          brew = [n for n in names if n.startswith(("/opt/homebrew", "/usr/local"))]
-          print(len(names), "libraries loaded,", sum("resources/macos" in n for n in names), "from the app")
-          for n in brew: print("from Homebrew:", n)
-          sys.exit(1 if brew else 0)
-          PY
-          # the macOS each library was built for, to see in the log
-          for f in $d/*.dylib; do echo "$(basename $f) $(otool -l $f | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' | awk '/minos|version/ {print $2; exit}')"; done
-          ls $d | wc -l; du -sh $d
-      - name: Without libmpv inside
-        if: steps.mpv.outcome != 'success'
-        run: |
-          rm -rf desktop/resources/macos
-          echo "::warning::libmpv could not be put inside the mac-${{ matrix.arch }} app; it will need Homebrew's or MacPorts' mpv"
+          # nothing outside the system, and built for macOS 11 and later
+          otool -L $d/libthplay.dylib
+          if otool -L $d/libthplay.dylib | tail -n +2 | awk '{print $1}' | grep -vE '^(@rpath|/usr/lib|/System)'; then exit 1; fi
+          otool -l $d/libthplay.dylib | grep -A3 LC_BUILD_VERSION | awk '/minos/ {print "macOS", $2}'
+          codesign --force --sign - $d/libthplay.dylib
       - name: Build .dmg and .zip
         run: |
           # the app icon as .icns, made from the PNG

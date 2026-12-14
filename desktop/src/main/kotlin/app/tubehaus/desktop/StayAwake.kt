@@ -12,8 +12,8 @@ import java.nio.channels.SocketChannel
 import java.util.concurrent.Executors
 
 /**
- * Keeps the screen on (and the computer awake) while a video plays (#137). The picture is drawn by libmpv into
- * the app's own window, so mpv's own "stop-screensaver" does nothing here: the app asks the system itself.
+ * Keeps the screen on (and the computer awake) while a video plays (#137). The picture is drawn into the app's
+ * own window, so nothing else tells the system a video is playing: the app asks it itself.
  *  - Linux: an inhibitor on the session bus (GNOME's session manager, else org.freedesktop.ScreenSaver: KDE,
  *    Xfce, Cinnamon, ...). It holds as long as its connection stays open; closing the connection lifts it.
  *  - Windows: SetThreadExecutionState on a thread of its own (the state belongs to the thread that set it).

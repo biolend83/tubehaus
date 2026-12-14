@@ -36,7 +36,7 @@ class SpeedKeysTest {
     }
 
     @Test fun quickPressesEachStepWhenThePlayerReportsAnEarlierStep() {
-        // mpv's poll may put back a speed from a step or two before
+        // the player's poll may put back a speed from a step or two before
         val seen = listOf(1f, 1.25f, 1f, 1.5f)
         assertEquals(listOf(1.25f, 1.5f, 1.75f, 2f), presses(4, up) { seen[it] })
     }
@@ -156,7 +156,7 @@ class SpeedKeysTest {
         assertEquals(listOf(1.25f, 1.5f, 1.75f, 2f), List(4) { press(up) })
         assertEquals(listOf(1.25f, 1.5f, 1.75f, 2f), fake.asked)
         assertEquals(1f, sw.state.value.speed)
-        // the player catches up a step behind (mpv's poll): the run goes on from the last one asked for
+        // the player catches up a step behind (the player's poll): the run goes on from the last one asked for
         fake.report(1.75f)
         assertEquals(2.5f, press(up))
     }

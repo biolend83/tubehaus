@@ -7,7 +7,7 @@ import java.io.RandomAccessFile
 /**
  * The index a player needs to jump inside a saved video. [Mux] lays the picture and the sound out in time
  * order but writes no index, and without one ExoPlayer can't seek in the file: a jump starts the video
- * over (mpv on the desktop reads around it, so it went unseen there). This adds one to a joined file:
+ * over (the desktop's player reads around it, so it went unseen there). This adds one to a joined file:
  * a `sidx` to an MP4, `Cues` (and the Segment's size) to a WebM. Files that have one are left alone,
  * so it also mends the downloads made before it existed.
  *

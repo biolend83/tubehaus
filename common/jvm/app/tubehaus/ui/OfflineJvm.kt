@@ -45,7 +45,7 @@ fun SavedFile.format(f: File) = Format(
 /**
  * Videos saved on this device to watch without internet. The video and the audio are kept as
  * YouTube serves them (two files with their index), so no conversion is needed: Android's player
- * reads them through the same DASH description it uses online, the desktop's mpv opens them directly.
+ * reads them through the same DASH description it uses online, the desktop's player opens them directly.
  */
 class Offline(private val app: AppState) {
     /** the app's own folder: the list of saved videos always stays here */
