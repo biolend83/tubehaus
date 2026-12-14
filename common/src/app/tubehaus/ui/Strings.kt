@@ -591,6 +591,8 @@ private val KO by lazy { mapOf(
     "Tap the video to pause" to "영상을 탭해서 일시정지",
     "A tap plays or pauses; the controls show with it" to "탭하면 재생하거나 멈추고, 조작 버튼도 함께 보여요",
     "Read further ahead" to "더 멀리 미리 받기",
+    "Lower processor use" to "프로세서 사용 줄이기",
+    "The picture is drawn at most 720p with a quicker scaler: less work for an older processor, a little less sharp" to "화면을 최대 720p로, 더 빠른 방식으로 그려요: 오래된 프로세서의 일이 줄고, 조금 덜 선명해요",
     "Sound output" to "소리 출력",
     "What's new" to "새로운 기능",
     "Support TubeHaus" to "TubeHaus 후원하기",

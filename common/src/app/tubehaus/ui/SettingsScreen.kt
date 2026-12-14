@@ -595,6 +595,9 @@ private fun SettingsRows(
                 }, Modifier.width(140.dp).padding(top = 8.dp), singleLine = true, suffix = { Text("MB") })
             }
         }
+        if (app.platform.player.canLightPicture) r.row("player", tr("Lower processor use") + " cpu gpu lag slow old") {
+            Toggle(tr("Lower processor use"), tr("The picture is drawn at most 720p with a quicker scaler: less work for an older processor, a little less sharp"), s.lightPicture) { b -> set { it.copy(lightPicture = b) } }
+        }
         if (devices.isNotEmpty()) r.row("player", tr("Sound output") + " audio speaker headphones") {
             // the desktop: which speaker or headphones (#46)
             val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
