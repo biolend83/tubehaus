@@ -7568,5 +7568,18 @@ class CaddyCompression(unittest.TestCase):
             self.assertFalse(self.compressed(pats, t), t)
 
 
+class LiveCaptions(unittest.TestCase):
+    def test_sound_tag_filter_keeps_speech_between_tags(self):
+        for tag_only in ("[Music]", "(applause)", "[Music] (applause)", "（拍手）", "【音楽】", "♪ Music ♪", "*cough*"):
+            self.assertIsNotNone(ts.CC_TAG.fullmatch(tag_only), tag_only)
+        for spoken in (
+            "[Music] Welcome back [applause]",
+            "(sigh) Let's begin (laughs)",
+            "♪ Music ♪ Wait, listen to this ♪",
+            "*applause* Thank you *cheers*",
+        ):
+            self.assertIsNone(ts.CC_TAG.fullmatch(spoken), spoken)
+
+
 if __name__ == "__main__":
     unittest.main()
