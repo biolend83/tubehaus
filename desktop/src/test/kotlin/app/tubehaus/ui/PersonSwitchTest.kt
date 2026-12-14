@@ -79,6 +79,19 @@ class PersonSwitchTest {
         return out!!.getOrThrow()
     }
 
+    /** a video playing in another window would go into the next person's history */
+    @Test fun everyWindowLeavesItsVideo() = SwingUtilities.invokeAndWait {
+        val dir = tmp.newFolder()
+        val app = AppState(Computer(dir), Store(dir.toOkioPath()))
+        val other = AppState(Computer(dir), app.store, app)
+        val closed = AppState(Computer(dir), app.store, app).also { it.gone() }
+        try {
+            for (w in listOf(app, other, closed)) w.stack.add(Screen.Watch("aaaaaaaaaaa"))
+            other.switchPerson(app.store.addPerson("Second"))
+            assertEquals(listOf(1, 1, 2), listOf(app, other, closed).map { it.stack.size })
+        } finally { for (w in listOf(app, other, closed)) w.scope.cancel() }
+    }
+
     @Test fun theOtherPersonComesOut() = assertEquals("done" to true, pick { })
 
     // a file where the first person's folder should go: nothing can be written into it

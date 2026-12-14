@@ -250,10 +250,12 @@ class NearbyHub(private val app: AppState) {
         if (syncing) return
         val token = (1..24).map { "0123456789abcdefghijklmnopqrstuvwxyz"[Random.nextInt(36)] }.joinToString("")
         syncing = true
+        val person = app.store.people.value.current
+        val lib = app.store.lib.value
         app.scope.launch {
-            val mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Transfer.exportFile(app.store.lib.value, "tubehaus").second }
+            val mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Transfer.exportFile(lib, "tubehaus").second }
             // (opening a socket isn't for Android's main thread)
-            val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { n.openDoor(token, mine) { theirs -> app.scope.launch { finish(d, theirs, quiet) } } }
+            val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { n.openDoor(token, mine) { theirs -> app.scope.launch { finish(d, person, theirs, quiet) } } }
             val n2 = nonce()
             val doorPort = port
             if (doorPort < 0) { syncing = false; if (!quiet) app.toast(tr("Couldn't sync the library")); return@launch }
@@ -266,18 +268,21 @@ class NearbyHub(private val app: AppState) {
     private suspend fun syncWith(d: NearDevice, quiet: Boolean = false, knock: (ByteArray) -> ByteArray?) {
         if (syncing) return
         syncing = true
+        val person = app.store.people.value.current
+        val lib = app.store.lib.value
         val theirs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            knock(Transfer.exportFile(app.store.lib.value, "tubehaus").second)
+            knock(Transfer.exportFile(lib, "tubehaus").second)
         }
-        finish(d, theirs, quiet)
+        finish(d, person, theirs, quiet)
     }
 
-    private suspend fun finish(d: NearDevice, theirs: ByteArray?, quiet: Boolean = false) {
+    /** [person]: whose library went over (another one picked since: what came back isn't for them) */
+    private suspend fun finish(d: NearDevice, person: String, theirs: ByteArray?, quiet: Boolean = false) {
         try {
             if (theirs == null) { if (!quiet) app.toast(tr("Couldn't sync the library")); return }
-            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                Transfer.merge(app.store, Transfer.parse(theirs.decodeToString()))
-            }
+            val came = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Transfer.parse(theirs.decodeToString()) }
+            if (app.store.people.value.current != person) return
+            val r = Transfer.merge(app.store, came)
             if (quiet) phraseSynced[d.id] = Sys.nowMs()
             // by the phrase: said only when something came over
             if (!quiet || r.subs + r.hist + r.playlists > 0) app.toast(tr("Synced with {d}: {s} subscriptions, {h} watched videos, {p} playlists added")
