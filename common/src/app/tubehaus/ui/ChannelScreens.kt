@@ -42,7 +42,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -137,7 +136,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p; app.channelTabs[id] = p } }
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
-            val scope = rememberCoroutineScope { Quiet }
+            val scope = rememberQuietScope()
             val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
@@ -246,7 +245,7 @@ private fun <T> MoreAtEnd(state: LazyListState, pager: Pager<T>) {
 @Composable
 private fun ChannelHome(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit, openTab: (String) -> Unit) {
     var page by remember { mutableStateOf<ChannelPage?>(null) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id to "home:$tab", { load().also { page = it }.shelves }, { YouTube.shelvesMore(it, id) })
     val state = rememberLazyListState()
     MoreAtEnd(state, pager)
@@ -351,7 +350,7 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
 /** The Posts tab: what the channel wrote, with its pictures, polls and shared videos. */
 @Composable
 private fun ChannelPosts(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id to "posts:$tab", { load().posts }, { YouTube.postsMore(it) })
     val state = rememberLazyListState()
     MoreAtEnd(state, pager)
@@ -489,7 +488,7 @@ private fun InfoRow(icon: ImageVector, text: String, onClick: (() -> Unit)? = nu
 @Composable
 fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") {
     var head by remember { mutableStateOf<PlaylistPage?>(null) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id, {
         val p = YouTube.playlist(id, seed)
         head = p

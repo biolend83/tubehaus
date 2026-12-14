@@ -59,7 +59,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -100,7 +99,7 @@ fun ShortsScreen(app: AppState) {
     val list = remember { mutableStateListOf<Video>() }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val player = app.player
     // the Shorts watched to the end or liked, newest first: what YouTube's Shorts list goes on from
     val seeds = remember { mutableStateListOf<String>() }

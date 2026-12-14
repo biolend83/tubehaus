@@ -77,7 +77,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.lerp
@@ -142,7 +141,7 @@ fun NowPlayingScreen(app: AppState) {
     var wideNow by remember { mutableStateOf(false) }
     BackHook(app, panel && !wideNow && app.current is Screen.NowPlaying) { panel = false }
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val d = LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val fling = with(d) { 900.dp.toPx() }

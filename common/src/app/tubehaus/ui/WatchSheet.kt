@@ -36,7 +36,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +68,7 @@ private val MINI_R = 20.dp
 fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     val pb = app.playback
     val v = pb.video ?: return
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     // 0: the whole page; 1: the mini player
     val f = remember { Animatable(if (expanded) 0f else 1f) }
     var held by remember { mutableStateOf(false) }
@@ -309,7 +308,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
 /** A panel over the space under the video that its top pulls down: it follows the finger and closes past a quarter (or flung). */
 @Composable
 internal fun PullDown(onClose: () -> Unit, content: @Composable (grip: Modifier) -> Unit) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val down = remember { Animatable(0f) }
     var tall by remember { mutableStateOf(1f) }
     val grip = Modifier.pointerInput(Unit) {

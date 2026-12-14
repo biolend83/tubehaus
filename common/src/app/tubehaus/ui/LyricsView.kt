@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
@@ -106,7 +105,7 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     val user = remember(rows) { Animatable(0f) }
     var userAt by remember { mutableLongStateOf(0L) }
     var placed by remember(rows) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(active, rows) {
         // the rows are measured in the frame after they arrive

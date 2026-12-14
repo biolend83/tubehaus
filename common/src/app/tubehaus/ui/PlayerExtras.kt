@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,7 +130,7 @@ internal suspend fun takeScreenshot(app: AppState) {
 
 @Composable
 private fun ShotButton(app: AppState, iconSize: Int) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var busy by remember { mutableStateOf(false) }
     IconButton(onClick = {
         if (busy) return@IconButton

@@ -1,7 +1,6 @@
 package app.tubehaus.ui
 
 import app.tubehaus.data.SongMeta
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -266,7 +265,7 @@ fun OfflineDialog(app: AppState, v: Video) {
 
 @Composable
 private fun DownloadFolder(app: AppState) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var folder by remember { mutableStateOf(app.offline.folder) }
     var note by remember { mutableStateOf("") }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
