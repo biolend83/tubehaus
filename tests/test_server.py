@@ -4797,6 +4797,102 @@ class RelatedLists(unittest.TestCase):
             ts._sabr["ok"] = saved[3]
 
 
+class VideoMusic(unittest.TestCase):
+    """The songs YouTube names in a video's description ("Music", #491). The cards are YouTube's own ("next" answers
+    for 6uLPKdGU-xo, PeonBmeFR8o and 9A3HjZGbu38, December 2026), cut down to what is read."""
+    COVER = "https://yt3.googleusercontent.com/"
+    VLOG = [("Parallax", "Luwaks", "Reversed Beginning", "oLtXBc5cOgVrigNiZdYRVygL67CZC9xgxWx4sI24V5QC5up99LgHVmdMzVuBeuxvp9DCf5ArmJYjLHk", "cJbYtOJoNYs"),
+            ("Around and Around", "Sun Chime", "Summaries", "giHohlddtQlxDF2hY4Qb47OKhN4ynWNcN9A1_SKqsJuZRN2lap14kYHGMuPtbzIvKPMp1VM_f8pS8gP1", "PI3DRycVynQ"),
+            ("Amanecer", "El Neón", "Serpiente", "ZuSrzn615u-pLSujC0Jf1Z_UBfmfcdaHahaoHjr7dQMszO2c0sNJ7ekR-_MoGVgTjzmUqIjZzglJRLsh", "psRTVtON2U4"),
+            ("Vegas", "Onda Norte", "Summer Feelings", "FrvUtJ0IOUr58rHuu_ASL3p-Ls1E4DMN6iDtz6dPX3btwxySI-ffpTwSDl-waBIxenCuhrog2_SfDZ8g", "m5LCsHOLCQg")]
+    HOLD_UP = ("Hold Up", "Beyoncé", "Lemonade", "CAhOO7wXdAj71wilHYNJSMxdX0rXxZ1NTiuDR2-bZ_lG1LIIgMRuwMmf95K2eXOd8uuXs_uO4N8uLCe0", None)
+
+    def card(self, song, artist, album, cover, vid):
+        v = {"image": {"sources": [{"url": self.COVER + cover}]}, "title": song, "subtitle": artist,
+             "secondarySubtitle": {"content": album}, "overflowMenuOnTap": {"innertubeCommand": {"confirmDialogEndpoint": {}}}}
+        if vid:
+            v["onTap"] = {"innertubeCommand": {"commandMetadata": {"webCommandMetadata": {"url": "/watch?v=" + vid}}, "watchEndpoint": {"videoId": vid}}}
+        return {"videoAttributeViewModel": v}
+
+    @staticmethod
+    def section(cards, icon="MUSIC", title="Music"):
+        return {"horizontalCardListRenderer": {
+            "cards": cards, "header": {"richListHeaderRenderer": {"title": {"simpleText": title}}},
+            "footerButton": {"buttonViewModel": {"iconName": icon, "titleFormatted": {"content": title}}}}}
+
+    @staticmethod
+    def answer(*items):
+        """a watch page's answer with these parts in its description panel, which stands among other panels"""
+        return {"engagementPanels": [
+            {"engagementPanelSectionListRenderer": {"content": {"adsEngagementPanelContentRenderer": {"hack": True}}}},
+            {"engagementPanelSectionListRenderer": {"content": {"structuredDescriptionContentRenderer": {"items": [
+                {"videoDescriptionHeaderRenderer": {}}, {"expandableVideoDescriptionBodyRenderer": {}}, *items,
+                {"videoDescriptionInfocardsSectionRenderer": {}}]}}}}]}
+
+    def song(self, c):
+        m = {"song": c[0], "artist": c[1], "album": c[2], "cover": self.COVER + c[3]}
+        return {**m, "videoId": c[4]} if c[4] else m
+
+    def test_every_song_of_a_video(self):
+        nx = self.answer(self.section([self.card(*c) for c in self.VLOG]))
+        self.assertEqual(ts.video_music(nx), [self.song(c) for c in self.VLOG])
+
+    def test_a_song_without_a_video_in_any_language(self):
+        for title in ("Music", "Musik", "음악"):
+            m = ts.video_music(self.answer(self.section([self.card(*self.HOLD_UP)], title=title)))
+            self.assertEqual(m, [self.song(self.HOLD_UP)])
+            self.assertNotIn("videoId", m[0])
+
+    def test_people_and_chapters_are_no_songs(self):
+        people = {"videoAttributesSectionViewModel": {"headerTitle": "People mentioned", "videoAttributeViewModels": [
+            {"videoAttributeViewModel": {"title": "Mack Geiger", "subtitle": "Australian country musician"}}]}}
+        chapters = {"horizontalCardListRenderer": {"cards": [{"macroMarkersListItemRenderer": {"title": {"simpleText": "Intro"}}}]}}
+        self.assertEqual(ts.video_music(self.answer(people, chapters)), [])
+        self.assertEqual(len(ts.video_music(self.answer(people, chapters, self.section([self.card(*self.HOLD_UP)])))), 1)
+
+    def test_odd_answers(self):
+        for nx in ({}, None, {"engagementPanels": None}, {"engagementPanels": [None, "x"]}, self.answer(self.section(None)),
+                   self.answer(self.section([None, {}, {"videoAttributeViewModel": None}, {"videoAttributeViewModel": {"subtitle": "no title"}}]))):
+            self.assertEqual(ts.video_music(nx), [])
+        bare = {"videoAttributeViewModel": {"title": "Song"}}
+        self.assertEqual(ts.video_music(self.answer(self.section([bare]))), [{"song": "Song", "artist": "", "album": "", "cover": ""}])
+
+    def test_only_youtubes_pictures_and_ids(self):
+        c = self.card(*self.VLOG[0])
+        c["videoAttributeViewModel"]["onTap"]["innertubeCommand"]["watchEndpoint"]["videoId"] = "../etc/pass"
+        for url in ("https://example.org/a.jpg", "http://yt3.googleusercontent.com/a", "https://[x", None, 5):
+            c["videoAttributeViewModel"]["image"]["sources"][0]["url"] = url
+            self.assertEqual(ts.video_music(self.answer(self.section([c]))),
+                             [{"song": "Parallax", "artist": "Luwaks", "album": "Reversed Beginning", "cover": ""}])
+
+    def video(self, nx):
+        """eng_video's answer with the watch page (next) answering nx, and what was asked of YouTube"""
+        saved = ts.it_call, ts.eng_player, dict(ts.eng_futs), dict(ts.eng_caps), ts._sabr["ok"]
+        ts.eng_futs.clear()
+        ts._sabr["ok"] = False
+        ts.eng_player = lambda _vid: ({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "Sample"},
+                                       "streamingData": {"adaptiveFormats": []}}, "ANDROID_VR")
+        asked = []
+        ts.it_call = lambda endpoint, body, *a, **kw: asked.append(endpoint) or (nx if endpoint == "next" else {})
+        try:
+            return ts.eng_video("aaaaaaaaaaa"), asked
+        finally:
+            ts.it_call, ts.eng_player = saved[0], saved[1]
+            ts.eng_futs.clear()
+            ts.eng_futs.update(saved[2])
+            ts.eng_caps.clear()
+            ts.eng_caps.update(saved[3])
+            ts._sabr["ok"] = saved[4]
+            ts.heat_cache.clear()
+
+    def test_in_the_video_answer_without_another_request(self):
+        out, asked = self.video(self.answer(self.section([self.card(*c) for c in self.VLOG])))
+        self.assertEqual([m["song"] for m in out["music"]], ["Parallax", "Around and Around", "Amanecer", "Vegas"])
+        self.assertEqual(sorted(asked), ["next", "player"])
+        out, _ = self.video(self.answer())
+        self.assertNotIn("music", out)
+
+
 class MostReplayed(unittest.TestCase):
     """The "Most replayed" heat line, from YouTube's /next answer."""
 
