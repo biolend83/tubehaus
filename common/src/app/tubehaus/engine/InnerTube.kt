@@ -228,14 +228,14 @@ object InnerTube {
         true
     }
 
-    private fun headers(c: Client, visitor: String?) = buildMap {
+    private fun headers(c: Client, visitor: String?, lang: String = hl) = buildMap {
         put("User-Agent", c.userAgent)
         put("X-YouTube-Client-Name", c.id.toString())
         put("X-YouTube-Client-Version", c.version)
         put("X-Goog-Api-Format-Version", "1")
         put("Origin", "https://${c.host}")
         put("Referer", "https://${c.host}/")
-        put("Accept-Language", hl)
+        put("Accept-Language", lang)
         if (visitor != null) put("X-Goog-Visitor-Id", visitor)
         if (Web.isChrome(c)) {
             put("X-Browser-Channel", "stable"); put("X-Browser-Year", Web.year)
@@ -245,11 +245,11 @@ object InnerTube {
         if (c.name == "WEB") { put("X-YouTube-Page-Cl", Web.pageCl); put("X-YouTube-Page-Label", Web.pageLabel) }
     }
 
-    private fun context(c: Client, visitor: String?): JsonObject = buildJsonObject {
+    private fun context(c: Client, visitor: String?, lang: String = hl): JsonObject = buildJsonObject {
         put("client", buildJsonObject {
             put("clientName", c.name)
             put("clientVersion", c.version)
-            put("hl", hl)
+            put("hl", lang)
             put("gl", gl)
             put("userAgent", c.userAgent)
             if (visitor != null) put("visitorData", visitor)
@@ -260,8 +260,8 @@ object InnerTube {
         })
     }
 
-    private fun payload(body: Map<String, Any?>, client: Client, visitor: String?) = buildJsonObject {
-        put("context", context(client, visitor))
+    private fun payload(body: Map<String, Any?>, client: Client, visitor: String?, lang: String = hl) = buildJsonObject {
+        put("context", context(client, visitor, lang))
         for ((k, v) in body) when (v) {
             null -> {}
             is JsonElement -> put(k, v)
@@ -277,11 +277,12 @@ object InnerTube {
         return payload(body, client, visitor).toString() to headers(client, visitor)
     }
 
-    suspend fun call(endpoint: String, body: Map<String, Any?>, client: Client = Clients.WEB): JsonElement {
+    /** [lang]: the language YouTube answers in, the app's own unless a caller must read the words itself */
+    suspend fun call(endpoint: String, body: Map<String, Any?>, client: Client = Clients.WEB, lang: String = hl): JsonElement {
         val visitor = visitor()
-        val payload = payload(body, client, visitor)
+        val payload = payload(body, client, visitor, lang)
         // signed in the TV way: only the TV client carries the account
-        val headers = headers(client, visitor).let { h -> if (client === Clients.TV) TvAccount.bearer()?.let { h + ("Authorization" to it) } ?: h else h }
+        val headers = headers(client, visitor, lang).let { h -> if (client === Clients.TV) TvAccount.bearer()?.let { h + ("Authorization" to it) } ?: h else h }
         // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers
         // handle (the player tries its next client) instead of the parser's message on the screen
         for (attempt in 0..1) {
