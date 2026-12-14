@@ -1,0 +1,6 @@
+- Playlists keep a video once; same-name imports add to the list
+- Undo for removed list items; Ungrouped subscriptions tab
+- Desktop: Back button, Lower processor use setting
+- Saved songs carry title, artist and cover
+- Interrupted downloads resume when the app opens
+- Fixes: feed order when RSS is down, TV import crash, memory on phones
