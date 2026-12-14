@@ -1,0 +1,575 @@
+//! A player: the sound device and the clock, which stay, and a session per video opened, with its reading,
+//! decoding and watching threads.
+
+use crate::audio::{audio_loop, AudioOut};
+use crate::dsp::SoundParams;
+use crate::ff::{sys, Params};
+use crate::input::{read_loop, Control, Input, Route};
+use crate::picture::{Picture, PictureParams};
+use crate::queue::{FrameQueue, Limits, PacketQueue, VFrame};
+use crate::video::{display_aspect, video_loop, Scaler};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+// ------------------------------------------------------------------ the clock
+
+struct C {
+    base: f64,
+    at: Instant,
+    running: bool,
+    speed: f64,
+    /// the sound device drives it; otherwise it runs on its own
+    audio: bool,
+}
+
+pub struct Clock(Mutex<C>);
+
+impl Clock {
+    pub fn new() -> Self { Clock(Mutex::new(C { base: 0.0, at: Instant::now(), running: false, speed: 1.0, audio: false })) }
+
+    fn now_of(c: &C) -> f64 {
+        if !c.running { return c.base; }
+        let e = c.at.elapsed().as_secs_f64();
+        // the device stopped calling: time doesn't run on past what it played
+        let e = if c.audio { e.min(0.25) } else { e };
+        c.base + e * c.speed
+    }
+
+    pub fn now(&self) -> f64 { Self::now_of(&self.0.lock().unwrap()) }
+    pub fn running(&self) -> bool { self.0.lock().unwrap().running }
+    pub fn audio(&self) -> bool { self.0.lock().unwrap().audio }
+
+    pub fn set(&self, t: f64, running: bool) {
+        let mut c = self.0.lock().unwrap();
+        c.base = t;
+        c.at = Instant::now();
+        c.running = running;
+    }
+
+    pub fn set_audio(&self, audio: bool) {
+        let mut c = self.0.lock().unwrap();
+        if c.audio == audio { return; }
+        c.base = Self::now_of(&c);
+        c.at = Instant::now();
+        c.audio = audio;
+    }
+
+    pub fn pause(&self) {
+        let mut c = self.0.lock().unwrap();
+        c.base = Self::now_of(&c);
+        c.at = Instant::now();
+        c.running = false;
+    }
+
+    pub fn resume(&self) {
+        let mut c = self.0.lock().unwrap();
+        if c.running { return; }
+        c.at = Instant::now();
+        c.running = true;
+    }
+
+    pub fn set_speed(&self, s: f64) {
+        let mut c = self.0.lock().unwrap();
+        c.base = Self::now_of(&c);
+        c.at = Instant::now();
+        c.speed = s;
+    }
+
+    /// the device is playing the sample of time [pts]
+    pub fn audio_tick(&self, pts: f64, tempo: f64) {
+        let mut c = self.0.lock().unwrap();
+        if !c.audio { return; }
+        c.base = pts;
+        c.at = Instant::now();
+        c.speed = tempo;
+        c.running = true;
+    }
+
+    /// the device has nothing to play
+    pub fn audio_stall(&self) {
+        let mut c = self.0.lock().unwrap();
+        if !c.audio || !c.running { return; }
+        c.base = Self::now_of(&c);
+        c.at = Instant::now();
+        c.running = false;
+    }
+}
+
+// ------------------------------------------------------------------ what the app sets
+
+#[derive(Clone)]
+pub struct Tune {
+    pub speed: f64,
+    /// semitones
+    pub pitch: f64,
+    pub sound: SoundParams,
+    pub ver: u64,
+}
+
+pub type WakeFn = extern "C" fn(*mut c_void);
+
+pub struct Shared {
+    pub tune: Mutex<Tune>,
+    /// seconds read ahead, bytes at most per stream
+    pub limits: Mutex<(f64, usize)>,
+    pub hw: AtomicBool,
+    pub looping: AtomicBool,
+    pub light: AtomicBool,
+    pub wake: Mutex<Option<(WakeFn, usize)>>,
+    gens: AtomicU64,
+}
+
+impl Shared {
+    fn next_gen(&self) -> u64 { self.gens.fetch_add(1, Ordering::Relaxed) + 1 }
+    pub fn wake(&self) {
+        let w = *self.wake.lock().unwrap();
+        if let Some((f, ud)) = w { f(ud as *mut c_void); }
+    }
+}
+
+// ------------------------------------------------------------------ a session
+
+#[derive(Clone, Default)]
+pub struct Info {
+    pub opened: bool,
+    pub duration: f64,
+    pub t0: f64,
+    pub width: i32,
+    pub height: i32,
+    pub dar: f32,
+    pub has_video: bool,
+    pub has_audio: bool,
+    pub live: bool,
+}
+
+pub struct Session {
+    pub abort: Arc<AtomicBool>,
+    gen: AtomicU64,
+    want: Mutex<(u64, f64)>,
+    pub vq: Arc<PacketQueue>,
+    pub aq: Arc<PacketQueue>,
+    pub frames: FrameQueue,
+    pub out: Arc<AudioOut>,
+    pub clock: Arc<Clock>,
+    shared: Arc<Shared>,
+    pub info: Mutex<Info>,
+    pub error: Mutex<Option<String>>,
+    vdone: AtomicU64,
+    adone: AtomicU64,
+    pub ended: AtomicBool,
+    pub paused: AtomicBool,
+    pub need_first: AtomicBool,
+    pub first_frame: AtomicBool,
+    threads: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Control for Session {
+    fn aborted(&self) -> bool { self.abort.load(Ordering::Relaxed) }
+    fn seek_wanted(&self) -> (u64, f64) { *self.want.lock().unwrap() }
+    fn limits(&self) -> Limits {
+        let (secs, bytes) = *self.shared.limits.lock().unwrap();
+        Limits { max_secs: secs, max_bytes: bytes }
+    }
+}
+
+impl Session {
+    pub fn gen(&self) -> u64 { self.gen.load(Ordering::Relaxed) }
+    pub fn aborted(&self) -> bool { self.abort.load(Ordering::Relaxed) }
+    pub fn clock_running(&self) -> bool { self.clock.running() }
+    pub fn clock_now(&self) -> f64 { self.clock.now() }
+    pub fn wake(&self) { self.shared.wake(); }
+    pub fn tune(&self) -> Tune { self.shared.tune.lock().unwrap().clone() }
+    pub fn fail(&self, e: &str) {
+        let mut er = self.error.lock().unwrap();
+        if er.is_none() { *er = Some(e.to_string()); }
+        drop(er);
+        self.wake();
+    }
+    pub fn video_done(&self, g: u64) { self.vdone.store(g, Ordering::Relaxed); }
+    pub fn audio_done(&self, g: u64) { self.adone.store(g, Ordering::Relaxed); }
+    /// the sound couldn't be decoded: the picture keeps its own time
+    pub fn no_sound(&self) {
+        self.info.lock().unwrap().has_audio = false;
+        self.clock.set_audio(false);
+    }
+
+    fn spawn(self: &Arc<Self>, name: &str, f: impl FnOnce() + Send + 'static) {
+        if let Ok(h) = std::thread::Builder::new().name(name.into()).spawn(f) { self.threads.lock().unwrap().push(h); }
+    }
+
+    /// to [rel] seconds from the start
+    pub fn seek(&self, rel: f64) {
+        let info = self.info.lock().unwrap().clone();
+        if !info.opened { return; }
+        let mut t = rel.max(0.0);
+        if info.duration > 0.0 { t = t.min((info.duration - 0.05).max(0.0)); }
+        let t = t + info.t0;
+        let g = self.shared.next_gen();
+        self.gen.store(g, Ordering::Relaxed);
+        *self.want.lock().unwrap() = (g, t);
+        self.vq.flush(g, t);
+        self.aq.flush(g, t);
+        self.frames.clear(g);
+        self.out.clear(g);
+        self.clock.set(t, false);
+        self.clock.set_audio(info.has_audio && !self.out.failed.load(Ordering::Relaxed));
+        self.ended.store(false, Ordering::Relaxed);
+        self.need_first.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stop(&self) {
+        self.abort.store(true, Ordering::Relaxed);
+        self.vq.wake();
+        self.aq.wake();
+        self.frames.wake();
+    }
+
+    /// where it is, seconds from the start
+    pub fn pos(&self) -> f64 {
+        let t0 = self.info.lock().unwrap().t0;
+        (self.clock.now() - t0).max(0.0)
+    }
+
+    /// how far ahead it is read, seconds from the start
+    pub fn buffered(&self) -> f64 {
+        let info = self.info.lock().unwrap().clone();
+        let mut end = f64::INFINITY;
+        if info.has_video {
+            let (r, eof) = self.vq.reached();
+            end = end.min(if eof { f64::INFINITY } else if r.is_nan() { self.clock.now() } else { r });
+        }
+        if info.has_audio {
+            let (r, eof) = self.aq.reached();
+            end = end.min(if eof { f64::INFINITY } else if r.is_nan() { self.clock.now() } else { r });
+        }
+        if end.is_infinite() { return if info.duration > 0.0 { info.duration } else { self.pos() }; }
+        (end - info.t0).max(0.0)
+    }
+
+    pub fn done(&self) -> (bool, bool) {
+        let g = self.gen();
+        let info = self.info.lock().unwrap();
+        (!info.has_video || self.vdone.load(Ordering::Relaxed) == g, !info.has_audio || self.adone.load(Ordering::Relaxed) == g)
+    }
+}
+
+pub struct LoadReq {
+    pub video: String,
+    pub audio: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub start: f64,
+    pub live: bool,
+}
+
+fn open(s: Arc<Session>, req: LoadReq) {
+    let headers = Arc::new(req.headers);
+    let vin = match Input::open(&req.video, headers.clone(), s.abort.clone(), req.live) {
+        Ok(i) => i,
+        Err(e) => { s.fail(&e); return; }
+    };
+    if s.aborted() { return; }
+    let vi = vin.best(sys::AVMediaType::AVMEDIA_TYPE_VIDEO);
+    let mut ain = None;
+    if let Some(u) = req.audio.as_deref() {
+        match Input::open(u, headers.clone(), s.abort.clone(), req.live) {
+            Ok(i) => ain = Some(i),
+            // the picture without its sound is better than nothing; the app says the sound is missing
+            Err(_) => {}
+        }
+    }
+    let main_ai = if req.audio.is_none() { vin.best(sys::AVMediaType::AVMEDIA_TYPE_AUDIO) } else { None };
+    let sep_ai = ain.as_ref().and_then(|i| i.best(sys::AVMediaType::AVMEDIA_TYPE_AUDIO));
+    if vi.is_none() && main_ai.is_none() && sep_ai.is_none() { s.fail("nothing to play"); return; }
+    let t0 = unsafe {
+        let st = (*vin.ctx).start_time;
+        if st != sys::AV_NOPTS_VALUE && st > 0 && !req.live { st as f64 / 1e6 } else { 0.0 }
+    };
+    let duration = if req.live { 0.0 } else { vin.duration().max(ain.as_ref().map(|i| i.duration()).unwrap_or(0.0)) };
+    let (w, h, dar) = vi.map(|i| unsafe {
+        let p = (*vin.stream(i)).codecpar;
+        let sar = (*p).sample_aspect_ratio;
+        let s = if sar.num > 0 && sar.den > 0 { sar.num as f32 / sar.den as f32 } else { 1.0 };
+        ((*p).width, (*p).height, if (*p).height > 0 { (*p).width as f32 * s / (*p).height as f32 } else { 16.0 / 9.0 })
+    }).unwrap_or((0, 0, 0.0));
+    let has_audio = main_ai.is_some() || sep_ai.is_some();
+    let target = if req.live { 0.0 } else { req.start.max(0.0) + t0 };
+    let g = s.gen();
+    *s.want.lock().unwrap() = (g, target);
+    *s.info.lock().unwrap() = Info { opened: true, duration, t0, width: w, height: h, dar, has_video: vi.is_some(), has_audio, live: req.live };
+    s.clock.set(target, false);
+    s.clock.set_audio(has_audio && !s.out.failed.load(Ordering::Relaxed));
+    let hw = s.shared.hw.load(Ordering::Relaxed);
+    // reading starts where it's asked for: a first seek unless that's the start
+    let read_gen = if target > t0 + 0.01 { 0 } else { g };
+
+    if let Some(i) = vi {
+        let (p, tb) = vin.params(i);
+        let s2 = s.clone();
+        s.spawn("thplay-vdec", move || video_loop(s2, p, tb, hw, g, target));
+    }
+    let audio_params: Option<(Params, sys::AVRational)> = match (main_ai, sep_ai) {
+        (Some(i), _) => Some(vin.params(i)),
+        (None, Some(i)) => ain.as_ref().map(|a| a.params(i)),
+        _ => None,
+    };
+    if let Some((p, tb)) = audio_params {
+        let s2 = s.clone();
+        s.spawn("thplay-adec", move || audio_loop(s2, p, tb, g, target));
+    }
+    let mut routes = Vec::new();
+    if let Some(i) = vi { routes.push(Route { stream: i, queue: s.vq.clone(), tb: unsafe { (*vin.stream(i)).time_base } }); }
+    if let Some(i) = main_ai { routes.push(Route { stream: i, queue: s.aq.clone(), tb: unsafe { (*vin.stream(i)).time_base } }); }
+    let ctl: Arc<dyn Control> = s.clone();
+    s.spawn("thplay-read", move || read_loop(vin, routes, ctl, read_gen));
+    if let (Some(a), Some(i)) = (ain, sep_ai) {
+        let routes = vec![Route { stream: i, queue: s.aq.clone(), tb: unsafe { (*a.stream(i)).time_base } }];
+        let ctl: Arc<dyn Control> = s.clone();
+        s.spawn("thplay-read-a", move || read_loop(a, routes, ctl, read_gen));
+    }
+    let s2 = s.clone();
+    s.spawn("thplay-watch", move || watch(s2));
+    s.wake();
+}
+
+/// keeps time when the sound doesn't, notices the end, and wakes the screen when a picture is due
+fn watch(s: Arc<Session>) {
+    let mut dry_since: Option<Instant> = None;
+    let mut woke_for = f64::NAN;
+    while !s.aborted() {
+        std::thread::sleep(Duration::from_millis(4));
+        let g = s.gen();
+        let info = s.info.lock().unwrap().clone();
+        let paused = s.paused.load(Ordering::Relaxed);
+        let (vdone, adone) = s.done();
+        let out_failed = s.out.failed.load(Ordering::Relaxed);
+        if s.clock.audio() {
+            // the sound is over (or the device is gone) but the picture goes on: it keeps its own time
+            if (adone && s.out.drained(g)) || out_failed {
+                s.clock.set_audio(false);
+                if !paused { s.clock.resume(); }
+            }
+        } else if !paused && !s.ended.load(Ordering::Relaxed) {
+            let have = s.frames.len() > 0 || vdone || !info.has_video;
+            if !s.clock.running() {
+                if have && (s.frames.len() >= 2 || vdone || !info.has_video) { s.clock.resume(); dry_since = None; }
+            } else if !have {
+                // the picture can't keep up (or the network): wait for it a moment, then stop the time
+                let since = *dry_since.get_or_insert_with(Instant::now);
+                if since.elapsed() > Duration::from_millis(100) { s.clock.pause(); }
+            } else {
+                dry_since = None;
+            }
+        }
+        // the end
+        if !s.ended.load(Ordering::Relaxed) && vdone && adone && s.frames.len() == 0 && (!info.has_audio || s.out.drained(g) || out_failed) {
+            if s.shared.looping.load(Ordering::Relaxed) && !info.live {
+                s.seek(0.0);
+            } else {
+                s.ended.store(true, Ordering::Relaxed);
+                s.clock.pause();
+            }
+            s.wake();
+            continue;
+        }
+        if let Some(t) = s.frames.next_pts() {
+            if t <= s.clock.now() + 0.002 || s.need_first.load(Ordering::Relaxed) {
+                if t != woke_for { woke_for = t; s.wake(); }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the player
+
+struct Render {
+    scaler: Scaler,
+    picture: Picture,
+    cur: Option<VFrame>,
+}
+
+pub struct Player {
+    pub shared: Arc<Shared>,
+    pub clock: Arc<Clock>,
+    pub out: Arc<AudioOut>,
+    session: Mutex<Option<Arc<Session>>>,
+    render: Mutex<Render>,
+    paused: AtomicBool,
+}
+
+impl Player {
+    pub fn new() -> Player {
+        let clock = Arc::new(Clock::new());
+        let out = AudioOut::start(clock.clone());
+        Player {
+            shared: Arc::new(Shared {
+                tune: Mutex::new(Tune { speed: 1.0, pitch: 0.0, sound: SoundParams::default(), ver: 0 }),
+                limits: Mutex::new((60.0, 150 << 20)),
+                hw: AtomicBool::new(true),
+                looping: AtomicBool::new(false),
+                light: AtomicBool::new(false),
+                wake: Mutex::new(None),
+                gens: AtomicU64::new(0),
+            }),
+            clock,
+            out,
+            session: Mutex::new(None),
+            render: Mutex::new(Render { scaler: Scaler::new(), picture: Picture::new(PictureParams::default()), cur: None }),
+            paused: AtomicBool::new(false),
+        }
+    }
+
+    pub fn session(&self) -> Option<Arc<Session>> { self.session.lock().unwrap().clone() }
+
+    pub fn load(&self, req: LoadReq, paused: bool) {
+        self.stop();
+        let g = self.shared.next_gen();
+        let abort = Arc::new(AtomicBool::new(false));
+        let s = Arc::new(Session {
+            abort: abort.clone(),
+            gen: AtomicU64::new(g),
+            want: Mutex::new((g, 0.0)),
+            vq: Arc::new(PacketQueue::new(g, abort.clone())),
+            aq: Arc::new(PacketQueue::new(g, abort.clone())),
+            frames: FrameQueue::new(g),
+            out: self.out.clone(),
+            clock: self.clock.clone(),
+            shared: self.shared.clone(),
+            info: Mutex::new(Info::default()),
+            error: Mutex::new(None),
+            vdone: AtomicU64::new(0),
+            adone: AtomicU64::new(0),
+            ended: AtomicBool::new(false),
+            paused: AtomicBool::new(paused),
+            need_first: AtomicBool::new(true),
+            first_frame: AtomicBool::new(false),
+            threads: Mutex::new(Vec::new()),
+        });
+        self.out.clear(g);
+        self.paused.store(paused, Ordering::Relaxed);
+        self.out.paused.store(paused, Ordering::Relaxed);
+        self.clock.set(req.start.max(0.0), false);
+        self.clock.set_audio(false);
+        self.render.lock().unwrap().cur = None;
+        *self.session.lock().unwrap() = Some(s.clone());
+        let s2 = s.clone();
+        s.spawn("thplay-open", move || open(s2, req));
+    }
+
+    pub fn stop(&self) {
+        let old = self.session.lock().unwrap().take();
+        if let Some(s) = old {
+            s.stop();
+            let g = self.shared.next_gen();
+            self.out.clear(g);
+            self.clock.set(0.0, false);
+            // the threads end by themselves (a network read can take a while): someone else waits for them
+            std::thread::spawn(move || {
+                let hs: Vec<_> = std::mem::take(&mut *s.threads.lock().unwrap());
+                for h in hs { let _ = h.join(); }
+                // threads started after the take (the opener's) are gone by now too
+                let hs: Vec<_> = std::mem::take(&mut *s.threads.lock().unwrap());
+                for h in hs { let _ = h.join(); }
+            });
+        }
+        self.render.lock().unwrap().cur = None;
+    }
+
+    pub fn play(&self) {
+        self.paused.store(false, Ordering::Relaxed);
+        self.out.paused.store(false, Ordering::Relaxed);
+        if let Some(s) = self.session() {
+            s.paused.store(false, Ordering::Relaxed);
+            if s.ended.load(Ordering::Relaxed) { s.seek(0.0); }
+            if !self.clock.audio() { self.clock.resume(); }
+        }
+    }
+
+    pub fn pause(&self) {
+        self.paused.store(true, Ordering::Relaxed);
+        self.out.paused.store(true, Ordering::Relaxed);
+        if let Some(s) = self.session() { s.paused.store(true, Ordering::Relaxed); }
+        self.clock.pause();
+    }
+
+    pub fn seek(&self, secs: f64) {
+        if let Some(s) = self.session() { s.seek(secs); }
+    }
+
+    pub fn set_speed(&self, v: f64) {
+        let v = v.clamp(0.1, 8.0);
+        self.shared.tune.lock().unwrap().speed = v;
+        if !self.clock.audio() { self.clock.set_speed(v); }
+    }
+
+    pub fn set_pitch(&self, semis: f64) {
+        let mut t = self.shared.tune.lock().unwrap();
+        t.pitch = semis.clamp(-12.0, 12.0);
+    }
+
+    pub fn set_sound(&self, p: SoundParams) {
+        let mut t = self.shared.tune.lock().unwrap();
+        if t.sound != p { t.sound = p; t.ver += 1; }
+    }
+
+    pub fn set_picture(&self, p: PictureParams) {
+        let mut r = self.render.lock().unwrap();
+        if r.picture.params() != p { r.picture = Picture::new(p); }
+    }
+
+    /// draws the picture due now into [dst]; [force]: the current one again (a new size). true when drawn
+    pub fn render(&self, dst: *mut u8, w: i32, h: i32, stride: i32, force: bool) -> bool {
+        let Some(s) = self.session() else { return false };
+        let first = s.need_first.load(Ordering::Relaxed);
+        let got = s.frames.take(self.clock.now(), first);
+        let mut r = self.render.lock().unwrap();
+        if let Some(f) = got {
+            s.need_first.store(false, Ordering::Relaxed);
+            s.first_frame.store(true, Ordering::Relaxed);
+            r.cur = Some(f);
+        } else if !force || r.cur.is_none() {
+            return false;
+        }
+        self.draw(&mut r, dst, w, h, stride)
+    }
+
+    fn draw(&self, r: &mut Render, dst: *mut u8, w: i32, h: i32, stride: i32) -> bool {
+        let light = self.shared.light.load(Ordering::Relaxed);
+        let Render { scaler, picture, cur } = r;
+        let Some(f) = cur.as_ref() else { return false };
+        if !unsafe { scaler.scale(f.f.0, dst, w, h, stride, light) } { return false; }
+        let buf = unsafe { std::slice::from_raw_parts_mut(dst, stride as usize * h as usize) };
+        picture.apply(buf, w as usize, h as usize, stride as usize);
+        true
+    }
+
+    /// the picture on screen now, into [dst]
+    pub fn snapshot(&self, dst: *mut u8, w: i32, h: i32, stride: i32) -> bool {
+        let mut r = self.render.lock().unwrap();
+        self.draw(&mut r, dst, w, h, stride)
+    }
+
+    /// the picture's size and shape on screen
+    pub fn video_size(&self) -> (i32, i32, f32) {
+        let r = self.render.lock().unwrap();
+        if let Some(f) = r.cur.as_ref() {
+            return unsafe { ((*f.f.0).width, (*f.f.0).height, display_aspect(f.f.0)) };
+        }
+        drop(r);
+        match self.session() {
+            Some(s) => { let i = s.info.lock().unwrap(); (i.width, i.height, i.dar) }
+            None => (0, 0, 0.0),
+        }
+    }
+
+    pub fn paused(&self) -> bool { self.paused.load(Ordering::Relaxed) }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop();
+        self.out.quit();
+    }
+}

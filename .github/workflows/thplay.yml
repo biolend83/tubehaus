@@ -1,0 +1,125 @@
+name: thplay
+# The desktop app's own player (player/thplay): a small FFmpeg and the Rust player around it, for each computer the
+# app is built for, each one tried on real files before it is kept.
+on:
+  push:
+    paths: ['player/**', '.github/workflows/thplay.yml']
+  workflow_dispatch:
+
+jobs:
+  samples:
+    runs-on: ubuntu-22.04
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - name: Files to play
+        run: |
+          mkdir s && cd s
+          src="-f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 8"
+          ffmpeg -v error $src -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 96k h264.mp4
+          ffmpeg -v error $src -c:v libvpx-vp9 -b:v 400k -deadline realtime -cpu-used 8 -c:a libopus vp9.webm
+          # YouTube's way: the picture and the sound in two files
+          ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=30 -t 8 -c:v libaom-av1 -cpu-used 8 -row-mt 1 -b:v 300k -an av1.mp4
+          ffmpeg -v error -f lavfi -i sine=frequency=330:sample_rate=48000 -t 8 -c:a libopus -vn opus.webm
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with: { name: samples, path: s }
+
+  build:
+    needs: samples
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-x64, runner: windows-latest, msys: MINGW64, pfx: mingw-w64-x86_64, rust: stable-x86_64-pc-windows-gnu, lib: thplay.dll }
+          - { os: windows-arm64, runner: windows-11-arm, msys: CLANGARM64, pfx: mingw-w64-clang-aarch64, rust: stable-aarch64-pc-windows-gnullvm, lib: thplay.dll, cc: clang }
+          - { os: linux-x64, runner: ubuntu-22.04, rust: stable, lib: libthplay.so }
+          - { os: linux-arm64, runner: ubuntu-22.04-arm, rust: stable, lib: libthplay.so }
+          - { os: mac-arm64, runner: macos-15, rust: stable, lib: libthplay.dylib }
+          - { os: mac-x64, runner: macos-15-intel, rust: stable, lib: libthplay.dylib }
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.os == 'windows-arm64' }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: 'player' }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: '${{ matrix.rust }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: samples, path: samples }
+
+      - if: startsWith(matrix.os, 'windows')
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msys }}
+          path-type: inherit
+          update: false
+          install: >-
+            make diffutils tar xz
+            ${{ matrix.pfx }}-toolchain ${{ matrix.pfx }}-clang ${{ matrix.pfx }}-pkgconf
+            ${{ matrix.pfx }}-meson ${{ matrix.pfx }}-ninja ${{ matrix.pfx }}-nasm
+      - if: startsWith(matrix.os, 'linux')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nasm meson ninja-build libclang-dev libasound2-dev pkg-config python3 >/dev/null
+      - if: startsWith(matrix.os, 'mac')
+        run: brew install nasm meson ninja pkg-config >/dev/null
+
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ff
+          key: ffmpeg-${{ matrix.os }}-${{ hashFiles('player/thplay/build-ffmpeg.sh') }}
+
+      - name: FFmpeg (Windows)
+        if: startsWith(matrix.os, 'windows') && steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        env: { CC: '${{ matrix.cc }}' }
+        run: bash player/thplay/build-ffmpeg.sh "$(cygpath -m "$RUNNER_TEMP/ff")"
+      - name: FFmpeg
+        if: "!startsWith(matrix.os, 'windows') && steps.cache.outputs.cache-hit != 'true'"
+        run: bash player/thplay/build-ffmpeg.sh "$RUNNER_TEMP/ff"
+
+      - name: Player (Windows)
+        if: startsWith(matrix.os, 'windows')
+        shell: msys2 {0}
+        run: |
+          export PKG_CONFIG_PATH="$(cygpath -m "$RUNNER_TEMP/ff")/lib/pkgconfig"
+          export LIBCLANG_PATH="$(cygpath -m "$MINGW_PREFIX/bin")"
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          cd player/thplay
+          cargo build --release --features static
+          cargo build --release --features static --example smoke
+          echo "--- what thplay.dll needs:"
+          objdump -p target/release/thplay.dll | grep "DLL Name" | tee deps.txt
+          if grep -iE "lib(gcc|winpthread|stdc|dav1d|av)|zlib|c\+\+" deps.txt; then echo "::error::thplay.dll needs a library Windows doesn't have"; exit 1; fi
+          ls -la target/release/thplay.dll
+      - name: Player
+        if: "!startsWith(matrix.os, 'windows')"
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/ff/lib/pkgconfig"
+          cd player/thplay
+          cargo build --release --features static
+          cargo build --release --features static --example smoke
+          if [ "$(uname)" = Darwin ]; then otool -L target/release/libthplay.dylib; else ldd target/release/libthplay.so; fi
+          ls -la target/release/${{ matrix.lib }}
+
+      - name: Play the files
+        shell: bash
+        run: |
+          cd player/thplay
+          s="$GITHUB_WORKSPACE/samples"
+          ./target/release/examples/smoke "$s/h264.mp4"
+          ./target/release/examples/smoke "$s/vp9.webm"
+          ./target/release/examples/smoke "$s/av1.mp4" "$s/opus.webm"
+      - name: Play over HTTP
+        if: "!startsWith(matrix.os, 'windows')"
+        run: |
+          cd "$GITHUB_WORKSPACE/samples" && (python3 -m http.server 8765 >/dev/null 2>&1 &) && sleep 2
+          cd "$GITHUB_WORKSPACE/player/thplay"
+          ./target/release/examples/smoke http://127.0.0.1:8765/h264.mp4
+          ./target/release/examples/smoke http://127.0.0.1:8765/av1.mp4 http://127.0.0.1:8765/opus.webm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thplay-${{ matrix.os }}
+          path: player/thplay/target/release/${{ matrix.lib }}

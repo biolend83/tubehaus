@@ -1,0 +1,254 @@
+//! The picture: decoding (on the graphics card where it can, the frames copied back, as mpv's auto-copy-safe;
+//! else on the processor, AV1 with dav1d), and scaling a frame into the app's memory as R, G, B and a spare byte.
+
+use crate::ff::{eagain, frame_secs, sys, Frame, Packet, Params, AVERROR_EOF};
+use crate::player::Session;
+use crate::queue::{Item, VFrame};
+use std::ffi::{c_int, c_void};
+use std::ptr::{null, null_mut};
+use std::sync::Arc;
+
+#[cfg(windows)]
+const HW: sys::AVHWDeviceType = sys::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA;
+#[cfg(target_os = "macos")]
+const HW: sys::AVHWDeviceType = sys::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
+#[cfg(not(any(windows, target_os = "macos")))]
+const HW: sys::AVHWDeviceType = sys::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE;
+
+const METHOD_HW_DEVICE_CTX: c_int = 1;
+const PIX_FMT_FLAG_HWACCEL: u64 = 1 << 3;
+
+unsafe extern "C" fn get_format(ctx: *mut sys::AVCodecContext, fmts: *const sys::AVPixelFormat) -> sys::AVPixelFormat {
+    let want = (*ctx).opaque as isize as i32;
+    let mut p = fmts;
+    let mut soft = sys::AVPixelFormat::AV_PIX_FMT_NONE;
+    while *p != sys::AVPixelFormat::AV_PIX_FMT_NONE {
+        if *p as i32 == want { return *p; }
+        let d = sys::av_pix_fmt_desc_get(*p);
+        if soft == sys::AVPixelFormat::AV_PIX_FMT_NONE && !d.is_null() && (*d).flags & PIX_FMT_FLAG_HWACCEL == 0 { soft = *p; }
+        p = p.add(1);
+    }
+    soft
+}
+
+struct Codec {
+    ctx: *mut sys::AVCodecContext,
+    /// the graphics card's pixel format, or -1 on the processor
+    hw_fmt: i32,
+}
+
+impl Drop for Codec {
+    fn drop(&mut self) { unsafe { sys::avcodec_free_context(&mut self.ctx) } }
+}
+
+unsafe fn open_codec(params: &Params, tb: sys::AVRational, hw: bool) -> Result<Codec, String> {
+    let id = (*params.0).codec_id;
+    let av1 = id == sys::AVCodecID::AV_CODEC_ID_AV1;
+    let mut codec: *const sys::AVCodec = null();
+    let mut hw_fmt = -1;
+    let mut dev: *mut sys::AVBufferRef = null_mut();
+    if hw && HW != sys::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE {
+        // AV1 on the card: FFmpeg's own AV1 decoder, which only decodes with one
+        let cand = if av1 { sys::avcodec_find_decoder_by_name(c"av1".as_ptr()) } else { sys::avcodec_find_decoder(id) };
+        if !cand.is_null() {
+            let mut i = 0;
+            loop {
+                let cfg = sys::avcodec_get_hw_config(cand, i);
+                if cfg.is_null() { break; }
+                if (*cfg).methods & METHOD_HW_DEVICE_CTX != 0 && (*cfg).device_type == HW { hw_fmt = (*cfg).pix_fmt as i32; break; }
+                i += 1;
+            }
+            if hw_fmt >= 0 && sys::av_hwdevice_ctx_create(&mut dev, HW, null(), null_mut(), 0) >= 0 { codec = cand; } else { hw_fmt = -1; }
+        }
+    }
+    if codec.is_null() {
+        codec = if av1 { sys::avcodec_find_decoder_by_name(c"libdav1d".as_ptr()) } else { null() };
+        if codec.is_null() { codec = sys::avcodec_find_decoder(id); }
+    }
+    if codec.is_null() { return Err("no decoder for this video".into()); }
+    let ctx = sys::avcodec_alloc_context3(codec);
+    let c = Codec { ctx, hw_fmt };
+    sys::avcodec_parameters_to_context(ctx, params.0);
+    (*ctx).pkt_timebase = tb;
+    if hw_fmt >= 0 {
+        (*ctx).hw_device_ctx = sys::av_buffer_ref(dev);
+        (*ctx).opaque = hw_fmt as isize as *mut c_void;
+        (*ctx).get_format = Some(get_format);
+        sys::av_buffer_unref(&mut dev);
+    } else {
+        (*ctx).thread_count = 0;
+    }
+    let r = sys::avcodec_open2(ctx, codec, null_mut());
+    if r < 0 { return Err(format!("decoder: {}", crate::ff::err_text(r))); }
+    Ok(c)
+}
+
+struct Dec {
+    params: Params,
+    tb: sys::AVRational,
+    codec: Codec,
+    /// on the graphics card and not one frame out yet: the packets so far, to give the processor if the card fails
+    unproven: bool,
+    replay: Vec<Packet>,
+    gen: u64,
+    skip: f64,
+    last: f64,
+}
+
+enum Out { Ok, Fail }
+
+impl Dec {
+    /// the processor instead of the card, from the packets since the start or the last seek
+    unsafe fn to_software(&mut self, s: &Session) -> bool {
+        let Ok(c) = open_codec(&self.params, self.tb, false) else { return false };
+        self.codec = c;
+        self.unproven = false;
+        for p in std::mem::take(&mut self.replay) {
+            if sys::avcodec_send_packet(self.codec.ctx, p.0) >= 0 { self.receive(s); }
+        }
+        true
+    }
+
+    unsafe fn send(&mut self, s: &Session, pkt: *const sys::AVPacket) {
+        if self.unproven && !pkt.is_null() {
+            if let Some(c) = (Packet(pkt as *mut _)).clone_ref_leak() { if self.replay.len() < 600 { self.replay.push(c); } }
+        }
+        let r = sys::avcodec_send_packet(self.codec.ctx, pkt);
+        if r < 0 && r != eagain() && r != AVERROR_EOF {
+            if self.unproven { self.to_software(s); }
+            return;
+        }
+        if let Out::Fail = self.receive(s) {
+            if self.unproven { self.to_software(s); }
+        }
+    }
+
+    unsafe fn receive(&mut self, s: &Session) -> Out {
+        loop {
+            let mut f = Frame::new();
+            let r = sys::avcodec_receive_frame(self.codec.ctx, f.0);
+            if r == eagain() || r == AVERROR_EOF { return Out::Ok; }
+            if r < 0 { return Out::Fail; }
+            if self.codec.hw_fmt >= 0 && (*f.0).format == self.codec.hw_fmt {
+                let sw = Frame::new();
+                if sys::av_hwframe_transfer_data(sw.0, f.0, 0) < 0 { return Out::Fail; }
+                sys::av_frame_copy_props(sw.0, f.0);
+                f = sw;
+            } else if self.codec.hw_fmt >= 0 && self.unproven && (*self.codec.ctx).codec_id == sys::AVCodecID::AV_CODEC_ID_AV1 {
+                // FFmpeg's AV1 decoder without the card gives nothing usable
+                return Out::Fail;
+            }
+            self.unproven = false;
+            self.replay.clear();
+            let dur = {
+                let fr = (*self.codec.ctx).framerate;
+                if fr.num > 0 && fr.den > 0 { fr.den as f64 / fr.num as f64 } else { 1.0 / 30.0 }
+            };
+            let pts = frame_secs(f.0, self.tb).unwrap_or(if self.last.is_finite() { self.last + dur } else { 0.0 });
+            self.last = pts;
+            // a precise seek: the frames between the key frame and the place asked for are decoded, not shown
+            if pts + dur * 0.5 < self.skip { continue; }
+            // far behind (a slow processor at a high speed): dropped here, before it is ever scaled
+            if s.clock_running() && s.frames.len() > 0 && pts < s.clock_now() - 0.25 { continue; }
+            let gen = self.gen;
+            if !s.frames.push(VFrame { f, pts, gen }, &|| s.aborted() || s.gen() != gen) { return Out::Ok; }
+            s.wake();
+        }
+    }
+}
+
+trait LeakClone { unsafe fn clone_ref_leak(self) -> Option<Packet>; }
+impl LeakClone for Packet {
+    /// a new reference to a packet we don't own (the wrapper is forgotten, not freed)
+    unsafe fn clone_ref_leak(self) -> Option<Packet> {
+        let c = self.clone_ref();
+        std::mem::forget(self);
+        c
+    }
+}
+
+/// decodes the packets in the session's video queue until it stops
+pub fn video_loop(s: Arc<Session>, params: Params, tb: sys::AVRational, hw: bool, gen: u64, skip: f64) {
+    let codec = match unsafe { open_codec(&params, tb, hw) }.or_else(|_| unsafe { open_codec(&params, tb, false) }) {
+        Ok(c) => c,
+        Err(e) => { s.fail(&e); return; }
+    };
+    let unproven = codec.hw_fmt >= 0;
+    let mut d = Dec { params, tb, codec, unproven, replay: Vec::new(), gen, skip, last: f64::NAN };
+    while let Some(it) = s.vq.pop() {
+        match it {
+            Item::Pkt(p, ..) => unsafe { d.send(&s, p.0) },
+            Item::Flush(g, t) => unsafe {
+                sys::avcodec_flush_buffers(d.codec.ctx);
+                d.gen = g;
+                d.skip = t;
+                d.last = f64::NAN;
+                d.replay.clear();
+            },
+            Item::Eof => unsafe {
+                d.send(&s, null());
+                // the decoder can take packets again after the end only once it is flushed
+                sys::avcodec_flush_buffers(d.codec.ctx);
+                s.video_done(d.gen);
+            },
+        }
+        if s.aborted() { break; }
+    }
+}
+
+// ------------------------------------------------------------------ into the app's memory
+
+pub struct Scaler {
+    ctx: *mut sys::SwsContext,
+    key: [i32; 8],
+}
+unsafe impl Send for Scaler {}
+
+const SWS_FAST_BILINEAR: c_int = 1;
+const SWS_BICUBIC: c_int = 4;
+
+impl Scaler {
+    pub fn new() -> Self { Scaler { ctx: null_mut(), key: [0; 8] } }
+
+    /// [f] scaled to [w]x[h] into [dst] (R G B x per pixel, [stride] bytes a row); [fast]: the quickest scaler
+    pub unsafe fn scale(&mut self, f: *const sys::AVFrame, dst: *mut u8, w: i32, h: i32, stride: i32, fast: bool) -> bool {
+        let (fw, fh, fmt) = ((*f).width, (*f).height, (*f).format);
+        if fw <= 0 || fh <= 0 || w <= 0 || h <= 0 || fmt < 0 { return false; }
+        let flags = if fast { SWS_FAST_BILINEAR } else { SWS_BICUBIC };
+        let src_fmt: sys::AVPixelFormat = std::mem::transmute(fmt);
+        self.ctx = sys::sws_getCachedContext(self.ctx, fw, fh, src_fmt, w, h, sys::AVPixelFormat::AV_PIX_FMT_RGB0, flags, null_mut(), null_mut(), null());
+        if self.ctx.is_null() { return false; }
+        // the video's colours: BT.709 for HD unless it says otherwise (swscale assumes the old SD ones)
+        let cs = match (*f).colorspace as i32 {
+            1 => 1,
+            5 | 6 => 5,
+            7 => 7,
+            9 | 10 => 9,
+            _ => if fh >= 720 { 1 } else { 5 },
+        };
+        let full = ((*f).color_range as i32 == 2) as i32;
+        let key = [fw, fh, fmt, w, h, flags, cs, full];
+        if key != self.key {
+            let coef = sys::sws_getCoefficients(cs);
+            sys::sws_setColorspaceDetails(self.ctx, coef, full, coef, 1, 0, 1 << 16, 1 << 16);
+            self.key = key;
+        }
+        let planes = [dst, null_mut(), null_mut(), null_mut()];
+        let lines = [stride, 0, 0, 0];
+        sys::sws_scale(self.ctx, (*f).data.as_ptr() as *const *const u8, (*f).linesize.as_ptr(), 0, fh, planes.as_ptr(), lines.as_ptr()) > 0
+    }
+}
+
+impl Drop for Scaler {
+    fn drop(&mut self) { unsafe { sys::sws_freeContext(self.ctx) } }
+}
+
+/// the frame's shape on screen (width / height, with its pixel shape)
+pub fn display_aspect(f: *const sys::AVFrame) -> f32 {
+    unsafe {
+        let (w, h) = ((*f).width as f32, (*f).height as f32);
+        let sar = (*f).sample_aspect_ratio;
+        let s = if sar.num > 0 && sar.den > 0 { sar.num as f32 / sar.den as f32 } else { 1.0 };
+        if h > 0.0 { w * s / h } else { 16.0 / 9.0 }
+    }
+}

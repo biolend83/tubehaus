@@ -1,0 +1,32 @@
+[package]
+name = "thplay"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "TubeHaus's own video player: YouTube's separate picture and sound played together, drawn into the app's memory"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["ffmpeg"]
+# the decoding half (FFmpeg); without it only the sound effects build, for their tests on a machine without FFmpeg
+ffmpeg = ["dep:ffmpeg-sys-next", "dep:cpal", "dep:ureq"]
+# FFmpeg linked into the library (the release builds)
+static = ["ffmpeg-sys-next/static"]
+
+[dependencies]
+ffmpeg-sys-next = { version = "7.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"], optional = true }
+cpal = { version = "0.15", optional = true }
+ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[[example]]
+name = "smoke"
+required-features = ["ffmpeg"]
