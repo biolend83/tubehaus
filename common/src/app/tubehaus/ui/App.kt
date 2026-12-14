@@ -113,7 +113,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.tubehaus.engine.InnerTube
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
@@ -128,10 +127,8 @@ val LocalMid = compositionLocalOf { false }
 fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
     val lang = settings.lang.ifEmpty { "en" }
-    L.lang = lang
+    app.useLanguage(settings)
     Sym.apple = app.platform.name == "ios"
-    InnerTube.hl = if (lang == "zh") "zh-CN" else lang
-    InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     // Hide AI-made channels: AiSList's lists, from the kept copy, fetched again once a day
     LaunchedEffect(settings.aiSlop) {
