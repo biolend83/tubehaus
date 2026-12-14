@@ -812,7 +812,7 @@ object Transfer {
             // (the next export of the same list, #497) gets the videos it didn't have, as on the server
             val pls = l.playlists.toMutableMap()
             val byTitle = LinkedHashMap<String, String>()
-            pls.forEach { (k, v) -> byTitle.putIfAbsent(v.title.ifEmpty { "Imported" }, k) }
+            pls.forEach { (k, v) -> byTitle.getOrPut(v.title.ifEmpty { "Imported" }) { k } }
             for ((title0, items0) in p.playlists) {
                 val items = items0.distinctBy { it.id }
                 if (items.isEmpty()) continue
