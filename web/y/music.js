@@ -345,7 +345,7 @@ async function fillIn(list, songs, find) {
     if (songs[k]) continue;
     const s = await find(list[k]);
     if (MP.queue !== q) return;   // another list since, or shuffled
-    if (!s) continue;
+    if (!s || songs.some((x) => x?.id === s.id)) continue;   // not found, or named twice
     songs[k] = s;
     const at = q.findIndex((x) => x.id === s.id);
     if (at >= 0 && !(q[at].auto && at > MP.i)) continue;   // there already
