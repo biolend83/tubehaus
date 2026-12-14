@@ -167,6 +167,8 @@ private var picks: List<Song> = emptyList()
 /** the last search's results, kept while you go into an album and come back */
 private var lastTerm = ""
 private var lastResults: MusicResults? = null
+/** another person uses the app now */
+internal fun forgetMusicSearch() { lastTerm = ""; lastResults = null }
 
 /**
  * The music tab: a search over songs, artists and albums; what you played and opened.

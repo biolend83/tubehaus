@@ -11,10 +11,14 @@ import androidx.compose.ui.Modifier
 import app.tubehaus.data.Store
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Stream
+import app.tubehaus.engine.Video
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -77,6 +81,46 @@ class PersonSwitchTest {
             } finally { scene.close(); app.scope.cancel() }
         } }
         return out!!.getOrThrow()
+    }
+
+    /** Home, the pages left and the searches were the last person's, whose PIN keeps them from others */
+    @Test fun nothingOfTheLastPersonIsLeftToSee() = SwingUtilities.invokeAndWait {
+        val app = tmp.newFolder().let { AppState(Computer(it), Store(it.toOkioPath())) }
+        try {
+            val v = Video("aaaaaaaaaaa", "Seen by the first")
+            val second = app.store.addPerson("Second")
+            runBlocking { app.saveHomeSnap(listOf(v)) }
+            HomeCache.items.add(v); HomeCache.at = 1; TvHomeCache.rec.add(v); TvHomeCache.at = 1
+            app.ahead.add(Screen.Search("first")); app.keptPages["first"] = v; app.channelTabs["first"] = "videos"; app.discover = true
+            val built = app.reload.value
+            assertTrue(app.switchPerson(second))
+            assertEquals(0, HomeCache.items.size + TvHomeCache.rec.size + app.ahead.size + app.keptPages.size + app.channelTabs.size)
+            assertEquals(0L to 0L, HomeCache.at to TvHomeCache.at)
+            assertFalse(app.discover)
+            assertTrue("the page open stays as it was", app.reload.value > built)
+            // the Home kept on disk is shown to the one it was made for
+            assertEquals(emptyList<Video>(), runBlocking { app.readHomeSnap() })
+            app.switchPerson("")
+            assertEquals(listOf(v.id), runBlocking { app.readHomeSnap() }.map { it.id })
+            // one kept before it said whose it is: anyone's, so nobody's
+            okio.FileSystem.SYSTEM.write(app.platform.cacheDir / "home.json") { writeUtf8("""{"videos":[{"id":"${v.id}"}]}""") }
+            assertEquals(emptyList<Video>(), runBlocking { app.readHomeSnap() })
+        } finally { app.scope.cancel(); forgetHome(); forgetTvHome() }
+    }
+
+    /** leaving the bell's page marks it read: for whoever had it open, not for the next person */
+    @Test fun theNextPersonsBellIsNotRead() = SwingUtilities.invokeAndWait {
+        for (switch in listOf(false, true)) {
+            val app = tmp.newFolder().let { AppState(Computer(it), Store(it.toOkioPath())) }
+            val second = app.store.addPerson("Second")
+            val scene = ImageComposeScene(400, 300)
+            try {
+                scene.setContent { NotificationsScreen(app) }
+                scene.render()
+                if (switch) app.switchPerson(second)
+            } finally { scene.close(); app.scope.cancel() }
+            assertEquals(!switch, app.store.settings.value.notifSeen > 0)
+        }
     }
 
     /** a video playing in another window would go into the next person's history */

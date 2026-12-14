@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 
 /** a video's conversations with the AI, kept while the app runs: going back to the transcript and returning keeps it */
 private val talks = HashMap<String, MutableList<AiAssist.Turn>>()
+/** another person uses the app now: what was asked stays with the one who asked */
+internal fun forgetTalks() = talks.clear()
 
 /**
  * Ask AI (#314): questions about the video, answered by the user's own AI from the transcript ([lines]).

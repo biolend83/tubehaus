@@ -423,9 +423,24 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             return false
         }
         sync.personChanged()
-        for (w in windows) { w.tabPages.clear(); w.stack.clear(); w.stack.add(homeRoot) }
+        forgetHome(); forgetTvHome(); forgetMusicSearch(); forgetTalks()
+        for (w in windows) w.startOver()
         sync.refreshSoon()
         return true
+    }
+
+    /** for someone else: nothing of what the last person opened, searched or was shown is left in this window */
+    private fun startOver() {
+        // "Undo" would put it into the next person's library
+        toastJob?.cancel()
+        tabPages.clear(); ahead.clear(); channelTabs.clear(); searchMemos.clear(); keptPages.clear()
+        searchAgain = null; shortFirst = null; channelShorts = emptyList(); shortsNext = emptyList()
+        feed.startOver(); rec.startOver()
+        discover = store.settings.value.homeStart == 1
+        newToYou = store.settings.value.homeStart == 2
+        stack.clear(); stack.add(homeRoot)
+        // the page may be the same one: built again all the same
+        reload.value++
     }
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
