@@ -156,7 +156,7 @@ export class Player {
     this.mode = "default";   // default | theater | mini
     this.statsOn = false;
     this.musicOn = false;    // the music played last (music.js): the media keys and the lock screen are its
-    this.yielded = false;    // a song was chosen since this video was opened: it doesn't start by itself, not after a reload either
+    this.yielded = false;    // a song was chosen since this video was opened: it doesn't start by itself, not after a reload either, and its list doesn't go on
     this.skipped = new Set();
     this.badCodec = new Set();   // codecs that dropped frames on this device
     this.smooth = new Map();     // track id -> score for decoding smoothly

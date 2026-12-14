@@ -201,14 +201,13 @@ async function start(i, { at = 0 } = {}) {
   FX.inNext = !!FX.fade && !at;
   snd.fade(FX.inNext ? 0 : 1);
   if (player.video && !player.video.paused) player.video.pause();
-  if (player.ended) player.hideEnd();   // its countdown to the next video, which would stop the music
   show();
   paint();
   take(true);
   const r = await within(songOf(s), 4000);
   if (my !== seq) return;
   if (swapTo(s, r)) {
-    s = MP.queue[i] = { ...r, mv: s.id, auto: s.auto };
+    s = MP.queue[MP.i] = { ...r, mv: s.id, auto: s.auto };   // MP.i: fillIn may have moved it since
     if (MP.orig) MP.orig = MP.orig.map((x) => (x.id === s.mv ? s : x));
     at = 0;
     paint();
@@ -253,18 +252,24 @@ async function extend() {
     if (add.length) { MP.queue.push(...add); if (MP.orig) MP.orig.push(...add); paintQueue(); }
   } catch { MP.radioFor = ""; }
 }
+// the listener chose music: a video still loading stays paused, the countdown to the next one stops, and a song still
+// being looked up (playVideoMusic) is dropped
+const chose = () => { picked++; player.yielded = true; if (player.ended) player.hideEnd(); };
 function next(auto = false) {
+  const go = (i) => { if (!auto) chose(); return start(i); };
   if (auto && FX.sleepEnd) { sleepNow(); return; }
   if (auto && MP.repeat === "one") { audio.currentTime = 0; audio.play().catch(() => { }); return; }
-  if (MP.i + 1 < MP.queue.length) return start(MP.i + 1);
-  if (MP.repeat === "all" && MP.queue.length) return start(0);
+  if (MP.i + 1 < MP.queue.length) return go(MP.i + 1);
+  if (MP.repeat === "all" && MP.queue.length) return go(0);
   if (auto) paint();
 }
 function prev() {
-  if (audio.currentTime > 3 || MP.i <= 0) { audio.currentTime = 0; return; }
+  const back = audio.currentTime > 3 || MP.i <= 0;
+  if (!back || !audio.paused) chose();
+  if (back) { audio.currentTime = 0; return; }
   start(MP.i - 1);
 }
-const toggle = () => { if (!cur()) return; if (audio.paused) { if (player.video && !player.video.paused) player.video.pause(); audio.play().catch(() => { }); } else audio.pause(); };
+const toggle = () => { if (!cur()) return; if (audio.paused) { chose(); if (player.video && !player.video.paused) player.video.pause(); audio.play().catch(() => { }); } else audio.pause(); };
 function shuffleArr(a) { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; }
 function setShuffle(on) {
   const c = cur();
@@ -297,7 +302,7 @@ export function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
   MP.shuffle = false;
   MP.radioFor = "";
   MP.from = from;
-  player.yielded = true;
+  chose();
   MP.i = shuffle ? Math.floor(Math.random() * songs.length) : Math.max(0, Math.min(i, songs.length - 1));
   if (shuffle) setShuffle(true);
   start(MP.i);
@@ -313,19 +318,44 @@ let picked = 0;
     own is mostly v itself, a music video: its recording, as songOf finds it, else v's own sound. Not v either (a vlog):
     the search, for the listener to choose */
 export async function playVideoMusic(list, i, v) {
-  const my = ++picked, at = location.href, m = list[i];
+  const was = mine && player.yielded;   // an earlier song plays already: its claim stays when this one isn't found
+  chose();
+  const my = picked, at = location.href, m = list[i];
+  const norm = (x) => x.toLowerCase().replace(/\(.*?\)|[^\p{L}\p{N}]/gu, "");
+  const self = list.length === 1 && norm(m.song) && norm(v.title).includes(norm(m.song));
   const song = (x, id) => ({ id, title: x.song, artist: x.artist, album: x.album, art: x.cover, mv: id });   // mv: the right one already, songOf needn't look
+  // its recording, which is no longer than v only when v is that song
+  const find = (x) => get("song", { v: v.id, title: x.song, artist: x.artist, len: (self && v.len) || 0 }, 21600000).then((d) => (d?.song?.id ? d.song : null), () => null);
   const songs = list.map((x) => (x.videoId ? song(x, x.videoId) : null));
   if (!songs[i]) {
-    const d = await within(get("song", { v: v.id, title: m.song, artist: m.artist, len: v.len || 0 }, 21600000).catch(() => null), 4000);
-    if (my !== picked || at !== location.href) return;
-    const norm = (x) => x.toLowerCase().replace(/\(.*?\)|[^\p{L}\p{N}]/gu, "");
-    if (d?.song?.id) songs[i] = d.song;
-    else if (list.length === 1 && norm(m.song) && norm(v.title).includes(norm(m.song))) songs[i] = { ...song(m, v.id), len: v.len };
-    else return navigate(`/feed/music/search?q=${encodeURIComponent(`${m.song} ${m.artist}`.trim())}`);
+    songs[i] = await within(find(m), 4000);
+    if (my !== picked) return;                                                  // something else was played since
+    if (at !== location.href) { player.yielded &&= was; return; }               // another video has cleared it
+    if (!songs[i] && self) songs[i] = { ...song(m, v.id), len: v.len };
+    if (!songs[i]) { player.yielded = was; return navigate(`/feed/music/search?q=${encodeURIComponent(`${m.song} ${m.artist}`.trim())}`); }
   }
   const play = songs.filter(Boolean);
   playList(play, play.indexOf(songs[i]), { from: v.title });
+  fillIn(list, songs, find);
+}
+// the video's other songs without a video of their own: looked up one by one while the first plays, each to its place
+async function fillIn(list, songs, find) {
+  const q = MP.queue;
+  for (let k = 0; k < list.length; k++) {
+    if (songs[k]) continue;
+    const s = await find(list[k]);
+    if (MP.queue !== q) return;   // another list since, or shuffled
+    if (!s) continue;
+    songs[k] = s;
+    const at = q.findIndex((x) => x.id === s.id);
+    if (at >= 0 && !(q[at].auto && at > MP.i)) continue;   // there already
+    if (at >= 0) q.splice(at, 1);                          // further on, among the songs like these
+    const before = songs.slice(0, k).filter(Boolean).pop();
+    const n = before ? q.findIndex((x) => x.id === before.id) + 1 : 0;
+    q.splice(n, 0, slim(s));
+    if (n <= MP.i) MP.i++;
+    paintQueue();
+  }
 }
 async function playMix(list, opts = {}) {
   try {
@@ -353,6 +383,7 @@ function stop() {
   audio.pause();
   dropEngine().then(() => { if (!cur()) { audio.removeAttribute("src"); audio.load(); } });
   MP.queue = []; MP.i = -1; MP.orig = null; MP.shuffle = false;
+  picked++;   // a song still being looked up (playVideoMusic) doesn't bring it back
   closeFull();
   $("#mbar")?.setAttribute("hidden", "");
   document.body.classList.remove("has-mbar");
@@ -369,8 +400,8 @@ function take(on) {
   document.body.classList.toggle("mbar-on", on);
   if (on) { lastPos = -9; session(); } else player.mediaSession();
 }
-audio.addEventListener("play", () => { if (!mine) { player.yielded = true; take(true); } });
-if (player.video) player.video.addEventListener("play", () => { player.yielded = false; if (!audio.paused) audio.pause(); if (mine) take(false); });
+audio.addEventListener("play", () => { if (!mine) take(true); });
+if (player.video) player.video.addEventListener("play", () => { picked++; player.yielded = false; if (!audio.paused) audio.pause(); if (mine) take(false); });
 
 // lock screen / headphone buttons
 function session() {
@@ -465,7 +496,7 @@ function build() {
     const t = e.target.closest("[data-tab]");
     if (t) return setTab(t.dataset.tab, true);
     const q = e.target.closest(".mf-queue .m-row");
-    if (q && !e.target.closest("[data-mmore]")) { const k = +q.dataset.k; if (k === MP.i) toggle(); else start(k); return; }
+    if (q && !e.target.closest("[data-mmore]")) { const k = +q.dataset.k; if (k === MP.i) toggle(); else { chose(); start(k); } return; }
     const ly = e.target.closest(".ly-line[data-ms]");
     if (ly && MP.lyrics?.synced && MP.lySync) { setLyOff(Math.round(audio.currentTime * 1000) - +ly.dataset.ms, true); return; }
     if (ly && MP.lyrics?.synced) { audio.currentTime = Math.max(0, (+ly.dataset.ms + lyOff()) / 1000 + 0.01); if (audio.paused) toggle(); return; }

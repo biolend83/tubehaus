@@ -141,7 +141,7 @@ player.on.ended = () => {
     return;
   }
   const n = nextItem();
-  if (!n) return;
+  if (!n || player.yielded) return;   // yielded: a song from under the video is being looked up
   const inList = !!W.pl || (queue.get().length && queue.get().some((x) => x.id === W.id));
   if (inList) return goWatch(n.href);               // in a playlist: just the next item
   if (!settings.autoplay) return;
@@ -379,7 +379,7 @@ export async function watch(page, m, alive) {
         const was = W.plIndex, waited = W.plWait;
         W.plWait = false;
         place();
-        if (W.plEnded === id && player.ended) {   // it ended while its place wasn't known (and wasn't replayed since): on to the next
+        if (W.plEnded === id && player.ended && !player.yielded) {   // it ended while its place wasn't known (and wasn't replayed since): on to the next
           const n = nextItem();
           if (n) { W.plEnded = null; return goWatch(n.href); }
         }
@@ -534,6 +534,7 @@ function renderInfo(page, info) {
     if (s) { e.preventDefault(); player.seek(+s.dataset.seek); scrollTo({ top: 0, behavior: "smooth" }); return; }
     const song = e.target.closest("[data-song]");
     if (song) {
+      player.hideEnd();   // its countdown to the next video
       song.disabled = true;   // a song without a video of its own is looked up first
       import("./music.js").then((m) => m.playVideoMusic(info.music, +song.dataset.song, v)).catch(() => { }).then(() => { song.disabled = false; });
       return;
@@ -656,7 +657,7 @@ addEventListener("queuechange", () => {
 // a page more of the playing list, loaded here or as the playlist page is scrolled: on to the next one when this one
 // ended waiting for it (player.on.ended)
 addEventListener("plmore", (e) => {
-  if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended) return;
+  if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended || player.yielded) return;
   const n = nextItem();
   if (n) { W.plEnded = null; goWatch(n.href); }
 });
