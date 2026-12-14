@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.10.0 — 2026-12-14
+
+### Added
+- **Web:** Hide comments, and choose per SponsorBlock category: skip by itself, show a button, or don't show (#460)
+- **Web Subscriptions:** an Ungrouped tab with the channels in no group (#468)
+- **Web Shorts:** the next Short starts loading while this one plays (#459)
+- **Music:** `HT_MUSIC_LIKES_MAX` for more than 5,000 liked songs; music playlists made in the apps show in the web's Music tab (#463)
+- **`HT_AUTO_SAVE=1`** keeps new videos of your subscriptions on the server, removed after a week (#496)
+- **Docker:** `TUBEHAUS_TRUSTED_PROXIES`, so visitors keep their own address behind another reverse proxy (#494)
+- **Import:** a plain list of video links becomes a playlist named after the file (#492, #493); a video is kept once per playlist, and a playlist with the same name gets the new videos (#499, #497)
+- **Live chat** and chat replay on the web; removed videos stop early; Shorts views
+
+### Fixed
+- **A video paused for hours** (its stream address expired) plays again on resume instead of being moved to SABR; a failed watch page waits 30 s before it is asked again (#513)
+- **Live captions** keep the spoken text between sound tags (#515)
+- **Web TV:** Back on the first screen closes the app on Tizen again (#510)
+- **Live on iPhone, iPad, Apple TV and Safari:** Apple's player gets the live window without the hour of history it couldn't follow (#466)
+- **The server reports its real version**, and the image takes the release's number (#507)
+- **Web import:** picking the same file again imports it again (#501); bare video IDs get their titles (#500)
+- **Subtitle translation** uses the track's own language and keeps chunk addresses short (#504)
+- **Lighter:** API answers kept as bytes in at most 64 MB (#485); later playlist pages reuse page 1's header (#486); cache sizes counted per entry (#488); lyrics kept per title, artist and length (#489)
+- **SABR:** one player request instead of the watch page, the token from the first request, a new visitor identity when streams are cut off; server saves get a new address on 403
+
 ## v2.9.0 — 2026-12-12
 
 ### Added
