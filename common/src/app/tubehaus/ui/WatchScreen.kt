@@ -159,7 +159,11 @@ fun WatchScreen(app: AppState) {
                     val cp = if (deskComments && (!focus || commentsShown)) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
                     // a scroll bar on each of the two columns (#371)
                     val mainList = androidx.compose.foundation.lazy.rememberLazyListState()
-                    LazyColumn(Modifier.weight(1f).let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
+                    // a window wider than the video can be tall: the column no wider than the video, beside up next, so
+                    // the video, its details and the comments line up instead of the video leaving a gap (#508)
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopEnd) {
+                    LazyColumn((if (theater) Modifier.fillMaxWidth() else Modifier.widthIn(max = tallest * ratio + 40.dp).fillMaxWidth())
+                        .let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
                         contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
                         // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
                         // with the player's buttons below the bottom edge (#327)
@@ -194,6 +198,7 @@ fun WatchScreen(app: AppState) {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 val tabs = buildList {

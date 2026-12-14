@@ -99,6 +99,14 @@ data class SavedVideo(
 @Serializable
 data class OfflineIndex(val items: Map<String, SavedVideo> = emptyMap())
 
+/** a download not finished yet, kept so it starts again after the app was closed (discussion #455) */
+@Serializable
+data class QueuedDownload(val v: app.tubehaus.data.Meta, val height: Int, val track: String? = null, val audioOnly: Boolean = false,
+                          val h264: Boolean = false, val kbps: Int = 0)
+
+@Serializable
+data class DownloadQueue(val items: Map<String, QueuedDownload> = emptyMap())
+
 /** "123 MB", "1.4 GB" */
 fun sizeText(bytes: Long): String = when {
     bytes >= 1L shl 30 -> oneDecimal(bytes / (1024.0 * 1024 * 1024)) + " GB"
