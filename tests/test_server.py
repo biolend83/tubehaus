@@ -3219,7 +3219,8 @@ class Invites(unittest.TestCase):
                 self.assertEqual(sorted(ts.jload(ts.USERS, {})), self.accounts(mode))
                 self.assertEqual(self.pending(), [])
                 self.assertEqual(self.states(), [("ok", 0, 1)])
-                self.assertEqual(os.stat(ts.INVITES).st_mode & 0o777, 0o600)
+                if os.name == "posix":
+                    self.assertEqual(os.stat(ts.INVITES).st_mode & 0o777, 0o600)
                 self.no_secrets_logged(code, "kid_one")
                 self.assertEqual(self.new(mode, "kid_two", code), "ok")
                 self.assertEqual(self.new(mode, "kid_three", code), "invite")
