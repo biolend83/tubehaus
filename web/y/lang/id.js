@@ -528,6 +528,7 @@ export default {
  "채널로 이동": "Buka channel",
  "채널을 찾을 수 없어요": "Channel tidak ditemukan",
  "챕터": "Bab",
+ "이 동영상의 음악": "Musik di video ini",
  "처음 / 끝으로": "Ke awal / akhir",
  "최고 화질 (기본)": "Kualitas terbaik (default)",
  "최근에 업로드된 동영상": "Baru diupload",

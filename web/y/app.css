@@ -310,6 +310,8 @@ body[data-route="watch"] #mguide { display: none; }
 .chap-row { display: flex; gap: 8px; overflow-x: auto; }
 .chap-row button { flex: none; width: 180px; text-align: start; padding: 8px; background: var(--chip); border-radius: 4px; display: flex; flex-direction: column; gap: 4px; }
 .chap-row .ct { color: var(--blue); font-size: 12px; }
+.w-dmusic .chap-row button { width: 240px; flex-direction: row; align-items: center; gap: 10px; }
+.w-dmusic .chap-row button:disabled { opacity: .6; }
 .w-dbtns { margin-top: 12px; }
 .w-related { margin-top: 0; }
 .rel-auto { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 16px; }
@@ -1360,8 +1362,8 @@ a.m-by:hover { text-decoration: underline; }
 body.has-mbar { padding-bottom: 84px; }
 body.has-mbar #mini { bottom: 90px; }
 body.has-mbar #toast { bottom: 96px; }
-body[data-route="watch"] #mbar, body[data-route="shorts"] #mbar { display: none; }
-body.has-mbar[data-route="watch"], body.has-mbar[data-route="shorts"] { padding-bottom: 0; }
+body[data-route="watch"]:not(.mbar-on) #mbar, html.tv body[data-route="watch"] #mbar, body[data-route="shorts"] #mbar { display: none; }
+body.has-mbar[data-route="watch"]:not(.mbar-on), html.tv body.has-mbar[data-route="watch"], body.has-mbar[data-route="shorts"] { padding-bottom: 0; }
 html.mfull-open, html.mfull-open body { overflow: hidden; }
 
 /* the full player */

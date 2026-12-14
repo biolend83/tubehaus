@@ -528,6 +528,7 @@ export default {
  "채널로 이동": "Vai al canale",
  "채널을 찾을 수 없어요": "Canale non trovato",
  "챕터": "Capitoli",
+ "이 동영상의 음악": "Musica in questo video",
  "처음 / 끝으로": "All'inizio / alla fine",
  "최고 화질 (기본)": "Qualità migliore (predefinita)",
  "최근에 업로드된 동영상": "Caricati di recente",

@@ -144,11 +144,11 @@ async function direct(s, at = 0) {
   if (cur() !== s) return;
   audio.src = `/latest_version?id=${encodeURIComponent(s.id)}&itag=140&local=true`;
   if (at) audio.addEventListener("loadedmetadata", () => { audio.currentTime = at; }, { once: true });
-  audio.play().catch(() => { });
+  if (mine) audio.play().catch(() => { });
 }
 function failed(s) {
   toast($t("이 곡은 재생할 수 없어요"));
-  if (MP.i + 1 < MP.queue.length) setTimeout(() => { if (cur() === s) start(MP.i + 1); }, 1200);
+  if (MP.i + 1 < MP.queue.length) setTimeout(() => { if (cur() === s && mine) start(MP.i + 1); }, 1200);
 }
 
 // Shaka lets go of the <audio> element (it would keep its own MediaSource on it)
@@ -186,6 +186,9 @@ const within = (p, ms) => Promise.race([p, new Promise((ok) => setTimeout(() => 
 // the same sound already (a few seconds of rounding): keep what was chosen
 const swapTo = (s, r) => r && r.id !== s.id && !(s.len && r.len && Math.abs(s.len - r.len) <= 2);
 
+// "Music in this video" doesn't say how long a song is: its own answer does
+const lenOf = (s) => (s.len ? Promise.resolve() : videoInfoFast(s.id).then((d) => { if (!s.len) s.len = d?.lengthSeconds || 0; }, () => { }));
+
 async function start(i, { at = 0 } = {}) {
   let s = MP.queue[i];
   if (!s) return;
@@ -198,9 +201,10 @@ async function start(i, { at = 0 } = {}) {
   FX.inNext = !!FX.fade && !at;
   snd.fade(FX.inNext ? 0 : 1);
   if (player.video && !player.video.paused) player.video.pause();
+  if (player.ended) player.hideEnd();   // its countdown to the next video, which would stop the music
   show();
   paint();
-  session();
+  take(true);
   const r = await within(songOf(s), 4000);
   if (my !== seq) return;
   if (swapTo(s, r)) {
@@ -219,6 +223,7 @@ async function start(i, { at = 0 } = {}) {
     const id = s.id;
     videoInfoFast(id).then((d) => { if (cur()?.id === id && d && !d.error) snd.level(d.loudnessDb); }, () => { });
   }
+  lenOf(s);
   // iPhone and iPad: the plain file. Their MediaSource stops taking pieces when the screen is off or the app is
   // in the background, and then the song never ends: no next song, and the time runs on past its length in silence
   const plain = APPLE_TOUCH || !(window.MediaSource || window.ManagedMediaSource);
@@ -229,7 +234,7 @@ async function start(i, { at = 0 } = {}) {
     await sp.load(`/api/manifest/dash/id/${encodeURIComponent(s.id)}?local=true`, at || 0);
     if (my !== seq) return;
     MP.loaded = s.id;
-    audio.play().catch(() => { });
+    if (mine) audio.play().catch(() => { });   // not when the video was started meanwhile
   } catch (e) {
     if (my !== seq || e?.code === 7000) return;
     direct(s, at);
@@ -287,11 +292,12 @@ function setRepeat() {
 export function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
   songs = (songs || []).filter((s) => s && s.id);
   if (!songs.length) return;
-  MP.queue = songs.map(slim);
+  MP.queue = songs.map((s) => (s.mv ? { ...slim(s), mv: s.mv } : slim(s)));
   MP.orig = null;
   MP.shuffle = false;
   MP.radioFor = "";
   MP.from = from;
+  player.yielded = true;
   MP.i = shuffle ? Math.floor(Math.random() * songs.length) : Math.max(0, Math.min(i, songs.length - 1));
   if (shuffle) setShuffle(true);
   start(MP.i);
@@ -301,6 +307,25 @@ export async function playRadio(s, from = "") {
   playList([s], 0, { from: from || $t("{0} 라디오", s.title) });
   MP.radioFor = "";
   extend();
+}
+let picked = 0;
+/** "Music in this video" (the songs YouTube names for video v): song i, then the others. A song without a video of its
+    own is mostly v itself, a music video: its recording, as songOf finds it, else v's own sound. Not v either (a vlog):
+    the search, for the listener to choose */
+export async function playVideoMusic(list, i, v) {
+  const my = ++picked, at = location.href, m = list[i];
+  const song = (x, id) => ({ id, title: x.song, artist: x.artist, album: x.album, art: x.cover, mv: id });   // mv: the right one already, songOf needn't look
+  const songs = list.map((x) => (x.videoId ? song(x, x.videoId) : null));
+  if (!songs[i]) {
+    const d = await within(get("song", { v: v.id, title: m.song, artist: m.artist, len: v.len || 0 }, 21600000).catch(() => null), 4000);
+    if (my !== picked || at !== location.href) return;
+    const norm = (x) => x.toLowerCase().replace(/\(.*?\)|[^\p{L}\p{N}]/gu, "");
+    if (d?.song?.id) songs[i] = d.song;
+    else if (list.length === 1 && norm(m.song) && norm(v.title).includes(norm(m.song))) songs[i] = { ...song(m, v.id), len: v.len };
+    else return navigate(`/feed/music/search?q=${encodeURIComponent(`${m.song} ${m.artist}`.trim())}`);
+  }
+  const play = songs.filter(Boolean);
+  playList(play, play.indexOf(songs[i]), { from: v.title });
 }
 async function playMix(list, opts = {}) {
   try {
@@ -331,11 +356,21 @@ function stop() {
   closeFull();
   $("#mbar")?.setAttribute("hidden", "");
   document.body.classList.remove("has-mbar");
+  if (!mine) return;
   if (navigator.mediaSession) navigator.mediaSession.metadata = null;
+  take(false);
 }
 
-// a video starting stops the music, and the other way round (start() pauses the video)
-if (player.video) player.video.addEventListener("play", () => { if (!audio.paused) audio.pause(); });
+// a video starting stops the music, and the other way round (start() pauses the video). The one that played last has
+// the media keys, and on a video's page the bar is there only while that is the music
+let mine = false;
+function take(on) {
+  mine = player.musicOn = on;
+  document.body.classList.toggle("mbar-on", on);
+  if (on) { lastPos = -9; session(); } else player.mediaSession();
+}
+audio.addEventListener("play", () => { if (!mine) { player.yielded = true; take(true); } });
+if (player.video) player.video.addEventListener("play", () => { player.yielded = false; if (!audio.paused) audio.pause(); if (mine) take(false); });
 
 // lock screen / headphone buttons
 function session() {
@@ -343,9 +378,6 @@ function session() {
   if (!ms || !s || typeof MediaMetadata === "undefined") return;
   const src = new URL(s.art ? img(s.art) : thumb(s.id, "hqdefault"), location.href).href;
   ms.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: s.album || "", artwork: [{ src, sizes: "544x544", type: "image/jpeg" }] });
-}
-if (navigator.mediaSession) {
-  const ms = navigator.mediaSession;
   const on = (a, f) => { try { ms.setActionHandler(a, f); } catch { } };
   on("play", () => toggle());
   on("pause", () => audio.pause());
@@ -634,7 +666,9 @@ async function loadLyrics() {
   MP.lySync = false;
   box.innerHTML = `<div class="ly-wait"><span class="spin"></span>${$t("가사를 찾는 중")}</div>`;
   try {
-    const d = await get("lyrics", { v: s.id, title: s.title, artist: s.artist, len: s.len || Math.round(audio.duration) || 0 }, 3600000);
+    await lenOf(s);
+    if (cur() !== s) return;
+    const d = await get("lyrics", { v: s.id, title: s.title, artist: s.artist, len: s.len || 0 }, 3600000);
     if (cur() !== s) return;
     MP.lyrics = d;
     if (!d.lines?.length) {

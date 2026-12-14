@@ -528,6 +528,7 @@ export default {
  "채널로 이동": "Accéder à la chaîne",
  "채널을 찾을 수 없어요": "Chaîne introuvable",
  "챕터": "Chapitres",
+ "이 동영상의 음악": "Musique de cette vidéo",
  "처음 / 끝으로": "Au début / à la fin",
  "최고 화질 (기본)": "Meilleure qualité (par défaut)",
  "최근에 업로드된 동영상": "Mises en ligne récentes",

@@ -155,6 +155,8 @@ export class Player {
     this.sleepAt = 0;        // ms epoch, or -1 = at the end of this video
     this.mode = "default";   // default | theater | mini
     this.statsOn = false;
+    this.musicOn = false;    // the music played last (music.js): the media keys and the lock screen are its
+    this.yielded = false;    // a song was chosen since this video was opened: it doesn't start by itself, not after a reload either
     this.skipped = new Set();
     this.badCodec = new Set();   // codecs that dropped frames on this device
     this.smooth = new Map();     // track id -> score for decoding smoothly
@@ -367,7 +369,7 @@ export class Player {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
     }
-    if (autoplay) this.play();
+    if (autoplay && !this.yielded) this.play();
   }
 
   // native path (see load): the browser's own player. VOD comes as the HLS the server builds from the MP4 streams
@@ -1496,7 +1498,7 @@ export class Player {
       return;
     }
     if (d.severity === 1) return;   // recoverable errors are handled by Shaka itself
-    this.showErr(`${$t("재생 중 문제가 생겼어요 (오류 {0})", d.code || "?")}`, $t("다시 시도"), () => this.on.reload?.(this.info?.videoId, this.video.currentTime));
+    this.showErr(`${$t("재생 중 문제가 생겼어요 (오류 {0})", d.code || "?")}`, $t("다시 시도"), () => { this.yielded = false; this.on.reload?.(this.info?.videoId, this.video.currentTime); });
   }
   showErr(msg, btn, fn) {
     const e = this.q(".ytp-err");
@@ -1541,7 +1543,7 @@ export class Player {
       this.sponsorCheck();
       if (this.sleepAt > 0 && Date.now() > this.sleepAt) { this.sleepAt = 0; v.pause(); toast($t("수면 타이머: 재생을 멈췄어요")); }
       this.on.tick?.(v.currentTime);
-      if ("mediaSession" in navigator && navigator.mediaSession.setPositionState && !this.live && isFinite(v.duration)) {
+      if (!this.musicOn && "mediaSession" in navigator && navigator.mediaSession.setPositionState && !this.live && isFinite(v.duration)) {
         try { navigator.mediaSession.setPositionState({ duration: v.duration, playbackRate: v.playbackRate, position: Math.min(v.currentTime, v.duration) }); } catch { }
       }
     }, 250);
@@ -1628,7 +1630,7 @@ export class Player {
 
   // ------------------------------------------------------------ lock screen / Bluetooth buttons
   mediaSession() {
-    if (!("mediaSession" in navigator) || !this.info) return;
+    if (!("mediaSession" in navigator) || !this.info || this.musicOn) return;
     const i = this.info;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: i.title, artist: i.author,
