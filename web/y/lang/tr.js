@@ -528,6 +528,7 @@ export default {
  "채널로 이동": "Kanala git",
  "채널을 찾을 수 없어요": "Kanal bulunamadı",
  "챕터": "Bölümler",
+ "이 동영상의 음악": "Bu videodaki müzikler",
  "처음 / 끝으로": "Başa / sona git",
  "최고 화질 (기본)": "En iyi kalite (varsayılan)",
  "최근에 업로드된 동영상": "Son yüklenenler",

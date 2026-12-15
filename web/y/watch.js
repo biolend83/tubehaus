@@ -141,7 +141,7 @@ player.on.ended = () => {
     return;
   }
   const n = nextItem();
-  if (!n) return;
+  if (!n || player.yielded) return;   // yielded: a song from under the video is being looked up
   const inList = !!W.pl || (queue.get().length && queue.get().some((x) => x.id === W.id));
   if (inList) return goWatch(n.href);               // in a playlist: just the next item
   if (!settings.autoplay) return;
@@ -152,7 +152,7 @@ player.on.reload = async (id, t) => {
   try {
     const info = await api(`/api/v1/videos/${id}`);
     await player.load(info, { start: t });
-  } catch (e) { player.showErr(e.message, $t("다시 시도"), () => player.on.reload(id, t)); }
+  } catch (e) { player.showErr(e.message, $t("다시 시도"), () => { player.yielded = false; player.on.reload(id, t); }); }
 };
 player.on.keys = () => keysDialog();
 player.on.chapters = () => openPanel("chapters");
@@ -234,7 +234,7 @@ export function stopPlayer() {
   player.root.remove();
   mini().classList.remove("show");
   W.id = W.info = W.v = null;
-  if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+  if ("mediaSession" in navigator && !player.musicOn) navigator.mediaSession.metadata = null;
 }
 export function initMini() {
   const m = mini();
@@ -294,6 +294,7 @@ export async function watch(page, m, alive) {
   else {
     saveProgress(true);
     flushRecSig();
+    player.yielded = false;
     W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false;
     W.plSeq++; W.plWait = false; W.plEnded = null;   // the last one's list placing (placeInList) no longer counts
     W.sigId = id; W.sigT = 0; W.sigAt = Date.now(); W.sigSent = false; W.sigOn = recOn(state.lib.rec);
@@ -378,7 +379,7 @@ export async function watch(page, m, alive) {
         const was = W.plIndex, waited = W.plWait;
         W.plWait = false;
         place();
-        if (W.plEnded === id && player.ended) {   // it ended while its place wasn't known (and wasn't replayed since): on to the next
+        if (W.plEnded === id && player.ended && !player.yielded) {   // it ended while its place wasn't known (and wasn't replayed since): on to the next
           const n = nextItem();
           if (n) { W.plEnded = null; return goWatch(n.href); }
         }
@@ -445,6 +446,7 @@ export async function watch(page, m, alive) {
   // like / dislike as the library has it (it can still be on its way when the app opened on this video)
   await state.libReady;
   if (!alive()) return;
+  info = W.info || info;   // the full answer, when it came during the waits above
   W.vote = libVote(id);
   player.setVote(W.vote);
   // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
@@ -521,6 +523,7 @@ function renderInfo(page, info) {
         ${pub ? `<span class="full-date">${pub.toLocaleDateString(LOCALE)}</span>` : ""}<span class="w-watched" data-vid="${esc(v.id)}"${isWatched(v.id) ? "" : " hidden"}>${icon("check")}<span>${$t("시청함")}</span></span></div>
       <div class="w-dtext">${info.descriptionHtml ? safeHtml(info.descriptionHtml.replace(/\n/g, "<br>")) : linkify(info.description || "")}</div>
       ${player.chapters.length ? `<div class="w-dchap"><h4>${$t("챕터")}</h4><div class="chap-row">${player.chapters.map((c) => `<button data-seek="${c.start}"><span class="ct">${fmtTime(c.start)}</span><span dir="auto">${esc(c.title)}</span></button>`).join("")}</div></div>` : ""}
+      ${info.music?.length ? `<div class="w-dchap w-dmusic"><h4>${$t("이 동영상의 음악")}</h4><div class="chap-row">${info.music.map((m, i) => `<button data-song="${i}"><span class="m-art">${m.cover ? `<img loading="lazy" alt="" src="/api/p/yt/music/img?u=${encodeURIComponent(m.cover)}">` : ""}</span><span class="m-tx"><b dir="auto">${esc(m.song)}</b><span dir="auto">${esc([m.artist, m.album].filter(Boolean).join(" · "))}</span></span></button>`).join("")}</div></div>` : ""}
       <div class="w-dbtns"><button class="pill ghost transcript">${$t("{0} 스크립트 표시", icon("notes"))}</button></div>
       <button class="w-dmore">${$t("더보기")}</button><button class="w-dless">${$t("간략히")}</button>
     </div>`;
@@ -529,6 +532,13 @@ function renderInfo(page, info) {
   desc.addEventListener("click", (e) => {
     const s = e.target.closest("[data-seek]");
     if (s) { e.preventDefault(); player.seek(+s.dataset.seek); scrollTo({ top: 0, behavior: "smooth" }); return; }
+    const song = e.target.closest("[data-song]");
+    if (song) {
+      player.hideEnd();   // its countdown to the next video
+      song.disabled = true;   // a song without a video of its own is looked up first
+      import("./music.js").then((m) => m.playVideoMusic(info.music, +song.dataset.song, v)).catch(() => { }).then(() => { song.disabled = false; });
+      return;
+    }
     const a = e.target.closest("a[href]");
     if (a) {
       // time links inside this video's text (/watch?v=sameID&t=..)
@@ -647,7 +657,7 @@ addEventListener("queuechange", () => {
 // a page more of the playing list, loaded here or as the playlist page is scrolled: on to the next one when this one
 // ended waiting for it (player.on.ended)
 addEventListener("plmore", (e) => {
-  if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended) return;
+  if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended || player.yielded) return;
   const n = nextItem();
   if (n) { W.plEnded = null; goWatch(n.href); }
 });
@@ -1084,6 +1094,7 @@ export async function shorts(page, m, alive) {
     history.replaceState(history.state, "", `/shorts/${id}`);
     const media = s.querySelector(".ss-media");
     player.mode = "shorts";
+    player.yielded = false;
     player.root.classList.add("shorts");
     player.root.classList.remove("mini", "theater");
     media.prepend(player.root);   // before the volume control, which shows with the player's controls (app.css)

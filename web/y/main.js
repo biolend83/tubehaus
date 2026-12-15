@@ -352,6 +352,7 @@ import("./kofi.js").then((m) => m.kofiMaybe()).catch(() => {});
 // ---------------------------------------------------------------- global shortcuts
 addEventListener("keydown", (e) => {
   if (e.target.closest("input,textarea,select,[contenteditable]")) return;
+  if (document.documentElement.classList.contains("mfull-open")) return;   // the music's full screen has its own keys
   if (e.key === "/" ) { e.preventDefault(); q.focus(); return; }
   if (e.key === "?") { keysDialog(); return; }
   if (!player.info || $("#modal").className === "show") return;

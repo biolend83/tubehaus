@@ -528,6 +528,7 @@ export default {
  "채널로 이동": "Tới kênh",
  "채널을 찾을 수 없어요": "Không tìm thấy kênh",
  "챕터": "Chương",
+ "이 동영상의 음악": "Nhạc trong video này",
  "처음 / 끝으로": "Về đầu / cuối",
  "최고 화질 (기본)": "Chất lượng tốt nhất (mặc định)",
  "최근에 업로드된 동영상": "Mới tải lên gần đây",
