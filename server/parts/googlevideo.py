@@ -392,6 +392,9 @@ class _ReadAhead:
             slow_s = RA_SLOW_S * 2 ** min(slow_run, 3)
             try:
                 r = gv_open(gv_current(self.url), "bytes=%d-%d" % (pos, end), 30)
+                if r.status != 206 or not (r.headers.get("Content-Range") or "").startswith("bytes %d-" % pos):
+                    r.close()                      # not the bytes asked for (a server may answer a range with all of it)
+                    raise ValueError("answered %s, not bytes from %d" % (r.status, pos))
             except Exception as ex:
                 fails += 1
                 # an address that has expired or been taken back: fresh ones (gv_refresh limits how often)
@@ -400,7 +403,7 @@ class _ReadAhead:
                     if gv_refresh(self.url, "403"):
                         fails = 0
                         continue
-                fails = self._failed(ex, pos, gen, fails, isinstance(ex, urllib.error.HTTPError))
+                fails = self._failed(ex, pos, gen, fails, isinstance(ex, (urllib.error.HTTPError, ValueError)))
                 continue
             ws, wb = 0.0, 0
             try:

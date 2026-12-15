@@ -244,11 +244,13 @@ class ReadAhead(unittest.TestCase):
         self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "_video_json", "log", "RA_AHEAD_S", "RA_SLOW_S", "RA_IDLE",
                                                 "RA_TOTAL")}
         self.fetched, self.logs, self.slow, self.refuse, self.cut = [], [], set(), set(), False
+        self.whole = False
         src, test = self.SRC, self
 
         class Resp:
-            def __init__(r, a, b, slow):
-                r.p, r.b, r.slow = a, b, slow
+            def __init__(r, a, b, slow, status=206):
+                r.p, r.b, r.slow, r.status = a, b, slow, status
+                r.headers = {"Content-Range": "bytes %d-%d/%d" % (a, b, len(src))} if status == 206 else {}
 
             def read1(r, n):
                 if test.cut:
@@ -272,6 +274,8 @@ class ReadAhead(unittest.TestCase):
                 raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO())
             a, b = map(int, re.match(r"bytes=(\d+)-(\d+)", h["Range"]).groups())
             slow = len(self.fetched) in self.slow
+            if self.whole:
+                return Resp(0, len(src) - 1, slow, 200)                  # the range ignored: all of it
             return Resp(a, b, slow)
         _gid = lambda u: urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["id"][0]
         ts.gv_fetch = fetch
@@ -389,6 +393,14 @@ class ReadAhead(unittest.TestCase):
         ok, h = self.get(12 * self.SEG, 13 * self.SEG - 1)                 # what the player asks for still comes
         self.assertTrue(ok)
         self.assertEqual(h.wfile.getvalue(), self.SRC[12 * self.SEG:13 * self.SEG])
+
+    def test_an_answer_that_isnt_the_range_goes_the_old_way(self):
+        self.whole = True
+        a = 5 * self.SEG
+        ok, h = self.get(a, a + self.SEG - 1)
+        self.assertFalse(ok)                                             # nothing stored at the wrong place
+        self.assertIsNone(h.code)
+        self.assertEqual(len(self.fetched), 1)
 
     def test_broken_connections_give_up_after_four(self):
         self.cut = True
