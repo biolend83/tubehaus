@@ -204,3 +204,265 @@ def eng_caption_list(vid):
             hit = eng_caps.get(vid)
     return [{"label": c["label"], "languageCode": c["language_code"], "kind": c["kind"],
              "url": "/companion/api/v1/captions/%s?label=%s" % (vid, urllib.parse.quote_plus(c["label"]))} for c in (hit[1] if hit else [])]
+
+
+# ---------- read-ahead (#505) ----------
+# Now and then a stream's server sends one connection at 1-3 Mbit/s for 10-30 s, while other connections through the
+# same address run at 100 Mbit/s, and Apple's player answers one slow segment by dropping to 144p. So the server can read a stream
+# ahead of the player, on one connection, and the player gets its segments from memory: a slow stretch only eats into
+# the read-ahead. Only segment-sized closed ranges of a stream with clen and dur in its address (Apple's HLS player
+# asks for those, and so does the web player's DASH). HT_READAHEAD: seconds
+# ahead (180 is what was tested); 0, the default for now, turns it off.
+RA_AHEAD_S = env_int("HT_READAHEAD", 0)
+RA_MIN, RA_MAX_REQ, RA_BEHIND = 8 << 20, 16 << 20, 4 << 20   # bytes: least read-ahead, largest range asked, kept behind
+RA_MIN_REQ = 256 << 10                   # smaller ranges (a stream's header, its index) go the old way: they aren't playback
+RA_TOTAL, RA_IDLE = 768 << 20, 120       # bytes for all streams (checked on each request); idle seconds before a stream is dropped
+RA_SLOW_S, RA_SLOW_X = 3.0, 3.0          # under RA_SLOW_X times the stream's bitrate over RA_SLOW_S s: a new connection
+                                         # (RA_SLOW_S doubles, up to 8x, for each slow one in a row, so a long slow
+                                         # stretch doesn't mean a new connection every 3 s)
+RA_CHUNK = 4 << 20                       # bytes asked for at a time: a large range comes at about playback speed
+_ra, _ra_lk = {}, threading.Lock()
+
+# A 403 while reading ahead (an address that has expired, or been taken back): the server gets fresh
+# addresses for the video and fetches from them in place of the player's (the same file: same itag, audio track and
+# length, so the same bytes); the player's playlist stays as it is. Only on a 403: during a long throttled stretch
+# fresh addresses are throttled too, and each fetch is another request for the video.
+RA_FRESH_GAP = 20                        # seconds: fresh addresses at most this often for a video
+_gv_fresh, _gv_fresh_lk = {}, threading.Lock()   # video id -> (when, {(itag, xtags, clen): address})
+
+
+def _gv_stream_key(url):
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    g = lambda k: (q.get(k) or [""])[0]
+    return g("id"), (g("itag"), g("xtags"), g("clen"))
+
+
+def _gv_vid(gid):
+    with _gv_lk:
+        hit = _gv_ids.get(gid)
+    return hit[0] if hit else None
+
+
+def gv_current(url):
+    """the address to fetch a stream from: a fresh one in place of url when there is one"""
+    gid, k = _gv_stream_key(url)
+    vid = _gv_vid(gid)
+    with _gv_fresh_lk:
+        f = _gv_fresh.get(vid)
+    return f[1].get(k, url) if f else url
+
+
+def gv_refresh(url, why):
+    """fresh addresses for the video url is a stream of: True when there's one for this stream"""
+    gid, k = _gv_stream_key(url)
+    vid = _gv_vid(gid)
+    if not vid:
+        return False
+    with _gv_fresh_lk:
+        f = _gv_fresh.get(vid)
+        if f and time.time() - f[0] < RA_FRESH_GAP:
+            return k in f[1]
+        _gv_fresh[vid] = (time.time(), f[1] if f else {})
+    with vid_lk:
+        for c in [c for c in vid_cache if c.split("?")[0] == "/api/v1/videos/" + vid]:
+            vid_cache.pop(c, None)
+    with hls_lk:
+        for c in [c for c in hls_cache if c[0] == vid]:
+            hls_cache.pop(c, None)
+    t0 = time.time()
+    try:
+        d = _video_json(vid)
+    except Exception as ex:
+        log("readahead", "fresh addresses for %s FAILED (%s): %s" % (vid, why, repr(ex)[:60]), t0, every=0)
+        return False
+    m = {}
+    for fm in (d.get("adaptiveFormats") or []) + (d.get("formatStreams") or []):
+        u = fm.get("url") or ""
+        if u.startswith("https://"):
+            m[_gv_stream_key(u)[1]] = u
+    with _gv_fresh_lk:
+        _gv_fresh[vid] = (time.time(), m)
+        for old in sorted(_gv_fresh, key=lambda v: _gv_fresh[v][0])[:-200]:
+            del _gv_fresh[old]
+    log("readahead", "fresh addresses for %s (%s)%s" % (vid, why, "" if k in m else ", but not for itag %s" % k[0]), t0, every=0)
+    return k in m
+
+
+class _ReadAhead:
+    """one stream's bytes start..start+len(buf)-1, read up to end by one thread on one connection"""
+
+    def __init__(self, url, clen, bps):
+        self.url, self.clen, self.bps = url, clen, bps
+        self.cv = threading.Condition()
+        self.start, self.buf, self.end = 0, bytearray(), -1
+        self.gen, self.err, self.used, self.alive = 0, None, time.time(), True
+        threading.Thread(target=self._run, name="ra-" + url[-12:], daemon=True).start()
+
+    def have(self):
+        return self.start + len(self.buf)
+
+    def stop(self):
+        with self.cv:
+            self.alive, self.buf = False, bytearray()
+            self.cv.notify_all()
+
+    def want(self, a, b):
+        """the player asks for a..b: move there if that's elsewhere (a seek), drop what's well behind, read ahead of b"""
+        with self.cv:
+            self.used = time.time()
+            if not (self.start <= a <= self.have() + RA_MIN):
+                self.gen += 1
+                self.start, self.buf, self.end, self.err = a, bytearray(), -1, None
+            elif self.err is not None and getattr(self.err, "code", None) != 403:
+                self.err = None                   # a passing failure: try again; a 403 goes the old way until a seek
+            if a - RA_BEHIND > self.start:
+                n = a - RA_BEHIND - self.start
+                del self.buf[:n]
+                self.start += n
+            self.end = min(self.clen - 1, max(self.end, b + max(RA_MIN, int(self.bps * RA_AHEAD_S))))
+            self.cv.notify_all()
+
+    def bytes_from(self, pos, upto, timeout):
+        """what's here from pos on (at most to upto), waiting up to timeout for some; b"" if none or it's gone"""
+        dl = time.time() + timeout
+        with self.cv:
+            while self.alive and self.err is None and self.start <= pos and self.have() <= pos:
+                left = dl - time.time()
+                if left <= 0:
+                    return b""
+                self.cv.wait(min(left, 5))
+            if not (self.start <= pos < self.have()):
+                return b""
+            self.used = time.time()
+            return bytes(self.buf[pos - self.start:min(self.have(), upto + 1) - self.start])
+
+    def _run(self):
+        fails, fresh_403, slow_run = 0, 0.0, 0
+        while True:
+            with self.cv:
+                while self.alive and (self.have() > self.end or self.err is not None):
+                    if time.time() - self.used > RA_IDLE:
+                        self.alive, self.buf = False, bytearray()     # nobody is asking any more: free the memory
+                        break
+                    self.cv.wait(5)
+                if not self.alive:
+                    return
+                pos, gen = self.have(), self.gen
+                end = min(self.end, pos + RA_CHUNK - 1)
+            got, slow = 0, False
+            slow_s = RA_SLOW_S * 2 ** min(slow_run, 3)
+            try:
+                r = gv_open(gv_current(self.url), "bytes=%d-%d" % (pos, end), 30)
+            except Exception as ex:
+                fails += 1
+                # an address that has expired or been taken back: fresh ones (gv_refresh limits how often)
+                if getattr(ex, "code", None) == 403 and time.time() - fresh_403 > RA_FRESH_GAP:
+                    fresh_403 = time.time()
+                    if gv_refresh(self.url, "403"):
+                        fails = 0
+                        continue
+                if isinstance(ex, urllib.error.HTTPError) or fails >= 4:
+                    log("readahead", "FAIL at %d: %s" % (pos, repr(ex)[:70]), every=0)
+                    with self.cv:
+                        if gen == self.gen:
+                            self.err = ex          # the player's request goes the old way, which knows what to do
+                        self.cv.notify_all()
+                    fails = 0
+                else:
+                    time.sleep(0.5 * fails)        # the proxy sometimes refuses a new tunnel
+                continue
+            ws, wb = 0.0, 0
+            try:
+                while True:
+                    a = time.time()
+                    chunk = r.read1(256 << 10)
+                    ws += time.time() - a
+                    wb += len(chunk)
+                    if not chunk:
+                        break
+                    with self.cv:
+                        if gen != self.gen or not self.alive:
+                            break
+                        self.buf += chunk
+                        self.cv.notify_all()
+                    got += len(chunk)
+                    fails = 0
+                    if ws >= slow_s:
+                        if wb < RA_SLOW_X * self.bps * ws and end - pos - got > (1 << 20):
+                            slow = True
+                            break
+                        ws, wb = 0.0, 0
+            except Exception as ex:
+                fails += 1
+                log("readahead", "cut at %d: %s" % (pos + got, repr(ex)[:60]), every=0)
+            finally:
+                r.close()
+            if slow:
+                slow_run += 1
+                log("readahead", "slow connection (%.1f Mbit/s): a new one at %d" % (wb * 8 / ws / 1e6, pos + got), every=0)
+            elif got:
+                slow_run = 0
+
+
+def ra_serve(h, url):
+    """h's request for url, from the read-ahead: False when it isn't one to read ahead for (h is untouched then)"""
+    if RA_AHEAD_S <= 0:
+        return False
+    m = re.fullmatch(r"bytes=(\d+)-(\d+)", (h.headers.get("Range") or "").strip())
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    try:
+        clen, dur = int(q["clen"][0]), float(q["dur"][0])
+    except (KeyError, ValueError):
+        return False
+    if not m or dur <= 0:
+        return False
+    a, b = int(m.group(1)), min(int(m.group(2)), clen - 1)
+    if a > b or not RA_MIN_REQ <= b - a + 1 <= RA_MAX_REQ:
+        return False
+    now = time.time()
+    with _ra_lk:
+        for k, x in list(_ra.items()):
+            if now - x.used > RA_IDLE or not x.alive:
+                x.stop()
+                del _ra[k]
+        ra = _ra.get(url)
+        if ra is None:
+            ra = _ra[url] = _ReadAhead(url, clen, clen / dur)
+            log("readahead", "itag %s at %d%% (%d streams)" % (q.get("itag", ["?"])[0], 100 * a // clen, len(_ra)), every=0)
+        total = sum(len(x.buf) for x in _ra.values())
+        for k, x in sorted(_ra.items(), key=lambda kv: kv[1].used):
+            if total <= RA_TOTAL:
+                break
+            if x is not ra:                       # over the cap: the streams asked for longest ago go first
+                total -= len(x.buf)
+                x.stop()
+                del _ra[k]
+    ra.want(a, b)
+    data = ra.bytes_from(a, b, 60)
+    if not data:
+        # a 403, nothing for a minute, or another request moved the window away (the player asks for two places at
+        # once when it starts): this one goes the old way
+        log("readahead", "itag %s %d-%d the old way (%s)" % (q.get("itag", ["?"])[0], a, b, "error" if ra.err is not None else "not here"), every=0)
+        return False
+    h._ra_started = True
+    h.send_response(206)
+    h.send_header("Content-Type", (q.get("mime") or ["application/octet-stream"])[0])
+    h.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, clen))
+    h.send_header("Accept-Ranges", "bytes")
+    h.send_header("Content-Length", str(b - a + 1))
+    h.end_headers()
+    pos = a
+    try:
+        while True:
+            h.wfile.write(data)
+            pos += len(data)
+            if pos > b:
+                break
+            data = ra.bytes_from(pos, b, 30)
+            if not data:
+                h.close_connection = True      # the player sees a short answer and asks again
+                log("readahead", "gave up at %d of %d-%d" % (pos, a, b), every=0)
+                break
+    except OSError:
+        h.close_connection = True              # the player went away
+    return True
