@@ -1205,7 +1205,7 @@ Each section starts with a `# ---------- ... ----------` comment; search for it 
 | `"send to TV"` | Screens long-poll for commands, a phone posts them |
 | `live captions` | whisper.cpp transcription of live streams |
 | `self-check` | `--doctor` and `GET /api/p/health` |
-| `accounts` | Sign-up and sign-in, used only on public instances |
+| `accounts` | Sign-up and sign-in, for family/household or public instances |
 | `invites` | Invite codes for `HT_INVITE_ONLY`: made, listed for the owner, checked, used up and revoked |
 | `signing a device in with a code` | A TV or browser shows a code and a QR code; a phone that is signed in allows it at `/activate` |
 
