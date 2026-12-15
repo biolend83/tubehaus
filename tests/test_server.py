@@ -241,15 +241,18 @@ class ReadAhead(unittest.TestCase):
                 % (gid, itag, expire or self.T + 21600, mime, len(self.SRC)))
 
     def setUp(self):
-        self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "_video_json", "log", "RA_AHEAD_S", "RA_SLOW_S", "RA_IDLE")}
-        self.fetched, self.logs, self.slow, self.refuse = [], [], set(), set()
-        src = self.SRC
+        self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "_video_json", "log", "RA_AHEAD_S", "RA_SLOW_S", "RA_IDLE",
+                                                "RA_TOTAL")}
+        self.fetched, self.logs, self.slow, self.refuse, self.cut = [], [], set(), set(), False
+        src, test = self.SRC, self
 
         class Resp:
             def __init__(r, a, b, slow):
                 r.p, r.b, r.slow = a, b, slow
 
             def read1(r, n):
+                if test.cut:
+                    raise OSError("connection reset")
                 if r.p > r.b:
                     return b""
                 if r.slow:
@@ -280,6 +283,10 @@ class ReadAhead(unittest.TestCase):
             for x in ts._ra.values():
                 x.stop()
             ts._ra.clear()
+        for t in threading.enumerate():                                  # no reader left to use the next test's fakes
+            if t.name.startswith("ra-itag"):
+                t.join(5)
+        ts._ra_n[0] = 0
         ts._gv_fresh.clear()
         with ts._gv_lk:
             for k in ("o-OLD", "o-NEW"):
@@ -360,17 +367,35 @@ class ReadAhead(unittest.TestCase):
     def test_a_request_past_the_bytes_here_keeps_offsets_right(self):
         ra = ts._ReadAhead.__new__(ts._ReadAhead)                        # the window alone, no reader thread
         ra.cv, ra.clen, ra.bps = threading.Condition(), len(self.SRC), 1 << 20
-        ra.start, ra.buf, ra.end, ra.gen, ra.err, ra.used = 0, bytearray(self.SRC[:self.SEG]), -1, 0, None, 0
+        ra.start, ra.buf, ra.end, ra.gen, ra.err, ra.used, ra.need = 0, bytearray(self.SRC[:self.SEG]), -1, 0, None, 0, -1
         ra.want(6 * self.SEG, 7 * self.SEG - 1)                          # within RA_MIN of have(): not a seek
         self.assertEqual(ra.gen, 0)
         self.assertEqual(ra.have(), self.SEG)                            # the running connection's next byte
         self.assertEqual(bytes(ra.buf), self.SRC[ra.start:ra.have()])
 
     def test_an_odd_mime_isnt_sent_as_it_is(self):
-        url = self.url(mime="video%2Fmp4%0D%0AX-Evil%3A%201")
-        ok, h = self.get(0, self.SEG - 1, url)
+        for mime in ("video%2Fmp4%0D%0AX-Evil%3A%201", "video%2F%C4%80"):
+            ok, h = self.get(0, self.SEG - 1, self.url(mime=mime))
+            self.assertTrue(ok)
+            self.assertEqual(h.hd["Content-Type"], "application/octet-stream")
+
+    def test_all_streams_together_stay_under_the_cap(self):
+        ts.RA_TOTAL = 6 * self.SEG
+        self.assertTrue(self.get(0, self.SEG - 1)[0])
+        time.sleep(1)
+        ra = ts._ra[self.url()]
+        self.assertLessEqual(ra.have(), 6 * self.SEG + ts.RA_CHUNK)         # not the whole 24 MB
+        self.assertEqual(ts._ra_held(0), len(ra.buf))
+        ok, h = self.get(12 * self.SEG, 13 * self.SEG - 1)                 # what the player asks for still comes
         self.assertTrue(ok)
-        self.assertEqual(h.hd["Content-Type"], "application/octet-stream")
+        self.assertEqual(h.wfile.getvalue(), self.SRC[12 * self.SEG:13 * self.SEG])
+
+    def test_broken_connections_give_up_after_four(self):
+        self.cut = True
+        ok, h = self.get(0, self.SEG - 1)
+        self.assertFalse(ok)                                             # the old way answers
+        self.assertEqual(len(self.fetched), 4)
+        self.assertTrue(any(m.startswith("FAIL") for m in self.logs), self.logs)
 
     def test_a_seek_moves_the_read_ahead(self):
         ts.RA_AHEAD_S = 2                                                # 8 MB ahead (RA_MIN), so 20 MB is elsewhere

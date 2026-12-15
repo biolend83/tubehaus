@@ -222,6 +222,13 @@ RA_SLOW_S, RA_SLOW_X = 3.0, 3.0          # under RA_SLOW_X times the stream's bi
                                          # stretch doesn't mean a new connection every 3 s)
 RA_CHUNK = 4 << 20                       # bytes asked for at a time: a large range comes at about playback speed
 _ra, _ra_lk = {}, threading.Lock()
+_ra_n, _ra_n_lk = [0], threading.Lock()  # bytes held by all streams (its lock is taken last, never held while waiting)
+
+
+def _ra_held(delta):
+    with _ra_n_lk:
+        _ra_n[0] += delta
+        return _ra_n[0]
 
 # A 403 while reading ahead (an address that has expired, or been taken back): the server gets fresh
 # addresses for the video and fetches from them in place of the player's (the same file: same itag, audio track and
@@ -302,14 +309,16 @@ class _ReadAhead:
         self.url, self.clen, self.bps = url, clen, bps
         self.cv = threading.Condition()
         self.start, self.buf, self.end = 0, bytearray(), -1
-        self.gen, self.err, self.used, self.alive = 0, None, time.time(), True
-        threading.Thread(target=self._run, name="ra-itag" + _qarg(url, "itag"), daemon=True).start()
+        self.gen, self.err, self.used, self.alive, self.need = 0, None, time.time(), True, -1
+        self.thread = threading.Thread(target=self._run, name="ra-itag" + _qarg(url, "itag"), daemon=True)
+        self.thread.start()
 
     def have(self):
         return self.start + len(self.buf)
 
     def stop(self):
         with self.cv:
+            _ra_held(-len(self.buf))
             self.alive, self.buf = False, bytearray()
             self.cv.notify_all()
 
@@ -319,13 +328,16 @@ class _ReadAhead:
             self.used = time.time()
             if not (self.start <= a <= self.have() + RA_MIN):
                 self.gen += 1
-                self.start, self.buf, self.end, self.err = a, bytearray(), -1, None
+                _ra_held(-len(self.buf))
+                self.start, self.buf, self.end, self.err, self.need = a, bytearray(), -1, None, -1
             elif self.err is not None and getattr(self.err, "code", None) != 403:
                 self.err = None                   # a passing failure: try again; a 403 goes the old way until a seek
             if a - RA_BEHIND > self.start:
                 n = min(a - RA_BEHIND - self.start, len(self.buf))    # never past what's here: have() stays put
                 del self.buf[:n]
                 self.start += n
+                _ra_held(-n)
+            self.need = max(self.need, b)
             self.end = min(self.clen - 1, max(self.end, b + max(RA_MIN, int(self.bps * RA_AHEAD_S))))
             self.cv.notify_all()
 
@@ -343,15 +355,35 @@ class _ReadAhead:
             self.used = time.time()
             return bytes(self.buf[pos - self.start:min(self.have(), upto + 1) - self.start])
 
+    def _failed(self, ex, pos, gen, fails, final):
+        """after a failed request: the player's requests go the old way when it's final or the 4th in a row (the
+        old way knows what to do), otherwise a pause before the next try; the count of failures in a row"""
+        if final or fails >= 4:
+            log("readahead", "FAIL at %d: %s" % (pos, repr(ex)[:70]), every=0)
+            with self.cv:
+                if gen == self.gen:
+                    self.err = ex
+                self.cv.notify_all()
+            return 0
+        time.sleep(0.5 * fails)                    # the proxy sometimes refuses a new tunnel
+        return fails
+
     def _run(self):
         fails, fresh_403, slow_run = 0, 0.0, 0
         while True:
             with self.cv:
-                while self.alive and (self.have() > self.end or self.err is not None):
+                while self.alive:
                     if time.time() - self.used > RA_IDLE:
+                        _ra_held(-len(self.buf))
                         self.alive, self.buf = False, bytearray()     # nobody is asking any more: free the memory
                         break
-                    self.cv.wait(5)
+                    if self.have() <= self.end and self.err is None:
+                        # past what the player has asked for, only while all streams together hold under RA_TOTAL
+                        if self.have() <= self.need or _ra_held(0) + RA_CHUNK <= RA_TOTAL:
+                            break
+                        self.cv.wait(1)
+                    else:
+                        self.cv.wait(5)
                 if not self.alive:
                     return
                 pos, gen = self.have(), self.gen
@@ -368,15 +400,7 @@ class _ReadAhead:
                     if gv_refresh(self.url, "403"):
                         fails = 0
                         continue
-                if isinstance(ex, urllib.error.HTTPError) or fails >= 4:
-                    log("readahead", "FAIL at %d: %s" % (pos, repr(ex)[:70]), every=0)
-                    with self.cv:
-                        if gen == self.gen:
-                            self.err = ex          # the player's request goes the old way, which knows what to do
-                        self.cv.notify_all()
-                    fails = 0
-                else:
-                    time.sleep(0.5 * fails)        # the proxy sometimes refuses a new tunnel
+                fails = self._failed(ex, pos, gen, fails, isinstance(ex, urllib.error.HTTPError))
                 continue
             ws, wb = 0.0, 0
             try:
@@ -391,6 +415,7 @@ class _ReadAhead:
                         if gen != self.gen or not self.alive:
                             break
                         self.buf += chunk
+                        _ra_held(len(chunk))
                         self.cv.notify_all()
                     got += len(chunk)
                     fails = 0
@@ -400,8 +425,8 @@ class _ReadAhead:
                             break
                         ws, wb = 0.0, 0
             except Exception as ex:
-                fails += 1
                 log("readahead", "cut at %d: %s" % (pos + got, repr(ex)[:60]), every=0)
+                fails = self._failed(ex, pos + got, gen, fails + 1, False)
             finally:
                 r.close()
             if slow:
@@ -454,7 +479,7 @@ def ra_serve(h, url):
     h._ra_started = True
     h.send_response(206)
     mime = (q.get("mime") or [""])[0]
-    h.send_header("Content-Type", mime if re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime) else "application/octet-stream")
+    h.send_header("Content-Type", mime if re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime, re.ASCII) else "application/octet-stream")
     h.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, clen))
     h.send_header("Accept-Ranges", "bytes")
     h.send_header("Content-Length", str(b - a + 1))
