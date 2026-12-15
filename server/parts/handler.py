@@ -822,6 +822,17 @@ class H(BaseHTTPRequestHandler):
         h = {"User-Agent": VIS_UA, "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/"}
         if self.headers.get("Range"):
             h["Range"] = self.headers["Range"]
+        self._ra_started = False                 # set by ra_serve once its answer has begun
+        try:
+            if ra_serve(self, url):              # from the read-ahead (HT_READAHEAD), when it's a segment-sized range
+                return
+        except Exception as ex:
+            log("readahead", "ERROR %s" % repr(ex)[:80], every=0)
+            if self._ra_started:                  # the answer had begun: the player sees it cut short and asks again
+                self.close_connection = True
+                return
+        if RA_AHEAD_S > 0:
+            url = gv_current(url)                # the read-ahead's fresh address after a 403, when there is one
         req = urllib.request.Request(url, headers=h)
         t0 = time.time()
         try:

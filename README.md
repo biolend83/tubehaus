@@ -1098,6 +1098,7 @@ Running one? [Add it here](https://github.com/biolend83/tubehaus/issues/new?temp
 | `HT_PUBLIC_URL` | `http://localhost:8080` | the address browsers use |
 | `HT_YT_PROXY` | `127.0.0.1:40000` | WARP proxy (empty = direct) |
 | `HT_WARP_ROTATE` | `1` | new WARP address when YouTube blocks (a reconnect, or a new registration when that keeps the address) |
+| `HT_READAHEAD` | `0` | seconds of each stream the server reads ahead of the player, so a slow connection to the stream doesn't drop Apple's player to 144p; `180` was tested, ~100 MB per 1080p60 viewer, about 768 MB at most. `0` off (#505) |
 | `HT_SABR` | `1` | SABR (what YouTube's own web player gets) when no other way plays a video; `first` to use it before them, `only` for every video but live and age-restricted ones, `0` off. Needs deno. See [How it keeps playing](#how-it-works) |
 | `HT_SABR_LIVE` | – | `first`: live streams over SABR before the usual HLS playlist (otherwise SABR only when that playlist can't be had) |
 | `HT_REGION` | `US` | default region of searches and trending |

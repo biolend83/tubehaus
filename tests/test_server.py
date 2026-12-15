@@ -226,6 +226,232 @@ class GooglevideoPool(unittest.TestCase):
         c.close()
 
 
+class ReadAhead(unittest.TestCase):
+    """HT_READAHEAD: HLS segments come from a stream read ahead on one connection, a slow connection is replaced,
+    and a 403 gets fresh addresses for the same file (#505)"""
+    SEG = 1 << 20
+
+    @classmethod
+    def setUpClass(cls):
+        cls.SRC = os.urandom(24 << 20)                     # a 24 MB stream, 24 s long: 1 MB/s
+        cls.T = int(time.time())
+
+    def url(self, gid="o-OLD", itag=299, expire=None, mime="video%2Fmp4"):
+        return ("https://media.example/videoplayback?id=%s&itag=%d&expire=%d&mime=%s&clen=%d&dur=24.0"
+                % (gid, itag, expire or self.T + 21600, mime, len(self.SRC)))
+
+    def setUp(self):
+        self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "_video_json", "log", "RA_AHEAD_S", "RA_SLOW_S", "RA_IDLE",
+                                                "RA_TOTAL")}
+        self.fetched, self.logs, self.slow, self.refuse, self.cut = [], [], set(), set(), False
+        self.whole = False
+        src, test = self.SRC, self
+
+        class Resp:
+            def __init__(r, a, b, slow, status=206):
+                r.p, r.b, r.slow, r.status = a, b, slow, status
+                r.headers = {"Content-Range": "bytes %d-%d/%d" % (a, b, len(src))} if status == 206 else {}
+
+            def read1(r, n):
+                if test.cut:
+                    raise OSError("connection reset")
+                if r.p > r.b:
+                    return b""
+                if r.slow:
+                    time.sleep(0.1)
+                    n = min(n, 10000)                      # 100 KB/s, under the stream's bitrate
+                d = src[r.p:min(r.b + 1, r.p + n)]
+                r.p += len(d)
+                return d
+
+            def close(r):
+                pass
+
+        def fetch(url, h, timeout):
+            gid = _gid(url)
+            self.fetched.append(gid)
+            if gid in self.refuse:
+                raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO())
+            a, b = map(int, re.match(r"bytes=(\d+)-(\d+)", h["Range"]).groups())
+            slow = len(self.fetched) in self.slow
+            if self.whole:
+                return Resp(0, len(src) - 1, slow, 200)                  # the range ignored: all of it
+            return Resp(a, b, slow)
+        _gid = lambda u: urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["id"][0]
+        ts.gv_fetch = fetch
+        ts.log = lambda tag, msg, *a, **k: self.logs.append(msg)
+        ts.RA_AHEAD_S, ts.RA_SLOW_S = 30, 0.3
+
+    def tearDown(self):
+        with ts._ra_lk:
+            for x in ts._ra.values():
+                x.stop()
+            ts._ra.clear()
+        for t in threading.enumerate():                                  # no reader left to use the next test's fakes
+            if t.name.startswith("ra-itag"):
+                t.join(5)
+        ts._ra_n[0] = 0
+        ts._gv_fresh.clear()
+        with ts._gv_lk:
+            for k in ("o-OLD", "o-NEW"):
+                ts._gv_ids.pop(k, None)
+        for k, v in self.saved.items():
+            setattr(ts, k, v)
+
+    class H:
+        def __init__(self, a, b):
+            self.headers = {"Range": "bytes=%d-%d" % (a, b)}
+            self.wfile, self.code, self.hd, self.close_connection = io.BytesIO(), None, {}, False
+
+        def send_response(self, c):
+            self.code = c
+
+        def send_header(self, k, v):
+            self.hd[k] = v
+
+        def end_headers(self):
+            pass
+
+    def get(self, a, b, url=None):
+        h = self.H(a, b)
+        return ts.ra_serve(h, url or self.url()), h
+
+    def test_off_by_default(self):
+        if not os.environ.get("HT_READAHEAD"):
+            self.assertEqual(self.saved["RA_AHEAD_S"], 0)
+        ts.RA_AHEAD_S = 0
+        ok, h = self.get(0, self.SEG - 1)
+        self.assertFalse(ok)
+        self.assertIsNone(h.code)
+        self.assertEqual(self.fetched, [])
+
+    def test_segments_come_from_one_read_ahead(self):
+        for i in range(4):
+            a, b = i * self.SEG, (i + 1) * self.SEG - 1
+            ok, h = self.get(a, b)
+            self.assertTrue(ok)
+            self.assertEqual(h.code, 206)
+            self.assertEqual(h.hd["Content-Range"], "bytes %d-%d/%d" % (a, b, len(self.SRC)))
+            self.assertEqual(h.hd["Content-Type"], "video/mp4")
+            self.assertEqual(h.wfile.getvalue(), self.SRC[a:b + 1])
+        deadline = time.time() + 5
+        while time.time() < deadline and ts._ra[self.url()].have() < len(self.SRC):
+            time.sleep(0.05)
+        self.assertEqual(ts._ra[self.url()].have(), len(self.SRC))       # read to the end, 30 s ahead
+        self.assertEqual(len(self.fetched), 6)                           # in 4 MB pieces
+
+    def test_a_slow_connection_is_replaced(self):
+        self.slow = {1}
+        t = time.time()
+        ok, h = self.get(0, 6 * self.SEG - 1)
+        self.assertTrue(ok)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[:6 * self.SEG])
+        self.assertLess(time.time() - t, 3)
+        self.assertTrue(any(m.startswith("slow connection") for m in self.logs), self.logs)
+
+    def test_small_ranges_and_open_ranges_go_the_old_way(self):
+        self.assertFalse(self.get(0, 722)[0])
+        h = self.H(0, 0)
+        h.headers["Range"] = "bytes=0-"
+        self.assertFalse(ts.ra_serve(h, self.url()))
+        self.assertEqual(self.fetched, [])
+
+    def test_an_idle_stream_frees_its_memory(self):
+        ts.RA_IDLE = 0.5
+        self.assertTrue(self.get(0, self.SEG - 1)[0])
+        ra = ts._ra[self.url()]
+        deadline = time.time() + 8
+        while time.time() < deadline and ra.alive:
+            time.sleep(0.1)
+        self.assertFalse(ra.alive)
+        self.assertEqual(len(ra.buf), 0)
+        self.assertTrue(self.get(self.SEG, 2 * self.SEG - 1)[0])         # asked for again: a new reader
+        self.assertIsNot(ts._ra[self.url()], ra)
+
+    def test_a_request_past_the_bytes_here_keeps_offsets_right(self):
+        ra = ts._ReadAhead.__new__(ts._ReadAhead)                        # the window alone, no reader thread
+        ra.cv, ra.clen, ra.bps = threading.Condition(), len(self.SRC), 1 << 20
+        ra.start, ra.buf, ra.end, ra.gen, ra.err, ra.used, ra.need = 0, bytearray(self.SRC[:self.SEG]), -1, 0, None, 0, -1
+        ra.want(6 * self.SEG, 7 * self.SEG - 1)                          # within RA_MIN of have(): not a seek
+        self.assertEqual(ra.gen, 0)
+        self.assertEqual(ra.have(), self.SEG)                            # the running connection's next byte
+        self.assertEqual(bytes(ra.buf), self.SRC[ra.start:ra.have()])
+
+    def test_an_odd_mime_isnt_sent_as_it_is(self):
+        for mime in ("video%2Fmp4%0D%0AX-Evil%3A%201", "video%2F%C4%80"):
+            ok, h = self.get(0, self.SEG - 1, self.url(mime=mime))
+            self.assertTrue(ok)
+            self.assertEqual(h.hd["Content-Type"], "application/octet-stream")
+
+    def test_all_streams_together_stay_under_the_cap(self):
+        ts.RA_TOTAL = 6 * self.SEG
+        self.assertTrue(self.get(0, self.SEG - 1)[0])
+        time.sleep(1)
+        ra = ts._ra[self.url()]
+        self.assertLessEqual(ra.have(), 6 * self.SEG + ts.RA_CHUNK)         # not the whole 24 MB
+        self.assertEqual(ts._ra_held(0), len(ra.buf))
+        ok, h = self.get(12 * self.SEG, 13 * self.SEG - 1)                 # what the player asks for still comes
+        self.assertTrue(ok)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[12 * self.SEG:13 * self.SEG])
+
+    def test_an_answer_that_isnt_the_range_goes_the_old_way(self):
+        self.whole = True
+        a = 5 * self.SEG
+        ok, h = self.get(a, a + self.SEG - 1)
+        self.assertFalse(ok)                                             # nothing stored at the wrong place
+        self.assertIsNone(h.code)
+        self.assertEqual(len(self.fetched), 1)
+
+    def test_broken_connections_give_up_after_four(self):
+        self.cut = True
+        ok, h = self.get(0, self.SEG - 1)
+        self.assertFalse(ok)                                             # the old way answers
+        self.assertEqual(len(self.fetched), 4)
+        self.assertTrue(any(m.startswith("FAIL") for m in self.logs), self.logs)
+
+    def test_a_seek_moves_the_read_ahead(self):
+        ts.RA_AHEAD_S = 2                                                # 8 MB ahead (RA_MIN), so 20 MB is elsewhere
+        self.assertTrue(self.get(0, self.SEG - 1)[0])
+        a = 20 * self.SEG
+        ok, h = self.get(a, a + self.SEG - 1)
+        self.assertTrue(ok)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[a:a + self.SEG])
+        self.assertEqual(ts._ra[self.url()].start, a)
+
+    def test_a_403_gets_fresh_addresses_for_the_same_file(self):
+        self.refuse = {"o-OLD"}
+        with ts._gv_lk:
+            ts._gv_ids["o-OLD"] = ("VIDEO_ID_1", "IOS", time.time())
+        audio = self.url(itag=140)
+        new = self.T + 30000                                             # handed out later than the player's
+        ts._video_json = lambda vid: {"adaptiveFormats": [{"itag": 299, "url": self.url("o-NEW", expire=new)},
+                                                          {"itag": 140, "url": self.url("o-NEW", 140, new)}]}
+        ok, h = self.get(0, self.SEG - 1)
+        self.assertTrue(ok)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[:self.SEG])
+        self.assertEqual(self.fetched[:2], ["o-OLD", "o-NEW"])
+        self.assertIn("o-NEW", ts.gv_current(audio))                     # the old way gets the fresh address too
+        self.assertEqual(ts.gv_current(self.url("o-OTHER")), self.url("o-OTHER"))
+        later = self.url("o-OLD", expire=new + 60)                       # the player has a newer address since
+        self.assertEqual(ts.gv_current(later), later)
+        with ts._gv_fresh_lk:                                            # the fresh one has expired
+            ts._gv_fresh["VIDEO_ID_1"] = (0, {k: u.replace("expire=%d" % new, "expire=%d" % (self.T - 60))
+                                              for k, u in ts._gv_fresh["VIDEO_ID_1"][1].items()})
+        self.assertEqual(ts.gv_current(audio), audio)
+
+    def test_a_403_without_fresh_addresses_goes_the_old_way(self):
+        self.refuse = {"o-OLD"}
+
+        def fail(vid):
+            raise ValueError("HTTP 403")
+        ts._video_json = fail
+        with ts._gv_lk:
+            ts._gv_ids["o-OLD"] = ("VIDEO_ID_1", "IOS", time.time())
+        ok, h = self.get(0, self.SEG - 1)
+        self.assertFalse(ok)
+        self.assertIsNone(h.code)                                        # nothing sent: the old way answers
+
+
 class InnerTubePool(unittest.TestCase):
     """kept-open connections YouTube closed while they sat idle: the retry asks on a new one (no network)"""
     def test_the_retry_opens_a_new_connection_not_the_next_idle_one(self):
