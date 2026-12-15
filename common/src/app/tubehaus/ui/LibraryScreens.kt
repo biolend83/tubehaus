@@ -39,7 +39,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +66,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
     var loading by remember { mutableStateOf(false) }
     suspend fun load(force: Boolean) {

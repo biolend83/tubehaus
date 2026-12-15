@@ -58,7 +58,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -177,7 +176,7 @@ private fun SettingsHome(app: AppState, start: String?) {
     val starts = remember { HashMap<String, Int>() }
     var jump by remember { mutableStateOf(start) }
     val all = remember { cats(app) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = !LocalCompact.current && maxWidth >= 860.dp
         val top = if (wide) 0 else 3

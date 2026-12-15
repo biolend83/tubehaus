@@ -411,7 +411,7 @@ fun TvWatch(app: AppState) {
             enter = slideInHorizontally(tween(Motion.MEDIUM)) { it } + fadeIn(),
             exit = slideOutHorizontally(tween(Motion.SHORT)) { it } + fadeOut(),
         ) {
-            val scope = androidx.compose.runtime.rememberCoroutineScope { Quiet }
+            val scope = rememberQuietScope()
             Surface(
                 Modifier.width(520.dp).fillMaxHeight().focusRequester(commentsFocus)
                     .onKeyEvent { e ->
