@@ -57,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -249,13 +248,13 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
     val pp = app.platform.previewPlayer ?: return
     if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
-    val scope = rememberCoroutineScope { Quiet }
     DisposableEffect(v.id) {
-        val job = scope.launch {
+        // in the app's scope, not this card's: a lookup that fails (a sign-in wanted, an upcoming stream, no connection)
+        // ends a composable's scope and with it the whole window, which then never draws again (#362, #516)
+        val job = app.scope.launch {
             delay(HOVER_WAIT_MS)
-            val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
-            // only a video that's there to watch: an upcoming stream or premiere (live, no length, no formats yet)
-            // left the preview player hanging, and with it the whole window (#362)
+            val s = runCatching { Streams.get(app.scope, v.id) }.getOrNull() ?: return@launch
+            // only a video that's there to watch, not a live one
             if (s.live || s.lengthSec <= 0 || s.video.isEmpty()) return@launch
             val set = app.store.settings.value
             pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
