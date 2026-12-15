@@ -430,6 +430,10 @@ async function fetchFrom(t, n, back, run) {
   const me = buildSabrFormat(t.f);
   const audioOf = video ? formats.filter((x) => x.hasAudio).sort((a, b) => a.bitrate - b.bitrate)[0] : me;
   const startMs = Math.max(0, timeOf(t, n) - back * 1000);
+  // a conversation for sound alone is answered from the start of the file whatever time it asks for (a seek far
+  // into a long video then waited for all the sound before it, #218): the sound is asked for together with the
+  // smallest picture, which is read and dropped
+  const low = video ? null : formats.filter((x) => !x.hasAudio && x.height).sort((a, b) => a.bitrate - b.bitrate)[0];
   // started without a token, like YouTube's own player: the first answer says "pending" and still carries about a
   // minute of the video, and the stream asks onMintPoToken for one then, so nobody waits for a minter to be made.
   // m: the minter whose token went out, judged by the answer after the next (one may already be on its way)
@@ -485,8 +489,8 @@ async function fetchFrom(t, n, back, run) {
   const out = stream.trackCollection[kind].output, enq = out.controller.enqueue.bind(out.controller);
   out.controller.enqueue = (chunk) => { heads.push(cur); enq(chunk); };
   const { videoStream, audioStream } = stream.start({
-    videoFormat: video ? me : undefined, audioFormat: audioOf, startTimeMs: startMs,
-    enabledTrackTypes: video ? 2 : 1, isPostLiveDvr: false,
+    videoFormat: video ? me : low, audioFormat: audioOf, startTimeMs: startMs,
+    enabledTrackTypes: video ? 2 : low ? 0 : 1, isPostLiveDvr: false,
     stallDetectionMs: 1e12,   // waiting for a player that is not reading on is not a stall
   });
   const mine = video ? videoStream : audioStream, other = video ? audioStream : videoStream;
