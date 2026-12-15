@@ -249,7 +249,14 @@ def gv_current(url):
     vid = _gv_vid(gid)
     with _gv_fresh_lk:
         f = _gv_fresh.get(vid)
-    return f[1].get(k, url) if f else url
+    fresh = f[1].get(k) if f else None
+    if not fresh:
+        return url
+    try:   # only while it's good, and not in place of an address the player got later than it
+        fx, ux = int(_qarg(fresh, "expire") or 0), int(_qarg(url, "expire") or 0)
+    except ValueError:
+        return url
+    return fresh if fx > time.time() + 30 and fx >= ux else url
 
 
 def gv_refresh(url, why):
@@ -296,7 +303,7 @@ class _ReadAhead:
         self.cv = threading.Condition()
         self.start, self.buf, self.end = 0, bytearray(), -1
         self.gen, self.err, self.used, self.alive = 0, None, time.time(), True
-        threading.Thread(target=self._run, name="ra-" + url[-12:], daemon=True).start()
+        threading.Thread(target=self._run, name="ra-itag" + _qarg(url, "itag"), daemon=True).start()
 
     def have(self):
         return self.start + len(self.buf)
@@ -316,7 +323,7 @@ class _ReadAhead:
             elif self.err is not None and getattr(self.err, "code", None) != 403:
                 self.err = None                   # a passing failure: try again; a 403 goes the old way until a seek
             if a - RA_BEHIND > self.start:
-                n = a - RA_BEHIND - self.start
+                n = min(a - RA_BEHIND - self.start, len(self.buf))    # never past what's here: have() stays put
                 del self.buf[:n]
                 self.start += n
             self.end = min(self.clen - 1, max(self.end, b + max(RA_MIN, int(self.bps * RA_AHEAD_S))))
@@ -446,7 +453,8 @@ def ra_serve(h, url):
         return False
     h._ra_started = True
     h.send_response(206)
-    h.send_header("Content-Type", (q.get("mime") or ["application/octet-stream"])[0])
+    mime = (q.get("mime") or [""])[0]
+    h.send_header("Content-Type", mime if re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime) else "application/octet-stream")
     h.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, clen))
     h.send_header("Accept-Ranges", "bytes")
     h.send_header("Content-Length", str(b - a + 1))

@@ -234,10 +234,11 @@ class ReadAhead(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.SRC = os.urandom(24 << 20)                     # a 24 MB stream, 24 s long: 1 MB/s
+        cls.T = int(time.time())
 
-    def url(self, gid="o-OLD", itag=299, src=None):
-        return ("https://media.example/videoplayback?id=%s&itag=%d&mime=video%%2Fmp4&clen=%d&dur=24.0"
-                % (gid, itag, len(src or self.SRC)))
+    def url(self, gid="o-OLD", itag=299, expire=None, mime="video%2Fmp4"):
+        return ("https://media.example/videoplayback?id=%s&itag=%d&expire=%d&mime=%s&clen=%d&dur=24.0"
+                % (gid, itag, expire or self.T + 21600, mime, len(self.SRC)))
 
     def setUp(self):
         self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "_video_json", "log", "RA_AHEAD_S", "RA_SLOW_S", "RA_IDLE")}
@@ -356,6 +357,21 @@ class ReadAhead(unittest.TestCase):
         self.assertTrue(self.get(self.SEG, 2 * self.SEG - 1)[0])         # asked for again: a new reader
         self.assertIsNot(ts._ra[self.url()], ra)
 
+    def test_a_request_past_the_bytes_here_keeps_offsets_right(self):
+        ra = ts._ReadAhead.__new__(ts._ReadAhead)                        # the window alone, no reader thread
+        ra.cv, ra.clen, ra.bps = threading.Condition(), len(self.SRC), 1 << 20
+        ra.start, ra.buf, ra.end, ra.gen, ra.err, ra.used = 0, bytearray(self.SRC[:self.SEG]), -1, 0, None, 0
+        ra.want(6 * self.SEG, 7 * self.SEG - 1)                          # within RA_MIN of have(): not a seek
+        self.assertEqual(ra.gen, 0)
+        self.assertEqual(ra.have(), self.SEG)                            # the running connection's next byte
+        self.assertEqual(bytes(ra.buf), self.SRC[ra.start:ra.have()])
+
+    def test_an_odd_mime_isnt_sent_as_it_is(self):
+        url = self.url(mime="video%2Fmp4%0D%0AX-Evil%3A%201")
+        ok, h = self.get(0, self.SEG - 1, url)
+        self.assertTrue(ok)
+        self.assertEqual(h.hd["Content-Type"], "application/octet-stream")
+
     def test_a_seek_moves_the_read_ahead(self):
         ts.RA_AHEAD_S = 2                                                # 8 MB ahead (RA_MIN), so 20 MB is elsewhere
         self.assertTrue(self.get(0, self.SEG - 1)[0])
@@ -370,14 +386,21 @@ class ReadAhead(unittest.TestCase):
         with ts._gv_lk:
             ts._gv_ids["o-OLD"] = ("VIDEO_ID_1", "IOS", time.time())
         audio = self.url(itag=140)
-        ts._video_json = lambda vid: {"adaptiveFormats": [{"itag": 299, "url": self.url("o-NEW")},
-                                                          {"itag": 140, "url": self.url("o-NEW", 140)}]}
+        new = self.T + 30000                                             # handed out later than the player's
+        ts._video_json = lambda vid: {"adaptiveFormats": [{"itag": 299, "url": self.url("o-NEW", expire=new)},
+                                                          {"itag": 140, "url": self.url("o-NEW", 140, new)}]}
         ok, h = self.get(0, self.SEG - 1)
         self.assertTrue(ok)
         self.assertEqual(h.wfile.getvalue(), self.SRC[:self.SEG])
         self.assertEqual(self.fetched[:2], ["o-OLD", "o-NEW"])
         self.assertIn("o-NEW", ts.gv_current(audio))                     # the old way gets the fresh address too
         self.assertEqual(ts.gv_current(self.url("o-OTHER")), self.url("o-OTHER"))
+        later = self.url("o-OLD", expire=new + 60)                       # the player has a newer address since
+        self.assertEqual(ts.gv_current(later), later)
+        with ts._gv_fresh_lk:                                            # the fresh one has expired
+            ts._gv_fresh["VIDEO_ID_1"] = (0, {k: u.replace("expire=%d" % new, "expire=%d" % (self.T - 60))
+                                              for k, u in ts._gv_fresh["VIDEO_ID_1"][1].items()})
+        self.assertEqual(ts.gv_current(audio), audio)
 
     def test_a_403_without_fresh_addresses_goes_the_old_way(self):
         self.refuse = {"o-OLD"}
