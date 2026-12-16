@@ -291,6 +291,12 @@ internal fun tabs(app: AppState, phone: Boolean): List<Tab> {
     )
 }
 
+/**
+ * The height the top bar that slides away with the scroll takes: [measured] less the part scrolled away ([offset], 0 or
+ * below). A bar that just got shorter (its tabs gone) can still carry the old, larger offset: never below 0 (#451).
+ */
+internal fun slidingBarHeight(measured: Int, offset: Float): Int = (measured + offset.roundToInt()).coerceIn(0, measured)
+
 @Composable
 internal fun Shell(app: AppState) {
     val now = app.current
@@ -425,8 +431,7 @@ internal fun Shell(app: AppState) {
         topBar = { if (showTop) Box(Modifier.clipToBounds().layout { m, c ->
             val p = m.measure(c)
             topScroll.state.heightOffsetLimit = -p.height.toFloat()
-            // a bar that just got shorter (its tabs gone) can still carry the old, larger offset
-            val h = (p.height + topScroll.state.heightOffset.roundToInt()).coerceIn(0, p.height)
+            val h = slidingBarHeight(p.height, topScroll.state.heightOffset)
             layout(p.width, h) { p.place(0, h - p.height) }
         }) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = depth, tabs = !railShown) } },
         bottomBar = {
