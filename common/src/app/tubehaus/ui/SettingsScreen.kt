@@ -602,6 +602,11 @@ private fun SettingsRows(
             val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
             Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
         }
+        // with the player's other rows: a "player" row among another category's would make "Player & playback" a second
+        // time, and the menu jumped to that one (#526)
+        if (app.platform.player.canSound) r.row("player", tr("Loudness matching") + " volume loudness normalize") {
+            Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
+        }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player
         if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !app.platform.tv) {
@@ -642,9 +647,6 @@ private fun SettingsRows(
         }
         // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {
-            r.row("player", tr("Loudness matching") + " volume loudness normalize") {
-                Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
-            }
             r.row("music", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {
                 SItem(tr("Equalizer & effects"), tr("Presets and a 10-band equalizer, stereo width, balance, night mode")) { app.playback.soundOpen = true }
             }
