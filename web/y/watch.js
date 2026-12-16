@@ -811,6 +811,8 @@ async function openPanel(kind) {
 function renderChat(page, info) {
   const box = $(".w-chat", page);
   if (!box || !info.chatToken) return;
+  // Hide comments: the chat's messages are comments too (#460)
+  if (settings.hideComments) return;
   const replay = !!info.chatReplay;
   box.innerHTML = `<details class="chat" open><summary>${icon("chat")} ${$t(replay ? "채팅 다시 보기" : "실시간 채팅")}</summary><div class="chat-list"><div class="spinner"></div></div></details>`;
   const list = $(".chat-list", box);
@@ -867,8 +869,9 @@ function renderChat(page, info) {
 // ---------------------------------------------------------------- comments
 async function renderComments(page, info, sortBy = "top", target) {
   const box = target || $(".w-comments", page);
+  // first: a live stream's note that it has no chat is about comments too (#460)
+  if (settings.hideComments && !target) { box.replaceChildren(); return; }
   if (info.liveNow) { box.innerHTML = info.chatToken ? "" : `<div class="cm-h"><b>${$t("실시간 채팅은 지원하지 않아요")}</b></div>`; return; }
-  if (settings.hideComments && !target) { box.innerHTML = ""; return; }
   if (settings.calm && !target && !box.dataset.open) {
     // calm mode: comments stay folded until you ask for them
     box.innerHTML = `<button class="pill ghost cm-open">${$t("{0} 댓글 보기", icon("chat"))}</button>`;
