@@ -135,6 +135,8 @@ object Net {
             val text = r.body?.string() ?: ""
             r.newBuilder().body(Vtt.clean(text).toResponseBody("text/vtt".toMediaType())).build()
         }
+        // a video server that is down: its mirrors (see Mirrors)
+        .addInterceptor(Mirrors)
         .build()
 
     /** a subtitle track, cleaned, as a file the desktop player can open; null when it can't be fetched */
