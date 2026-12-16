@@ -51,9 +51,12 @@ def gv_slow_bps(url):
     """the slowest (bytes a second) a stream may arrive before it goes on over a new connection"""
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
     try:
-        return max(GV_SLOW_BPS, GV_SLOW_X * int(q["clen"][0]) / float(q["dur"][0]))
-    except (KeyError, ValueError, ZeroDivisionError):
+        clen, dur = int(q["clen"][0]), float(q["dur"][0])
+    except (KeyError, ValueError):
         return GV_SLOW_BPS
+    if clen <= 0 or not 0 < dur < float("inf"):
+        return GV_SLOW_BPS
+    return max(GV_SLOW_BPS, GV_SLOW_X * clen / dur)
 
 
 _gv_lk = threading.Lock()

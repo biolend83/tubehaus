@@ -781,11 +781,17 @@ class H(BaseHTTPRequestHandler):
                         if i == 2:
                             raise
                         time.sleep(0.3 * (i + 1))
+                # only an answer that starts where the player's bytes stopped goes on (a 200 is the file from its start)
+                if resp.status != 206 or not (resp.headers.get("Content-Range") or "").startswith("bytes %d-" % (base + sent)):
+                    getattr(resp, "close", lambda: None)()
+                    raise ValueError("answered %s, not bytes from %d" % (resp.status, base + sent))
             except Exception as ex:
                 log("stream", "resume FAIL %dB %s" % (sent, repr(ex)[:60]), t0)
                 if isinstance(ex, urllib.error.HTTPError) and ex.code == 403:
                     gv_cut_off(r2.full_url, "bytes=%d-" % (base + sent))
                 break
+        if want is not None and sent < want:
+            self.close_connection = True        # cut short: the player sees it end and asks again, rather than wait
         if resumes:
             log("stream", "%dB with %d resume(s)%s %s" % (
                 sent, resumes, " (%d for a slow connection)" % slow if slow else "", self.path.split("?")[0][:40]), t0, every=0)
