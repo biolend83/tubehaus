@@ -206,7 +206,15 @@ def settings_save(b):
             else:
                 d.pop("admin_salt", None)
                 d.pop("admin_hash", None)
-        accounts_on = (os.environ.get("TUBEHAUS_AUTH") or "").strip() == "accounts" or (
+        # public without accounts opens the settings only with the password (or HT_ADMIN_TOKEN): saved without
+        # one, nobody gets back in (#551). The environment's values win over the page's, as when they're read.
+        now = lambda k: os.environ[k] if (os.environ.get(k) or "").strip() else str(d.get(k) or "")
+        auth = (os.environ.get("TUBEHAUS_AUTH") or "").strip()
+        accounts = auth == "accounts" or (auth not in ("none", "basic") and now("HT_ACCOUNTS") == "1")
+        if not accounts and now("HT_PUBLIC_MODE") == "1" and not (d.get("admin_hash") and d.get("admin_salt")) \
+                and not ADMIN_TOKEN:
+            raise ValueError("A public server needs a settings password")
+        accounts_on = auth == "accounts" or (
             not env_fixed("HT_ACCOUNTS") and d.get("HT_ACCOUNTS") == "1")
         made = None
         # accounts turned on with none there yet: the owner's account comes with it (else a stranger could be first)
