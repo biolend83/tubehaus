@@ -2609,7 +2609,8 @@ class PublicMode(unittest.TestCase):
         for w in ("search", "album", "artist", "mix", "lyrics", "song", "img"):
             self.assertFalse(b("GET", "/api/p/yt/music/" + w), w)
         for m, p in (("GET", "/api/p/yt/mstate"), ("POST", "/api/p/yt/mstate"), ("GET", "/api/p/yt/music/x/yt/saved"),
-                     ("GET", "/api/p/yt/music/search/x/yt/lib"), ("POST", "/api/p/yt/music/search")):
+                     ("GET", "/api/p/yt/music/search/x/yt/lib"), ("POST", "/api/p/yt/music/search"),
+                     ("GET", "/api/p/yt/music/x/yt/music/search"), ("GET", "/x/api/p/yt/music/search")):
             self.assertTrue(b(m, p), (m, p))
         ts.PUBLIC_MODE = False
         self.assertFalse(b("GET", "/api/p/yt/lib"))

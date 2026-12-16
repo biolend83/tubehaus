@@ -129,8 +129,10 @@ def public_blocked(method, path):
     if "/api/p/yt/" not in path and not path.endswith("/latest_version"):
         return False
     allowed = {("GET", "/yt/feed"), ("GET", "/yt/shorts/next"), ("GET", "/yt/topic"), ("GET", "/yt/heat"), ("GET", "/yt/dathumb"), ("POST", "/yt/import"), ("POST", "/yt/export")}
-    # the music pages only look things up (YouTube Music, LRCLIB, covers); what was played stays in /yt/mstate
-    allowed |= {("GET", "/yt/music/" + w) for w in ("search", "album", "artist", "mix", "lyrics", "song", "img")}
+    # the music pages only look things up (YouTube Music, LRCLIB, covers); what was played stays in /yt/mstate.
+    # The whole path: their handler takes any path holding /yt/music/ and reads only its last part
+    if method == "GET" and path in {"/api/p/yt/music/" + w for w in ("search", "album", "artist", "mix", "lyrics", "song", "img")}:
+        return False
     return not any(method == m and path.endswith(suffix) for m, suffix in allowed)
 
 
