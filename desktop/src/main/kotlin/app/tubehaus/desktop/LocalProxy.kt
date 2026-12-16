@@ -10,6 +10,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 
 /**
@@ -24,17 +25,51 @@ object LocalProxy {
 
     /**
      * How long a stream may go without a byte from YouTube before this gives up on it: about what mpv holds ahead
-     * (cache-secs 300), so a network that's gone for less is never noticed while watching.
+     * (cache-secs 300), so a network that's gone for less is never noticed while watching. A test sets its own.
      */
-    private const val PATIENCE_MS = 300_000L
+    @Volatile internal var patienceMs = 300_000L
 
-    /** an answer asking again won't change: 403 (an expired address), 404, 416 */
-    private class Refused(code: Int) : IOException("HTTP $code")
+    /**
+     * How long mpv may wait for an answer from here (its network-timeout, in seconds): longer than [patienceMs], so
+     * that it doesn't give up first, as its default of 60 s did where it reads http through FFmpeg.
+     */
+    const val MPV_TIMEOUT_S = 330
+
+    /** a stream nobody opened for this long is forgotten (YouTube's addresses last 6 hours) */
+    private const val FORGET_MS = 6 * 3_600_000L
+
+    /** an answer asking again won't change (an expired address, a file that's gone), or one that isn't the bytes asked for */
+    private class Refused(why: String) : IOException(why)
 
     /** writing to mpv failed: mpv went away (a seek, another quality, the next video) */
     private class MpvGone(cause: IOException) : IOException(cause)
 
-    private val urls = ConcurrentHashMap<String, String>()
+    /** the request failed, and nobody waits for it any more */
+    private class Dropped : IOException("not wanted any more")
+
+    /** a stream, by its address: the same one for every player that opens it, and when it is opened again */
+    private class Source(val url: String) {
+        /** YouTube has answered for it, so a failure now is likely the network's, and is waited out */
+        @Volatile var answered = false
+        /** since when asking for it has only failed; 0: it hasn't */
+        @Volatile var failing = 0L
+        @Volatile var openedAt = System.currentTimeMillis()
+    }
+
+    /**
+     * One player's opening of a [Source] ([wrap]), until the player lets go of it ([release]). Each has an address of
+     * its own: the hover preview and the player a click then opens have the same sound, and one of them stopping is
+     * nothing to the other.
+     */
+    private class Opening(val source: Source) {
+        /** its requests so far: mpv has one out at a time, so an older one is one it left (a seek, a connection it gave up on) */
+        val requests = AtomicInteger()
+        @Volatile var released = false
+    }
+
+    private val sources = ConcurrentHashMap<String, Source>()
+    private val openings = ConcurrentHashMap<String, Opening>()
+    private val ids = AtomicInteger()
 
     private val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16).apply {
@@ -44,24 +79,63 @@ object LocalProxy {
         }
     }
 
-    /** the address mpv should open instead of [url] */
+    /** the address mpv should open instead of [url], until the player lets go of it ([release]) */
     fun wrap(url: String): String {
-        val key = Integer.toHexString(url.hashCode()) + Integer.toHexString(url.length)
-        urls[key] = url
-        return "http://127.0.0.1:${server.address.port}/$key"
+        val now = System.currentTimeMillis()
+        forget(now - FORGET_MS)
+        val source = sources.computeIfAbsent(url) { Source(it) }
+        source.openedAt = now
+        // closed while the network was gone, and opened again some time later: that is over
+        if (openings.values.none { it.source === source }) source.failing = 0L
+        val id = ids.incrementAndGet().toString()
+        openings[id] = Opening(source)
+        return "http://127.0.0.1:${server.address.port}/$id"
     }
 
-    private fun fetch(url: String, from: Long, to: Long): Response {
+    /** the player has no more use for [address], from [wrap] (another video, or none): nothing is asked again for it */
+    fun release(address: String) {
+        openings.remove(address.substringAfterLast('/'))?.released = true
+    }
+
+    /** forgets the streams last opened before [time]; one a player still has open (paused overnight) goes on as it was */
+    internal fun forget(time: Long) { sources.values.removeIf { it.openedAt < time } }
+
+    /** an answer that asking again won't change: 403 (an expired address), 404, 410, 416 ...; not "timed out" or "too many requests" */
+    private fun refuses(code: Int) = code in 400..499 && code != 408 && code != 429
+
+    /**
+     * A piece of [url], from byte [from] to [to]: asked for up to 3 times at once while it fails for a reason that may
+     * pass (and somebody waits for it: [wanted]), never again when [Refused]. Only the bytes asked for are taken: a
+     * server may ignore the range and answer with the whole file (200), which is right only from the start.
+     */
+    private fun fetch(url: String, from: Long, to: Long, wanted: () -> Boolean): Response {
         var last: IOException? = null
-        repeat(3) {
-            try {
-                val r = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$from-$to").build()).execute()
-                if (r.code == 206 || r.code == 200) return r
-                r.close()
-                last = if (r.code == 403 || r.code == 404 || r.code == 416) Refused(r.code) else IOException("HTTP ${r.code}")
-            } catch (e: IOException) { last = e }
+        repeat(3) { n ->
+            if (n > 0 && !wanted()) throw Dropped()
+            val r = try {
+                Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$from-$to").build()).execute()
+            } catch (e: IOException) { last = e; return@repeat }
+            if (r.code == 206 && startOf(r) == from || r.code == 200 && from == 0L) return r
+            r.close()
+            if (refuses(r.code)) throw Refused("HTTP ${r.code}")
+            if (r.isSuccessful) throw Refused("HTTP ${r.code}, not from byte $from")
+            last = IOException("HTTP ${r.code}")
         }
         throw last ?: IOException("fetch failed")
+    }
+
+    /** where a 206 answer's bytes start, by its Content-Range ("bytes 1000-1999/5000") */
+    private fun startOf(r: Response) = r.header("Content-Range")?.substringAfter("bytes ", "")?.substringBefore('-')?.trim()?.toLongOrNull()
+
+    /** waits [ms], as long as the request is [wanted] */
+    private fun nap(ms: Long, wanted: () -> Boolean) {
+        val until = System.currentTimeMillis() + ms
+        while (true) {
+            if (!wanted()) throw Dropped()
+            val left = until - System.currentTimeMillis()
+            if (left <= 0) return
+            Thread.sleep(min(left, 200L))
+        }
     }
 
     /**
@@ -71,13 +145,40 @@ object LocalProxy {
      */
     private fun handle(x: HttpExchange) {
         try {
-            val url = urls[x.requestURI.path.trimStart('/')] ?: return x.sendResponseHeaders(404, -1)
+            val opening = openings[x.requestURI.path.trimStart('/')] ?: return x.sendResponseHeaders(404, -1)
+            val source = opening.source
+            // after a failure: whether mpv still waits for this request (it hasn't asked again, or moved on)
+            val mine = opening.requests.incrementAndGet()
+            val wanted = { !opening.released && opening.requests.get() == mine }
             // "bytes=a-" or "bytes=a-b"; none means the whole stream
             val range = x.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.split('-')
             val from = range?.getOrNull(0)?.toLongOrNull() ?: 0L
             val wantTo = range?.getOrNull(1)?.toLongOrNull()
 
-            val first = fetch(url, from, from + CHUNK - 1)
+            // YouTube or the network dropped the connection (one that sat still while mpv's cache was full, or a
+            // network gone for a while): asked again from the byte reached, at once, then waiting longer each time,
+            // while mpv plays on from what it holds. The patience is the stream's, not the request's: mpv asking
+            // again doesn't start it over. A stream that never answered has nothing to wait for: its error is shown
+            var tries = 0                              // failures since YouTube last sent something
+            fun again(e: IOException, at: Long, of: Long?) {
+                if (e is MpvGone || e is Refused || e is Dropped || !source.answered) throw e
+                val now = System.currentTimeMillis()
+                if (source.failing == 0L) source.failing = now
+                if (now - source.failing > patienceMs) throw e
+                System.err.println("stream-proxy: ${e.message ?: e.javaClass.simpleName} at byte $at${of?.let { " of $it" } ?: ""}, asking again (${tries + 1})")
+                nap(if (tries == 0) 0L else min(15_000L, 1000L shl (tries - 1)), wanted)
+                tries++
+            }
+
+            // the first piece, for the headers: mpv may be asking again from where it got to, or the video was opened
+            // again there, while the network is still gone
+            fun firstPiece(): Response {
+                while (true) {
+                    try { return fetch(source.url, from, from + CHUNK - 1, wanted) } catch (e: IOException) { again(e, from, null) }
+                }
+            }
+            val first = firstPiece()
+            source.answered = true
             // the piece being sent; null once it is used up, then the next one is asked for (again after a failure)
             var piece: Response? = first
             val total = first.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
@@ -94,12 +195,10 @@ object LocalProxy {
                 fun send(b: ByteArray, off: Int, n: Int) = try { out.write(b, off, n) } catch (e: IOException) { throw MpvGone(e) }
                 var pos = from
                 val buf = ByteArray(256 * 1024)
-                var heard = System.currentTimeMillis()     // when YouTube last sent something
-                var tries = 0                              // failures since
                 while (pos <= end) {
                     val at = pos
                     try {
-                        val p = piece ?: fetch(url, pos, min(pos + CHUNK - 1, end))
+                        val p = piece ?: fetch(source.url, pos, min(pos + CHUNK - 1, end), wanted)
                         piece = null
                         p.use {
                             p.body!!.byteStream().use { inp ->
@@ -113,18 +212,11 @@ object LocalProxy {
                         }
                         if (total == null) break               // a stream of unknown length: one piece, to its end
                         if (pos == at) throw IOException("no data")
-                        heard = System.currentTimeMillis(); tries = 0
+                        source.failing = 0L; tries = 0
                     } catch (e: IOException) {
-                        if (e is MpvGone || e is Refused || total == null) throw e
-                        // YouTube or the network dropped the piece's connection (one that sat still while mpv's cache
-                        // was full, or a network gone for a while): ask again from the next byte, at once, then
-                        // waiting longer each time, while mpv plays on from what it holds
-                        val now = System.currentTimeMillis()
-                        if (pos > at) { heard = now; tries = 0 }
-                        if (now - heard > PATIENCE_MS) throw e
-                        System.err.println("stream-proxy: ${e.message ?: e.javaClass.simpleName} at byte $pos of $total, asking again (${tries + 1})")
-                        Thread.sleep(if (tries == 0) 0L else min(15_000L, 1000L shl (tries - 1)))
-                        tries++
+                        if (total == null) throw e
+                        if (pos > at) { source.failing = 0L; tries = 0 }
+                        again(e, pos, total)
                     }
                 }
             }

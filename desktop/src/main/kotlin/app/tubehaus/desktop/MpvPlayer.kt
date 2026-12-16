@@ -404,9 +404,10 @@ class MpvPlayer : VideoPlayer {
             val e = l.mpv_wait_event(p, 1.0)
             when (e.getInt(0)) {
                 LibMpv.EVENT_SHUTDOWN -> return
-                LibMpv.EVENT_END_FILE -> {
+                LibMpv.EVENT_START_FILE -> synchronized(this) { begun = true }
+                LibMpv.EVENT_END_FILE -> synchronized(this) {
                     val data = e.getPointer(16)
-                    val reason = data?.getInt(0) ?: -1
+                    val reason = if (begun) data?.getInt(0) ?: -1 else -1
                     if (reason == LibMpv.END_FILE_REASON_EOF && st.value.videoId != null && !endedEarly()) st.update { it.copy(ended = true, playing = false) }
                     if (reason == LibMpv.END_FILE_REASON_ERROR) st.update { it.copy(error = "Playback failed", buffering = false) }
                 }
@@ -414,6 +415,8 @@ class MpvPlayer : VideoPlayer {
                 LibMpv.EVENT_PLAYBACK_RESTART -> if (holdFrames) { holdFrames = false; redraw = true; wake.release() }
                 LibMpv.EVENT_FILE_LOADED -> {
                     st.update { it.copy(ended = false, error = null) }
+                    // the video's streams are open, with their own (loadFile); what mpv opens by itself has its default
+                    synchronized(this) { if (begun) set("network-timeout", "60") }
                     // mpv downloads the track here, on this thread, never on the UI's
                     loadedCaption?.let { c -> addSubs(c, loadedTranslate) }
                 }
@@ -445,19 +448,34 @@ class MpvPlayer : VideoPlayer {
     @Volatile private var unstuckAt = 0.0
     private var goneAt = 0L
 
+    /** an opening again on its way, and where: a seek meanwhile moves it, any other opening or a stop calls it off */
+    private class Again(var atMs: Long)
+    private var again: Again? = null
+
     /** opens [s] again at [pos], [why] it needs it; false when the tries are used up */
     @Synchronized private fun reopen(s: Stream, pos: Double, why: String): Boolean {
+        if (stream !== s || again != null) return true
         if (unstuck > 0 && kotlin.math.abs(pos - unstuckAt) > UNSTICK_AFRESH_S) unstuck = 0
         if (unstuck >= MAX_UNSTICK) return false
         unstuck++
         unstuckAt = pos
         movedAt = System.currentTimeMillis()
         System.err.println("mpv: ${s.id} $why at ${"%.1f".format(pos)} s, opening it again there ($unstuck)")
-        thread(isDaemon = true, name = "mpv-unstick") { if (stream === s) open((pos * 1000).toLong()) }
+        val a = Again((pos * 1000).toLong()).also { again = it }
+        thread(isDaemon = true, name = "mpv-unstick") {
+            // playing or paused as it is by then: a video loaded paused that the user started since plays on
+            synchronized(this@MpvPlayer) { if (again === a) open(a.atMs, paused = pausedNow()) }
+        }
         return true
     }
 
-    private fun watchStuck(s: Stream, pos: Double?, paused: Boolean) {
+    /** mpv is paused (by the user or a load that asked for it; waiting for data isn't a pause) */
+    private fun pausedNow(): Boolean {
+        val p = mpv() ?: return !opts.autoplay
+        return str(lib!!, p, "pause") == "yes"
+    }
+
+    @Synchronized private fun watchStuck(s: Stream, pos: Double?, paused: Boolean) {
         val now = System.currentTimeMillis()
         val cur = st.value
         if (paused || pos == null || cur.ended || cur.error != null || pos != lastPos) { lastPos = pos ?: -1.0; movedAt = now; return }
@@ -471,7 +489,7 @@ class MpvPlayer : VideoPlayer {
      * - the picture: what mpv holds of it ([cached], the time it reaches) ends behind the position, as the sound plays
      *   on under the last frame (a picture that's only late makes mpv wait instead, paused for the cache)
      */
-    private fun watchTracks(l: LibMpv, p: Pointer, s: Stream, pos: Double?, dur: Double?, cached: Double?, playing: Boolean) {
+    @Synchronized private fun watchTracks(l: LibMpv, p: Pointer, s: Stream, pos: Double?, dur: Double?, cached: Double?, playing: Boolean) {
         val gone = if (!playing || pos == null || s.live || (dur != null && pos >= dur - EARLY_END_S)) null
             else if (cached != null && cached < pos - 1) "ran out of picture"
             else if (audioUrl != null && str(l, p, "current-tracks/audio/id") != null && str(l, p, "audio-pts") == null) "lost its sound"
@@ -484,7 +502,7 @@ class MpvPlayer : VideoPlayer {
 
     /** mpv says the video ended, well before its length: the stream broke off, and it is opened again where it was
      *  (when tries are left), so the next video starts only at the real end */
-    private fun endedEarly(): Boolean {
+    @Synchronized private fun endedEarly(): Boolean {
         val s = stream ?: return false
         val cur = st.value
         val pos = cur.positionMs / 1000.0
@@ -507,7 +525,8 @@ class MpvPlayer : VideoPlayer {
             val sound = soundProblem(l, p, playing = pos != null && !paused && !idle)
             watchStuck(s, pos, paused || idle)
             watchTracks(l, p, s, pos, dur, cached, playing = !paused && !idle && !waiting)
-            st.update {
+            // (not once another video was opened meanwhile, or this one stopped: these are the last one's)
+            synchronized(this) { if (stream === s) st.update {
                 it.copy(
                     videoId = s.id,
                     playing = !paused && !idle && !it.ended,
@@ -519,7 +538,7 @@ class MpvPlayer : VideoPlayer {
                     bufferedMs = cached?.let { x -> (x * 1000).toLong() } ?: 0,
                     soundIssue = sound,
                 )
-            }
+            } }
             StayAwake.set(this, st.value.playing)       // the screen stays on while a video plays (#137)
         }
         StayAwake.set(this, false)
@@ -570,9 +589,27 @@ class MpvPlayer : VideoPlayer {
             ?: main.filter { it.codecFamily == "opus" }.maxByOrNull { it.bitrate } ?: main.maxByOrNull { it.bitrate }
     }
 
-    private fun source(u: String) = if (u.startsWith("file:")) java.io.File(java.net.URI(u)).absolutePath else if (u.startsWith("http://127.0.0.1:")) u else LocalProxy.wrap(u)
+    private fun source(u: String) = if (u.startsWith("file:")) java.io.File(java.net.URI(u)).absolutePath else if (u.startsWith("http://127.0.0.1:")) u
+        else LocalProxy.wrap(u).also { proxied += it }
 
-    private fun open(startMs: Long) {
+    /** mpv has begun what was opened last: an end it tells of before that is the one before's */
+    private var begun = false
+
+    /** LocalProxy's addresses of what is open: let go of once something else is, or nothing */
+    private var proxied = emptyList<String>()
+
+    /** opens the video at [startMs], [paused] or not (as its load asked, unless told) */
+    @Synchronized private fun open(startMs: Long, paused: Boolean = !opts.autoplay) {
+        again = null
+        begun = false
+        val before = proxied
+        proxied = emptyList()
+        loadFile(startMs, paused)
+        // only now that mpv has been told to drop them: their end is no "ended early"
+        before.forEach { LocalProxy.release(it) }
+    }
+
+    private fun loadFile(startMs: Long, paused: Boolean) {
         val s = stream ?: return
         if (mpv() == null) {
             if (lib == null && MpvDownload.possible) {
@@ -580,7 +617,7 @@ class MpvPlayer : VideoPlayer {
                 st.update { it.copy(error = null, buffering = true) }
                 MpvDownload.start { ok ->
                     if (ok) lib = LibMpv.load()
-                    if (lib != null && stream === s) open(startMs)
+                    if (lib != null && stream === s) open(startMs, paused)
                     else st.update { it.copy(error = LibMpv.MISSING, buffering = false) }
                 }
                 return
@@ -614,10 +651,12 @@ class MpvPlayer : VideoPlayer {
             st.update { it.copy(videoItag = v.itag, audioItag = a?.itag ?: 0) }
             a?.let { audioUrl = source(it.url); cmd("change-list", "audio-files", "append", audioUrl!!) }
         }
+        // through LocalProxy, mpv waits longer than it does; a live stream, or the app's own server: mpv's default
+        set("network-timeout", if (proxied.isEmpty()) "60" else LocalProxy.MPV_TIMEOUT_S.toString())
         set("start", if (startMs > 0) "+%.1f".format(java.util.Locale.ROOT, startMs / 1000.0) else "none")
         set("loop-file", if (opts.loop) "inf" else "no")
         set("speed", opts.speed.toString())
-        set("pause", if (opts.autoplay) "no" else "yes")
+        set("pause", if (paused) "yes" else "no")
         set("force-media-title", opts.title.ifEmpty { s.title })
         // a live stream from the connected server is opened by mpv itself and needs the server's login
         // (and its extra headers) as a list: a comma would split a header, so one with a comma is left out
@@ -629,7 +668,7 @@ class MpvPlayer : VideoPlayer {
     }
 
     // ------------------------------------------------------------------ VideoPlayer
-    override fun load(s: Stream, o: PlayOptions) {
+    @Synchronized override fun load(s: Stream, o: PlayOptions) {
         // a new video: the stuck-video watch starts over
         unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
         if (stream?.id != s.id) audioLang = null
@@ -650,13 +689,16 @@ class MpvPlayer : VideoPlayer {
         open(o.startMs)
     }
 
-    override fun play() {
-        if (st.value.ended) { st.update { it.copy(ended = false) }; open(0); return }
+    @Synchronized override fun play() {
+        if (st.value.ended) { st.update { it.copy(ended = false) }; open(0, paused = false); return }
         set("pause", "no")
     }
 
-    override fun pause() = set("pause", "yes")
-    override fun seekTo(ms: Long) {
+    @Synchronized override fun pause() = set("pause", "yes")
+    @Synchronized override fun seekTo(ms: Long) {
+        // an opening again on its way goes there, and the watches start over from there
+        again?.atMs = ms
+        lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
         if (st.value.ended) { st.update { it.copy(ended = false) }; open(ms); return }
         st.update { it.copy(positionMs = ms) }
         cmd("seek", "%.1f".format(java.util.Locale.ROOT, ms / 1000.0), "absolute")
@@ -797,9 +839,12 @@ class MpvPlayer : VideoPlayer {
         st.update { it.copy(muted = on) }
     }
 
-    override fun stop() {
+    @Synchronized override fun stop() {
+        again = null
         stream = null
         cmd("stop")
+        proxied.forEach { LocalProxy.release(it) }
+        proxied = emptyList()
         clearPicture()
         st.value = PlayerState(volume = st.value.volume, muted = st.value.muted)
     }
