@@ -85,8 +85,40 @@ class MpvPlayer : VideoPlayer {
     private var h: Pointer? = null
     private val lock = Any()
 
-    private var stream: Stream? = null
+    @Volatile private var stream: Stream? = null
     private var opts = PlayOptions()
+
+    /** this player's answer to LocalProxy when YouTube refuses one of its video's addresses for good ([renew]) */
+    private val renewer: (String) -> String? = { old -> renew(old) }
+    init { LocalProxy.addRenewer(renewer) }
+
+    /** the streams fetched afresh for a refused address, kept a minute for the same video's other stream */
+    @Volatile private var renewedStreams: Triple<String, Long, Stream>? = null
+    /** a video whose streams couldn't be had afresh: not asked for again for half a minute (mpv retries at once) */
+    @Volatile private var renewFailed: Pair<String, Long>? = null
+
+    /**
+     * A fresh address for the file at [old], one of this player's video's, which YouTube refused for good: its 6
+     * hours are up, or the network's public address changed (YouTube ties its addresses to it; a 5G connection gets
+     * a new one a couple of times a day). The video's streams are asked for again, as the app asks for them, and the
+     * same file picked: the same format, language and length, so the same bytes, and LocalProxy carries on from the
+     * byte it got to without mpv knowing. Null when [old] isn't this video's, or YouTube has no such file now.
+     */
+    private fun renew(old: String): String? {
+        val s = stream ?: return null
+        val f = (s.video + s.audio).firstOrNull { it.url == old } ?: return null
+        val now = System.currentTimeMillis()
+        fun same(fresh: Stream) = (fresh.video + fresh.audio).firstOrNull {
+            it.itag == f.itag && it.contentLength == f.contentLength && it.audioTrack == f.audioTrack && it.drc == f.drc
+        }?.url
+        renewedStreams?.takeIf { it.first == s.id && now - it.second < 60_000 }?.let { return same(it.third) }
+        if (renewFailed?.let { it.first == s.id && now - it.second < 30_000 } == true) return null
+        val fresh = runCatching { kotlinx.coroutines.runBlocking { YouTube.stream(s.id) } }.getOrNull()
+        System.err.println("mpv: ${s.id} asked YouTube for fresh addresses: ${if (fresh != null) "got them" else "none came"}")
+        if (fresh == null) { renewFailed = s.id to now; return null }
+        renewedStreams = Triple(s.id, now, fresh)
+        return same(fresh)
+    }
     private var pinned = 0
     /** the audio language picked for this video; null = the original */
     private var audioLang: String? = null
@@ -886,6 +918,7 @@ class MpvPlayer : VideoPlayer {
     }
 
     fun shutdown() {
+        LocalProxy.removeRenewer(renewer)
         closing = true
         val p = synchronized(lock) { h.also { h = null } } ?: return
         // mpv goes only once nothing is asking it anything: the event thread is woken out of its wait and, with the

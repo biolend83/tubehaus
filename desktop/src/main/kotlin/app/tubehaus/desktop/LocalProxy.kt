@@ -49,6 +49,8 @@ object LocalProxy {
 
     /** a stream, by its address: the same one for every player that opens it, and when it is opened again */
     private class Source(val url: String) {
+        /** the address to ask: a fresh one for the same file once YouTube refused [url] ([renewed]) */
+        @Volatile var address = url
         /** YouTube has answered for it, so a failure now is likely the network's, and is waited out */
         @Volatile var answered = false
         /** since when asking for it has only failed; 0: it hasn't */
@@ -70,6 +72,26 @@ object LocalProxy {
     private val sources = ConcurrentHashMap<String, Source>()
     private val openings = ConcurrentHashMap<String, Opening>()
     private val ids = AtomicInteger()
+
+    /**
+     * Who gives a fresh address for a file whose address YouTube refused for good: its 6 hours are up, or the
+     * network's public address changed (YouTube ties its addresses to it, and a 5G connection gets a new one a
+     * couple of times a day). Each player answers for its own video ([MpvPlayer]); asked with the address the
+     * stream was opened with.
+     */
+    private val renewers = java.util.concurrent.CopyOnWriteArrayList<(String) -> String?>()
+    private val renewing = Any()
+
+    fun addRenewer(f: (String) -> String?) { renewers += f }
+    fun removeRenewer(f: (String) -> String?) { renewers -= f }
+
+    /** a fresh address for [source]'s file, YouTube having refused [dead]: one another request got meanwhile, or a player's */
+    private fun renewed(source: Source, dead: String): String? = synchronized(renewing) {
+        source.address.takeIf { it != dead }?.let { return it }
+        val fresh = renewers.firstNotNullOfOrNull { f -> runCatching { f(source.url) }.getOrNull() }?.takeIf { it != dead }
+        System.err.println("stream-proxy: YouTube refused the address, " + if (fresh != null) "carrying on with a fresh one" else "and there's no fresh one")
+        fresh?.also { source.address = it }
+    }
 
     private val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16).apply {
@@ -170,11 +192,22 @@ object LocalProxy {
                 tries++
             }
 
+            // a piece of the file. An address YouTube refuses for good is swapped for a fresh one for the same file
+            // (once, until bytes come again), and the same bytes asked for there: mpv never knows
+            var url = source.address
+            var swapped = false
+            fun get(a: Long, b: Long): Response = try { fetch(url, a, b, wanted) } catch (e: Refused) {
+                if (swapped) throw e
+                swapped = true
+                url = renewed(source, url) ?: throw e
+                fetch(url, a, b, wanted)
+            }
+
             // the first piece, for the headers: mpv may be asking again from where it got to, or the video was opened
             // again there, while the network is still gone
             fun firstPiece(): Response {
                 while (true) {
-                    try { return fetch(source.url, from, from + CHUNK - 1, wanted) } catch (e: IOException) { again(e, from, null) }
+                    try { return get(from, from + CHUNK - 1) } catch (e: IOException) { again(e, from, null) }
                 }
             }
             val first = firstPiece()
@@ -198,7 +231,7 @@ object LocalProxy {
                 while (pos <= end) {
                     val at = pos
                     try {
-                        val p = piece ?: fetch(source.url, pos, min(pos + CHUNK - 1, end), wanted)
+                        val p = piece ?: get(pos, min(pos + CHUNK - 1, end))
                         piece = null
                         p.use {
                             p.body!!.byteStream().use { inp ->
@@ -212,10 +245,10 @@ object LocalProxy {
                         }
                         if (total == null) break               // a stream of unknown length: one piece, to its end
                         if (pos == at) throw IOException("no data")
-                        source.failing = 0L; tries = 0
+                        source.failing = 0L; tries = 0; swapped = false
                     } catch (e: IOException) {
                         if (total == null) throw e
-                        if (pos > at) { source.failing = 0L; tries = 0 }
+                        if (pos > at) { source.failing = 0L; tries = 0; swapped = false }
                         again(e, pos, total)
                     }
                 }
