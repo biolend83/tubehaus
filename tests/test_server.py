@@ -226,6 +226,95 @@ class GooglevideoPool(unittest.TestCase):
         c.close()
 
 
+class SlowConnection(unittest.TestCase):
+    """a connection is slow relative to its stream: under GV_SLOW_X times the stream's bitrate, and never under
+    GV_SLOW_BPS (#286)"""
+    U = "https://media.example/videoplayback?id=o-X&itag=299&clen=%s&dur=%s"
+
+    def test_hd_stream_needs_more_than_the_floor(self):
+        bps = ts.gv_slow_bps(self.U % (60000000, "80.0"))        # 750 KB/s: 6 Mbit/s, about 1080p60
+        self.assertAlmostEqual(bps, ts.GV_SLOW_X * 750000)
+        self.assertGreater(bps, ts.GV_SLOW_BPS)
+
+    def test_small_stream_keeps_the_floor(self):
+        self.assertEqual(ts.gv_slow_bps(self.U % (1600000, "100.0")), ts.GV_SLOW_BPS)   # 16 KB/s, audio
+
+    def test_no_size_or_length_keeps_the_floor(self):
+        for u in ("https://media.example/videoplayback?id=o-X", self.U % (60000000, "0"), self.U % (60000000, "x"),
+                  self.U % ("", "80.0"), self.U % (60000000, "nan"), self.U % (60000000, "-80")):
+            self.assertEqual(ts.gv_slow_bps(u), ts.GV_SLOW_BPS, u)
+        self.assertEqual(ts.gv_slow_bps(self.U % (-60000000, "-80")), ts.GV_SLOW_BPS)   # two wrongs don't cancel
+
+
+class PipeResume(unittest.TestCase):
+    """a connection cut short goes on over a new one only from where it stopped, and an answer the player can't get
+    whole ends its connection (#286)"""
+    SRC = bytes(range(256)) * 16384                                       # 4 MB
+
+    def setUp(self):
+        self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "log")}
+        ts.log = lambda *a, **k: None
+        self.answers = []
+        src, test = self.SRC, self
+
+        class Resp:
+            def __init__(r, a, status=206, cut=None):
+                r.p, r.status, r.cut = a, status, cut
+                r.headers = {"Content-Range": "bytes %d-%d/%d" % (a, len(src) - 1, len(src))} if status == 206 else {}
+
+            def read1(r, n):
+                if r.cut is not None and r.p >= r.cut:
+                    raise OSError("connection reset")
+                d = src[r.p:min(r.p + n, len(src), r.cut or len(src))]
+                r.p += len(d)
+                return d
+
+            def close(r):
+                pass
+        self.Resp = Resp
+
+        def fetch(url, h, timeout):
+            a = int(re.match(r"bytes=(\d+)-", h["Range"]).group(1))
+            what = test.answers.pop(0)
+            if isinstance(what, Exception):
+                raise what
+            return Resp(0 if what == 200 else a, what)
+        ts.gv_fetch = fetch
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(ts, k, v)
+
+    def pipe(self):
+        h = object.__new__(ts.H)
+        h.path, h.wfile, h.close_connection, h.hd = "/companion/videoplayback", io.BytesIO(), False, {}
+        h.send_response = lambda c: None
+        h.send_header = lambda k, v: h.hd.__setitem__(k, v)
+        h.end_headers = lambda: None
+        req = urllib.request.Request("https://media.example/videoplayback?id=o-X", headers={"Range": "bytes=0-"})
+        first = self.Resp(0, cut=1 << 20)                                 # cut after 1 MB
+        h._pipe_resume(req, first, 206, {"Content-Length": str(len(self.SRC))}, time.time())
+        return h
+
+    def test_resumes_where_it_stopped(self):
+        self.answers = [206]
+        h = self.pipe()
+        self.assertEqual(h.wfile.getvalue(), self.SRC)
+        self.assertFalse(h.close_connection)
+
+    def test_whole_file_answer_is_not_sent_on(self):
+        self.answers = [200]
+        h = self.pipe()
+        self.assertEqual(h.wfile.getvalue(), self.SRC[:1 << 20])            # not the file again from its start
+        self.assertTrue(h.close_connection)
+
+    def test_failed_resume_ends_the_connection(self):
+        self.answers = [OSError("refused")] * 3
+        h = self.pipe()
+        self.assertEqual(len(h.wfile.getvalue()), 1 << 20)
+        self.assertTrue(h.close_connection)
+
+
 class ReadAhead(unittest.TestCase):
     """HT_READAHEAD: HLS segments come from a stream read ahead on one connection, a slow connection is replaced,
     and a 403 gets fresh addresses for the same file (#505)"""

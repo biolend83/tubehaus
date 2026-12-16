@@ -732,6 +732,7 @@ class H(BaseHTTPRequestHandler):
         # one from where it got to. Only time spent waiting for YouTube counts, so a slow player never looks like a
         # slow YouTube (#286)
         wait_s, wait_b, slow = 0.0, 0, 0
+        slow_bps = gv_slow_bps(req.full_url)
         # a resume asks for the rest of the range asked for, not "bytes=<sent>-" from the file's start
         m = re.match(r"bytes=(\d+)-(\d*)$", req.get_header("Range") or "")
         base, last = (int(m.group(1)), m.group(2)) if m else (0, "")
@@ -754,7 +755,7 @@ class H(BaseHTTPRequestHandler):
                 sent += len(chunk)
                 if wait_s < GV_SLOW_S:
                     continue
-                if wait_b >= GV_SLOW_BPS * wait_s or want is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
+                if wait_b >= slow_bps * wait_s or want is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
                     wait_s, wait_b = 0.0, 0
                     continue
                 slow += 1
@@ -780,11 +781,17 @@ class H(BaseHTTPRequestHandler):
                         if i == 2:
                             raise
                         time.sleep(0.3 * (i + 1))
+                # only an answer that starts where the player's bytes stopped goes on (a 200 is the file from its start)
+                if resp.status != 206 or not (resp.headers.get("Content-Range") or "").startswith("bytes %d-" % (base + sent)):
+                    getattr(resp, "close", lambda: None)()
+                    raise ValueError("answered %s, not bytes from %d" % (resp.status, base + sent))
             except Exception as ex:
                 log("stream", "resume FAIL %dB %s" % (sent, repr(ex)[:60]), t0)
                 if isinstance(ex, urllib.error.HTTPError) and ex.code == 403:
                     gv_cut_off(r2.full_url, "bytes=%d-" % (base + sent))
                 break
+        if want is not None and sent < want:
+            self.close_connection = True        # cut short: the player sees it end and asks again, rather than wait
         if resumes:
             log("stream", "%dB with %d resume(s)%s %s" % (
                 sent, resumes, " (%d for a slow connection)" % slow if slow else "", self.path.split("?")[0][:40]), t0, every=0)
