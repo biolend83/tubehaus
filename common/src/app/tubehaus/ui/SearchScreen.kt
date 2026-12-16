@@ -292,7 +292,7 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
                 @Composable
                 fun limit(label: String, now: Long?, pick: (Long?) -> Unit, m: Modifier) {
                     var t by remember(now == null) { mutableStateOf(now?.toString() ?: "") }
-                    OutlinedTextField(t, { x -> t = x.filter { it.isDigit() }.take(15); pick(t.toLongOrNull()) }, m,
+                    OutlinedTextField(t, { x -> t = x.filter { it.isDigit() }.take(15); pick(t.toLongOrNull()) }, m.tvField(),
                         label = { Text(tr(label)) }, placeholder = { Text(tr("No limit")) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }

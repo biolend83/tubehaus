@@ -160,8 +160,10 @@ fun SearchField(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
+    val tv = LocalPlatform.current.tv
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.compose.material3.TextField(
-        value, onChange, modifier.fillMaxWidth().heightIn(min = 52.dp), singleLine = true,
+        value, onChange, modifier.fillMaxWidth().heightIn(min = 52.dp).tvField(), singleLine = true,
         shape = PillShape,
         placeholder = { Text(placeholder, maxLines = 1) },
         leadingIcon = { Icon(leading, null) },
@@ -172,7 +174,11 @@ fun SearchField(
             }
         },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = if (onSearch != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Done),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }, onDone = {
+            // on a TV, on into what it found (#531)
+            defaultKeyboardAction(androidx.compose.ui.text.input.ImeAction.Done)
+            if (tv) focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+        }),
         colors = androidx.compose.material3.TextFieldDefaults.colors(
             focusedContainerColor = c.surfaceVariant, unfocusedContainerColor = c.surfaceVariant,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
