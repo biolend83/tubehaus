@@ -16,6 +16,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -33,7 +34,7 @@ class MirrorsTest {
         /** how many requests each fake server got */
         private val asked = ConcurrentHashMap<String, AtomicInteger>()
 
-        /** what a fake server does, by its name: wait so long, then answer this code */
+        /** what a fake server does, by its name: wait so long, then answer this code (0: hang up without an answer) */
         private fun behaviour(node: String): Pair<Long, Int> = when {
             node.startsWith("sn-ok") || node.startsWith("sn-fast") -> 0L to 200
             node.startsWith("sn-slow503") -> 4_500L to 503
@@ -41,8 +42,16 @@ class MirrorsTest {
             node.startsWith("sn-slowok") -> 2_600L to 200
             node.startsWith("sn-slower") -> 5_000L to 200
             node.startsWith("sn-hang") -> 10_000L to 200
+            node.startsWith("sn-refuse") -> 0L to 403
+            node.startsWith("sn-drop") -> 0L to 0            // can't be reached
+            node.startsWith("sn-lost") -> 2_500L to 0        // the connection lost while it was asked
+            node.startsWith("sn-recover") -> 0L to if (asked(node) == 1) 503 else 200
+            node.startsWith("sn-die") -> if (asked(node) == 1) 0L to 503 else 10_000L to 200
+            node.startsWith("sn-once") -> (if (asked(node) == 1) 2_600L else 0L) to 200
             else -> 0L to 404
         }
+
+        private fun asked(node: String) = asked[node]?.get() ?: 0
 
         @BeforeClass @JvmStatic fun start() {
             server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -54,7 +63,7 @@ class MirrorsTest {
             }
             port = server.localPort
             val dns = Dns { host -> if (host.endsWith(".googlevideo.com")) listOf(InetAddress.getLoopbackAddress()) else Dns.SYSTEM.lookup(host) }
-            Mirrors.plain = OkHttpClient.Builder().dns(dns).build()
+            Mirrors.plain = OkHttpClient.Builder().dns(dns).readTimeout(6, TimeUnit.SECONDS).build()
             client = OkHttpClient.Builder().dns(dns).addInterceptor(Mirrors).build()
         }
 
@@ -81,6 +90,7 @@ class MirrorsTest {
                     asked.getOrPut(node) { AtomicInteger() }.incrementAndGet()
                     val (wait, code) = behaviour(node)
                     Thread.sleep(wait)
+                    if (code == 0) return@use
                     val body = node.toByteArray()
                     out.write("HTTP/1.1 $code ${if (code == 200) "OK" else "Error"}\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray())
                     out.write(body)
@@ -167,6 +177,83 @@ class MirrorsTest {
         } catch (e: IOException) {
             assertTrue(e.message, e.message!!.contains("404"))
         }
+    }
+
+    private fun code(u: String) = client.newCall(Request.Builder().url(u).build()).execute().use { it.code }
+
+    /** a server that lost to its mirror is gone around only for a second, not a minute */
+    private fun slowFor(ms: Long, test: () -> Unit) {
+        Mirrors.slowMs = ms
+        try { test() } finally { Mirrors.slowMs = 60_000 }
+    }
+
+    @Test fun aMirrorRefusingTheAddressIsTheAnswerWhenNobodyGivesTheFile() {
+        // expired, or made for another network address: what asked can then get a fresh one
+        assertEquals(403, code(url("sn-now503c", "sn-refuse1")))
+        assertEquals("another mirror takes it", "sn-fast6", get(url("sn-now503d", "sn-refuse2", "sn-fast6")).first)
+    }
+
+    @Test fun aMirrorsRefusalDoesNotSpeakForASlowServer() {
+        assertEquals("sn-slowok2", get(url("sn-slowok2", "sn-refuse3")).first)
+        // nor when it lost to its mirror a moment ago, and the mirrors are asked first
+        assertEquals("sn-fast7", get(url("sn-slowok3", "sn-fast7")).first)
+        assertEquals("sn-slowok3", get(url("sn-slowok3", "sn-refuse4")).first)
+    }
+
+    @Test fun aRefusalWaitsTwoSecondsForAServerThatIsDownNotForItsTimeLimits() {
+        assertEquals("sn-fast8", get(url("sn-die1", "sn-fast8")).first)
+        val t = System.nanoTime()
+        assertEquals(403, code(url("sn-die1", "sn-refuse5")))
+        assertTrue((System.nanoTime() - t) / 1e9 in 1.9..3.0)
+    }
+
+    @Test fun aServerThatWasDownAndIsBackGivesWhatItsMirrorHasNot() {
+        assertEquals("sn-fast9", get(url("sn-recover1", "sn-fast9")).first)
+        assertEquals("sn-recover1", get(url("sn-recover1", "sn-gone2")).first)
+    }
+
+    @Test fun aServerThatTakesNoRequestCostsItsTwoSecondsOnce() {
+        // a video's start is several requests one after the other
+        assertTrue(get(url("sn-hang4", "sn-fast10")).second in 1.9..3.0)
+        repeat(3) { assertTrue(get(url("sn-hang4", "sn-fast10")).second < 1.0) }
+        assertEquals(1, asked("sn-hang4"))
+    }
+
+    @Test fun andIsDownOnceItsTimeIsUp() = slowFor(1_000) {
+        get(url("sn-hang5", "sn-fast11"))
+        Thread.sleep(4_500)
+        assertTrue(get(url("sn-hang5", "sn-fast11")).second < 1.0)
+        assertEquals(1, asked("sn-hang5"))
+    }
+
+    @Test fun oneThatWasOnlySlowOrLostWithTheNetworkIsAskedFirstAgain() = slowFor(1_000) {
+        for (node in listOf("sn-slowok4", "sn-lost1")) {
+            get(url(node, "sn-fast12"))
+            Thread.sleep(1_500)
+            get(url(node, "sn-fast12"))
+            assertEquals(node, 2, asked(node))
+        }
+    }
+
+    @Test fun oneThatIsQuickAgainIsNoLongerGoneAround() {
+        assertEquals("sn-fast13", get(url("sn-once1", "sn-fast13")).first)
+        assertEquals("sn-once1", get(url("sn-once1", "sn-hang6")).first)
+        assertTrue(get(url("sn-once1", "sn-hang6")).second < 1.0)
+    }
+
+    @Test fun aServerThatCantBeReachedIsDownOnlyIfItsMirrorCan() {
+        // the device offline: nothing can be reached, and nothing is remembered of it
+        assertTrue(runCatching { code(url("sn-drop1", "sn-drop2")) }.isFailure)
+        val n = asked("sn-drop1")
+        assertEquals("sn-fast14", get(url("sn-drop1", "sn-fast14")).first)
+        val m = asked("sn-drop1")
+        assertTrue("asked first again", m > n)
+        assertEquals("sn-fast14", get(url("sn-drop1", "sn-fast14")).first)
+        assertEquals("but not once its mirror answered", m, asked("sn-drop1"))
+    }
+
+    @Test fun whatIsNoNodeInTheListOfMirrorsIsLeftOut() {
+        assertEquals("sn-fast15", get(url("sn-now503e", "not%20a%20node", "sn-fast15")).first)
     }
 
     @Test fun aUrlWithoutMirrorsIsLeftAlone() {
