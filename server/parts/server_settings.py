@@ -101,7 +101,7 @@ def settings_view():
         vals["HT_ACCOUNTS"] = "1" if auth == "accounts" else "0"
     return {"values": vals, "secrets": {k: bool(env(k, "")) for k in SETTING_SECRETS},
             "fixed": [k for k in SETTING_KEYS if env_fixed(k)], "owner": settings_owner() if ACCOUNTS else None,
-            "admin_password": bool(_CFG.get("admin_hash")), "accounts": len(jload(USERS, {})), "version": VERSION,
+            "admin_password": bool(_CFG.get("admin_hash")), "admin_token": bool(ADMIN_TOKEN), "accounts": len(jload(USERS, {})), "version": VERSION,
             **(invites_view() if ACCOUNTS else {"invites": None, "invites_rev": None})}
 
 

@@ -3068,7 +3068,9 @@ class ServerSettings(unittest.TestCase):
 
     def test_the_admin_token_opens_a_public_server_without_a_password(self):
         self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertFalse(ts.settings_view()["admin_token"])
         ts.ADMIN_TOKEN = "a long admin token"
+        self.assertTrue(ts.settings_view()["admin_token"])     # the page says the token opens it, not that it needs one
         self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 200)
         self.assertTrue(ts.PUBLIC_MODE)
         self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")

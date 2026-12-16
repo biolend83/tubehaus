@@ -278,15 +278,18 @@
     $("links").onclick = (e) => { const b = e.target.closest("[data-del]"); if (b) { links.splice(+b.dataset.del, 1); drawLinks(); } };
     $("addlink").onclick = () => { links.push({ name: "", url: "" }); drawLinks(); };
     let dropPw = false;
-    $("apwdel") && ($("apwdel").onclick = () => { dropPw = true; $("apwdel").parentElement.textContent = $t("저장하면 설정 비밀번호가 없어져요"); });
+    $("apwdel") && ($("apwdel").onclick = () => { dropPw = true; sync(); });
     const sync = () => {
       const acc = $("HT_ACCOUNTS").checked;
       $("acc").hidden = !acc;
       $("adm").hidden = acc;
       $("owner").hidden = !(acc && !s.accounts && !F.has("HT_ACCOUNTS"));
-      // a public server opens its settings only with the password: without one, saving is refused (#551)
-      if (!s.admin_password) $("apwh").textContent = $("HT_PUBLIC_MODE").checked ? $t("공개 서버에는 설정 비밀번호가 필요해요")
-        : $t("비워 두면 이 서버를 열 수 있는 사람은 누구나 설정을 바꿀 수 있어요");
+      // a public server opens its settings only with the password (or HT_ADMIN_TOKEN): without either, saving is refused (#551)
+      const pub = $("HT_PUBLIC_MODE").checked;
+      if (s.admin_password && !dropPw) return;
+      $("apwh").textContent = pub && !s.admin_token ? $t("공개 서버에는 설정 비밀번호가 필요해요")
+        : pub ? $t("비워 두면 HT_ADMIN_TOKEN으로 설정을 열 수 있어요")
+        : dropPw ? $t("저장하면 설정 비밀번호가 없어져요") : $t("비워 두면 이 서버를 열 수 있는 사람은 누구나 설정을 바꿀 수 있어요");
     };
     $("HT_ACCOUNTS").onchange = sync;
     $("HT_PUBLIC_MODE").onchange = sync;
