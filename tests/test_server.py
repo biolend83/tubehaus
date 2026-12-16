@@ -226,6 +226,25 @@ class GooglevideoPool(unittest.TestCase):
         c.close()
 
 
+class SlowConnection(unittest.TestCase):
+    """a connection is slow relative to its stream: under GV_SLOW_X times the stream's bitrate, and never under
+    GV_SLOW_BPS (#286)"""
+    U = "https://media.example/videoplayback?id=o-X&itag=299&clen=%s&dur=%s"
+
+    def test_hd_stream_needs_more_than_the_floor(self):
+        bps = ts.gv_slow_bps(self.U % (60000000, "80.0"))        # 750 KB/s: 6 Mbit/s, about 1080p60
+        self.assertAlmostEqual(bps, ts.GV_SLOW_X * 750000)
+        self.assertGreater(bps, ts.GV_SLOW_BPS)
+
+    def test_small_stream_keeps_the_floor(self):
+        self.assertEqual(ts.gv_slow_bps(self.U % (1600000, "100.0")), ts.GV_SLOW_BPS)   # 16 KB/s, audio
+
+    def test_no_size_or_length_keeps_the_floor(self):
+        for u in ("https://media.example/videoplayback?id=o-X", self.U % (60000000, "0"), self.U % (60000000, "x"),
+                  self.U % ("", "80.0"), self.U % (60000000, "nan"), self.U % (60000000, "-80")):
+            self.assertEqual(ts.gv_slow_bps(u), ts.GV_SLOW_BPS, u)
+
+
 class ReadAhead(unittest.TestCase):
     """HT_READAHEAD: HLS segments come from a stream read ahead on one connection, a slow connection is replaced,
     and a 403 gets fresh addresses for the same file (#505)"""
