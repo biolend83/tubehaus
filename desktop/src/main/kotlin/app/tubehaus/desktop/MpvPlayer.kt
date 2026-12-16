@@ -54,9 +54,18 @@ import kotlin.concurrent.thread
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** how long a playing video may stand still before it is opened again where it stopped, and how often */
+/** how long a playing video may stand still before it is opened again where it stopped, and how often in a row */
 private const val STUCK_MS = 10_000L
 private const val MAX_UNSTICK = 3
+
+/** how far from where it was last opened again (played on, or a jump) a later stop gets its tries afresh */
+private const val UNSTICK_AFRESH_S = 60.0
+
+/** how long it may play on with one of its two streams ended early (no sound, or a still picture) before it is opened again */
+private const val TRACK_GONE_MS = 5_000L
+
+/** an end this far before the video's length is no end: its stream broke off part-way */
+private const val EARLY_END_S = 5.0
 
 /**
  * mpv (libmpv) as the desktop player. mpv plays YouTube's separate video and audio streams
@@ -398,7 +407,7 @@ class MpvPlayer : VideoPlayer {
                 LibMpv.EVENT_END_FILE -> {
                     val data = e.getPointer(16)
                     val reason = data?.getInt(0) ?: -1
-                    if (reason == LibMpv.END_FILE_REASON_EOF && st.value.videoId != null) st.update { it.copy(ended = true, playing = false) }
+                    if (reason == LibMpv.END_FILE_REASON_EOF && st.value.videoId != null && !endedEarly()) st.update { it.copy(ended = true, playing = false) }
                     if (reason == LibMpv.END_FILE_REASON_ERROR) st.update { it.copy(error = "Playback failed", buffering = false) }
                 }
                 // the new video plays: its frames may show (and the first one at once)
@@ -423,22 +432,64 @@ class MpvPlayer : VideoPlayer {
     }
 
     /**
-     * A video that stops moving while it should play (mpv waiting for data that never comes) is opened again
-     * where it stopped, as going to another video and back did by hand. At most [MAX_UNSTICK] times a video.
+     * A video that stops moving while it should play (mpv waiting for data that never comes), plays on without its
+     * sound or under a still picture, or ends well before its end (a stream that broke off: YouTube refused it
+     * part-way, or the network was gone longer than LocalProxy waits) is opened again where it was, as going to
+     * another video and back did by hand. At most [MAX_UNSTICK] times in a row: once it is a minute away from where
+     * it was last opened again, the count starts over, so a long video that stops now and then is never left
+     * standing because earlier stops used the tries up.
      */
-    private var lastPos = -1.0
-    private var movedAt = 0L
-    private var unstuck = 0
+    @Volatile private var lastPos = -1.0
+    @Volatile private var movedAt = 0L
+    @Volatile private var unstuck = 0
+    @Volatile private var unstuckAt = 0.0
+    private var goneAt = 0L
+
+    /** opens [s] again at [pos], [why] it needs it; false when the tries are used up */
+    @Synchronized private fun reopen(s: Stream, pos: Double, why: String): Boolean {
+        if (unstuck > 0 && kotlin.math.abs(pos - unstuckAt) > UNSTICK_AFRESH_S) unstuck = 0
+        if (unstuck >= MAX_UNSTICK) return false
+        unstuck++
+        unstuckAt = pos
+        movedAt = System.currentTimeMillis()
+        System.err.println("mpv: ${s.id} $why at ${"%.1f".format(pos)} s, opening it again there ($unstuck)")
+        thread(isDaemon = true, name = "mpv-unstick") { if (stream === s) open((pos * 1000).toLong()) }
+        return true
+    }
 
     private fun watchStuck(s: Stream, pos: Double?, paused: Boolean) {
         val now = System.currentTimeMillis()
         val cur = st.value
         if (paused || pos == null || cur.ended || cur.error != null || pos != lastPos) { lastPos = pos ?: -1.0; movedAt = now; return }
-        if (now - movedAt < STUCK_MS || unstuck >= MAX_UNSTICK) return
-        unstuck++
-        movedAt = now
-        System.err.println("mpv: ${s.id} stuck at ${"%.1f".format(pos)} s, opening it again there ($unstuck)")
-        thread(isDaemon = true, name = "mpv-unstick") { if (stream === s) open((pos * 1000).toLong()) }
+        if (now - movedAt < STUCK_MS) return
+        if (!reopen(s, pos, "stuck")) movedAt = now
+    }
+
+    /**
+     * One of the two streams ran out well before the video's end (it broke off), and mpv plays on with the other:
+     * - the sound: mpv still holds the track, but it has no sound position (audio-pts)
+     * - the picture: what mpv holds of it ([cached], the time it reaches) ends behind the position, as the sound plays
+     *   on under the last frame (a picture that's only late makes mpv wait instead, paused for the cache)
+     */
+    private fun watchTracks(l: LibMpv, p: Pointer, s: Stream, pos: Double?, dur: Double?, cached: Double?, playing: Boolean) {
+        val gone = if (!playing || pos == null || s.live || (dur != null && pos >= dur - EARLY_END_S)) null
+            else if (cached != null && cached < pos - 1) "ran out of picture"
+            else if (audioUrl != null && str(l, p, "current-tracks/audio/id") != null && str(l, p, "audio-pts") == null) "lost its sound"
+            else null
+        val now = System.currentTimeMillis()
+        if (gone == null) goneAt = 0
+        else if (goneAt == 0L) goneAt = now
+        else if (now - goneAt >= TRACK_GONE_MS) { goneAt = 0; reopen(s, pos!!, gone) }
+    }
+
+    /** mpv says the video ended, well before its length: the stream broke off, and it is opened again where it was
+     *  (when tries are left), so the next video starts only at the real end */
+    private fun endedEarly(): Boolean {
+        val s = stream ?: return false
+        val cur = st.value
+        val pos = cur.positionMs / 1000.0
+        val dur = cur.durationMs / 1000.0
+        return !s.live && dur > 0 && pos < dur - EARLY_END_S && reopen(s, pos, "ended early")
     }
 
     private fun poll(l: LibMpv, p: Pointer) {
@@ -455,6 +506,7 @@ class MpvPlayer : VideoPlayer {
             val cached = num(l, p, "demuxer-cache-time")
             val sound = soundProblem(l, p, playing = pos != null && !paused && !idle)
             watchStuck(s, pos, paused || idle)
+            watchTracks(l, p, s, pos, dur, cached, playing = !paused && !idle && !waiting)
             st.update {
                 it.copy(
                     videoId = s.id,
@@ -579,7 +631,7 @@ class MpvPlayer : VideoPlayer {
     // ------------------------------------------------------------------ VideoPlayer
     override fun load(s: Stream, o: PlayOptions) {
         // a new video: the stuck-video watch starts over
-        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis()
+        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
         if (stream?.id != s.id) audioLang = null
         stream = s
         opts = o
