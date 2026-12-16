@@ -162,7 +162,15 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     if (app.store.settings.value.hideRelated) return
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
     if (heading && !boxed) item(key = "upnext") { SectionTitle(tr("Up next")) }
-    val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
+    val d = pb.details ?: run {
+        // the watch page didn't load, also after YouTube's own retries: a tap asks again, instead of grey rows for good
+        if (pb.detailsFailed) item(key = "pagefailed") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { pb.reloadDetails() }) { Text(tr("Try again")) }
+            }
+        } else items(4) { BoneVideo(big, thumb) }
+        return
+    }
     val pages = pb.related
     val hidden = app.store.taste.value.hiddenChannels.toSet()
     items((pages?.items ?: d.related).filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
