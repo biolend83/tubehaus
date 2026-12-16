@@ -216,9 +216,11 @@ class MpvPlayer : VideoPlayer {
                 if (!fresh && !redraw) return@synchronized
                 // nothing on screen (another page is open, the window minimized), or the old frames not freed yet: mpv drops the frame and plays on
                 if (views == 0 || hidden || unfreed.get() > 2) return@synchronized
-                // the next video not started yet: whatever mpv draws now is still the last one's
-                if (holdFrames && System.currentTimeMillis() - holdSince < 3_000) return@synchronized
-                holdFrames = false
+                // the next video not started yet: whatever mpv draws now is still the last one's. It is drawn all the same,
+                // only not shown: mpv waits for each picture it hands over to be drawn, up to 200 ms, and left undrawn
+                // that held every start by some 0.6 s (three such waits, measured with mpv's log)
+                val hold = holdFrames && System.currentTimeMillis() - holdSince < 3_000
+                if (!hold) holdFrames = false
                 val (w, h) = target() ?: return@synchronized
                 redraw = false
                 val t = target?.takeIf { it.w == w && it.h == h } ?: Target(w, h).also { target?.bitmap?.close(); target = it }
@@ -231,7 +233,7 @@ class MpvPlayer : VideoPlayer {
                     LibMpv.RENDER_PARAM_SW_POINTER to t.addr,
                 )
                 lastDrawn = System.nanoTime()
-                if (l.mpv_render_context_render(ctx, p) >= 0) {
+                if (l.mpv_render_context_render(ctx, p) >= 0 && !hold) {
                     t.bitmap.notifyPixelsChanged()
                     show(Image.makeFromBitmap(t.bitmap))      // a copy: mpv can draw the next one meanwhile
                 }
