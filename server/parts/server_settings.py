@@ -67,6 +67,12 @@ def _admin_hash(pw, salt_hex):
     return _pw_hash(pw, bytes.fromhex(salt_hex))
 
 
+def _token_opens():
+    """HT_ADMIN_TOKEN opens the settings of a public server without a password, if it can: the page sends at most
+    200 characters"""
+    return 0 < len(ADMIN_TOKEN) <= 200
+
+
 def settings_access(user, password, ip):
     """who may open the settings page: "ok", or why not ("sign-in", "owner", "password", "wrong", "busy")"""
     if setup["needed"]:
@@ -85,7 +91,7 @@ def settings_access(user, password, ip):
     if PUBLIC_MODE:
         if password and _too_many("admin:" + ip, 10, 600):
             return "busy"
-        if ADMIN_TOKEN and password and hmac.compare_digest(password, ADMIN_TOKEN):
+        if _token_opens() and password and hmac.compare_digest(password.encode(), ADMIN_TOKEN.encode()):
             return "ok"
         return "password"
     return "ok"           # no sign-in at all: whoever can open the server runs it, as before
@@ -101,7 +107,7 @@ def settings_view():
         vals["HT_ACCOUNTS"] = "1" if auth == "accounts" else "0"
     return {"values": vals, "secrets": {k: bool(env(k, "")) for k in SETTING_SECRETS},
             "fixed": [k for k in SETTING_KEYS if env_fixed(k)], "owner": settings_owner() if ACCOUNTS else None,
-            "admin_password": bool(_CFG.get("admin_hash")), "admin_token": bool(ADMIN_TOKEN), "accounts": len(jload(USERS, {})), "version": VERSION,
+            "admin_password": bool(_CFG.get("admin_hash")), "admin_token": _token_opens(), "accounts": len(jload(USERS, {})), "version": VERSION,
             **(invites_view() if ACCOUNTS else {"invites": None, "invites_rev": None})}
 
 
@@ -212,7 +218,7 @@ def settings_save(b):
         auth = (os.environ.get("TUBEHAUS_AUTH") or "").strip()
         accounts = auth == "accounts" or (auth not in ("none", "basic") and now("HT_ACCOUNTS") == "1")
         if not accounts and now("HT_PUBLIC_MODE") == "1" and not (d.get("admin_hash") and d.get("admin_salt")) \
-                and not ADMIN_TOKEN:
+                and not _token_opens():
             raise ValueError("A public server needs a settings password")
         accounts_on = auth == "accounts" or (
             not env_fixed("HT_ACCOUNTS") and d.get("HT_ACCOUNTS") == "1")

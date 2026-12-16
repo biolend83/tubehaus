@@ -3076,6 +3076,18 @@ class ServerSettings(unittest.TestCase):
         self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
         self.assertEqual(ts.settings_access(None, "a long admin token", "1.1.1.1"), "ok")
 
+
+    def test_only_a_token_that_can_open_the_settings_counts(self):
+        # the page sends at most 200 characters: a longer token never opens them, so it doesn't count
+        self.addCleanup(setattr, ts, "ADMIN_TOKEN", ts.ADMIN_TOKEN)
+        ts.ADMIN_TOKEN = "t" * 201
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertFalse(ts.settings_view()["admin_token"])
+        # one with letters beyond ASCII opens them
+        ts.ADMIN_TOKEN = "schlüssel-für-alles"
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertEqual(ts.settings_access(None, "schlüssel-für-alles", "1.1.1.2"), "ok")
+        self.assertEqual(ts.settings_access(None, "schlüssel", "1.1.1.2"), "password")
     def test_tubehaus_auth_shows_as_the_accounts_setting(self):
         # Docker sets TUBEHAUS_AUTH, not HT_ACCOUNTS: the page has to show accounts as on (and fixed),
         # or it hides everything that belongs to them
