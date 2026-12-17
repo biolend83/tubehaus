@@ -24,7 +24,7 @@ struct Video: Codable, Hashable, Identifiable {
         ["maxresdefault", "hq720", "sddefault", "hqdefault"].compactMap { URL(string: "https://i.ytimg.com/vi/\(id)/\($0).jpg") }
     }
 
-    var avatarURL: URL? { avatar.isEmpty ? nil : URL(string: avatar.hasPrefix("//") ? "https:" + avatar : avatar) }
+    var avatarURL: URL? { imageURL(avatar) }
 
     /// for the big cards: 1280×720 when the video has it, else the 480×360 one
     var cardPictures: [URL] {
@@ -85,7 +85,7 @@ struct Channel: Codable, Hashable, Identifiable {
     var avatar: String
     var subsText: String
 
-    var avatarURL: URL? { avatar.isEmpty ? nil : URL(string: avatar.hasPrefix("//") ? "https:" + avatar : avatar) }
+    var avatarURL: URL? { imageURL(avatar) }
 
     init?(_ o: [String: Any]) {
         guard let id = o["id"] as? String, !id.isEmpty else { return nil }
@@ -219,7 +219,7 @@ struct Comment: Identifiable, Hashable {
     /// its replies, when it has some
     var repliesToken: String?
 
-    var avatarURL: URL? { avatar.isEmpty ? nil : URL(string: avatar.hasPrefix("//") ? "https:" + avatar : avatar) }
+    var avatarURL: URL? { imageURL(avatar) }
 }
 
 struct ChannelPage {
