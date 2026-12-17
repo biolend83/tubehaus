@@ -15,6 +15,7 @@ import kotlinx.cinterop.set
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -106,7 +107,7 @@ private suspend fun call(m: String, a: JsonObject): String {
         "relatedMore" -> enc(YouTube.relatedMore(need("token")))
         "comments" -> enc(YouTube.comments(need("token")))
         "shortsAfter" -> enc(YouTube.shortsAfter(need("seed"), s("cont")))
-        "channel" -> enc(YouTube.channel(need("id"), s("params") ?: YouTube.Tab.VIDEOS.params))
+        "channel" -> enc(YouTube.channel(need("id"), if (a["params"] is JsonNull) null else s("params") ?: YouTube.Tab.VIDEOS.params))
         "channelSearch" -> enc(YouTube.channelSearch(need("id"), need("q")))
         "channelAbout" -> enc(YouTube.channelAbout(need("token")))
         "shelvesMore" -> enc(YouTube.shelvesMore(need("token"), need("channelId")))
@@ -120,6 +121,6 @@ private suspend fun call(m: String, a: JsonObject): String {
         "diag" -> enc(Diag.text())
         // a plain GET, to see the way out (a proxy) works
         "fetch" -> enc(app.tubehaus.engine.Net.get(need("url")))
-        else -> throw IllegalArgumentException("no call \"$m\"")
+        else -> Core.call(m, a) ?: throw IllegalArgumentException("no call \"$m\"")
     }
 }

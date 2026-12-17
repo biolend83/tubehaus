@@ -1,0 +1,136 @@
+// Shorts, after ShortsScreen.kt on a wide screen: one Short standing in the middle, its buttons beside it, the
+// arrows (and the wheel, and the arrow keys) go to the one before or after. It plays through the same player.
+
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, Icon, IconButton, SubscribeButton, Spinner } from "parts.slint";
+import { Player } from "watch.slint";
+
+export global Shorts {
+    in-out property <string> title;
+    in-out property <string> channel;
+    in-out property <image> avatar;
+    in-out property <bool> subbed;
+    in-out property <string> likes;
+    in-out property <bool> liked;
+    in-out property <bool> disliked;
+    in-out property <string> comments;
+    in-out property <bool> loading;
+    in-out property <string> error;
+    in-out property <bool> has-prev;
+    callback next();
+    callback prev();
+    callback like();
+    callback dislike();
+    callback subscribe();
+    callback open-channel();
+    callback share();
+    callback open-full();
+}
+
+component SideButton inherits VerticalLayout {
+    in property <string> d;
+    in property <string> label;
+    in property <bool> on;
+    callback clicked();
+    spacing: 4px;
+    Rectangle {
+        width: 48px; height: 48px; border-radius: 24px;
+        background: ta.has-hover ? Theme.surface-highest : Theme.surface-variant;
+        Icon { d: d; size: 24px; color: on ? Theme.accent : Theme.on-surface; }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    }
+    Text { text: label; font-size: 12px; font-weight: 600; color: Theme.on-surface; horizontal-alignment: center; }
+}
+
+export component ShortsPage inherits FocusScope {
+    property <length> h: root.height - 32px;
+    property <length> w: h * 9 / 16;
+    property <duration> last-wheel;
+    key-pressed(e) => {
+        if e.text == Key.DownArrow { Shorts.next(); return accept; }
+        if e.text == Key.UpArrow { Shorts.prev(); return accept; }
+        if e.text == " " || e.text == "k" { Player.toggle(); return accept; }
+        reject
+    }
+    init => { self.focus(); }
+    HorizontalLayout {
+        alignment: center;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 16px;
+        Rectangle {
+            width: root.w;
+            border-radius: 16px;
+            clip: true;
+            background: black;
+            init => { Player.view-w = self.width; Player.view-h = self.height; }
+            changed width => { Player.view-w = self.width; }
+            changed height => { Player.view-h = self.height; }
+            Image { source: Player.picture; width: 100%; height: 100%; image-fit: cover; }
+            if Player.buffering || Shorts.loading: Spinner { size: 48px; color: white; }
+            if !Player.playing && !Player.buffering && !Shorts.loading && Shorts.error == "": Rectangle {
+                width: 72px; height: 72px; border-radius: 36px; background: #00000080;
+                Icon { d: Sym.play-arrow-fill; size: 44px; color: white; }
+            }
+            if Shorts.error != "": Text { width: parent.width - 32px; text: Shorts.error; color: white; wrap: word-wrap; horizontal-alignment: center; }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Player.toggle(); }
+                scroll-event(e) => {
+                    if animation-tick() - root.last-wheel > 450ms {
+                        root.last-wheel = animation-tick();
+                        if e.delta-y < 0 { Shorts.next(); } else { Shorts.prev(); }
+                    }
+                    accept
+                }
+            }
+            // the title and the channel over the bottom
+            Rectangle {
+                y: parent.height - self.height;
+                height: 160px;
+                background: @linear-gradient(0deg, #000000B3 0%, #00000000 100%);
+                VerticalLayout {
+                    alignment: end;
+                    padding: 16px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            width: 32px; height: 32px; border-radius: 16px; clip: true; background: #FFFFFF33;
+                            Image { source: Shorts.avatar; width: 100%; height: 100%; image-fit: cover; }
+                        }
+                        Text {
+                            text: Shorts.channel; color: white; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide;
+                            TouchArea { mouse-cursor: pointer; clicked => { Shorts.open-channel(); } }
+                        }
+                        SubscribeButton { subbed: Shorts.subbed; clicked => { Shorts.subscribe(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Text { text: Shorts.title; color: white; font-size: 14px; wrap: word-wrap; max-height: 40px; overflow: elide; }
+                }
+            }
+            // how far it has played
+            Rectangle {
+                y: parent.height - 3px; height: 3px; background: #FFFFFF44;
+                Rectangle { x: 0; width: parent.width * Player.at; background: #FF0033; }
+            }
+        }
+        VerticalLayout {
+            alignment: end;
+            spacing: 16px;
+            padding-bottom: 8px;
+            SideButton { d: Shorts.liked ? Sym.thumb-up-fill : Sym.thumb-up; label: Shorts.likes != "" ? Shorts.likes : T.tr("Like"); clicked => { Shorts.like(); } }
+            SideButton { d: Shorts.disliked ? Sym.thumb-down-fill : Sym.thumb-down; label: T.tr("Dislike"); clicked => { Shorts.dislike(); } }
+            SideButton { d: Sym.comment; label: Shorts.comments != "" ? Shorts.comments : T.tr("Comments"); clicked => { Shorts.open-full(); } }
+            SideButton { d: Sym.share; label: T.tr("Share"); clicked => { Shorts.share(); } }
+            SideButton { d: Player.muted ? Sym.volume-off : Sym.volume-up; label: ""; clicked => { Player.toggle-mute(); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 16px;
+            IconButton { d: Sym.keyboard-arrow-up; size: 56px; icon-size: 32px; enabled: Shorts.has-prev; tip: T.tr("Previous"); clicked => { Shorts.prev(); } }
+            IconButton { d: Sym.keyboard-arrow-down; size: 56px; icon-size: 32px; tip: T.tr("Next"); clicked => { Shorts.next(); } }
+        }
+    }
+}

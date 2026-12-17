@@ -1,0 +1,214 @@
+// Settings, after SettingsScreen.kt and SettingsWidgets.kt: the categories down the left, the chosen one's rows
+// as rounded groups on the right, a search box over every setting. The rows themselves come from Rust
+// (src/prefs.rs), which mirrors the Kotlin list row for row.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, Icon, IconButton, Switch, PillButton } from "parts.slint";
+
+// kind: "toggle", "choice", "seg", "item", "note", "heading"
+export struct PrefRow { key: string, kind: string, title: string, sub: string, on: bool, value: string, enabled: bool, danger: bool }
+export struct PrefCat { key: string, title: string, sub: string, icon: string }
+export struct PrefOption { key: string, label: string, on: bool }
+
+export global Prefs {
+    in-out property <[PrefCat]> cats;
+    in-out property <string> cat: "display";
+    in-out property <[PrefRow]> rows;
+    in-out property <string> query;
+    // the list of choices open for a row
+    in-out property <string> picking;
+    in-out property <string> picking-title;
+    in-out property <[PrefOption]> options;
+    callback open-cat(string);
+    callback toggled(string, bool);
+    callback pick(string);              // opens the choices of a row (or runs an "item")
+    callback chose(string, string);     // row, option
+    callback searched(string);
+}
+
+component PrefLine inherits Rectangle {
+    in property <PrefRow> r;
+    property <bool> first;
+    height: max(r.kind == "heading" ? 44px : r.kind == "note" ? 0 : 64px, lay.preferred-height);
+    background: ta.has-hover && r.enabled && r.kind != "note" && r.kind != "heading" ? Theme.hover : transparent;
+    opacity: r.enabled ? 1 : 0.45;
+    ta := TouchArea {
+        enabled: r.enabled && r.kind != "note" && r.kind != "heading";
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            if r.kind == "toggle" { Prefs.toggled(r.key, !r.on); } else { Prefs.pick(r.key); }
+        }
+    }
+    lay := HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 16px;
+        padding-top: r.kind == "heading" ? 16px : 12px;
+        padding-bottom: r.kind == "heading" ? 4px : 12px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: r.title;
+                font-size: r.kind == "heading" ? 13px : Theme.body-large;
+                font-weight: r.kind == "heading" ? 700 : 500;
+                color: r.danger ? Theme.error : r.kind == "heading" ? Theme.accent : Theme.on-surface;
+                wrap: word-wrap;
+                visible: r.title != "";
+            }
+            if r.sub != "": Text { text: r.sub; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; }
+            if r.kind == "seg": HorizontalLayout { height: 8px; }
+        }
+        if r.kind == "toggle": Switch { y: (parent.height - 24px - self.height) / 2; checked: r.on; toggled(b) => { Prefs.toggled(r.key, b); } }
+        if r.kind == "choice" || r.kind == "seg": HorizontalLayout {
+            spacing: 4px;
+            alignment: center;
+            Text { text: r.value; font-size: Theme.body-medium; color: Theme.accent; vertical-alignment: center; max-width: 260px; overflow: elide; }
+            Icon { d: Sym.keyboard-arrow-down; size: 20px; color: Theme.on-surface-variant; }
+        }
+        if r.kind == "item": Icon { d: Sym.chevron-right; size: 22px; color: Theme.on-surface-variant; y: (parent.height - 24px - self.height) / 2; }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    property <bool> wide: root.width > 860px;
+    HorizontalLayout {
+        // the categories (SettingsScreen.kt SettingsHome)
+        if root.wide: Rectangle {
+            width: 300px;
+            Flickable {
+                content-height: ccol.preferred-height;
+                ccol := VerticalLayout {
+                    padding: 16px;
+                    spacing: 2px;
+                    Text { text: T.tr("Settings"); font-size: 28px; font-weight: 800; color: Theme.on-surface; height: 56px; vertical-alignment: center; }
+                    Rectangle {
+                        height: 44px;
+                        border-radius: 22px;
+                        background: Theme.surface-variant;
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; spacing: 10px;
+                            Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; y: 12px; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                if qin.text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Search settings"); color: Theme.on-surface-variant; }
+                                qin := TextInput {
+                                    text <=> Prefs.query;
+                                    color: Theme.on-surface;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    edited => { Prefs.searched(self.text); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { height: 8px; }
+                    for c in Prefs.cats: Rectangle {
+                        height: 56px;
+                        border-radius: 12px;
+                        background: Prefs.cat == c.key && Prefs.query == "" ? Theme.on-surface.with-alpha(0.10) : cta.has-hover ? Theme.hover : transparent;
+                        cta := TouchArea { mouse-cursor: pointer; clicked => { Prefs.query = ""; Prefs.open-cat(c.key); } }
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 16px;
+                            Icon { d: c.icon; size: 24px; y: 16px; }
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: c.title; font-size: 15px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+                                Text { text: c.sub; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // the rows
+        Rectangle {
+            horizontal-stretch: 1;
+            ScrollView {
+                content-width: self.visible-width;
+                content-height: rcol.preferred-height;
+                rcol := VerticalLayout {
+                    x: max(0, (parent.width - self.width) / 2);
+                    width: min(parent.width, 820px);
+                    padding: 24px;
+                    spacing: 12px;
+                    if !root.wide: Flickable {
+                        height: 40px;
+                        content-width: chips.preferred-width;
+                        chips := HorizontalLayout {
+                            spacing: 8px;
+                            for c in Prefs.cats: Rectangle {
+                                width: ct.preferred-width + 24px; height: 32px; border-radius: 8px;
+                                background: Prefs.cat == c.key ? Theme.on-surface : Theme.surface-variant;
+                                ct := Text { text: c.title; font-size: 14px; font-weight: 500; color: Prefs.cat == c.key ? Theme.bg : Theme.on-surface; }
+                                TouchArea { mouse-cursor: pointer; clicked => { Prefs.open-cat(c.key); } }
+                            }
+                        }
+                    }
+                    Text {
+                        text: Prefs.query != "" ? T.tr("Search settings") : T.tr("Settings");
+                        visible: false;
+                        height: 0;
+                    }
+                    Rectangle {
+                        border-radius: 20px * Theme.corners;
+                        background: Theme.surface-low;
+                        clip: true;
+                        height: rows.preferred-height;
+                        rows := VerticalLayout {
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            for r in Prefs.rows: PrefLine { r: r; }
+                        }
+                    }
+                    if Prefs.rows.length == 0: Text { text: T.tr("Nothing found"); color: Theme.on-surface-variant; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+    // the choices for a row
+    if Prefs.picking != "": Rectangle {
+        background: Theme.scrim;
+        TouchArea { clicked => { Prefs.picking = ""; } }
+        Rectangle {
+            width: min(420px, root.width - 48px);
+            height: min(pcol.preferred-height, root.height - 96px);
+            border-radius: 28px;
+            background: Theme.surface-container;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000066;
+            TouchArea { }
+            Flickable {
+                content-height: pcol.preferred-height;
+                pcol := VerticalLayout {
+                    padding: 24px;
+                    spacing: 2px;
+                    Text { text: Prefs.picking-title; font-size: 22px; font-weight: 700; color: Theme.on-surface; height: 48px; vertical-alignment: center; wrap: word-wrap; }
+                    for o in Prefs.options: Rectangle {
+                        height: 48px;
+                        border-radius: 12px;
+                        background: ota.has-hover ? Theme.hover : transparent;
+                        ota := TouchArea { mouse-cursor: pointer; clicked => { Prefs.chose(Prefs.picking, o.key); Prefs.picking = ""; } }
+                        HorizontalLayout {
+                            padding-left: 8px; spacing: 16px;
+                            Rectangle {
+                                width: 20px; height: 20px; y: 14px; border-radius: 10px;
+                                border-width: 2px; border-color: o.on ? Theme.primary : Theme.on-surface-variant;
+                                Rectangle { width: 10px; height: 10px; border-radius: 5px; background: o.on ? Theme.primary : transparent; }
+                            }
+                            Text { text: o.label; font-size: 16px; color: Theme.on-surface; vertical-alignment: center; overflow: elide; }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        padding-top: 8px;
+                        PillButton { label: T.tr("Cancel"); clicked => { Prefs.picking = ""; } }
+                    }
+                }
+            }
+        }
+    }
+}

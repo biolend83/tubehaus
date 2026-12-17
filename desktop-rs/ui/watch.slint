@@ -1,0 +1,746 @@
+// The watch page, after WatchScreen.kt, PlayerControls.kt, PlayerSeekBar.kt, WatchComments.kt and the desktop's
+// layout: the player and everything under it on the left (title, channel and Subscribe, likes, the description,
+// comments), what comes next on the right; theater puts the player across the whole width.
+
+import { ScrollView, Slider } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, VideoItem, Icon, IconButton, PillButton, SubscribeButton, VideoRow, VideoCard, Spinner, MenuItem, Chip } from "parts.slint";
+
+export struct ListChipW { key: string, label: string, selected: bool }
+
+export struct CommentItem {
+    id: string,
+    author: string,
+    channel-id: string,
+    text: string,
+    published: string,
+    likes: string,
+    replies: int,
+    avatar: image,
+    pinned: bool,
+    creator: bool,
+    reply: bool,      // a reply, drawn indented under its comment
+}
+
+export struct Chapter { title: string, start-ms: int, at: float }
+
+export struct MenuOption { key: string, label: string, icon: string, on: bool }
+
+export global Player {
+    in-out property <image> picture;
+    in-out property <bool> has-picture;
+    in-out property <bool> playing;
+    in-out property <bool> buffering;
+    in-out property <bool> ended;
+    in-out property <float> at;           // 0..1 played
+    in-out property <float> buffered;     // 0..1 loaded
+    in-out property <string> time;        // "1:02 / 10:30"
+    in-out property <string> chapter;     // the chapter playing
+    in-out property <[Chapter]> chapters;
+    in-out property <[float]> sponsor-starts;
+    in-out property <[float]> sponsor-ends;
+    in-out property <float> volume: 1.0;
+    in-out property <bool> muted;
+    in-out property <bool> live;
+    in-out property <string> error;
+    in-out property <string> caption;     // the line showing now
+    in-out property <bool> captions-on;
+    in-out property <bool> has-captions;
+    in-out property <string> sound-note;  // "No sound: ..."
+    in-out property <string> skip-note;   // "Skipped a sponsor"
+    in-out property <bool> theater;
+    in-out property <bool> full;
+    // the settings menu: quality, speed, captions, sound track
+    in-out property <string> menu;        // "", "main", "quality", "speed", "captions", "audio"
+    in-out property <[MenuOption]> qualities;
+    in-out property <[MenuOption]> speeds;
+    in-out property <[MenuOption]> caption-options;
+    in-out property <[MenuOption]> audio-options;
+    in-out property <string> quality-now;
+    in-out property <string> speed-now;
+    in-out property <string> caption-now;
+    in-out property <string> audio-now;
+    // a frame of the storyboard over the bar while the pointer is on it
+    in-out property <image> preview;
+    in-out property <string> preview-time;
+    in-out property <bool> loop;
+    // where the picture is drawn, in logical pixels: Rust renders the frame at this size
+    in-out property <length> view-w;
+    in-out property <length> view-h;
+    callback toggle();
+    callback seek(float);
+    callback seek-by(int);
+    callback hover-bar(float);
+    callback volume-to(float);
+    callback toggle-mute();
+    callback next();
+    callback previous();
+    callback pick(string, string);   // menu, key
+    callback toggle-captions();
+    callback toggle-full();
+    callback toggle-theater();
+    callback replay();
+}
+
+export global Watch {
+    in-out property <string> id;
+    in-out property <string> title;
+    in-out property <string> channel;
+    in-out property <string> channel-id;
+    in-out property <image> avatar;
+    in-out property <string> subs;
+    in-out property <bool> subbed;
+    in-out property <string> views;       // "1.2M views  3 days ago"
+    in-out property <string> description;
+    in-out property <bool> desc-open;
+    in-out property <string> likes;
+    in-out property <string> dislikes;
+    in-out property <bool> liked;
+    in-out property <bool> disliked;
+    in-out property <bool> saved;
+    in-out property <string> comments-count;
+    in-out property <[CommentItem]> comments;
+    in-out property <bool> comments-more;
+    in-out property <bool> comments-loading;
+    in-out property <[ListChipW]> comment-sorts;
+    in-out property <bool> hide-comments;
+    in-out property <[VideoItem]> related;
+    in-out property <bool> related-more;
+    in-out property <bool> related-loading;
+    in-out property <bool> hide-related;
+    in-out property <[VideoItem]> queue;
+    in-out property <string> queue-title;
+    in-out property <string> queue-info;
+    in-out property <bool> shuffle;
+    in-out property <bool> loop-list;
+    in-out property <string> up-next;      // the title counted down to, "" when none
+    in-out property <float> up-next-at;    // 0..1 of the countdown
+    in-out property <bool> big-related;
+    in-out property <string> note;         // what's wrong with this video
+    callback subscribe();
+    callback like();
+    callback dislike();
+    callback save();
+    callback add-to-playlist(length, length);
+    callback share();
+    callback open(VideoItem);
+    callback open-channel();
+    callback open-comment-author(string, string);
+    callback menu(VideoItem, length, length);
+    callback more-related();
+    callback more-comments();
+    callback replies(string);
+    callback sort-comments(string);
+    callback seek-text(string);
+    callback cancel-up-next();
+    callback play-up-next();
+    callback toggle-shuffle();
+    callback toggle-loop();
+    callback close-queue();
+}
+
+
+/** the seek bar: thin, thicker under the pointer, red, chapters cut into it (PlayerSeekBar.kt) */
+component SeekBar inherits Rectangle {
+    out property <bool> has-hover: ta.has-hover;
+    property <bool> active: ta.has-hover || ta.pressed;
+    property <length> thick: active ? 5px : 3px;
+    property <float> drag: ta.pressed ? clamp(ta.mouse-x / self.width, 0, 1) : Player.at;
+    height: 16px;
+    Rectangle {
+        y: (parent.height - root.thick) / 2;
+        height: root.thick;
+        background: #FFFFFF44;
+        animate height { duration: 100ms; }
+        Rectangle { x: 0; width: parent.width * Player.buffered; background: #FFFFFF77; }
+        for s[i] in Player.sponsor-starts: Rectangle {
+            x: parent.width * s;
+            width: parent.width * (Player.sponsor-ends[i] - s);
+            background: #00D400;
+        }
+        Rectangle { x: 0; width: parent.width * root.drag; background: #FF0033; }
+        for c in Player.chapters: Rectangle {
+            visible: c.at > 0.01 && c.at < 0.99;
+            x: parent.width * c.at - 1px;
+            width: 2px;
+            background: #000000CC;
+        }
+        if ta.has-hover: Rectangle {
+            x: clamp(ta.mouse-x, 0, parent.width) - 1px; width: 2px; background: #FFFFFF88;
+        }
+    }
+    Rectangle {
+        visible: root.active;
+        width: 13px; height: 13px; border-radius: 6.5px;
+        x: root.width * root.drag - 6.5px;
+        y: (root.height - 13px) / 2;
+        background: #FF0033;
+    }
+    // the moment under the pointer, with its frame
+    if ta.has-hover: Rectangle {
+        property <length> pw: Player.preview.width > 0 ? 160px : 0;
+        width: max(pw, pt.preferred-width + 16px);
+        height: (Player.preview.width > 0 ? 90px : 0) + 26px;
+        x: clamp(ta.mouse-x - self.width / 2, 0, root.width - self.width);
+        y: -self.height - 8px;
+        VerticalLayout {
+            spacing: 4px;
+            if Player.preview.width > 0: Rectangle {
+                height: 90px; border-radius: 8px; clip: true; border-width: 2px; border-color: white;
+                Image { source: Player.preview; width: 100%; height: 100%; image-fit: cover; }
+            }
+            Rectangle {
+                height: 22px;
+                pt := Text { text: Player.preview-time; color: white; font-size: 13px; font-weight: 600; }
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        moved => { Player.hover-bar(clamp(self.mouse-x / root.width, 0, 1)); }
+        changed has-hover => { if self.has-hover { Player.hover-bar(clamp(self.mouse-x / root.width, 0, 1)); } }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                Player.seek(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+component CtlButton inherits IconButton {
+    color: white;
+    size: 44px;
+    icon-size: 26px;
+}
+
+/** a list in the player's settings menu */
+component MenuPanel inherits Rectangle {
+    in property <string> head;
+    in property <[MenuOption]> options;
+    in property <string> menu-key;
+    width: 260px;
+    height: min(lay.preferred-height, 420px);
+    border-radius: 12px * Theme.corners;
+    background: #1F1F1FEE;
+    Flickable {
+        content-height: lay.preferred-height;
+        lay := VerticalLayout {
+            padding-top: 8px; padding-bottom: 8px;
+            Rectangle {
+                height: 40px;
+                HorizontalLayout {
+                    padding-left: 8px; spacing: 4px;
+                    IconButton { d: Sym.chevron-left; color: white; size: 32px; y: 4px; clicked => { Player.menu = "main"; } }
+                    Text { text: head; color: white; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                }
+            }
+            for o in options: Rectangle {
+                height: 38px;
+                background: ota.has-hover ? #FFFFFF1A : transparent;
+                HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                    Icon { d: Sym.check; size: 20px; color: o.on ? white : transparent; y: 9px; }
+                    Text { text: o.label; color: white; font-size: 14px; vertical-alignment: center; }
+                }
+                ota := TouchArea { mouse-cursor: pointer; clicked => { Player.pick(root.menu-key, o.key); } }
+            }
+        }
+    }
+}
+
+component MainRow inherits Rectangle {
+    in property <string> d;
+    in property <string> label;
+    in property <string> value;
+    callback clicked();
+    height: 44px;
+    background: ta.has-hover ? #FFFFFF1A : transparent;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 12px; spacing: 14px;
+        Icon { d: d; size: 22px; color: white; y: 11px; }
+        Text { text: label; color: white; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: value; color: #FFFFFFB3; font-size: 13px; vertical-alignment: center; }
+        Icon { d: Sym.chevron-right; size: 20px; color: white; y: 12px; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** the player: the picture, and the controls over it while the pointer moves (PlayerControls.kt) */
+export component PlayerView inherits Rectangle {
+    property <bool> shown: Player.menu != "" || !Player.playing || Player.ended || moved || bar.has-hover;
+    property <bool> moved;
+    property <duration> last-move;
+    background: black;
+    clip: true;
+    init => { Player.view-w = self.width; Player.view-h = self.height; }
+    changed width => { Player.view-w = self.width; }
+    changed height => { Player.view-h = self.height; }
+    Image { source: Player.picture; width: 100%; height: 100%; image-fit: contain; }
+    // hides the controls 2.5 seconds after the pointer stopped
+    hide := Timer {
+        interval: 2500ms;
+        running: root.moved;
+        triggered => { root.moved = false; }
+    }
+    pane := TouchArea {
+        mouse-cursor: root.shown ? default : none;
+        moved => { root.moved = false; root.moved = true; }
+        changed has-hover => { if self.has-hover { root.moved = true; } else { root.moved = false; } }
+        clicked => { if Player.menu != "" { Player.menu = ""; } else { Player.toggle(); } }
+        double-clicked => { Player.toggle-full(); }
+        scroll-event(e) => {
+            Player.volume-to(clamp(Player.volume + (e.delta-y > 0 ? 0.05 : -0.05), 0, 1));
+            accept
+        }
+    }
+    // the line showing now (captions)
+    if Player.captions-on && Player.caption != "": Rectangle {
+        y: parent.height - self.height - (root.shown ? 72px : 24px);
+        x: (parent.width - self.width) / 2;
+        width: min(cap.preferred-width + 20px, parent.width * 0.9);
+        height: cap.preferred-height + 8px;
+        background: #000000BF;
+        border-radius: 4px;
+        animate y { duration: 150ms; }
+        cap := Text {
+            width: parent.width - 20px;
+            text: Player.caption;
+            color: white;
+            font-size: max(16px, root.height / 26);
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if Player.buffering && !Player.ended && Player.error == "": Spinner { size: 56px; color: white; }
+    if Player.error != "": Rectangle {
+        background: #000000CC;
+        VerticalLayout {
+            alignment: center; spacing: 16px; padding: 24px;
+            Text { text: Player.error; color: white; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
+            HorizontalLayout { alignment: center; PillButton { label: T.tr("Try again"); d: Sym.refresh; clicked => { Player.replay(); } } }
+        }
+    }
+    if Player.ended && Player.error == "" && Watch.up-next == "": Rectangle {
+        Rectangle {
+            width: 72px; height: 72px; border-radius: 36px; background: #00000099;
+            Icon { d: Sym.replay; size: 40px; color: white; }
+            TouchArea { mouse-cursor: pointer; clicked => { Player.replay(); } }
+        }
+    }
+    // what plays next, counted down (Playback.kt upNext)
+    if Watch.up-next != "": Rectangle {
+        background: #000000B3;
+        VerticalLayout {
+            alignment: center; spacing: 12px; padding: 24px;
+            Text { text: T.tr("Up next"); color: #FFFFFFB3; font-size: 14px; horizontal-alignment: center; }
+            Text { text: Watch.up-next; color: white; font-size: 20px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: center; spacing: 12px;
+                PillButton { label: T.tr("Cancel"); clicked => { Watch.cancel-up-next(); } }
+                PillButton { label: T.tr("Play now"); filled: true; d: Sym.play-arrow-fill; clicked => { Watch.play-up-next(); } }
+            }
+            Rectangle {
+                height: 4px; width: 240px; x: (parent.width - 240px) / 2 - 24px; background: #FFFFFF44; border-radius: 2px;
+                Rectangle { x: 0; width: parent.width * Watch.up-next-at; background: #FF0033; border-radius: 2px; }
+            }
+        }
+    }
+    if Player.sound-note != "" || Player.skip-note != "": Rectangle {
+        x: 16px; y: 16px;
+        width: nt.preferred-width + 28px;
+        height: 34px;
+        border-radius: 17px;
+        background: #00000099;
+        nt := Text { text: Player.skip-note != "" ? Player.skip-note : Player.sound-note; color: white; font-size: 13px; }
+    }
+    // the controls
+    Rectangle {
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 200ms; }
+        Rectangle {
+            y: parent.height - self.height;
+            height: 140px;
+            background: @linear-gradient(0deg, #000000B3 0%, #00000000 100%);
+        }
+        if Player.chapter != "" || Watch.title != "": Rectangle {
+            visible: Player.full;
+            y: 0; height: 80px;
+            background: @linear-gradient(180deg, #0000008C 0%, #00000000 100%);
+            Text { x: 24px; y: 20px; text: Watch.title; color: white; font-size: 20px; font-weight: 600; overflow: elide; width: parent.width - 48px; }
+        }
+        VerticalLayout {
+            y: parent.height - self.preferred-height;
+            padding-left: 12px; padding-right: 12px; padding-bottom: 4px;
+            bar := SeekBar { }
+            HorizontalLayout {
+                height: 48px;
+                spacing: 0;
+                CtlButton { d: Player.playing ? Sym.pause-fill : Sym.play-arrow-fill; y: 2px; tip: Player.playing ? T.tr("Pause") + " (k)" : T.tr("Play") + " (k)"; clicked => { Player.toggle(); } }
+                CtlButton { d: Sym.skip-next-fill; y: 2px; tip: T.tr("Next") + " (Shift+N)"; clicked => { Player.next(); } }
+                volbox := HorizontalLayout {
+                    CtlButton { d: Player.muted || Player.volume == 0 ? Sym.volume-off-fill : Sym.volume-up-fill; y: 2px; clicked => { Player.toggle-mute(); } }
+                    Rectangle {
+                        width: vta.has-hover || vslide.pressed ? 72px : 0;
+                        clip: true;
+                        animate width { duration: 150ms; }
+                        Rectangle {
+                            x: 6px; width: 60px; height: 3px; background: #FFFFFF55;
+                            Rectangle { x: 0; width: parent.width * (Player.muted ? 0 : Player.volume); background: white; }
+                        }
+                        Rectangle {
+                            x: 6px + 60px * (Player.muted ? 0 : Player.volume) - 6px; width: 12px; height: 12px; border-radius: 6px; background: white;
+                        }
+                        vslide := TouchArea {
+                            mouse-cursor: pointer;
+                            pointer-event(e) => { if e.kind == PointerEventKind.down || (e.kind == PointerEventKind.move && self.pressed) { Player.volume-to(clamp((self.mouse-x - 6px) / 60px, 0, 1)); } }
+                            moved => { if self.pressed { Player.volume-to(clamp((self.mouse-x - 6px) / 60px, 0, 1)); } }
+                        }
+                    }
+                }
+                vta := TouchArea { width: 0; }
+                Text {
+                    text: Player.live ? "● " + T.tr("LIVE") : Player.time;
+                    color: Player.live ? #FF4E45 : white;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+                if Player.chapter != "": Text {
+                    text: "  •  " + Player.chapter;
+                    color: white;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 320px;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if Player.has-captions: CtlButton {
+                    d: Player.captions-on ? Sym.closed-caption-fill : Sym.closed-caption-off; y: 2px; tip: T.tr("Captions") + " (c)";
+                    clicked => { Player.toggle-captions(); }
+                }
+                CtlButton { d: Sym.settings-fill; y: 2px; tip: T.tr("Settings"); clicked => { Player.menu = Player.menu == "" ? "main" : ""; } }
+                if !Player.full: CtlButton { d: Player.theater ? Sym.width-normal : Sym.width-wide; y: 2px; tip: T.tr("Theater mode") + " (t)"; clicked => { Player.toggle-theater(); } }
+                CtlButton { d: Player.full ? Sym.fullscreen-exit : Sym.fullscreen; y: 2px; tip: T.tr("Full screen") + " (f)"; clicked => { Player.toggle-full(); } }
+            }
+        }
+    }
+    // the volume box needs the hover of the whole volume part
+    // the settings menu: quality, speed, captions, sound
+    if Player.menu == "main": Rectangle {
+        x: parent.width - self.width - 12px;
+        y: parent.height - self.height - 64px;
+        width: 300px;
+        height: mm.preferred-height;
+        border-radius: 12px * Theme.corners;
+        background: #1F1F1FEE;
+        mm := VerticalLayout {
+            padding-top: 8px; padding-bottom: 8px;
+            MainRow { d: Sym.high-quality; label: T.tr("Quality"); value: Player.quality-now; clicked => { Player.menu = "quality"; } }
+            MainRow { d: Sym.speed; label: T.tr("Playback speed"); value: Player.speed-now; clicked => { Player.menu = "speed"; } }
+            if Player.has-captions: MainRow { d: Sym.closed-caption; label: T.tr("Captions"); value: Player.caption-now; clicked => { Player.menu = "captions"; } }
+            if Player.audio-options.length > 1: MainRow { d: Sym.language; label: T.tr("Audio track"); value: Player.audio-now; clicked => { Player.menu = "audio"; } }
+            Rectangle {
+                height: 44px;
+                HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; spacing: 14px;
+                    Icon { d: Sym.repeat; size: 22px; color: white; y: 11px; }
+                    Text { text: T.tr("Loop"); color: white; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: Player.loop ? T.tr("On") : T.tr("Off"); color: #FFFFFFB3; font-size: 13px; vertical-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { Player.pick("loop", ""); } }
+            }
+        }
+    }
+    if Player.menu == "quality": MenuPanel { x: parent.width - self.width - 12px; y: parent.height - self.height - 64px; head: T.tr("Quality"); options: Player.qualities; menu-key: "quality"; }
+    if Player.menu == "speed": MenuPanel { x: parent.width - self.width - 12px; y: parent.height - self.height - 64px; head: T.tr("Playback speed"); options: Player.speeds; menu-key: "speed"; }
+    if Player.menu == "captions": MenuPanel { x: parent.width - self.width - 12px; y: parent.height - self.height - 64px; head: T.tr("Captions"); options: Player.caption-options; menu-key: "captions"; }
+    if Player.menu == "audio": MenuPanel { x: parent.width - self.width - 12px; y: parent.height - self.height - 64px; head: T.tr("Audio track"); options: Player.audio-options; menu-key: "audio"; }
+}
+
+/** a comment: avatar, @name and when, the text, likes and replies (WatchComments.kt) */
+component CommentView inherits Rectangle {
+    in property <CommentItem> c;
+    height: lay.preferred-height;
+    lay := HorizontalLayout {
+        padding-left: c.reply ? 56px : 0;
+        padding-top: 8px; padding-bottom: 8px;
+        spacing: 16px;
+        Rectangle {
+            width: c.reply ? 24px : 40px; height: self.width; border-radius: self.width / 2; clip: true; background: Theme.surface-variant;
+            Image { source: c.avatar; width: 100%; height: 100%; image-fit: cover; }
+            TouchArea { mouse-cursor: pointer; clicked => { Watch.open-comment-author(c.channel-id, c.author); } }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            if c.pinned: HorizontalLayout {
+                spacing: 4px;
+                Text { text: "📌 " + T.tr("Pinned"); font-size: 12px; color: Theme.on-surface-variant; }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Rectangle {
+                    width: an.preferred-width + (c.creator ? 12px : 0);
+                    height: 20px;
+                    border-radius: 10px;
+                    background: c.creator ? Theme.surface-highest : transparent;
+                    an := Text { text: c.author; font-size: 13px; font-weight: 600; color: Theme.on-surface; }
+                }
+                Text { text: c.published; font-size: 12px; color: Theme.on-surface-variant; vertical-alignment: center; }
+            }
+            Text { text: c.text; font-size: Theme.body-medium; color: Theme.on-surface; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Icon { d: Sym.thumb-up; size: 16px; color: Theme.on-surface-variant; y: 2px; }
+                Text { text: c.likes; font-size: 12px; color: Theme.on-surface-variant; }
+                if c.replies > 0: Rectangle {
+                    width: rt.preferred-width + 16px;
+                    height: 20px;
+                    rt := Text { text: c.replies == 1 ? T.tr("1 reply") : c.replies + " " + T.tr("replies"); font-size: 13px; font-weight: 600; color: Theme.accent; }
+                    TouchArea { mouse-cursor: pointer; clicked => { Watch.replies(c.id); } }
+                }
+            }
+        }
+    }
+}
+
+/** the buttons under the title: likes, dislikes, Share, Save, ... */
+component Pill inherits Rectangle {
+    in property <string> d;
+    in property <string> label;
+    in property <bool> on;
+    callback clicked();
+    height: 36px;
+    width: lay.preferred-width;
+    border-radius: Theme.r-pill == 0 ? 0 : 18px;
+    background: ta.has-hover ? Theme.surface-highest : Theme.surface-variant;
+    lay := HorizontalLayout {
+        padding-left: label == "" ? 10px : 14px;
+        padding-right: label == "" ? 10px : 16px;
+        spacing: 6px;
+        Icon { d: d; size: 22px; y: 7px; color: on ? Theme.accent : Theme.on-surface; }
+        if label != "": Text { text: label; font-size: 14px; font-weight: 600; color: Theme.on-surface; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** the queue: a playlist or Mix playing, its videos with the one now lit */
+component QueueBox inherits Rectangle {
+    border-radius: Theme.r-s;
+    border-width: 1px;
+    border-color: Theme.outline;
+    clip: true;
+    height: min(lay.preferred-height, 480px);
+    lay := VerticalLayout {
+        Rectangle {
+            height: 72px;
+            background: Theme.surface-container;
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 8px; spacing: 8px;
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1; spacing: 2px;
+                    Text { text: Watch.queue-title; font-size: 18px; font-weight: 700; color: Theme.on-surface; overflow: elide; }
+                    Text { text: Watch.queue-info; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+                }
+                IconButton { d: Sym.repeat; y: 16px; color: Watch.loop-list ? Theme.accent : Theme.on-surface; clicked => { Watch.toggle-loop(); } }
+                IconButton { d: Sym.shuffle; y: 16px; color: Watch.shuffle ? Theme.accent : Theme.on-surface; clicked => { Watch.toggle-shuffle(); } }
+                IconButton { d: Sym.close; y: 16px; clicked => { Watch.close-queue(); } }
+            }
+        }
+        Flickable {
+            height: min(qcol.preferred-height, 408px);
+            content-height: qcol.preferred-height;
+            qcol := VerticalLayout {
+                for v in Watch.queue: VideoRow { v: v; thumb-width: 120px; open(v) => { Watch.open(v); } menu(v, x, y) => { Watch.menu(v, x, y); } }
+            }
+        }
+    }
+}
+
+export component WatchPage inherits Rectangle {
+    property <bool> wide: root.width >= 1000px && !Player.theater;
+    property <length> side-w: 402px;
+    property <length> pad: 24px;
+    // the player as big as fits: at most the window's height less the bar, at 16:9
+    property <length> tallest: max(240px, root.height - 120px);
+    property <length> main-w: wide ? min(root.width - side-w - 3 * pad, tallest * 16 / 9) : root.width - 2 * pad;
+    sv := ScrollView {
+        content-width: self.visible-width;
+        content-height: page.preferred-height;
+        changed content-y => {
+            if -self.content-y + self.visible-height > self.content-height - 600px {
+                if Watch.comments-more && !Watch.comments-loading { Watch.more-comments(); }
+                if !root.wide && Watch.related-more && !Watch.related-loading { Watch.more-related(); }
+            }
+        }
+        page := VerticalLayout {
+            padding-top: Player.full ? 0 : (Player.theater ? 0 : 16px);
+            padding-bottom: 32px;
+            spacing: 16px;
+            // theater and full screen: the player across the whole page
+            if Player.theater || Player.full: PlayerView {
+                height: Player.full ? root.height : min(root.width * 9 / 16, root.height - 160px);
+            }
+            HorizontalLayout {
+                visible: !Player.full;
+                padding-left: root.pad;
+                padding-right: root.pad;
+                spacing: root.pad;
+                alignment: center;
+                VerticalLayout {
+                    width: root.main-w;
+                    spacing: 12px;
+                    if !Player.theater && !Player.full: Rectangle {
+                        height: root.main-w * 9 / 16;
+                        border-radius: 12px * Theme.corners;
+                        clip: true;
+                        PlayerView { }
+                    }
+                    if Watch.note != "": Rectangle {
+                        height: nt.preferred-height + 20px;
+                        border-radius: Theme.r-xs;
+                        background: Theme.surface-container;
+                        nt := Text { x: 16px; width: parent.width - 32px; text: Watch.note; color: Theme.on-surface; wrap: word-wrap; }
+                    }
+                    Text {
+                        text: Watch.title;
+                        font-size: 20px * Theme.text-scale;
+                        font-weight: 700;
+                        color: Theme.on-surface;
+                        wrap: word-wrap;
+                    }
+                    // the channel, Subscribe, and the buttons
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            width: 40px; height: 40px; border-radius: 20px; clip: true; background: Theme.surface-variant;
+                            Image { source: Watch.avatar; width: 100%; height: 100%; image-fit: cover; }
+                            TouchArea { mouse-cursor: pointer; clicked => { Watch.open-channel(); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: Watch.channel; font-size: 16px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+                            Text { text: Watch.subs; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+                            TouchArea { mouse-cursor: pointer; clicked => { Watch.open-channel(); } }
+                        }
+                        if Watch.channel-id != "": SubscribeButton { y: 2px; subbed: Watch.subbed; clicked => { Watch.subscribe(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        // likes and dislikes, one pill split in two
+                        Rectangle {
+                            height: 36px;
+                            y: 2px;
+                            width: likes.preferred-width;
+                            border-radius: Theme.r-pill == 0 ? 0 : 18px;
+                            background: Theme.surface-variant;
+                            clip: true;
+                            likes := HorizontalLayout {
+                                Rectangle {
+                                    width: ll.preferred-width;
+                                    background: lta.has-hover ? Theme.surface-highest : transparent;
+                                    ll := HorizontalLayout {
+                                        padding-left: 14px; padding-right: 14px; spacing: 6px;
+                                        Icon { d: Watch.liked ? Sym.thumb-up-fill : Sym.thumb-up; size: 22px; y: 7px; }
+                                        if Watch.likes != "": Text { text: Watch.likes; font-size: 14px; font-weight: 600; color: Theme.on-surface; vertical-alignment: center; }
+                                    }
+                                    lta := TouchArea { mouse-cursor: pointer; clicked => { Watch.like(); } }
+                                }
+                                Rectangle { width: 1px; height: 24px; y: 6px; background: Theme.outline; }
+                                Rectangle {
+                                    width: dl.preferred-width;
+                                    background: dta.has-hover ? Theme.surface-highest : transparent;
+                                    dl := HorizontalLayout {
+                                        padding-left: 12px; padding-right: 14px; spacing: 6px;
+                                        Icon { d: Watch.disliked ? Sym.thumb-down-fill : Sym.thumb-down; size: 22px; y: 7px; }
+                                        if Watch.dislikes != "": Text { text: Watch.dislikes; font-size: 14px; font-weight: 600; color: Theme.on-surface; vertical-alignment: center; }
+                                    }
+                                    dta := TouchArea { mouse-cursor: pointer; clicked => { Watch.dislike(); } }
+                                }
+                            }
+                        }
+                        Pill { y: 2px; d: Sym.share; label: root.main-w > 820px ? T.tr("Share") : ""; clicked => { Watch.share(); } }
+                        Pill { y: 2px; d: Watch.saved ? Sym.watch-later-fill : Sym.watch-later; on: Watch.saved; label: root.main-w > 900px ? T.tr("Watch later") : ""; clicked => { Watch.save(); } }
+                        pl := Pill { y: 2px; d: Sym.library-add; label: root.main-w > 1000px ? T.tr("Save") : ""; clicked => { Watch.add-to-playlist(self.absolute-position.x, self.absolute-position.y + self.height); } }
+                    }
+                    // the description box: views and date in bold, the text folded to three lines
+                    Rectangle {
+                        border-radius: Theme.r-xs;
+                        background: dta2.has-hover && !Watch.desc-open ? Theme.surface-highest : Theme.surface-variant;
+                        height: dcol.preferred-height;
+                        dta2 := TouchArea { mouse-cursor: Watch.desc-open ? default : pointer; clicked => { Watch.desc-open = true; } }
+                        dcol := VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            Text { text: Watch.views; font-size: 14px; font-weight: 700; color: Theme.on-surface; wrap: word-wrap; }
+                            Text {
+                                text: Watch.description;
+                                font-size: 14px;
+                                color: Theme.on-surface;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                max-height: Watch.desc-open ? 100000px : 60px;
+                            }
+                            // chapters, under the description once it's open
+                            if Watch.desc-open && Player.chapters.length > 0: VerticalLayout {
+                                spacing: 2px;
+                                Text { text: T.tr("Chapters"); font-size: 16px; font-weight: 700; color: Theme.on-surface; height: 32px; vertical-alignment: center; }
+                                for c in Player.chapters: Rectangle {
+                                    height: 32px;
+                                    background: cta.has-hover ? Theme.hover : transparent;
+                                    border-radius: 8px;
+                                    Text { x: 8px; text: c.title; color: Theme.on-surface; font-size: 14px; vertical-alignment: center; overflow: elide; width: parent.width - 16px; }
+                                    cta := TouchArea { mouse-cursor: pointer; clicked => { Player.seek(c.at); } }
+                                }
+                            }
+                            Text {
+                                text: Watch.desc-open ? T.tr("Show less") : T.tr("...more");
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.on-surface;
+                                TouchArea { mouse-cursor: pointer; clicked => { Watch.desc-open = !Watch.desc-open; } }
+                            }
+                        }
+                    }
+                    // what comes next, under the video on a narrow window
+                    if !root.wide && !Watch.hide-related: VerticalLayout {
+                        spacing: 4px;
+                        if Watch.queue.length > 0: QueueBox { }
+                        for v in Watch.related: VideoRow { v: v; open(v) => { Watch.open(v); } menu(v, x, y) => { Watch.menu(v, x, y); } }
+                    }
+                    // comments
+                    if !Watch.hide-comments: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 24px;
+                            height: 48px;
+                            Text { text: Watch.comments-count != "" ? Watch.comments-count + " " + T.tr("Comments") : T.tr("Comments"); font-size: 20px; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; }
+                            for s in Watch.comment-sorts: Chip { y: 8px; label: s.label; selected: s.selected; clicked => { Watch.sort-comments(s.key); } }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        for c in Watch.comments: CommentView { c: c; }
+                        if Watch.comments-loading: Rectangle { height: 56px; Spinner { } }
+                    }
+                }
+                // up next on the right
+                if root.wide && !Watch.hide-related: VerticalLayout {
+                    width: root.side-w;
+                    spacing: 4px;
+                    alignment: start;
+                    if Watch.queue.length > 0: QueueBox { }
+                    for v in Watch.related: VideoRow {
+                        v: v;
+                        thumb-width: 168px;
+                        open(v) => { Watch.open(v); }
+                        menu(v, x, y) => { Watch.menu(v, x, y); }
+                    }
+                    if Watch.related-loading: Rectangle { height: 56px; Spinner { } }
+                    if Watch.related-more && !Watch.related-loading: HorizontalLayout {
+                        alignment: center;
+                        PillButton { label: T.tr("Show more"); clicked => { Watch.more-related(); } }
+                    }
+                }
+            }
+        }
+    }
+}

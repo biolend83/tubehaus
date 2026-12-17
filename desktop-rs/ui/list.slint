@@ -1,0 +1,284 @@
+// Every page that is a list of videos, channels and playlists, after the Kotlin screens: Home (HomeScreen.kt,
+// Home2.kt), Subscriptions, search results (SearchScreen.kt), a channel (ChannelScreens.kt), a playlist, history,
+// watch later, liked videos and the library (LibraryScreens.kt), a topic (TopicScreen.kt), the channels you follow,
+// watch time (StatsScreen.kt). Rust fills Lists for the page shown.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, VideoItem, Icon, IconButton, Chip, PillButton, SubscribeButton, VideoCard, VideoRow, ShortCard, SectionTitle, ShelfTitle, Spinner } from "parts.slint";
+
+export struct ListChip { key: string, label: string, selected: bool, icon: string }
+
+export global Lists {
+    // "home", "subs", "search", "channel", "playlist", "local", "library", "topic", "manage-subs", "stats"
+    in-out property <string> kind;
+    in-out property <string> title;
+    in-out property <string> subtitle;
+    in-out property <string> info;
+    in-out property <image> banner;
+    in-out property <image> avatar;
+    in-out property <bool> has-avatar;
+    in-out property <bool> can-sub;
+    in-out property <bool> subbed;
+    in-out property <[ListChip]> chips;
+    in-out property <[ListChip]> actions;
+    in-out property <[VideoItem]> items;
+    in-out property <[VideoItem]> shorts;
+    in-out property <string> shorts-title;
+    // the video stopped in the middle, at the top of Home (Cards.kt ResumeCard)
+    in-out property <VideoItem> resume;
+    in-out property <bool> has-resume;
+    in-out property <bool> grid: true;
+    in-out property <bool> big-rows;
+    in-out property <bool> hide-thumbs;
+    in-out property <bool> loading;
+    in-out property <bool> more;
+    in-out property <string> error;
+    in-out property <string> empty;
+    // a box to search the list in (a channel's videos, the channels you follow)
+    in-out property <bool> has-filter;
+    in-out property <string> filter;
+    // bumped to put the page back at its top
+    in-out property <int> top;
+    callback open(VideoItem);
+    callback open-channel(VideoItem);
+    callback menu(VideoItem, length, length);
+    callback chip(string);
+    callback action(string);
+    callback load-more();
+    callback subscribe();
+    callback retry();
+    callback filtered(string);
+    callback hide-resume();
+}
+
+/** a channel's head: its banner, its picture, name, handle, subscribers and Subscribe (ChannelScreens.kt) */
+component ChannelHead inherits VerticalLayout {
+    spacing: 16px;
+    if Lists.banner.width > 0: Rectangle {
+        height: min(self.width / 6.2, 220px);
+        border-radius: Theme.r-m;
+        clip: true;
+        Image { source: Lists.banner; width: 100%; height: 100%; image-fit: cover; }
+    }
+    HorizontalLayout {
+        spacing: 24px;
+        Rectangle {
+            width: 160px; height: 160px; border-radius: 80px; clip: true; background: Theme.surface-variant;
+            Image { source: Lists.avatar; width: 100%; height: 100%; image-fit: cover; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text { text: Lists.title; font-size: 36px * Theme.text-scale; font-weight: 800; letter-spacing: -0.6px; color: Theme.on-surface; wrap: word-wrap; }
+            Text { text: Lists.subtitle; font-size: Theme.body-medium; color: Theme.on-surface-variant; wrap: word-wrap; }
+            if Lists.info != "": Text { text: Lists.info; font-size: Theme.body-medium; color: Theme.on-surface-variant; wrap: word-wrap; max-height: 40px; overflow: elide; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                if Lists.can-sub: SubscribeButton { subbed: Lists.subbed; clicked => { Lists.subscribe(); } }
+                for a in Lists.actions: PillButton { label: a.label; d: a.icon; filled: a.selected; clicked => { Lists.action(a.key); } }
+            }
+        }
+    }
+}
+
+/** a playlist's, a list's or a page's head: a big title, a line under it, its buttons */
+component PlainHead inherits VerticalLayout {
+    spacing: 10px;
+    if Lists.title != "": HorizontalLayout {
+        spacing: 16px;
+        if Lists.has-avatar: Rectangle {
+            width: 96px; height: 96px; border-radius: Theme.r-s; clip: true; background: Theme.surface-variant;
+            Image { source: Lists.avatar; width: 100%; height: 100%; image-fit: cover; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            Text { text: Lists.title; font-size: 28px * Theme.text-scale; font-weight: 800; letter-spacing: -0.5px; color: Theme.on-surface; wrap: word-wrap; }
+            if Lists.subtitle != "": Text { text: Lists.subtitle; font-size: Theme.body-medium; color: Theme.on-surface-variant; wrap: word-wrap; }
+            if Lists.info != "": Text { text: Lists.info; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; max-height: 54px; overflow: elide; }
+        }
+    }
+    if Lists.actions.length > 0: HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        for a in Lists.actions: PillButton { label: a.label; d: a.icon; filled: a.selected; clicked => { Lists.action(a.key); } }
+    }
+}
+
+/** the video stopped in the middle: a wide card at the top of Home to carry on (Cards.kt ResumeCard) */
+component ResumeCard inherits Rectangle {
+    height: 120px;
+    border-radius: Theme.r-m;
+    background: ta.has-hover ? Theme.surface-high : Theme.surface-container;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { Lists.open(Lists.resume); } }
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 16px;
+        Rectangle {
+            width: 170px;
+            border-radius: 12px * Theme.corners;
+            clip: true;
+            background: Theme.surface-variant;
+            Image { source: Lists.resume.thumb; width: 100%; height: 100%; image-fit: cover; }
+            Rectangle {
+                y: parent.height - 4px; height: 4px; background: #FFFFFF66;
+                Rectangle { x: 0; width: parent.width * clamp(Lists.resume.progress, 0, 1); background: #FF0033; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: T.tr("Continue watching"); font-size: Theme.label-medium; font-weight: 600; color: Theme.accent; }
+            Text { text: Lists.resume.title; font-size: Theme.title-medium; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+            Text { text: Lists.resume.author + "  ·  " + Lists.resume.details; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
+        }
+        IconButton { d: Sym.close; y: (parent.height - 24px - self.height) / 2; clicked => { Lists.hide-resume(); } }
+    }
+}
+
+export component ListPage inherits Rectangle {
+    // the grid: cards at least 300 wide, 16 apart, as many as fit (YouTube's website)
+    property <length> side: root.width > 900px ? 24px : 16px;
+    property <length> inner: min(root.width - 2 * side, 2200px);
+    property <int> cols: max(1, floor((inner + 16px) / (320px + 16px)));
+    property <length> cell: (inner - (cols - 1) * 16px) / cols;
+    property <int> rows: ceil(Lists.items.length / cols);
+    property <int> short-cols: max(2, floor((inner + 16px) / (190px + 16px)));
+    sv := ScrollView {
+        content-width: self.visible-width;
+        content-height: col.preferred-height;
+        changed content-y => {
+            if Lists.more && !Lists.loading && -self.content-y + self.visible-height > self.content-height - 900px {
+                Lists.load-more();
+            }
+        }
+        col := VerticalLayout {
+            x: (root.width - root.inner) / 2;
+            width: root.inner;
+            padding-top: 8px;
+            padding-bottom: 32px;
+            spacing: 16px;
+            if Lists.kind == "channel": ChannelHead { }
+            if Lists.kind != "channel" && Lists.kind != "home" && Lists.kind != "subs" && Lists.kind != "search": PlainHead { }
+            if Lists.chips.length > 0: Flickable {
+                height: 40px;
+                content-width: chiprow.preferred-width;
+                chiprow := HorizontalLayout {
+                    spacing: 8px;
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    for c in Lists.chips: Chip { label: c.label; d: c.icon; selected: c.selected; clicked => { Lists.chip(c.key); } }
+                }
+            }
+            if Lists.has-filter: Rectangle {
+                height: 40px;
+                width: min(360px, parent.width);
+                border-radius: 20px;
+                background: Theme.surface-variant;
+                HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; spacing: 10px;
+                    Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; y: 10px; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        if fin.text == "": Text { x: 0; text: T.tr("Search"); color: Theme.on-surface-variant; vertical-alignment: center; height: 100%; }
+                        fin := TextInput {
+                            text <=> Lists.filter;
+                            color: Theme.on-surface;
+                            vertical-alignment: center;
+                            single-line: true;
+                            edited => { Lists.filtered(self.text); }
+                            accepted => { Lists.filtered(self.text); }
+                        }
+                    }
+                }
+            }
+            if Lists.has-resume: ResumeCard { }
+            // Shorts on Home: one row across, standing up (DeskUi.kt DeskShorts)
+            if Lists.shorts.length > 0: VerticalLayout {
+                spacing: 8px;
+                ShelfTitle { text: Lists.shorts-title; d: Sym.bolt-fill; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    for s[i] in Lists.shorts: Rectangle {
+                        horizontal-stretch: 1;
+                        visible: i < root.short-cols;
+                        width: i < root.short-cols ? (root.inner - (root.short-cols - 1) * 16px) / root.short-cols : 0;
+                        height: sc.preferred-height;
+                        sc := ShortCard { width: parent.width; v: s; open(v) => { Lists.open(v); } }
+                    }
+                }
+            }
+            // the grid
+            if Lists.grid: VerticalLayout {
+                for r in root.rows: HorizontalLayout {
+                    spacing: 16px;
+                    for c in root.cols: Rectangle {
+                        width: root.cell;
+                        height: card.preferred-height;
+                        card := VideoCard {
+                            width: parent.width;
+                            visible: r * root.cols + c < Lists.items.length;
+                            v: Lists.items[r * root.cols + c];
+                            hide-thumbs: Lists.hide-thumbs;
+                            open(v) => { Lists.open(v); }
+                            open-channel(v) => { Lists.open-channel(v); }
+                            menu(v, x, y) => { Lists.menu(v, x, y); }
+                        }
+                    }
+                }
+            }
+            // the rows; a "heading" is a shelf's title (the library's)
+            if !Lists.grid: VerticalLayout {
+                spacing: 2px;
+                for v in Lists.items: Rectangle {
+                    height: v.kind == "heading" ? 56px : v.kind == "text" ? textrow.preferred-height : row.preferred-height;
+                    if v.kind == "heading": ShelfTitle {
+                        y: 12px;
+                        text: v.title;
+                        more: v.id != "";
+                        clicked => { Lists.action(v.id); }
+                    }
+                    textrow := HorizontalLayout {
+                        visible: v.kind == "text";
+                        padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
+                        spacing: 16px;
+                        Text { text: v.title; font-size: Theme.body-large; color: Theme.on-surface; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: v.details; font-size: Theme.body-medium; color: Theme.on-surface-variant; }
+                    }
+                    row := VideoRow {
+                        visible: v.kind != "heading" && v.kind != "text";
+                        v: v;
+                        big: Lists.big-rows;
+                        hide-thumbs: Lists.hide-thumbs;
+                        open(v) => { Lists.open(v); }
+                        open-channel(v) => { Lists.open-channel(v); }
+                        menu(v, x, y) => { Lists.menu(v, x, y); }
+                    }
+                }
+            }
+            if Lists.loading: Rectangle { height: 64px; Spinner { } }
+            if !Lists.loading && Lists.error != "": VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                padding-top: 48px;
+                Text { text: Lists.error; font-size: Theme.body-large; color: Theme.on-surface-variant; horizontal-alignment: center; wrap: word-wrap; }
+                HorizontalLayout { alignment: center; PillButton { label: T.tr("Try again"); d: Sym.refresh; clicked => { Lists.retry(); } } }
+            }
+            if !Lists.loading && Lists.error == "" && Lists.items.length == 0 && Lists.empty != "": Text {
+                text: Lists.empty;
+                font-size: Theme.body-large;
+                color: Theme.on-surface-variant;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                height: 160px;
+                vertical-alignment: center;
+            }
+        }
+    }
+    property <int> top-seen: Lists.top;
+    changed top-seen => { sv.content-y = 0; }
+}

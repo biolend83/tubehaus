@@ -1,7 +1,7 @@
 //! What the engine answers, as the shared Kotlin models put it (common/src/app/tubehaus/engine/Models.kt).
 //! Only the fields the screens use; the rest is passed over.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -9,9 +9,12 @@ pub enum Item {
     Video(Video),
     Channel(Channel),
     Playlist(Playlist),
+    /// anything else YouTube puts in a list (posts, shelves): passed over
+    #[serde(other)]
+    Other,
 }
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Video {
     pub id: String,
@@ -25,10 +28,12 @@ pub struct Video {
     pub short: bool,
     pub avatar: String,
     pub members: bool,
+    pub views: i64,
+    pub published_at: i64,
 }
 
 impl Video {
-    pub fn thumb(&self) -> String { format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", self.id) }
+    pub fn thumb(&self) -> String { format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", self.id) }
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -91,6 +96,10 @@ impl Format {
         else { c }
     }
     pub fn hdr(&self) -> bool { self.quality_label.to_ascii_uppercase().contains("HDR") }
+    /** "en" of "en.4" */
+    pub fn lang(&self) -> Option<String> {
+        self.audio_track.as_deref().map(|t| t.split('.').next().unwrap_or("").to_string()).filter(|s| !s.is_empty())
+    }
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -117,6 +126,10 @@ pub struct Stream {
     pub audio: Vec<Format>,
     pub captions: Vec<Caption>,
     pub client: String,
+    pub storyboard: Option<String>,
+    pub loudness_db: Option<f32>,
+    pub keywords: Vec<String>,
+    pub views: i64,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -130,11 +143,26 @@ pub struct Details {
     pub avatar: String,
     pub published_text: String,
     pub views_text: String,
-    pub description: String,
     pub related: Vec<Item>,
     pub related_next: Option<String>,
     pub comments_token: Option<String>,
     pub comments_count: String,
+    pub comment_sorts: Vec<Pair>,
+    pub chapters: Vec<Chapter>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Pair {
+    pub first: String,
+    pub second: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Chapter {
+    pub title: String,
+    pub start_ms: i64,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -157,6 +185,7 @@ pub struct ChannelPage {
     #[serde(default)] pub video_count_text: String,
     pub items: Page<Item>,
     #[serde(default)] pub tabs: Vec<ChannelTab>,
+    #[serde(default)] pub description: String,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -185,37 +214,76 @@ pub struct Comment {
     pub pinned: bool,
 }
 
-/// which formats to play: the video's picture (none for a live stream's HLS) and its sound
+/// which formats to play: the video's picture (or the HLS of a live stream, or a song's sound alone) and its sound
 pub struct Choice {
     pub video: String,
     pub audio: Option<String>,
     pub height: i32,
+    pub itag: i32,
 }
 
-/// the same choice as the Kotlin desktop player: the highest picture up to [cap], VP9 then H.264 then the rest;
-/// HDR only when asked (the player tone maps it for an ordinary screen); the original sound, Opus first
-pub fn choose(s: &Stream, cap: i32, hdr: bool) -> Option<Choice> {
-    if s.live || s.video.is_empty() {
-        return s.hls.clone().map(|u| Choice { video: u, audio: None, height: 0 });
+/// how to choose, from the settings and what was picked while watching
+#[derive(Clone, Debug, Default)]
+pub struct Want {
+    pub cap: i32,
+    pub hdr: bool,
+    /// "", "vp9", "av1", "h264"
+    pub codec: String,
+    /// the audio language picked for this video; None = the original
+    pub lang: Option<String>,
+    pub audio_only: bool,
+    /// "", "best", "medium", "low"
+    pub audio_quality: String,
+}
+
+/// the same choice as the Kotlin desktop player (ThPlayer.kt pickVideo/pickAudio): the highest picture up to the
+/// cap, the codec chosen in Settings, else VP9, AV1, H.264; HDR only when asked; the chosen or original sound, Opus first
+pub fn choose(s: &Stream, w: &Want) -> Option<Choice> {
+    if s.live || (s.video.is_empty() && !(w.audio_only && !s.audio.is_empty())) {
+        return s.hls.clone().map(|u| Choice { video: u, audio: None, height: 0, itag: 0 });
     }
+    let a = pick_audio(s, w);
+    if w.audio_only {
+        if let Some(a) = a { return Some(Choice { video: a.url.clone(), audio: None, height: 0, itag: a.itag }); }
+    }
+    let v = pick_video(s, w)?;
+    Some(Choice { video: v.url.clone(), audio: a.map(|f| f.url.clone()), height: v.height, itag: v.itag })
+}
+
+pub fn pick_video<'a>(s: &'a Stream, w: &Want) -> Option<&'a Format> {
     let all: Vec<&Format> = {
-        let ok: Vec<&Format> = s.video.iter().filter(|f| hdr || !f.hdr()).collect();
+        let ok: Vec<&Format> = s.video.iter().filter(|f| w.hdr || !f.hdr()).collect();
         if ok.is_empty() { s.video.iter().collect() } else { ok }
     };
+    let cap = if w.cap > 0 { w.cap } else { 1080 };
     let under: Vec<&Format> = all.iter().copied().filter(|f| f.height <= cap).collect();
     let under = if under.is_empty() { vec![*all.iter().min_by_key(|f| f.height)?] } else { under };
     let best = under.iter().map(|f| f.height).max()?;
-    let at: Vec<&Format> = under.into_iter().filter(|f| f.height == best).collect();
-    // with HDR on, an HDR version of the same height comes first
-    let pick = |fam: &str| at.iter().copied().filter(|f| f.family() == fam).max_by_key(|f| (hdr && f.hdr(), f.fps));
-    let v = pick("vp9").or_else(|| pick("av1")).or_else(|| pick("h264")).unwrap_or(at[0]);
-    let main: Vec<&Format> = {
+    let mut at: Vec<&Format> = under.into_iter().filter(|f| f.height == best).collect();
+    if !w.codec.is_empty() {
+        if let Some(f) = at.iter().find(|f| f.family() == w.codec) { return Some(f); }
+    }
+    // with HDR on, its version of the same size comes first
+    if w.hdr { at.sort_by_key(|f| !f.hdr()); }
+    let pick = |fam: &str| at.iter().copied().find(|f| f.family() == fam);
+    pick("vp9").or_else(|| pick("av1")).or_else(|| pick("h264")).or_else(|| at.first().copied())
+}
+
+pub fn pick_audio<'a>(s: &'a Stream, w: &Want) -> Option<&'a Format> {
+    let by_lang: Vec<&Format> = match &w.lang { Some(l) => s.audio.iter().filter(|f| f.lang().as_deref() == Some(l)).collect(), None => vec![] };
+    let main: Vec<&Format> = if !by_lang.is_empty() { by_lang } else {
         let d: Vec<&Format> = s.audio.iter().filter(|f| f.audio_default && !f.drc).collect();
-        if d.is_empty() { s.audio.iter().collect() } else { d }
+        if d.is_empty() { s.audio.iter().filter(|f| !f.drc).collect() } else { d }
     };
-    let a = main.iter().copied().filter(|f| f.family() == "opus").max_by_key(|f| f.bitrate)
-        .or_else(|| main.iter().copied().max_by_key(|f| f.bitrate));
-    Some(Choice { video: v.url.clone(), audio: a.map(|f| f.url.clone()), height: v.height })
+    let main = if main.is_empty() { s.audio.iter().collect() } else { main };
+    let mut opus: Vec<&Format> = main.iter().copied().filter(|f| f.family() == "opus").collect();
+    opus.sort_by_key(|f| -f.bitrate);
+    match w.audio_quality.as_str() {
+        "low" => return main.iter().copied().min_by_key(|f| f.bitrate),
+        "m4a" => if let Some(f) = main.iter().copied().filter(|f| f.family() == "aac").max_by_key(|f| f.bitrate) { return Some(f) },
+        _ => {}
+    }
+    opus.first().copied().or_else(|| main.iter().copied().max_by_key(|f| f.bitrate))
 }
 
 #[cfg(test)]
@@ -241,9 +309,77 @@ mod tests {
             audio: vec![f(10, "mp4a", 0, ""), Format { bitrate: 160, ..f(11, "opus", 0, "") }],
             ..Default::default()
         };
-        let sdr = choose(&s, 1080, false).unwrap();
+        let w = |cap, hdr| Want { cap, hdr, ..Default::default() };
+        let sdr = choose(&s, &w(1080, false)).unwrap();
         assert_eq!((sdr.video.as_str(), sdr.audio.as_deref()), ("2", Some("11")));
-        assert_eq!(choose(&s, 1080, true).unwrap().video, "1");
-        assert_eq!(choose(&s, 4320, false).unwrap().video, "3");
+        assert_eq!(choose(&s, &w(1080, true)).unwrap().video, "1");
+        assert_eq!(choose(&s, &w(4320, false)).unwrap().video, "3");
     }
+}
+
+/// a video as the library keeps it (Library.kt Meta)
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Meta {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+    pub author_id: String,
+    pub len: i64,
+    pub published: String,
+    pub views: String,
+    pub live: bool,
+    pub at: i64,
+}
+
+impl Meta {
+    pub fn video(&self) -> Video {
+        Video {
+            id: self.id.clone(), title: self.title.clone(), author: self.author.clone(), channel_id: self.author_id.clone(),
+            length_sec: self.len, views_text: self.views.clone(), published_text: self.published.clone(), live: self.live,
+            ..Default::default()
+        }
+    }
+}
+
+/// a song (the engine's music calls)
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Song {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artist_id: String,
+    pub album: String,
+    pub album_id: String,
+    pub length_sec: i64,
+    pub art: String,
+}
+
+impl Song {
+    /// SongMeta, as the music tab's memory keeps it
+    pub fn meta(&self) -> serde_json::Value {
+        serde_json::json!({ "id": self.id, "title": self.title, "artist": self.artist, "artistId": self.artist_id,
+            "album": self.album, "albumId": self.album_id, "len": self.length_sec, "art": self.art })
+    }
+    pub fn from_meta(v: &serde_json::Value) -> Song {
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        Song { id: s("id"), title: s("title"), artist: s("artist"), artist_id: s("artistId"), album: s("album"),
+            album_id: s("albumId"), length_sec: v["len"].as_i64().unwrap_or(0), art: s("art") }
+    }
+    pub fn video(&self) -> Video {
+        Video { id: self.id.clone(), title: self.title.clone(), author: self.artist.clone(), channel_id: self.artist_id.clone(),
+            length_sec: self.length_sec, ..Default::default() }
+    }
+}
+
+/// an album, an artist or a playlist on the music tab
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Card {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub art: String,
+    pub kind: String,
 }

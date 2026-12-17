@@ -1,0 +1,344 @@
+// Music, after MusicScreens.kt (home, search, your songs), MusicPages.kt (album, artist) and NowPlaying.kt (the
+// cover, the lyrics running with the song, what's queued). One page drawn from sections Rust fills: each is a
+// shelf of cards or a list of songs, slices of the two arrays below.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, Icon, IconButton, PillButton, Spinner, ShelfTitle } from "parts.slint";
+
+export struct SongItem { id: string, title: string, line: string, cover: image, liked: bool, playing: bool, number: int }
+export struct CardItem { id: string, title: string, subtitle: string, art: image, kind: string, round: bool }
+export struct LyricLine { text: string, ms: int }
+// kind: "songs", "cards", "quick" (the grid of Quick picks), "searches", "text"
+export struct MusicSection { kind: string, title: string, note: string, start: int, count: int, actions: string }
+
+export global Music {
+    in-out property <string> page;        // "home", "search", "library", "album", "artist", "now"
+    in-out property <string> greeting;
+    in-out property <string> title;
+    in-out property <string> subtitle;
+    in-out property <string> about;
+    in-out property <image> cover;
+    in-out property <bool> round-cover;
+    in-out property <[MusicSection]> sections;
+    in-out property <[SongItem]> songs;
+    in-out property <[CardItem]> cards;
+    in-out property <[string]> searches;
+    in-out property <string> query;
+    in-out property <bool> loading;
+    in-out property <string> error;
+    in-out property <string> empty;
+    // now playing
+    in-out property <SongItem> now;
+    in-out property <bool> has-now;
+    in-out property <[LyricLine]> lyrics;
+    in-out property <int> lyric-at: -1;
+    in-out property <string> lyrics-note;
+    in-out property <[SongItem]> queue;
+    in-out property <string> side: "lyrics";   // "lyrics", "queue"
+    in-out property <bool> shuffle;
+    in-out property <int> repeat;              // 0 off, 1 all, 2 one
+    callback search(string);
+    callback play(int);                        // a song of songs[]
+    callback play-section(int, bool);          // section, shuffled
+    callback section-action(int, string);
+    callback open-card(CardItem);
+    callback like(int);
+    callback song-menu(int, length, length);
+    callback play-queue(int);
+    callback seek-lyric(int);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback watch-video();
+    callback retry();
+    callback forget-search(string);
+}
+
+/** a song: cover, title, artist • album • length, the heart and ⋮ (MusicScreens.kt SongRow) */
+export component SongRow inherits Rectangle {
+    in property <SongItem> s;
+    callback clicked();
+    callback like();
+    callback menu(length, length);
+    height: 60px;
+    border-radius: 10px;
+    background: s.playing ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 4px; spacing: 14px;
+        if s.number > 0: Text { width: 24px; text: s.number; color: Theme.on-surface-variant; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+        Rectangle {
+            width: 48px; height: 48px; y: 6px; border-radius: 6px; clip: true; background: Theme.surface-variant;
+            Image { source: s.cover; width: 100%; height: 100%; image-fit: cover; }
+        }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1; spacing: 2px;
+            Text { text: s.title; font-size: 15px; font-weight: 600; color: s.playing ? Theme.accent : Theme.on-surface; overflow: elide; }
+            Text { text: s.line; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
+        }
+        IconButton { y: 10px; d: s.liked ? Sym.favorite-fill : Sym.favorite; color: s.liked ? #FF0033 : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { root.like(); } }
+        mb := IconButton { y: 10px; d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
+    }
+}
+
+component CardTile inherits Rectangle {
+    in property <CardItem> c;
+    callback clicked();
+    width: 168px;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        spacing: 8px;
+        Rectangle {
+            height: 168px; border-radius: c.round ? 84px : 10px; clip: true; background: Theme.surface-variant;
+            Image { source: c.art; width: 100%; height: 100%; image-fit: cover; }
+            Rectangle { background: ta.has-hover ? #00000033 : transparent; }
+        }
+        Text { text: c.title; font-size: 14px; font-weight: 600; color: Theme.on-surface; overflow: elide; horizontal-alignment: c.round ? center : left; }
+        Text { text: c.subtitle; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; horizontal-alignment: c.round ? center : left; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** a section's head: its title, a note, Play all / Shuffle */
+component SectionHead inherits HorizontalLayout {
+    in property <MusicSection> sec;
+    in property <int> index;
+    spacing: 8px;
+    height: 48px;
+    VerticalLayout {
+        alignment: center; horizontal-stretch: 1;
+        Text { text: sec.title; font-size: 20px; font-weight: 800; color: Theme.on-surface; overflow: elide; }
+        if sec.note != "": Text { text: sec.note; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+    }
+    if sec.kind == "songs" || sec.kind == "quick": PillButton { y: 6px; label: T.tr("Play all"); d: Sym.play-arrow-fill; clicked => { Music.play-section(index, false); } }
+    if sec.kind == "songs": PillButton { y: 6px; label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.play-section(index, true); } }
+}
+
+/** the page as it was: home, search, your songs, an album, an artist */
+component Sections inherits VerticalLayout {
+    spacing: 24px;
+    for sec[si] in Music.sections: VerticalLayout {
+        spacing: 8px;
+        if sec.title != "": SectionHead { sec: sec; index: si; }
+        if sec.kind == "songs": VerticalLayout {
+            for s[i] in Music.songs: SongRow {
+                visible: i >= sec.start && i < sec.start + sec.count;
+                height: self.visible ? 60px : 0;
+                s: s;
+                clicked => { Music.play(i); }
+                like => { Music.like(i); }
+                menu(x, y) => { Music.song-menu(i, x, y); }
+            }
+        }
+        // Quick picks: four rows across as many columns as fit
+        if sec.kind == "quick": Flickable {
+            height: 4 * 60px;
+            content-width: ceil(sec.count / 4) * 360px;
+            for s[i] in Music.songs: SongRow {
+                visible: i >= sec.start && i < sec.start + sec.count;
+                x: floor((i - sec.start) / 4) * 360px;
+                y: mod(i - sec.start, 4) * 60px;
+                width: 352px;
+                s: s;
+                clicked => { Music.play(i); }
+                like => { Music.like(i); }
+                menu(x, y) => { Music.song-menu(i, x, y); }
+            }
+        }
+        if sec.kind == "cards": Flickable {
+            height: 240px;
+            content-width: sec.count * 184px;
+            for c[i] in Music.cards: CardTile {
+                visible: i >= sec.start && i < sec.start + sec.count;
+                x: (i - sec.start) * 184px;
+                c: c;
+                clicked => { Music.open-card(c); }
+            }
+        }
+        if sec.kind == "searches": VerticalLayout {
+            for q in Music.searches: Rectangle {
+                height: 44px;
+                border-radius: 10px;
+                background: qta.has-hover ? Theme.hover : transparent;
+                qta := TouchArea { mouse-cursor: pointer; clicked => { Music.query = q; Music.search(q); } }
+                HorizontalLayout {
+                    padding-left: 12px; padding-right: 4px; spacing: 14px;
+                    Icon { d: Sym.history; size: 20px; color: Theme.on-surface-variant; y: 12px; }
+                    Text { text: q; font-size: 15px; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    IconButton { y: 2px; d: Sym.close; icon-size: 20px; tip: T.tr("Remove"); clicked => { Music.forget-search(q); } }
+                }
+            }
+        }
+        if sec.kind == "text": Text { text: sec.note; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; }
+    }
+}
+
+/** Now playing: the cover and the controls on the left, the lyrics or the queue on the right (NowPlaying.kt) */
+component NowPlaying inherits Rectangle {
+    property <bool> wide: root.width > 900px;
+    HorizontalLayout {
+        padding: 32px;
+        spacing: 40px;
+        VerticalLayout {
+            width: root.wide ? min(480px, root.width * 0.42) : root.width - 64px;
+            alignment: start;
+            spacing: 16px;
+            Rectangle {
+                height: self.width;
+                border-radius: 16px;
+                clip: true;
+                background: Theme.surface-variant;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: #00000055;
+                Image { source: Music.now.cover; width: 100%; height: 100%; image-fit: cover; }
+            }
+            Text { text: Music.now.title; font-size: 24px; font-weight: 800; color: Theme.on-surface; wrap: word-wrap; }
+            Text { text: Music.now.line; font-size: 15px; color: Theme.on-surface-variant; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                PillButton { label: T.tr("Watch video"); d: Sym.music-video; clicked => { Music.watch-video(); } }
+                IconButton { d: Music.now.liked ? Sym.favorite-fill : Sym.favorite; color: Music.now.liked ? #FF0033 : Theme.on-surface; tip: T.tr("Like"); clicked => { Music.like(-1); } }
+                IconButton { d: Sym.shuffle; color: Music.shuffle ? Theme.accent : Theme.on-surface; tip: T.tr("Shuffle"); clicked => { Music.toggle-shuffle(); } }
+                IconButton { d: Music.repeat == 2 ? Sym.repeat-one : Sym.repeat; color: Music.repeat > 0 ? Theme.accent : Theme.on-surface; tip: T.tr("Repeat"); clicked => { Music.cycle-repeat(); } }
+            }
+        }
+        if root.wide: VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                height: 44px;
+                Rectangle {
+                    width: lt.preferred-width + 32px; height: 36px; border-radius: 18px;
+                    background: Music.side == "lyrics" ? Theme.on-surface : Theme.surface-variant;
+                    lt := Text { text: T.tr("Lyrics"); color: Music.side == "lyrics" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
+                    TouchArea { mouse-cursor: pointer; clicked => { Music.side = "lyrics"; } }
+                }
+                Rectangle {
+                    width: qt.preferred-width + 32px; height: 36px; border-radius: 18px;
+                    background: Music.side == "queue" ? Theme.on-surface : Theme.surface-variant;
+                    qt := Text { text: T.tr("Up next"); color: Music.side == "queue" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
+                    TouchArea { mouse-cursor: pointer; clicked => { Music.side = "queue"; } }
+                }
+            }
+            if Music.side == "lyrics" && Music.lyrics.length == 0: Text {
+                text: Music.lyrics-note; color: Theme.on-surface-variant; font-size: 16px; wrap: word-wrap;
+            }
+            if Music.side == "lyrics" && Music.lyrics.length > 0: lyr := Flickable {
+                content-height: lcol.preferred-height;
+                // keeps the line being sung a third of the way down
+                property <int> at: Music.lyric-at;
+                changed at => { self.content-y = min(0, -(self.at * 52px) + self.height / 3); }
+                animate content-y { duration: 300ms; easing: ease-out; }
+                lcol := VerticalLayout {
+                    padding-bottom: 300px;
+                    for l[i] in Music.lyrics: Rectangle {
+                        height: max(52px, lt2.preferred-height + 16px);
+                        lt2 := Text {
+                            width: parent.width;
+                            text: l.text;
+                            wrap: word-wrap;
+                            font-size: 26px;
+                            font-weight: 800;
+                            color: i == Music.lyric-at ? Theme.on-surface : i < Music.lyric-at ? Theme.on-surface-variant.with-alpha(0.6) : Theme.on-surface-variant;
+                            animate color { duration: 200ms; }
+                        }
+                        TouchArea { mouse-cursor: pointer; clicked => { Music.seek-lyric(i); } }
+                    }
+                }
+            }
+            if Music.side == "queue": Flickable {
+                content-height: qcol.preferred-height;
+                qcol := VerticalLayout {
+                    for s[i] in Music.queue: SongRow { s: s; clicked => { Music.play-queue(i); } like => { } menu(x, y) => { } }
+                }
+            }
+        }
+    }
+}
+
+export component MusicPage inherits Rectangle {
+    property <length> inner: min(root.width - 48px, 1400px);
+    if Music.page == "now" && Music.has-now: NowPlaying { }
+    if Music.page == "now" && !Music.has-now: VerticalLayout {
+        alignment: center; spacing: 16px;
+        Text { text: T.tr("Nothing is playing"); font-size: 18px; color: Theme.on-surface-variant; horizontal-alignment: center; }
+    }
+    if Music.page != "now": ScrollView {
+        content-width: self.visible-width;
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            x: (root.width - root.inner) / 2;
+            width: root.inner;
+            padding-top: 16px;
+            padding-bottom: 48px;
+            spacing: 20px;
+            if Music.page == "home": VerticalLayout {
+                spacing: 4px;
+                Text { text: T.tr("Music"); color: Theme.accent; font-weight: 800; font-size: 13px; letter-spacing: 0.4px; }
+                Text { text: Music.greeting; color: Theme.on-surface; font-weight: 800; font-size: 32px; }
+            }
+            if Music.page == "search": Rectangle {
+                height: 48px;
+                border-radius: 24px;
+                background: Theme.surface-variant;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 6px; spacing: 12px;
+                    Icon { d: Sym.search; size: 22px; color: Theme.on-surface-variant; y: 13px; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        if qin.text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Songs, artists, albums"); color: Theme.on-surface-variant; font-size: 16px; }
+                        qin := TextInput {
+                            text <=> Music.query;
+                            color: Theme.on-surface;
+                            font-size: 16px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accepted => { Music.search(self.text); }
+                            init => { self.focus(); }
+                        }
+                    }
+                    IconButton { y: 4px; d: Sym.search; clicked => { Music.search(qin.text); } }
+                }
+            }
+            // an album's or an artist's head
+            if Music.page == "album" || Music.page == "artist": HorizontalLayout {
+                spacing: 28px;
+                Rectangle {
+                    width: 220px; height: 220px; border-radius: Music.round-cover ? 110px : 12px; clip: true; background: Theme.surface-variant;
+                    Image { source: Music.cover; width: 100%; height: 100%; image-fit: cover; }
+                }
+                VerticalLayout {
+                    alignment: center; spacing: 8px;
+                    Text { text: Music.title; font-size: 34px; font-weight: 800; color: Theme.on-surface; wrap: word-wrap; }
+                    Text { text: Music.subtitle; font-size: 15px; color: Theme.on-surface-variant; wrap: word-wrap; }
+                    if Music.about != "": Text { text: Music.about; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; max-height: 60px; overflow: elide; }
+                    HorizontalLayout {
+                        alignment: start; spacing: 8px;
+                        PillButton { label: Music.page == "artist" ? T.tr("Shuffle") : T.tr("Play"); d: Music.page == "artist" ? Sym.shuffle-fill : Sym.play-arrow-fill; filled: true; clicked => { Music.play-section(0, Music.page == "artist"); } }
+                        if Music.page == "album": PillButton { label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.play-section(0, true); } }
+                        if Music.page == "artist": PillButton { label: T.tr("Radio"); d: Sym.explore; clicked => { Music.section-action(0, "radio"); } }
+                    }
+                }
+            }
+            if Music.page == "library": HorizontalLayout {
+                spacing: 8px;
+                Text { text: T.tr("Songs and playlists"); font-size: 28px; font-weight: 800; color: Theme.on-surface; horizontal-stretch: 1; }
+                PillButton { label: T.tr("New playlist"); d: Sym.add-fill; clicked => { Music.section-action(-1, "new"); } }
+            }
+            Sections { }
+            if Music.loading: Rectangle { height: 64px; Spinner { } }
+            if !Music.loading && Music.error != "": VerticalLayout {
+                spacing: 12px; alignment: center;
+                Text { text: Music.error; color: Theme.on-surface-variant; font-size: 15px; horizontal-alignment: center; wrap: word-wrap; }
+                HorizontalLayout { alignment: center; PillButton { label: T.tr("Try again"); d: Sym.refresh; clicked => { Music.retry(); } } }
+            }
+            if !Music.loading && Music.error == "" && Music.sections.length == 0 && Music.empty != "": Text {
+                text: Music.empty; color: Theme.on-surface-variant; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; height: 120px; vertical-alignment: center;
+            }
+        }
+    }
+}

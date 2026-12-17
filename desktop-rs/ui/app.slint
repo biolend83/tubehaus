@@ -1,376 +1,420 @@
-// TubeHaus for the desktop: the screens. Data and actions come from Rust (src/main.rs); nothing here fetches.
+// TubeHaus for the desktop: the window, after the Kotlin desktop app's Shell (App.kt, DeskUi.kt, AppChrome.kt):
+// the top bar with the logo and the search box, YouTube's guide down the left, the page beside it. Data and actions
+// come from Rust (src/); nothing here fetches.
 
-import { LineEdit, Button, ScrollView, Slider, CheckBox, ComboBox, Spinner } from "std-widgets.slint";
+import "../../common/fonts/PretendardVariable.ttf";
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, VideoItem, Icon, IconButton, Logo, GuideItem, GuideHeading, GuideLine, Toast, MenuItem, Avatar, PillButton } from "parts.slint";
+import { ListPage, Lists, ListChip } from "list.slint";
+import { WatchPage, Watch, Player, CommentItem, Chapter, MenuOption, ListChipW } from "watch.slint";
+import { MusicPage, Music, SongItem, CardItem, LyricLine, MusicSection } from "music.slint";
+import { SettingsPage, Prefs, PrefRow, PrefCat, PrefOption } from "settings.slint";
+import { ShortsPage, Shorts } from "shorts.slint";
 
-export struct Card {
-    kind: string,        // "video", "channel", "playlist"
-    id: string,
-    title: string,
-    sub: string,         // channel name, or subscribers, or video count
-    meta: string,        // "1.2M views · 3 days ago"
-    length: string,      // "12:34", "LIVE", ""
-    thumb: image,
-    round: bool,         // a channel's avatar
+export { Theme, Sym, T, VideoItem, Lists, ListChip, Watch, Player, CommentItem, Chapter, MenuOption, ListChipW, Music, SongItem, CardItem,
+         LyricLine, MusicSection, Prefs, PrefRow, PrefCat, PrefOption, Shorts }
+
+export struct GuideSub { id: string, name: string, avatar: image, selected: bool }
+
+/** a menu by a video, a song or a button: the choices, at where it was opened */
+export global Popup {
+    in-out property <bool> open;
+    in-out property <length> at-x;
+    in-out property <length> at-y;
+    in-out property <[MenuOption]> items;
+    callback chose(string);
 }
 
-export struct CommentRow {
-    author: string,
-    text: string,
-    meta: string,        // "3 days ago · 1.2K likes"
-    avatar: image,
-    pinned: bool,
-    creator: bool,
+/** a question with a line to type in (a new playlist's name) or just Yes and Cancel */
+export global Ask {
+    in-out property <bool> open;
+    in-out property <string> title;
+    in-out property <string> text;
+    in-out property <bool> has-input;
+    in-out property <string> input;
+    in-out property <string> ok;
+    in-out property <bool> danger;
+    callback done(bool);
 }
 
-export global Words {
-    in-out property <string> search: "Search";
-    in-out property <string> settings: "Settings";
-    in-out property <string> more: "Show more";
-    in-out property <string> hdr: "Play HDR videos";
-    in-out property <string> hdr-note: "HDR is shown toned down to fit an ordinary screen";
-    in-out property <string> quality: "Maximum quality";
-    in-out property <string> nothing: "Nothing found";
-    in-out property <string> back: "Back";
-    in-out property <string> comments: "Comments";
-    in-out property <string> pinned: "Pinned";
+/** the mini player at the bottom while a video or a song plays on another page */
+export global Mini {
+    in-out property <bool> shown;
+    in-out property <string> title;
+    in-out property <string> author;
+    in-out property <image> cover;
+    in-out property <bool> song;
+    callback open();
+    callback close();
 }
 
-export global Theme {
-    out property <color> bg: #0f0f0f;
-    out property <color> panel: #1c1c1c;
-    out property <color> text: #f1f1f1;
-    out property <color> dim: #aaaaaa;
-    out property <color> accent: #ff4e45;
-}
-
-component CardView inherits Rectangle {
-    in property <Card> card;
-    callback open(Card);
-    height: card.round ? 220px : 250px;
-    border-radius: 10px;
-    background: area.has-hover ? Theme.panel : transparent;
-    VerticalLayout {
-        padding: 6px;
-        spacing: 6px;
-        Rectangle {
-            height: card.round ? 140px : 150px;
-            clip: true;
-            border-radius: card.round ? self.height / 2 : 8px;
-            width: card.round ? self.height : parent.width - 12px;
-            x: card.round ? (parent.width - self.width) / 2 : 6px;
-            background: #272727;
-            Image { source: card.thumb; width: 100%; height: 100%; image-fit: cover; }
-            if card.length != "": Rectangle {
-                x: parent.width - self.width - 6px;
-                y: parent.height - self.height - 6px;
-                width: len.preferred-width + 8px;
-                height: 18px;
-                border-radius: 4px;
-                background: card.length == "LIVE" ? #cc0000 : #000000cc;
-                len := Text { text: card.length; color: white; font-size: 11px; font-weight: 600; }
-            }
-        }
-        Text { text: card.title; color: Theme.text; font-size: 14px; font-weight: 600; wrap: word-wrap; overflow: elide;
-               max-height: 38px; horizontal-alignment: card.round ? center : left; }
-        Text { text: card.sub; color: Theme.dim; font-size: 12px; overflow: elide; horizontal-alignment: card.round ? center : left; }
-        if card.meta != "": Text { text: card.meta; color: Theme.dim; font-size: 12px; overflow: elide; }
-    }
-    area := TouchArea { clicked => { root.open(card); } }
-}
-
-component Grid inherits ScrollView {
-    in property <[Card]> cards;
-    in property <bool> has-more;
-    in property <bool> loading;
-    callback open(Card);
-    callback more();
-    property <int> cols: max(1, floor(self.visible-width / 260px));
-    property <length> cell-w: self.visible-width / cols;
-    viewport-height: ceil(cards.length / cols) * 254px + 70px;
-    for c[i] in cards: CardView {
-        card: c;
-        x: mod(i, cols) * cell-w;
-        y: floor(i / cols) * 254px;
-        width: cell-w;
-        open(c) => { root.open(c); }
-    }
-    if has-more || loading: Rectangle {
-        y: ceil(cards.length / cols) * 254px + 10px;
-        height: 44px;
-        if loading: Spinner { indeterminate: true; width: 32px; height: 32px; }
-        if !loading: Button { text: Words.more; clicked => { root.more(); } }
-    }
-}
-
-component PlayerView inherits Rectangle {
-    in property <image> picture;
-    in property <bool> paused;
-    in property <bool> buffering;
-    in property <float> position;   // 0..1
-    in property <string> time;
-    callback toggle();
-    callback seek(float);
-    callback size(length, length);
-    background: black;
-    changed width => { root.size(self.width, self.height); }
-    changed height => { root.size(self.width, self.height); }
-    Image { source: picture; width: 100%; height: 100%; image-fit: contain; }
-    if buffering: Spinner { indeterminate: true; width: 48px; height: 48px; }
-    TouchArea { clicked => { root.toggle(); } }
-    bar := Rectangle {
-        y: parent.height - 44px;
-        height: 44px;
-        background: @linear-gradient(0deg, #000000bb 0%, transparent 100%);
-        HorizontalLayout {
-            padding-left: 12px; padding-right: 12px; spacing: 10px;
-            Text { text: paused ? "▶" : "❚❚"; color: white; font-size: 18px; vertical-alignment: center;
-                   TouchArea { clicked => { root.toggle(); } } }
-            Slider { minimum: 0; maximum: 1; value: position; changed(v) => { root.seek(v); } }
-            Text { text: time; color: white; font-size: 12px; vertical-alignment: center; }
-        }
-    }
-}
-
-component CommentView inherits Rectangle {
-    in property <CommentRow> c;
-    HorizontalLayout {
-        spacing: 12px; padding-top: 8px; padding-bottom: 8px;
-        Rectangle { width: 36px; height: 36px; border-radius: 18px; clip: true; background: #272727;
-            Image { source: c.avatar; width: 100%; height: 100%; image-fit: cover; } }
-        VerticalLayout {
-            spacing: 3px;
-            HorizontalLayout { spacing: 8px;
-                Rectangle { background: c.creator ? #3a3a3a : transparent; border-radius: 9px;
-                    horizontal-stretch: 0;
-                    width: who.preferred-width + (c.creator ? 12px : 0);
-                    who := Text { text: c.author; color: Theme.text; font-size: 13px; font-weight: 600; } }
-                if c.pinned: Text { text: "📌 " + Words.pinned; color: Theme.dim; font-size: 12px; }
-                Text { text: c.meta; color: Theme.dim; font-size: 12px; }
-            }
-            Text { text: c.text; color: Theme.text; font-size: 13px; wrap: word-wrap; }
-        }
-    }
-}
-
-export component App inherits Window {
-    title: "TubeHaus";
-    preferred-width: 1280px;
-    preferred-height: 800px;
-    background: Theme.bg;
-
-    in-out property <string> page: "home";       // home, watch, settings
+export global Nav {
+    // the page shown: home, subs, shorts, search, list (history, playlists...), watch, channel, music..., settings
+    in-out property <string> page: "home";
+    // which guide entry is lit: "home", "shorts", "subs", "music", "music-search", "music-lib", "now-playing",
+    // "library", "history", "wl", "likes", "downloads", "stats", "manage-subs", "settings", or a channel id
+    in-out property <string> lit: "home";
+    in-out property <bool> can-back;
+    in-out property <bool> guide-open: true;
+    in-out property <[GuideSub]> subs;
+    in-out property <bool> subs-all;
+    in-out property <int> subs-total;
+    in-out property <string> subs-more;
+    in-out property <bool> music-tab: true;
+    in-out property <bool> playing-song;
+    in-out property <bool> incognito;
+    in-out property <string> version;
+    in-out property <string> toast;
+    in-out property <string> person;
+    in-out property <bool> full-screen;
+    // the search box
     in-out property <string> query;
-    in-out property <[Card]> results;
-    in-out property <bool> results-more;
-    in-out property <bool> loading;
-    in-out property <string> error;
-
-    // watch page
-    in-out property <string> video-title;
-    in-out property <string> video-author;
-    in-out property <string> video-meta;
-    in-out property <string> video-description;
-    in-out property <[Card]> related;
-    in-out property <image> picture;
-    in-out property <bool> paused;
-    in-out property <bool> buffering;
-    in-out property <float> position;
-    in-out property <string> time;
-    in-out property <string> quality-now;
-    in-out property <[CommentRow]> comments;
-    in-out property <string> comments-count;
-    in-out property <bool> comments-more;
-
-    // channel and playlist pages (shown above the results)
-    in-out property <string> list-kind;          // "", "channel", "playlist"
-    in-out property <string> list-title;
-    in-out property <string> list-sub;
-    in-out property <image> list-avatar;
-    in-out property <image> list-banner;
-    in-out property <[string]> list-tabs;
-    in-out property <int> list-tab;
-
-    // search suggestions under the box
+    in-out property <int> focus-search;
     in-out property <[string]> suggestions;
-
-    // settings
-    in-out property <bool> hdr;
-    in-out property <int> max-height-index: 3;
-    in-out property <[string]> heights: ["480p", "720p", "1080p", "1440p", "2160p"];
-
-    callback search(string);
-    callback suggest(string);
-    callback more();
-    callback open(Card);
+    in-out property <[bool]> suggestion-recent;
+    callback go(string);
+    callback open-channel(string, string);
     callback back();
-    callback toggle();
-    callback seek(float);
-    callback picture-size(length, length);
-    callback hdr-changed(bool);
-    callback height-changed(int);
-    callback more-comments();
-    callback tab-picked(int);
-    callback open-channel();
+    callback search(string);
+    callback typed(string);
+    callback forget-search(string);
+    callback toggle-subs();
+    callback leave-incognito();
+    callback key(string, bool, bool) -> bool;
+}
 
-    VerticalLayout {
-        // the top bar
+/** the search box in the middle of the top bar, its suggestions under it (DeskUi.kt DeskSearchBox) */
+component SearchBox inherits Rectangle {
+    in-out property <bool> focused: input.has-focus;
+    property <int> picked: -1;
+    property <bool> open;
+    height: 40px;
+    property <int> want-focus: Nav.focus-search;
+    changed want-focus => { input.focus(); input.select-all(); }
+    function submit(q: string) {
+        if q != "" {
+            root.open = false;
+            input.clear-focus();
+            Nav.search(q);
+        }
+    }
+    HorizontalLayout {
         Rectangle {
-            height: 56px;
+            horizontal-stretch: 1;
+            border-width: 1px;
+            border-color: input.has-focus ? Theme.accent : Theme.outline;
+            border-top-left-radius: 20px;
+            border-bottom-left-radius: 20px;
             background: Theme.bg;
             HorizontalLayout {
-                padding: 10px; spacing: 12px;
-                if page != "home": Button { text: "←"; width: 40px; clicked => { root.back(); } }
-                Text { text: "TubeHaus"; color: Theme.accent; font-size: 20px; font-weight: 800; vertical-alignment: center;
-                       TouchArea { clicked => { root.page = "home"; } } }
-                Rectangle { horizontal-stretch: 0.2; }
-                LineEdit {
+                padding-left: 16px;
+                padding-right: 4px;
+                spacing: 10px;
+                if input.has-focus: Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; y: 9px; }
+                Rectangle {
                     horizontal-stretch: 1;
-                    placeholder-text: Words.search;
-                    text <=> root.query;
-                    accepted(t) => { root.page = "home"; root.search(t); }
-                    edited(t) => { root.suggest(t); }
+                    if input.text == "": Text {
+                        x: 0;
+                        text: T.tr("Search");
+                        color: Theme.on-surface-variant;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                        height: 100%;
+                    }
+                    input := TextInput {
+                        text <=> Nav.query;
+                        font-size: 16px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        single-line: true;
+                        selection-background-color: Theme.accent-soft;
+                        edited => { root.open = true; root.picked = -1; Nav.typed(self.text); }
+                        accepted => {
+                            root.submit(root.picked >= 0 && root.picked < Nav.suggestions.length ? Nav.suggestions[root.picked] : self.text);
+                        }
+                        changed has-focus => { if self.has-focus { root.open = true; Nav.typed(self.text); } }
+                        key-pressed(e) => {
+                            if e.text == Key.DownArrow && Nav.suggestions.length > 0 {
+                                root.open = true;
+                                root.picked = mod(root.picked + 1, Nav.suggestions.length);
+                                return accept;
+                            }
+                            if e.text == Key.UpArrow && Nav.suggestions.length > 0 {
+                                root.picked = root.picked <= 0 ? Nav.suggestions.length - 1 : root.picked - 1;
+                                return accept;
+                            }
+                            if e.text == Key.Escape {
+                                if root.open && Nav.suggestions.length > 0 { root.open = false; } else { self.clear-focus(); }
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
                 }
-                Button { text: "⚙"; width: 40px; clicked => { root.page = "settings"; } }
+                if input.text != "": IconButton {
+                    d: Sym.close; size: 32px; icon-size: 20px; y: 4px;
+                    clicked => { Nav.query = ""; Nav.typed(""); input.focus(); }
+                }
             }
         }
-
-        if error != "": Rectangle {
-            height: 30px;
-            background: #5a1d1d;
-            Text { text: error; color: white; }
+        Rectangle {
+            width: 64px;
+            border-top-right-radius: 20px;
+            border-bottom-right-radius: 20px;
+            background: sta.has-hover ? Theme.surface-highest : Theme.surface-high;
+            border-width: Theme.dark ? 0 : 1px;
+            border-color: Theme.outline;
+            Icon { d: Sym.search; size: 22px; }
+            sta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { if input.text == "" { input.focus(); } else { root.submit(input.text); } }
+            }
         }
-
-        if page == "home" && list-kind != "": Rectangle {
-            height: list-kind == "channel" ? 190px : 70px;
-            VerticalLayout {
-                if list-kind == "channel": Rectangle {
-                    height: 90px; clip: true; background: #202020;
-                    Image { source: list-banner; width: 100%; height: 100%; image-fit: cover; }
-                }
+    }
+    if open && input.has-focus && Nav.suggestions.length > 0: Rectangle {
+        y: 44px;
+        x: 0;
+        width: max(360px, root.width - 64px);
+        height: sugs.preferred-height;
+        border-radius: 12px * Theme.corners;
+        background: Theme.surface-container;
+        border-width: 1px;
+        border-color: Theme.outline;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000040;
+        sugs := VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            for s[i] in Nav.suggestions: Rectangle {
+                height: 34px;
+                background: i == root.picked ? Theme.on-surface.with-alpha(0.08) : sta2.has-hover ? Theme.hover : transparent;
+                sta2 := TouchArea { mouse-cursor: pointer; clicked => { Nav.query = s; root.submit(s); } }
                 HorizontalLayout {
-                    padding: 10px; spacing: 14px;
-                    if list-kind == "channel": Rectangle { width: 64px; height: 64px; border-radius: 32px; clip: true; background: #272727;
-                        Image { source: list-avatar; width: 100%; height: 100%; image-fit: cover; } }
-                    VerticalLayout {
-                        alignment: center;
-                        Text { text: list-title; color: Theme.text; font-size: 20px; font-weight: 700; overflow: elide; }
-                        Text { text: list-sub; color: Theme.dim; font-size: 13px; overflow: elide; }
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    spacing: 14px;
+                    Icon { d: Nav.suggestion-recent[i] ? Sym.history : Sym.search; size: 18px; color: Theme.on-surface-variant; y: 8px; }
+                    Text { text: s; font-size: 15px; font-weight: 500; color: Theme.on-surface; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    if Nav.suggestion-recent[i]: Rectangle {
+                        width: rt.preferred-width + 12px;
+                        rt := Text { text: T.tr("Remove"); color: Theme.accent; font-size: 12px; }
+                        TouchArea { mouse-cursor: pointer; clicked => { Nav.forget-search(s); } }
                     }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-            }
-        }
-        if page == "home" && list-tabs.length > 0: HorizontalLayout {
-            height: 36px; padding-left: 10px; spacing: 4px; alignment: start;
-            for t[i] in list-tabs: Rectangle {
-                width: tt.preferred-width + 24px;
-                border-radius: 8px;
-                background: i == list-tab ? Theme.text : Theme.panel;
-                tt := Text { text: t; color: i == list-tab ? Theme.bg : Theme.text; font-size: 13px; font-weight: 600; }
-                TouchArea { clicked => { root.tab-picked(i); } }
-            }
-        }
-        if page == "home": Grid {
-            vertical-stretch: 1;
-            cards: results;
-            has-more: results-more;
-            loading: loading;
-            open(c) => { root.open(c); }
-            more => { root.more(); }
-        }
-        if page == "home" && !loading && results.length == 0 && query != "": Text {
-            text: Words.nothing; color: Theme.dim; horizontal-alignment: center;
-        }
-
-        if page == "watch": HorizontalLayout {
-            vertical-stretch: 1;
-            padding: 12px; spacing: 16px;
-            ScrollView {
-                horizontal-stretch: 3;
-                VerticalLayout {
-                    spacing: 10px;
-                    PlayerView {
-                        height: self.width * 9 / 16;
-                        picture: picture;
-                        paused: paused;
-                        buffering: buffering;
-                        position: position;
-                        time: time;
-                        toggle => { root.toggle(); }
-                        seek(v) => { root.seek(v); }
-                        size(w, h) => { root.picture-size(w, h); }
-                    }
-                    Text { text: video-title; color: Theme.text; font-size: 20px; font-weight: 700; wrap: word-wrap; }
-                    HorizontalLayout {
-                        spacing: 10px;
-                        Text { text: video-author; color: Theme.text; font-size: 14px; font-weight: 600;
-                               TouchArea { mouse-cursor: pointer; clicked => { root.open-channel(); } } }
-                        Text { text: video-meta; color: Theme.dim; font-size: 13px; }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text { text: quality-now; color: Theme.dim; font-size: 12px; }
-                    }
-                    Rectangle {
-                        background: Theme.panel; border-radius: 10px;
-                        VerticalLayout { padding: 12px;
-                            Text { text: video-description; color: Theme.text; font-size: 13px; wrap: word-wrap; } }
-                    }
-                    if comments.length > 0 || comments-count != "": Text {
-                        text: Words.comments + (comments-count != "" ? "  " + comments-count : "");
-                        color: Theme.text; font-size: 16px; font-weight: 700;
-                    }
-                    for c in comments: CommentView { c: c; }
-                    if comments-more: Button { text: Words.more; clicked => { root.more-comments(); } }
-                }
-            }
-            Grid {
-                horizontal-stretch: 1;
-                min-width: 270px;
-                cards: related;
-                open(c) => { root.open(c); }
-            }
-        }
-
-        if page == "settings": ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                padding: 24px; spacing: 16px; alignment: start;
-                Text { text: Words.settings; color: Theme.text; font-size: 22px; font-weight: 700; }
-                HorizontalLayout {
-                    spacing: 12px;
-                    Text { text: Words.quality; color: Theme.text; vertical-alignment: center; }
-                    ComboBox {
-                        model: heights;
-                        current-index <=> root.max-height-index;
-                        selected => { root.height-changed(self.current-index); }
-                    }
-                }
-                VerticalLayout {
-                    spacing: 4px;
-                    CheckBox { text: Words.hdr; checked <=> root.hdr; toggled => { root.hdr-changed(self.checked); } }
-                    Text { text: Words.hdr-note; color: Theme.dim; font-size: 12px; }
                 }
             }
         }
     }
+}
 
-    // the search box's suggestions, over everything
-    if suggestions.length > 0: Rectangle {
-        x: (root.width - 560px) / 2;
-        y: 50px;
-        width: 560px;
-        height: suggestions.length * 32px + 8px;
-        background: Theme.panel;
-        border-radius: 10px;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: #00000080;
+/** the mini player: the picture or the cover, the title, play and pause, close (AppChrome.kt MiniPlayer) */
+component MiniBar inherits Rectangle {
+    height: 72px;
+    background: Theme.surface-container;
+    Rectangle { y: 0; height: 2px; background: Theme.outline;
+        Rectangle { x: 0; width: parent.width * Player.at; background: #FF0033; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { Mini.open(); } }
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
+        spacing: 14px;
+        Rectangle {
+            width: Mini.song ? 56px : 100px;
+            border-radius: 8px;
+            clip: true;
+            background: black;
+            Image { source: Mini.song || !Player.has-picture ? Mini.cover : Player.picture; width: 100%; height: 100%; image-fit: Mini.song ? cover : contain; }
+        }
         VerticalLayout {
+            alignment: center; horizontal-stretch: 1; spacing: 2px;
+            Text { text: Mini.title; font-size: 15px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+            Text { text: Mini.author; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
+        }
+        IconButton { y: 8px; d: Sym.skip-previous-fill; tip: T.tr("Previous"); clicked => { Player.previous(); } }
+        IconButton { d: Player.playing ? Sym.pause-fill : Sym.play-arrow-fill; size: 44px; icon-size: 30px; y: 6px; tip: Player.playing ? T.tr("Pause") : T.tr("Play"); clicked => { Player.toggle(); } }
+        IconButton { y: 8px; d: Sym.skip-next-fill; tip: T.tr("Next"); clicked => { Player.next(); } }
+        IconButton { y: 8px; d: Sym.close; tip: T.tr("Close"); clicked => { Mini.close(); } }
+    }
+}
+
+/** the guide: the main pages, Music's, yours, your channels, Settings (DeskUi.kt DeskGuide) */
+component Guide inherits Rectangle {
+    width: 232px;
+    Flickable {
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
             padding-top: 4px;
-            for s in suggestions: Rectangle {
-                height: 32px;
-                background: sa.has-hover ? #333333 : transparent;
-                Text { x: 14px; text: s; color: Theme.text; font-size: 14px; }
-                sa := TouchArea { clicked => { root.query = s; root.suggestions = []; root.page = "home"; root.search(s); } }
+            padding-bottom: 16px;
+            GuideItem { d: Nav.lit == "home" ? Sym.home-fill : Sym.home; label: T.tr("Home"); selected: Nav.lit == "home"; clicked => { Nav.go("home"); } }
+            GuideItem { d: Nav.lit == "shorts" ? Sym.bolt-fill : Sym.bolt; label: T.tr("Shorts"); selected: Nav.lit == "shorts"; clicked => { Nav.go("shorts"); } }
+            GuideItem { d: Nav.lit == "subs" ? Sym.subscriptions-fill : Sym.subscriptions; label: T.tr("Subscriptions"); selected: Nav.lit == "subs"; clicked => { Nav.go("subs"); } }
+            if Nav.music-tab: GuideLine { }
+            if Nav.music-tab: GuideHeading { label: T.tr("Music"); clicked => { Nav.go("music"); } }
+            if Nav.music-tab: GuideItem { d: Nav.lit == "music" ? Sym.home-fill : Sym.home; label: T.tr("Music home"); selected: Nav.lit == "music"; clicked => { Nav.go("music"); } }
+            if Nav.music-tab: GuideItem { d: Sym.search; label: T.tr("Search music"); selected: Nav.lit == "music-search"; clicked => { Nav.go("music-search"); } }
+            if Nav.music-tab: GuideItem { d: Nav.lit == "music-lib" ? Sym.queue-music-fill : Sym.queue-music; label: T.tr("Songs and playlists"); selected: Nav.lit == "music-lib"; clicked => { Nav.go("music-lib"); } }
+            if Nav.music-tab && Nav.playing-song: GuideItem { d: Sym.album; label: T.tr("Now playing"); selected: Nav.lit == "now-playing"; clicked => { Nav.go("now-playing"); } }
+            GuideLine { }
+            GuideHeading { label: T.tr("Your page"); selected: Nav.lit == "library"; clicked => { Nav.go("library"); } }
+            GuideItem { d: Sym.history; label: T.tr("History"); selected: Nav.lit == "history"; clicked => { Nav.go("history"); } }
+            GuideItem { d: Sym.playlist-play; label: T.tr("Playlists"); selected: Nav.lit == "playlists"; clicked => { Nav.go("playlists"); } }
+            GuideItem { d: Sym.watch-later; label: T.tr("Watch later"); selected: Nav.lit == "wl"; clicked => { Nav.go("wl"); } }
+            GuideItem { d: Sym.thumb-up; label: T.tr("Liked videos"); selected: Nav.lit == "likes"; clicked => { Nav.go("likes"); } }
+            GuideItem { d: Sym.bar-chart; label: T.tr("Watch time"); selected: Nav.lit == "stats"; clicked => { Nav.go("stats"); } }
+            if Nav.subs.length > 0: GuideLine { }
+            if Nav.subs.length > 0: GuideHeading { label: T.tr("Subscriptions"); selected: Nav.lit == "manage-subs"; clicked => { Nav.go("manage-subs"); } }
+            for s in Nav.subs: GuideItem {
+                has-avatar: true;
+                avatar: s.avatar;
+                label: s.name;
+                selected: s.selected;
+                clicked => { Nav.open-channel(s.id, s.name); }
+            }
+            if Nav.subs-total > 8: GuideItem {
+                d: Nav.subs-all ? Sym.keyboard-arrow-up : Sym.keyboard-arrow-down;
+                label: Nav.subs-all ? T.tr("Show less") : Nav.subs-more;
+                clicked => { Nav.toggle-subs(); }
+            }
+            GuideLine { }
+            GuideItem { d: Sym.settings; label: T.tr("Settings"); selected: Nav.lit == "settings"; clicked => { Nav.go("settings"); } }
+            HorizontalLayout { padding-left: 12px; Text { text: "TubeHaus " + Nav.version; font-size: 12px; color: Theme.on-surface-variant; height: 32px; vertical-alignment: bottom; } }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "TubeHaus";
+    icon: @image-url("../icon.png");
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 480px;
+    min-height: 360px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: 14px;
+    no-frame: false;
+    full-screen: Nav.full-screen;
+
+    callback ready();
+    public function focus-search() { Nav.focus-search += 1; }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == "/" || (e.modifiers.control && e.text == "k") { Nav.focus-search += 1; return accept; }
+            if e.modifiers.alt && e.text == Key.LeftArrow { Nav.back(); return accept; }
+            if e.text == Key.Escape && Nav.full-screen { Nav.full-screen = false; return accept; }
+            Nav.key(e.text, e.modifiers.shift, e.modifiers.control) ? accept : reject
+        }
+        VerticalLayout {
+            // ------------------------------------------------ the top bar (AppChrome.kt TopBar)
+            if !Nav.full-screen: Rectangle {
+                height: 56px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 4px;
+                    IconButton { d: Sym.menu-fill; y: 8px; tip: T.tr("Menu"); clicked => { Nav.guide-open = !Nav.guide-open; } }
+                    if Nav.can-back: IconButton { d: Sym.material-back-fill; y: 8px; tip: T.tr("Back"); clicked => { Nav.back(); } }
+                    Logo { y: 12px; clicked => { Nav.go("home"); } }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        sbox := SearchBox {
+                            width: min(640px, parent.width - 48px);
+                            x: (parent.width - self.width) / 2;
+                            y: 8px;
+                        }
+                    }
+                    if Nav.incognito: IconButton {
+                        d: Sym.incognito-fill; color: Theme.primary; y: 8px; tip: T.tr("Turn off incognito");
+                        clicked => { Nav.leave-incognito(); }
+                    }
+                    if Nav.person != "": Avatar { name: Nav.person; size: 32px; y: 12px; }
+                }
+            }
+            HorizontalLayout {
+                if Nav.guide-open && !Nav.full-screen && Nav.page != "watch": Guide { }
+                VerticalLayout {
+                  horizontal-stretch: 1;
+                  Rectangle {
+                    vertical-stretch: 1;
+                    if Nav.page == "watch": WatchPage { }
+                    if Nav.page == "shorts": ShortsPage { }
+                    if Nav.page == "music" || Nav.page == "music-search" || Nav.page == "music-lib" || Nav.page == "album" || Nav.page == "artist" || Nav.page == "now-playing": MusicPage { }
+                    if Nav.page == "settings": SettingsPage { }
+                    if Nav.page != "watch" && Nav.page != "shorts" && Nav.page != "settings" && Nav.page != "music" && Nav.page != "music-search"
+                        && Nav.page != "music-lib" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "now-playing": ListPage { }
+                  }
+                  if Mini.shown && Nav.page != "watch" && !Nav.full-screen: MiniBar { }
+                }
             }
         }
+    }
+    // a menu
+    if Popup.open: Rectangle {
+        TouchArea { clicked => { Popup.open = false; } pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Popup.open = false; } } }
+        menu := Rectangle {
+            x: min(Popup.at-x, root.width - self.width - 8px);
+            y: Popup.at-y + self.height > root.height - 8px ? max(8px, Popup.at-y - self.height) : Popup.at-y;
+            width: 280px;
+            height: mcol.preferred-height;
+            border-radius: 12px;
+            background: Theme.surface-container;
+            border-width: 1px;
+            border-color: Theme.outline;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+            mcol := VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                for it in Popup.items: MenuItem { d: it.icon; label: it.label; clicked => { Popup.open = false; Popup.chose(it.key); } }
+            }
+        }
+    }
+    // a question
+    if Ask.open: Rectangle {
+        background: Theme.scrim;
+        TouchArea { }
+        Rectangle {
+            width: min(440px, root.width - 48px);
+            height: acol.preferred-height;
+            border-radius: 28px;
+            background: Theme.surface-container;
+            acol := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                Text { text: Ask.title; font-size: 22px; font-weight: 700; color: Theme.on-surface; wrap: word-wrap; }
+                if Ask.text != "": Text { text: Ask.text; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; }
+                if Ask.has-input: Rectangle {
+                    height: 48px;
+                    border-radius: 8px;
+                    border-width: 2px;
+                    border-color: Theme.primary;
+                    ain := TextInput {
+                        x: 12px; width: parent.width - 24px;
+                        text <=> Ask.input;
+                        color: Theme.on-surface;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                        single-line: true;
+                        init => { self.focus(); self.select-all(); }
+                        accepted => { Ask.open = false; Ask.done(true); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    PillButton { label: T.tr("Cancel"); clicked => { Ask.open = false; Ask.done(false); } }
+                    PillButton { label: Ask.ok; filled: true; fill: Ask.danger ? Theme.error : Theme.on-surface; clicked => { Ask.open = false; Ask.done(true); } }
+                }
+            }
+        }
+    }
+    if Nav.toast != "": Toast {
+        text: Nav.toast;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 32px;
     }
 }

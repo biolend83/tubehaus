@@ -1,0 +1,583 @@
+// The pieces every page is made of, each after its Kotlin composable: Icon (Symbols.kt), Chip and PillButton
+// (Components.kt, Layout.kt), the guide's rows (DeskUi.kt), Thumb, VideoCard and VideoRow (Thumbs.kt, Cards.kt),
+// RowGroup and GroupRow (Layout.kt), the Logo (AppChrome.kt).
+
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+
+export global T {
+    // a word in the app's language (Strings.kt through the engine)
+    pure callback tr(string) -> string;
+}
+
+export struct VideoItem {
+    kind: string,        // "video", "short", "channel", "playlist", "song", "album", "artist"
+    id: string,
+    title: string,
+    author: string,
+    channel-id: string,
+    details: string,     // "1.2M views · 3 days ago", or "24 videos", or a channel's subscribers
+    badge: string,       // "12:34", "LIVE", "SHORTS", a playlist's count
+    live: bool,
+    thumb: image,
+    avatar: image,
+    progress: float,     // how much was watched, 0..1; negative when not started
+    round: bool,         // a channel's round picture
+    square: bool,        // a song's or album's square cover
+    selected: bool,      // the playing one in a queue
+}
+
+/** a Material Symbol (Symbols.kt): its path in the 960 grid */
+export component Icon {
+    in property <string> d;
+    in property <color> color: Theme.on-surface;
+    in property <length> size: 24px;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        commands: d;
+        fill: color;
+        stroke-width: 0;
+        viewbox-x: 0;
+        viewbox-y: -960;
+        viewbox-width: 960;
+        viewbox-height: 960;
+    }
+}
+
+/** a round button with an icon in it, grey under the pointer */
+export component IconButton {
+    in property <string> d;
+    in property <color> color: Theme.on-surface;
+    in property <length> size: 40px;
+    in property <length> icon-size: 24px;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    out property <bool> has-hover: ta.has-hover;
+    callback clicked();
+    width: size;
+    height: size;
+    Rectangle {
+        border-radius: root.size / 2;
+        background: !root.enabled ? transparent : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
+        opacity: root.enabled ? 1 : 0.4;
+        Icon { d: root.d; color: root.color; size: root.icon-size; }
+    }
+    ta := TouchArea { enabled: enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if ta.has-hover && tip != "": Rectangle {
+        y: parent.height + 4px;
+        x: (parent.width - self.width) / 2;
+        width: tipt.preferred-width + 16px;
+        height: 28px;
+        border-radius: 6px;
+        background: #616161E6;
+        tipt := Text { text: tip; color: white; font-size: 12px; }
+    }
+}
+
+/** a round picture (a channel's avatar), its first letter while it loads */
+export component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    in property <length> size: 36px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: Theme.surface-variant;
+    if source.width == 0 && name != "": Text {
+        text: name.to-uppercase();
+        width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center;
+        font-size: size * 0.45; font-weight: 600; color: Theme.on-surface-variant;
+        // only its first letter shows: the rest is clipped away
+        overflow: clip; wrap: no-wrap;
+    }
+    Image { source: source; width: 100%; height: 100%; image-fit: cover; }
+}
+
+/** YouTube's chips: rounded rectangles, the chosen one filled with the text colour */
+export component Chip inherits Rectangle {
+    in property <bool> selected;
+    in property <string> label;
+    in property <string> d;
+    callback clicked();
+    height: 32px;
+    min-width: lay.preferred-width;
+    border-radius: 8px * Theme.corners;
+    background: selected ? Theme.on-surface : ta.has-hover ? Theme.surface-highest : Theme.surface-variant;
+    animate background { duration: 150ms; }
+    lay := HorizontalLayout {
+        padding-left: d != "" && label == "" ? 10px : 12px;
+        padding-right: self.padding-left;
+        spacing: 6px;
+        alignment: center;
+        if d != "": Icon { d: d; size: 18px; y: (parent.height - self.height) / 2; color: selected ? Theme.bg : Theme.on-surface; }
+        if label != "": Text {
+            text: label;
+            color: selected ? Theme.bg : Theme.on-surface;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** a pill with a label and an icon: filled for the main action (Layout.kt PillButton) */
+export component PillButton inherits Rectangle {
+    in property <string> label;
+    in property <string> d;
+    in property <bool> filled;
+    in property <bool> enabled: true;
+    in property <color> tint: filled ? Theme.bg : Theme.on-surface;
+    in property <color> fill: filled ? Theme.on-surface : Theme.surface-variant;
+    in property <length> h: 36px;
+    callback clicked();
+    height: h;
+    min-width: lay.preferred-width;
+    border-radius: Theme.r-pill == 0 ? 0 : h / 2;
+    opacity: enabled ? 1 : 0.4;
+    background: ta.pressed ? fill.darker(15%) : ta.has-hover ? (filled ? fill.darker(8%) : Theme.surface-highest) : fill;
+    lay := HorizontalLayout {
+        padding-left: label == "" ? 8px : 16px;
+        padding-right: label == "" ? 8px : 16px;
+        spacing: 8px;
+        alignment: center;
+        if d != "": Icon { d: d; size: 20px; color: tint; y: (parent.height - self.height) / 2; }
+        if label != "": Text { text: label; color: tint; font-size: Theme.label-large; font-weight: 600; vertical-alignment: center; }
+    }
+    ta := TouchArea { enabled: enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** a red Subscribe, grey once subscribed (Cards.kt SubscribeButton) */
+export component SubscribeButton inherits Rectangle {
+    in property <bool> subbed;
+    callback clicked();
+    height: 36px;
+    min-width: t.preferred-width + 32px;
+    border-radius: Theme.r-pill == 0 ? 0 : 18px;
+    background: subbed ? (ta.has-hover ? Theme.surface-highest : Theme.surface-variant) : (ta.has-hover ? Theme.on-surface.darker(10%) : Theme.on-surface);
+    t := Text {
+        text: subbed ? T.tr("Subscribed") : T.tr("Subscribe");
+        color: subbed ? Theme.on-surface : Theme.bg;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** the house of the logo (AppChrome.kt HouseMark) on its dark square, and the name beside it */
+export component Logo inherits Rectangle {
+    callback clicked();
+    width: lay.preferred-width;
+    height: 32px;
+    lay := HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Rectangle {
+            width: 28px; height: 28px; y: 2px;
+            border-radius: 6.5px * Theme.corners;
+            background: #14283F;
+            Path {
+                x: 4px; y: 4px; width: 20px; height: 20px;
+                viewbox-x: 72; viewbox-y: 72; viewbox-width: 368; viewbox-height: 368;
+                commands: "M72 244 256 82l184 162h-42v184H114V244z";
+                fill: #2DD4BF;
+            }
+            Path {
+                x: 4px; y: 4px; width: 20px; height: 20px;
+                viewbox-x: 72; viewbox-y: 72; viewbox-width: 368; viewbox-height: 368;
+                commands: "M204 428V312a52 52 0 0 1 104 0v116z";
+                fill: #14283F;
+            }
+            Path {
+                x: 4px; y: 4px; width: 20px; height: 20px;
+                viewbox-x: 72; viewbox-y: 72; viewbox-width: 368; viewbox-height: 368;
+                commands: "m226 286 58 26-58 26z";
+                fill: white;
+            }
+        }
+        Text { text: "TubeHaus"; font-weight: 800; font-size: 19px; letter-spacing: -0.6px; color: Theme.on-surface; vertical-alignment: center; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// ---------------------------------------------------------------- the guide (DeskUi.kt)
+
+export component GuideItem inherits Rectangle {
+    in property <string> d;
+    in property <string> label;
+    in property <bool> selected;
+    in property <image> avatar;
+    in property <bool> has-avatar;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px * Theme.corners;
+    background: selected ? Theme.on-surface.with-alpha(0.10) : ta.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 24px;
+        if has-avatar: Rectangle {
+            width: 24px; height: 24px; y: 8px; border-radius: 12px; clip: true; background: Theme.surface-variant;
+            Image { source: avatar; width: 100%; height: 100%; image-fit: cover; }
+        }
+        if !has-avatar: Icon { d: d; size: 24px; y: 8px; }
+        Text {
+            text: label;
+            font-size: 14px;
+            font-weight: selected ? 700 : 400;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component GuideHeading inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px * Theme.corners;
+    background: selected ? Theme.on-surface.with-alpha(0.10) : ta.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 4px;
+        alignment: start;
+        Text { text: label; font-size: 16px; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; }
+        Icon { d: Sym.chevron-right; size: 20px; y: 10px; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component GuideLine inherits Rectangle {
+    height: 25px;
+    Rectangle { height: 1px; background: Theme.outline; }
+}
+
+// ---------------------------------------------------------------- videos (Thumbs.kt, Cards.kt)
+
+/** a video's picture: 16:9, rounded, its length or LIVE in the corner, how much was watched along the bottom */
+export component Thumb inherits Rectangle {
+    in property <VideoItem> v;
+    in property <length> radius: 16px;
+    height: self.width * 9 / 16;
+    border-radius: radius * Theme.corners;
+    clip: true;
+    background: Theme.surface-variant;
+    // a song from a "- Topic" channel: its square cover in the middle of a blur of itself
+    if v.square: Rectangle {
+        Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: 0.35; }
+        Rectangle { background: #00000033; }
+        Image { source: v.thumb; height: 100%; width: self.height; image-fit: cover; }
+    }
+    if !v.square: Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; }
+    if v.badge != "": Rectangle {
+        x: parent.width - self.width - (radius >= 12px ? 8px : 4px);
+        y: parent.height - self.height - (radius >= 12px ? 8px : 4px);
+        width: bt.preferred-width + 12px;
+        height: 20px;
+        border-radius: 6px * Theme.corners;
+        background: v.live ? #FF0033 : #000000B3;
+        bt := Text { text: v.badge; color: white; font-size: 12px; font-weight: 600; }
+    }
+    if v.progress >= 0: Rectangle {
+        y: parent.height - 4px;
+        height: 4px;
+        background: #FFFFFF66;
+        Rectangle { x: 0; width: parent.width * clamp(v.progress, 0.0, 1.0); background: #FF0033; }
+    }
+}
+
+/** the grid's card: the picture, the avatar beside a bold title, the details under it (Cards.kt VideoCard) */
+export component VideoCard inherits Rectangle {
+    in property <VideoItem> v;
+    in property <bool> hide-thumbs;
+    callback open(VideoItem);
+    callback open-channel(VideoItem);
+    callback menu(VideoItem, length, length);
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding-bottom: 32px;
+        if !hide-thumbs && !v.round: Thumb { v: v; }
+        if v.round: Rectangle {
+            height: self.width * 9 / 16;
+            Rectangle {
+                width: parent.height * 0.8; height: self.width; border-radius: self.width / 2; clip: true;
+                background: Theme.surface-variant;
+                Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 12px;
+            spacing: 12px;
+            if v.channel-id != "" && !v.round: Rectangle {
+                width: 36px; height: 36px; border-radius: 18px; clip: true; background: Theme.surface-variant;
+                Image { source: v.avatar; width: 100%; height: 100%; image-fit: cover; }
+                TouchArea { mouse-cursor: pointer; clicked => { root.open-channel(v); } }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                Text {
+                    text: v.title;
+                    font-size: Theme.title-small;
+                    font-weight: 600;
+                    color: Theme.on-surface;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 2 * 21px * Theme.text-scale;
+                    horizontal-alignment: v.round ? center : left;
+                }
+                Text {
+                    text: v.kind == "video" || v.kind == "short" ? v.author + (v.author != "" && v.details != "" ? "\n" : "") + v.details : v.details;
+                    font-size: Theme.body-small;
+                    color: Theme.on-surface-variant;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 2 * 18px * Theme.text-scale;
+                    horizontal-alignment: v.round ? center : left;
+                }
+            }
+            if !v.round: IconButton {
+                d: Sym.more-vert;
+                size: 32px;
+                icon-size: 20px;
+                opacity: area.has-hover || self.has-hover ? 1 : 0;
+                clicked => { root.menu(v, self.absolute-position.x, self.absolute-position.y + self.height); }
+            }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(v); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(v, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+/** a row: a small picture on the left (related videos, playlists, history); big for search results on a computer */
+export component VideoRow inherits Rectangle {
+    in property <VideoItem> v;
+    in property <bool> big;
+    in property <length> thumb-width: big ? 360px : 168px;
+    in property <bool> hide-thumbs;
+    callback open(VideoItem);
+    callback open-channel(VideoItem);
+    callback menu(VideoItem, length, length);
+    height: max(lay.preferred-height, 0px);
+    border-radius: 16px * Theme.corners;
+    background: v.selected ? Theme.accent-soft : area.has-hover ? Theme.hover : transparent;
+    lay := HorizontalLayout {
+        x: 0; y: 0; width: root.width;
+        padding-left: 12px; padding-right: 4px; padding-top: 6px; padding-bottom: 6px;
+        spacing: big ? 16px : 10px;
+        if !hide-thumbs && !v.round: Thumb { v: v; width: min(thumb-width, root.width * 0.42); radius: big ? 18px : 12px; }
+        if v.round: Rectangle {
+            width: min(thumb-width, root.width * 0.42);
+            height: self.width * 9 / 16;
+            Rectangle {
+                width: min(parent.height, 136px); height: self.width; border-radius: self.width / 2; clip: true;
+                background: Theme.surface-variant;
+                Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            alignment: v.round ? center : start;
+            Text {
+                text: v.title;
+                font-size: big ? 18px * Theme.text-scale : Theme.title-small;
+                font-weight: big ? 600 : 600;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: big ? 2 * 26px * Theme.text-scale : 2 * 21px * Theme.text-scale;
+            }
+            Text {
+                text: v.kind == "video" || v.kind == "short" ? v.details + (v.details != "" && v.author != "" ? "\n" : "") + v.author : v.author + (v.author != "" && v.details != "" ? " · " : "") + v.details;
+                font-size: Theme.body-small;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2 * 18px * Theme.text-scale;
+            }
+        }
+        IconButton {
+            d: Sym.more-vert; size: 32px; icon-size: 20px;
+            opacity: area.has-hover || self.has-hover ? 1 : 0;
+            clicked => { root.menu(v, self.absolute-position.x, self.absolute-position.y + self.height); }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(v); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(v, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+/** a Short in a row of them: standing up, the title under it (DeskUi.kt DeskShorts) */
+export component ShortCard inherits Rectangle {
+    in property <VideoItem> v;
+    callback open(VideoItem);
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        spacing: 8px;
+        Rectangle {
+            height: self.width * 16 / 9;
+            border-radius: 12px * Theme.corners;
+            clip: true;
+            background: Theme.surface-variant;
+            Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; }
+        }
+        Text { text: v.title; font-size: Theme.title-small; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; max-height: 42px; }
+        Text { text: v.details; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.open(v); } }
+}
+
+// ---------------------------------------------------------------- lists of settings (Layout.kt)
+
+export component SectionTitle inherits Text {
+    font-size: Theme.title-large;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    color: Theme.on-surface;
+}
+
+export component ShelfTitle inherits Rectangle {
+    in property <string> text;
+    in property <string> d;
+    in property <bool> more;
+    callback clicked();
+    height: 44px;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if d != "": Icon { d: d; size: 24px; y: 10px; }
+        Text { text: root.text; font-size: 20px * Theme.text-scale; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; }
+        if more: Icon { d: Sym.chevron-right; size: 22px; y: 11px; }
+    }
+    if more: TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** a box that holds rows (RowGroup): rounded, the box colour */
+export component RowGroup inherits Rectangle {
+    border-radius: Theme.r-m;
+    background: Theme.surface-container;
+    clip: true;
+    height: lay.preferred-height;
+    lay := VerticalLayout { @children }
+}
+
+/** one row of a box: an icon in a circle, a title, a line under it, something at the end */
+export component GroupRow inherits Rectangle {
+    in property <string> d;
+    in property <string> title;
+    in property <string> sub;
+    in property <color> title-color: Theme.on-surface;
+    in property <bool> chevron;
+    callback clicked();
+    min-height: 56px;
+    height: max(56px, lay.preferred-height);
+    background: ta.has-hover ? Theme.hover : transparent;
+    lay := HorizontalLayout {
+        padding-left: 16px; padding-right: 12px; padding-top: 10px; padding-bottom: 10px;
+        spacing: 14px;
+        if d != "": Rectangle {
+            width: 36px; height: 36px; y: (parent.height - 36px) / 2 - 10px;
+            border-radius: 18px;
+            background: Theme.surface-high;
+            Icon { d: d; size: 20px; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: title; font-size: Theme.body-large; color: title-color; wrap: word-wrap; }
+            if sub != "": Text { text: sub; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; }
+        }
+        HorizontalLayout { alignment: end; @children }
+        if chevron: Icon { d: Sym.chevron-right; size: 20px; color: Theme.on-surface-variant; y: (parent.height - 20px) / 2 - 10px; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** a switch: the accent when on */
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    callback toggled(bool);
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    background: checked ? Theme.accent : Theme.surface-highest;
+    border-width: checked ? 0 : 2px;
+    border-color: Theme.on-surface-variant;
+    animate background { duration: 150ms; }
+    Rectangle {
+        width: checked ? 24px : 16px;
+        height: self.width;
+        border-radius: self.width / 2;
+        x: checked ? parent.width - self.width - 4px : 8px;
+        y: (parent.height - self.height) / 2;
+        background: checked ? Theme.on-primary : Theme.on-surface-variant;
+        animate x, width { duration: 150ms; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }
+}
+
+/** a short line at the bottom that goes away by itself */
+export component Toast inherits Rectangle {
+    in property <string> text;
+    width: t.preferred-width + 40px;
+    height: 44px;
+    border-radius: 10px * Theme.corners;
+    background: Theme.dark ? #F1F1F1 : #222222;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000055;
+    t := Text { text: root.text; color: Theme.dark ? #0F0F0F : #F1F1F1; font-size: 14px; }
+}
+
+/** a line of a menu (VideoMenus.kt) */
+export component MenuItem inherits Rectangle {
+    in property <string> d;
+    in property <string> label;
+    callback clicked();
+    height: 40px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 24px; spacing: 16px;
+        if d != "": Icon { d: d; size: 22px; y: 9px; }
+        Text { text: label; font-size: 14px; color: Theme.on-surface; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Spinner {
+    in property <length> size: 36px;
+    in property <color> color: Theme.on-surface-variant;
+    width: size;
+    height: size;
+    property <float> turn: mod(animation-tick() / 1ms, 1000) / 1000;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 48; viewbox-height: 48;
+        stroke: color;
+        stroke-width: 3.5px;
+        MoveTo { x: 24 + 20 * cos(turn * 360deg); y: 24 + 20 * sin(turn * 360deg); }
+        ArcTo { x: 24 + 20 * cos(turn * 360deg + 270deg); y: 24 + 20 * sin(turn * 360deg + 270deg); radius-x: 20; radius-y: 20; large-arc: true; sweep: true; }
+    }
+}

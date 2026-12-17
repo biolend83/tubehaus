@@ -1,0 +1,64 @@
+// The app's colours and type, from common/.../ui/Theme.kt: the same schemes (TubeHaus, TubeHaus 1.5, YouTube),
+// light, dark and black, the same accent, corners and type sizes.
+
+export global Theme {
+    // Settings → Display: 0 follow the system, 1 light, 2 dark, 3 black
+    in-out property <int> mode: 2;
+    // what the system wants, when following it
+    in-out property <bool> system-dark: true;
+    // Settings → Design: 0 TubeHaus, 3 TubeHaus 1.5, 4 YouTube
+    in-out property <int> look: 0;
+    // Settings → Display → Corners, 0..2
+    in-out property <float> corners: 1.0;
+    // the dark side of "follow the system" is black (#78)
+    in-out property <bool> night-black: false;
+    // Settings → Display → Text size, 1 = as designed
+    in-out property <float> text-scale: 1.0;
+
+    out property <bool> dark: mode == 2 || mode == 3 || (mode == 0 && system-dark);
+    out property <bool> black: mode == 3 || (dark && night-black);
+    property <bool> yt-greys: look == 3 || look == 4;
+
+    out property <color> bg: black ? #000000 : dark ? #0F0F0F : #FFFFFF;
+    out property <color> on-surface: dark ? #F1F1F1 : #0F0F0F;
+    out property <color> primary: on-surface;
+    out property <color> on-primary: dark ? #0F0F0F : #FFFFFF;
+    out property <color> on-surface-variant: yt-greys ? (dark ? #AAAAAA : #606060) : (dark ? #A7ABB2 : #5F6368);
+    // chips, pills, picture placeholders
+    out property <color> surface-variant: black ? #1C1D20 : yt-greys ? (dark ? #272727 : #F2F2F2) : (dark ? #232428 : #EEF0F2);
+    out property <color> surface-low: black ? #0B0B0C : yt-greys ? (dark ? #161616 : #F9F9F9) : (dark ? #16171A : #F7F8F9);
+    // boxes that hold rows, settings, descriptions
+    out property <color> surface-container: black ? #141517 : yt-greys ? (dark ? #1E1E1E : #F2F2F2) : (dark ? #1C1D20 : #F2F3F5);
+    // what sits on a box; menus
+    out property <color> surface-high: black ? #232428 : yt-greys ? (dark ? #272727 : #FFFFFF) : (dark ? #2B2D31 : #FFFFFF);
+    out property <color> surface-highest: yt-greys ? (dark ? #3A3A3A : #E5E5E5) : (dark ? #303237 : #E1E4E8);
+    out property <color> outline: yt-greys ? (dark ? #303030 : #E5E5E5) : (dark ? #2A2C30 : #E6E8EB);
+    out property <color> error: dark ? #FF4E45 : #CC0000;
+    out property <color> red: #FF0033;
+
+    // "you are here", switches that are on, the progress bar
+    out property <color> accent: look == 3 ? (dark ? #3EA6FF : #065FD4) : look == 4 ? #FF0033 : dark ? #2DD4BF : #0D9488;
+    out property <color> accent-soft: look == 3 ? (dark ? #FFFFFF24 : #00000012) : look == 4 ? (dark ? #FF003333 : #FF00331F) : dark ? #2DD4BF2E : #14B8A629;
+    out property <color> hover: dark ? #FFFFFF0F : #0000000D;
+    out property <color> pressed: dark ? #FFFFFF1A : #0000001A;
+    out property <color> scrim: #00000099;
+
+    // the shapes: menus 12, small 14, cards 18, sheets 24
+    out property <length> r-xs: 12px * corners;
+    out property <length> r-s: 14px * corners;
+    out property <length> r-m: 18px * corners;
+    out property <length> r-l: 24px * corners;
+    out property <length> r-pill: corners == 0 ? 0px : 999px;
+
+    // type (Pretendard)
+    out property <string> font: "Pretendard Variable";
+    out property <length> title-large: 21px * text-scale;
+    out property <length> title-medium: 16px * text-scale;
+    out property <length> title-small: 15px * text-scale;
+    out property <length> body-large: 16px * text-scale;
+    out property <length> body-medium: 14px * text-scale;
+    out property <length> body-small: 13px * text-scale;
+    out property <length> label-large: 14px * text-scale;
+    out property <length> label-medium: 12px * text-scale;
+    out property <length> label-small: 11px * text-scale;
+}
