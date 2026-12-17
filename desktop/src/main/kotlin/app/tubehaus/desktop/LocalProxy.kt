@@ -39,7 +39,7 @@ object LocalProxy {
     private const val FORGET_MS = 6 * 3_600_000L
 
     /** an answer asking again won't change (an expired address, a file that's gone), or one that isn't the bytes asked for */
-    private class Refused(why: String) : IOException(why)
+    private class Refused(val code: Int, why: String = "HTTP $code") : IOException(why)
 
     /** writing to mpv failed: mpv went away (a seek, another quality, the next video) */
     private class MpvGone(cause: IOException) : IOException(cause)
@@ -49,6 +49,8 @@ object LocalProxy {
 
     /** a stream, by its address: the same one for every player that opens it, and when it is opened again */
     private class Source(val url: String) {
+        /** the address to ask: a fresh one that has brought the same file, once YouTube refused [url] ([renewed]) */
+        @Volatile var address = url
         /** YouTube has answered for it, so a failure now is likely the network's, and is waited out */
         @Volatile var answered = false
         /** since when asking for it has only failed; 0: it hasn't */
@@ -65,11 +67,31 @@ object LocalProxy {
         /** its requests so far: mpv has one out at a time, so an older one is one it left (a seek, a connection it gave up on) */
         val requests = AtomicInteger()
         @Volatile var released = false
+        /** the file's length, by the first answer; -1: not known. An answer of another length is of another file */
+        @Volatile var length = -1L
     }
 
     private val sources = ConcurrentHashMap<String, Source>()
     private val openings = ConcurrentHashMap<String, Opening>()
     private val ids = AtomicInteger()
+
+    /**
+     * Who gives a fresh address for a file whose address YouTube refused ([FreshStreams] says why it does). Each
+     * player answers for its own video, asked with the address the stream was opened with and the refused one (that
+     * one, or a fresh one whose time is up too). An IOException: not now, but maybe in a while.
+     */
+    private val renewers = java.util.concurrent.CopyOnWriteArrayList<(String, String) -> String?>()
+
+    fun addRenewer(f: (String, String) -> String?) { renewers += f }
+    fun removeRenewer(f: (String, String) -> String?) { renewers -= f }
+
+    /** a fresh address for [source]'s file, YouTube having refused [dead]: one another request got meanwhile, or a player's */
+    private fun renewed(source: Source, dead: String): String? {
+        source.address.takeIf { it != dead }?.let { return it }
+        val fresh = renewers.firstNotNullOfOrNull { it(source.url, dead) }?.takeIf { it != dead }
+        System.err.println("stream-proxy: YouTube refused the address, " + if (fresh != null) "asking a fresh one" else "and there's no fresh one")
+        return fresh
+    }
 
     private val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16).apply {
@@ -117,8 +139,8 @@ object LocalProxy {
             } catch (e: IOException) { last = e; return@repeat }
             if (r.code == 206 && startOf(r) == from || r.code == 200 && from == 0L) return r
             r.close()
-            if (refuses(r.code)) throw Refused("HTTP ${r.code}")
-            if (r.isSuccessful) throw Refused("HTTP ${r.code}, not from byte $from")
+            if (refuses(r.code)) throw Refused(r.code)
+            if (r.isSuccessful) throw Refused(r.code, "HTTP ${r.code}, not from byte $from")
             last = IOException("HTTP ${r.code}")
         }
         throw last ?: IOException("fetch failed")
@@ -126,6 +148,10 @@ object LocalProxy {
 
     /** where a 206 answer's bytes start, by its Content-Range ("bytes 1000-1999/5000") */
     private fun startOf(r: Response) = r.header("Content-Range")?.substringAfter("bytes ", "")?.substringBefore('-')?.trim()?.toLongOrNull()
+
+    /** the length of the whole file [r] is from, if it says */
+    private fun lengthOf(r: Response) = if (r.code == 206) r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+        else r.body?.contentLength()?.takeIf { it >= 0 }
 
     /** waits [ms], as long as the request is [wanted] */
     private fun nap(ms: Long, wanted: () -> Boolean) {
@@ -170,11 +196,40 @@ object LocalProxy {
                 tries++
             }
 
+            // a piece of the file mpv has the rest of, and of no other (YouTube may have made it anew meanwhile)
+            fun checked(r: Response): Response {
+                val n = lengthOf(r) ?: return r
+                if (opening.length < 0) opening.length = n
+                if (opening.length == n) return r
+                r.close()
+                throw Refused(r.code, "another file: $n bytes, not ${opening.length}")
+            }
+            // An address YouTube refuses (403, 410) is swapped for a fresh one for the same file (once, until bytes
+            // come again), and the same bytes asked for there: mpv never knows. The stream keeps it once it brought them
+            var url = source.address
+            var swapped = false
+            var unproven = false
+            fun get(a: Long, b: Long): Response {
+                val r = try { checked(fetch(url, a, b, wanted)) } catch (e: Refused) {
+                    if (swapped || e.code != 403 && e.code != 410) throw e
+                    url = renewed(source, url) ?: throw e
+                    swapped = true; unproven = true
+                    if (!wanted()) throw Dropped()
+                    checked(fetch(url, a, b, wanted))
+                }
+                if (unproven) {
+                    unproven = false
+                    source.address = url
+                    System.err.println("stream-proxy: carrying on with a fresh one, the same file")
+                }
+                return r
+            }
+
             // the first piece, for the headers: mpv may be asking again from where it got to, or the video was opened
             // again there, while the network is still gone
             fun firstPiece(): Response {
                 while (true) {
-                    try { return fetch(source.url, from, from + CHUNK - 1, wanted) } catch (e: IOException) { again(e, from, null) }
+                    try { return get(from, from + CHUNK - 1) } catch (e: IOException) { again(e, from, null) }
                 }
             }
             val first = firstPiece()
@@ -198,7 +253,7 @@ object LocalProxy {
                 while (pos <= end) {
                     val at = pos
                     try {
-                        val p = piece ?: fetch(source.url, pos, min(pos + CHUNK - 1, end), wanted)
+                        val p = piece ?: get(pos, min(pos + CHUNK - 1, end))
                         piece = null
                         p.use {
                             p.body!!.byteStream().use { inp ->
@@ -212,10 +267,10 @@ object LocalProxy {
                         }
                         if (total == null) break               // a stream of unknown length: one piece, to its end
                         if (pos == at) throw IOException("no data")
-                        source.failing = 0L; tries = 0
+                        source.failing = 0L; tries = 0; swapped = false
                     } catch (e: IOException) {
                         if (total == null) throw e
-                        if (pos > at) { source.failing = 0L; tries = 0 }
+                        if (pos > at) { source.failing = 0L; tries = 0; swapped = false }
                         again(e, pos, total)
                     }
                 }

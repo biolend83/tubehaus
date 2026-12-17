@@ -78,6 +78,9 @@ data class Format(
     val xtags: String? = null,
 ) {
     val isVideo get() = mime.startsWith("video")
+    /** the very same file, at another address: dubs and the steady-volume sound share an itag */
+    fun sameFile(o: Format) = itag == o.itag && audioTrack == o.audioTrack && drc == o.drc && xtags == o.xtags &&
+        (contentLength <= 0 || o.contentLength <= 0 || contentLength == o.contentLength)
     /** the audio track's language ("ko", "en-US"), from its id ("ko.4"); null when the video has one track */
     val audioLang: String? get() = audioTrack?.substringBefore('.')?.takeIf { it.isNotEmpty() }
     /** what YouTube says the audio track is: "original", "dubbed-auto", "dubbed", "descriptive"... (xtags in the stream URL) */

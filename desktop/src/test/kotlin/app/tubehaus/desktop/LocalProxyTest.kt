@@ -14,6 +14,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,10 +28,17 @@ class LocalProxyTest {
     /** a little more than one of LocalProxy's 10 MB pieces */
     private val file = Random(7).nextBytes(11_000_000)
     private val asked = AtomicInteger()
+    /** how often each of the stand-in's paths was asked for */
+    private val hits = ConcurrentHashMap<String, AtomicInteger>()
+    private fun hits(path: String) = hits[path]?.get() ?: 0
+    private val renewers = ArrayList<(String, String) -> String?>()
     @Volatile private var answer: (HttpExchange) -> Unit = { ranged(it) }
 
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16).apply {
-        createContext("/") { x -> asked.incrementAndGet(); try { answer(x) } finally { x.close() } }
+        createContext("/") { x ->
+            asked.incrementAndGet(); hits.getOrPut(x.requestURI.path) { AtomicInteger() }.incrementAndGet()
+            try { answer(x) } finally { x.close() }
+        }
         executor = Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
         start()
     }
@@ -41,19 +49,20 @@ class LocalProxyTest {
     @After fun stop() {
         server.stop(0)
         LocalProxy.patienceMs = 300_000L
+        renewers.forEach { LocalProxy.removeRenewer(it) }
     }
 
     /** a stream's address on the stand-in */
-    private fun address() = "http://127.0.0.1:${server.address.port}/videoplayback?id=${System.nanoTime()}"
+    private fun address(path: String = "/videoplayback") = "http://127.0.0.1:${server.address.port}$path?id=${System.nanoTime()}"
 
-    /** the bytes asked for, as a 206, of which only [cut] are sent before the connection breaks */
-    private fun ranged(x: HttpExchange, cut: Int = Int.MAX_VALUE) {
+    /** the bytes of [data] asked for, as a 206, of which only [cut] are sent before the connection breaks */
+    private fun ranged(x: HttpExchange, cut: Int = Int.MAX_VALUE, data: ByteArray = file) {
         val (a, b) = x.requestHeaders.getFirst("Range").removePrefix("bytes=").split('-').map { it.toInt() }
-        val to = minOf(b, file.size - 1)
-        x.responseHeaders.add("Content-Range", "bytes $a-$to/${file.size}")
+        val to = minOf(b, data.size - 1)
+        x.responseHeaders.add("Content-Range", "bytes $a-$to/${data.size}")
         x.sendResponseHeaders(206, (to - a + 1).toLong())
         val n = minOf(to - a + 1, cut)
-        x.responseBody.write(file, a, n)
+        x.responseBody.write(data, a, n)
         x.responseBody.flush()
         if (n < to - a + 1) throw IOException("cut")      // out of the handler: the server drops the connection
     }
@@ -204,5 +213,98 @@ class LocalProxyTest {
         read(s, from = 10_900_000)
         LocalProxy.forget(Long.MAX_VALUE)
         assertArrayEquals(file, read(s))
+    }
+
+    /** a player's answer when the stream opened at [opened] is refused: [give] gets the refused address; returns how often it was asked */
+    private fun renews(opened: String, give: (String) -> String?): AtomicInteger {
+        val calls = AtomicInteger()
+        val f: (String, String) -> String? = { o, refused -> if (o != opened) null else { calls.incrementAndGet(); give(refused) } }
+        renewers += f
+        LocalProxy.addRenewer(f)
+        return calls
+    }
+
+    /** what YouTube does after a new public address: /old breaks off after 100 KB and is refused from then on; [then] answers the others */
+    private fun refusedPartWay(then: (HttpExchange) -> Unit = { ranged(it) }) {
+        answer = { x -> if (x.requestURI.path != "/old") then(x) else if (hits("/old") == 1) ranged(x, cut = 100_000) else x.sendResponseHeaders(403, -1) }
+    }
+
+    @Test
+    fun aRefusedAddressGoesOnAtAFreshOneForTheSameFile() {
+        refusedPartWay()
+        val old = address("/old"); val new = address("/new")
+        renews(old) { new }
+        assertArrayEquals(file, read(LocalProxy.wrap(old)))
+        assertEquals(2, hits("/old"))
+        // and it stays: opened again (from the app's kept answers) it isn't asked for at the old one
+        assertArrayEquals(file, read(LocalProxy.wrap(old)))
+        assertEquals(2, hits("/old"))
+    }
+
+    @Test
+    fun aFreshAddressThatFailsForAMomentIsAskedAgain() {
+        refusedPartWay { x -> if (hits("/new") <= 3) gone(x) else ranged(x) }
+        val old = address("/old"); val new = address("/new")
+        renews(old) { new }
+        assertArrayEquals(file, read(LocalProxy.wrap(old)))
+        assertEquals(2, hits("/old"))
+    }
+
+    @Test
+    fun whenYouTubeCantBeAskedJustNowItIsALittleLater() {
+        // the connection that came back with a new address still settling
+        refusedPartWay()
+        val old = address("/old"); val new = address("/new")
+        val back = System.currentTimeMillis() + 2_000
+        renews(old) { if (System.currentTimeMillis() < back) throw IOException("no connection") else new }
+        assertArrayEquals(file, read(LocalProxy.wrap(old)))
+    }
+
+    @Test
+    fun aFreshAddressRefusedInItsTurnIsRenewedAgain() {
+        // the public address changes twice: /new works for a while, then only /newer does
+        refusedPartWay { x -> if (x.requestURI.path == "/newer") ranged(x) else if (hits("/new") == 1) ranged(x, cut = 100_000) else x.sendResponseHeaders(403, -1) }
+        val old = address("/old"); val new = address("/new"); val newer = address("/newer")
+        renews(old) { refused -> if (refused == new) newer else new }
+        assertArrayEquals(file, read(LocalProxy.wrap(old)))
+        assertEquals(2, hits("/new"))
+        assertTrue(hits("/newer") >= 1)
+    }
+
+    @Test
+    fun anotherFileUnderTheSameFormatIsNotPassedOnButPlaysOpenedAnew() {
+        // YouTube made the file anew (a stream that has just ended): mpv has the old one's first bytes
+        val remade = Random(8).nextBytes(10_500_000)
+        refusedPartWay { ranged(it, data = remade) }
+        val old = address("/old"); val new = address("/new")
+        renews(old) { new }
+        val s = LocalProxy.wrap(old)
+        assertTrue(fails(s))
+        assertTrue("nor when mpv asks again", fails(s, from = 100_000))
+        assertArrayEquals(remade, read(LocalProxy.wrap(old)))
+    }
+
+    @Test
+    fun aFileThatIsGoneGetsNoFreshAddress() {
+        answer = { x -> x.sendResponseHeaders(404, -1) }
+        val old = address("/old")
+        val calls = renews(old) { address("/new") }
+        assertTrue(fails(LocalProxy.wrap(old)))
+        assertEquals(0, calls.get())
+    }
+
+    @Test
+    fun aSlowRenewalHoldsUpNoOtherStream() {
+        answer = { x -> if (x.requestURI.path.startsWith("/old")) x.sendResponseHeaders(403, -1) else ranged(x) }
+        val a = address("/oldA"); val b = address("/oldB"); val new = address("/new")
+        renews(a) { Thread.sleep(3_000); new }
+        renews(b) { new }
+        val slow = reading(LocalProxy.wrap(a))
+        Thread.sleep(300)
+        val t = System.currentTimeMillis()
+        assertArrayEquals(file, read(LocalProxy.wrap(b)))
+        assertTrue(System.currentTimeMillis() - t < 1_500)
+        assertFalse(slow.isDone)
+        assertFalse("and gets there itself", slow.get(10, TimeUnit.SECONDS))
     }
 }

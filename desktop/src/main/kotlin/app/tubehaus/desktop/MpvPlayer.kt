@@ -85,8 +85,16 @@ class MpvPlayer : VideoPlayer {
     private var h: Pointer? = null
     private val lock = Any()
 
-    private var stream: Stream? = null
+    @Volatile private var stream: Stream? = null
     private var opts = PlayOptions()
+
+    /** this player's answer to LocalProxy when YouTube refuses an address of its video: the same file's fresh one */
+    private val fresh = FreshStreams()
+    private val renewer: (String, String) -> String? = { opened, refused ->
+        stream?.let { s -> (s.video + s.audio).firstOrNull { it.url == opened }?.let { fresh.address(s.id, it, refused) } }
+    }
+    init { LocalProxy.addRenewer(renewer) }
+
     private var pinned = 0
     /** the audio language picked for this video; null = the original */
     private var audioLang: String? = null
@@ -886,6 +894,7 @@ class MpvPlayer : VideoPlayer {
     }
 
     fun shutdown() {
+        LocalProxy.removeRenewer(renewer)
         closing = true
         val p = synchronized(lock) { h.also { h = null } } ?: return
         // mpv goes only once nothing is asking it anything: the event thread is woken out of its wait and, with the
