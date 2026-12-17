@@ -64,7 +64,10 @@ jobs:
       - if: startsWith(matrix.os, 'linux')
         run: sudo apt-get update -qq && sudo apt-get install -y -qq nasm meson ninja-build libclang-dev libasound2-dev pkg-config python3 >/dev/null
       - if: startsWith(matrix.os, 'mac')
-        run: brew install nasm meson ninja pkg-config >/dev/null
+        # the Intel image already has some of these linked from elsewhere: linking over them is fine
+        run: |
+          brew install nasm meson ninja pkgconf >/dev/null || for f in $(brew list --formula | grep -E '^(python@|nasm|meson|ninja|pkgconf)'); do brew link --overwrite "$f" >/dev/null || true; done
+          nasm -v && meson -v && ninja --version && pkg-config --version
 
       - id: cache
         uses: actions/cache@v4
@@ -88,9 +91,9 @@ jobs:
           export PKG_CONFIG_PATH="$(cygpath -m "$RUNNER_TEMP/ff")/lib/pkgconfig"
           export LIBCLANG_PATH="$(cygpath -m "$MINGW_PREFIX/bin")"
           export RUSTFLAGS="-C target-feature=+crt-static"
-          # clang's x86 intrinsics headers pull in AMX tile types that bindgen can't lay out in Rust; with __SCE__
+          # clang's x86 intrinsics headers pull in AMX tile types that bindgen can't lay out in Rust: their headers are marked
           # immintrin.h only reads the headers of features that are switched on, which leaves those out
-          [ "$MSYSTEM_CARCH" = x86_64 ] && export BINDGEN_EXTRA_CLANG_ARGS="-D__SCE__"
+          [ "$MSYSTEM_CARCH" = x86_64 ] && export BINDGEN_EXTRA_CLANG_ARGS="-D__AMXINTRIN_H -D__AMX_AVX512INTRIN_H -D__AMXFP16INTRIN_H -D__AMXCOMPLEXINTRIN_H"
           cd player/thplay
           cargo build --release --features static
           cargo build --release --features static --example smoke

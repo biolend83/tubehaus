@@ -4,6 +4,7 @@
 
 pub mod dsp;
 pub mod picture;
+pub mod tonemap;
 
 #[cfg(feature = "ffmpeg")] pub mod audio;
 #[cfg(feature = "ffmpeg")] pub mod ff;

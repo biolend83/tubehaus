@@ -205,7 +205,10 @@ pub fn video_loop(s: Arc<Session>, params: Params, tb: sys::AVRational, hw: bool
 
 pub struct Scaler {
     ctx: *mut sys::SwsContext,
-    key: [i32; 8],
+    key: [i32; 9],
+    /// HDR frames: the 16-bit picture before tone mapping, and the mapping for its curve
+    wide: Vec<u16>,
+    tone: Option<crate::tonemap::ToneMap>,
 }
 unsafe impl Send for Scaler {}
 
@@ -213,7 +216,7 @@ const SWS_FAST_BILINEAR: c_int = 1;
 const SWS_BICUBIC: c_int = 4;
 
 impl Scaler {
-    pub fn new() -> Self { Scaler { ctx: null_mut(), key: [0; 8] } }
+    pub fn new() -> Self { Scaler { ctx: null_mut(), key: [0; 9], wide: Vec::new(), tone: None } }
 
     /// [f] scaled to [w]x[h] into [dst] (R G B x per pixel, [stride] bytes a row); [fast]: the quickest scaler
     pub unsafe fn scale(&mut self, f: *const sys::AVFrame, dst: *mut u8, w: i32, h: i32, stride: i32, fast: bool) -> bool {
@@ -221,7 +224,10 @@ impl Scaler {
         if fw <= 0 || fh <= 0 || w <= 0 || h <= 0 || fmt < 0 { return false; }
         let flags = if fast { SWS_FAST_BILINEAR } else { SWS_BICUBIC };
         let src_fmt: sys::AVPixelFormat = std::mem::transmute(fmt);
-        self.ctx = sys::sws_getCachedContext(self.ctx, fw, fh, src_fmt, w, h, sys::AVPixelFormat::AV_PIX_FMT_RGB0, flags, null_mut(), null_mut(), null());
+        // HDR (PQ or HLG): scaled to 16 bits in its own curve and colours, then tone mapped for an ordinary screen
+        let hdr = crate::tonemap::Curve::from_trc((*f).color_trc as i32);
+        let out_fmt = if hdr.is_some() { sys::AVPixelFormat::AV_PIX_FMT_RGB48LE } else { sys::AVPixelFormat::AV_PIX_FMT_RGB0 };
+        self.ctx = sys::sws_getCachedContext(self.ctx, fw, fh, src_fmt, w, h, out_fmt, flags, null_mut(), null_mut(), null());
         if self.ctx.is_null() { return false; }
         // the video's colours: BT.709 for HD unless it says otherwise (swscale assumes the old SD ones)
         let cs = match (*f).colorspace as i32 {
@@ -232,11 +238,22 @@ impl Scaler {
             _ => if fh >= 720 { 1 } else { 5 },
         };
         let full = ((*f).color_range as i32 == 2) as i32;
-        let key = [fw, fh, fmt, w, h, flags, cs, full];
+        let key = [fw, fh, fmt, w, h, flags, cs, full, hdr.map_or(0, |c| c as i32 + 1)];
         if key != self.key {
             let coef = sys::sws_getCoefficients(cs);
             sys::sws_setColorspaceDetails(self.ctx, coef, full, coef, 1, 0, 1 << 16, 1 << 16);
             self.key = key;
+        }
+        if let Some(curve) = hdr {
+            let (wu, hu) = (w as usize, h as usize);
+            self.wide.resize(wu * hu * 3, 0);
+            if self.tone.as_ref().map(|t| t.curve()) != Some(curve) { self.tone = Some(crate::tonemap::ToneMap::new(curve)); }
+            let planes = [self.wide.as_mut_ptr() as *mut u8, null_mut(), null_mut(), null_mut()];
+            let lines = [w * 6, 0, 0, 0];
+            if sys::sws_scale(self.ctx, (*f).data.as_ptr() as *const *const u8, (*f).linesize.as_ptr(), 0, fh, planes.as_ptr(), lines.as_ptr()) <= 0 { return false; }
+            let out = std::slice::from_raw_parts_mut(dst, stride as usize * hu);
+            self.tone.as_ref().unwrap().apply(&self.wide, wu * 3, out, wu, hu, stride as usize);
+            return true;
         }
         let planes = [dst, null_mut(), null_mut(), null_mut()];
         let lines = [stride, 0, 0, 0];
