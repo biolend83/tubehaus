@@ -165,6 +165,10 @@ pub struct Segment {
     pub number: i64,
     pub start_ms: i64,
     pub duration_ms: i64,
+    /// where it sits in the format's whole file (0 when not said)
+    pub start_range: i64,
+    /// 0 or 1 plain; else packed (gzip, which [crate::youtube] undoes)
+    pub compression: i64,
     pub data: Vec<u8>,
 }
 
@@ -401,6 +405,8 @@ impl Session {
                         number: get(&f, 9).map_or(0, |v| v.int()),
                         start_ms: get(&f, 11).map_or(0, |v| v.int()),
                         duration_ms: get(&f, 12).map_or(0, |v| v.int()),
+                        start_range: get(&f, 6).map_or(0, |v| v.int()),
+                        compression: get(&f, 7).map_or(0, |v| v.int()),
                         data: Vec::with_capacity(get(&f, 14).map_or(0, |v| v.int().clamp(0, 64 << 20) as usize)),
                     };
                     // the rest of a cut-off segment: what came before goes first
@@ -489,6 +495,9 @@ impl Session {
             *b = Buffered { start_ms: s.start_ms, end_ms: end, first: s.number, last: s.number };
         }
     }
+
+    /// the run of [id] buffered, as told to the server: (start, end) in ms
+    pub fn run_of(&self, id: &FormatId) -> Option<(i64, i64)> { self.buffered.get(id).map(|b| (b.start_ms, b.end_ms)) }
 
     /// how far ahead of [position_ms] sound and picture are buffered; when the server switched quality the newest
     /// format of a kind counts (the one reaching furthest)
