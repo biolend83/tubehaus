@@ -90,13 +90,20 @@ data class SavedVideo(
     /** the audio track's name when it isn't the original (a dub, audio description) */
     val audioName: String = "",
     val caption: SavedCaption? = null,
+    /** the folder it is in when that isn't the one downloads are kept in now (as [OfflineIndex.dir]) */
+    val dir: String? = null,
 ) {
     val size: Long get() = if (video.file == audio.file) video.size else video.size + audio.size
     fun asVideo() = Video(id, title, author, channelId, lengthSec)
 }
 
 @Serializable
-data class OfflineIndex(val items: Map<String, SavedVideo> = emptyMap())
+data class OfflineIndex(
+    val items: Map<String, SavedVideo> = emptyMap(),
+    /** where downloads are kept, for everyone on the device like this list; "" = the app's own folder, null = not
+     *  taken over yet from the people's settings, where it was up to 2.9.0 */
+    val dir: String? = null,
+)
 
 /** a download not finished yet, kept so it starts again after the app was closed (discussion #455) */
 @Serializable

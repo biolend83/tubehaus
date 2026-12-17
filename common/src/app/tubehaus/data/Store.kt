@@ -301,6 +301,14 @@ class Store(dir: Path) {
         }
     }
 
+    /** the settings of the others on this device. Throws an IOException when one's can't be read now */
+    fun othersSettings(): List<Settings> =
+        (listOf("") + people.value.names.map { personId(it) }).distinct().filter { it != people.value.current }.mapNotNull { id ->
+            val f = folder(id.ifEmpty { "_first" }) / "settings.json"
+            if (!FileSystem.SYSTEM.exists(f)) return@mapNotNull null
+            val text = FileSystem.SYSTEM.read(f) { readUtf8() }
+            runCatching { storeJson.decodeFromString(Settings.serializer(), text) }.getOrNull()
+        }
     private fun usual(s: Settings) = Settings(lang = s.lang, region = s.region, dark = s.dark)
 
     /** one at a time: a switch, and what is left of one */

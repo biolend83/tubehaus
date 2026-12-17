@@ -78,6 +78,8 @@ val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library, Scree
 class AppState(val platform: Platform, val store: Store, private val parent: AppState? = null) {
     /** another window of the app: the library is the first one's, the start-up things (updates, sync, who is watching) are left to it */
     val extra get() = parent != null
+    /** the app's first window: this one, or the one it was opened from */
+    val first: AppState get() = parent?.first ?: this
     /** the other windows open now (kept by the first one) */
     private val others: MutableList<AppState> = parent?.others ?: ArrayList()
     init { if (parent != null) others += this }
