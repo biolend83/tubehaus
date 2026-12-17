@@ -440,7 +440,7 @@ fun SyncPhraseDialog(app: AppState, close: () -> Unit) {
                 Text(tr("Type the same phrase on each of your devices. When they are on the same Wi-Fi with Nearby devices on, they sync subscriptions, history, playlists, likes and Watch later by themselves, about every 30 minutes. No account and no server; the phrase itself is never sent."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
                 androidx.compose.material3.OutlinedTextField(text, { text = it.take(80) }, singleLine = true, label = { Text(tr("Sync phrase")) },
-                    modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.fillMaxWidth().tvField())
                 Row {
                     TextButton(onClick = {
                         val w = listOf("amber", "birch", "cobalt", "delta", "ember", "fjord", "garnet", "harbor", "indigo", "juniper", "kestrel", "lumen",

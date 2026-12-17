@@ -89,7 +89,7 @@ fun AiPanel(app: AppState, videoId: String, title: String, lines: List<Vtt.Line>
             if (busy) item { Busy(Modifier.fillMaxWidth().padding(16.dp)) }
         }
         OutlinedTextField(
-            q, { q = it.take(2000) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            q, { q = it.take(2000) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).tvField(),
             singleLine = true, shape = Round(24.dp), enabled = !busy,
             placeholder = { Text(tr("Ask about this video")) },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),

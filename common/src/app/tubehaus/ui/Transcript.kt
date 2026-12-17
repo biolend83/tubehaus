@@ -110,7 +110,7 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
         val talk = lines
         if (ai && talk != null) { AiPanel(app, s?.id ?: "", s?.title ?: "", talk); return@Column }
         OutlinedTextField(
-            q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).tvField(),
             singleLine = true, shape = Round(24.dp),
             placeholder = { Text(tr("Search the transcript")) },
             leadingIcon = { Icon(Sym.Search.outline, null) },
