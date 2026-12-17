@@ -1,0 +1,31 @@
+[package]
+name = "tubehaus"
+version = "3.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "TubeHaus for the desktop: Slint screens over the shared Kotlin engine (libtubehaus) and the Rust player (thplay)"
+
+[features]
+default = ["player"]
+# the video player (needs FFmpeg, see player/thplay); without it the app builds anywhere and shows no picture
+player = ["dep:thplay", "thplay/ffmpeg"]
+# FFmpeg inside the app (the release builds)
+static = ["player", "thplay/static"]
+
+[dependencies]
+slint = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }
+libloading = "0.8"
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp", "png"] }
+thplay = { path = "../player/thplay", default-features = false, optional = true }
+
+[build-dependencies]
+slint-build = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

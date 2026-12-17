@@ -1,0 +1,59 @@
+name: desktop-rs
+# The desktop app in Rust (desktop-rs): Slint screens over the shared engine (native/) and the player (player/thplay).
+# Checked and tested on every change; the full app with FFmpeg comes with the thplay builds.
+on:
+  push:
+    paths: ['desktop-rs/**', 'native/**', 'common/**', '.github/workflows/desktop-rs.yml']
+  workflow_dispatch:
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux-x64, runner: ubuntu-22.04 }
+          - { os: windows-x64, runner: windows-latest }
+          - { os: mac-arm64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    env: { CARGO_TERM_COLOR: never }
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: 'desktop-rs' }
+      - uses: dtolnay/rust-toolchain@stable
+      - if: startsWith(matrix.os, 'linux')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev libxkbcommon-dev libwayland-dev >/dev/null
+      - name: Check and test (no player)
+        working-directory: desktop-rs
+        run: |
+          cargo test --no-default-features
+          cargo build --release --no-default-features
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tubehaus-desktop-rs-${{ matrix.os }}
+          path: |
+            desktop-rs/target/release/tubehaus
+            desktop-rs/target/release/tubehaus.exe
+          if-no-files-found: ignore
+
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux-x64, runner: ubuntu-22.04, task: linkReleaseSharedLinuxX64, out: linuxX64 }
+          - { os: windows-x64, runner: windows-latest, task: linkReleaseSharedMingwX64, out: mingwX64 }
+          - { os: mac-arm64, runner: macos-15, task: linkReleaseSharedMacosArm64, out: macosArm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: libtubehaus
+        shell: bash
+        run: ./gradlew -p native ${{ matrix.task }} --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libtubehaus-${{ matrix.os }}
+          path: native/build/bin/${{ matrix.out }}/releaseShared/

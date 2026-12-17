@@ -1,0 +1,376 @@
+// TubeHaus for the desktop: the screens. Data and actions come from Rust (src/main.rs); nothing here fetches.
+
+import { LineEdit, Button, ScrollView, Slider, CheckBox, ComboBox, Spinner } from "std-widgets.slint";
+
+export struct Card {
+    kind: string,        // "video", "channel", "playlist"
+    id: string,
+    title: string,
+    sub: string,         // channel name, or subscribers, or video count
+    meta: string,        // "1.2M views · 3 days ago"
+    length: string,      // "12:34", "LIVE", ""
+    thumb: image,
+    round: bool,         // a channel's avatar
+}
+
+export struct CommentRow {
+    author: string,
+    text: string,
+    meta: string,        // "3 days ago · 1.2K likes"
+    avatar: image,
+    pinned: bool,
+    creator: bool,
+}
+
+export global Words {
+    in-out property <string> search: "Search";
+    in-out property <string> settings: "Settings";
+    in-out property <string> more: "Show more";
+    in-out property <string> hdr: "Play HDR videos";
+    in-out property <string> hdr-note: "HDR is shown toned down to fit an ordinary screen";
+    in-out property <string> quality: "Maximum quality";
+    in-out property <string> nothing: "Nothing found";
+    in-out property <string> back: "Back";
+    in-out property <string> comments: "Comments";
+    in-out property <string> pinned: "Pinned";
+}
+
+export global Theme {
+    out property <color> bg: #0f0f0f;
+    out property <color> panel: #1c1c1c;
+    out property <color> text: #f1f1f1;
+    out property <color> dim: #aaaaaa;
+    out property <color> accent: #ff4e45;
+}
+
+component CardView inherits Rectangle {
+    in property <Card> card;
+    callback open(Card);
+    height: card.round ? 220px : 250px;
+    border-radius: 10px;
+    background: area.has-hover ? Theme.panel : transparent;
+    VerticalLayout {
+        padding: 6px;
+        spacing: 6px;
+        Rectangle {
+            height: card.round ? 140px : 150px;
+            clip: true;
+            border-radius: card.round ? self.height / 2 : 8px;
+            width: card.round ? self.height : parent.width - 12px;
+            x: card.round ? (parent.width - self.width) / 2 : 6px;
+            background: #272727;
+            Image { source: card.thumb; width: 100%; height: 100%; image-fit: cover; }
+            if card.length != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                width: len.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: card.length == "LIVE" ? #cc0000 : #000000cc;
+                len := Text { text: card.length; color: white; font-size: 11px; font-weight: 600; }
+            }
+        }
+        Text { text: card.title; color: Theme.text; font-size: 14px; font-weight: 600; wrap: word-wrap; overflow: elide;
+               max-height: 38px; horizontal-alignment: card.round ? center : left; }
+        Text { text: card.sub; color: Theme.dim; font-size: 12px; overflow: elide; horizontal-alignment: card.round ? center : left; }
+        if card.meta != "": Text { text: card.meta; color: Theme.dim; font-size: 12px; overflow: elide; }
+    }
+    area := TouchArea { clicked => { root.open(card); } }
+}
+
+component Grid inherits ScrollView {
+    in property <[Card]> cards;
+    in property <bool> has-more;
+    in property <bool> loading;
+    callback open(Card);
+    callback more();
+    property <int> cols: max(1, floor(self.visible-width / 260px));
+    property <length> cell-w: self.visible-width / cols;
+    viewport-height: ceil(cards.length / cols) * 254px + 70px;
+    for c[i] in cards: CardView {
+        card: c;
+        x: mod(i, cols) * cell-w;
+        y: floor(i / cols) * 254px;
+        width: cell-w;
+        open(c) => { root.open(c); }
+    }
+    if has-more || loading: Rectangle {
+        y: ceil(cards.length / cols) * 254px + 10px;
+        height: 44px;
+        if loading: Spinner { indeterminate: true; width: 32px; height: 32px; }
+        if !loading: Button { text: Words.more; clicked => { root.more(); } }
+    }
+}
+
+component PlayerView inherits Rectangle {
+    in property <image> picture;
+    in property <bool> paused;
+    in property <bool> buffering;
+    in property <float> position;   // 0..1
+    in property <string> time;
+    callback toggle();
+    callback seek(float);
+    callback size(length, length);
+    background: black;
+    changed width => { root.size(self.width, self.height); }
+    changed height => { root.size(self.width, self.height); }
+    Image { source: picture; width: 100%; height: 100%; image-fit: contain; }
+    if buffering: Spinner { indeterminate: true; width: 48px; height: 48px; }
+    TouchArea { clicked => { root.toggle(); } }
+    bar := Rectangle {
+        y: parent.height - 44px;
+        height: 44px;
+        background: @linear-gradient(0deg, #000000bb 0%, transparent 100%);
+        HorizontalLayout {
+            padding-left: 12px; padding-right: 12px; spacing: 10px;
+            Text { text: paused ? "▶" : "❚❚"; color: white; font-size: 18px; vertical-alignment: center;
+                   TouchArea { clicked => { root.toggle(); } } }
+            Slider { minimum: 0; maximum: 1; value: position; changed(v) => { root.seek(v); } }
+            Text { text: time; color: white; font-size: 12px; vertical-alignment: center; }
+        }
+    }
+}
+
+component CommentView inherits Rectangle {
+    in property <CommentRow> c;
+    HorizontalLayout {
+        spacing: 12px; padding-top: 8px; padding-bottom: 8px;
+        Rectangle { width: 36px; height: 36px; border-radius: 18px; clip: true; background: #272727;
+            Image { source: c.avatar; width: 100%; height: 100%; image-fit: cover; } }
+        VerticalLayout {
+            spacing: 3px;
+            HorizontalLayout { spacing: 8px;
+                Rectangle { background: c.creator ? #3a3a3a : transparent; border-radius: 9px;
+                    horizontal-stretch: 0;
+                    width: who.preferred-width + (c.creator ? 12px : 0);
+                    who := Text { text: c.author; color: Theme.text; font-size: 13px; font-weight: 600; } }
+                if c.pinned: Text { text: "📌 " + Words.pinned; color: Theme.dim; font-size: 12px; }
+                Text { text: c.meta; color: Theme.dim; font-size: 12px; }
+            }
+            Text { text: c.text; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+        }
+    }
+}
+
+export component App inherits Window {
+    title: "TubeHaus";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Theme.bg;
+
+    in-out property <string> page: "home";       // home, watch, settings
+    in-out property <string> query;
+    in-out property <[Card]> results;
+    in-out property <bool> results-more;
+    in-out property <bool> loading;
+    in-out property <string> error;
+
+    // watch page
+    in-out property <string> video-title;
+    in-out property <string> video-author;
+    in-out property <string> video-meta;
+    in-out property <string> video-description;
+    in-out property <[Card]> related;
+    in-out property <image> picture;
+    in-out property <bool> paused;
+    in-out property <bool> buffering;
+    in-out property <float> position;
+    in-out property <string> time;
+    in-out property <string> quality-now;
+    in-out property <[CommentRow]> comments;
+    in-out property <string> comments-count;
+    in-out property <bool> comments-more;
+
+    // channel and playlist pages (shown above the results)
+    in-out property <string> list-kind;          // "", "channel", "playlist"
+    in-out property <string> list-title;
+    in-out property <string> list-sub;
+    in-out property <image> list-avatar;
+    in-out property <image> list-banner;
+    in-out property <[string]> list-tabs;
+    in-out property <int> list-tab;
+
+    // search suggestions under the box
+    in-out property <[string]> suggestions;
+
+    // settings
+    in-out property <bool> hdr;
+    in-out property <int> max-height-index: 3;
+    in-out property <[string]> heights: ["480p", "720p", "1080p", "1440p", "2160p"];
+
+    callback search(string);
+    callback suggest(string);
+    callback more();
+    callback open(Card);
+    callback back();
+    callback toggle();
+    callback seek(float);
+    callback picture-size(length, length);
+    callback hdr-changed(bool);
+    callback height-changed(int);
+    callback more-comments();
+    callback tab-picked(int);
+    callback open-channel();
+
+    VerticalLayout {
+        // the top bar
+        Rectangle {
+            height: 56px;
+            background: Theme.bg;
+            HorizontalLayout {
+                padding: 10px; spacing: 12px;
+                if page != "home": Button { text: "←"; width: 40px; clicked => { root.back(); } }
+                Text { text: "TubeHaus"; color: Theme.accent; font-size: 20px; font-weight: 800; vertical-alignment: center;
+                       TouchArea { clicked => { root.page = "home"; } } }
+                Rectangle { horizontal-stretch: 0.2; }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    placeholder-text: Words.search;
+                    text <=> root.query;
+                    accepted(t) => { root.page = "home"; root.search(t); }
+                    edited(t) => { root.suggest(t); }
+                }
+                Button { text: "⚙"; width: 40px; clicked => { root.page = "settings"; } }
+            }
+        }
+
+        if error != "": Rectangle {
+            height: 30px;
+            background: #5a1d1d;
+            Text { text: error; color: white; }
+        }
+
+        if page == "home" && list-kind != "": Rectangle {
+            height: list-kind == "channel" ? 190px : 70px;
+            VerticalLayout {
+                if list-kind == "channel": Rectangle {
+                    height: 90px; clip: true; background: #202020;
+                    Image { source: list-banner; width: 100%; height: 100%; image-fit: cover; }
+                }
+                HorizontalLayout {
+                    padding: 10px; spacing: 14px;
+                    if list-kind == "channel": Rectangle { width: 64px; height: 64px; border-radius: 32px; clip: true; background: #272727;
+                        Image { source: list-avatar; width: 100%; height: 100%; image-fit: cover; } }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: list-title; color: Theme.text; font-size: 20px; font-weight: 700; overflow: elide; }
+                        Text { text: list-sub; color: Theme.dim; font-size: 13px; overflow: elide; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+        if page == "home" && list-tabs.length > 0: HorizontalLayout {
+            height: 36px; padding-left: 10px; spacing: 4px; alignment: start;
+            for t[i] in list-tabs: Rectangle {
+                width: tt.preferred-width + 24px;
+                border-radius: 8px;
+                background: i == list-tab ? Theme.text : Theme.panel;
+                tt := Text { text: t; color: i == list-tab ? Theme.bg : Theme.text; font-size: 13px; font-weight: 600; }
+                TouchArea { clicked => { root.tab-picked(i); } }
+            }
+        }
+        if page == "home": Grid {
+            vertical-stretch: 1;
+            cards: results;
+            has-more: results-more;
+            loading: loading;
+            open(c) => { root.open(c); }
+            more => { root.more(); }
+        }
+        if page == "home" && !loading && results.length == 0 && query != "": Text {
+            text: Words.nothing; color: Theme.dim; horizontal-alignment: center;
+        }
+
+        if page == "watch": HorizontalLayout {
+            vertical-stretch: 1;
+            padding: 12px; spacing: 16px;
+            ScrollView {
+                horizontal-stretch: 3;
+                VerticalLayout {
+                    spacing: 10px;
+                    PlayerView {
+                        height: self.width * 9 / 16;
+                        picture: picture;
+                        paused: paused;
+                        buffering: buffering;
+                        position: position;
+                        time: time;
+                        toggle => { root.toggle(); }
+                        seek(v) => { root.seek(v); }
+                        size(w, h) => { root.picture-size(w, h); }
+                    }
+                    Text { text: video-title; color: Theme.text; font-size: 20px; font-weight: 700; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: video-author; color: Theme.text; font-size: 14px; font-weight: 600;
+                               TouchArea { mouse-cursor: pointer; clicked => { root.open-channel(); } } }
+                        Text { text: video-meta; color: Theme.dim; font-size: 13px; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: quality-now; color: Theme.dim; font-size: 12px; }
+                    }
+                    Rectangle {
+                        background: Theme.panel; border-radius: 10px;
+                        VerticalLayout { padding: 12px;
+                            Text { text: video-description; color: Theme.text; font-size: 13px; wrap: word-wrap; } }
+                    }
+                    if comments.length > 0 || comments-count != "": Text {
+                        text: Words.comments + (comments-count != "" ? "  " + comments-count : "");
+                        color: Theme.text; font-size: 16px; font-weight: 700;
+                    }
+                    for c in comments: CommentView { c: c; }
+                    if comments-more: Button { text: Words.more; clicked => { root.more-comments(); } }
+                }
+            }
+            Grid {
+                horizontal-stretch: 1;
+                min-width: 270px;
+                cards: related;
+                open(c) => { root.open(c); }
+            }
+        }
+
+        if page == "settings": ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 24px; spacing: 16px; alignment: start;
+                Text { text: Words.settings; color: Theme.text; font-size: 22px; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: Words.quality; color: Theme.text; vertical-alignment: center; }
+                    ComboBox {
+                        model: heights;
+                        current-index <=> root.max-height-index;
+                        selected => { root.height-changed(self.current-index); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    CheckBox { text: Words.hdr; checked <=> root.hdr; toggled => { root.hdr-changed(self.checked); } }
+                    Text { text: Words.hdr-note; color: Theme.dim; font-size: 12px; }
+                }
+            }
+        }
+    }
+
+    // the search box's suggestions, over everything
+    if suggestions.length > 0: Rectangle {
+        x: (root.width - 560px) / 2;
+        y: 50px;
+        width: 560px;
+        height: suggestions.length * 32px + 8px;
+        background: Theme.panel;
+        border-radius: 10px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000080;
+        VerticalLayout {
+            padding-top: 4px;
+            for s in suggestions: Rectangle {
+                height: 32px;
+                background: sa.has-hover ? #333333 : transparent;
+                Text { x: 14px; text: s; color: Theme.text; font-size: 14px; }
+                sa := TouchArea { clicked => { root.query = s; root.suggestions = []; root.page = "home"; root.search(s); } }
+            }
+        }
+    }
+}
