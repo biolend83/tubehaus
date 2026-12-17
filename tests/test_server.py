@@ -2605,6 +2605,13 @@ class PublicMode(unittest.TestCase):
                      ("POST", "/api/p/yt/export"), ("GET", "/api/v1/videos/jNQXAC9IVRw"), ("GET", "/api/p/health"),
                      ("GET", "/api/p/live/abc/cc.json")):
             self.assertFalse(b(m, p), (m, p))
+        # the music pages only look things up; what was played (mstate) and a second part behind them stay closed
+        for w in ("search", "album", "artist", "mix", "lyrics", "song", "img"):
+            self.assertFalse(b("GET", "/api/p/yt/music/" + w), w)
+        for m, p in (("GET", "/api/p/yt/mstate"), ("POST", "/api/p/yt/mstate"), ("GET", "/api/p/yt/music/x/yt/saved"),
+                     ("GET", "/api/p/yt/music/search/x/yt/lib"), ("POST", "/api/p/yt/music/search"),
+                     ("GET", "/api/p/yt/music/x/yt/music/search"), ("GET", "/x/api/p/yt/music/search")):
+            self.assertTrue(b(m, p), (m, p))
         ts.PUBLIC_MODE = False
         self.assertFalse(b("GET", "/api/p/yt/lib"))
 
@@ -2873,13 +2880,16 @@ class Guests(unittest.TestCase):
     def test_guests_get_what_public_visitors_get(self):
         self.assertTrue(ts.guest())
         for m, p in (("GET", "/api/p/yt/feed"), ("GET", "/api/p/yt/shorts/next"), ("POST", "/api/p/yt/import"),
-                     ("POST", "/api/p/yt/export"), ("GET", "/api/p/yt/topic")):
+                     ("POST", "/api/p/yt/export"), ("GET", "/api/p/yt/topic"), ("GET", "/api/p/yt/music/search"),
+                     ("GET", "/api/p/yt/music/album"), ("GET", "/api/p/yt/music/artist"), ("GET", "/api/p/yt/music/mix"),
+                     ("GET", "/api/p/yt/music/lyrics"), ("GET", "/api/p/yt/music/song"), ("GET", "/api/p/yt/music/img")):
             self.assertEqual(self.needs(p, m), (False, None), (m, p))
         # the server's own library, downloads and casting still need an account
         for m, p in (("GET", "/api/p/yt/lib"), ("POST", "/api/p/yt/sub"), ("POST", "/api/p/yt/dl"),
                      ("GET", "/api/p/yt/cast/devices"), ("GET", "/api/p/yt/home"), ("GET", "/api/p/yt/rec"),
                      ("POST", "/api/p/yt/rec"), ("POST", "/api/p/yt/rec/sig"), ("POST", "/api/p/yt/rec/reset"),
-                     ("POST", "/api/p/yt/rec/merge")):
+                     ("POST", "/api/p/yt/rec/merge"), ("GET", "/api/p/yt/mstate"), ("POST", "/api/p/yt/mstate"),
+                     ("GET", "/api/p/yt/music/x/yt/saved")):
             self.assertEqual(self.needs(p, m), (True, 401), (m, p))
             self.assertTrue(ts.public_blocked(m, p), (m, p))
 
