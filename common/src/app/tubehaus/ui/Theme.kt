@@ -39,6 +39,10 @@ val accent: Color
         else -> Color(0xFF0D9488)
     }
 
+/** the blue of links in descriptions, comments and posts, as on YouTube: deeper on a light page (#579) */
+val linkBlue: Color
+    @Composable @ReadOnlyComposable get() = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF3EA6FF) else Blue
+
 /** the soft teal behind the open tab and the chosen section (--acc-soft) */
 val accentSoft: Color
     @Composable @ReadOnlyComposable get() = when {
