@@ -234,23 +234,24 @@ export component ListPage inherits Rectangle {
             // the rows; a "heading" is a shelf's title (the library's)
             if !Lists.grid: VerticalLayout {
                 spacing: 2px;
-                for v in Lists.items: Rectangle {
-                    height: v.kind == "heading" ? 56px : v.kind == "text" ? textrow.preferred-height : row.preferred-height;
-                    if v.kind == "heading": ShelfTitle {
-                        y: 12px;
-                        text: v.title;
-                        more: v.id != "";
-                        clicked => { Lists.action(v.id); }
+                // each row is only what its kind needs, one under the other
+                for v in Lists.items: VerticalLayout {
+                    if v.kind == "heading": VerticalLayout {
+                        padding-top: 12px;
+                        padding-bottom: 4px;
+                        ShelfTitle {
+                            text: v.title;
+                            more: v.id != "";
+                            clicked => { Lists.action(v.id); }
+                        }
                     }
-                    textrow := HorizontalLayout {
-                        visible: v.kind == "text";
+                    if v.kind == "text": HorizontalLayout {
                         padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
                         spacing: 16px;
                         Text { text: v.title; font-size: Theme.body-large; color: Theme.on-surface; horizontal-stretch: 1; overflow: elide; }
                         Text { text: v.details; font-size: Theme.body-medium; color: Theme.on-surface-variant; }
                     }
-                    row := VideoRow {
-                        visible: v.kind != "heading" && v.kind != "text";
+                    if v.kind != "heading" && v.kind != "text": VideoRow {
                         v: v;
                         big: Lists.big-rows;
                         hide-thumbs: Lists.hide-thumbs;
