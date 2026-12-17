@@ -349,6 +349,10 @@ struct SubscriptionsView: View {
             }
         }
         .task(id: library.subscriptions.count) { await feed.load() }
+        .task(id: library.subscriptions.count) {
+            // the first channels' pictures, before they scroll in (not all: each is kept in memory)
+            await Images.prefetch(Array(library.subscriptions.compactMap(\.avatarURL).prefix(120)), maxPixels: 300)
+        }
     }
 
     private var shownVideos: [Video] {

@@ -116,6 +116,50 @@ enum Images {
         return c
     }()
 
+    /// pictures as downloaded, kept on disk (YouTube's picture hosts allow caching), so the next start doesn't
+    /// fetch every channel picture again; none in memory, where the decoded ones above already are
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.urlCache = URLCache(memoryCapacity: 0, diskCapacity: 200 * 1024 * 1024)
+        return URLSession(configuration: c)
+    }()
+
+    /// addresses that gave no picture this time the app runs (none there, a grey stand-in, or it didn't load), so
+    /// a channel without one shows its letter at once when it scrolls back in, while it's tried again
+    static let missing = NSCache<NSURL, NSNumber>()
+
+    static func isMissing(_ url: URL) -> Bool { missing.object(forKey: url as NSURL) != nil }
+
+    /// one download per address at a time: a picture asked for again while it's on its way (the row
+    /// on screen, and the prefetch below) waits for the same one
+    private actor Loads {
+        var running: [URL: Task<UIImage?, Never>] = [:]
+
+        func image(_ u: URL, _ get: @escaping @Sendable () async -> UIImage?) async -> UIImage? {
+            if let t = running[u] { return await t.value }
+            let t = Task.detached(priority: .utility) { await get() }
+            running[u] = t
+            let img = await t.value
+            running[u] = nil
+            return img
+        }
+    }
+
+    private static let loads = Loads()
+
+    /// pictures that will be shown soon (every channel along the top of Subscriptions), a few at a time, so
+    /// they're ready before they scroll into view
+    static func prefetch(_ urls: [URL], maxPixels: Int, minWidth: Int = 1) async {
+        let todo = urls.filter { cache.object(forKey: $0 as NSURL) == nil }
+        await withTaskGroup(of: Void.self) { g in
+            for (i, u) in todo.enumerated() {
+                if i >= 4 { await g.next() }
+                if Task.isCancelled { break }
+                g.addTask { _ = await load([u], maxPixels: maxPixels, minWidth: minWidth) }
+            }
+        }
+    }
+
     static func cached(_ urls: [URL]) -> UIImage? {
         for u in urls { if let i = cache.object(forKey: u as NSURL) { return i } }
         return nil
@@ -124,17 +168,19 @@ enum Images {
     static func load(_ urls: [URL], maxPixels: Int = 1000, minWidth: Int = 131) async -> UIImage? {
         if let i = cached(urls) { return i }
         for u in urls {
-            let img = await Task.detached(priority: .utility) { () -> UIImage? in
-                guard let (d, r) = try? await URLSession.shared.data(from: u),
+            let img = await loads.image(u) {
+                guard let (d, r) = try? await Images.session.data(from: u),
                       (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
                 return Images.decode(d, maxPixels, minWidth)
-            }.value
+            }
             if Task.isCancelled { return nil }
             if let img {
                 let cost = Int(img.size.width * img.size.height * img.scale * img.scale * 4)
                 cache.setObject(img, forKey: u as NSURL, cost: cost)
+                missing.removeObject(forKey: u as NSURL)
                 return img
             }
+            missing.setObject(1, forKey: u as NSURL)
         }
         return nil
     }
@@ -195,18 +241,53 @@ struct Avatar: View {
     let name: String
     var size: CGFloat = 72
 
+    /// the picture, from memory when it was shown or fetched before; the letter only when there is none (no
+    /// address, or it didn't load), so a circle scrolled into view doesn't show the letter while it loads
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    init(url: URL?, name: String, size: CGFloat = 72) {
+        self.url = url
+        self.name = name
+        self.size = size
+        _image = State(initialValue: url.flatMap { Images.cached([$0]) })
+        _failed = State(initialValue: url.map(Images.isMissing) ?? false)
+    }
+
     var body: some View {
         ZStack {
             Circle().fill(Theme.chip)
-            Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Theme.text)
-            if let url { Picture([url], maxPixels: 300, minWidth: 1).clipShape(Circle()) }
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill().clipShape(Circle()).transition(.opacity)
+            } else if url == nil || failed {
+                Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Theme.text)
+                    .accessibilityHidden(true)      // the channel's name is beside it
+            }
         }
         .frame(width: size, height: size)
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            if let i = Images.cached([url]) { image = i; failed = false; return }
+            image = nil
+            failed = Images.isMissing(url)
+            let i = await Images.load([url], maxPixels: 300, minWidth: 1)
+            if Task.isCancelled { return }
+            withAnimation(.easeOut(duration: 0.15)) { image = i; failed = i == nil }
+        }
     }
 }
 
+/// A picture address the TV can open. Subscriptions from a TubeHaus server (its feed fills missing channel
+/// pictures in as /ggpht/...), Invidious or FreeTube keep that server's own paths, which only that server
+/// answers: they become YouTube's own addresses, as the other pictures here are (imageUrl in Parse.kt).
 func imageURL(_ s: String) -> URL? {
-    s.isEmpty ? nil : URL(string: s.hasPrefix("//") ? "https:" + s : s)
+    if s.isEmpty { return nil }
+    if s.hasPrefix("//") { return URL(string: "https:" + s) }
+    if s.contains("ytimg.com/") || s.contains("ggpht.com/") || s.contains("googleusercontent.com/") { return URL(string: s) }
+    if let m = s.firstMatch(of: #/^(?:https?://[^/]+)?/(ggpht|vi|vi_webp|sb)/(.+)$/#) {
+        return URL(string: m.1 == "ggpht" ? "https://yt3.ggpht.com/\(m.2)" : "https://i.ytimg.com/\(m.1)/\(m.2)")
+    }
+    return URL(string: s)
 }
 
 /// The TubeHaus house: teal, a dark door and a white play mark (App.kt's HouseMark, on its 512 grid).
