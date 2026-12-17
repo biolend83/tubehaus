@@ -746,8 +746,9 @@ struct SettingsView: View {
                 item("Clear watch history", "") { dialog = .clear }
 
                 group("About")
-                item("TubeHaus \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")",
-                     "Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.") {}
+                item("TubeHaus \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")"
+                     + (server.connected ? server.version.map { " (Server \($0))" } ?? "" : ""),
+                     "It talks to YouTube directly and your library stays on this TV. Connected to a TubeHaus server (Settings → TubeHaus server), your library is shared with it and videos (not Shorts) play through it. No tracking either way.") {}
                 item("YouTube engine", engine) {}
                 item("Source code and updates", "github.com/biolend83/tubehaus") {}
                 item("Disclaimer", "TubeHaus is independent, free, open-source software, not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty.") {}
@@ -760,6 +761,7 @@ struct SettingsView: View {
             let v = await Engine.shared.version, s = await Engine.shared.source
             engine = "\(v) (\(s))"
         }
+        .task(id: server.base) { await server.checkVersion() }       // the server's release, for About
         .confirmationDialog(title(dialog), isPresented: Binding(get: { dialog != nil }, set: { if !$0 { dialog = nil } }),
                             titleVisibility: .visible, presenting: dialog) { d in
             switch d {
