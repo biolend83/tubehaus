@@ -280,8 +280,12 @@ impl Ui {
 
     // ------------------------------------------------------------------ the store
     /// reads the library, the settings and music's memory again when the store changed
-    pub fn refresh_store(&mut self, force: bool) {
-        let rev = engine::call_raw("rev", json!({})).ok().and_then(|v| v.as_i64()).unwrap_or(0);
+    pub fn refresh_store(&mut self, force: bool) { self.sync_store(force, !force); }
+
+    /// reads the library and the settings again when they changed; [reshow]: the page on screen too, when it
+    /// shows them (History, Playlists...)
+    fn sync_store(&mut self, force: bool, reshow: bool) {
+        let rev = engine::call_raw("rev", json!({})).ok().and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0);
         if !force && rev == self.rev { return; }
         self.rev = rev;
         let old_lang = self.settings["lang"].clone();
@@ -297,6 +301,10 @@ impl Ui {
             // every text on screen again
             let s = self.stack.last().cloned().unwrap_or(Screen::Home);
             if !matches!(s, Screen::Watch(_)) { self.show(s); }
+        } else if reshow {
+            let s = self.stack.last().cloned();
+            // the short pages made of the library (a long list keeps where it was scrolled to)
+            if let Some(s @ (Screen::Library | Screen::Playlists | Screen::Stats | Screen::MusicLib)) = s { self.show(s); }
         }
     }
 
@@ -373,6 +381,7 @@ impl Ui {
 
     /// draws [s], loading what it shows
     pub fn show(&mut self, s: Screen) {
+        self.sync_store(false, false);
         self.gen += 1;
         let nav_win = self.w.clone_strong(); let nav = nav_win.global::<Nav>();
         let leaving_watch = nav.get_page() == "watch" && !matches!(s, Screen::Watch(_));

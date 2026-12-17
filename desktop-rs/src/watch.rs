@@ -502,6 +502,8 @@ impl Ui {
         if self.music.playing_song { self.music_ended(); return; }
         if self.shorts.active { return; }
         if self.w.global::<Player>().get_loop() { self.player.seek(0); self.player.play(); return; }
+        // what comes next opens on the watch page only: one that ends in the mini player just stops
+        if !matches!(self.stack.last(), Some(Screen::Watch(_))) { return; }
         let q = &self.watch.queue;
         if !q.is_empty() && (self.watch.queue_at + 1 < q.len() || self.watch.loop_list) { self.next(); return; }
         if !self.settings["autoplay"].as_bool().unwrap_or(true) || self.watch.up_next_off { return; }
@@ -594,6 +596,10 @@ impl Ui {
         self.watch.last_pos = pos;
 
         // up next
+        if self.watch.up_next.is_some() && !matches!(self.stack.last(), Some(Screen::Watch(_))) {
+            self.watch.up_next = None;
+            self.w.global::<Watch>().set_up_next("".into());
+        }
         if let Some((v, t0)) = self.watch.up_next.clone() {
             let f = t0.elapsed().as_secs_f32() / UP_NEXT.as_secs_f32();
             self.w.global::<Watch>().set_up_next_at(f.min(1.0));

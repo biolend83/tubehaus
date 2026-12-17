@@ -49,6 +49,7 @@ component PrefLine inherits Rectangle {
         spacing: 16px;
         VerticalLayout {
             horizontal-stretch: 1;
+            min-width: 160px;
             alignment: center;
             spacing: 2px;
             Text {
@@ -64,8 +65,9 @@ component PrefLine inherits Rectangle {
         }
         if r.kind == "toggle": Switch { y: (parent.height - 24px - self.height) / 2; checked: r.on; toggled(b) => { Prefs.toggled(r.key, b); } }
         if r.kind == "choice" || r.kind == "seg": HorizontalLayout {
+            horizontal-stretch: 0;
             spacing: 4px;
-            alignment: center;
+            alignment: end;
             Text { text: r.value; font-size: Theme.body-medium; color: Theme.accent; vertical-alignment: center; max-width: 260px; overflow: elide; }
             Icon { d: Sym.keyboard-arrow-down; size: 20px; color: Theme.on-surface-variant; }
         }

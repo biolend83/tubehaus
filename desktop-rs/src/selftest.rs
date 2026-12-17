@@ -105,13 +105,24 @@ pub fn step(u: &mut Ui) {
         4 => {
             if since > Duration::from_secs(4) {
                 let ok = shot(u, &t.out, "5-music.png");
-                note(&mut t, "music", json!({ "shot": ok }));
+                note(&mut t, "music", json!({ "shot": ok, "page": u.w.global::<crate::Music>().get_page().to_string() }));
+                // the light theme, on Home
+                u.patch(json!({ "dark": 1 }));
+                u.go(Screen::Home);
+                t.step = 5;
+                t.at = Instant::now();
+            }
+        }
+        5 => {
+            if since > Duration::from_secs(5) {
+                let ok = shot(u, &t.out, "6-home-light.png");
+                note(&mut t, "light", json!({ "shot": ok, "rows": u.w.global::<Lists>().get_items().row_count() }));
                 let _ = std::fs::write(t.out.join("selftest.json"), serde_json::to_string_pretty(&t.log).unwrap_or_default());
                 u.left_watch();
                 u.player.stop();
                 let _ = crate::engine::call_raw("flush", json!({}));
                 let _ = slint::quit_event_loop();
-                t.step = 5;
+                t.step = 6;
             }
         }
         _ => {}
