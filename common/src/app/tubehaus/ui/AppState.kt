@@ -78,6 +78,11 @@ val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library, Scree
 class AppState(val platform: Platform, val store: Store, private val parent: AppState? = null) {
     /** another window of the app: the library is the first one's, the start-up things (updates, sync, who is watching) are left to it */
     val extra get() = parent != null
+    /** the other windows open now (kept by the first one) */
+    private val others: MutableList<AppState> = parent?.others ?: ArrayList()
+    init { if (parent != null) others += this }
+    /** this other window closed */
+    fun gone() { others -= this }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet)
     /** F5: bumped to build the page again, which loads it afresh */
     val reload = androidx.compose.runtime.mutableIntStateOf(0)
@@ -402,20 +407,40 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
      *  when this person's things couldn't be put away (a full disk, a file held by another program): they stay then */
     fun switchPerson(id: String): Boolean {
         if (id == store.people.value.current) return true
-        playback.close()
+        // in every window: what plays on would go into the next person's history
+        val windows = listOf(parent ?: this) + others
+        for (w in windows) { w.playback.close(); if (w.fullscreen) w.setFull(false) }
+        sync.personLeaves()
         try { store.switchPerson(id) } catch (e: Exception) {
             app.tubehaus.engine.Diag.note("person", e)
             // the video is closed by now: its page would be empty
-            stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
-            if (stack.isEmpty()) stack.add(homeRoot)
+            for (w in windows) {
+                w.stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
+                if (w.stack.isEmpty()) w.stack.add(homeRoot)
+            }
+            sync.refreshSoon()
             toast(tr("Something went wrong"))
             return false
         }
         sync.personChanged()
-        tabPages.clear()
-        stack.clear(); stack.add(homeRoot)
+        forgetHome(); forgetTvHome(); forgetMusicSearch(); forgetTalks()
+        for (w in windows) w.startOver()
         sync.refreshSoon()
         return true
+    }
+
+    /** for someone else: nothing of what the last person opened, searched or was shown is left in this window */
+    private fun startOver() {
+        // "Undo" would put it into the next person's library
+        toastJob?.cancel()
+        tabPages.clear(); ahead.clear(); channelTabs.clear(); searchMemos.clear(); keptPages.clear()
+        searchAgain = null; shortFirst = null; channelShorts = emptyList(); shortsNext = emptyList()
+        feed.startOver(); rec.startOver()
+        discover = store.settings.value.homeStart == 1
+        newToYou = store.settings.value.homeStart == 2
+        stack.clear(); stack.add(homeRoot)
+        // the page may be the same one: built again all the same
+        reload.value++
     }
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */

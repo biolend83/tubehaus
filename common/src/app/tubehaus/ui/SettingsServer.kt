@@ -160,11 +160,11 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
                     TextButton(enabled = !busy && address.isNotBlank(), onClick = {
                         busy = true; error = null
                         job = app.scope.launch {
-                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app"), extra.trim()) { url, code ->
+                            // (another person picked in another window ends it)
+                            val e = try { app.sync.connectInBrowser(address, "TubeHaus " + tr("app"), extra.trim()) { url, code ->
                                 browser = url to code
                                 app.platform.openExternal(url)
-                            }
-                            busy = false; browser = null
+                            } } finally { busy = false; browser = null }
                             if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
                         }
                     }) { Text(tr("Sign in with the browser")) }
@@ -182,8 +182,7 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
             TextButton(enabled = !busy && address.isNotBlank(), onClick = {
                 busy = true; error = null
                 app.scope.launch {
-                    val e = app.sync.connect(address, user, pass, extra.trim())
-                    busy = false
+                    val e = try { app.sync.connect(address, user, pass, extra.trim()) } finally { busy = false }
                     if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
                 }
             }) { Text(if (busy) tr("Connecting…") else tr("Connect")) }

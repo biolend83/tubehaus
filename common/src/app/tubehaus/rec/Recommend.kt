@@ -323,6 +323,10 @@ class Feed(private val store: Store) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
     @Volatile var updated = 0L
         private set
+    @Volatile private var run = 0
+
+    /** another person's subscriptions from now on: the last full read isn't of theirs, nor is one still on its way */
+    fun startOver() { run++; updated = 0L }
 
     suspend fun channel(cid: String, maxAge: Long = 900): List<Video> {
         cache[cid]?.let { (t, v) -> if (now() - t < maxAge) return v }
@@ -334,13 +338,14 @@ class Feed(private val store: Store) {
     }
 
     suspend fun all(force: Boolean = false): List<Video> = withContext(Sys.IO) {
+        val mine = run
         val subs = store.lib.value.subs
         val gate = Semaphore(8)
         val lists = coroutineScope {
             subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900) } } }.awaitAll()
         }
         lives(subs.keys.toList(), gate)
-        updated = now()
+        if (run == mine) updated = now()
         Lengths.feedRead()
         withLive(lists.flatten().sortedByDescending { it.publishedAt }, subs.keys).map { v ->
             // the feed has no avatar; the subscription remembers one
@@ -446,6 +451,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
 
     // these gather and rank hundreds of videos: off the main thread, so a slow TV box stays responsive
     suspend fun home(n: Int = 60, skip: Set<String> = emptySet()): List<Video> = withContext(Dispatchers.Default) {
+        val mine = run
         val t = store.taste.value
         val lib = store.lib.value
         val cands = ArrayList<Cand>()
@@ -492,8 +498,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList())).distinct().take(4)
             cands += seeds.map { q -> async { pool("seed:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
         }
-        for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
-        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false, focused = focused).also { shown(it) }
+        // (one asked for the last person, from outside a page (Android Auto), counts for nobody after the switch)
+        if (run == mine) for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
+        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false, focused = focused).also { if (run == mine) shown(it) }
     }
 
     /** where Home's videos came from (subscriptions, related, a liked word...), for the 2.0 home's rows */
@@ -634,4 +641,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
     }
 
     fun clearCache() = pools.clear()
+
+    /** for another person: what was shown to the last one, and why, doesn't count for them */
+    fun startOver() { run++; pools.clear(); impressions.clear(); sources.clear() }
+    @Volatile private var run = 0
 }
