@@ -199,6 +199,8 @@ pub struct PlayerState {
     pub hdr: bool,
     pub drc: bool,
     pub audio_only: bool,
+    /// itags the server is not to choose (the web player always says 249 and 350, the thinnest Opus)
+    pub deny: Vec<i32>,
 }
 
 impl Default for PlayerState {
@@ -210,6 +212,7 @@ impl Default for PlayerState {
             hdr: false,
             drc: false,
             audio_only: false,
+            deny: vec![249, 350],
         }
     }
 }
@@ -237,6 +240,10 @@ struct Context { value: Vec<u8>, send: bool }
 #[derive(Clone, Debug, Default)]
 struct Buffered { start_ms: i64, end_ms: i64, first: i64, last: i64 }
 
+/// a segment cut off by an aborted request: what of it came, to go on from (request field 6)
+#[derive(Clone, Debug)]
+struct Partial { seg: Segment }
+
 /// one playback's protocol state
 pub struct Session {
     pub setup: Setup,
@@ -255,6 +262,7 @@ pub struct Session {
     last_seek: std::time::Instant,
     /// headers waiting for their MEDIA_END, by header id
     open: HashMap<u64, Segment>,
+    partial: Option<Partial>,
 }
 
 impl Session {
@@ -263,7 +271,7 @@ impl Session {
         Session {
             setup, rn: 1, cookie: None, contexts: BTreeMap::new(), buffered: BTreeMap::new(), inits: HashMap::new(),
             audio: Vec::new(), video: Vec::new(), policy: Policy::default(), bandwidth: 655_360,
-            started: now, last_seek: now, open: HashMap::new(),
+            started: now, last_seek: now, open: HashMap::new(), partial: None,
         }
     }
 
@@ -271,7 +279,16 @@ impl Session {
     pub fn seeked(&mut self) {
         self.buffered.clear();
         self.open.clear();
+        self.partial = None;
         self.last_seek = std::time::Instant::now();
+    }
+
+    /// the request was cut off (a seek, a lost connection): keep the segment it was in the middle of, so the next
+    /// request says how much of it came and the server sends only the rest (the HAR's rn12 → rn13: 98,304 bytes kept,
+    /// the answer's header carries 17 = 98304 and only the remaining 62,656 bytes)
+    pub fn aborted(&mut self) {
+        let open = std::mem::take(&mut self.open);
+        self.partial = open.into_values().filter(|s| !s.init && !s.data.is_empty()).min_by_key(|s| s.start_ms).map(|seg| Partial { seg });
     }
 
     /// the address of the next request
@@ -300,6 +317,7 @@ impl Session {
                 }
                 c.msg(2, |a| { a.int(1, 1); a.int(2, 2); a.int(6, 0); });
                 c.msg(2, |a| { a.int(1, 3); a.int(2, 2); a.int(6, 0); });
+                if !p.deny.is_empty() { c.msg(4, |d| for &i in &p.deny { d.int(1, i as i64) }); }
                 // the HDR modes this player takes: none, or both (as Chrome on an HDR-capable machine says)
                 c.int(5, if p.hdr { 3 } else { 0 });
             });
@@ -307,8 +325,10 @@ impl Session {
             s.int(40, if p.audio_only { 1 } else { 3 });
             s.bool(46, p.drc);
         });
-        // formats already started (2) and what of them is buffered (3)
-        for id in self.buffered.keys() { w.msg(2, |f| id.write(f)); }
+        // formats already started (2: their init came) and what of them is buffered (3)
+        let mut started: Vec<&FormatId> = self.inits.keys().collect();
+        started.sort();
+        for id in started { w.msg(2, |f| id.write(f)); }
         for (id, b) in &self.buffered {
             w.msg(3, |r| {
                 r.msg(1, |f| id.write(f));
@@ -319,6 +339,14 @@ impl Session {
             });
         }
         w.bytes(5, &self.setup.ustreamer);
+        if let Some(Partial { seg }) = &self.partial {
+            w.msg(6, |r| {
+                r.msg(1, |f| seg.id.write(f));
+                r.int(3, seg.number);
+                r.msg(4, |t| { t.int(1, seg.start_ms); t.int(2, seg.duration_ms); t.int(3, 1000); });
+                r.int(5, seg.data.len() as i64);
+            });
+        }
         for id in &self.audio { w.msg(16, |f| id.write(f)); }
         if !p.audio_only { for id in &self.video { w.msg(17, |f| id.write(f)); } }
         w.msg(19, |c| {
@@ -367,7 +395,7 @@ impl Session {
                         lmt: get(&f, 4).map_or(0, |v| v.int() as u64),
                         xtags: get(&f, 5).map(|v| v.str()).unwrap_or_default(),
                     });
-                    let seg = Segment {
+                    let mut seg = Segment {
                         id,
                         init: get(&f, 8).is_some_and(|v| v.int() != 0),
                         number: get(&f, 9).map_or(0, |v| v.int()),
@@ -375,6 +403,14 @@ impl Session {
                         duration_ms: get(&f, 12).map_or(0, |v| v.int()),
                         data: Vec::with_capacity(get(&f, 14).map_or(0, |v| v.int().clamp(0, 64 << 20) as usize)),
                     };
+                    // the rest of a cut-off segment: what came before goes first
+                    let offset = get(&f, 17).map_or(0, |v| v.int());
+                    if offset > 0 {
+                        match self.partial.take() {
+                            Some(Partial { seg: old }) if old.id == seg.id && old.number == seg.number && old.data.len() as i64 == offset => seg.data = old.data,
+                            other => self.partial = other,
+                        }
+                    }
                     self.open.insert(get(&f, 1).map_or(0, |v| v.int() as u64), seg);
                 }
                 part::MEDIA => {
@@ -431,6 +467,8 @@ impl Session {
                 _ => {}
             }
         }
+        // a whole answer: the cut-off segment is either finished or no longer wanted
+        if media_bytes > 0 { self.partial = None; }
         // an answer with media and no new policy: no backoff left over from the one before
         if !policy_seen { self.policy.backoff_ms = 0; }
         if media_bytes > 64 << 10 && took_ms > 0 {
@@ -452,9 +490,24 @@ impl Session {
         }
     }
 
-    /// how far ahead of [position_ms] everything is buffered (the shortest of the formats)
+    /// how far ahead of [position_ms] sound and picture are buffered; when the server switched quality the newest
+    /// format of a kind counts (the one reaching furthest)
+    pub fn ahead(&self, position_ms: i64) -> (i64, i64) {
+        let mut a = None::<i64>;
+        let mut v = None::<i64>;
+        for (id, b) in &self.buffered {
+            let audio = self.inits.get(id).map_or(false, |i| i.mime.starts_with("audio"));
+            let slot = if audio { &mut a } else { &mut v };
+            *slot = Some(slot.map_or(b.end_ms, |x| x.max(b.end_ms)));
+        }
+        let left = |x: Option<i64>| x.map(|e| (e - position_ms).max(0));
+        (left(a).unwrap_or(0), left(v).unwrap_or(i64::MAX))
+    }
+
+    /// the shorter of the two
     pub fn ahead_ms(&self, position_ms: i64) -> i64 {
-        self.buffered.values().map(|b| b.end_ms - position_ms).min().unwrap_or(0).max(0)
+        let (a, v) = self.ahead(position_ms);
+        a.min(v)
     }
 
     /// whether everything up to the end has come
@@ -462,13 +515,18 @@ impl Session {
         !self.buffered.is_empty() && self.buffered.iter().all(|(id, b)| self.inits.get(id).is_some_and(|i| i.end_segment > 0 && b.last >= i.end_segment))
     }
 
-    /// how long to wait before the next request: the backoff if there is one, else until the buffer drops a
-    /// segment's length under the server's target (as the web player does: ~every 5 s while playing)
+    /// how long to wait (at normal speed) before the next request: the backoff if there is one, and until what is
+    /// buffered ahead drops under the server's target (policy 1 for sound, 2 for picture). Every one of the web
+    /// player's 22 requests in the HAR went out the moment that happened (rn21: 24,370 ms ahead, target 24,477);
+    /// policy 3 (60 s) is the most it may stay quiet. Unlike the web player this doesn't ask again right after
+    /// media came: that request is always answered "nothing yet, back off 2 s", so it only costs a round trip.
     pub fn wait_ms(&self, position_ms: i64) -> i64 {
-        let target = self.policy.audio_readahead_ms.max(self.policy.video_readahead_ms).max(10_000);
-        let ahead = self.ahead_ms(position_ms);
-        let fill = if ahead + 5_000 < target { 0 } else { (ahead + 5_000 - target).min(self.policy.max_gap_ms.max(10_000)) };
-        self.policy.backoff_ms.max(fill)
+        if self.buffered.is_empty() { return self.policy.backoff_ms; }
+        let (a, v) = self.ahead(position_ms);
+        let at = |t: i64| if t > 0 { t } else { 15_000 };
+        let fill = (a - at(self.policy.audio_readahead_ms)).min(v.saturating_sub(at(self.policy.video_readahead_ms))).max(0);
+        let most = if self.policy.max_gap_ms > 0 { self.policy.max_gap_ms } else { 60_000 };
+        self.policy.backoff_ms.max(fill.min(most))
     }
 }
 
@@ -555,4 +613,79 @@ mod tests {
         s.answer(&ump(part::NEXT_REQUEST_POLICY, &pol.0), 10);
         assert_eq!(s.wait_ms(0), 2000);
     }
+
+    fn init_part(itag: i64, mime: &str) -> Vec<u8> {
+        let mut fid = W::default();
+        fid.int(1, itag); fid.int(2, 1);
+        let mut init = W::default();
+        init.bytes(2, &fid.0); init.int(4, 600); init.str(5, mime);
+        ump(part::FORMAT_INITIALIZATION_METADATA, &init.0)
+    }
+
+    fn segment(hid: i64, itag: i64, n: i64, start: i64, dur: i64, offset: i64, data: &[u8], end: bool) -> Vec<u8> {
+        let mut fid = W::default();
+        fid.int(1, itag); fid.int(2, 1);
+        let mut h = W::default();
+        h.int(1, hid); h.int(3, itag); h.int(9, n); h.int(11, start); h.int(12, dur); h.bytes(13, &fid.0);
+        if offset > 0 { h.int(17, offset); }
+        let mut out = ump(part::MEDIA_HEADER, &h.0);
+        let mut m = vec![hid as u8];
+        m.extend_from_slice(data);
+        out.extend(ump(part::MEDIA, &m));
+        if end { out.extend(ump(part::MEDIA_END, &[hid as u8])); }
+        out
+    }
+
+    #[test]
+    fn asks_when_ahead_drops_under_the_target() {
+        // the HAR's rn20 → rn21: sound to 40,001 ms, picture to 28,762 ms, target 24,477
+        let mut s = Session::new(Setup::default());
+        let mut body = init_part(251, "audio/webm");
+        body.extend(init_part(399, "video/mp4"));
+        for n in 1..=4 { body.extend(segment(n, 251, n, (n - 1) * 10_000, 10_000, 0, &[1], true)); }
+        for n in 1..=6 { body.extend(segment(10 + n, 399, n, (n - 1) * 4_793, 4_793, 0, &[1], true)); }
+        let mut pol = W::default();
+        pol.int(1, 24_477); pol.int(2, 24_477); pol.int(3, 60_000);
+        body.extend(ump(part::NEXT_REQUEST_POLICY, &pol.0));
+        s.answer(&body, 100);
+        assert_eq!(s.ahead(4_000), (36_000, 24_758));
+        assert_eq!(s.wait_ms(4_000), 281);      // picture runs under first
+        assert_eq!(s.wait_ms(4_400), 0);
+        // both formats said started (field 2), sorted
+        let req = s.request(&PlayerState::default());
+        let f = fields(&req);
+        let started: Vec<i64> = f.iter().filter(|(k, _)| *k == 2).map(|(_, v)| get(&fields(v.bytes()), 1).unwrap().int()).collect();
+        assert_eq!(started, vec![251, 399]);
+        assert!(get(&f, 6).is_none());
+    }
+
+    #[test]
+    fn goes_on_from_a_cut_off_segment() {
+        let mut s = Session::new(Setup::default());
+        let mut body = init_part(251, "audio/webm");
+        body.extend(segment(0, 251, 1, 0, 10_001, 0, &[7; 5], false));   // cut off after 5 bytes
+        s.answer(&body, 10);
+        s.aborted();
+        let req = s.request(&PlayerState::default());
+        let f = fields(&req);
+        let six = fields(get(&f, 6).expect("field 6").bytes());
+        assert_eq!((get(&six, 3).unwrap().int(), get(&six, 5).unwrap().int()), (1, 5));
+        let t = fields(get(&six, 4).unwrap().bytes());
+        assert_eq!((get(&t, 1).unwrap().int(), get(&t, 2).unwrap().int(), get(&t, 3).unwrap().int()), (0, 10_001, 1000));
+        // the server sends the rest with 17 = what came; the segment comes out whole
+        let ev = s.answer(&segment(0, 251, 1, 0, 10_001, 5, &[8; 3], true), 10);
+        assert!(matches!(&ev[0], Event::Segment(g) if g.data == [7, 7, 7, 7, 7, 8, 8, 8]));
+        assert!(get(&fields(&s.request(&PlayerState::default())), 6).is_none());
+    }
+
+    #[test]
+    fn says_the_denied_itags() {
+        let mut s = Session::new(Setup::default());
+        let req = s.request(&PlayerState::default());
+        let f = fields(&req);
+        let caps = fields(get(&fields(get(&f, 1).unwrap().bytes()), 38).unwrap().bytes());
+        let deny: Vec<i64> = fields(get(&caps, 4).unwrap().bytes()).iter().map(|(_, v)| v.int()).collect();
+        assert_eq!(deny, vec![249, 350]);
+    }
+
 }
