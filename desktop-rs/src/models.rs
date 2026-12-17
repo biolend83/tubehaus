@@ -326,8 +326,9 @@ pub struct Meta {
     pub author: String,
     pub author_id: String,
     pub len: i64,
-    pub published: String,
-    pub views: String,
+    /// epoch seconds
+    pub published: i64,
+    pub views: i64,
     pub live: bool,
     pub at: i64,
 }
@@ -336,7 +337,7 @@ impl Meta {
     pub fn video(&self) -> Video {
         Video {
             id: self.id.clone(), title: self.title.clone(), author: self.author.clone(), channel_id: self.author_id.clone(),
-            length_sec: self.len, views_text: self.views.clone(), published_text: self.published.clone(), live: self.live,
+            length_sec: self.len, views: self.views, published_at: self.published, live: self.live,
             ..Default::default()
         }
     }

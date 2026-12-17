@@ -10,7 +10,7 @@ plugins {
 val c = "../common/src/app/tubehaus"
 val j = "../common/jvm/app/tubehaus/engine"
 val shared by tasks.registering(Sync::class) {
-    from("$c/ui") { include("Strings.kt") }
+    from("$c/ui") { include("Strings.kt", "Format.kt") }
     from(j) { include("YouTube.kt", "JsRuntime.kt", "RssState.kt") }
     // @Synchronized is only the JVM's: on Native it goes (it guards only a count of failures)
     filesMatching("RssState.kt") { filter { it.replace("@Synchronized ", "") } }

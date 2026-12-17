@@ -117,6 +117,9 @@ private suspend fun call(m: String, a: JsonObject): String {
         "resolve" -> enc(YouTube.resolve(need("url"))?.let { listOf(it.first, it.second) })
         "feed" -> enc(YouTube.feed(need("channelId")))
         "tr" -> enc(tr(need("s")))
+        // the app's own short forms: "3.2M", "3 days ago" (ui/Format.kt)
+        "compact" -> enc(app.tubehaus.ui.compact(need("n").toLong()))
+        "ago" -> enc(app.tubehaus.ui.ago(need("epoch").toLong()))
         "setLang" -> { L.lang = need("lang"); "true" }
         "diag" -> enc(Diag.text())
         // a plain GET, to see the way out (a proxy) works

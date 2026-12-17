@@ -88,7 +88,14 @@ impl Ui {
     pub fn video_item(&self, v: &Video) -> VideoItem {
         let mut details = Vec::new();
         if !v.views_text.is_empty() { details.push(v.views_text.clone()); }
+        else if v.views > 0 {
+            let n = engine::call_raw("compact", json!({ "n": v.views.to_string() })).ok().and_then(|x| x.as_str().map(String::from)).unwrap_or_default();
+            details.push(trs("{n} views").replace("{n}", &n));
+        }
         if !v.published_text.is_empty() { details.push(v.published_text.clone()); }
+        else if v.published_at > 0 {
+            if let Some(a) = engine::call_raw("ago", json!({ "epoch": v.published_at.to_string() })).ok().and_then(|x| x.as_str().map(String::from)) { details.push(a); }
+        }
         VideoItem {
             kind: if v.short { "short" } else { "video" }.into(),
             id: v.id.clone().into(),
