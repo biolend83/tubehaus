@@ -78,6 +78,8 @@ export default {
  "시작하기": "Empezar",
  "이 서버의 설정을 바꿀 때 물어봐요 (8자 이상)": "Se pide al cambiar los ajustes de este servidor (8+ caracteres)",
  "비워 두면 이 서버를 열 수 있는 사람은 누구나 설정을 바꿀 수 있어요": "Si queda vacía, cualquiera que pueda abrir este servidor puede cambiar sus ajustes",
+ "공개 서버에는 설정 비밀번호가 필요해요": "Un servidor público necesita una contraseña de ajustes",
+ "비워 두면 HT_ADMIN_TOKEN으로 설정을 열 수 있어요": "Si lo dejas vacío, HT_ADMIN_TOKEN abre los ajustes",
  "(.env에서 정해져 있어요)": "(fijado en .env)",
  "이 서버를 쓰는 모든 사람에게 적용돼요. 저장하면 바로 바뀌어요.": "Se aplica a todos en este servidor. Al guardar cambia al instante.",
  "누가 쓰나요": "Quién lo usa",

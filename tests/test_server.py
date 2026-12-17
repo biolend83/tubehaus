@@ -2919,6 +2919,9 @@ class ServerSettings(unittest.TestCase):
         self.env = {k: os.environ.get(k) for k in ts.SETTING_KEYS + ("TUBEHAUS_AUTH",)}
         for k in self.env:
             os.environ.pop(k, None)
+        # HT_ADMIN_TOKEN would open a public server without a password: not set here, whatever the shell has
+        self.addCleanup(setattr, ts, "ADMIN_TOKEN", ts.ADMIN_TOKEN)
+        ts.ADMIN_TOKEN = ""
         for p in (ts.CONFIG, ts.USERS, ts.YTLIB, ts.SHORTS, ts.SETUP_CODE_FILE):
             if os.path.exists(p):
                 os.remove(p)
@@ -3011,10 +3014,90 @@ class ServerSettings(unittest.TestCase):
         self.assertEqual(ts.settings_access(None, "nope", "1.1.1.1"), "wrong")
         self.assertEqual(ts.settings_access(None, "settings pass", "1.1.1.1"), "ok")
         # a public server never opens its settings without one
-        ts.settings_save({"admin_password": "", "values": {"HT_PUBLIC_MODE": True}})
+        ts.settings_save({"values": {"HT_PUBLIC_MODE": True}})
         self.assertTrue(ts.PUBLIC_MODE)
         self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
 
+    def public(self, b):
+        """settings_save, and whether it was refused for the missing settings password"""
+        st, d = ts.settings_save(b)
+        if st == 400:
+            self.assertEqual(d["error"], "A public server needs a settings password")
+        return st
+
+    def test_a_public_server_without_accounts_needs_a_settings_password(self):
+        # #551: saved public without one, the page asks for a password that never existed
+        ts.settings_save({"values": {"HT_MAX_HEIGHT": "720"}})
+        with open(ts.CONFIG, encoding="utf-8") as fh:
+            before = fh.read()
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertEqual(ts.settings_save({"admin_password": "short", "values": {"HT_PUBLIC_MODE": True}})[0], 400)
+        with open(ts.CONFIG, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), before)                 # the old settings stay
+        self.assertFalse(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "ok")
+        # with one it's public, and the password opens the settings
+        self.assertEqual(self.public({"admin_password": "settings pass", "values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertTrue(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
+        self.assertEqual(ts.settings_access(None, "settings pass", "1.1.1.1"), "ok")
+        self.assertEqual(self.public({"values": {"HT_MAX_HEIGHT": "480"}}), 200)       # kept when not sent
+        # and it can't be taken away while the server is public
+        self.assertEqual(self.public({"admin_password": "", "values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertEqual(ts.settings_access(None, "settings pass", "1.1.1.1"), "ok")
+        self.assertEqual(self.public({"admin_password": "", "values": {"HT_PUBLIC_MODE": False}}), 200)
+        self.assertFalse(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "ok")
+
+    def test_the_environment_decides_whether_the_server_is_public(self):
+        os.environ["HT_PUBLIC_MODE"] = "1"
+        ts.apply_settings()
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": False, "HT_MAX_HEIGHT": "480"}}), 400)
+        self.assertFalse(os.path.exists(ts.CONFIG))
+        # the way back in from #551: public in config.json, HT_PUBLIC_MODE=0 in the environment
+        ts._cfg_save({"HT_PUBLIC_MODE": "1"})
+        os.environ["HT_PUBLIC_MODE"] = "0"
+        ts.apply_settings()
+        self.assertEqual(self.public({"values": {"HT_MAX_HEIGHT": "480"}}), 200)
+        # TUBEHAUS_AUTH=none keeps accounts off, whatever config.json says
+        os.environ["HT_PUBLIC_MODE"] = "1"
+        os.environ["TUBEHAUS_AUTH"] = "none"
+        ts._cfg_save({"HT_ACCOUNTS": "1"})
+        ts.apply_settings()
+        self.assertEqual(self.public({"values": {"HT_MAX_HEIGHT": "720"}}), 400)
+
+    def test_with_accounts_a_public_server_needs_no_settings_password(self):
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertEqual(self.public({"values": {"HT_ACCOUNTS": True, "HT_PUBLIC_MODE": True},
+                                      "owner": {"username": "dad", "password": "another secret"}}), 200)
+        self.assertTrue(ts.ACCOUNTS and ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access("dad", None, "1.1.1.1"), "ok")
+        os.environ["TUBEHAUS_AUTH"] = "accounts"
+        ts.apply_settings()
+        self.assertEqual(self.public({"values": {"HT_ACCOUNTS": False, "HT_MAX_HEIGHT": "480"}}), 200)
+
+    def test_the_admin_token_opens_a_public_server_without_a_password(self):
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertFalse(ts.settings_view()["admin_token"])
+        ts.ADMIN_TOKEN = "a long admin token"
+        self.assertTrue(ts.settings_view()["admin_token"])     # the page says the token opens it, not that it needs one
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertTrue(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
+        self.assertEqual(ts.settings_access(None, "a long admin token", "1.1.1.1"), "ok")
+
+
+    def test_only_a_token_that_can_open_the_settings_counts(self):
+        # the page sends at most 200 characters: a longer token never opens them, so it doesn't count
+        self.addCleanup(setattr, ts, "ADMIN_TOKEN", ts.ADMIN_TOKEN)
+        ts.ADMIN_TOKEN = "t" * 201
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertFalse(ts.settings_view()["admin_token"])
+        # one with letters beyond ASCII opens them
+        ts.ADMIN_TOKEN = "schlüssel-für-alles"
+        self.assertEqual(self.public({"values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertEqual(ts.settings_access(None, "schlüssel-für-alles", "1.1.1.2"), "ok")
+        self.assertEqual(ts.settings_access(None, "schlüssel", "1.1.1.2"), "password")
     def test_tubehaus_auth_shows_as_the_accounts_setting(self):
         # Docker sets TUBEHAUS_AUTH, not HT_ACCOUNTS: the page has to show accounts as on (and fixed),
         # or it hides everything that belongs to them
