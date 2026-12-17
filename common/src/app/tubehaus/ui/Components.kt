@@ -181,6 +181,28 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
 fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties { canFocus = false } else this
 
 /**
+ * A text field on a TV: Down and Up go on to what is below or above it once the keyboard is closed (#531). Compose
+ * does that by itself only for a remote that says it is a D-pad, and not every TV's does (an IR remote can come as a
+ * keyboard or a virtual device): with those the field kept the keys for its cursor, and the remote couldn't get out.
+ * Phones and computers keep the keys as they were.
+ */
+@Composable
+fun Modifier.tvField(): Modifier {
+    if (!LocalPlatform.current.tv) return this
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    return onPreviewKeyEvent { e ->
+        e.type == KeyEventType.KeyDown && when (e.key) {
+            Key.DirectionDown -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+            Key.DirectionUp -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+            else -> false
+        }
+    }
+}
+
+/** the keyboard's Next: the field below, also on a TV */
+val NextField = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next)
+
+/**
  * Back closes this first while [enabled] (a panel, the lyrics...), then goes back as usual. Hooks
  * stack: the newest one gets Back first, and one that is off lets it through, so a panel left open
  * on a page that is no longer in front never swallows a press.

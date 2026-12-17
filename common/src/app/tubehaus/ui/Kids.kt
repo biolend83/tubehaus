@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.tubehaus.engine.Sys
@@ -98,7 +99,7 @@ fun KidsLock(app: AppState) {
             else tr("Today: {t}").replace("{t}", minutesText(today))),
     ) {
         OutlinedTextField(
-            pin, { pin = it.filter(Char::isDigit).take(8); wrong = false }, singleLine = true,
+            pin, { pin = it.filter(Char::isDigit).take(8); wrong = false }, Modifier.tvField(), singleLine = true,
             label = { Text(tr("PIN")) }, isError = wrong,
             supportingText = if (wrong) ({ Text(tr("Wrong PIN")) }) else null,
             visualTransformation = PasswordVisualTransformation(),
@@ -149,9 +150,9 @@ fun KidsSetupDialog(app: AppState, close: () -> Unit) {
                     for (m in listOf(0, 30, 60, 90, 120)) FilterChip(minutes == m, { minutes = m },
                         { Text(if (m == 0) tr("No limit") else minutesText(m.toLong())) })
                 }
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, singleLine = true, label = { Text(tr("PIN (4 to 8 digits)")) },
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                OutlinedTextField(again, { again = it.filter(Char::isDigit).take(8) }, singleLine = true, label = { Text(tr("PIN again")) },
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, Modifier.tvField(), singleLine = true, label = { Text(tr("PIN (4 to 8 digits)")) },
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next))
+                OutlinedTextField(again, { again = it.filter(Char::isDigit).take(8) }, Modifier.tvField(), singleLine = true, label = { Text(tr("PIN again")) },
                     isError = again.isNotEmpty() && again != pin,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             }

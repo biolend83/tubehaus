@@ -252,7 +252,8 @@ class DownloadFolderTest {
         assertEquals(File(mine, "$c (2).mp4").absolutePath, export(c))
         File(mine, "$c.mp4").renameTo(File(mine, "own.mp4")); File(mine, "$c (2).mp4").renameTo(File(mine, "$c.mp4"))
         assertEquals("no second copy", File(mine, "$c.mp4").absolutePath, export(c))
-        File(mine, "own.mp4").renameTo(File(mine, "$c.mp4"))
+        // (Windows' rename doesn't write over a file: the copy goes first)
+        File(mine, "$c.mp4").delete(); File(mine, "own.mp4").renameTo(File(mine, "$c.mp4"))
         assertEquals("the user's own", File(mine, "$c.mp4").readText())
         assertEquals(text, app.played())
     }

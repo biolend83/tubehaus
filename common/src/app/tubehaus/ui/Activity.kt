@@ -231,14 +231,15 @@ fun AppState.bellShown(): Boolean {
 @Composable
 fun NotifBell(app: AppState) {
     val set by app.store.settings.state.collectAsState()
+    val person = app.store.people.state.collectAsState().value.current
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(person) {
         delay(8000)
         if (app.feed.cached().isEmpty()) runCatching { app.feed.all() }
         while (true) { tick++; delay(180_000) }
     }
     val seen = remember(set.notifSeen) { app.notifSeen() }
-    val n = remember(tick, seen) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
+    val n = remember(tick, seen, person) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
     Box {
         IconButton(onClick = { app.go(Screen.Notifications) }) {
             Icon(if (n > 0) Sym.Notifications.fill else Sym.Notifications.outline, tr("Notifications"))
@@ -278,8 +279,11 @@ fun NotificationsScreen(app: AppState) {
             .onFailure { failed = items.isEmpty() }
         loading = false
     }
-    // whatever was on the page when it is left is read now
-    DisposableEffect(Unit) { onDispose { app.store.settings.update { it.copy(notifSeen = nowSec()) } } }
+    // whatever was on the page when it is left is read now (left for another person: theirs isn't)
+    DisposableEffect(Unit) {
+        val person = app.store.people.value.current
+        onDispose { if (app.store.people.value.current == person) app.store.settings.update { it.copy(notifSeen = nowSec()) } }
+    }
     var read by remember { mutableStateOf(false) }
     val (fresh, older) = items.partition { !read && it.publishedAt > seen }
     val c = MaterialTheme.colorScheme

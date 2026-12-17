@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 
 /** a video's conversations with the AI, kept while the app runs: going back to the transcript and returning keeps it */
 private val talks = HashMap<String, MutableList<AiAssist.Turn>>()
+/** another person uses the app now: what was asked stays with the one who asked */
+internal fun forgetTalks() = talks.clear()
 
 /**
  * Ask AI (#314): questions about the video, answered by the user's own AI from the transcript ([lines]).
@@ -89,7 +91,7 @@ fun AiPanel(app: AppState, videoId: String, title: String, lines: List<Vtt.Line>
             if (busy) item { Busy(Modifier.fillMaxWidth().padding(16.dp)) }
         }
         OutlinedTextField(
-            q, { q = it.take(2000) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            q, { q = it.take(2000) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).tvField(),
             singleLine = true, shape = Round(24.dp), enabled = !busy,
             placeholder = { Text(tr("Ask about this video")) },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),

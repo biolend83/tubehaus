@@ -124,12 +124,19 @@ fun SettingsScreen(app: AppState) {
 @Composable
 private fun TvSettingsScreen(app: AppState) {
     var q by remember { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Narrow {
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
-                q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).tvField(),
                 singleLine = true, shape = Round(26.dp),
                 placeholder = { Text(tr("Search settings...")) },
+                // Done: on into what it found (#531)
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
+                    defaultKeyboardAction(androidx.compose.ui.text.input.ImeAction.Done)
+                    focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+                }),
                 leadingIcon = { Icon(Sym.Search.outline, null) },
                 trailingIcon = if (q.isNotEmpty()) ({ IconButton(onClick = { q = "" }) { Icon(Sym.Close.fill, tr("Clear")) } }) else null,
             )
@@ -591,7 +598,7 @@ private fun SettingsRows(
                     text = t.filter(Char::isDigit).take(5)
                     val mb = (text.toIntOrNull() ?: 0).let { if (it == 0) 0 else it.coerceIn(16, 16384) }
                     set { it.copy(bufferMb = mb) }
-                }, Modifier.width(140.dp).padding(top = 8.dp), singleLine = true, suffix = { Text("MB") })
+                }, Modifier.width(140.dp).padding(top = 8.dp).tvField(), singleLine = true, suffix = { Text("MB") })
             }
         }
         if (app.platform.player.canLightPicture) r.row("player", tr("Lower processor use") + " cpu gpu lag slow old") {
@@ -601,6 +608,11 @@ private fun SettingsRows(
             // the desktop: which speaker or headphones (#46)
             val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
             Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
+        }
+        // with the player's other rows: a "player" row among another category's would make "Player & playback" a second
+        // time, and the menu jumped to that one (#526)
+        if (app.platform.player.canSound) r.row("player", tr("Loudness matching") + " volume loudness normalize") {
+            Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
         }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player
@@ -642,9 +654,6 @@ private fun SettingsRows(
         }
         // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {
-            r.row("player", tr("Loudness matching") + " volume loudness normalize") {
-                Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
-            }
             r.row("music", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {
                 SItem(tr("Equalizer & effects"), tr("Presets and a 10-band equalizer, stereo width, balance, night mode")) { app.playback.soundOpen = true }
             }
@@ -693,7 +702,7 @@ private fun SettingsRows(
                 OutlinedTextField(text, { t ->
                     text = t.take(2000)
                     set { it.copy(blockWords = text.split(',').map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
-                }, Modifier.fillMaxWidth().padding(top = 8.dp))
+                }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField())
             }
         }
         r.row("focus", tr("Hide AI-made channels") + " ai slop aislist generated filter") {
@@ -795,12 +804,12 @@ private fun SettingsRows(
                 Text(tr("AI assistant"), style = MaterialTheme.typography.bodyLarge)
                 Text(tr("Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField(),
                     singleLine = true, label = { Text(tr("Address")) }, placeholder = { Text("https://api.openai.com/v1") })
-                OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField(),
                     singleLine = true, label = { Text(tr("API key (if it needs one)")) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField(),
                     singleLine = true, label = { Text(tr("Model")) }, placeholder = { Text("gpt-4o-mini, gemini-2.5-flash, llama3.2…") })
             }
         }
@@ -971,7 +980,7 @@ private fun SettingsRows(
                 text = {
                     Column {
                         Text(tr("Two letters, like US, KR, DE. Empty means this device's region."), style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(code, { code = it.filter(Char::isLetter).take(2).uppercase() }, singleLine = true)
+                        OutlinedTextField(code, { code = it.filter(Char::isLetter).take(2).uppercase() }, Modifier.tvField(), singleLine = true)
                     }
                 },
                 confirmButton = { TextButton(onClick = { set { it.copy(region = code) }; app.rec.clearCache(); dialog = null }) { Text(tr("Save")) } },

@@ -118,7 +118,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { if (draft.isNotBlank()) query = draft.trim() }),
                 trailingIcon = { IconButton(onClick = { if (draft.isNotBlank()) query = draft.trim() }) { Icon(Sym.Search.outline, tr("Search")) } },
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp).tvField(),
             )
         } else if (tabs.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             val open = if (tab == null) 0 else tabs.indexOfFirst { it.params == tab }.coerceAtLeast(0)

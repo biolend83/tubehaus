@@ -659,7 +659,7 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
         text = {
             Column {
                 OutlinedTextField(text, { text = it; note = "" }, singleLine = true, enabled = !busy,
-                    placeholder = { Text("music.youtube.com/playlist?list=...") }, modifier = Modifier.fillMaxWidth())
+                    placeholder = { Text("music.youtube.com/playlist?list=...") }, modifier = Modifier.fillMaxWidth().tvField())
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
                 if (note.isNotEmpty()) Text(note, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)

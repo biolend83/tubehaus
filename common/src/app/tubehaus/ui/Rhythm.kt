@@ -40,8 +40,11 @@ object Rhythm {
         // the hour: three hours that have at least half of them
         val byHour = IntArray(24)
         for (x in local) byHour[((x.mod(86400L)) / 3600).toInt()]++
-        val best = (0 until 24).maxByOrNull { h -> byHour[(h + 23) % 24] + byHour[h] + byHour[(h + 1) % 24] }!!
-        if ((byHour[(best + 23) % 24] + byHour[best] + byHour[(best + 1) % 24]) * 2 >= t.size)
+        val window = { h: Int -> byHour[(h + 23) % 24] + byHour[h] + byHour[(h + 1) % 24] }
+        // windows that hold the same uploads: the one whose own hour has the most (all of them at 18:xx: the windows
+        // round 17, 18 and 19 hold the same, and 18 is the one; before, the first of them, 17, an hour early)
+        val best = (0 until 24).maxWithOrNull(compareBy<Int>({ window(it) }, { byHour[it] }))!!
+        if (window(best) * 2 >= t.size)
             parts += tr(if (parts.isEmpty()) "Usually uploads around {t}" else "around {t}").replace("{t}", "${best.toString().padStart(2, '0')}:00")
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }

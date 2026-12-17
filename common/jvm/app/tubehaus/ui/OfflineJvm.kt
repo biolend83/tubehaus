@@ -433,7 +433,7 @@ class Offline(private val app: AppState) {
                     if (renewed++ >= 3) error("HTTP $code")
                     // the very same file: dubs and the steady-volume sound share an itag, and their bytes carried on in
                     // the middle of another's left the sound crackling (Discord)
-                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { same(it, f) }?.url } ?: error("HTTP $code")
+                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { it.sameFile(f) }?.url } ?: error("HTTP $code")
                     continue
                 }
                 var got = 0L
@@ -460,9 +460,6 @@ class Offline(private val app: AppState) {
         if (!part.renameTo(out)) { out.delete(); part.renameTo(out) }
         return have
     }
-
-    private fun same(a: Format, b: Format) = a.itag == b.itag && a.audioTrack == b.audioTrack && a.drc == b.drc && a.xtags == b.xtags &&
-        (a.contentLength <= 0 || b.contentLength <= 0 || a.contentLength == b.contentLength)
 
     private fun saved(f: Format, size: Long, name: String) = SavedFile(
         itag = f.itag, mime = f.mime, codecs = f.codecs, width = f.width, height = f.height, fps = f.fps, bitrate = f.bitrate,
