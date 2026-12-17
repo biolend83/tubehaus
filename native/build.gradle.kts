@@ -12,8 +12,8 @@ val j = "../common/jvm/app/tubehaus/engine"
 val shared by tasks.registering(Sync::class) {
     from("$c/ui") { include("Strings.kt") }
     from(j) { include("YouTube.kt", "JsRuntime.kt", "RssState.kt") }
-    // plain @Synchronized means the JVM's; spelled out it is the common one (a no-op on Native: only a count of failures)
-    filesMatching("RssState.kt") { filter { it.replace("@Synchronized ", "@kotlin.jvm.Synchronized ") } }
+    // @Synchronized is only the JVM's: on Native it goes (it guards only a count of failures)
+    filesMatching("RssState.kt") { filter { it.replace("@Synchronized ", "") } }
     into(layout.buildDirectory.dir("shared"))
 }
 
