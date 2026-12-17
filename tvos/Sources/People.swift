@@ -29,7 +29,14 @@ enum People {
     static func id(_ entry: String) -> String { entry.isEmpty ? "" : String(entry.prefix { $0 != ":" }) }
 
     static func name(_ entry: String) -> String {
-        if entry.isEmpty { return list.firstName.isEmpty ? "First person" : list.firstName }
+        if entry.isEmpty {
+            // the first person's name is asked for when someone is added (and easily skipped there), or set in
+            // Settings → Your name; until then their TubeHaus server login (before any "@") says who they are
+            // better than "First person"
+            if !list.firstName.isEmpty { return list.firstName }
+            let login = (UserDefaults.standard.string(forKey: "serverUser") ?? "").prefix { $0 != "@" }
+            return login.isEmpty ? "First person" : String(login)
+        }
         guard let i = entry.firstIndex(of: ":") else { return entry }
         return String(entry[entry.index(after: i)...])
     }
@@ -44,6 +51,24 @@ enum People {
         l.names.append("\(id):\(name.replacingOccurrences(of: ":", with: ""))")
         list = l
         return id
+    }
+
+    /// a name as it's kept: no ":" (it separates the id in `names`), no spaces around it, at most 30 characters
+    static func cleanName(_ name: String) -> String {
+        String(name.replacingOccurrences(of: ":", with: "").trimmingCharacters(in: .whitespaces).prefix(30))
+    }
+
+    /// someone's name on this TV changes (their library and server login stay as they are)
+    static func rename(_ id: String, _ name: String) {
+        let n = cleanName(name)
+        guard !n.isEmpty else { return }
+        var l = list
+        if id.isEmpty {
+            l.firstName = n
+        } else if let i = l.names.firstIndex(where: { Self.id($0) == id }) {
+            l.names[i] = "\(id):\(n)"
+        }
+        list = l
     }
 
     /// someone else leaves: their things on this TV are deleted (never the one using it now)
@@ -228,6 +253,32 @@ struct AddPerson: View {
                     People.switchTo(id)
                     dismiss()
                     done()
+                }
+                TextButton("Cancel") { dismiss() }
+            }
+        }
+        .padding(80)
+    }
+}
+
+/// a new name for the person using the TV
+struct RenamePerson: View {
+    /// the name they set; empty for a first person who hasn't, whose name now comes from their server login
+    /// (shown as the hint), so saving it as it is doesn't fix that name in place
+    @State private var name = People.current.isEmpty ? People.list.firstName : Self.shown
+    private static var shown: String { People.name(People.everyone.first { People.id($0) == People.current } ?? "") }
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            Text("Your name").font(Fonts.titleLarge)
+            Text("As it's shown in “Who's watching?” on this TV.")
+                .font(Fonts.bodySmall).foregroundStyle(Theme.sub).frame(maxWidth: 1100, alignment: .leading)
+            TextField(Self.shown, text: $name).font(Fonts.bodyLarge).frame(width: 800).firstFocus()
+            HStack(spacing: 24) {
+                FilledButton("Save", enabled: !People.cleanName(name).isEmpty) {
+                    People.rename(People.current, name)
+                    dismiss()
                 }
                 TextButton("Cancel") { dismiss() }
             }

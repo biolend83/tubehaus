@@ -671,7 +671,7 @@ struct SettingsView: View {
     @State private var sheet: Sheet?
 
     enum Sheet: String, Identifiable {
-        case server, addPerson, pin
+        case server, addPerson, pin, rename
         var id: String { rawValue }
     }
 
@@ -724,6 +724,7 @@ struct SettingsView: View {
                 group("People on this TV")
                 item("Using TubeHaus now: \(People.name(People.everyone.first { People.id($0) == People.current } ?? ""))",
                      People.everyone.count > 1 ? "Switch to someone else, or remove someone" : "Everyone can have their own subscriptions, history and recommendations") { dialog = .people }
+                item("Your name", "Change how you're shown in “Who's watching?”") { sheet = .rename }
                 item("Add a person", "They start with an empty library and their own TubeHaus server login") { sheet = .addPerson }
                 item(People.hasPin(People.current) ? "PIN: on" : "PIN: off", "Asked before switching to you, so others can't open your library") { sheet = .pin }
 
@@ -800,6 +801,7 @@ struct SettingsView: View {
             case .server: ConnectServer()
             case .addPerson: AddPerson {}
             case .pin: SetPin()
+            case .rename: RenamePerson()
             }
         }
         .sheet(item: Binding(get: { pinFor.map(PinFor.init) }, set: { pinFor = $0?.id })) { p in
