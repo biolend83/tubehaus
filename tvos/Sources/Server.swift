@@ -20,6 +20,8 @@ final class Server {
     /// nil fine, else why the last sync failed: "login", "network", "notTubeHaus", "public"
     private(set) var problem: String?
     private(set) var syncedAt: Date?
+    /// the server's release ("2.10.0"), from its health answer; nil until it's been asked, or when it doesn't say
+    private(set) var version: String?
 
     var connected: Bool { !base.isEmpty }
 
@@ -35,6 +37,15 @@ final class Server {
         pass = store.string(forKey: "serverPass") ?? ""
         problem = nil
         syncedAt = nil
+        version = nil
+    }
+
+    /// asks the server which release it runs (Settings → About shows it); it may have been updated since
+    func checkVersion() async {
+        guard connected,
+              let d = try? await request("/api/p/health"),
+              let h = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
+        version = (h["version"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     // MARK: talking to it

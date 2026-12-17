@@ -6,7 +6,7 @@ name: Apple TV
 on:
   push:
     branches: [ios-app]
-    paths: ["tvos/**", "ios/engine/**", ".github/workflows/tvos.yml"]
+    paths: ["tvos/**", "ios/engine/**", "ios/app/Info.plist", ".github/workflows/tvos.yml"]
   workflow_dispatch:
 
 permissions:

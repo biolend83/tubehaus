@@ -16,6 +16,7 @@
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<!-- both replaced in the built app by the iPad app's (ios/app/Info.plist), which each release updates: see project.yml -->
 	<key>CFBundleShortVersionString</key>
 	<string>0.5.0</string>
 	<key>CFBundleVersion</key>

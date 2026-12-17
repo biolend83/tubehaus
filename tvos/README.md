@@ -25,7 +25,7 @@ Apple's own player (HLS), so the Siri Remote, subtitles and AirPlay work as in a
   of a hash of the video ID are sent.
 - Search with filters (videos, channels, playlists) as a list or as cards; a pasted link or @handle
   opens it. Channels with their Videos, Shorts, Live and Playlists; likes, dislikes, Watch later and
-  history, kept on the Apple TV only (no account, no server)
+  history, kept on the Apple TV, or shared with your TubeHaus server when one is connected
 - The engine updates itself from GitHub, so a YouTube change doesn't need a new install
 
 ## Installing
