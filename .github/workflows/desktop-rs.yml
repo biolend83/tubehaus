@@ -19,7 +19,7 @@ jobs:
     env: { CARGO_TERM_COLOR: never }
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: 'desktop-rs' }
+        with: { sparse-checkout: "desktop-rs\nplayer" }
       - uses: dtolnay/rust-toolchain@stable
       - if: startsWith(matrix.os, 'linux')
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev libxkbcommon-dev libwayland-dev >/dev/null
