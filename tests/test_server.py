@@ -2674,6 +2674,14 @@ class PublicMode(unittest.TestCase):
                      ("GET", "/api/p/yt/music/search/x/yt/lib"), ("POST", "/api/p/yt/music/search"),
                      ("GET", "/api/p/yt/music/x/yt/music/search"), ("GET", "/x/api/p/yt/music/search")):
             self.assertTrue(b(m, p), (m, p))
+        # the handlers go by how a path ends: another part in front of /yt/ or none at all is still closed
+        for m, p in (("GET", "/api/p/x/yt/lib"), ("GET", "/api/p/x/yt/hist"), ("GET", "/x/yt/export"),
+                     ("GET", "/api/v1/yt/export"), ("POST", "/api/p/x/yt/shorts/sig"), ("POST", "/api/p/x/yt/shorts/reset"),
+                     ("GET", "/yt/saved"), ("GET", "/yt/dl"), ("POST", "/yt/dl"), ("POST", "/api/p/auth/x/yt/dl"),
+                     ("GET", "/api/p/auth/x/yt/saved"), ("POST", "/api/p/x/yt/saved/del"), ("POST", "/api/p/x/yt/tr"),
+                     ("GET", "/api/p/x/yt/feed"), ("POST", "/api/p/x/yt/import"), ("GET", "/api/p/x/yt/music/latest_version"),
+                     ("GET", "/api/p/x/yt/music/search")):
+            self.assertTrue(b(m, p), (m, p))
         ts.PUBLIC_MODE = False
         self.assertFalse(b("GET", "/api/p/yt/lib"))
 

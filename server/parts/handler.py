@@ -398,7 +398,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(403, {"error": "Wrong key"})
             return self.send(200, admin_stats())
         # (a /latest_version without a title is the music player's audio, a redirect to the stream: open)
-        if public_blocked("GET", p) and not (p.endswith("/latest_version") and not self.qs().get("title")):
+        if public_blocked("GET", p) and not (p == "/latest_version" and not self.qs().get("title")):
             return self.send(403, {"error": "Not available on public instances"})
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
             return self.send(200, feed_for(self.qs().get("ch", "").split(",")))
