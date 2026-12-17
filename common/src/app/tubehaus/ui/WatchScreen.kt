@@ -538,6 +538,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
                         LinkedText(desc, app, Modifier.fillMaxWidth().padding(top = 2.dp), onTime = { s -> app.player.seekTo(s * 1000L) })
                     }
                     ChapterCards(app, Modifier.padding(top = 20.dp)) {}
+                    MusicCards(app, Modifier.padding(top = 20.dp)) {}
                     Text(tr("Show less"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 16.dp).clip(Round(6.dp)).clickable { open = false }.padding(vertical = 2.dp))
                 }
@@ -623,6 +624,8 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
             }
             // the chapters as cards in a row, as under YouTube's description; a tap jumps there
             if (app.playback.chapters.isNotEmpty()) item { ChapterCards(app, Modifier.padding(bottom = 32.dp)) { if (closeOnTime) onClose() } }
+            // the songs YouTube names in it (#491); a tap plays them as music
+            if (app.playback.videoMusic.isNotEmpty()) item { MusicCards(app, Modifier.padding(bottom = 32.dp)) { if (closeOnTime) onClose() } }
         }
     }
 }

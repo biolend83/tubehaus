@@ -107,6 +107,9 @@ class Playback(private val app: AppState) {
         private set
     var songAt by mutableStateOf(0)
         private set
+    /** goes up when the queue is made anew (another list, shuffled, a video, stopped), not when a song is added or removed */
+    var queueMade = 0
+        private set
     val song: Song? get() = if (music) songs.getOrNull(songAt) else null
     private val _controls = MutableStateFlow(MusicControlState())
     val controls: StateFlow<MusicControlState> = _controls
@@ -264,6 +267,11 @@ class Playback(private val app: AppState) {
             .ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
     private var chapterCache: Pair<String, List<Chapter>> = "" to emptyList()
 
+    /** "Music in this video" (#491): from the watch page, else from the server's answer (it plays through the server
+     *  where YouTube wants a sign-in from this device, and the watch page may not come) */
+    val videoMusic: List<app.tubehaus.engine.VideoSong>
+        get() = details?.music?.takeIf { it.isNotEmpty() } ?: stream?.takeIf { it.id == video?.id }?.music.orEmpty()
+
     // ------------------------------------------------------------------ Next and Previous by chapters
     /** Settings → Player → "Next and Previous by chapters", and the video has chapters to go by */
     val byChapters: Boolean get() = !music && store.settings.value.chapterSkip && chapters.size > 1
@@ -364,7 +372,7 @@ class Playback(private val app: AppState) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
-        if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
+        if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false; queueMade++ }
         store.setLastWasMusic(asSong)
         emitControls()
         withVideo = false
@@ -681,7 +689,7 @@ class Playback(private val app: AppState) {
         video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
-        music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
+        music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L; queueMade++
         picked = null
         emitControls()
     }
@@ -739,7 +747,7 @@ class Playback(private val app: AppState) {
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
-        music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
+        music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled; queueMade++
         emitControls()
         playSongAt(i, startSec)
         // a single song: its radio follows it
@@ -786,6 +794,7 @@ class Playback(private val app: AppState) {
         if (shuffle) {
             val head = songs.take(songAt + 1)
             songs = head + songs.drop(songAt + 1).shuffled()
+            queueMade++
         }
         emitControls()
     }
@@ -795,6 +804,21 @@ class Playback(private val app: AppState) {
         if (i == songAt || i !in songs.indices) return
         songs = songs.toMutableList().also { it.removeAt(i) }
         if (i < songAt) songAt--
+    }
+
+    /**
+     * [s] into the queue ("Music in this video": a song found while the first plays): right after the song [after]
+     * (its id), first when null, after the one playing when [after] was taken out. Already there, it stays where it is.
+     * false, and nothing changes, when the queue was made anew since [made] ([queueMade]) or the music stopped;
+     * Play next, Add to queue and removing a song don't count
+     */
+    fun insertSong(made: Int, after: String?, s: Song): Boolean {
+        if (made != queueMade || !music) return false
+        if (songs.any { it.id == s.id }) return true
+        val i = if (after == null) 0 else songs.indexOfFirst { it.id == after }.let { if (it >= 0) it + 1 else songAt + 1 }
+        songs = songs.subList(0, i) + s + songs.subList(i, songs.size)
+        if (i <= songAt) songAt++
+        return true
     }
 
     /** "Play next" on a song: right after the one playing */

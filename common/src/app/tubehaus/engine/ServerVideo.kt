@@ -243,6 +243,7 @@ object ServerVideo {
             client = "server",
             latency = latencyClass(d.at("latencyClass").str),
             loudnessDb = d.at("loudnessDb").str?.toDoubleOrNull()?.toFloat(),
+            music = Music.serverMusic(d.at("music")),
         )
     }
 

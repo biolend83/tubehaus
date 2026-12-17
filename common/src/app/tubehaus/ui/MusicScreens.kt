@@ -169,6 +169,8 @@ private var lastTerm = ""
 private var lastResults: MusicResults? = null
 /** another person uses the app now */
 internal fun forgetMusicSearch() { lastTerm = ""; lastResults = null }
+/** the music tab, searching for [q] ("Music in this video": a song not found by itself) */
+internal fun searchMusic(app: AppState, q: String) { lastTerm = q; lastResults = null; app.goUnder(Screen.Music, Screen.MusicSearch) }
 
 /**
  * The music tab: a search over songs, artists and albums; what you played and opened.
