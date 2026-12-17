@@ -11,7 +11,7 @@ val c = "../common/src/app/tubehaus"
 val j = "../common/jvm/app/tubehaus/engine"
 val shared by tasks.registering(Sync::class) {
     from("$c/ui") { include("Strings.kt") }
-    from(j) { include("YouTube.kt", "JsRuntime.kt") }
+    from(j) { include("YouTube.kt", "JsRuntime.kt", "RssState.kt") }
     into(layout.buildDirectory.dir("shared"))
 }
 
@@ -26,6 +26,8 @@ kotlin {
         nativeMain {
             // the shared engine and data, the interface text, and the JVM engine files that need nothing of Java
             kotlin.srcDirs("$c/engine", "$c/data", "$c/rec", "$c/patch", shared, "src")
+            // Lengths keeps Compose state for the cards: src/Lengths.kt stands in for it
+            kotlin.exclude("**/rec/Lengths.kt")
             dependencies {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")

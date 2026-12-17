@@ -45,7 +45,7 @@ jobs:
       CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: "player\ndesktop-rs" }
+        with: { sparse-checkout: "player\ndesktop-rs\ncommon/fonts" }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: '${{ matrix.rust }}' }
       - uses: actions/download-artifact@v4

@@ -597,7 +597,7 @@ object YouTube {
                 if (e is HttpError && e.code !in 500..599 && e.code != 404) throw e
                 // YouTube's own answer, or none in time. A connection lost while the phone changes networks says nothing
                 // about the feeds, and the page, which is asked again then, often still loads
-                failed = e is HttpError || e is java.net.SocketTimeoutException
+                failed = e is HttpError || e::class.simpleName == "SocketTimeoutException"
             }
         }
         val lang = InnerTube.hl
