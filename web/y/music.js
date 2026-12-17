@@ -146,9 +146,17 @@ async function direct(s, at = 0) {
   if (at) audio.addEventListener("loadedmetadata", () => { audio.currentTime = at; }, { once: true });
   if (mine) audio.play().catch(() => { });
 }
+// a song that won't play: the same song again, from where it was, with longer waits (at most 30 s), for as long as
+// it is the one on; told once, the bar shows it waiting meanwhile
 function failed(s) {
-  toast($t("이 곡은 재생할 수 없어요"));
-  if (MP.i + 1 < MP.queue.length) setTimeout(() => { if (cur() === s && mine) start(MP.i + 1); }, 1200);
+  if (cur() !== s) return;
+  const n = MP.retryId === s.id ? ++MP.retries : ((MP.retryId = s.id), (MP.retries = 1));
+  if (n === 1) toast($t("이 곡은 재생할 수 없어요") + " · " + $t("다시 시도"));
+  const at = audio.currentTime || MP.retryAt || 0;
+  MP.retryAt = at;
+  $("#mbar")?.classList.add("wait");
+  clearTimeout(MP.retryT);
+  MP.retryT = setTimeout(() => { if (cur() === s && mine) start(MP.i, { at }); }, Math.min(30000, 1000 * 2 ** Math.min(n, 5)));
 }
 
 // Shaka lets go of the <audio> element (it would keep its own MediaSource on it)
@@ -682,7 +690,7 @@ function paintRange() {
 for (const ev of ["play", "pause", "playing"]) audio.addEventListener(ev, () => paint());
 audio.addEventListener("loadedmetadata", () => { if (audio.playbackRate !== FX.speed) rate(); });
 audio.addEventListener("waiting", () => $("#mbar")?.classList.add("wait"));
-audio.addEventListener("playing", () => $("#mbar")?.classList.remove("wait"));
+audio.addEventListener("playing", () => { $("#mbar")?.classList.remove("wait"); MP.retryId = ""; MP.retryAt = 0; });
 audio.addEventListener("ended", () => next(true));
 audio.addEventListener("error", () => { const s = cur(); if (s && MP.direct === s.id) failed(s); });
 
