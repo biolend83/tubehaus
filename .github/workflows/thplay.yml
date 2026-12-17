@@ -45,7 +45,7 @@ jobs:
       CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: 'player' }
+        with: { sparse-checkout: "player\ndesktop-rs" }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: '${{ matrix.rust }}' }
       - uses: actions/download-artifact@v4
@@ -93,7 +93,7 @@ jobs:
           export RUSTFLAGS="-C target-feature=+crt-static"
           # clang's x86 intrinsics headers pull in AMX tile types that bindgen can't lay out in Rust: their headers are marked
           # immintrin.h only reads the headers of features that are switched on, which leaves those out
-          [ "$MSYSTEM_CARCH" = x86_64 ] && export BINDGEN_EXTRA_CLANG_ARGS="-D__AMXINTRIN_H -D__AMX_AVX512INTRIN_H -D__AMXFP16INTRIN_H -D__AMXCOMPLEXINTRIN_H"
+          [ "$MSYSTEM_CARCH" = x86_64 ] && export BINDGEN_EXTRA_CLANG_ARGS="-D__AMXINTRIN_H -D__AMX_AVX512INTRIN_H -D__AMX_FP16INTRIN_H -D__AMX_COMPLEXINTRIN_H -D__AMXFP16INTRIN_H -D__AMXCOMPLEXINTRIN_H"
           cd player/thplay
           cargo build --release --features static
           cargo build --release --features static --example smoke
@@ -127,6 +127,23 @@ jobs:
           ./target/release/examples/smoke http://127.0.0.1:8765/h264.mp4
           ./target/release/examples/smoke http://127.0.0.1:8765/av1.mp4 http://127.0.0.1:8765/opus.webm
 
+      - name: The app with the player (Windows)
+        if: matrix.os == 'windows-x64'
+        shell: msys2 {0}
+        run: |
+          export PKG_CONFIG_PATH="$(cygpath -m "$RUNNER_TEMP/ff")/lib/pkgconfig"
+          export LIBCLANG_PATH="$(cygpath -m "$MINGW_PREFIX/bin")"
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          export BINDGEN_EXTRA_CLANG_ARGS="-D__AMXINTRIN_H -D__AMX_AVX512INTRIN_H -D__AMX_FP16INTRIN_H -D__AMX_COMPLEXINTRIN_H -D__AMXFP16INTRIN_H -D__AMXCOMPLEXINTRIN_H"
+          cd desktop-rs
+          cargo build --release --features static
+          objdump -p target/release/tubehaus.exe | grep "DLL Name" | tee deps.txt
+          if grep -iE "lib(gcc|winpthread|stdc|dav1d|av)|zlib|c\+\+" deps.txt; then echo "::error::tubehaus.exe needs a library Windows doesn't have"; exit 1; fi
+      - if: matrix.os == 'windows-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tubehaus-desktop-rs-full-windows-x64
+          path: desktop-rs/target/release/tubehaus.exe
       - uses: actions/upload-artifact@v4
         with:
           name: thplay-${{ matrix.os }}
