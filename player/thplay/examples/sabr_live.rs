@@ -16,10 +16,17 @@ fn main() {
 
     let t0 = Instant::now();
     let tokens = Tokens::start(Sources::from_dir(&common.join("sabr"), &common.join("ejs")).expect("the JavaScript"));
-    let v = match tokens.video(vid, "en", "US") { Ok(v) => v, Err(e) => { println!("no video: {e}"); std::process::exit(1) } };
+    // COLD=1: start at once on a cold-start token, the real one swapped in when BotGuard is done; COLD=2: never swapped
+    let cold: u8 = std::env::var("COLD").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let v = match if cold > 0 { tokens.video_now(vid, "en", "US") } else { tokens.video(vid, "en", "US") } { Ok(v) => v, Err(e) => { println!("no video: {e}"); std::process::exit(1) } };
     println!("{:?} ({} s): token {} B, config {} B, client {} {}, {} formats, ready in {:.1}s",
         v.title, v.length_s, v.po_token.len(), v.ustreamer.len(), v.client_name, v.client_version, v.formats.len(), t0.elapsed().as_secs_f64());
     let mut s = Session::new(v.setup("Windows", "10.0"));
+    let (real_tx, real_rx) = std::sync::mpsc::channel();
+    if cold == 1 {
+        let (t, id) = (tokens.clone(), vid.to_string());
+        std::thread::spawn(move || { let _ = real_tx.send(t.mint(&id)); });
+    }
 
     let mut agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30));
     if let Ok(p) = std::env::var("HTTPS_PROXY") { agent = agent.proxy(ureq::Proxy::new(p).unwrap()); }
@@ -33,6 +40,9 @@ fn main() {
         let wait = s.wait_ms(head);
         if wait > 0 { std::thread::sleep(Duration::from_millis((wait as f64 / speed.max(1.0)).min(5000.0) as u64)); continue; }
         if s.done() || start.elapsed().as_secs() > secs { break; }
+        if let Ok(r) = real_rx.try_recv() {
+            match r { Ok(t) => { println!("  t={:.1}s real token {} B in place of the cold one", start.elapsed().as_secs_f64(), t.len()); s.setup.po_token = t; } Err(e) => println!("  no real token: {e}") }
+        }
         let p = PlayerState { position_ms: head, viewport: (426, 240), ..Default::default() };
         let u = s.url();
         let b = s.request(&p);
@@ -46,7 +56,7 @@ fn main() {
                 Event::Init(i) => { if i.mime.starts_with("audio") { audio_itag = i.id.itag; } println!("  init {} {} ({} segments)", i.id.itag, i.mime.split(';').next().unwrap_or(""), i.end_segment); }
                 Event::Segment(g) => { if !g.init { segs[(g.id.itag != audio_itag) as usize] += 1; } media += g.data.len(); }
                 Event::Protection(n) => {
-                    if status.last() != Some(&n) { status.push(n); }
+                    if status.last() != Some(&n) { status.push(n); println!("  t={:.1}s rn{} protection {n}", start.elapsed().as_secs_f64(), s.rn - 1); }
                     // turned down: a token from a new challenge, as the apps do
                     if n == 3 && remints < 3 {
                         remints += 1;

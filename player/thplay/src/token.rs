@@ -28,6 +28,8 @@ pub struct Sources {
     pub polyfill: String,
     pub bundle: String,
     pub solver: String,
+    /// where worked-out player code is kept between runs (seconds of QuickJS each new player version); None: not kept
+    pub cache: Option<std::path::PathBuf>,
 }
 
 impl Sources {
@@ -37,8 +39,17 @@ impl Sources {
         let solver = rd(ejs, "yt.solver.lib.min.js")?
             + "\n;var meriyah=lib.meriyah,astring={generate:function(a,o){var w={p:[],write:function(s){this.p.push(s)}};lib.astring.generate(a,Object.assign({},o,{output:w}));return w.p.join(\"\")}};\n"
             + &rd(ejs, "yt.solver.core.min.js")?;
-        Ok(Sources { polyfill: rd(sabr, "sabr-lite-polyfill.js")?, bundle: rd(sabr, "sabr-lite.js")?, solver })
+        Ok(Sources { polyfill: rd(sabr, "sabr-lite-polyfill.js")?, bundle: rd(sabr, "sabr-lite.js")?, solver, cache: cache_dir() })
     }
+}
+
+/// THPLAY_CACHE, else the system's cache folder (…\AppData\Local, ~/Library/Caches, ~/.cache) + tubehaus/js
+pub fn cache_dir() -> Option<std::path::PathBuf> {
+    if let Some(d) = std::env::var_os("THPLAY_CACHE") { return Some(d.into()); }
+    let base: std::path::PathBuf = if cfg!(windows) { std::env::var_os("LOCALAPPDATA")?.into() }
+        else if cfg!(target_os = "macos") { std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches") }
+        else { std::env::var_os("XDG_CACHE_HOME").map(Into::into).unwrap_or(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".cache")) };
+    Some(base.join("tubehaus").join("js"))
 }
 
 /// one video, ready for [crate::sabr::Session]
@@ -73,7 +84,7 @@ impl Video {
 }
 
 enum Job {
-    Video(String, String, String, Sender<Result<String, String>>),
+    Video(String, String, String, bool, Sender<Result<String, String>>),
     Mint(String, Sender<Result<String, String>>),
     Refused,
 }
@@ -102,15 +113,21 @@ impl Tokens {
     }
 
     /// the watch page's answer for [vid], its streaming address worked out, and a token bound to it
-    pub fn video(&self, vid: &str, hl: &str, gl: &str) -> Result<Video, String> {
+    pub fn video(&self, vid: &str, hl: &str, gl: &str) -> Result<Video, String> { self.video_as(vid, hl, gl, false) }
+
+    /// as [video] but without waiting for BotGuard: the token is a cold-start one ([cold_token]), as YouTube's own
+    /// minter hands out before it is ready; [mint] gives the real one once it is
+    pub fn video_now(&self, vid: &str, hl: &str, gl: &str) -> Result<Video, String> { self.video_as(vid, hl, gl, true) }
+
+    fn video_as(&self, vid: &str, hl: &str, gl: &str, cold: bool) -> Result<Video, String> {
         let (tx, rx) = channel();
-        self.jobs.send(Job::Video(vid.into(), hl.into(), gl.into(), tx)).map_err(|_| "the JavaScript thread is gone")?;
+        self.jobs.send(Job::Video(vid.into(), hl.into(), gl.into(), cold, tx)).map_err(|_| "the JavaScript thread is gone")?;
         let j: serde_json::Value = serde_json::from_str(&rx.recv().map_err(|_| "the JavaScript thread is gone")??).map_err(|e| e.to_string())?;
         let s = |k: &str| j[k].as_str().unwrap_or_default().to_string();
         Ok(Video {
             url: s("url"),
             ustreamer: b64d(&s("ustreamer")),
-            po_token: b64d(&s("pot")),
+            po_token: match b64d(&s("pot")) { t if t.is_empty() => cold_token(2), t => t },
             client_name: j["cn"].as_i64().unwrap_or(1) as i32,
             client_version: s("ver"),
             title: s("title"),
@@ -159,9 +176,9 @@ impl Host {
         ctx.with(|ctx| -> Result<(), String> {
             let g = ctx.globals();
             macro_rules! set { ($n:expr, $f:expr) => { g.set($n, $f.map_err(|e| e.to_string())?).map_err(|e| e.to_string()) }; }
-            set!("__log", Function::new(ctx.clone(), |a: Rest<Coerced<String>>| {
+            set!("__log", Function::new(ctx.clone(), move |a: Rest<Coerced<String>>| {
                 if std::env::var_os("THPLAY_JS_LOG").is_some() {
-                    eprintln!("[js] {}", a.0.into_iter().map(|c| c.0).collect::<Vec<_>>().join(" "));
+                    eprintln!("[js {:.2}s] {}", t0.elapsed().as_secs_f64(), a.0.into_iter().map(|c| c.0).collect::<Vec<_>>().join(" "));
                 }
             }))?;
             let tm = timers.clone();
@@ -189,15 +206,28 @@ impl Host {
                 let (tx, agent) = (ntx.clone(), agent.clone());
                 std::thread::spawn(move || fetch(&agent, id, &json, &stop, &tx));
             }))?;
-            set!("__thHost", Function::new(ctx.clone(), |s: String| {
-                if std::env::var_os("THPLAY_JS_LOG").is_some() { eprintln!("[page] {}", &s[..s.len().min(200)]); }
+            set!("__thHost", Function::new(ctx.clone(), move |s: String| {
+                if std::env::var_os("THPLAY_JS_LOG").is_some() { eprintln!("[page {:.2}s] {}", t0.elapsed().as_secs_f64(), &s[..s.len().min(200)]); }
             }))?;
+            // the page's disk cache (the worked-out player per version): keys are letters, digits and _ only
+            let file = |dir: &Path, k: &str| dir.join(k.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>() + ".js");
+            if let Some(dir) = src.cache.clone() {
+                let d = dir.clone();
+                set!("__cacheGet", Function::new(ctx.clone(), move |k: String| std::fs::read_to_string(file(&d, &k)).ok()))?;
+                set!("__cacheSet", Function::new(ctx.clone(), move |k: String, v: String| {
+                    let f = file(&dir, &k);
+                    let tmp = f.with_extension("new");
+                    let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&tmp, v)).and_then(|_| std::fs::rename(&tmp, &f));
+                }))?;
+            }
             let dn = done.clone();
             set!("__done", Function::new(ctx.clone(), move |id: f64, ok: bool, v: Coerced<String>| { dn.borrow_mut().push((id as u32, ok, v.0)); }))?;
             Ok(())
         })?;
+        let log = std::env::var_os("THPLAY_JS_LOG").is_some();
         eval(&ctx, &src.polyfill, "polyfill")?;
         eval(&ctx, &src.bundle, "sabr-lite.js")?;
+        if log { eprintln!("[rs {:.2}s] code loaded", t0.elapsed().as_secs_f64()); }
         ctx.with(|ctx| -> Result<(), String> {
             let sabr: rquickjs::Object = ctx.globals().get::<_, rquickjs::Object>("window").and_then(|w| w.get("__thSabr")).map_err(|e| e.to_string())?;
             let f: Function = sabr.get("setSolver").map_err(|e| e.to_string())?;
@@ -217,7 +247,7 @@ impl Host {
                     Ok(j) => {
                         next += 1;
                         let (code, reply) = match j {
-                            Job::Video(v, hl, gl, r) => (format!("__go({next},()=>window.__thSabr.native({},{},{}))", js(&v), js(&hl), js(&gl)), Some(r)),
+                            Job::Video(v, hl, gl, cold, r) => (format!("__go({next},()=>window.__thSabr.native({},{},{},{cold}))", js(&v), js(&hl), js(&gl)), Some(r)),
                             Job::Mint(v, r) => (format!("__go({next},()=>window.__thSabr.mint({}))", js(&v)), Some(r)),
                             Job::Refused => ("window.__thSabr.refused()".into(), None),
                         };
@@ -297,6 +327,7 @@ fn fetch(agent: &ureq::Agent, id: u32, json: &str, stop: &AtomicBool, tx: &Sende
     let end = |e: String| { let _ = tx.send(Net::End(id, e)); };
     let o: serde_json::Value = match serde_json::from_str(json) { Ok(o) => o, Err(e) => return end(e.to_string()) };
     let url = o["url"].as_str().unwrap_or_default();
+    if std::env::var_os("THPLAY_JS_LOG").is_some() { eprintln!("[net] {} {}", o["method"].as_str().unwrap_or("GET"), &url[..url.len().min(90)]); }
     let mut r = agent.request(o["method"].as_str().unwrap_or("GET"), url);
     if let Some(h) = o["headers"].as_object() {
         for (k, v) in h {
@@ -326,6 +357,21 @@ fn fetch(agent: &ureq::Agent, id: u32, json: &str, stop: &AtomicBool, tx: &Sende
             Err(e) => return end(e.to_string()),
         }
     }
+}
+
+/// the token YouTube's web minter gives while BotGuard is not ready yet: 22 08, two random bytes, 0, the minter's
+/// state (2 starting, 5 taking the snapshot, 6 waiting for the integrity token), the Unix second; all after the two
+/// random bytes XORed with them in turn
+pub fn cold_token(state: u8) -> Vec<u8> {
+    let mut r = [0u8; 2];
+    getrandom::getrandom(&mut r).expect("random bytes");
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as u32;
+    let mut c = vec![r[0], r[1], 0, state];
+    c.extend_from_slice(&t.to_be_bytes());
+    for p in 2..c.len() { c[p] ^= c[p % 2]; }
+    let mut f = vec![0x22, c.len() as u8];
+    f.extend(c);
+    f
 }
 
 /// a client playback nonce: 16 of YouTube's 64 letters
@@ -379,5 +425,15 @@ mod tests {
         }
         assert_eq!(b64e(b"foob"), "Zm9vYg==");
         assert_eq!(b64d("-_8"), b64d("+/8="));
+    }
+    #[test]
+    fn a_cold_token_as_the_web_makes_it() {
+        let t = cold_token(6);
+        assert_eq!((t.len(), t[0], t[1]), (10, 0x22, 8));
+        let open: Vec<u8> = (4..10).map(|p| t[p] ^ t[2 + p % 2]).collect();
+        assert_eq!(&open[..2], &[0, 6]);
+        let s = u32::from_be_bytes(open[2..6].try_into().unwrap()) as u64;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!(now.abs_diff(s) < 5);
     }
 }

@@ -227602,16 +227602,20 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
       return solverSrc ? "ok" : "no solver";
     },
     /** for a player that speaks SABR itself (the Rust one): the streaming address with its n worked out, the config,
-     *  a token bound to the video, the client, and the formats (JSON) */
-    async native(vid, hl, gl) {
+     *  a token bound to the video, the client, and the formats (JSON). [cold]: no waiting for BotGuard (pot ""), as
+     *  YouTube's own minter answers before it is ready; it gets ready meanwhile, for mint() */
+    async native(vid, hl, gl, cold) {
       const s2 = await session(vid, hl, gl);
       const d2 = s2.d, st2 = d2.playabilityStatus?.status;
       if (st2 !== "OK" || !s2.sabrUrl) throw new Error(d2.playabilityStatus?.reason || (st2 === "OK" ? "No SABR address" : st2 || "no answer"));
-      const m2 = await getMinter();
+      let pot = "";
+      if (cold) getMinter().catch(() => {
+      });
+      else pot = await (await getMinter()).m.mintAsWebsafeString(vid);
       return JSON.stringify({
         url: s2.sabrUrl,
         ustreamer: s2.ustreamer,
-        pot: await m2.m.mintAsWebsafeString(vid),
+        pot,
         cn: s2.cn || 1,
         ver: s2.ver,
         title: d2.videoDetails?.title || "",
