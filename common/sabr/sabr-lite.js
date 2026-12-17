@@ -227600,6 +227600,34 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
     },
     ready() {
       return solverSrc ? "ok" : "no solver";
+    },
+    /** for a player that speaks SABR itself (the Rust one): the streaming address with its n worked out, the config,
+     *  a token bound to the video, the client, and the formats (JSON) */
+    async native(vid, hl, gl) {
+      const s2 = await session(vid, hl, gl);
+      const d2 = s2.d, st2 = d2.playabilityStatus?.status;
+      if (st2 !== "OK" || !s2.sabrUrl) throw new Error(d2.playabilityStatus?.reason || (st2 === "OK" ? "No SABR address" : st2 || "no answer"));
+      const m2 = await getMinter();
+      return JSON.stringify({
+        url: s2.sabrUrl,
+        ustreamer: s2.ustreamer,
+        pot: await m2.m.mintAsWebsafeString(vid),
+        cn: s2.cn || 1,
+        ver: s2.ver,
+        title: d2.videoDetails?.title || "",
+        lengthSeconds: +(d2.videoDetails?.lengthSeconds || 0),
+        live: !!d2.videoDetails?.isLive,
+        formats: d2.streamingData?.adaptiveFormats || []
+      });
+    },
+    /** a fresh token for [vid] (websafe base64) */
+    async mint(vid) {
+      return (await getMinter()).m.mintAsWebsafeString(vid);
+    },
+    /** the server turned the last token down: the next one comes from a new challenge */
+    refused() {
+      if (minter) turnedDown(minter);
+      return "ok";
     }
   };
 })();

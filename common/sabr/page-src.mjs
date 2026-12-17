@@ -793,4 +793,21 @@ window.__thSabr = {
   /** yt-dlp's solver (lib, then core) as one text, from the app's copy of common/ejs */
   setSolver(src) { solverSrc = src; solverFn = null; worker?.terminate(); worker = null; return "ok"; },
   ready() { return solverSrc ? "ok" : "no solver"; },
+  /** for a player that speaks SABR itself (the Rust one): the streaming address with its n worked out, the config,
+   *  a token bound to the video, the client, and the formats (JSON) */
+  async native(vid, hl, gl) {
+    const s = await session(vid, hl, gl);
+    const d = s.d, st = d.playabilityStatus?.status;
+    if (st !== "OK" || !s.sabrUrl) throw new Error(d.playabilityStatus?.reason || (st === "OK" ? "No SABR address" : st || "no answer"));
+    const m = await getMinter();
+    return JSON.stringify({
+      url: s.sabrUrl, ustreamer: s.ustreamer, pot: await m.m.mintAsWebsafeString(vid), cn: s.cn || 1, ver: s.ver,
+      title: d.videoDetails?.title || "", lengthSeconds: +(d.videoDetails?.lengthSeconds || 0), live: !!d.videoDetails?.isLive,
+      formats: d.streamingData?.adaptiveFormats || [],
+    });
+  },
+  /** a fresh token for [vid] (websafe base64) */
+  async mint(vid) { return (await getMinter()).m.mintAsWebsafeString(vid); },
+  /** the server turned the last token down: the next one comes from a new challenge */
+  refused() { if (minter) turnedDown(minter); return "ok"; },
 };

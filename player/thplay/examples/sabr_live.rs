@@ -1,38 +1,31 @@
-//! (cargo run --release --no-default-features --features live --example sabr_live -- …)
-//! the Rust SABR against YouTube itself, from one request the app's JS made (its address, with n worked out, and its
-//! body, holding the player answer's config and a PO token): `sabr_live <cap-url.txt> <cap-body.bin> [secs] [speed]`.
-//! The server picks the formats (nothing pinned), as for YouTube's own player. HTTPS_PROXY is used when set.
+//! (cargo run --release --no-default-features --features token --example sabr_live -- <video id> <common dir> [secs] [speed])
+//! a whole playback with no app around it: the watch page, n and the PO token by [thplay::token] (BotGuard in embedded
+//! QuickJS), then the SABR conversation by [thplay::sabr], the playhead moving at [speed]x. The server picks the
+//! formats (nothing pinned), as for YouTube's own player. HTTPS_PROXY is used when set.
 use std::io::Read;
 use std::time::{Duration, Instant};
-use thplay::sabr::{pb, Event, PlayerState, Session, Setup};
+use thplay::sabr::{Event, PlayerState, Session};
+use thplay::token::{Sources, Tokens};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let url = std::fs::read_to_string(&a[1]).unwrap();
-    let body = std::fs::read(&a[2]).unwrap();
+    let vid = a.get(1).map(String::as_str).unwrap_or("kJQP7kiw5Fk");
+    let common = std::path::PathBuf::from(a.get(2).map(String::as_str).unwrap_or("../../common"));
     let secs: u64 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(90);
     let speed: f64 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(4.0);
 
-    // what the JS put in: the config (5) and the streamer context's client info and token (19.1, 19.2)
-    let f = pb::fields(&body);
-    let ustreamer = pb::get(&f, 5).unwrap().bytes().to_vec();
-    let sc = pb::fields(pb::get(&f, 19).unwrap().bytes());
-    let pot = pb::get(&sc, 2).map(|v| v.bytes().to_vec()).unwrap_or_default();
-    let ci = pb::fields(pb::get(&sc, 1).unwrap().bytes());
-    let base = url.split('&').filter(|p| !["cpn=", "cver=", "rn=", "alr="].iter().any(|k| p.starts_with(k))).collect::<Vec<_>>().join("&");
-    let cver = url.split('&').find_map(|p| p.strip_prefix("cver=")).unwrap_or("2.20261210.10.00").to_string();
-    let mut s = Session::new(Setup {
-        url: base, ustreamer, po_token: pot, cpn: "thplayRustTest01".into(), client_version: cver,
-        client_name: pb::get(&ci, 16).map_or(1, |v| v.int() as i32),
-        os_name: "Windows".into(), os_version: "10.0".into(), hl: "en_US".into(),
-    });
-    println!("token {} B, config {} B", s.setup.po_token.len(), s.setup.ustreamer.len());
+    let t0 = Instant::now();
+    let tokens = Tokens::start(Sources::from_dir(&common.join("sabr"), &common.join("ejs")).expect("the JavaScript"));
+    let v = match tokens.video(vid, "en", "US") { Ok(v) => v, Err(e) => { println!("no video: {e}"); std::process::exit(1) } };
+    println!("{:?} ({} s): token {} B, config {} B, client {} {}, {} formats, ready in {:.1}s",
+        v.title, v.length_s, v.po_token.len(), v.ustreamer.len(), v.client_name, v.client_version, v.formats.len(), t0.elapsed().as_secs_f64());
+    let mut s = Session::new(v.setup("Windows", "10.0"));
 
     let mut agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30));
     if let Ok(p) = std::env::var("HTTPS_PROXY") { agent = agent.proxy(ureq::Proxy::new(p).unwrap()); }
     let agent = agent.build();
     let start = Instant::now();
-    let (mut media, mut segs, mut reqs) = (0usize, [0usize; 2], 0);
+    let (mut media, mut segs, mut reqs, mut remints) = (0usize, [0usize; 2], 0, 0);
     let mut audio_itag = 0;
     let mut status = Vec::new();
     loop {
@@ -52,15 +45,24 @@ fn main() {
             match e {
                 Event::Init(i) => { if i.mime.starts_with("audio") { audio_itag = i.id.itag; } println!("  init {} {} ({} segments)", i.id.itag, i.mime.split(';').next().unwrap_or(""), i.end_segment); }
                 Event::Segment(g) => { if !g.init { segs[(g.id.itag != audio_itag) as usize] += 1; } media += g.data.len(); }
-                Event::Protection(n) => { if status.last() != Some(&n) { status.push(n); } }
+                Event::Protection(n) => {
+                    if status.last() != Some(&n) { status.push(n); }
+                    // turned down: a token from a new challenge, as the apps do
+                    if n == 3 && remints < 3 {
+                        remints += 1;
+                        tokens.refused();
+                        match tokens.mint(vid) { Ok(t) => { println!("  refused: new token {} B", t.len()); s.setup.po_token = t; } Err(e) => println!("  refused, no new token: {e}") }
+                    }
+                }
                 other => println!("  {other:?}"),
             }
         }
-        let (aa, va) = s.ahead(head);
-        println!("rn{} t={:.1}s head={}s got {} B, ahead a={}ms v={}ms, policy target {} backoff {}, bw {} kbps",
-            s.rn - 1, start.elapsed().as_secs_f64(), head / 1000, got.len(), aa, if va == i64::MAX { -1 } else { va },
-            s.policy.video_readahead_ms, s.policy.backoff_ms, s.bandwidth / 1000);
+        if reqs <= 3 || reqs % 10 == 0 {
+            let (aa, va) = s.ahead(head);
+            println!("rn{} t={:.1}s head={}s got {} B, ahead a={}ms v={}ms, bw {} kbps",
+                s.rn - 1, start.elapsed().as_secs_f64(), head / 1000, got.len(), aa, if va == i64::MAX { -1 } else { va }, s.bandwidth / 1000);
+        }
     }
-    println!("end: {:.1}s, {reqs} requests, segments sound {} picture {}, media {} B, protection {:?}, done {}",
+    println!("end: {:.1}s, {reqs} requests, segments sound {} picture {}, media {} B, protection {:?}, new tokens {remints}, done {}",
         start.elapsed().as_secs_f64(), segs[0], segs[1], media, status, s.done());
 }

@@ -14,14 +14,19 @@ default = ["ffmpeg"]
 ffmpeg = ["dep:ffmpeg-sys-next", "dep:cpal", "dep:ureq"]
 # FFmpeg linked into the library (the release builds)
 static = ["ffmpeg-sys-next/static"]
-# the HTTP client alone, for examples/sabr_live without FFmpeg
+# the HTTP client alone
 live = ["dep:ureq"]
+# YouTube's side without the app: watch page, n, and the PO token from BotGuard in embedded QuickJS (src/token.rs)
+token = ["live", "dep:rquickjs", "dep:getrandom", "dep:serde_json"]
 
 [dependencies]
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"], optional = true }
 cpal = { version = "0.15", optional = true }
 ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
 libc = "0.2"
+rquickjs = { version = "0.9", optional = true }
+getrandom = { version = "0.2", optional = true }
+serde_json = { version = "1", optional = true }
 
 [profile.release]
 opt-level = 3
@@ -31,7 +36,7 @@ strip = true
 
 [[example]]
 name = "sabr_live"
-required-features = ["live"]
+required-features = ["token"]
 
 [[example]]
 name = "smoke"

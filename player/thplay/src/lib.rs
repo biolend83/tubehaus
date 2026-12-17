@@ -6,6 +6,7 @@ pub mod dsp;
 pub mod picture;
 pub mod tonemap;
 pub mod sabr;
+#[cfg(feature = "token")] pub mod token;
 
 #[cfg(feature = "ffmpeg")] pub mod audio;
 #[cfg(feature = "ffmpeg")] pub mod ff;
