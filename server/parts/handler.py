@@ -733,9 +733,16 @@ class H(BaseHTTPRequestHandler):
         # slow YouTube (#286)
         wait_s, wait_b, slow = 0.0, 0, 0
         slow_bps = gv_slow_bps(req.full_url)
-        # a resume asks for the rest of the range asked for, not "bytes=<sent>-" from the file's start
-        m = re.match(r"bytes=(\d+)-(\d*)$", req.get_header("Range") or "")
-        base, last = (int(m.group(1)), m.group(2)) if m else (0, "")
+        # a resume asks for the rest of what the first answer held, not "bytes=<sent>-" from the file's start: where
+        # that starts is in its Content-Range (a suffix range, "bytes=-N", doesn't say), and a 200 is the whole file.
+        # With neither, or with the range in the address (range=, where a Range header doesn't apply), there is
+        # nothing to resume from (base None)
+        m = re.match(r"bytes (\d+)-(\d+)/", hdrs.get("Content-Range") or "")
+        base, last = (0, "") if code == 200 else (int(m.group(1)), m.group(2)) if m else (None, "")
+        if "range" in urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query):
+            base = None
+        elif base is not None and last and want is not None and int(last) - base + 1 != want:
+            base = None                         # Content-Range and Content-Length disagree: which is right isn't known
         while True:
             try:
                 a = time.time()
@@ -745,7 +752,12 @@ class H(BaseHTTPRequestHandler):
             except Exception as ex:
                 log("stream", "cut %s at %dB (%s)" % (
                     self.path.split("?")[0][:40], sent, repr(ex)[:50]), t0)
+                getattr(resp, "close", lambda: None)()
                 chunk = b""
+            over = want is not None and len(chunk) > want - sent
+            if over:
+                chunk = chunk[:want - sent]             # never more than the Content-Length the player was promised
+                getattr(resp, "close", lambda: None)()  # the rest isn't the player's
             if chunk:
                 try:
                     self.wfile.write(chunk)
@@ -753,14 +765,16 @@ class H(BaseHTTPRequestHandler):
                     getattr(resp, "close", lambda: None)()
                     return          # client went away mid-download
                 sent += len(chunk)
+                if over:
+                    break
                 if wait_s < GV_SLOW_S:
                     continue
-                if wait_b >= slow_bps * wait_s or want is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
+                if wait_b >= slow_bps * wait_s or want is None or base is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
                     wait_s, wait_b = 0.0, 0
                     continue
                 slow += 1
                 getattr(resp, "close", lambda: None)()
-            if want is None or sent >= want or resumes >= 8:
+            if want is None or base is None or sent >= want or resumes >= 8:
                 break
             wait_s, wait_b = 0.0, 0
             resumes += 1

@@ -227,8 +227,8 @@ class GooglevideoPool(unittest.TestCase):
 
 
 class SlowConnection(unittest.TestCase):
-    """a connection is slow relative to its stream: under GV_SLOW_X times the stream's bitrate, and never under
-    GV_SLOW_BPS (#286)"""
+    """a connection is slow relative to its stream: under GV_SLOW_X times the stream's bitrate, never under
+    GV_SLOW_BPS and never over GV_SLOW_MAX (#286)"""
     U = "https://media.example/videoplayback?id=o-X&itag=299&clen=%s&dur=%s"
 
     def test_hd_stream_needs_more_than_the_floor(self):
@@ -244,6 +244,11 @@ class SlowConnection(unittest.TestCase):
                   self.U % ("", "80.0"), self.U % (60000000, "nan"), self.U % (60000000, "-80")):
             self.assertEqual(ts.gv_slow_bps(u), ts.GV_SLOW_BPS, u)
         self.assertEqual(ts.gv_slow_bps(self.U % (-60000000, "-80")), ts.GV_SLOW_BPS)   # two wrongs don't cancel
+        self.assertEqual(ts.gv_slow_bps(self.U % ("9" * 400, "80.0")), ts.GV_SLOW_BPS)  # too big for a float
+        self.assertEqual(ts.gv_slow_bps(self.U % (60000000, "1e-320")), ts.GV_SLOW_BPS)
+
+    def test_4k_stream_is_capped(self):
+        self.assertEqual(ts.gv_slow_bps(self.U % (300000000, "100.0")), ts.GV_SLOW_MAX)   # 3 MB/s: 24 Mbit/s
 
 
 class PipeResume(unittest.TestCase):
@@ -270,30 +275,41 @@ class PipeResume(unittest.TestCase):
                 return d
 
             def close(r):
-                pass
+                r.closed = True
         self.Resp = Resp
+        self.given, self.ranges = [], []
 
         def fetch(url, h, timeout):
+            test.ranges.append(h["Range"])
             a = int(re.match(r"bytes=(\d+)-", h["Range"]).group(1))
             what = test.answers.pop(0)
             if isinstance(what, Exception):
                 raise what
-            return Resp(0 if what == 200 else a, what)
+            r = Resp(a, 206) if what == "long" else Resp(0 if what == 200 else a, what)   # long: the range's end ignored
+            test.given.append(r)
+            return r
         ts.gv_fetch = fetch
 
     def tearDown(self):
         for k, v in self.saved.items():
             setattr(ts, k, v)
 
-    def pipe(self):
+    def pipe(self, start=0, code=206, rng="bytes=0-", length=None, url="https://media.example/videoplayback?id=o-X",
+             content_range=True):
         h = object.__new__(ts.H)
         h.path, h.wfile, h.close_connection, h.hd = "/companion/videoplayback", io.BytesIO(), False, {}
         h.send_response = lambda c: None
         h.send_header = lambda k, v: h.hd.__setitem__(k, v)
         h.end_headers = lambda: None
-        req = urllib.request.Request("https://media.example/videoplayback?id=o-X", headers={"Range": "bytes=0-"})
-        first = self.Resp(0, cut=1 << 20)                                 # cut after 1 MB
-        h._pipe_resume(req, first, 206, {"Content-Length": str(len(self.SRC))}, time.time())
+        req = urllib.request.Request(url, headers={"Range": rng})
+        first = self.Resp(start, cut=start + (1 << 20))                   # cut after 1 MB
+        hdrs = {"Content-Length": str(length or len(self.SRC) - start)}
+        if code == 206 and isinstance(content_range, str):
+            hdrs["Content-Range"] = content_range                         # as given, even if it disagrees
+        elif code == 206 and content_range:
+            end = start + int(hdrs["Content-Length"]) - 1
+            hdrs["Content-Range"] = "bytes %d-%d/%d" % (start, end, len(self.SRC))
+        h._pipe_resume(req, first, code, hdrs, time.time())
         return h
 
     def test_resumes_where_it_stopped(self):
@@ -301,6 +317,35 @@ class PipeResume(unittest.TestCase):
         h = self.pipe()
         self.assertEqual(h.wfile.getvalue(), self.SRC)
         self.assertFalse(h.close_connection)
+
+    def test_suffix_range_resumes_from_where_its_answer_started(self):
+        self.answers = [206]
+        h = self.pipe(start=1 << 21, rng="bytes=-%d" % (len(self.SRC) - (1 << 21)))   # the last 2 MB
+        self.assertEqual(h.wfile.getvalue(), self.SRC[1 << 21:])
+        self.assertFalse(h.close_connection)
+
+    def test_whole_file_first_answer_resumes_from_where_it_stopped(self):
+        self.answers = [206]
+        h = self.pipe(code=200, rng="bytes=1000-")                         # the range ignored: the whole file
+        self.assertEqual(h.wfile.getvalue(), self.SRC)
+        self.assertFalse(h.close_connection)
+
+    def test_never_more_than_the_length_promised(self):
+        self.answers = ["long"]
+        h = self.pipe(rng="bytes=0-%d" % ((2 << 20) - 1), length=2 << 20)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[:2 << 20])
+        self.assertFalse(h.close_connection)
+        self.assertTrue(getattr(self.given[0], "closed", False))           # the rest of it is left unread
+        self.assertEqual(self.ranges, ["bytes=%d-%d" % (1 << 20, (2 << 20) - 1)])   # asked up to the first answer's end
+
+    def test_no_resume_without_a_known_start(self):
+        for kw in ({"content_range": False}, {"url": "https://media.example/videoplayback?id=o-X&range=0-4194303"},
+                   {"length": 3 << 20, "content_range": "bytes 0-%d/%d" % ((2 << 20) - 1, len(self.SRC))}):
+            self.answers = [206]
+            h = self.pipe(**kw)
+            self.assertEqual(len(h.wfile.getvalue()), 1 << 20, kw)
+            self.assertEqual(self.answers, [206], kw)                     # nothing asked again
+            self.assertTrue(h.close_connection, kw)
 
     def test_whole_file_answer_is_not_sent_on(self):
         self.answers = [200]
@@ -331,7 +376,7 @@ class ReadAhead(unittest.TestCase):
 
     def setUp(self):
         self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "_video_json", "log", "RA_AHEAD_S", "RA_SLOW_S", "RA_IDLE",
-                                                "RA_TOTAL")}
+                                                "RA_TOTAL", "GV_SLOW_MAX")}
         self.fetched, self.logs, self.slow, self.refuse, self.cut = [], [], set(), set(), False
         self.whole = False
         src, test = self.SRC, self
@@ -405,6 +450,13 @@ class ReadAhead(unittest.TestCase):
         h = self.H(a, b)
         return ts.ra_serve(h, url or self.url()), h
 
+    def test_unusable_size_or_length_goes_the_old_way(self):
+        base = "https://media.example/videoplayback?id=o-OLD&itag=299&expire=%d&clen=%s&dur=%s"
+        for clen, dur in (("9" * 400, "24.0"), (len(self.SRC), "1e-320"), (-len(self.SRC), "-24"), (len(self.SRC), "0")):
+            ok, h = self.get(0, self.SEG - 1, base % (self.T + 21600, clen, dur))
+            self.assertFalse(ok, (clen, dur))
+        self.assertEqual(self.fetched, [])
+
     def test_off_by_default(self):
         if not os.environ.get("HT_READAHEAD"):
             self.assertEqual(self.saved["RA_AHEAD_S"], 0)
@@ -437,6 +489,15 @@ class ReadAhead(unittest.TestCase):
         self.assertEqual(h.wfile.getvalue(), self.SRC[:6 * self.SEG])
         self.assertLess(time.time() - t, 3)
         self.assertTrue(any(m.startswith("slow connection") for m in self.logs), self.logs)
+
+    def test_no_connection_is_slow_above_the_cap(self):
+        self.slow = {1}                                                   # 100 KB/s, under 3x the stream's 1 MB/s
+        ts.GV_SLOW_MAX = 50e3                                             # but over the cap
+        ok, h = self.get(0, ts.RA_MIN_REQ - 1)
+        self.assertTrue(ok)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[:ts.RA_MIN_REQ])
+        self.assertFalse(any(m.startswith("slow connection") for m in self.logs), self.logs)
+        self.assertEqual(len(self.fetched), 1)
 
     def test_small_ranges_and_open_ranges_go_the_old_way(self):
         self.assertFalse(self.get(0, 722)[0])

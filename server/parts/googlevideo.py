@@ -43,8 +43,9 @@ _gv_idle = {}                 # host -> [(when, connection)]: kept-open tunnels 
 GV_SLOW_S, GV_SLOW_BPS, GV_SLOW_LEFT = 3.0, 256e3, 1 << 20
 # and "slower than" is relative to the stream too: a stream has to arrive at GV_SLOW_X times its own average bitrate
 # (clen and dur in its address) for the player's buffer to fill, so a connection fast enough for a small stream but
-# not for an HD one (5 Mbit/s and more at 1080p60) goes on over a new one as well
-GV_SLOW_X = 3.0
+# not for an HD one (5 Mbit/s and more at 1080p60) goes on over a new one as well. Never more than GV_SLOW_MAX
+# (24 Mbit/s), so that a 4K stream doesn't drop connections a link can't do better than
+GV_SLOW_X, GV_SLOW_MAX = 3.0, 3e6
 
 
 def gv_slow_bps(url):
@@ -52,11 +53,12 @@ def gv_slow_bps(url):
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
     try:
         clen, dur = int(q["clen"][0]), float(q["dur"][0])
-    except (KeyError, ValueError):
+        bps = GV_SLOW_X * clen / dur
+    except (KeyError, ValueError, OverflowError, ZeroDivisionError):
         return GV_SLOW_BPS
-    if clen <= 0 or not 0 < dur < float("inf"):
+    if clen <= 0 or not 0 < bps < float("inf"):        # not usable, or two negatives cancelling
         return GV_SLOW_BPS
-    return max(GV_SLOW_BPS, GV_SLOW_X * clen / dur)
+    return min(GV_SLOW_MAX, max(GV_SLOW_BPS, bps))
 
 
 _gv_lk = threading.Lock()
@@ -236,8 +238,8 @@ RA_MIN, RA_MAX_REQ, RA_BEHIND = 8 << 20, 16 << 20, 4 << 20   # bytes: least read
 RA_MIN_REQ = 256 << 10                   # smaller ranges (a stream's header, its index) go the old way: they aren't playback
 RA_TOTAL, RA_IDLE = 768 << 20, 120       # bytes for all streams (checked on each request); idle seconds before a stream is dropped
 RA_SLOW_S, RA_SLOW_X = 3.0, 3.0          # under RA_SLOW_X times the stream's bitrate over RA_SLOW_S s: a new connection
-                                         # (RA_SLOW_S doubles, up to 8x, for each slow one in a row, so a long slow
-                                         # stretch doesn't mean a new connection every 3 s)
+                                         # (never more than GV_SLOW_MAX asked for; RA_SLOW_S doubles, up to 8x, for each
+                                         # slow one in a row, so a long slow stretch doesn't mean a new connection every 3 s)
 RA_CHUNK = 4 << 20                       # bytes asked for at a time: a large range comes at about playback speed
 _ra, _ra_lk = {}, threading.Lock()
 _ra_n, _ra_n_lk = [0], threading.Lock()  # bytes held by all streams (its lock is taken last, never held while waiting)
@@ -441,7 +443,7 @@ class _ReadAhead:
                     got += len(chunk)
                     fails = 0
                     if ws >= slow_s:
-                        if wb < RA_SLOW_X * self.bps * ws and end - pos - got > (1 << 20):
+                        if wb < min(RA_SLOW_X * self.bps, GV_SLOW_MAX) * ws and end - pos - got > (1 << 20):
                             slow = True
                             break
                         ws, wb = 0.0, 0
@@ -465,9 +467,10 @@ def ra_serve(h, url):
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
     try:
         clen, dur = int(q["clen"][0]), float(q["dur"][0])
-    except (KeyError, ValueError):
+        bps = clen / dur
+    except (KeyError, ValueError, OverflowError, ZeroDivisionError):
         return False
-    if not m or dur <= 0:
+    if not m or clen <= 0 or not 0 < bps < float("inf"):
         return False
     a, b = int(m.group(1)), min(int(m.group(2)), clen - 1)
     if a > b or not RA_MIN_REQ <= b - a + 1 <= RA_MAX_REQ:
@@ -480,7 +483,7 @@ def ra_serve(h, url):
                 del _ra[k]
         ra = _ra.get(url)
         if ra is None:
-            ra = _ra[url] = _ReadAhead(url, clen, clen / dur)
+            ra = _ra[url] = _ReadAhead(url, clen, bps)
             log("readahead", "itag %s at %d%% (%d streams)" % (q.get("itag", ["?"])[0], 100 * a // clen, len(_ra)), every=0)
         total = sum(len(x.buf) for x in _ra.values())
         for k, x in sorted(_ra.items(), key=lambda kv: kv[1].used):
