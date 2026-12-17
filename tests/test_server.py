@@ -5287,7 +5287,7 @@ class VideoMusic(unittest.TestCase):
     HOLD_UP = ("Hold Up", "Beyoncé", "Lemonade", "CAhOO7wXdAj71wilHYNJSMxdX0rXxZ1NTiuDR2-bZ_lG1LIIgMRuwMmf95K2eXOd8uuXs_uO4N8uLCe0", None)
 
     def card(self, song, artist, album, cover, vid):
-        v = {"image": {"sources": [{"url": self.COVER + cover}]}, "title": song, "subtitle": artist,
+        v = {"image": {"sources": [{"url": self.COVER + cover}]}, "imageStyle": "VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE", "title": song, "subtitle": artist,
              "secondarySubtitle": {"content": album}, "overflowMenuOnTap": {"innertubeCommand": {"confirmDialogEndpoint": {}}}}
         if vid:
             v["onTap"] = {"innertubeCommand": {"commandMetadata": {"webCommandMetadata": {"url": "/watch?v=" + vid}}, "watchEndpoint": {"videoId": vid}}}
@@ -5328,6 +5328,21 @@ class VideoMusic(unittest.TestCase):
         chapters = {"horizontalCardListRenderer": {"cards": [{"macroMarkersListItemRenderer": {"title": {"simpleText": "Intro"}}}]}}
         self.assertEqual(ts.video_music(self.answer(people, chapters)), [])
         self.assertEqual(len(ts.video_music(self.answer(people, chapters, self.section([self.card(*self.HOLD_UP)])))), 1)
+
+    def test_the_list_without_its_button(self):
+        """YouTube sends the list without its button too (December 2026, by request): then its square song cards tell it"""
+        bare = self.section([self.card(*c) for c in self.VLOG])
+        del bare["horizontalCardListRenderer"]["footerButton"]
+        self.assertEqual(ts.video_music(self.answer(bare)), [self.song(c) for c in self.VLOG])
+        people = self.section([self.card(*self.HOLD_UP)])
+        del people["horizontalCardListRenderer"]["footerButton"]
+        people["horizontalCardListRenderer"]["cards"][0]["videoAttributeViewModel"]["imageStyle"] = "VIDEO_ATTRIBUTE_IMAGE_STYLE_CIRCLE"
+        self.assertEqual(ts.video_music(self.answer(people)), [])
+        mixed = self.section([self.card(*self.HOLD_UP), {"macroMarkersListItemRenderer": {"title": {"simpleText": "Intro"}}}])
+        del mixed["horizontalCardListRenderer"]["footerButton"]
+        self.assertEqual(ts.video_music(self.answer(mixed)), [])
+        other = self.section([self.card(*self.HOLD_UP)], icon="PERSON")              # a button, but not music's
+        self.assertEqual(ts.video_music(self.answer(other)), [])
 
     def test_odd_answers(self):
         for nx in ({}, None, {"engagementPanels": None}, {"engagementPanels": [None, "x"]}, self.answer(self.section(None)),
