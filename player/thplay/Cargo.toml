@@ -14,6 +14,8 @@ default = ["ffmpeg"]
 ffmpeg = ["dep:ffmpeg-sys-next", "dep:cpal", "dep:ureq"]
 # FFmpeg linked into the library (the release builds)
 static = ["ffmpeg-sys-next/static"]
+# the HTTP client alone, for examples/sabr_live without FFmpeg
+live = ["dep:ureq"]
 
 [dependencies]
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"], optional = true }
@@ -26,6 +28,10 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
+
+[[example]]
+name = "sabr_live"
+required-features = ["live"]
 
 [[example]]
 name = "smoke"

@@ -22,7 +22,7 @@ let netBytes = 0;
 fn("__fetchAbort", (id) => { aborts.get(vm.getNumber(id))?.abort(); });
 fn("__fetch", (idH, jH) => {
   const id = vm.getNumber(idH), o = JSON.parse(vm.getString(jH));
-  const ac = new AbortController(); aborts.set(id, ac); if (o.url.includes("videoplayback")) reqs++; if (process.env.DBG) console.log("fetch", id, o.method, o.url.slice(0, 120));
+  const ac = new AbortController(); aborts.set(id, ac); if (o.url.includes("videoplayback")) { reqs++; if (process.env.CAPTURE && reqs === 1) { fs.writeFileSync("cap-url.txt", o.url); fs.writeFileSync("cap-body.bin", Buffer.from(o.body, "base64")); console.log("captured the first request"); process.exit(0); } } if (process.env.DBG) console.log("fetch", id, o.method, o.url.slice(0, 120));
   (async () => {
     try {
       const r = await fetch(o.url, { method: o.method, headers: o.headers, body: o.body == null ? undefined : Buffer.from(o.body, "base64"), signal: ac.signal, redirect: "follow" });
