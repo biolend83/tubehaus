@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.tubehaus.data.Settings
 import app.tubehaus.data.Store
 import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Remote
@@ -77,6 +78,13 @@ val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library, Scree
 class AppState(val platform: Platform, val store: Store, private val parent: AppState? = null) {
     /** another window of the app: the library is the first one's, the start-up things (updates, sync, who is watching) are left to it */
     val extra get() = parent != null
+    /** the app's first window: this one, or the one it was opened from */
+    val first: AppState get() = parent?.first ?: this
+    /** the other windows open now (kept by the first one) */
+    private val others: MutableList<AppState> = parent?.others ?: ArrayList()
+    init { if (parent != null) others += this }
+    /** this other window closed */
+    fun gone() { others -= this }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet)
     /** F5: bumped to build the page again, which loads it afresh */
     val reload = androidx.compose.runtime.mutableIntStateOf(0)
@@ -89,6 +97,16 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         InnerTube.identityFile = platform.dataDir / "identity.json"
         Remote.clientsFile = platform.dataDir / "clients.json"
         Remote.restoreClients()
+        // not only once a window draws: the upload alerts and the car read the same feeds without one
+        useLanguage(store.settings.value)
+    }
+
+    /** the language of the app's words, and the language and region YouTube is asked in */
+    fun useLanguage(s: Settings) {
+        val lang = s.lang.ifEmpty { "en" }
+        L.lang = lang
+        InnerTube.hl = if (lang == "zh") "zh-CN" else lang
+        InnerTube.gl = InnerTube.region(s.region.ifEmpty { platform.deviceRegion() })
     }
 
     @Volatile private var filling = false
@@ -387,15 +405,44 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the list of chapters is open (kept here, not in the player's controls: they hide while the video plays) */
     var chaptersOpen by mutableStateOf(false)
 
-    /** someone else uses the app now: their library, recommendations, settings and server login */
-    fun switchPerson(id: String) {
-        if (id == store.people.value.current) return
-        playback.close()
-        store.switchPerson(id)
+    /** someone else uses the app now: their library, recommendations, settings and server login. False, with a message,
+     *  when this person's things couldn't be put away (a full disk, a file held by another program): they stay then */
+    fun switchPerson(id: String): Boolean {
+        if (id == store.people.value.current) return true
+        // in every window: what plays on would go into the next person's history
+        val windows = listOf(parent ?: this) + others
+        for (w in windows) { w.playback.close(); if (w.fullscreen) w.setFull(false) }
+        sync.personLeaves()
+        try { store.switchPerson(id) } catch (e: Exception) {
+            app.tubehaus.engine.Diag.note("person", e)
+            // the video is closed by now: its page would be empty
+            for (w in windows) {
+                w.stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
+                if (w.stack.isEmpty()) w.stack.add(homeRoot)
+            }
+            sync.refreshSoon()
+            toast(tr("Something went wrong"))
+            return false
+        }
         sync.personChanged()
-        tabPages.clear()
-        stack.clear(); stack.add(homeRoot)
+        forgetHome(); forgetTvHome(); forgetMusicSearch(); forgetTalks()
+        for (w in windows) w.startOver()
         sync.refreshSoon()
+        return true
+    }
+
+    /** for someone else: nothing of what the last person opened, searched or was shown is left in this window */
+    private fun startOver() {
+        // "Undo" would put it into the next person's library
+        toastJob?.cancel()
+        tabPages.clear(); ahead.clear(); channelTabs.clear(); searchMemos.clear(); keptPages.clear()
+        searchAgain = null; shortFirst = null; channelShorts = emptyList(); shortsNext = emptyList()
+        feed.startOver(); rec.startOver()
+        discover = store.settings.value.homeStart == 1
+        newToYou = store.settings.value.homeStart == 2
+        stack.clear(); stack.add(homeRoot)
+        // the page may be the same one: built again all the same
+        reload.value++
     }
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
@@ -453,9 +500,23 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     }
 
     /** a video's link to share: on the TubeHaus server the library syncs with, if there is one (as its web page does), else YouTube's */
-    fun videoLink(id: String): String {
-        val srv = store.settings.value.server.trim().trimEnd('/')
-        return if (srv.startsWith("http")) "$srv/watch?v=$id" else "https://youtu.be/$id"
+    fun videoLink(id: String): String = linkServer()?.let { "$it/watch?v=$id" } ?: "https://youtu.be/$id"
+
+    /** the server the library syncs with, as links to it begin; null without one */
+    private fun linkServer(): String? = store.settings.value.server.trim().trimEnd('/').takeIf { it.startsWith("http") }
+
+    /** a Short's link, on the server as for a video */
+    fun shortsLink(id: String): String = linkServer()?.let { "$it/shorts/$id" } ?: "https://youtube.com/shorts/$id"
+
+    /** a channel's link: the server's page of it, else YouTube's by its handle */
+    fun channelLink(id: String, handle: String): String =
+        linkServer()?.let { "$it/channel/$id" } ?: ("https://www.youtube.com/" + (handle.takeIf { it.startsWith("@") } ?: "channel/$id"))
+
+    /** a playlist's link; a Mix opens from its video ([seed]) */
+    fun playlistLink(id: String, seed: String?): String {
+        val srv = linkServer()
+        return if (id.startsWith("RD") && seed != null) (srv?.let { "$it/watch?v=$seed&list=$id" } ?: "https://www.youtube.com/watch?v=$seed&list=$id")
+        else srv?.let { "$it/playlist?list=$id" } ?: "https://www.youtube.com/playlist?list=$id"
     }
 
     fun share(title: String, url: String) {

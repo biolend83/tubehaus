@@ -90,7 +90,12 @@ class MainActivity : ComponentActivity() {
 
     fun pickFolder(done: (String?) -> Unit) {
         pendingFolder = done
-        runCatching { folderPicker.launch(null) }.onFailure { pendingFolder = null; done(null) }
+        // without a picker (#509) the Change button did nothing at all: say why
+        runCatching { folderPicker.launch(null) }.onFailure {
+            pendingFolder = null
+            state.toast(app.tubehaus.ui.tr("This device has no folder picker, so the download folder can't be changed."))
+            done(null)
+        }
     }
 
     private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->

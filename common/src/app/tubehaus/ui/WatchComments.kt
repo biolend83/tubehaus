@@ -81,7 +81,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,7 +162,15 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     if (app.store.settings.value.hideRelated) return
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
     if (heading && !boxed) item(key = "upnext") { SectionTitle(tr("Up next")) }
-    val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
+    val d = pb.details ?: run {
+        // the watch page didn't load, also after YouTube's own retries: a tap asks again, instead of grey rows for good
+        if (pb.detailsFailed) item(key = "pagefailed") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { pb.reloadDetails() }) { Text(tr("Try again")) }
+            }
+        } else items(4) { BoneVideo(big, thumb) }
+        return
+    }
     val pages = pb.related
     val hidden = app.store.taste.value.hiddenChannels.toSet()
     items((pages?.items ?: d.related).filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
@@ -228,7 +235,7 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
             val likes = !calm && c.likes.isNotEmpty()
             if (canTr || likes) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (canTr) {
-                    val scope = rememberCoroutineScope { Quiet }
+                    val scope = rememberQuietScope()
                     val busy = app.translations.busy(c.id)
                     // plain text, not a TextButton: its minimum width would push the word off the comment's left edge
                     Text(
@@ -262,7 +269,7 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     }
     if (showReplies && c.repliesToken != null) {
         val pager = rememberPager(c.repliesToken, { YouTube.comments(c.repliesToken) }, { YouTube.comments(it) })
-        val scope = rememberCoroutineScope { Quiet }
+        val scope = rememberQuietScope()
         for (r in pager.items) CommentView(app, r, reply = true)
         if (pager.loading) Busy()
         if (pager.next != null && !pager.loading) TextButton(onClick = { scope.launch { pager.loadMore() } }, modifier = Modifier.padding(start = 52.dp)) {
@@ -304,7 +311,7 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
     var saving by remember { mutableStateOf(false) }
     val shape = Round(12.dp)
     val state = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {
         // the header in a box colour of its own (the description's), as YouTube's: it sets the box apart from the page
         Row(Modifier.fillMaxWidth().background(c.surfaceContainer).clickable { open = !open }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),

@@ -87,7 +87,7 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
         }
         if (onRemove != null) IconButton(onClick = onRemove) { Icon(Sym.Close.outline, tr("Remove")) }
         // the heart on every song, without playing it first
-        val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == s.id }
+        val liked = rememberSongLiked(app, s.id)
         IconButton(onClick = { toggleSongLike(app, s) }) {
             Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else c.onSurfaceVariant)
         }
@@ -167,6 +167,8 @@ private var picks: List<Song> = emptyList()
 /** the last search's results, kept while you go into an album and come back */
 private var lastTerm = ""
 private var lastResults: MusicResults? = null
+/** another person uses the app now */
+internal fun forgetMusicSearch() { lastTerm = ""; lastResults = null }
 
 /**
  * The music tab: a search over songs, artists and albums; what you played and opened.

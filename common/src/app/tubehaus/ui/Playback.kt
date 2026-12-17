@@ -391,7 +391,7 @@ class Playback(private val app: AppState) {
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
-        details = null; related = null
+        details = null; related = null; detailsFailed = false
         error = null; errorAge = false; errorWall = false
         loading = true
         watchedMs = 0
@@ -409,39 +409,7 @@ class Playback(private val app: AppState) {
                 val ignore = store.settings.value.sponsorIgnore
                 if (video?.id == v.id) segments = s.filter { it.category !in ignore }
             }
-            launch {
-                try {
-                    val d = Infos.get(app.scope, v.id)
-                    if (video?.id == v.id) {
-                        related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
-                        details = d
-                        // its title is in the app's language (#384); a video opened from a link or a notification knows
-                        // only its id, and if it then won't play, this is also where its channel comes from
-                        video?.let { cur ->
-                            val title = shownTitle(d.title, cur.title, "")
-                            if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
-                                title = title, author = cur.author.ifEmpty { d.author },
-                                channelId = cur.channelId.ifEmpty { d.channelId },
-                            )
-                            // the notification and the cast got the title known when it started
-                            if (song == null && stream?.id == v.id) player.setTitle(title)
-                        }
-                        Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
-                        // the top comments' moments and chapters: once it has started, as YouTube's page loads its comments
-                        val set = store.settings.value
-                        if (set.commentMoments && !set.hideComments) d.commentsToken?.let { t ->
-                            launch {
-                                delay(2500)
-                                val top = runCatching { YouTube.comments(t).items }.getOrElse { Diag.note("moments", it); emptyList() }
-                                if (video?.id == v.id) {
-                                    moments = v.id to Moments.of(top)
-                                    commentChapters = v.id to Moments.chapters(top)
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
+            launch { loadDetails(v) }
             try {
                 // a saved copy plays from the device, also without internet
                 val s = app.offline.stream(v.id) ?: Streams.get(app.scope, v.id)
@@ -490,6 +458,65 @@ class Playback(private val app: AppState) {
                 if (coroutineContext[kotlinx.coroutines.Job]?.isActive != false) loading = false
             }
         }
+    }
+
+    // ------------------------------------------------------------------ the watch page
+    /** the watch page didn't load, also when asked again: it offers "Try again" instead of empty rows */
+    var detailsFailed by mutableStateOf(false)
+        private set
+
+    /**
+     * The watch page of [v]: its title in the app's language, the related videos, the comments, and the top comments'
+     * moments and chapters. YouTube's requests are asked again by themselves (Backoff: busy, a server hiccup, a dropped
+     * connection); when the page still doesn't come, the reason goes to the error log (Settings → Copy error log) and
+     * the page offers "Try again" instead of grey rows for good, as before, while the video played on.
+     */
+    private suspend fun loadDetails(v: Video) = kotlinx.coroutines.coroutineScope {
+        val d = try {
+            Infos.get(app.scope, v.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Diag.note("watch page ${v.id}", e)
+            if (video?.id == v.id) detailsFailed = true
+            return@coroutineScope
+        }
+        if (video?.id != v.id) return@coroutineScope
+        try {
+            related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
+            details = d
+            // its title is in the app's language (#384); a video opened from a link or a notification knows
+            // only its id, and if it then won't play, this is also where its channel comes from
+            video?.let { cur ->
+                val title = shownTitle(d.title, cur.title, "")
+                if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
+                    title = title, author = cur.author.ifEmpty { d.author },
+                    channelId = cur.channelId.ifEmpty { d.channelId },
+                )
+                // the notification and the cast got the title known when it started
+                if (song == null && stream?.id == v.id) player.setTitle(title)
+            }
+            Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
+            // the top comments' moments and chapters: once it has started, as YouTube's page loads its comments
+            val set = store.settings.value
+            if (set.commentMoments && !set.hideComments) d.commentsToken?.let { t ->
+                launch {
+                    delay(2500)
+                    val top = runCatching { YouTube.comments(t).items }.getOrElse { Diag.note("moments", it); emptyList() }
+                    if (video?.id == v.id) {
+                        moments = v.id to Moments.of(top)
+                        commentChapters = v.id to Moments.chapters(top)
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+    }
+
+    /** "Try again" on a watch page that didn't load */
+    fun reloadDetails() {
+        val v = video ?: return
+        detailsFailed = false
+        app.scope.launch { loadDetails(v) }
     }
 
     /** the same video again from [posMs] on whichever player is in use now (casting started or stopped) */

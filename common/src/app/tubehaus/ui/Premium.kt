@@ -298,7 +298,10 @@ private suspend fun smartWanted(app: AppState): List<Video> {
 suspend fun smartPass(app: AppState) {
     val s = app.store.settings.value
     if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
+    val person = app.store.people.value.current
     val want = smartWanted(app)
+    // someone else was picked while the feeds were read: their smart downloads are their own
+    if (app.store.people.value.current != person) return
     val wantIds = want.mapTo(HashSet()) { it.id }
     val mine = s.smartIds.toMutableList()
     // the ones no longer wanted go, unless they are still coming down

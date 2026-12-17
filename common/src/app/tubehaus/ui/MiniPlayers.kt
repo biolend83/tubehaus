@@ -9,7 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -164,7 +163,7 @@ internal fun MiniPlayer(app: AppState) {
     val tone = rememberCoverTone(song)
     // as YouTube's: swipe it up to open it, sideways to close it (a song too); it follows the finger and
     // fades as it goes, and let go early it slides back
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slide = remember(v.id) { Animatable(0f) }
     var wide by remember { mutableStateOf(1f) }

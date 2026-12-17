@@ -305,7 +305,8 @@ data class Settings(
     val offlineH264: Boolean = false,
     /** downloads: the sound's quality in kbps, about (0 = the best there is) */
     val offlineAudioKbps: Int = 0,
-    /** desktop: where downloads are kept; "" = the app's own folder */
+    /** where this person's downloads were kept up to 2.9.0; the folder is the device's since, as their list always
+     *  was (ui/Offline: OfflineIndex.dir), and this is only read to find them */
     val offlineDir: String = "",
     /** desktop: the sound output the player plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
@@ -356,6 +357,8 @@ data class Settings(
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
     val lyricsAt: Int = 45,
+    /** lyrics earlier (+) or later (-) than the song says, ms: a Bluetooth headset's delay (#562) */
+    val lyricsShift: Int = 0,
     /** lyrics: each line's translation into the app's language under it */
     val lyricsTranslate: Boolean = false,
     /** feeds made from a few words each, in the top row's "More" (and as tabs on a TV) */
@@ -457,4 +460,6 @@ data class MusicData(
     val savedSorted: Boolean = false,
     /** true when the last playback session was Music (for Android Auto playback resumption) */
     val lastWasMusic: Boolean = false,
+    /** the server that has these lists (data/ServerSync): they went up once, and from then on only what changes does */
+    val sentTo: String = "",
 )

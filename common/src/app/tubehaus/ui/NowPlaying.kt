@@ -77,7 +77,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.lerp
@@ -142,7 +141,7 @@ fun NowPlayingScreen(app: AppState) {
     var wideNow by remember { mutableStateOf(false) }
     BackHook(app, panel && !wideNow && app.current is Screen.NowPlaying) { panel = false }
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val d = LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val fling = with(d) { 900.dp.toPx() }
@@ -319,7 +318,7 @@ private fun PanelTop(app: AppState, s: Song, close: () -> Unit) {
 @Composable
 private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
     val st by app.player.state.collectAsState()
-    val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == s.id }
+    val liked = rememberSongLiked(app, s.id)
     Column(Modifier.fillMaxWidth().background(tone).clickable(onClick = up)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -412,9 +411,19 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     }
 }
 
+/** a song is liked as a video or as a song: one liked on the web is only a liked song (#560) */
+fun songLiked(app: AppState, id: String) = app.store.lib.value.likes.any { it.id == id } || app.store.music.value.liked.any { it.id == id }
+
+@Composable
+fun rememberSongLiked(app: AppState, id: String): Boolean {
+    val lib by app.store.lib.state.collectAsState()
+    val music by app.store.music.state.collectAsState()
+    return lib.likes.any { it.id == id } || music.liked.any { it.id == id }
+}
+
 /** likes the song or takes the like back (the heart): as a liked video and a liked song */
 fun toggleSongLike(app: AppState, s: Song) {
-    val liked = app.store.lib.value.likes.any { it.id == s.id }
+    val liked = songLiked(app, s.id)
     app.store.setInList("likes", s.video(), !liked)
     app.store.likeSong(s.meta(), !liked)
 }
@@ -541,7 +550,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
     val pb = app.playback
     val st by app.player.state.collectAsState()
     val c = MaterialTheme.colorScheme
-    val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == s.id }
+    val liked = rememberSongLiked(app, s.id)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun like() {
         haptic.performHapticFeedback(if (liked) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
@@ -660,7 +669,7 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
         text = {
             Column {
                 OutlinedTextField(text, { text = it; note = "" }, singleLine = true, enabled = !busy,
-                    placeholder = { Text("music.youtube.com/playlist?list=...") }, modifier = Modifier.fillMaxWidth())
+                    placeholder = { Text("music.youtube.com/playlist?list=...") }, modifier = Modifier.fillMaxWidth().tvField())
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
                 if (note.isNotEmpty()) Text(note, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
@@ -804,8 +813,10 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
         else -> {
             val st by app.player.state.collectAsState()
             if (f.synced) {
-                val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
-                SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
+                val songClock = rememberSongClock(st.positionMs, st.playing, st.speed)
+                val shift = app.store.settings.state.collectAsState().value.lyricsShift.toLong()
+                val clock = remember(songClock, shift) { { songClock() + shift } }
+                SyncedLyrics(f.lines, clock, { app.player.seekTo((it - shift).coerceAtLeast(0)) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
                     flat = tone?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.62f) })
             } else {
             val list = rememberLazyListState()

@@ -39,7 +39,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +66,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
     var loading by remember { mutableStateOf(false) }
     suspend fun load(force: Boolean) {
@@ -527,7 +526,7 @@ fun PlaylistsScreen(app: AppState) {
             }
         }
         if (lib.playlists.size > 8) item(key = "find", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("Search playlists")) },
+            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth().tvField(), singleLine = true, placeholder = { Text(tr("Search playlists")) },
                 leadingIcon = { Icon(Sym.Search.outline, null) })
         }
         items(lists.size, key = { lists[it].first }) { i ->
@@ -803,7 +802,7 @@ fun LocalListScreen(app: AppState, key: String) {
                 placeholder = { Text(tr("Search this list")) },
                 leadingIcon = { Icon(Sym.Search.outline, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Sym.Close.outline, tr("Clear")) } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).tvField(),
             )
         }
         if (items.isEmpty()) item { Empty(tr("Nothing here")) }
@@ -914,11 +913,14 @@ private fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
                     Text(g.name)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
+                    val add = {
                         val n = name.trim()
                         if (n.isNotEmpty()) { app.store.newGroup(n); put(n, true); name = "" }
-                    }) { Text(tr("Add")) }
+                    }
+                    // the keyboard's Done adds it too: a TV remote's Right stays in the field (#531)
+                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f).tvField(),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }))
+                    TextButton(onClick = add) { Text(tr("Add")) }
                 }
             }
         },
@@ -932,7 +934,7 @@ fun NameDialog(title: String, initial: String, dismiss: () -> Unit, ok: (String)
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it.take(150) }, singleLine = true, placeholder = { Text(tr("Name")) }) },
+        text = { OutlinedTextField(name, { name = it.take(150) }, Modifier.tvField(), singleLine = true, placeholder = { Text(tr("Name")) }) },
         confirmButton = { TextButton(onClick = { if (name.isNotBlank()) { ok(name.trim()); dismiss() } }) { Text(tr("Save")) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(tr("Cancel")) } },
     )
@@ -957,7 +959,7 @@ fun PlaylistPicker(v: Video, app: AppState, music: Boolean = false, dismiss: () 
                 }
                 if (lib.playlists.size > 8) OutlinedTextField(
                     find, { find = it }, singleLine = true, placeholder = { Text(tr("Search")) },
-                    leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).tvField(),
                 )
                 val f = find.trim()
                 LazyColumn(Modifier.weight(1f, fill = false)) {

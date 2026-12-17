@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,7 +176,7 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
     val bg by animateColorAsState(if (subbed) c.surfaceVariant else c.primary, tween(Motion.MEDIUM))
     val fg by animateColorAsState(if (subbed) c.onSurface else c.onPrimary, tween(Motion.MEDIUM))
     val pop = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // subscribed, with the bell in use: the pill carries the channel's bell and opens YouTube's menu (all, none, unsubscribe)
     val set by app.store.settings.state.collectAsState()
