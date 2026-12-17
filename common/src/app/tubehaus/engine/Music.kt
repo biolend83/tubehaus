@@ -175,11 +175,17 @@ object Music {
     /**
      * The songs YouTube names in a video's description ("Music"), from its watch page (next): no request of its own.
      * The list is told from others of its kind (chapters, people) by its button's icon: the headings are in the
-     * app's language. The video of a song only where the card opens one
+     * app's language. YouTube sends it without that button too (seen in December 2026, by request, not by version or
+     * language): then by its cards, all square song cards. The video of a song only where the card opens one
      */
     fun videoMusic(next: JsonElement?): List<VideoSong> =
         (next.at("engagementPanels") ?: JsonNull).findAll("horizontalCardListRenderer")
-            .filter { it.at("footerButton.buttonViewModel.iconName").str == "MUSIC" }
+            .filter { l ->
+                val icon = l.at("footerButton.buttonViewModel.iconName").str
+                icon == "MUSIC" || (icon == null && l.at("cards").arr.let { cs ->
+                    cs.isNotEmpty() && cs.all { it.at("videoAttributeViewModel.imageStyle").str == "VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE" }
+                })
+            }
             .flatMap { it.at("cards").arr }
             .mapNotNull { c ->
                 val v = c.at("videoAttributeViewModel")

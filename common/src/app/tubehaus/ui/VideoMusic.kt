@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,9 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Music
 import app.tubehaus.engine.Song
 import app.tubehaus.engine.Video
@@ -72,6 +77,42 @@ internal fun MusicCards(app: AppState, modifier: Modifier, after: () -> Unit) {
     }
 }
 
+/**
+ * The same songs on a TV's watch page: a row under the buttons over the video, as "Up next" is ([first] takes the
+ * cursor when it opens). A song chosen, [after] closes the row
+ */
+@Composable
+internal fun TvMusicRow(app: AppState, first: FocusRequester, modifier: Modifier, after: () -> Unit) {
+    val list = app.playback.videoMusic
+    val v = app.playback.video
+    if (list.isEmpty() || v == null) return
+    var busy by remember(v.id) { mutableStateOf(-1) }
+    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(start = 56.dp, end = 120.dp, top = 8.dp, bottom = 8.dp)) {
+        itemsIndexed(list) { i, m ->
+            Column(Modifier.width(144.dp).let { if (i == 0) it.focusRequester(first) else it }.alpha(if (busy == i) 0.5f else 1f)
+                .tvClickable(Round(10.dp)) {
+                    if (busy >= 0) return@tvClickable
+                    busy = i
+                    app.scope.launch {
+                        try { playVideoMusic(app, list, i, v) } finally { busy = -1 }
+                        after()
+                    }
+                }.padding(6.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(Round(8.dp)).background(Color.White.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center) {
+                    if (m.cover.isNotEmpty()) Img(m.cover, Modifier.fillMaxWidth().aspectRatio(1f))
+                    else Icon(Sym.Music.fill, null, Modifier.size(40.dp), tint = Color.White.copy(alpha = 0.7f))
+                }
+                Text(m.song, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                val by = listOf(m.artist, m.album).filter { it.isNotBlank() }.joinToString(" · ")
+                if (by.isNotEmpty()) Text(by, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 /** letters and digits only, lower case, without what's in brackets: "Hold Up (Live)" -> "holdup" */
 private fun plain(s: String) = s.lowercase().replace(Regex("""\(.*?\)"""), "").filter { it.isLetterOrDigit() }
 
@@ -79,7 +120,8 @@ private fun plain(s: String) = s.lowercase().replace(Regex("""\(.*?\)"""), "").f
  * Song [i] of [list], the songs YouTube names for video [v], then the others, in the music player. A song without a
  * video of its own is looked up on YouTube Music (its album's track); not found, it is mostly [v] itself, a music
  * video: its one song, named in its title. Not that either (a vlog): the music search, for the listener to choose.
- * The others without a video are looked up one by one while the first plays, each to its place in the queue
+ * The others without a video are looked up one by one while the first plays, each to its place in the queue.
+ * Playing, Now playing opens
  */
 internal suspend fun playVideoMusic(app: AppState, list: List<VideoSong>, i: Int, v: Video) {
     val pb = app.playback
@@ -97,6 +139,8 @@ internal suspend fun playVideoMusic(app: AppState, list: List<VideoSong>, i: Int
     }
     val play = songs.filterNotNull()
     pb.playSongs(play, play.indexOf(songs[i]))
+    // the song's cover, lyrics and queue, not the video's last picture (a song plays as sound)
+    app.go(Screen.NowPlaying)
     if (songs.any { it == null }) app.scope.launch { fillIn(pb, list, songs, pb.queueMade) }
 }
 

@@ -30,6 +30,7 @@ class VideoMusicTest {
     private fun card(s: VideoSong): JsonElement = buildJsonObject {
         put("videoAttributeViewModel", buildJsonObject {
             put("image", Json.parseToJsonElement("""{"sources":[{"url":"${s.cover}"}]}"""))
+            put("imageStyle", "VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE")
             put("title", s.song)
             put("subtitle", s.artist)
             put("secondarySubtitle", buildJsonObject { put("content", s.album) })
@@ -61,6 +62,18 @@ class VideoMusicTest {
             assertEquals(listOf(holdUp), m)
             assertNull(m[0].videoId)
         }
+    }
+
+    @Test fun theListWithoutItsButton() {
+        // as YouTube sends it to some requests (December 2026): no footerButton, the cards alone tell it
+        val bare = Json.parseToJsonElement("""{"horizontalCardListRenderer":{"cards":${cards(*vlog.toTypedArray())},
+            "header":{"richListHeaderRenderer":{"title":{"simpleText":"Music"}}},"style":{"type":"HORIZONTAL_CARD_LIST_STYLE_TYPE_ENGAGEMENT_PANEL_SECTION"}}}""")
+        assertEquals(vlog, Music.videoMusic(answer(bare)))
+        // round pictures (people), or a card of another kind among them: not songs
+        val round = Json.parseToJsonElement(bare.toString().replace("VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE", "VIDEO_ATTRIBUTE_IMAGE_STYLE_CIRCLE"))
+        assertEquals(emptyList<VideoSong>(), Music.videoMusic(answer(round)))
+        val mixed = Json.parseToJsonElement(bare.toString().replaceFirst("""{"videoAttributeViewModel"""", """{"macroMarkersListItemRenderer":{}},{"videoAttributeViewModel""""))
+        assertEquals(emptyList<VideoSong>(), Music.videoMusic(answer(mixed)))
     }
 
     @Test fun peopleAndChaptersAreNoSongs() {
