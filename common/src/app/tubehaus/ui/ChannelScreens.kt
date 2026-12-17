@@ -166,7 +166,6 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     }
 }
 
-private fun channelLink(id: String, handle: String) = "https://www.youtube.com/" + (handle.takeIf { it.startsWith("@") } ?: "channel/$id")
 
 /** banner, avatar, name, numbers, "...more", the link line, Subscribe and Share */
 @Composable
@@ -222,7 +221,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
-            OutlinedButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
+            OutlinedButton(onClick = { app.share(h?.name ?: name, app.channelLink(id, h?.handle ?: "")) },
                 contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))
                 Text(tr("Share"), fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
@@ -463,7 +462,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
                     if (a.subsText.isNotEmpty() && !calm) InfoRow(Sym.Subscriptions.outline, a.subsText)
                     if (a.videoCountText.isNotEmpty()) InfoRow(Sym.VideoLibrary.outline, a.videoCountText)
                 }
-                InfoRow(Sym.Share.outline, tr("Share channel")) { app.share(h.name, channelLink(h.id, h.handle)) }
+                InfoRow(Sym.Share.outline, tr("Share channel")) { app.share(h.name, app.channelLink(h.id, h.handle)) }
                 Spacer(Modifier.height(32.dp))
             }
         }
@@ -520,8 +519,7 @@ fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") 
                     }
                     PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title,
                         // a Mix opens on YouTube from its video; a playlist page would say it can't be shown
-                        if (id.startsWith("RD") && videos.isNotEmpty()) "https://www.youtube.com/watch?v=${seed.ifEmpty { videos.first().id }}&list=$id"
-                        else "https://www.youtube.com/playlist?list=$id") }
+                        app.playlistLink(id, if (videos.isNotEmpty()) seed.ifEmpty { videos.first().id } else null)) }
             }
     }
     SplitList({ header(true) }) { inList ->

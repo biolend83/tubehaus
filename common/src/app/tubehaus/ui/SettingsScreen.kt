@@ -665,6 +665,11 @@ private fun SettingsRows(
             val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
             Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
         }
+        r.row("music", tr("Lyrics timing") + " lyrics timing delay sync offset") {
+            fun label(ms: Int) = when { ms == 0 -> "0 (" + tr("Default") + ")"; else -> (if (ms > 0) "+" else "-") + "${kotlin.math.abs(ms) / 1000}.${kotlin.math.abs(ms) % 1000 / 100} s" }
+            val opts = listOf(-1000, -500, 0, 250, 500, 750, 1000, 1500, 2000, 3000).map { "$it" to label(it) }
+            Choice(tr("Lyrics timing"), label(s.lyricsShift), opts) { c -> set { it.copy(lyricsShift = c.toInt()) } }
+        }
         r.row("music", tr("Lyrics") + " lyrics lrclib") {
             Note(tr("Lyrics are looked for first on YouTube Music (only the song's video id is sent), then on LRCLIB (lrclib.net), a free database of lyrics (the song's title and artist are sent). Only when you open the lyrics."))
         }

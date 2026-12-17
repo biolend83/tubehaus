@@ -41,6 +41,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -227,7 +228,8 @@ fun Segment(first: Boolean, last: Boolean, modifier: Modifier = Modifier, conten
     val big = 24.dp
     val small = 6.dp
     val shape = Round(if (first) big else small, if (first) big else small, if (last) big else small, if (last) big else small)
-    Box(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
+    // a column: a row that puts out two things (two switches) shows them one under the other, never drawn over each other
+    Column(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
 }
 
 /** a section's name over its group: small, bold, in the accent colour */

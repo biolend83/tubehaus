@@ -500,9 +500,23 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     }
 
     /** a video's link to share: on the TubeHaus server the library syncs with, if there is one (as its web page does), else YouTube's */
-    fun videoLink(id: String): String {
-        val srv = store.settings.value.server.trim().trimEnd('/')
-        return if (srv.startsWith("http")) "$srv/watch?v=$id" else "https://youtu.be/$id"
+    fun videoLink(id: String): String = linkServer()?.let { "$it/watch?v=$id" } ?: "https://youtu.be/$id"
+
+    /** the server the library syncs with, as links to it begin; null without one */
+    private fun linkServer(): String? = store.settings.value.server.trim().trimEnd('/').takeIf { it.startsWith("http") }
+
+    /** a Short's link, on the server as for a video */
+    fun shortsLink(id: String): String = linkServer()?.let { "$it/shorts/$id" } ?: "https://youtube.com/shorts/$id"
+
+    /** a channel's link: the server's page of it, else YouTube's by its handle */
+    fun channelLink(id: String, handle: String): String =
+        linkServer()?.let { "$it/channel/$id" } ?: ("https://www.youtube.com/" + (handle.takeIf { it.startsWith("@") } ?: "channel/$id"))
+
+    /** a playlist's link; a Mix opens from its video ([seed]) */
+    fun playlistLink(id: String, seed: String?): String {
+        val srv = linkServer()
+        return if (id.startsWith("RD") && seed != null) (srv?.let { "$it/watch?v=$seed&list=$id" } ?: "https://www.youtube.com/watch?v=$seed&list=$id")
+        else srv?.let { "$it/playlist?list=$id" } ?: "https://www.youtube.com/playlist?list=$id"
     }
 
     fun share(title: String, url: String) {
