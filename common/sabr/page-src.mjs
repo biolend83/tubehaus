@@ -67,6 +67,7 @@ async function makeMinter() {
       const t = j.integrityToken;
       if (!t?.integrityToken) continue;
       const sz = atob(t.integrityToken.replace(/-/g, "+").replace(/_/g, "/")).length;
+      globalThis.__log?.("integrity token", sz, "B, try", n + 1);
       if (sz < size) { size = sz; bg = b; webPoSignalOutput = out; it = [t.integrityToken, t.estimatedTtlSecs, t.mintRefreshThreshold, undefined]; }
     } catch (e) { /* the next try, or the older way below */ }
   }

@@ -226590,6 +226590,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
         const t2 = j3.integrityToken;
         if (!t2?.integrityToken) continue;
         const sz = atob(t2.integrityToken.replace(/-/g, "+").replace(/_/g, "/")).length;
+        globalThis.__log?.("integrity token", sz, "B, try", n2 + 1);
         if (sz < size) {
           size = sz;
           bg = b3;
