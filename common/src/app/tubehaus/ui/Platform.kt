@@ -204,6 +204,8 @@ data class PlayOptions(
     val codec: String = "",
     /** Settings → Sound quality: "" best, "opus", "m4a", "low" (see Dash.audioFor) */
     val audioQuality: String = "",
+    /** Settings → Play HDR videos (players with [Player.canHdr]) */
+    val hdr: Boolean = false,
     /** for the system media controls */
     val title: String = "",
     val artist: String = "",
@@ -268,6 +270,9 @@ interface VideoPlayer {
     /** players that apply a [SoundFx] (loudness matching, the equalizer and effects) */
     val canSound: Boolean get() = false
     fun setSound(fx: SoundFx) {}
+
+    /** players where HDR is a choice (the desktop's tone maps it); elsewhere the device decides */
+    val canHdr: Boolean get() = false
 
     /** phones use the system volume; the desktop has a slider of its own */
     val hasVolume: Boolean get() = false

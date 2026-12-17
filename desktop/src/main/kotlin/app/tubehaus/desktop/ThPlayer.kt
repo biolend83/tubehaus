@@ -414,8 +414,10 @@ class ThPlayer : VideoPlayer {
     }
 
     // ------------------------------------------------------------------ choosing streams
-    /** no tone mapping here: HDR pictures would look washed out, so their SDR versions are played */
-    override fun plays(f: Format): Boolean = !f.qualityLabel.contains("HDR", ignoreCase = true)
+    /** HDR only when chosen in Settings: thplay tone maps it for an ordinary screen */
+    override val canHdr get() = true
+    override fun plays(f: Format): Boolean = opts.hdr || !isHdr(f)
+    private fun isHdr(f: Format) = f.qualityLabel.contains("HDR", ignoreCase = true)
 
     private fun pickVideo(s: Stream, cap: Int): Format? {
         val all = s.video.filter { plays(it) }.ifEmpty { s.video }
@@ -423,7 +425,9 @@ class ThPlayer : VideoPlayer {
         val best = ok.maxOfOrNull { it.height } ?: return null
         val at = ok.filter { it.height == best }
         opts.codec.takeIf { it.isNotEmpty() }?.let { c -> at.firstOrNull { it.codecFamily == c }?.let { return it } }
-        return at.firstOrNull { it.codecFamily == "vp9" } ?: at.firstOrNull { it.codecFamily == "h264" } ?: at.first()
+        // with HDR on, its version of the same size comes first
+        val pref = if (opts.hdr) at.sortedByDescending { isHdr(it) } else at
+        return pref.firstOrNull { it.codecFamily == "vp9" } ?: pref.firstOrNull { it.codecFamily == "av1" } ?: pref.firstOrNull { it.codecFamily == "h264" } ?: pref.first()
     }
 
     /** the language you picked for this video, else the original track */

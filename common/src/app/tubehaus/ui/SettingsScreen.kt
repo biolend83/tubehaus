@@ -638,6 +638,11 @@ private fun SettingsRows(
             val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))
             Choice(tr("Sound quality"), opts.firstOrNull { it.first == s.audioQuality }?.second ?: tr("Best"), opts) { c -> val was = s.audioQuality; set { it.copy(audioQuality = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
         }
+        if (app.platform.player.canHdr) r.row("quality", tr("Play HDR videos") + " hdr hdr10 hlg") {
+            Toggle(tr("Play HDR videos"), tr("HDR is shown toned down to fit an ordinary screen"), s.hdr) { on ->
+                set { it.copy(hdr = on) }; app.playback.settingsChanged(keepHeight = true)
+            }
+        }
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
         }

@@ -350,6 +350,8 @@ data class Settings(
     val codec: String = "",
     /** sound (#175): "" the best there is, "opus" or "m4a" the best of that kind, "low" the smallest */
     val audioQuality: String = "",
+    /** HDR versions are played where the player can tone map them for an ordinary screen (the desktop) */
+    val hdr: Boolean = false,
     /** music: only the sound is downloaded (less data), the picture comes back with "Watch video" */
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
