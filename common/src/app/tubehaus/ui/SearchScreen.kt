@@ -198,7 +198,7 @@ fun SearchScreen(app: AppState, initial: String) {
         val pager = remember(query, filter, run) {
             memo?.pager?.takeIf { memo.query == query && memo.filter == filter && memo.run == run } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
         }
-        LaunchedEffect(pager) { if (!pager.started) pager.load() }
+        LaunchedEffect(pager) { pager.start() }
         val gridState = remember(pager) {
             if (pager === memo?.pager) gridState(memo.index, memo.offset) else gridState()
         }

@@ -61,7 +61,10 @@ import app.tubehaus.engine.Item
 import app.tubehaus.engine.Page
 import app.tubehaus.engine.Playlist
 import app.tubehaus.engine.Video
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 fun Busy(modifier: Modifier = Modifier) {
@@ -93,6 +96,11 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
     var error by mutableStateOf<String?>(null)
     var started = false
     private var empty = 0
+    private val starting = Mutex()
+
+    /** loads the first page unless it's here. A page that had this list may just be letting go of it, its request
+     *  cancelled: waited for, then asked for anew */
+    suspend fun start() = starting.withLock { if (!started) load() }
 
     suspend fun load() {
         if (loading) return
@@ -100,9 +108,13 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
         try {
             val p = first()
             items.clear(); items.addAll(p.items); next = p.next
+            started = true
+        } catch (e: CancellationException) {
+            throw e     // the page was left before it came: asked for anew on the way back, not "Nothing here"
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
-        } finally { loading = false; started = true }
+            started = true
+        } finally { loading = false }
     }
 
     suspend fun loadMore() {
@@ -117,6 +129,8 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
             // list; three in a row do, so a list that only ever answers with empty pages can't go round forever
             empty = if (p.items.isEmpty()) empty + 1 else 0
             next = p.next.takeIf { it != t && empty < 3 }
+        } catch (e: CancellationException) {
+            throw e     // left meanwhile: the list goes on from here on the way back
         } catch (e: Exception) {
             // the list ends here, but the page can be asked for again ([retry])
             failed = t; next = null
@@ -133,7 +147,7 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
 @Composable
 fun <T> rememberPager(key: Any?, first: suspend () -> Page<T>, more: suspend (String) -> Page<T>): Pager<T> {
     val p = remember(key) { Pager(first, more) }
-    LaunchedEffect(key) { if (!p.started) p.load() }
+    LaunchedEffect(key) { p.start() }
     return p
 }
 
@@ -142,7 +156,7 @@ fun <T> rememberPager(key: Any?, first: suspend () -> Page<T>, more: suspend (St
 fun <T> rememberKeptPager(kept: MutableMap<Any, Any>, key: Any, first: suspend () -> Page<T>, more: suspend (String) -> Page<T>): Pager<T> {
     @Suppress("UNCHECKED_CAST")
     val p = remember(key) { (kept[key] as? Pager<T>) ?: Pager(first, more).also { kept[key] = it } }
-    LaunchedEffect(key) { if (!p.started) p.load() }
+    LaunchedEffect(key) { p.start() }
     return p
 }
 
