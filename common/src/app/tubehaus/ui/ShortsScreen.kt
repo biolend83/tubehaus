@@ -443,7 +443,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 RoundAction(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), info?.likesText?.ifEmpty { null }, on = liked) { app.store.setInList("likes", full, !liked) }
                 RoundAction(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), on = disliked) { app.store.setInList("dislikes", full, !disliked) }
                 if (!app.store.settings.value.hideComments) RoundAction(Sym.Comment.outline, tr("Comments"), info?.commentsCount?.ifEmpty { null }) { comments = true }
-                RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtube.com/shorts/${v.id}") }
+                RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, app.shortsLink(v.id)) }
                 // the channel's picture last, a rounded square, as YouTube puts the sound's there
                 if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(Round(10.dp))
                     .background(Color(0x33FFFFFF)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }) {

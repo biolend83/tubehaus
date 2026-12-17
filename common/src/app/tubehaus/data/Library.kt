@@ -355,6 +355,8 @@ data class Settings(
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
     val lyricsAt: Int = 45,
+    /** lyrics earlier (+) or later (-) than the song says, ms: a Bluetooth headset's delay (#562) */
+    val lyricsShift: Int = 0,
     /** lyrics: each line's translation into the app's language under it */
     val lyricsTranslate: Boolean = false,
     /** feeds made from a few words each, in the top row's "More" (and as tabs on a TV) */
