@@ -378,7 +378,10 @@ fn main() -> Result<(), slint::PlatformError> {
             app.$name(move |$($arg),*| {
                 let (Some(a), Some(u)) = (weak.upgrade(), UI.with(|u| u.borrow().clone())) else { return Default::default() };
                 let ($app, $ui) = (&a, &u);
-                $body
+                // kept in a statement so borrows made in it end before [u] does
+                #[allow(clippy::let_unit_value)]
+                let r = $body;
+                r
             });
         }};
     }
