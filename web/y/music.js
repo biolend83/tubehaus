@@ -442,6 +442,7 @@ function build() {
       <button class="ib mb-prev" data-mb="prev" aria-label="${$t("이전 곡")}">${icon("prev")}</button>
       <button class="ib mb-play" data-mb="play" aria-label="${$t("재생")}">${icon("play")}</button>
       <button class="ib mb-next" data-mb="next" aria-label="${$t("다음 곡")}">${icon("next")}</button>
+      <button class="ib mb-x" data-mb="close" aria-label="${$t("음악 닫기")}">${icon("close")}</button>
     </div>
     <div class="mb-end">
       <span class="mb-time"></span>

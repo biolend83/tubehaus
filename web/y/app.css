@@ -1356,6 +1356,8 @@ a.m-by:hover { text-decoration: underline; }
 .mb-ctl .mb-play { width: 50px; height: 50px; background: var(--fg); color: var(--bg2); transition: transform .15s; }
 .mb-ctl .mb-play:active { transform: scale(.92); }
 .mb-ctl .mb-play .ic { width: 30px; height: 30px; }
+/* a phone's own close: the one at the end goes with the rest of that group there (#528) */
+.mb-ctl .mb-x { display: none; }
 #mbar.wait .mb-play { animation: shim 1s ease-in-out infinite; }
 .mb-end { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
 .mb-time { color: var(--fg2); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 8px; white-space: nowrap; }
@@ -1505,6 +1507,8 @@ html.mfull-open, html.mfull-open body { overflow: hidden; }
   .mb-art { width: 46px; height: 46px; border-radius: 10px; margin-left: 2px; }
   .mb-prev, .mb-end { display: none; }
   .mb-ctl { gap: 0; }
+  .mb-ctl .mb-x { display: inline-flex; width: 36px; }
+  .mb-ctl .mb-x .ic { width: 22px; height: 22px; }
   .mb-ctl .mb-play { width: 44px; height: 44px; background: none; color: var(--fg); }
   .mb-ctl .mb-play .ic { width: 32px; height: 32px; }
   body.has-mbar { padding-bottom: calc(56px + 76px + env(safe-area-inset-bottom, 0px)); }
