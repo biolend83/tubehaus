@@ -336,6 +336,7 @@ class PipeResume(unittest.TestCase):
         self.assertEqual(h.wfile.getvalue(), self.SRC[:2 << 20])
         self.assertFalse(h.close_connection)
         self.assertTrue(getattr(self.given[0], "closed", False))           # the rest of it is left unread
+        self.assertEqual(self.given[0].p, 2 << 20)                          # not even waited for
         self.assertEqual(self.ranges, ["bytes=%d-%d" % (1 << 20, (2 << 20) - 1)])   # asked up to the first answer's end
 
     def test_no_resume_without_a_known_start(self):

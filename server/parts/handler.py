@@ -754,10 +754,8 @@ class H(BaseHTTPRequestHandler):
                     self.path.split("?")[0][:40], sent, repr(ex)[:50]), t0)
                 getattr(resp, "close", lambda: None)()
                 chunk = b""
-            over = want is not None and len(chunk) > want - sent
-            if over:
+            if want is not None and len(chunk) > want - sent:
                 chunk = chunk[:want - sent]             # never more than the Content-Length the player was promised
-                getattr(resp, "close", lambda: None)()  # the rest isn't the player's
             if chunk:
                 try:
                     self.wfile.write(chunk)
@@ -765,7 +763,10 @@ class H(BaseHTTPRequestHandler):
                     getattr(resp, "close", lambda: None)()
                     return          # client went away mid-download
                 sent += len(chunk)
-                if over:
+                if want is not None and sent >= want:
+                    # all the player was promised: an answer read to its end is back in the pool already, and anything
+                    # more (a replacement longer than asked for) isn't the player's, so it isn't waited for
+                    getattr(resp, "close", lambda: None)()
                     break
                 if wait_s < GV_SLOW_S:
                     continue
