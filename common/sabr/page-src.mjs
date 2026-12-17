@@ -274,6 +274,7 @@ function playOpen(sid, vid, ai, vi, startMs) {
     audioOnly: vi < 0, ep: [0, 0], ranges: [[], []], have: [new Set(), new Set()], initSent: [false, false], ended: [false, false],
     lastSeq: [0, 0], inited: new Map(), ctx: new Map(), active: new Set(), cookie: undefined, policy: undefined, rn: 0,
     pot: undefined, minter: null, refused: 0, reloads: 0, fails: 0, wake: null, ctl: null, lastReq: 0, seeking: false,
+    bw: 655360,   // bits a second, measured from the answers; YouTube's own player starts at this
   };
   plays.set(sid, P);
   playLoop(P).catch((e) => { if (!P.closed) send({ t: "serr", sid, error: String(e?.message || e).slice(0, 200) }); plays.delete(sid); });
@@ -385,8 +386,10 @@ async function playRequest(P) {
       playerTimeMs: String(Math.round(P.playhead)), audioTrackId: af.audioTrackId, clientViewportIsFlexible: false,
       drcEnabled: af.isVb ? false : af.isDrc ?? false, enableVoiceBoost: af.isVb,
       mediaCapabilities: buildMediaCapabilities(vf, af), stickyResolution: vf?.height,
+      // as YouTube's own player says them: its size, the bandwidth it measured
+      clientViewportWidth: vf?.width || 1280, clientViewportHeight: vf?.height || 720, bandwidthEstimate: String(P.bw),
       elapsedWallTimeMs: String(now - P.startAt), timeSinceLastActionMs: String(now - P.seekAt), timeSinceLastSeek: String(now - P.seekAt),
-      visibility: ao ? 0 : 2, enableSabrHostFallback: true, supportsChangeType: false, enabledTrackTypesBitfield: ao ? 1 : 0,
+      visibility: 0, enableSabrHostFallback: true, supportsChangeType: false, enabledTrackTypesBitfield: ao ? 1 : 0,
     },
     bufferedRanges: abrRanges(P),
     ssapPlaybackInfos: [],
@@ -409,8 +412,11 @@ async function playRequest(P) {
   let timer = setTimeout(() => ctl.abort(), 30e3);
   const ep = [...P.ep];
   try {
+    // no content-type, as YouTube's own player sends it (a bare byte body is a simple request: no preflight)
+    const t0 = Date.now();
+    let got = 0;
     const res = await fetch(P.url.toString(), globalThis.__thQjs ? { method: "POST", body, signal: ctl.signal }
-      : { method: "POST", body, signal: ctl.signal, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" });
+      : { method: "POST", body, signal: ctl.signal, credentials: "omit" });
     if (res.status === 403 || res.status === 410) {
       // the address is turned down: a new one, the next player variant for its n
       await res.body?.cancel().catch(() => {});
@@ -507,8 +513,11 @@ async function playRequest(P) {
         if (done) break;
         if (P.closed) break;
         clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 30e3);
-        if (value.length) await ump.feed(value);
+        if (value.length) { got += value.length; await ump.feed(value); }
       }
+      // big answers only: a small one is mostly the server's waiting
+      const ms = Date.now() - t0;
+      if (got > 65536 && ms > 0) { const bps = Math.round(got * 8000 / ms); P.bw = P.bw === 655360 ? bps : Math.round(P.bw * 0.7 + bps * 0.3); }
     } finally { rd.cancel().catch(() => {}); ump.dispose?.(); }
     if (reload) {
       // a fresh player answer, the same place: what is held is told again from scratch
@@ -627,9 +636,9 @@ window.__thSabr = {
             return { serverAbrStreamingUrl: f.sabrUrl, videoPlaybackUstreamerConfig: f.ustreamer };
           },
         },
-        // as YouTube's own player sends it: a plain-text body (no CORS preflight), no headers a page may not set
+        // as YouTube's own player sends it: the bare bytes, no content-type (so no CORS preflight either)
         fetchFunction: async (u, o = {}) => {
-          const res = await fetch(u, globalThis.__thQjs ? o : { ...o, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" });
+          const res = await fetch(u, globalThis.__thQjs ? o : { ...o, headers: {}, credentials: "omit" });
           // the address itself is turned down: asking again is no good (the library would, ten times), a new one is
           if (res.status === 403 && r && !r.forbid) {
             r.forbid = true;
@@ -724,7 +733,7 @@ window.__thSabr = {
           const gap = 1000 - (Date.now() - last);
           if (gap > 0) await new Promise((ok) => setTimeout(ok, gap));
           last = Date.now();
-          return fetch(u, { ...o, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" });
+          return fetch(u, { ...o, headers: {}, credentials: "omit" });
         },
       });
       r = { stream, allow: Infinity, gate: null, bad: false };
