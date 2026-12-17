@@ -126,8 +126,13 @@ def public_blocked(method, path):
     """On a public instance (and for guests) only the stateless parts of /api/p/yt/ stay open."""
     if not (PUBLIC_MODE or guest()):
         return False
-    if "/api/p/yt/" not in path and not path.endswith("/latest_version"):
+    path = path.split("?")[0]
+    if "/yt/" not in path and not path.endswith("/latest_version"):
         return False
+    # the handlers go by how a path ends (or what it holds), so only /api/p/yt/<part> itself, with nothing routed in
+    # front of it or behind it, can be one of the open parts (/api/p/x/yt/lib, /yt/dl, /api/p/auth/x/yt/saved: closed)
+    if "/yt/" in path and not _only(path, "/api/p/yt/"):
+        return True
     allowed = {("GET", "/yt/feed"), ("GET", "/yt/shorts/next"), ("GET", "/yt/topic"), ("GET", "/yt/heat"), ("GET", "/yt/dathumb"), ("POST", "/yt/import"), ("POST", "/yt/export")}
     # the music pages only look things up (YouTube Music, LRCLIB, covers); what was played stays in /yt/mstate.
     # The whole path: their handler takes any path holding /yt/music/ and reads only its last part
