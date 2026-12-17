@@ -423,8 +423,12 @@ export async function watch(page, m, alive) {
 
   // started on the quick answer: the rest when the full one comes
   if (info.partial && full) full.then((f) => {
-    if (!alive() || W.id !== id || !f || f.error) return;
+    if (W.id !== id || !f || f.error) return;
+    // kept also when the page was left for the mini player: coming back to it uses these, and the live chat with them
     W.info = f;
+    W.related = norm(f.recommendedVideos || []);
+    W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
+    if (!alive()) return;
     // the quick answer can come before the watch page, with the title the video was uploaded with; the full one has
     // it in the app's language (#384)
     if (f.title && f.title !== info.title) {
@@ -432,14 +436,17 @@ export async function watch(page, m, alive) {
       document.title = f.title + " - " + siteName();
       if (player.info?.videoId === id) { player.info.title = f.title; player.mediaSession(); }
     }
-    W.related = norm(f.recommendedVideos || []);
-    W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
     player.next = nextItem()?.v || null;
     player.setIcons();
     if (document.documentElement.classList.contains("tv")) return;
     renderInfo(page, f);
     renderRelated(page);
+    // the live chat: the quick answer doesn't know it, so a live stream said it had none
+    if (f.chatToken) {
+      if (!$(".w-chat", page)?.firstChild) renderChat(page, f);
+      if (f.liveNow) renderComments(page, f);
+    }
     const nx = nextItem();
     if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
   }).catch(() => { });
@@ -462,7 +469,8 @@ export async function watch(page, m, alive) {
   renderRelated(page);
   renderPlaylistPanel(page);
   renderComments(page, info);
-  renderChat(page, info);
+  // not when the full answer, come in the meantime, has started it already
+  if (!$(".w-chat", page)?.firstChild) renderChat(page, info);
   const nx = nextItem();
   if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
   const onKey = (e) => {
@@ -863,7 +871,13 @@ function renderChat(page, info) {
     add(out);
     timer = setTimeout(tick, 500);
   };
-  replay ? tick() : live();
+  const start = () => (replay ? tick() : live());
+  // calm mode: folded, as the comments are there, and asked for only once it's opened
+  const fold = $("details", box);
+  if (!settings.calm) return start();
+  fold.open = false;
+  let begun = false;
+  fold.addEventListener("toggle", () => { if (fold.open && !begun) { begun = true; start(); } });
 }
 
 // ---------------------------------------------------------------- comments
