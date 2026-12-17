@@ -620,6 +620,7 @@ private class TypingKeys : PlatformTextInputInterceptor {
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onQuit: () -> Unit, onClose: () -> Unit) {
         val keys = androidx.compose.runtime.remember { TypingKeys() }
+        val pageKeys = androidx.compose.runtime.remember { app.tubehaus.ui.KeyScroll() }
         // minimized or in the tray: nobody sees the video, so its frames aren't painted (mpv plays on, see MpvPlayer.hidden)
         androidx.compose.runtime.LaunchedEffect(visible, ws.isMinimized) { platform.mpv.hidden = !visible || ws.isMinimized }
         Window(
@@ -662,8 +663,12 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     // the player's keys (space, arrows, J/K/L, F, M) where a video is on screen
                     else -> when {
                         platform.tv -> false
-                        // in a text box, Space, F, M, K... are typing
+                        // in a text box, Space, F, M, K... are typing, and Page Up/Down move in the box
                         keys.typing -> false
+                        // Page Up/Down move the page before what has the focus can take them (a clicked chip's row moved
+                        // sideways, the side menu down) (#442)
+                        (e.key == Key.PageUp || e.key == Key.PageDown) && !state.fullscreen && state.current !is Screen.Watch &&
+                            state.current !is Screen.Shorts && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed -> pageKeys.key(e.key, false)
                         state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
                         state.fullscreen || state.current is Screen.Watch ->
                             // < and > by the character (an AZERTY or AltGr layout puts them elsewhere), then the keys by place
@@ -673,11 +678,13 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     }
                 }
             },
-            // Home takes the page's list back to the top (#128); here, after the page had its turn,
-            // so in a text box it still moves the cursor, and on the watch page it still seeks to the start
+            // the page's other keys, as in a browser: the arrows, Space, Home (#128) and End move its list (#442);
+            // here, after the page had its turn, so in a text box they still move the cursor, and on the watch page and
+            // Shorts they stay the player's
             onKeyEvent = { e ->
-                if (e.type == KeyEventType.KeyDown && (e.key == Key.MoveHome || e.key == Key.Home) && !platform.tv &&
-                    !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true }
+                if (e.type == KeyEventType.KeyDown && !platform.tv && !state.fullscreen && state.current !is Screen.Watch &&
+                    state.current !is Screen.Shorts && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed && !keys.typing &&
+                    pageKeys.key(e.key, e.isShiftPressed)) true
                 // Esc that the text box didn't take: leave the box (the next Esc goes back)
                 else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && keys.typing && !platform.tv) {
                     keys.focus?.clearFocus(force = true); true
@@ -704,6 +711,12 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 WinFrame.darkTitleBar(window)
             }
             keys.focus = LocalFocusManager.current
+            // a page opened with a click leaves the keyboard's focus on what was clicked (the side menu's entry), and that
+            // took the page keys: Space clicked it again, Page Down moved the side menu. A new page starts with nothing
+            // focused, as in a browser (#442); not a text box being typed in, nor the empty search page, whose box takes the keys
+            androidx.compose.runtime.LaunchedEffect(state.current) {
+                if (!platform.tv && !keys.typing && state.current != Screen.Search()) keys.focus?.clearFocus()
+            }
             // every text box's input session passes through [keys], so the keys above know when one has the keyboard
             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
             InterceptPlatformTextInput(keys) {
@@ -719,7 +732,10 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                             else -> {}
                         }
                     },
-                ) { App(state) }
+                ) {
+                    // the TV layout's lists move with the remote's focus: the keys above leave it alone (it can be switched at any time)
+                    androidx.compose.runtime.CompositionLocalProvider(app.tubehaus.ui.LocalKeyScroll provides pageKeys) { App(state) }
+                }
             }
         }
 }
