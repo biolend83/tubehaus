@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,12 +108,25 @@ fun HomeFeed(
     else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
 }
 
+/**
+ * [items] without the Shorts (a computer's Home has them in a row of their own), as the list is now: Home fills one
+ * and the same list anew and adds to it, so what was read from it once doesn't do.
+ */
+@Composable
+internal fun withoutShorts(items: List<Item>): List<Item> {
+    val videos by remember(items) { derivedStateOf { items.filter { it !is Video || !it.short } } }
+    return videos
+}
+
+/** the cards in a row of a computer's [ItemGrid]: 320 dp or more each, 16 dp between them, 24 dp at the sides */
+internal fun deskColumns(width: Dp): Int = ((width - 48.dp + 16.dp) / (320.dp + 16.dp)).toInt().coerceAtLeast(1)
+
 @Composable
 private fun DeskFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
     val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
-    val videos = remember(items) { items.filter { it !is Video || !it.short } }
+    val videos = withoutShorts(items)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val cols = ((maxWidth - 48.dp) / 320.dp).toInt().coerceAtLeast(1)
+        val cols = deskColumns(maxWidth)
         ItemGrid(videos, app, loading = loading, onEnd = onEnd, header = header, refresh = refresh,
             shelf = if (shorts) ({ DeskShorts(app, 0.dp) }) else null, shelfAt = cols * 2)
     }
