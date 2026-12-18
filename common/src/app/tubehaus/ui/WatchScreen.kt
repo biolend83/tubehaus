@@ -569,7 +569,8 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1)
             if (desc.isNotEmpty()) {
                 if (!open) {
-                    Text(desc, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // its links already marked, as on YouTube's website; a click beside them opens the rest
+                    LinkedText(desc, app, maxLines = 3, onTime = { s -> app.player.seekTo(s * 1000L) })
                     Text(tr("...more"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
                 } else {
                     SelectionContainer {
