@@ -51,6 +51,9 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Previous goes to the video before" to "이전 버튼으로 앞 동영상",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "동영상 처음 3초 안에 이전을 누르면 바로 전에 보던 동영상을 보던 곳부터 열어요",
+    "Skip by" to "건너뛸 길이",
     "You're all caught up" to "다 봤어요",
     "Waiting…" to "기다리는 중…",
     "Top" to "맨 위로",
@@ -1270,6 +1273,9 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Previous goes to the video before" to "Anterior vuelve al vídeo anterior",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "En los primeros 3 segundos de un vídeo, Anterior abre el que veías antes, donde lo dejaste",
+    "Skip by" to "Saltar",
     "You're all caught up" to "Estás al día",
     "Waiting…" to "En espera…",
     "Top" to "Arriba",
@@ -2343,6 +2349,9 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Previous goes to the video before" to "「前へ」で前の動画に戻る",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "動画の最初の3秒以内に「前へ」を押すと、直前に見ていた動画を続きから開きます",
+    "Skip by" to "スキップする秒数",
     "You're all caught up" to "すべて見ました",
     "Waiting…" to "待機中…",
     "Top" to "トップへ",
@@ -3416,6 +3425,9 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Previous goes to the video before" to "Zurück öffnet das vorige Video",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "In den ersten 3 Sekunden eines Videos öffnet Zurück das Video davor, dort wo du warst",
+    "Skip by" to "Sprungweite",
     "You're all caught up" to "Du bist auf dem neuesten Stand",
     "Waiting…" to "Wartet…",
     "Top" to "Nach oben",
@@ -4489,6 +4501,9 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Previous goes to the video before" to "“上一个”返回之前的视频",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在视频开头 3 秒内按“上一个”，会从上次停下的位置打开之前看的视频",
+    "Skip by" to "跳转时长",
     "You're all caught up" to "已经全部看完",
     "Waiting…" to "等待中…",
     "Top" to "回到顶部",
@@ -5562,6 +5577,9 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Previous goes to the video before" to "Anterior volta ao vídeo anterior",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nos primeiros 3 segundos de um vídeo, Anterior abre o que você via antes, de onde parou",
+    "Skip by" to "Avançar",
     "You're all caught up" to "Você está em dia",
     "Waiting…" to "Aguardando…",
     "Top" to "Topo",
@@ -6635,6 +6653,9 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Previous goes to the video before" to "Précédent revient à la vidéo d'avant",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dans les 3 premières secondes d'une vidéo, Précédent rouvre celle d'avant, là où vous l'aviez laissée",
+    "Skip by" to "Saut de",
     "You're all caught up" to "Vous êtes à jour",
     "Waiting…" to "En attente…",
     "Top" to "Haut de page",
@@ -7708,6 +7729,9 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Previous goes to the video before" to "«Назад» открывает предыдущее видео",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "В первые 3 секунды видео «Назад» открывает то, что вы смотрели до него, с того же места",
+    "Skip by" to "Шаг перемотки",
     "You're all caught up" to "Вы всё посмотрели",
     "Waiting…" to "Ожидание…",
     "Top" to "Наверх",
@@ -8781,6 +8805,9 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Previous goes to the video before" to "पिछला बटन पिछले वीडियो पर ले जाए",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "वीडियो के पहले 3 सेकंड में पिछला दबाने पर पहले देखा गया वीडियो वहीं से खुलता है जहाँ छोड़ा था",
+    "Skip by" to "कितना छोड़ें",
     "You're all caught up" to "आप सब देख चुके हैं",
     "Waiting…" to "प्रतीक्षा में…",
     "Top" to "ऊपर जाएँ",
@@ -9854,6 +9881,9 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Previous goes to the video before" to "Sebelumnya kembali ke video sebelumnya",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dalam 3 detik pertama video, Sebelumnya membuka video yang ditonton sebelumnya, dari posisi terakhir",
+    "Skip by" to "Lompat sejauh",
     "You're all caught up" to "Sudah semuanya",
     "Waiting…" to "Menunggu…",
     "Top" to "Ke atas",
@@ -10927,6 +10957,9 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Previous goes to the video before" to "Önceki, bir önceki videoya döner",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Videonun ilk 3 saniyesinde Önceki, daha önce izlediğiniz videoyu kaldığınız yerden açar",
+    "Skip by" to "Atlama süresi",
     "You're all caught up" to "Hepsini gördünüz",
     "Waiting…" to "Bekliyor…",
     "Top" to "Başa dön",
@@ -12132,6 +12165,9 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Previous goes to the video before" to "আগের বোতাম আগের ভিডিওতে যায়",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "ভিডিওর প্রথম ৩ সেকেন্ডে আগের চাপলে আগে দেখা ভিডিওটি যেখানে থেমেছিলেন সেখান থেকে খোলে",
+    "Skip by" to "কতটা এগোবে",
     "You're all caught up" to "সব দেখা হয়ে গেছে",
     "Waiting…" to "অপেক্ষায়…",
     "Top" to "উপরে যান",
@@ -13204,6 +13240,9 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Previous goes to the video before" to "«Назад» відкриває попереднє відео",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "У перші 3 секунди відео «Назад» відкриває те, що ви дивилися перед ним, з того ж місця",
+    "Skip by" to "Крок перемотування",
     "You're all caught up" to "Ви все переглянули",
     "Waiting…" to "Очікування…",
     "Top" to "Нагору",
@@ -14372,6 +14411,9 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Previous goes to the video before" to "Nút Trước quay lại video trước",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Trong 3 giây đầu của video, Trước mở video bạn xem trước đó, tại chỗ đã dừng",
+    "Skip by" to "Tua",
     "You're all caught up" to "Bạn đã xem hết",
     "Waiting…" to "Đang chờ…",
     "Top" to "Lên đầu",
@@ -15572,6 +15614,9 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Previous goes to the video before" to "Wstecz otwiera poprzedni film",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "W pierwszych 3 sekundach filmu Wstecz otwiera ten oglądany wcześniej, w miejscu, gdzie skończyłeś",
+    "Skip by" to "Przeskok o",
     "You're all caught up" to "To już wszystko",
     "Waiting…" to "Oczekiwanie…",
     "Top" to "Na górę",
@@ -16795,6 +16840,9 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Previous goes to the video before" to "السابق يعود إلى الفيديو السابق",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "في أول 3 ثوانٍ من الفيديو، يفتح زر السابق الفيديو الذي شاهدته قبله من حيث توقفت",
+    "Skip by" to "مقدار التخطي",
     "You're all caught up" to "لقد شاهدت كل شيء",
     "Waiting…" to "في الانتظار…",
     "Top" to "إلى الأعلى",
@@ -17978,6 +18026,9 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Previous goes to the video before" to "「上一個」返回之前的影片",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在影片開頭 3 秒內按「上一個」，會從上次停下的位置開啟之前看的影片",
+    "Skip by" to "跳轉時長",
     "You're all caught up" to "已經全部看完",
     "Waiting…" to "等待中…",
     "Top" to "回到頂端",
@@ -19050,6 +19101,9 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Previous goes to the video before" to "Precedente torna al video prima",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nei primi 3 secondi di un video, Precedente apre quello visto prima, da dove l'avevi lasciato",
+    "Skip by" to "Salta di",
     "You're all caught up" to "Sei in pari",
     "Waiting…" to "In attesa…",
     "Top" to "Torna su",

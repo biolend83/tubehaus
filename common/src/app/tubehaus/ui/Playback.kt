@@ -42,6 +42,9 @@ data class MusicControlState(val music: Boolean = false, val shuffle: Boolean = 
  * keeps the history and resume point up to date, learns from how much you watched and
  * plays the next one (your queue, else the top related video).
  */
+/** Previous within this far into a video goes to the one before, when Settings says so (#544) */
+private const val PREV_VIDEO_MS = 3000L
+
 class Playback(private val app: AppState) {
     companion object { const val END = -1L; const val CHAPTER = -2L }
 
@@ -371,6 +374,12 @@ class Playback(private val app: AppState) {
     private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList()) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
+        // the one playing is remembered for Previous (#544): not on the way back, not songs, not the same video again
+        val was = video
+        if (!goingBack && !asSong && !music && was != null && was.id != v.id) {
+            earlier.addLast(was to player.state.value.positionMs.coerceAtLeast(0))
+            while (earlier.size > 30) earlier.removeFirst()
+        }
         finishCurrent()
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false; queueMade++ }
         store.setLastWasMusic(asSong)
@@ -767,6 +776,20 @@ class Playback(private val app: AppState) {
         if (radio && songs.size - i <= 3) moreRadio()
     }
 
+    /** the videos watched before this one, with where they were left: Previous goes back through them (#544) */
+    private val earlier = ArrayDeque<Pair<Video, Long>>()
+    private var goingBack = false
+
+    /** Previous's way back: on in Settings, in the video's first seconds, and a video before it */
+    private fun backToEarlier(posMs: Long): Boolean {
+        if (!store.settings.value.prevVideo || posMs > PREV_VIDEO_MS) return false
+        val (v, at) = earlier.removeLastOrNull() ?: return false
+        goingBack = true
+        try { open(v, startSec = at / 1000) } finally { goingBack = false }
+        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(v.id)
+        return true
+    }
+
     fun previous() {
         if (!music) {
             // by chapters: more than the set time into one, back to its start; nearer its start, the one before
@@ -775,6 +798,7 @@ class Playback(private val app: AppState) {
                 val ch = chapters
                 val pos = chapterPos(now)
                 val at = ch.indexOfLast { it.startMs <= pos + 500 }
+                if (at <= 0 && backToEarlier(pos)) return
                 jump(when {
                     at < 0 -> 0L
                     at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
@@ -782,6 +806,7 @@ class Playback(private val app: AppState) {
                 }, now)
                 return
             }
+            if (backToEarlier(player.state.value.positionMs)) return
             player.seekTo(0); return
         }
         // as music players do: a song more than a few seconds in starts over, else the one before

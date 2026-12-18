@@ -111,6 +111,8 @@ data class Settings(
     val chapterSkip: Boolean = false,
     val chapterDoubleMs: Int = 500,
     val chapterBackMs: Int = 4000,
+    /** Previous in a video's first seconds opens the video watched before it, where it was left (#544) */
+    val prevVideo: Boolean = false,
     val captions: Boolean = false,
     val captionLang: String = "",
     /** captions: text size in % (50..200), the box behind them in % opacity (0 = no box, an outline instead),
@@ -120,6 +122,8 @@ data class Settings(
     val captionPos: Int = 0,
     /** player gestures on touch screens, each its own switch (#57): double-tap the sides to skip 10 s; swipe for brightness and volume */
     val doubleTapSeek: Boolean = true,
+    /** how far each double tap skips, in seconds (#545) */
+    val doubleTapSec: Int = 10,
     val swipeGestures: Boolean = true,
     /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
     val swipeSeek: Boolean = true,
