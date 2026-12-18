@@ -71,13 +71,24 @@ def _m_two_row(t):
             "art": _square(_best_img(t.get("thumbnailRenderer") or {})), "kind": _m_kind(b)}
 
 
+def _music_list(cards):
+    """whether a card list is the "Music" one: by its button's icon, or without a button by its square song cards"""
+    icon = _dig(cards, "footerButton", "buttonViewModel", "iconName")
+    if icon is not None:
+        return icon == "MUSIC"
+    cs = _dig(cards, "cards")
+    return isinstance(cs, list) and bool(cs) and all(
+        _dig(c, "videoAttributeViewModel", "imageStyle") == "VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE" for c in cs)
+
+
 def video_music(nx):
     """[{song, artist, album, cover, videoId}]: the songs YouTube names in a video's description ("Music"), from the
     watch page's answer (next). videoId, the song itself, only where the card opens one. The list is told from others
-    of its kind (chapters, people) by its button's icon: the headings are in the asked language"""
+    of its kind (chapters, people) by its button's icon: the headings are in the asked language. YouTube sends it
+    without its button too, by request (December 2026); then it is told by its cards, all square song cards"""
     out = []
     for cards in _all(_dig(nx, "engagementPanels"), "horizontalCardListRenderer"):
-        if _dig(cards, "footerButton", "buttonViewModel", "iconName") != "MUSIC":
+        if not _music_list(cards):
             continue
         for c in _dig(cards, "cards") or []:
             v = _dig(c, "videoAttributeViewModel")
