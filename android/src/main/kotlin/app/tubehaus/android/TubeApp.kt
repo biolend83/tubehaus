@@ -53,6 +53,8 @@ class TubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         platform = AndroidPlatform(this)
+        // the shared Rust engine, when this build carries it (Settings → "Rust engine (test)")
+        app.tubehaus.engine.ThCore.load()
         // an error that ends the app: written down first, and offered to copy the next time it opens (CrashDialog)
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

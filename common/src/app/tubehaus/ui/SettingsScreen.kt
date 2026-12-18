@@ -965,6 +965,11 @@ private fun SettingsRows(
                 }
             }
         }
+        if (app.tubehaus.engine.RustEngine.available) r.row("about", tr("Rust engine (test)") + " engine rust") {
+            Toggle(tr("Rust engine (test)"), tr("Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong"), s.rustEngine) { b ->
+                set { it.copy(rustEngine = b) }
+            }
+        }
         r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
         r.row("about", "TubeHaus version") {
             SItem("TubeHaus $VERSION",

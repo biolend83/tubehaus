@@ -2,7 +2,14 @@ package app.tubehaus.engine
 
 import app.tubehaus.ui.Quiet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlin.concurrent.Volatile
 
 /** Everything the app asks YouTube, straight from this device. */
@@ -25,8 +32,20 @@ object YouTube {
 
     private fun enc(s: String) = urlEncode(s)
 
+    /** the Rust engine's answer (Settings → "Rust engine (test)"), or null to work it out here */
+    private suspend fun <T> rust(method: String, ser: KSerializer<T>, vararg args: Pair<String, String?>): T? {
+        if (!RustEngine.on) return null
+        val a = buildJsonObject { for ((k, v) in args) put(k, v?.let(::JsonPrimitive) ?: JsonNull) }
+        return withContext(Sys.IO) {
+            val v = RustEngine.ask(method, a) ?: return@withContext null
+            try { json.decodeFromJsonElement(ser, v) } catch (e: Exception) { Diag.note("rust engine $method", e); null }
+        }
+    }
+    private val itemPage = Page.serializer(Item.serializer())
+
     // ------------------------------------------------------------------ search
     suspend fun search(query: String, filter: Filter = Filter.ALL): Page<Item> {
+        rust("search", itemPage, "q" to query, "filter" to filter.name)?.let { return it }
         val d = InnerTube.call("search", mapOf("query" to query, "params" to filter.params?.let { urlDecode(it) }))
         val root = d.at("contents")
         return Page(parseItems(root, sections = true), continuationOf(root))
@@ -40,6 +59,7 @@ object YouTube {
     }
 
     suspend fun searchMore(token: String): Page<Item> {
+        rust("searchMore", itemPage, "token" to token)?.let { return it }
         val d = InnerTube.call("search", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedCommands")
         return Page(parseItems(root, sections = true), continuationOf(root))
@@ -47,6 +67,7 @@ object YouTube {
 
     suspend fun suggestions(q: String): List<String> {
         if (q.isBlank()) return emptyList()
+        rust("suggestions", ListSerializer(String.serializer()), "q" to q)?.let { return it }
         val t = Net.get("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=${InnerTube.hl}&q=${enc(q)}")
         return parse(t).at("1").arr.mapNotNull { it.str }
     }
@@ -314,6 +335,7 @@ object YouTube {
 
     // ------------------------------------------------------------------ watch page
     suspend fun details(id: String): Details {
+        rust("details", Details.serializer(), "id" to id)?.let { return it }
         val d = InnerTube.call("next", mapOf("videoId" to id))
         val watch = d.at("contents.twoColumnWatchNextResults")
         val primary = watch?.findFirst("videoPrimaryInfoRenderer")
@@ -427,6 +449,7 @@ object YouTube {
 
     /** The tab [params] stands for (one of [ChannelPage.tabs]); null is the channel's first tab, Home. */
     suspend fun channel(id: String, params: String?, lang: String = InnerTube.hl): ChannelPage {
+        if (lang == InnerTube.hl) rust("channel", ChannelPage.serializer(), "id" to id, "params" to params)?.let { return it }
         val d = InnerTube.call("browse", mapOf("browseId" to id, "params" to params?.let(::urlDecode)), lang = lang)
         val tabs = d.at("contents.twoColumnBrowseResultsRenderer.tabs").arr
         val sel = selectedTab(d)

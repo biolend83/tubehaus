@@ -26,6 +26,12 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: The shared Rust engine (libtubehaus.so; the app works without it)
+        continue-on-error: true
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          cargo install cargo-ndk --locked
+          cd engine-rs && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/src/main/jniLibs build --release --lib
       - name: Signing key
         if: startsWith(github.ref, 'refs/tags/') && env.KEYSTORE_B64 != ''
         env:

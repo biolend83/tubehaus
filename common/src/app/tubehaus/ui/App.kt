@@ -129,6 +129,7 @@ fun App(app: AppState) {
     app.useLanguage(settings)
     Sym.apple = app.platform.name == "ios"
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
+    LaunchedEffect(settings.rustEngine) { app.tubehaus.engine.RustEngine.on = settings.rustEngine }
     // Hide AI-made channels: AiSList's lists, from the kept copy, fetched again once a day
     LaunchedEffect(settings.aiSlop) {
         if (settings.aiSlop) withContext(Sys.IO) { AiSlop.ensure(app.platform.cacheDir / "aislist") }

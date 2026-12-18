@@ -7,6 +7,8 @@ pub mod host;
 pub mod js;
 pub mod store;
 pub mod text;
+#[cfg(target_os = "android")]
+mod android;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
@@ -191,13 +193,29 @@ pub unsafe extern "C" fn thn_init(config: *const c_char, _http: *const c_void) -
 #[no_mangle]
 pub unsafe extern "C" fn thn_call(method: *const c_char, args: *const c_char) -> *mut c_char {
     let m = if method.is_null() { String::new() } else { CStr::from_ptr(method).to_string_lossy().into_owned() };
-    let a: Value = if args.is_null() { json!({}) } else { serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap_or(json!({})) };
-    let out = match std::panic::catch_unwind(|| call(&m, &a)) {
+    let a = if args.is_null() { String::new() } else { CStr::from_ptr(args).to_string_lossy().into_owned() };
+    CString::new(answer(&m, &a)).unwrap_or_default().into_raw()
+}
+
+/// one call as the C functions (and Android's) answer it: {"ok": value} or {"error", "kind"}
+pub fn answer(method: &str, args: &str) -> String {
+    let a: Value = serde_json::from_str(args).unwrap_or(json!({}));
+    match std::panic::catch_unwind(|| call(method, &a)) {
         Ok(Ok(v)) => json!({ "ok": v }),
         Ok(Err(e)) => json!({ "error": e.message, "kind": e.kind }),
         Err(_) => json!({ "error": "the engine failed", "kind": "OTHER" }),
-    };
-    CString::new(out.to_string()).unwrap_or_default().into_raw()
+    }.to_string()
+}
+
+/// the settings thn_init takes: {"lang", "region", "dir"?}
+pub fn init(config: &str) {
+    let c: Value = serde_json::from_str(config).unwrap_or(json!({}));
+    let mut cfg = host::CONFIG.lock().unwrap();
+    if let Some(l) = c["lang"].as_str() { cfg.hl = l.to_string(); }
+    if let Some(r) = c["region"].as_str() { cfg.gl = r.to_string(); }
+    if let Some(d) = c["dir"].as_str() { cfg.dir = Some(PathBuf::from(d)); }
+    drop(cfg);
+    std::thread::spawn(host::warm);
 }
 
 #[no_mangle]

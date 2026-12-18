@@ -33,7 +33,8 @@ These are the parts YouTube breaks most often, so a fixed `engine.js` can be del
 2. Move `engine.js` to `common/engine/engine.js`, bring it up to the Kotlin engine: music, home browse, lyrics,
    sponsor/dislikes/dearrow, captions, storyboard, shorts feed (reel API).
 3. Data in Rust (`store.rs`): the same files as Kotlin `Store`, every write call the desktop uses.
-4. Recommendations in Rust (`rec.rs`): Learn, taste, home/shorts/subscription feeds.
+4. Recommendations (Learn, taste, home/shorts/subscription feeds) in `engine.js`, so the iPad and TV share them;
+   they read and write the app's files through `store.rs` (host requests "store").
 5. Desktop (Rust) on `thcore` instead of the Kotlin library. Click through every screen yourself before handing it over.
 6. Android on `thcore` (JNI), behind a setting first; iPad / Apple TV after that.
 

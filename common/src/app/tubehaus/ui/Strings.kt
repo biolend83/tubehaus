@@ -51,6 +51,8 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Rust engine (test)" to "Rust 엔진 (시험)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "검색·동영상·채널을 모든 기기가 함께 쓸 새 엔진으로 불러와요. 이상하면 끄세요",
     "Select" to "선택",
     "{n} selected" to "{n}개 선택됨",
     "Add to group" to "그룹에 추가",
@@ -1255,6 +1257,8 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Rust engine (test)" to "Motor Rust (prueba)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Búsqueda, vídeos y canales con el nuevo motor que compartirán todos los dispositivos. Desactívalo si algo se ve mal",
     "Select" to "Seleccionar",
     "{n} selected" to "{n} seleccionados",
     "Add to group" to "Añadir a un grupo",
@@ -2318,6 +2322,8 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Rust engine (test)" to "Rust エンジン（テスト）",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "検索・動画・チャンネルを、すべての端末で共通になる新しいエンジンで読み込みます。おかしい時はオフにしてください",
     "Select" to "選択",
     "{n} selected" to "{n} 件を選択",
     "Add to group" to "グループに追加",
@@ -3381,6 +3387,8 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Rust engine (test)" to "Rust-Engine (Test)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Suche, Videos und Kanäle über die neue Engine, die alle Geräte teilen werden. Schalte sie aus, wenn etwas nicht stimmt",
     "Select" to "Auswählen",
     "{n} selected" to "{n} ausgewählt",
     "Add to group" to "Zu Gruppe hinzufügen",
@@ -4444,6 +4452,8 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Rust engine (test)" to "Rust 引擎（测试）",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "通过所有设备将共用的新引擎加载搜索、视频和频道。如有异常请关闭",
     "Select" to "选择",
     "{n} selected" to "已选择 {n} 个",
     "Add to group" to "加入分组",
@@ -5507,6 +5517,8 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Rust engine (test)" to "Motor Rust (teste)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Pesquisa, vídeos e canais pelo novo motor que todos os dispositivos vão partilhar. Desliga se algo parecer errado",
     "Select" to "Selecionar",
     "{n} selected" to "{n} selecionados",
     "Add to group" to "Adicionar a um grupo",
@@ -6570,6 +6582,8 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Rust engine (test)" to "Moteur Rust (test)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Recherche, vidéos et chaînes via le nouveau moteur que tous les appareils partageront. Désactivez-le si quelque chose cloche",
     "Select" to "Sélectionner",
     "{n} selected" to "{n} sélectionnés",
     "Add to group" to "Ajouter à un groupe",
@@ -7633,6 +7647,8 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Rust engine (test)" to "Движок Rust (тест)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Поиск, видео и каналы через новый движок, общий для всех устройств. Выключите, если что-то не так",
     "Select" to "Выбрать",
     "{n} selected" to "Выбрано: {n}",
     "Add to group" to "Добавить в группу",
@@ -8696,6 +8712,8 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Rust engine (test)" to "Rust इंजन (परीक्षण)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "खोज, वीडियो और चैनल उस नए इंजन से, जिसे सभी डिवाइस साझा करेंगे। कुछ गलत लगे तो इसे बंद करें",
     "Select" to "चुनें",
     "{n} selected" to "{n} चुने गए",
     "Add to group" to "समूह में जोड़ें",
@@ -9759,6 +9777,8 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Rust engine (test)" to "Mesin Rust (uji)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Pencarian, video, dan kanal lewat mesin baru yang akan dipakai bersama semua perangkat. Matikan jika ada yang aneh",
     "Select" to "Pilih",
     "{n} selected" to "{n} dipilih",
     "Add to group" to "Tambahkan ke grup",
@@ -10822,6 +10842,8 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Rust engine (test)" to "Rust motoru (test)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Arama, videolar ve kanallar tüm cihazların paylaşacağı yeni motorla. Bir sorun görürsen kapat",
     "Select" to "Seç",
     "{n} selected" to "{n} seçildi",
     "Add to group" to "Gruba ekle",
@@ -12018,6 +12040,8 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Rust engine (test)" to "Rust ইঞ্জিন (পরীক্ষা)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "সার্চ, ভিডিও ও চ্যানেল সেই নতুন ইঞ্জিনে, যা সব ডিভাইস ভাগ করবে। কিছু ভুল মনে হলে বন্ধ করুন",
     "Select" to "বাছুন",
     "{n} selected" to "{n}টি বাছা হয়েছে",
     "Add to group" to "দলে যোগ করুন",
@@ -13080,6 +13104,8 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Rust engine (test)" to "Рушій Rust (тест)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Пошук, відео й канали через новий рушій, спільний для всіх пристроїв. Вимкніть, якщо щось не так",
     "AI assistant" to "ШІ-помічник",
     "Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript" to "Питайте про відео у свого ШІ: субтитри й запитання надсилаються на цю адресу лише тоді, коли ви питаєте. Підходить будь-який сервіс із чат-API OpenAI, а також Ollama чи LM Studio на вашому комп'ютері (http://localhost:11434/v1). Тоді в розшифровці з'явиться «Запитати ШІ»",
     "Address" to "Адреса",
@@ -14239,6 +14265,8 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Rust engine (test)" to "Công cụ Rust (thử nghiệm)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Tìm kiếm, video và kênh qua công cụ mới mà mọi thiết bị sẽ dùng chung. Tắt nếu có gì đó không ổn",
     "Select" to "Chọn",
     "{n} selected" to "Đã chọn {n}",
     "Add to group" to "Thêm vào nhóm",
@@ -15430,6 +15458,8 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Rust engine (test)" to "Silnik Rust (test)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Wyszukiwanie, filmy i kanały przez nowy silnik wspólny dla wszystkich urządzeń. Wyłącz, jeśli coś jest nie tak",
     "Select" to "Zaznacz",
     "{n} selected" to "Zaznaczono: {n}",
     "Add to group" to "Dodaj do grupy",
@@ -16644,6 +16674,8 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Rust engine (test)" to "محرك Rust (تجريبي)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "البحث والفيديوهات والقنوات عبر المحرك الجديد الذي ستشاركه كل الأجهزة. أوقفه إن بدا شيء خاطئًا",
     "Select" to "تحديد",
     "{n} selected" to "تم تحديد {n}",
     "Add to group" to "إضافة إلى مجموعة",
@@ -17818,6 +17850,8 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Rust engine (test)" to "Rust 引擎（測試）",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "透過所有裝置將共用的新引擎載入搜尋、影片和頻道。如有異常請關閉",
     "Select" to "選擇",
     "{n} selected" to "已選擇 {n} 個",
     "Add to group" to "加入分組",
@@ -18880,6 +18914,8 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Rust engine (test)" to "Motore Rust (test)",
+    "Search, videos and channels through the new engine every device will share. Turn it off if something looks wrong" to "Ricerca, video e canali con il nuovo motore che tutti i dispositivi condivideranno. Disattivalo se qualcosa non va",
     "Select" to "Seleziona",
     "{n} selected" to "Selezionati: {n}",
     "Add to group" to "Aggiungi al gruppo",

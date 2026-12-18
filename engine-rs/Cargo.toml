@@ -18,6 +18,9 @@ rquickjs = "0.9"
 ureq = "2.12"
 serde_json = { version = "1", features = ["preserve_order"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
 [dev-dependencies]
 libloading = "0.8"
 

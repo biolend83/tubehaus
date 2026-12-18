@@ -170,6 +170,8 @@ data class Settings(
     val groupDays: Int = 7,
     /** nothing is learned from what you watch (no taste profile) */
     val learnOff: Boolean = false,
+    /** search, videos and channels through the shared Rust engine (Android builds that carry it) */
+    val rustEngine: Boolean = false,
     /** leaving the video page: 0 the mini player, 1 pause, 2 stop */
     val leaveVideo: Int = 0,
     /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
