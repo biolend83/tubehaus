@@ -3,7 +3,7 @@ name: desktop-rs
 # Checked and tested on every change; the full app with FFmpeg comes with the thplay builds.
 on:
   push:
-    paths: ['desktop-rs/**', 'native/**', 'common/**', '.github/workflows/desktop-rs.yml']
+    paths: ['desktop-rs/**', 'engine-rs/**', 'common/engine/**', '.github/workflows/desktop-rs.yml']
   workflow_dispatch:
 
 jobs:
@@ -36,25 +36,33 @@ jobs:
             desktop-rs/target/release/tubehaus.exe
           if-no-files-found: ignore
 
-  engine:
+  # the engine all the apps share: Rust (engine-rs, "thcore") running common/engine/engine.js, the same C functions
+  # as the Kotlin library it replaces on the desktop
+  thcore:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: linux-x64, runner: ubuntu-22.04, task: linkReleaseSharedLinuxX64, out: linuxX64 }
-          - { os: linux-arm64, runner: ubuntu-22.04, task: linkReleaseSharedLinuxArm64, out: linuxArm64 }
-          - { os: windows-x64, runner: windows-latest, task: linkReleaseSharedMingwX64, out: mingwX64 }
-          - { os: mac-arm64, runner: macos-15, task: linkReleaseSharedMacosArm64, out: macosArm64 }
+          - { os: linux-x64, runner: ubuntu-22.04, lib: libtubehaus.so }
+          - { os: linux-arm64, runner: ubuntu-22.04-arm, lib: libtubehaus.so }
+          - { os: windows-x64, runner: windows-latest, lib: tubehaus.dll }
+          - { os: mac-arm64, runner: macos-15, lib: libtubehaus.dylib }
     runs-on: ${{ matrix.runner }}
+    env: { CARGO_TERM_COLOR: never }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
-      - uses: gradle/actions/setup-gradle@v4
-      - name: libtubehaus
+        with: { sparse-checkout: "engine-rs\ncommon/engine" }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: thcore
+        working-directory: engine-rs
         shell: bash
-        run: ./gradlew -p native ${{ matrix.task }} --no-daemon
+        run: |
+          cargo build --release
+          # the data calls need no network: open a folder, change it, read it back
+          d="$RUNNER_TEMP/thd"; mkdir -p "$d"
+          THCORE_DIR="$d" ./target/release/thcore seq '[["subscribe",{"id":"UCx","name":"A","on":true}],["isSubbed",{"id":"UCx"}],["tr",{"s":"Subscriptions"}],["compact",{"n":48123456}],["profiles",{}]]' | tee out.txt
+          grep -q "isSubbed (.*): true" out.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: libtubehaus-${{ matrix.os }}
-          path: native/build/bin/${{ matrix.out }}/releaseShared/
+          name: thcore-${{ matrix.os }}
+          path: engine-rs/target/release/${{ matrix.lib }}

@@ -1,6 +1,6 @@
-//! The shared Kotlin engine (libtubehaus, built by native/): every YouTube call goes through thn_call as JSON.
-//! The engine does no networking of its own: it asks through [http], which fetches with ureq on a thread of its
-//! own and hands the answer back with thn_http_done.
+//! The shared engine (tubehaus.dll / libtubehaus: engine-rs, Rust running engine.js; the Kotlin library has the same
+//! C functions): every call goes through thn_call as JSON. thcore does its own networking; the [http] callback is
+//! only used by the older Kotlin library.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::io::Read;

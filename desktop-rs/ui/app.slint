@@ -85,16 +85,35 @@ export global Nav {
 }
 
 /** the search box in the middle of the top bar, its suggestions under it (DeskUi.kt DeskSearchBox) */
+/** the search box's state, for its suggestions drawn over everything else */
+export global SearchUi {
+    in-out property <bool> open;
+    in-out property <int> picked: -1;
+    in-out property <bool> focused;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> w;
+    in-out property <int> blur;
+}
+
 component SearchBox inherits Rectangle {
     in-out property <bool> focused: input.has-focus;
-    property <int> picked: -1;
-    property <bool> open;
+    // where the box is, for the suggestions drawn over the page (SearchList, near the window's end)
+    property <length> ax: self.absolute-position.x;
+    property <length> ay: self.absolute-position.y;
+    changed ax => { SearchUi.x = ax; }
+    changed ay => { SearchUi.y = ay; }
+    changed width => { SearchUi.w = self.width; }
+    init => { SearchUi.x = ax; SearchUi.y = ay; SearchUi.w = self.width; }
+    changed focused => { SearchUi.focused = focused; }
+    property <int> blur: SearchUi.blur;
+    changed blur => { input.clear-focus(); }
     height: 40px;
     property <int> want-focus: Nav.focus-search;
     changed want-focus => { input.focus(); input.select-all(); }
     function submit(q: string) {
         if q != "" {
-            root.open = false;
+            SearchUi.open = false;
             input.clear-focus();
             Nav.search(q);
         }
@@ -129,23 +148,23 @@ component SearchBox inherits Rectangle {
                         vertical-alignment: center;
                         single-line: true;
                         selection-background-color: Theme.accent-soft;
-                        edited => { root.open = true; root.picked = -1; Nav.typed(self.text); }
+                        edited => { SearchUi.open = true; SearchUi.picked = -1; Nav.typed(self.text); }
                         accepted => {
-                            root.submit(root.picked >= 0 && root.picked < Nav.suggestions.length ? Nav.suggestions[root.picked] : self.text);
+                            root.submit(SearchUi.picked >= 0 && SearchUi.picked < Nav.suggestions.length ? Nav.suggestions[SearchUi.picked] : self.text);
                         }
-                        changed has-focus => { if self.has-focus { root.open = true; Nav.typed(self.text); } }
+                        changed has-focus => { if self.has-focus { SearchUi.open = true; Nav.typed(self.text); } }
                         key-pressed(e) => {
                             if e.text == Key.DownArrow && Nav.suggestions.length > 0 {
-                                root.open = true;
-                                root.picked = mod(root.picked + 1, Nav.suggestions.length);
+                                SearchUi.open = true;
+                                SearchUi.picked = mod(SearchUi.picked + 1, Nav.suggestions.length);
                                 return accept;
                             }
                             if e.text == Key.UpArrow && Nav.suggestions.length > 0 {
-                                root.picked = root.picked <= 0 ? Nav.suggestions.length - 1 : root.picked - 1;
+                                SearchUi.picked = SearchUi.picked <= 0 ? Nav.suggestions.length - 1 : SearchUi.picked - 1;
                                 return accept;
                             }
                             if e.text == Key.Escape {
-                                if root.open && Nav.suggestions.length > 0 { root.open = false; } else { self.clear-focus(); }
+                                if SearchUi.open && Nav.suggestions.length > 0 { SearchUi.open = false; } else { self.clear-focus(); }
                                 return accept;
                             }
                             reject
@@ -172,10 +191,13 @@ component SearchBox inherits Rectangle {
             }
         }
     }
-    if open && input.has-focus && Nav.suggestions.length > 0: Rectangle {
-        y: 44px;
-        x: 0;
-        width: max(360px, root.width - 64px);
+}
+
+/** the search suggestions, over the page (drawn inside the top bar they went under it) */
+component SearchList inherits Rectangle {
+        x: SearchUi.x;
+        y: SearchUi.y + 44px;
+        width: max(360px, SearchUi.w - 64px);
         height: sugs.preferred-height;
         border-radius: 12px * Theme.corners;
         background: Theme.surface-container;
@@ -188,8 +210,8 @@ component SearchBox inherits Rectangle {
             padding-bottom: 8px;
             for s[i] in Nav.suggestions: Rectangle {
                 height: 34px;
-                background: i == root.picked ? Theme.on-surface.with-alpha(0.08) : sta2.has-hover ? Theme.hover : transparent;
-                sta2 := TouchArea { mouse-cursor: pointer; clicked => { Nav.query = s; root.submit(s); } }
+                background: i == SearchUi.picked ? Theme.on-surface.with-alpha(0.08) : sta2.has-hover ? Theme.hover : transparent;
+                sta2 := TouchArea { mouse-cursor: pointer; clicked => { Nav.query = s; SearchUi.open = false; SearchUi.blur += 1; Nav.search(s); } }
                 HorizontalLayout {
                     padding-left: 16px;
                     padding-right: 8px;
@@ -204,7 +226,6 @@ component SearchBox inherits Rectangle {
                 }
             }
         }
-    }
 }
 
 /** the mini player: the picture or the cover, the title, play and pause, close (AppChrome.kt MiniPlayer) */
@@ -352,6 +373,7 @@ export component AppWindow inherits Window {
             }
         }
     }
+    if SearchUi.open && SearchUi.focused && Nav.suggestions.length > 0 && !Nav.full-screen: SearchList { }
     // a menu
     if Popup.open: Rectangle {
         TouchArea { clicked => { Popup.open = false; } pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Popup.open = false; } } }

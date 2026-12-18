@@ -624,7 +624,8 @@ impl Ui {
         }
         if self.watch.watched_ms > 0 {
             let kw = self.watch.stream.as_ref().map(|s| s.keywords.clone()).unwrap_or_default();
-            let _ = engine::call_raw("learn", json!({ "video": v, "keywords": kw, "watchedSec": self.watch.watched_ms / 1000, "lengthSec": len / 1000, "short": v.short || self.shorts.active }));
+            let args = json!({ "video": v, "keywords": kw, "watchedSec": self.watch.watched_ms / 1000, "lengthSec": len / 1000, "short": v.short || self.shorts.active });
+            std::thread::spawn(move || { let _ = engine::call_raw("learn", args); });
             self.watch.watched_ms = 0;
         }
     }

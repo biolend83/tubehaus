@@ -45,7 +45,7 @@ jobs:
       CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: "player\ndesktop-rs\ncommon/fonts" }
+        with: { sparse-checkout: "player\ndesktop-rs\ncommon/fonts\nengine-rs\ncommon/engine" }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: '${{ matrix.rust }}' }
       - uses: actions/download-artifact@v4
@@ -141,11 +141,17 @@ jobs:
           cargo build --release --features static
           objdump -p target/release/tubehaus.exe | grep "DLL Name" | tee deps.txt
           if grep -iE "lib(gcc|winpthread|stdc|dav1d|av)|zlib|c\+\+" deps.txt; then echo "::error::tubehaus.exe needs a library Windows doesn't have"; exit 1; fi
+          # the engine beside it (engine-rs: Rust and engine.js)
+          cd ../engine-rs
+          cargo build --release --lib
+          objdump -p target/release/tubehaus.dll | grep "DLL Name" | tee deps.txt
+          if grep -iE "lib(gcc|winpthread|stdc)|c\+\+" deps.txt; then echo "::error::tubehaus.dll needs a library Windows doesn't have"; exit 1; fi
+          mkdir -p ../app && cp target/release/tubehaus.dll ../desktop-rs/target/release/tubehaus.exe ../app/
       - if: matrix.os == 'windows-x64'
         uses: actions/upload-artifact@v4
         with:
           name: tubehaus-desktop-rs-full-windows-x64
-          path: desktop-rs/target/release/tubehaus.exe
+          path: app/
       - uses: actions/upload-artifact@v4
         with:
           name: thplay-${{ matrix.os }}
