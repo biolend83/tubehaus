@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
  * move at "Less", as they show where you went; at "Off" nothing does.
  */
 object Moving {
-    @Volatile var level = 0
+    @kotlin.concurrent.Volatile var level = 0
     /** the decorations: only at full */
     val extras get() = level == 0
     /** anything at all */
@@ -174,7 +174,7 @@ fun Modifier.burst(trigger: Boolean, color: Color, count: Int = 10, reach: Float
         val r0 = minOf(size.width, size.height) * 0.45f
         val r1 = r0 + 22.dp.toPx() * reach
         for (i in 0 until count) {
-            val a = Math.toRadians((turn + i * 360.0 / count))
+            val a = (turn + i * 360.0 / count) * kotlin.math.PI / 180.0
             val r = r0 + (r1 - r0) * k
             val big = if (i % 2 == 0) 3.2f else 2.2f
             drawCircle(
