@@ -111,6 +111,8 @@ final class SubFeed {
         videos = cache.values.flatMap { $0.videos }
             .filter { !($0.short && Settings.hideShorts) }
             .sorted { $0.publishedAt > $1.publishedAt }
+        // cards still without a length ask again: a video newer than its channel's last answer can have one now
+        if !todo.isEmpty { Lengths.shared.feedRead() }
     }
 }
 

@@ -31,9 +31,6 @@ struct Video: Codable, Hashable, Identifiable {
         ["hq720", "hqdefault"].compactMap { URL(string: "https://i.ytimg.com/vi/\(id)/\($0).jpg") }
     }
 
-    /// LIVE, SHORTS or the length, on the picture
-    var badge: String { live ? "LIVE" : short ? "SHORTS" : duration(lengthSec) }
-
     /// "Channel · 1.2M views · 3 days ago"
     var byline: String {
         [author, viewsText, publishedText.isEmpty ? ago(publishedAt) : publishedText].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -230,6 +227,8 @@ struct ChannelPage {
     var subsText: String
     var handle = ""
     var videos: Page
+    /// the kinds of its tabs ("videos", "streams"...)
+    var tabs: [String] = []
 }
 
 struct PlaylistPage {
@@ -340,7 +339,8 @@ enum YT {
         let o = try await Engine.shared.call("channel", [id, tab]) as? [String: Any] ?? [:]
         return ChannelPage(id: o["id"] as? String ?? id, name: o["name"] as? String ?? "", avatar: o["avatar"] as? String ?? "",
                            banner: o["banner"] as? String ?? "", subsText: o["subsText"] as? String ?? "",
-                           handle: o["handle"] as? String ?? "", videos: Page(o["items"]))
+                           handle: o["handle"] as? String ?? "", videos: Page(o["items"]),
+                           tabs: (o["tabs"] as? [[String: Any]] ?? []).compactMap { $0["kind"] as? String })
     }
 
     static func playlist(_ id: String) async throws -> PlaylistPage {
