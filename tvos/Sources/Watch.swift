@@ -5,7 +5,8 @@ import SwiftUI
 /// player full screen in Apple's own player view (so the Siri Remote, AirPlay and the audio track
 /// menu work as in any Apple TV app); Back returns to the page and it goes on playing. Subtitles
 /// are YouTube's own tracks, drawn on top (Captions.swift). Where it stopped is saved every few
-/// seconds; when a video ends, the next one in the queue or in Up next plays (Settings).
+/// seconds; when a video ends, the next one in the queue or in Up next plays (Settings). When it stops
+/// on an error (the network dropped, its address expired), it is fetched again and goes on from there.
 @MainActor
 @Observable
 final class PlayerModel {
@@ -47,7 +48,21 @@ final class PlayerModel {
     @ObservationIgnored private var tick: Any?
     @ObservationIgnored private var status: NSKeyValueObservation?
     @ObservationIgnored private var audioStatus: NSKeyValueObservation?
-    @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var itemStatus: NSKeyValueObservation?
+    @ObservationIgnored private var itemObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var stallTask: Task<Void, Never>?
+    @ObservationIgnored private var recovery: Task<Void, Never>?
+    /// fresh streams fetched since it last played on for 30 s
+    @ObservationIgnored private var retries = 0
+    /// whether it should be playing: set by Play, cleared by a pause (ours, or in Apple's player), so that a
+    /// failure while playing is fetched again and plays on, and one while paused stays paused
+    @ObservationIgnored private var wantsPlay = false
+    /// since when it has been playing (nil: it isn't); [itemPlayed]: the item in the player has played at all
+    @ObservationIgnored private var playingSince: Date?
+    @ObservationIgnored private var itemPlayed = false
+    /// the sound track picked when it last failed after playing, chosen again on the fresh item
+    @ObservationIgnored private var keptAudio: AudioChoice?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var captionTask: Task<Void, Never>?
     @ObservationIgnored private var glanceTask: Task<Void, Never>?
@@ -63,14 +78,46 @@ final class PlayerModel {
         }
         status = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] p, _ in
             let paused = p.timeControlStatus == .paused
-            Task { @MainActor in if self?.paused != paused { self?.paused = paused } }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.paused != paused { self.paused = paused }
+                self.timeControlChanged()
+            }
         }
+        let center = NotificationCenter.default
+        observers = [
+            // Play and Pause in Apple's full screen player (and ours): what the listener wants. A failure stopping
+            // the player has another reason; a pause on a failed item counts only while it is fetched again.
+            center.addObserver(forName: AVPlayer.rateDidChangeNotification, object: player,
+                               queue: .main) { [weak self] n in
+                let reason = n.userInfo?[AVPlayer.rateDidChangeReasonKey] as? String
+                MainActor.assumeIsolated {
+                    guard let self, reason == AVPlayer.RateDidChangeReason.setRateCalled.rawValue else { return }
+                    let failed = self.player.currentItem?.status == .failed
+                    if self.player.rate != 0 {
+                        self.wantsPlay = true
+                        if failed { self.recover() }
+                    } else if !failed || self.recovery != nil {
+                        self.wantsPlay = false
+                    }
+                }
+            },
+            // back from another app: a wait whose timer ran out in the background is timed again
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
+                               queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.itemPlayed,
+                          self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                    self.stalled()
+                }
+            },
+        ]
     }
 
     /// the page of `v` opened (or came back into view)
     func open(_ v: Video) {
         if video?.id == v.id {
-            if !ended && error == nil && player.currentItem != nil && !fullscreen { player.play() }
+            if !ended && error == nil && player.currentItem != nil && !fullscreen { play() }
             return
         }
         leave()
@@ -101,10 +148,15 @@ final class PlayerModel {
             ended = false
             sponsorBlock.replay()
             player.seek(to: .zero)
+            wantsPlay = true
             player.play()
-        } else if player.timeControlStatus == .paused {
-            player.play()
+        } else if recovery != nil {
+            wantsPlay.toggle()      // being fetched again: it then plays, or stays paused
+            if !wantsPlay { player.pause() }   // a stalled item would otherwise go on by itself
+        } else if player.timeControlStatus == .paused || player.currentItem?.status == .failed {
+            play()
         } else {
+            wantsPlay = false
             player.pause()
         }
     }
@@ -114,6 +166,7 @@ final class PlayerModel {
         if !path.contains(where: { $0.isVideo }) {
             close()
         } else if !(path.last?.isVideo ?? false) {
+            wantsPlay = false
             player.pause()
         }
     }
@@ -134,15 +187,34 @@ final class PlayerModel {
 
     /// back from full screen: the page goes on playing
     func leftFullscreen() {
-        if video != nil && !ended && error == nil { player.play() }
+        if video != nil && !ended && error == nil { play() }
     }
+
+    /// plays on; an item that failed while paused (the network dropped, or its address expired over a long
+    /// pause) is fetched again first, from where it stopped
+    private func play() {
+        wantsPlay = true
+        if player.currentItem?.status == .failed { recover() } else { player.play() }
+    }
+
+    /// full screen opened: it plays (an item that failed is fetched again, once the view is up)
+    func playFullscreen() {
+        wantsPlay = true
+        if player.currentItem?.status == .failed { Task { recover() } } else { player.play() }
+    }
+
+    /// the streams of `id`, through the TubeHaus server when one is connected: its own HLS, no bot check for this TV
+    private static func fetch(_ id: String) async throws -> StreamInfo {
+        Server.shared.connected ? try await Server.shared.stream(id) : try await YT.stream(id)
+    }
+
+    private static let noStream = "This video has no stream the Apple TV can play"
 
     private func load(_ v: Video) async {
         let id = v.id
         async let d = try? YT.details(id)
         do {
-            // through the TubeHaus server when one is connected: its own HLS, no bot check for this TV
-            let s = Server.shared.connected ? try await Server.shared.stream(id) : try await YT.stream(id)
+            let s = try await Self.fetch(id)
             guard video?.id == id else { return }
             stream = s
             // a video opened by id alone (or from an old list) gets its name and length from the streams
@@ -152,7 +224,7 @@ final class PlayerModel {
             if video?.lengthSec == 0 { video?.lengthSec = s.lengthSec }
             if video?.views == 0 { video?.views = s.views }
             if s.live { video?.live = true }
-            if let url = s.hls { start(url, s) } else { error = "This video has no stream the Apple TV can play" }
+            if let url = s.hls { start(url, s) } else { error = Self.noStream }
         } catch {
             guard video?.id == id else { return }
             if !(error is CancellationError) { self.error = error.localizedDescription }
@@ -172,23 +244,9 @@ final class PlayerModel {
     private func start(_ url: URL, _ s: StreamInfo) {
         guard let v = video else { return }
         MusicPlayer.shared.stop()
-        let item = AVPlayerItem(asset: Server.shared.asset(url))
-        item.allowedAudioSpatializationFormats = .multichannel   // stereo follows the user's Spatialize Stereo choice (#587)
-        item.externalMetadata = [meta(.commonIdentifierTitle, v.title), meta(.iTunesMetadataTrackSubTitle, v.author)]
-        let originalAudio = Settings.originalAudio
-        player.appliesMediaSelectionCriteriaAutomatically = !originalAudio
-        player.replaceCurrentItem(with: item)
-        if originalAudio { pickOriginalAudio(item, language: s.originalAudioLanguage) }
-        let at = Library.shared.resumeAt(v.id, length: v.lengthSec)
-        if at > 0 { player.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
-        last = at
-        saved = at
+        play(url, s, from: Library.shared.resumeAt(v.id, length: v.lengthSec),
+             autoplay: !UserDefaults.standard.bool(forKey: "noAutoplay"))
         keywords = s.keywords
-        player.defaultRate = rate
-        if !UserDefaults.standard.bool(forKey: "noAutoplay") { player.play() }
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.didEnd() }
-        }
         choices = Subtitles.choices(s.captions)
         choice = Subtitles.pick(choices, tracks: s.captions, lang: Settings.captions)
         loadCaptions()
@@ -196,8 +254,36 @@ final class PlayerModel {
         menu()
     }
 
-    /// Choose once when the list is ready, so the listener can still change tracks in the player.
-    private func pickOriginalAudio(_ item: AVPlayerItem, language: String?) {
+    /// A new item for `url` in the player, from `at` seconds (0: the start, or a live stream's live edge).
+    /// [keep]: the sound track the listener had on the item before (the same video fetched again).
+    private func play(_ url: URL, _ s: StreamInfo, from at: Double, autoplay: Bool, keep: AudioChoice? = nil) {
+        guard let v = video else { return }
+        forgetItem()
+        let item = AVPlayerItem(asset: Server.shared.asset(url))
+        item.allowedAudioSpatializationFormats = .multichannel   // stereo follows the user's Spatialize Stereo choice (#587)
+        item.externalMetadata = [meta(.commonIdentifierTitle, v.title), meta(.iTunesMetadataTrackSubTitle, v.author)]
+        let originalAudio = Settings.originalAudio
+        player.appliesMediaSelectionCriteriaAutomatically = !originalAudio
+        player.replaceCurrentItem(with: item)
+        if originalAudio || keep != nil {
+            pickAudio(item, originalAudio: originalAudio, language: s.originalAudioLanguage, keep: keep)
+        }
+        if at > 0 { player.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
+        last = at
+        saved = at
+        itemPlayed = false
+        player.defaultRate = rate
+        wantsPlay = autoplay
+        if autoplay { player.play() }
+        watch(item)
+    }
+
+    /// the sound track picked in the player's audio menu, by name
+    private struct AudioChoice { let name: String; let tag: String? }
+
+    /// Choose once when the list is ready, so the listener can still change tracks in the player: the one
+    /// [keep] names, else ([originalAudio]) the video's original sound.
+    private func pickAudio(_ item: AVPlayerItem, originalAudio: Bool, language: String?, keep: AudioChoice?) {
         audioStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             guard item.status == .readyToPlay else { return }
             Task { @MainActor in
@@ -205,6 +291,13 @@ final class PlayerModel {
                 self.audioStatus = nil
                 guard let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
                       self.player.currentItem === item else { return }
+                if let keep, let same = group.options.first(where: {
+                    $0.displayName == keep.name && $0.extendedLanguageTag == keep.tag
+                }) ?? group.options.first(where: { $0.displayName == keep.name }) {
+                    item.select(same, in: group)
+                    return
+                }
+                guard originalAudio else { return }
                 let original = group.options.first { $0.displayName.lowercased().hasSuffix(" - original") }
                 let tag = language?.lowercased()
                 let exact = tag.flatMap { tag in group.options.first { $0.extendedLanguageTag?.lowercased() == tag } }
@@ -240,15 +333,18 @@ final class PlayerModel {
 
     /// to `s` seconds and playing (a moment under the video)
     func seek(_ s: Double) {
+        if player.currentItem?.status == .failed { last = s }   // fetched again from there
         player.seek(to: CMTime(seconds: s, preferredTimescale: 600))
         ended = false
-        player.play()
+        play()
     }
 
     private func ticked(_ t: Double) {
         guard t.isFinite, t > 0, let v = video else { return }
         for l in layers.allObjects { l.update(t) }
         last = t
+        // it has played on for 30 s: a later failure has its tries again
+        if retries > 0, let since = playingSince, Date().timeIntervalSince(since) >= 30 { retries = 0 }
         if abs(t - saved) >= 5 {
             saved = t
             Library.shared.watched(v, at: t)
@@ -269,6 +365,180 @@ final class PlayerModel {
         }
     }
 
+    // MARK: when it fails
+
+    /// the player started playing, waits for data, or paused: for how long it has played, and the stall timer
+    private func timeControlChanged() {
+        switch player.timeControlStatus {
+        case .playing:
+            if playingSince == nil { playingSince = Date() }
+            itemPlayed = true
+            stallTask?.cancel()
+            stallTask = nil
+        case .waitingToPlayAtSpecifiedRate:
+            playingSince = nil
+            if stallTask == nil && itemPlayed { stalled() }     // a stall (the first start has its own time)
+        default:
+            playingSince = nil
+            stallTask?.cancel()
+            stallTask = nil
+        }
+    }
+
+    /// waits before each fresh fetch of a video that stopped on an error, about a minute in all
+    private static let waits: [Double] = [0, 2, 4, 8, 15, 30]
+
+    /// the item's end and its failure (each only while it is the player's item)
+    private func watch(_ item: AVPlayerItem) {
+        let center = NotificationCenter.default
+        func on(_ name: Notification.Name, _ act: @escaping (PlayerModel) -> Void) -> NSObjectProtocol {
+            center.addObserver(forName: name, object: item, queue: .main) { [weak self, weak item] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let item, self.player.currentItem === item else { return }
+                    act(self)
+                }
+            }
+        }
+        itemObservers = [
+            on(.AVPlayerItemDidPlayToEndTime) { $0.didEnd() },
+            // it stopped while playing: the network went, or the stream's address was refused
+            on(.AVPlayerItemFailedToPlayToEndTime) { $0.failed(item) },
+        ]
+        itemStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in
+                guard let self, self.player.currentItem === item else { return }
+                self.failed(item)
+            }
+        }
+    }
+
+    /// the observers of the item before are let go
+    private func forgetItem() {
+        for o in itemObservers { NotificationCenter.default.removeObserver(o) }
+        itemObservers = []
+        itemStatus = nil
+        audioStatus = nil
+        stallTask?.cancel()
+        stallTask = nil
+    }
+
+    /// Fetched again at once when it should be playing. Paused, it waits for Play (see play()): a network that
+    /// went while nobody watches may well be back by then. A fresh item that fails before it plays, on anything
+    /// but the network (a stream this TV can't play, one refused every time), isn't tried again.
+    private func failed(_ item: AVPlayerItem) {
+        guard wantsPlay else { return }
+        if retries > 0 && !itemPlayed && !Self.isNetwork(item.error) {
+            giveUp("The Apple TV couldn't play this video's stream. Try again later.")
+        } else {
+            recover()
+        }
+    }
+
+    /// a connection error, here or under AVFoundation's own
+    private static func isNetwork(_ error: Error?) -> Bool {
+        var e = error as NSError?
+        while let x = e {
+            if x.domain == NSURLErrorDomain { return true }
+            e = x.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
+    /// still waiting for data 30 s after a stall: it is taken as failed, and fetched again
+    private func stalled() {
+        stallTask?.cancel()
+        let item = player.currentItem
+        stallTask = Task { [weak self, weak item] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled, let self else { return }
+            self.stallTask = nil
+            guard let item, self.player.currentItem === item,
+                  self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+            self.recover()
+        }
+    }
+
+    /// The video is fetched again (fresh addresses) and goes on where it stopped, with the same sound track,
+    /// subtitles, SponsorBlock and queue; a live stream goes back to its live edge, or stops when it has ended.
+    /// A few tries with longer waits, none while the app is in the background; then, or for a video that can't
+    /// play at all (removed, age check), the error and Try again.
+    private func recover() {
+        guard let v = video, recovery == nil, error == nil else { return }
+        guard retries < Self.waits.count else {
+            giveUp("The video stopped and couldn't be loaded again. Check the network, then try again.")
+            return
+        }
+        let wait = Self.waits[retries]
+        retries += 1
+        loading = true
+        let old = player.currentItem
+        let fromPlayed = itemPlayed     // a fresh item that never played still has the default track
+        let wasLive = stream?.live == true
+        recovery = Task { [weak self] in
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled, let self else { return }
+            guard UIApplication.shared.applicationState != .background else {
+                // the TV went to something else: Play fetches it again on the way back
+                self.recovery = nil
+                self.retries = 0
+                self.loading = false
+                return
+            }
+            if fromPlayed {
+                let a = await Self.audioChoice(old)
+                guard !Task.isCancelled, self.video?.id == v.id else { return }
+                self.keptAudio = a
+            }
+            do {
+                let s = try await Self.fetch(v.id)
+                guard !Task.isCancelled, self.video?.id == v.id else { return }
+                self.recovery = nil
+                self.loading = false
+                // a live stream whose playlist stopped growing without saying it ended: asked again, it isn't live
+                if wasLive && !s.live { return self.giveUp("This live stream has ended") }
+                guard let url = s.hls else { throw EngineError(kind: "OTHER", message: Self.noStream) }
+                self.stream = s
+                let live = s.live
+                let autoplay = self.wantsPlay && UIApplication.shared.applicationState != .background
+                self.play(url, s, from: live ? 0 : self.last, autoplay: autoplay, keep: self.keptAudio)
+            } catch {
+                guard !Task.isCancelled, self.video?.id == v.id else { return }
+                self.recovery = nil
+                self.loading = false
+                if !Self.worthRetrying(error) {
+                    self.giveUp(error.localizedDescription)
+                } else if self.wantsPlay {
+                    self.recover()
+                }   // paused in the meantime: Play fetches it again
+            }
+        }
+    }
+
+    /// no connection, the server between networks or busy (5xx, 429): again; anything else (removed, age check,
+    /// sign-in wall, the server's own error or refusal) won't change by asking again
+    private static func worthRetrying(_ error: Error) -> Bool {
+        if case Server.ServerError.http(let code) = error { return code >= 500 || code == 429 }
+        return (error as? EngineError)?.kind == "NETWORK" || error is URLError
+            || (error as? Server.ServerError)?.code == "network"
+    }
+
+    private func giveUp(_ message: String) {
+        recovery?.cancel()
+        recovery = nil
+        loading = false
+        player.pause()
+        error = message
+        fullscreen = false
+    }
+
+    /// the sound track playing on `item`, to keep on the fresh one
+    private static func audioChoice(_ item: AVPlayerItem?) async -> AudioChoice? {
+        guard let item, let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
+              let o = item.currentMediaSelection.selectedMediaOption(in: group) else { return nil }
+        return AudioChoice(name: o.displayName, tag: o.extendedLanguageTag)
+    }
+
     /// what plays when this one ends: the queue, then (with Autoplay) the first of Up next not seen yet
     func next() -> Video? {
         if let q = queue.first { return q }
@@ -280,7 +550,12 @@ final class PlayerModel {
     /// the video before (if any) is done with: remember it and learn from it
     private func leave() {
         sponsorBlock.close()
-        audioStatus = nil
+        forgetItem()
+        recovery?.cancel()
+        recovery = nil
+        retries = 0
+        keptAudio = nil
+        wantsPlay = false
         guard let v = video else { return }
         let t = player.currentTime().seconds
         if t.isFinite && t > 0 { last = t }
@@ -289,8 +564,6 @@ final class PlayerModel {
             Library.shared.learn(v, keywords: keywords, watched: last, length: Double(v.lengthSec))
             if last >= 30 { Library.shared.rememberRelated(v.id, related.items.compactMap(\.video)) }
         }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        endObserver = nil
         captionTask?.cancel()
         glanceTask?.cancel()
         glance = nil
@@ -434,7 +707,7 @@ struct FullPlayer: UIViewControllerRepresentable {
         model.screen = vc
         model.menu()
         model.sponsorBlock.attach(to: vc)
-        model.player.play()
+        model.playFullscreen()
         return vc
     }
 
