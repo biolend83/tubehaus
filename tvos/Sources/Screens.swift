@@ -700,7 +700,7 @@ struct SettingsView: View {
     }
 
     enum Dialog: String, Identifiable {
-        case language, region, captions, captionSize, clear, people, disconnect
+        case language, region, captions, captionSize, clear, disconnect
         var id: String { rawValue }
     }
 
@@ -747,10 +747,14 @@ struct SettingsView: View {
 
                 group("People on this TV")
                 item("Using TubeHaus now: \(People.name(People.everyone.first { People.id($0) == People.current } ?? ""))",
-                     People.everyone.count > 1 ? "Switch to someone else, or remove someone" : "Everyone can have their own subscriptions, history and recommendations") { dialog = .people }
+                     People.everyone.count > 1 ? "Switch to someone else in “Who's watching?”" : "Everyone can have their own subscriptions, history and recommendations") { choosing = true }
+                    .focused($onWho)
                 item("Your name", "Change how you're shown in “Who's watching?”") { sheet = .rename }
                 item("Add a person", "They start with an empty library and their own TubeHaus server login") { sheet = .addPerson }
                 item(People.hasPin(People.current) ? "PIN: on" : "PIN: off", "Asked before switching to you, so others can't open your library") { sheet = .pin }
+                if People.everyone.count > 1 {
+                    item("Remove someone", "Someone else, and their library on this TV") { removing = true }
+                }
 
                 group("TubeHaus server")
                 if server.connected {
@@ -805,51 +809,41 @@ struct SettingsView: View {
                 }
             case .clear:
                 Button("Clear", role: .destructive) { library.clearHistory() }
-            case .people:
-                ForEach(People.everyone, id: \.self) { e in
-                    let id = People.id(e)
-                    if id != People.current {
-                        Button("Switch to \(People.name(e))") { switchPerson(id) }
-                    }
-                }
-                ForEach(People.everyone, id: \.self) { e in
-                    let id = People.id(e)
-                    if id != People.current && !People.hasPin(id) {
-                        Button("Remove \(People.name(e))", role: .destructive) { People.remove(id) }
-                    }
-                }
             case .disconnect:
                 Button("Disconnect", role: .destructive) { server.disconnect() }
             }
         }
-        .sheet(item: $sheet) { s in
+        .sheet(item: $sheet, onDismiss: afterSheet) { s in
             switch s {
             case .server: ConnectServer()
-            case .addPerson: AddPerson {}
+            case .addPerson: AddPerson { switching = $0 }
             case .pin: SetPin()
             case .rename: RenamePerson()
             }
         }
-        .sheet(item: Binding(get: { pinFor.map(PinFor.init) }, set: { pinFor = $0?.id })) { p in
-            PinEntry(title: "PIN for \(People.name(People.everyone.first { People.id($0) == p.id } ?? ""))") { pin in
-                guard People.pinOK(p.id, pin) else { return false }
-                pinFor = nil
-                People.switchTo(p.id)
-                return true
-            }
+        // switching: "Who's watching?" as when the app opens (Menu goes back here without switching)
+        .fullScreenCover(isPresented: $choosing, onDismiss: afterSheet) {
+            WhoIsWatching { switching = $0; choosing = false }
+        }
+        // removing: everyone else as in "Who's watching?"; with no one else left, nor "Remove someone",
+        // the remote goes to "Using TubeHaus now"
+        .fullScreenCover(isPresented: $removing, onDismiss: { if People.everyone.count == 1 { onWho = true } }) {
+            RemovePerson()
         }
     }
 
-    @State private var pinFor: String?
-    private struct PinFor: Identifiable { let id: String }
+    @State private var choosing = false
+    /// someone picked in "Who's watching?" or just added: switched to once it has closed (switching leaves Settings)
+    @State private var switching: String?
+    @State private var removing = false
+    @FocusState private var onWho: Bool
 
-    private func switchPerson(_ id: String) {
-        if People.hasPin(id) { pinFor = id } else { People.switchTo(id) }
+    private func afterSheet() {
+        if let id = switching { switching = nil; People.switchTo(id) }
     }
 
     private func title(_ d: Dialog?) -> String {
         switch d {
-        case .people: return "People on this TV"
         case .disconnect: return "Disconnect from the server?"
         case .language: return "Language"
         case .region: return "Region"
