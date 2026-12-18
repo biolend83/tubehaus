@@ -3,6 +3,7 @@ package app.tubehaus.engine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 
 /** A song: a YouTube video, with what YouTube Music knows of its album and artist. */
 data class Song(
@@ -161,6 +162,82 @@ object Music {
         if (found.isEmpty()) return@coroutineScope videos
         val same = { v: Song -> val f = norm(v.title, keepBrackets = true); seen.any { it.length >= 3 && it in f } }
         found + videos.filter { !same(it) && !KEEP.containsMatchIn(it.title) } + videos.filter { KEEP.containsMatchIn(it.title) }
+    }
+
+    // ------------------------------------------------------------------ "Music in this video" (#491)
+    private val VIDEO_ID = Regex("[\\w-]{11}")
+    /** where YouTube keeps the songs' covers; any other picture is left out, as the server does */
+    private val COVER_HOSTS = setOf("lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com")
+
+    private fun coverOf(u: String?): String =
+        u?.takeIf { it.startsWith("https://") && it.removePrefix("https://").substringBefore('/') in COVER_HOSTS } ?: ""
+
+    /**
+     * The songs YouTube names in a video's description ("Music"), from its watch page (next): no request of its own.
+     * The list is told from others of its kind (chapters, people) by its button's icon: the headings are in the
+     * app's language. YouTube sends it without that button too (seen in December 2026, by request, not by version or
+     * language): then by its cards, all square song cards. The video of a song only where the card opens one
+     */
+    fun videoMusic(next: JsonElement?): List<VideoSong> =
+        (next.at("engagementPanels") ?: JsonNull).findAll("horizontalCardListRenderer")
+            .filter { l ->
+                val icon = l.at("footerButton.buttonViewModel.iconName").str
+                icon == "MUSIC" || (icon == null && l.at("cards").arr.let { cs ->
+                    cs.isNotEmpty() && cs.all { it.at("videoAttributeViewModel.imageStyle").str == "VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE" }
+                })
+            }
+            .flatMap { it.at("cards").arr }
+            .mapNotNull { c ->
+                val v = c.at("videoAttributeViewModel")
+                val song = v.at("title").text?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                VideoSong(song, v.at("subtitle").text ?: "", v.at("secondarySubtitle").text ?: "", coverOf(v.at("image.sources.0.url").str),
+                    v.at("onTap.innertubeCommand.watchEndpoint.videoId").str?.takeIf { VIDEO_ID.matches(it) })
+            }
+
+    /** the same songs in the TubeHaus server's answer for a video (its "music") */
+    fun serverMusic(list: JsonElement?): List<VideoSong> = list.arr.mapNotNull { m ->
+        val song = m.at("song").str?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        VideoSong(song, m.at("artist").str ?: "", m.at("album").str ?: "", coverOf(m.at("cover").str), m.at("videoId").str?.takeIf { VIDEO_ID.matches(it) })
+    }
+
+    /**
+     * The recording on YouTube Music of a song a video names without a video of its own: the track of that name on
+     * an album by its artist (the first three such albums looked at). Not longer than [maxSec] when set: the song of
+     * a music video is no longer than the video. null when not found
+     */
+    suspend fun songOf(title: String, artist: String, maxSec: Int = 0): Song? {
+        // another version (live, a remix...): not the album's recording, as on the server
+        if (KEEP.containsMatchIn(title) || artistNames(artist).isEmpty() || songNames(title).isEmpty()) return null
+        val albums = cards(InnerTube.call("search", mapOf("query" to "$title $artist", "params" to urlDecode(ALBUMS)), Clients.MUSIC))
+            .filter { it.kind == "album" }.take(8).filter { byArtist(it.subtitle, artist) }.take(3)
+        for (a in albums) trackOf(runCatching { album(a.id).songs }.getOrDefault(emptyList()), title, maxSec)?.let { return it }
+        return null
+    }
+
+    /** a song's names: "Good day (좋은 날)" is "goodday" and "좋은날" (YouTube Music shows either, by language) */
+    private fun songNames(t: String) = (listOf(norm(t)) + IN_PARENS.findAll(t).map { it.groupValues[1] }
+        .filter { !NOT_A_NAME.containsMatchIn(it) }.map { norm(it) }).filter { it.length >= 2 }.toSet()
+    /** what is in brackets but no other name of the song: "(feat. X)", "(from "Film")", "(OST)" */
+    private val NOT_A_NAME = Regex("""(?i)^\s*(feat|ft|prod|with|from|ost)\b""")
+
+    /** an artist's names, and each of a few artists ("A & B", "A, B"), without "feat." */
+    private fun artistNames(a: String) = (listOf(a) + a.split(" & ", ", ", " x ", " X ") + IN_PARENS.findAll(a).map { it.groupValues[1] })
+        .map { norm(it) }.filter { it.length >= 2 && !it.startsWith("feat") }.toSet()
+
+    /** the album (its line: "Album • Beyoncé • 2016", the artists between the kind and the year) is by [artist] */
+    internal fun byArtist(subtitle: String, artist: String): Boolean {
+        val by = artistNames(artist)
+        val ps = subtitle.split("•").map { it.trim() }
+        return (if (ps.size > 2) ps.subList(1, ps.size - 1) else ps).any { p ->
+            val x = norm(p)
+            x.isNotEmpty() && by.any { y -> x == y || (minOf(x.length, y.length) >= 4 && (x in y || y in x)) }
+        }
+    }
+
+    /** the track named [title] among an album's [songs], not longer than [maxSec] when set (a few seconds of rounding aside) */
+    internal fun trackOf(songs: List<Song>, title: String, maxSec: Int = 0): Song? {
+        val want = songNames(title)
+        return songs.firstOrNull { s -> s.lengthSec > 0 && norm(s.title) in want && (maxSec <= 0 || s.lengthSec <= maxSec + 3) }
     }
 
     /** YouTube's videos for [q] that look like songs: not live, not Shorts, a song's length */

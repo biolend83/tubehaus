@@ -135,6 +135,7 @@ object YouTube {
                     Chapter(r.at("title").text ?: "", r.at("timeRangeStartMillis").long ?: return@mapNotNull null, bestImage(r.at("thumbnail")))
                 },
             heat = heatOf(d),
+            music = Music.videoMusic(d),
         )
     }
 

@@ -110,6 +110,8 @@ fun TvWatch(app: AppState) {
     val commentsFocus = remember { FocusRequester() }
     val commentsButton = remember { FocusRequester() }
     var nextOpen by remember { mutableStateOf(false) }
+    /** the row under the buttons holds "Music in this video" (#491), not the videos up next */
+    var songsOpen by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var scrubPoke by remember { mutableIntStateOf(0) }
     var scrubAt by remember { mutableLongStateOf(0L) }
@@ -329,7 +331,7 @@ fun TvWatch(app: AppState) {
                     Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp)
                         .onPreviewKeyEvent { e ->
                             // down from the buttons opens the row of videos up next
-                            if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && upNext.isNotEmpty() && !nextOpen) { nextOpen = true; want = 3; true } else false
+                            if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && upNext.isNotEmpty() && !nextOpen) { songsOpen = false; nextOpen = true; want = 3; true } else false
                         }
                         .focusGroup(),
                     verticalAlignment = Alignment.Top,
@@ -354,28 +356,38 @@ fun TvWatch(app: AppState) {
                         TvRoundButton(Sym.LibraryAdd.outline, tr("Save to playlist")) { pickList = true }
                         if (pickList) AppDirection { PlaylistPicker(v, app) { pickList = false } }
                     }
+                    // the songs YouTube names in the video's description, in the row under the buttons
+                    if (pb.videoMusic.isNotEmpty()) TvRoundButton(Sym.Music.fill, tr("Music in this video"), on = nextOpen && songsOpen) {
+                        if (nextOpen && songsOpen) nextOpen = false else { settings = false; comments = false; songsOpen = true; nextOpen = true; want = 3 }
+                    }
                     val token = pb.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
                     if (token != null) TvRoundButton(Sym.Comment.outline, tr("Comments"), Modifier.focusRequester(commentsButton), on = comments) { settings = false; comments = !comments }
                     TvRoundButton(Sym.Settings.fill, tr("Settings"), Modifier.focusRequester(settingsFocus).onFocusChanged { settingsFocused = it.isFocused }, on = settings) { settings = !settings }
-                    Spacer(Modifier.weight(1f))
-                    // the channel: its page, and subscribing
+                    // the channel: its page, and subscribing, at the end of the row. Subscribe keeps its room when the
+                    // buttons are many; the channel's name gets shorter instead
                     val cid = v?.channelId?.ifEmpty { pb.details?.channelId } ?: ""
-                    if (cid.isNotEmpty()) {
-                        val name = v?.author?.ifEmpty { pb.details?.author } ?: ""
-                        val pic = pb.details?.avatar?.ifEmpty { null } ?: channelAvatar(app, cid, v?.avatar ?: "")
-                        TvChannelChip(name, pic, pb.details?.subsText ?: "") { app.go(Screen.Channel(cid, name)) }
-                        val subbed = cid in lib.subs
-                        TvPill(tr(if (subbed) "Subscribed" else "Subscribe"), subbed) { app.store.subscribe(cid, name, pic, !subbed) }
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                        if (cid.isNotEmpty()) {
+                            val name = v?.author?.ifEmpty { pb.details?.author } ?: ""
+                            val pic = pb.details?.avatar?.ifEmpty { null } ?: channelAvatar(app, cid, v?.avatar ?: "")
+                            TvChannelChip(name, pic, pb.details?.subsText ?: "", Modifier.weight(1f, fill = false)) { app.go(Screen.Channel(cid, name)) }
+                            val subbed = cid in lib.subs
+                            TvPill(tr(if (subbed) "Subscribed" else "Subscribe"), subbed) { app.store.subscribe(cid, name, pic, !subbed) }
+                        }
                     }
                 } }
-                if (nextOpen && upNext.isNotEmpty()) {
-                    Text(tr("Up next"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, top = 22.dp, bottom = 6.dp))
+                val songs = songsOpen && pb.videoMusic.isNotEmpty()
+                if (nextOpen && (songs || (!songsOpen && upNext.isNotEmpty()))) {
+                    Text(tr(if (songs) "Music in this video" else "Up next"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, top = 22.dp, bottom = 6.dp))
                     TvPinned(lead = 56.dp) {
-                        LazyRow(
-                            Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false }
-                                // up: back to play/pause, wherever the card is; the row runs in the app's direction (its first card
-                                // on the right in Arabic) while the buttons run left to right, so straight up met Subscribe (#390)
-                                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) { runCatching { playFocus.requestFocus() }; true } else false },
+                        val row = Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false }
+                            // up: back to play/pause, wherever the card is; the row runs in the app's direction (its first card
+                            // on the right in Arabic) while the buttons run left to right, so straight up met Subscribe (#390)
+                            .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) { runCatching { playFocus.requestFocus() }; true } else false }
+                        if (songs) androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
+                            TvMusicRow(app, nextFocus, row) { nextOpen = false; want = 1 }
+                        } else LazyRow(
+                            row,
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(start = 56.dp, end = 120.dp, top = 8.dp, bottom = 8.dp),
                         ) {
@@ -577,11 +589,11 @@ internal fun TvPill(label: String, on: Boolean, modifier: Modifier = Modifier, o
 
 /** the channel's picture and name on the player; OK opens its page */
 @Composable
-private fun TvChannelChip(name: String, pic: String, subs: String, onClick: () -> Unit) {
+private fun TvChannelChip(name: String, pic: String, subs: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Row(
-        Modifier.padding(top = 5.dp, end = 12.dp).height(44.dp).clip(Round(22.dp))
+        modifier.padding(top = 5.dp, end = 12.dp).height(44.dp).clip(Round(22.dp))
             .background(if (focused) Color.White else Color.Transparent)
             .combinedClickable(src, indication = null, onClick = onClick).padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

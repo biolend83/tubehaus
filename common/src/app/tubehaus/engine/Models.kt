@@ -170,6 +170,8 @@ data class Stream(
     val latency: String? = null,
     /** how many dB louder than YouTube's loudness target (-14 LKFS) it is, negative when quieter; null when unknown */
     val loudnessDb: Float? = null,
+    /** "Music in this video", as the TubeHaus server found it on the watch page (its /api/v1/videos answer, #491) */
+    val music: List<VideoSong> = emptyList(),
 ) {
     fun asVideo() = Video(id, title, author, channelId, lengthSec, views = views, live = live)
 }
@@ -197,7 +199,15 @@ data class Details(
     val channelId: String = "",
     /** YouTube's "Most replayed" wave over the seek bar */
     val heat: Heat = Heat(),
+    /** "Music in this video": the songs YouTube names in the description (#491) */
+    val music: List<VideoSong> = emptyList(),
 )
+
+/**
+ * A song YouTube names under a video ("Music" in its description): the song, its artist, album and cover.
+ * [videoId], the song's own video, only where YouTube's card opens one; a song without it is looked up (Music.songOf)
+ */
+data class VideoSong(val song: String, val artist: String, val album: String = "", val cover: String = "", val videoId: String? = null)
 
 /**
  * The title to show for a video. YouTube puts a title into the app's language (hl) on the watch page
