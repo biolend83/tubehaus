@@ -72,7 +72,9 @@ final class Server {
                 let (d, resp) = try await URLSession.shared.data(for: r)
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if code == 401 || code == 403 { throw ServerError.login }
-                if code == 404 { throw ServerError.notTubeHaus }
+                // the server's own 404 says why (a members-only or removed video: YouTube's words); any other
+                // 404 means no TubeHaus server is there
+                if code == 404 { throw Self.reason(d).map(ServerError.said) ?? ServerError.notTubeHaus }
                 if (502...504).contains(code) { last = ServerError.network; continue }
                 if !(200...299).contains(code) { throw ServerError.http(code) }
                 return d
@@ -93,18 +95,32 @@ final class Server {
         return o
     }
 
+    /// the "error" of a JSON answer from the server ({"error": "..."}), nil when it has none, or only the server's
+    /// answer for a path it doesn't know ("not found", music's "unknown"): a wrong address or an older server
+    private nonisolated static func reason(_ d: Data) -> String? {
+        guard let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let e = (o["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !e.isEmpty, e != "not found", e != "unknown" else { return nil }
+        return e
+    }
+
+    /// `said`: a 404 with the server's reason, shown as it is; its code stays "notTubeHaus", so connecting
+    /// and the sync's problem read the same as before (a change it refuses this way is dropped, see `flush`)
     enum ServerError: Error, LocalizedError {
-        case address, login, notTubeHaus, network, isPublic, http(Int)
+        case address, login, notTubeHaus, network, isPublic, http(Int), said(String)
         var code: String {
             switch self {
             case .address: return "address"
             case .login: return "login"
-            case .notTubeHaus: return "notTubeHaus"
+            case .notTubeHaus, .said: return "notTubeHaus"
             case .isPublic: return "public"
             default: return "network"
             }
         }
-        var errorDescription: String? { Server.say(code) }
+        var errorDescription: String? {
+            if case .said(let reason) = self { return reason }
+            return Server.say(code)
+        }
     }
 
     nonisolated static func say(_ code: String) -> String {
@@ -212,6 +228,8 @@ final class Server {
                 _ = try await request("/api/p" + (op["path"] as? String ?? ""), method: "POST", body: op["body"] ?? [:])
             } catch ServerError.http(let code) where (400...499).contains(code) && code != 429 {
                 // refused (a playlist deleted elsewhere, an older server): dropped rather than blocking the rest
+            } catch ServerError.said {
+                // the same with the server's reason ("Playlist not found", a 404)
             } catch let e as ServerError {
                 problem = e.code
                 return
