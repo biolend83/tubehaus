@@ -160,7 +160,10 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
             items.clear(); items.addAll(p.items); next = p.next
             started = true
         } catch (e: CancellationException) {
-            throw e     // the page was left before it came: asked for anew on the way back, not "Nothing here"
+            // the page was left before it came: asked for anew on the way back, not "Nothing here". A "Try again"
+            // that was left too (it had started, and failed): with nothing to show, it starts over
+            if (items.isEmpty()) started = false
+            throw e
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
             started = true
