@@ -42,6 +42,7 @@ jobs:
       matrix:
         include:
           - { os: linux-x64, runner: ubuntu-22.04, task: linkReleaseSharedLinuxX64, out: linuxX64 }
+          - { os: linux-arm64, runner: ubuntu-22.04, task: linkReleaseSharedLinuxArm64, out: linuxArm64 }
           - { os: windows-x64, runner: windows-latest, task: linkReleaseSharedMingwX64, out: mingwX64 }
           - { os: mac-arm64, runner: macos-15, task: linkReleaseSharedMacosArm64, out: macosArm64 }
     runs-on: ${{ matrix.runner }}

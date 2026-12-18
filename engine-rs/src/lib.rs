@@ -1,0 +1,112 @@
+//! TubeHaus engine: Rust host + engine.js. The same C functions as the Kotlin/Native library (native/src/Api.kt):
+//! thn_init(config, http) once, thn_call(method, json args) → {"ok": value} or {"error", "kind"}, thn_free.
+//! This engine does its own HTTP, so the app's http callback is ignored (and thn_http_done does nothing).
+
+pub mod host;
+pub mod js;
+
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+
+pub use js::Failure;
+
+/// search filters and channel tabs, as YouTube.kt names them
+fn filter_params(f: &str) -> Value {
+    match f {
+        "VIDEOS" => json!("EgIQAQ%3D%3D"),
+        "CHANNELS" => json!("EgIQAg%3D%3D"),
+        "PLAYLISTS" => json!("EgIQAw%3D%3D"),
+        "SHORT" => json!("EgIYAQ%3D%3D"),
+        _ => Value::Null,
+    }
+}
+const TAB_VIDEOS: &str = "EgZ2aWRlb3PyBgQKAjoA";
+
+fn fail(message: impl Into<String>, kind: &str) -> Failure { Failure { message: message.into(), kind: kind.into() } }
+
+/// one engine call by the app's name for it, arguments by name (as Api.kt takes them)
+pub fn call(method: &str, a: &Value) -> Result<Value, Failure> {
+    let s = |k: &str| -> Value { a.get(k).cloned().unwrap_or(Value::Null) };
+    let need = |k: &str| -> Result<Value, Failure> {
+        match a.get(k) {
+            Some(v) if !v.is_null() => Ok(v.clone()),
+            _ => Err(fail(format!("{method} needs \"{k}\""), "OTHER")),
+        }
+    };
+    match method {
+        // ------------------------------------------------------------ the app's own
+        "open" => {
+            let d = need("dir")?;
+            host::CONFIG.lock().unwrap().dir = d.as_str().map(PathBuf::from);
+            Ok(json!(true))
+        }
+        "setLang" => { host::CONFIG.lock().unwrap().hl = need("lang")?.as_str().unwrap_or("en").to_string(); Ok(json!(true)) }
+        "engineVersion" => Ok(json!(js::source().1)),
+        "fetch" => {
+            let url = need("url")?;
+            host::http("GET", url.as_str().unwrap_or(""), &[], None).map(|(_, b)| json!(b)).map_err(|e| fail(e, "NETWORK"))
+        }
+        // ------------------------------------------------------------ YouTube, through engine.js
+        "search" => js::call("search", json!([need("q")?, filter_params(s("filter").as_str().unwrap_or("ALL"))])),
+        "searchMore" => js::call("searchMore", json!([need("token")?])),
+        "suggestions" => js::call("suggestions", json!([need("q")?])),
+        "stream" => js::call("stream", json!([need("id")?])),
+        "details" => js::call("details", json!([need("id")?])),
+        "relatedMore" => js::call("relatedMore", json!([need("token")?])),
+        "comments" => js::call("comments", json!([need("token")?])),
+        "shortsAfter" => js::call("shortsAfter", json!([need("seed")?, s("cont")])),
+        "channel" => {
+            // no "params" at all: the Videos tab; params: null: the channel's home
+            let p = match a.get("params") { None => json!(TAB_VIDEOS), Some(v) => v.clone() };
+            js::call("channel", json!([need("id")?, p]))
+        }
+        "channelSearch" => js::call("channelSearch", json!([need("id")?, need("q")?])),
+        "channelAbout" => js::call("channelAbout", json!([need("token")?])),
+        "shelvesMore" => js::call("shelvesMore", json!([need("token")?, need("channelId")?])),
+        "postsMore" => js::call("postsMore", json!([need("token")?])),
+        "browseMore" => js::call("browseMore", json!([need("token")?])),
+        "playlist" => js::call("playlist", json!([need("id")?])),
+        "resolve" => js::call("resolve", json!([need("url")?])),
+        "feed" => js::call("feed", json!([need("channelId")?])),
+        "chat" => js::call("chat", json!([need("token")?, s("replay"), s("offsetMs")])),
+        _ => Err(fail(format!("no call \"{method}\" in this engine yet"), "OTHER")),
+    }
+}
+
+// ------------------------------------------------------------------ the C functions
+
+/// {"lang", "region", "dir"?}; 1 when ready
+#[no_mangle]
+pub unsafe extern "C" fn thn_init(config: *const c_char, _http: *const c_void) -> c_int {
+    let c: Value = if config.is_null() { json!({}) } else {
+        serde_json::from_str(&CStr::from_ptr(config).to_string_lossy()).unwrap_or(json!({}))
+    };
+    let mut cfg = host::CONFIG.lock().unwrap();
+    if let Some(l) = c["lang"].as_str() { cfg.hl = l.to_string(); }
+    if let Some(r) = c["region"].as_str() { cfg.gl = r.to_string(); }
+    if let Some(d) = c["dir"].as_str() { cfg.dir = Some(PathBuf::from(d)); }
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn thn_call(method: *const c_char, args: *const c_char) -> *mut c_char {
+    let m = if method.is_null() { String::new() } else { CStr::from_ptr(method).to_string_lossy().into_owned() };
+    let a: Value = if args.is_null() { json!({}) } else { serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap_or(json!({})) };
+    let out = match std::panic::catch_unwind(|| call(&m, &a)) {
+        Ok(Ok(v)) => json!({ "ok": v }),
+        Ok(Err(e)) => json!({ "error": e.message, "kind": e.kind }),
+        Err(_) => json!({ "error": "the engine failed", "kind": "OTHER" }),
+    };
+    CString::new(out.to_string()).unwrap_or_default().into_raw()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn thn_free(p: *mut c_char) {
+    if !p.is_null() { drop(CString::from_raw(p)); }
+}
+
+/// the Kotlin engine's way back for the app's HTTP; nothing to do here
+#[no_mangle]
+pub unsafe extern "C" fn thn_http_done(_ctx: *mut c_void, _status: c_int, _body: *const u8, _len: i64) {}
