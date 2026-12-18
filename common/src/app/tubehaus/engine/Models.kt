@@ -78,6 +78,9 @@ data class Format(
     val xtags: String? = null,
 ) {
     val isVideo get() = mime.startsWith("video")
+    /** the very same file, at another address: dubs and the steady-volume sound share an itag */
+    fun sameFile(o: Format) = itag == o.itag && audioTrack == o.audioTrack && drc == o.drc && xtags == o.xtags &&
+        (contentLength <= 0 || o.contentLength <= 0 || contentLength == o.contentLength)
     /** the audio track's language ("ko", "en-US"), from its id ("ko.4"); null when the video has one track */
     val audioLang: String? get() = audioTrack?.substringBefore('.')?.takeIf { it.isNotEmpty() }
     /** what YouTube says the audio track is: "original", "dubbed-auto", "dubbed", "descriptive"... (xtags in the stream URL) */
@@ -98,13 +101,33 @@ data class Format(
  * A video's audio tracks with the original language as the default. YouTube marks the dub in
  * the request's language (English) as its default, so a Korean video started in an auto-dubbed
  * English; the stream URLs say which track is the original.
+ *
+ * Some music uploads have 2 s of sound in every 10 s in their "original" (in Võro or Afar), and all of it in the
+ * "dubs", the same in every language. Such a video starts in the dub in [lang] (the app's language), as on YouTube's
+ * own page, else in English, else in the first.
  */
-fun originalFirst(audio: List<Format>): List<Format> = when {
-    audio.any { it.audioContent == "original" } -> audio.map { it.copy(audioDefault = it.audioContent == "original") }
-    // no tags at all: a track id ending in .4 is the original ("en-US.4"), the dubs end in .3
-    audio.any { it.audioTrack?.endsWith(".4") == true } && audio.any { it.audioTrack?.endsWith(".3") == true } ->
-        audio.map { it.copy(audioDefault = it.audioTrack?.endsWith(".4") == true) }
-    else -> audio
+fun originalFirst(audio: List<Format>, lang: String = InnerTube.hl): List<Format> {
+    // no tags at all: the track's id says it, "en-US.4" the original, ".3" the uploader's dub, ".10" an automatic one
+    val kinds = audio.map { it.audioContent }.let { tags ->
+        if (tags.any { it != null }) tags
+        else audio.map { when (it.audioTrack?.substringAfterLast('.')) { "4" -> "original"; "3" -> "dubbed"; else -> null } }
+    }
+    if ("original" !in kinds) return audio
+    // (an automatic dub is made from the original: never the way out of a silent one)
+    val dubs = audio.filterIndexed { i, _ -> kinds[i] == "dubbed" }
+    if (!mostlySilent(audio.filterIndexed { i, _ -> kinds[i] == "original" }, dubs))
+        return audio.mapIndexed { i, f -> f.copy(audioDefault = kinds[i] == "original") }
+    fun dub(l: String) = dubs.firstOrNull { it.audioLang == l } ?: dubs.firstOrNull { it.audioLang?.substringBefore('-') == l.substringBefore('-') }
+    val start = dub(lang) ?: dub("en") ?: dubs.first()
+    return audio.map { it.copy(audioDefault = it.audioTrack == start.audioTrack) }
+}
+
+/**
+ * Opus spends next to nothing on silence, so an original much smaller than a dub is mostly that: usual ones are
+ * 0.85 to 1.33 times as big (57 videos measured), these 0.25 to 0.40. AAC files are as big whatever is in them.
+ */
+private fun mostlySilent(original: List<Format>, dubs: List<Format>): Boolean = original.any { o ->
+    o.codecFamily == "opus" && o.contentLength > 0 && dubs.any { it.itag == o.itag && o.contentLength < 0.6 * it.contentLength }
 }
 
 /** YouTube's latencyClass ("MDE_STREAM_OPTIMIZATIONS_RENDERER_LATENCY_LOW") as "LOW"; null when there is none */
@@ -147,6 +170,8 @@ data class Stream(
     val latency: String? = null,
     /** how many dB louder than YouTube's loudness target (-14 LKFS) it is, negative when quieter; null when unknown */
     val loudnessDb: Float? = null,
+    /** "Music in this video", as the TubeHaus server found it on the watch page (its /api/v1/videos answer, #491) */
+    val music: List<VideoSong> = emptyList(),
 ) {
     fun asVideo() = Video(id, title, author, channelId, lengthSec, views = views, live = live)
 }
@@ -174,7 +199,15 @@ data class Details(
     val channelId: String = "",
     /** YouTube's "Most replayed" wave over the seek bar */
     val heat: Heat = Heat(),
+    /** "Music in this video": the songs YouTube names in the description (#491) */
+    val music: List<VideoSong> = emptyList(),
 )
+
+/**
+ * A song YouTube names under a video ("Music" in its description): the song, its artist, album and cover.
+ * [videoId], the song's own video, only where YouTube's card opens one; a song without it is looked up (Music.songOf)
+ */
+data class VideoSong(val song: String, val artist: String, val album: String = "", val cover: String = "", val videoId: String? = null)
 
 /**
  * The title to show for a video. YouTube puts a title into the app's language (hl) on the watch page
@@ -257,6 +290,8 @@ data class Post(
     val playlist: Playlist? = null,
     val poll: List<String> = emptyList(),
     val pollVotes: String = "",
+    /** the post's own page (its comments are there): browseId and params */
+    val page: Pair<String, String>? = null,
 )
 
 /** characters [start] until [end] of a text are a link to [url] */

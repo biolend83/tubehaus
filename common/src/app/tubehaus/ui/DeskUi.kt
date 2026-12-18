@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,12 +127,13 @@ private fun AppState.openSearch(t: String) {
 @Composable
 fun DeskSearchBox(app: AppState, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val focusManager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
     // the search the open page came from: a video opened from the results keeps it in the box (the × clears it)
     val shownQuery = (app.stack.lastOrNull { it is Screen.Search } as? Screen.Search)?.query ?: ""
-    var text by remember(shownQuery) { mutableStateOf(shownQuery) }
+    val person = app.store.people.state.collectAsState().value.current
+    var text by remember(shownQuery, person) { mutableStateOf(shownQuery) }
     var focused by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }

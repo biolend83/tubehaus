@@ -23,6 +23,8 @@ interface Platform {
     val tv: Boolean get() = false
     /** a device with little memory (small TV sticks): lighter pictures, fewer animations */
     val weak: Boolean get() = false
+    /** the system's own "remove animations" (accessibility) is on: the app moves as little as Settings → Motion → Off */
+    val stillScreen: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
     /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
@@ -104,6 +106,8 @@ interface Platform {
     val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
     /** true on a metered connection (mobile data): the lower quality cap applies */
     fun metered(): Boolean = false
+    /** plugged in (or a device with no battery): smart downloads can wait for it */
+    fun charging(): Boolean = true
     /** the device language, e.g. "ko" */
     fun deviceLanguage(): String = Sys.deviceLanguage()
     fun deviceRegion(): String = InnerTube.region(Sys.deviceRegion())
@@ -216,6 +220,8 @@ data class PlayOptions(
 interface VideoPlayer {
     val state: StateFlow<PlayerState>
     fun load(s: Stream, o: PlayOptions)
+    /** fetches the first [seconds] of [s] as this player would start it, so opening it next plays at once (the next Short) */
+    fun preload(s: Stream, o: PlayOptions, seconds: Int = 10) {}
     fun play()
     fun pause()
     fun seekTo(ms: Long)

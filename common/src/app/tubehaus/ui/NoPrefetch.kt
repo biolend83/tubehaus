@@ -28,7 +28,8 @@ import androidx.compose.ui.unit.dp
  * Every list in the app, without Compose's prefetch: Compose 1.8 composing a coming item ahead of time
  * (with a reused item's slots) inserted a node past the end and ended the app
  * (ArrayIndexOutOfBounds in LayoutNode.insertAt from PrefetchHandleProvider, Android, 2.7.0).
- * Same names as Compose's, in this package: the files here use these.
+ * Same names as Compose's, in this package: the files here use these. The lists going down the page also
+ * answer the keys on a computer ([keyScroll], #442).
  */
 
 object NoListPrefetch : LazyListPrefetchStrategy {
@@ -65,7 +66,7 @@ fun LazyColumn(
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     content: LazyListScope.() -> Unit,
-) = androidx.compose.foundation.lazy.LazyColumn(modifier, state, contentPadding, reverseLayout, verticalArrangement,
+) = androidx.compose.foundation.lazy.LazyColumn(modifier.keyScroll(state, reverseLayout, userScrollEnabled), state, contentPadding, reverseLayout, verticalArrangement,
     horizontalAlignment, flingBehavior, userScrollEnabled, content = content)
 
 @Composable
@@ -94,7 +95,7 @@ fun LazyVerticalGrid(
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     content: LazyGridScope.() -> Unit,
-) = androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns, modifier, state, contentPadding, reverseLayout,
+) = androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns, modifier.keyScroll(state, reverseLayout, userScrollEnabled), state, contentPadding, reverseLayout,
     verticalArrangement, horizontalArrangement, flingBehavior, userScrollEnabled, content = content)
 
 @Composable

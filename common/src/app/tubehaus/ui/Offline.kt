@@ -1,7 +1,15 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import app.tubehaus.data.SongMeta
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,13 +99,20 @@ data class SavedVideo(
     /** the audio track's name when it isn't the original (a dub, audio description) */
     val audioName: String = "",
     val caption: SavedCaption? = null,
+    /** the folder it is in when that isn't the one downloads are kept in now (as [OfflineIndex.dir]) */
+    val dir: String? = null,
 ) {
     val size: Long get() = if (video.file == audio.file) video.size else video.size + audio.size
     fun asVideo() = Video(id, title, author, channelId, lengthSec)
 }
 
 @Serializable
-data class OfflineIndex(val items: Map<String, SavedVideo> = emptyMap())
+data class OfflineIndex(
+    val items: Map<String, SavedVideo> = emptyMap(),
+    /** where downloads are kept, for everyone on the device like this list; "" = the app's own folder, null = not
+     *  taken over yet from the people's settings, where it was up to 2.9.0 */
+    val dir: String? = null,
+)
 
 /** a download not finished yet, kept so it starts again after the app was closed (discussion #455) */
 @Serializable
@@ -266,7 +281,7 @@ fun OfflineDialog(app: AppState, v: Video) {
 
 @Composable
 private fun DownloadFolder(app: AppState) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var folder by remember { mutableStateOf(app.offline.folder) }
     var note by remember { mutableStateOf("") }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -331,15 +346,7 @@ fun DownloadsScreen(app: AppState) {
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }
         items(app.offline.pending.values.filter { it.id !in songs }, key = { "p" + it.id }) { v ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { app.offline.cancel(v.id) }) { Text(tr("Cancel")) }
-                }
-                val p = app.offline.progress[v.id] ?: 0f
-                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Box(Modifier.animateItem()) { Downloading(app, v) }
         }
         items(items, key = { "s" + it.id }) { s ->
             // (Remove download is in the video's menu already)
@@ -354,6 +361,58 @@ fun DownloadsScreen(app: AppState) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
             )
+        }
+    }
+}
+
+
+/**
+ * A download on its way, as a card: its picture with a ring that fills round a percentage, the title, a bar
+ * with stripes running along it (so a slow download still looks alive) and a round button to stop it.
+ */
+@Composable
+private fun Downloading(app: AppState, v: app.tubehaus.engine.Video) {
+    val c = MaterialTheme.colorScheme
+    val target = app.offline.progress[v.id] ?: 0f
+    // the bar glides to each new figure instead of stepping
+    val p by androidx.compose.animation.core.animateFloatAsState(target.coerceIn(0f, 1f), androidx.compose.animation.core.spring(0.9f, 60f), label = "p")
+    val run by androidx.compose.animation.core.rememberInfiniteTransition(label = "stripes").animateFloat(0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "s")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(20.dp)).background(c.surfaceContainer).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 96.dp, height = 54.dp).clip(Round(12.dp))) {
+            Img(v.thumb, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x88000000)), contentAlignment = Alignment.Center) {
+                val ring = c.primary
+                Box(Modifier.size(34.dp).drawBehind {
+                    val w = 3.dp.toPx()
+                    drawCircle(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.25f), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                    drawArc(ring, -90f, 360f * p, false, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }, contentAlignment = Alignment.Center) {
+                    Text("${(p * 100).toInt()}", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(v.title, style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).clip(Round(3.dp)).background(c.surfaceContainerHighest)) {
+                Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(Round(3.dp)).background(c.primary).drawBehind {
+                    // light stripes slanting across the filled part, running to the right
+                    val step = 12.dp.toPx(); val off = run * step
+                    var x = -step + off
+                    while (x < size.width) {
+                        drawLine(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f),
+                            androidx.compose.ui.geometry.Offset(x, size.height), androidx.compose.ui.geometry.Offset(x + size.height, 0f), 3.dp.toPx())
+                        x += step
+                    }
+                })
+            }
+            Text(if (p <= 0f) tr("Waiting…") else "${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surfaceContainerHigh)
+            .tvClickable(androidx.compose.foundation.shape.CircleShape) { app.offline.cancel(v.id) }, contentAlignment = Alignment.Center) {
+            Icon(Sym.Close.outline, tr("Cancel"), Modifier.size(20.dp), tint = c.onSurfaceVariant)
         }
     }
 }

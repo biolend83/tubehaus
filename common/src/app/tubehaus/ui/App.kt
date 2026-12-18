@@ -43,7 +43,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.VectorConverter
@@ -71,6 +70,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -113,7 +113,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.tubehaus.engine.InnerTube
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
@@ -128,10 +127,8 @@ val LocalMid = compositionLocalOf { false }
 fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
     val lang = settings.lang.ifEmpty { "en" }
-    L.lang = lang
+    app.useLanguage(settings)
     Sym.apple = app.platform.name == "ios"
-    InnerTube.hl = if (lang == "zh") "zh-CN" else lang
-    InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     // Hide AI-made channels: AiSList's lists, from the kept copy, fetched again once a day
     LaunchedEffect(settings.aiSlop) {
@@ -155,6 +152,8 @@ fun App(app: AppState) {
             // every haptic in the app goes through here: off by the setting, else the platform's own motor
             val host = androidx.compose.ui.platform.LocalHapticFeedback.current
             val hapticsOn by androidx.compose.runtime.rememberUpdatedState(settings.haptics && !tv)
+            // Settings → Motion, and a weak phone moves less of its own accord
+            Moving.level = maxOf(settings.motion, if (app.platform.stillScreen) 2 else if (app.platform.weak) 1 else 0)
             val haptic = remember(host) {
                 object : androidx.compose.ui.hapticfeedback.HapticFeedback {
                     override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) {
@@ -196,7 +195,7 @@ fun App(app: AppState) {
                             LocalMid provides (app.platform.touch && !tv && maxWidth >= 600.dp && maxWidth < 900.dp && minOf(maxWidth, maxHeight) < 740.dp),
                             LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
                         ) {
-                            when {
+                            BetaGate { when {
                                 settings.lang.isEmpty() -> LanguagePicker(app)
                                 !settings.welcomed && app.store.lib.value.subs.isEmpty() -> Welcome(app)
                                 app.pip -> Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -204,11 +203,12 @@ fun App(app: AppState) {
                                 }
                                 // a TV: its own big-screen layout and player
                                 tv -> TvApp(app)
+                                settings.simple -> SimpleApp(app)
                                 // a phone or computer the household shares: "Who's watching?" when it opens
                                 !app.whoAsked && app.store.people.value.askOnOpen && app.store.people.value.names.size > 1 -> WhoIsWatching(app, app.store.people.value)
                                 app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
                                 else -> Shell(app)
-                            }
+                            } }
                             OpeningIntro(app)
                             DimVeil(app)
                         }
@@ -296,6 +296,12 @@ internal fun tabs(app: AppState, phone: Boolean): List<Tab> {
     )
 }
 
+/**
+ * The height the top bar that slides away with the scroll takes: [measured] less the part scrolled away ([offset], 0 or
+ * below). A bar that just got shorter (its tabs gone) can still carry the old, larger offset: never below 0 (#451).
+ */
+internal fun slidingBarHeight(measured: Int, offset: Float): Int = (measured + offset.roundToInt()).coerceIn(0, measured)
+
 @Composable
 internal fun Shell(app: AppState) {
     val now = app.current
@@ -323,7 +329,8 @@ internal fun Shell(app: AppState) {
     var barPx by remember { mutableStateOf(0) }
     // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
     // a computer keeps it on the search page too: its search box is the one in the bar, as on YouTube's website
-    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
+    // a video open on a phone: no app bar over it at all, from the first frame; the video starts at the top
+    val showTop = (cur !is Screen.Watch || (!app.platform.tv && !(app.platform.touch && !app.desk))) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
     // phones and tablets too, with Settings → Floating mini player (the video alone, over the page, as YouTube's)
     // music keeps its bar at the bottom: a song has no picture worth floating
@@ -335,7 +342,7 @@ internal fun Shell(app: AppState) {
     // touch screens, as YouTube's: pushed past a side it tucks in there with a strip showing (a tap brings it
     // back); pulled down past the bottom it closes. It glides to where it ends up instead of jumping.
     var floatDocked by remember { mutableStateOf(false) }
-    val floatScope = rememberCoroutineScope { Quiet }
+    val floatScope = rememberQuietScope()
     val floatEdge = with(LocalDensity.current) { 16.dp.toPx() }
     val floatPeek = with(LocalDensity.current) { 36.dp.toPx() }
     val glideFloat = { to: Offset ->
@@ -399,12 +406,13 @@ internal fun Shell(app: AppState) {
     val navScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -6f) navShown = false else if (available.y > 6f) navShown = true
+                // the bottom bar stays put: never hidden by scrolling
                 return Offset.Zero
             }
         }
     }
-    val topScroll = TopAppBarDefaults.enterAlwaysScrollBehavior(canScroll = { showTop })
+    // the top bar stays put while the page scrolls under it
+    val topScroll = TopAppBarDefaults.pinnedScrollBehavior(canScroll = { showTop })
     LaunchedEffect(now) {
         navShown = true
         topScroll.state.heightOffset = 0f
@@ -414,7 +422,7 @@ internal fun Shell(app: AppState) {
     val dens = LocalDensity.current
     // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
     val edge = remember { Animatable(0f) }
-    val edgeScope = rememberCoroutineScope { Quiet }
+    val edgeScope = rememberQuietScope()
     val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && !app.fullscreen
     val backSwipe = Modifier.edgeSwipe({ edgeScope.launch { edge.snapTo(it) } }) { go ->
         edgeScope.launch {
@@ -430,8 +438,7 @@ internal fun Shell(app: AppState) {
         topBar = { if (showTop) Box(Modifier.clipToBounds().layout { m, c ->
             val p = m.measure(c)
             topScroll.state.heightOffsetLimit = -p.height.toFloat()
-            // a bar that just got shorter (its tabs gone) can still carry the old, larger offset
-            val h = (p.height + topScroll.state.heightOffset.roundToInt()).coerceIn(0, p.height)
+            val h = slidingBarHeight(p.height, topScroll.state.heightOffset)
             layout(p.width, h) { p.place(0, h - p.height) }
         }) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = depth, tabs = !railShown) } },
         bottomBar = {
@@ -458,9 +465,11 @@ internal fun Shell(app: AppState) {
                     Spacer(Modifier.windowInsetsBottomHeight(androidx.compose.foundation.layout.WindowInsets.navigationBars))
             }
         },
-        snackbarHost = { SnackbarHost(app.snackbar) },
+        snackbarHost = { ToastHost(app.snackbar) },
     ) { pad ->
-        Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide && cur !is Screen.Shorts) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
+        // the bars' room counts as already given: a bottom search box with imePadding rises by the keyboard's height
+        // minus the tab bar under it, not by the whole keyboard on top of the tab bar (an empty gap above the keyboard)
+        Row(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).let { if (autoHide && cur !is Screen.Shorts) it.nestedScroll(navScroll).nestedScroll(topScroll.nestedScrollConnection) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
             if (guideShown) DeskGuide(app, cur, root, tabs(app, phone = false))
             else if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
@@ -522,8 +531,9 @@ internal fun Shell(app: AppState) {
                   // left, a tab settles from a touch smaller (not the watch page or Shorts: a video
                   // surface shouldn't be see-through or moving while it starts)
                   val move = remember { app.lastMove }
-                  val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts) 1f else 0f) }
-                  LaunchedEffect(Unit) { shown.animateTo(1f, if (move == 0) tween(400, easing = Motion.out) else tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) }
+                  val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts || !Moving.any) 1f else 0f) }
+                  // a spring, not a timed curve: it settles softly, and a quick tap after tap never jumps
+                  LaunchedEffect(Unit) { shown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = if (move == 0) 380f else 520f)) }
                   Box(Modifier.fillMaxSize().then(if (swipeBack && !shortsOver) backSwipe else Modifier).graphicsLayer {
                       translationX = if (shortsOver) 0f else edge.value * size.width
                       // Android's predictive back: the page draws in a little and leans away from the edge being swiped
@@ -538,10 +548,10 @@ internal fun Shell(app: AppState) {
                       alpha = shown.value
                       when (move) {
                           // the music player rises from the mini player, as a sheet
-                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX += rest * 40.dp.toPx()
-                          -1 -> translationX += -rest * 24.dp.toPx()
-                          // a tab: the page rises in a little, as on the web
-                          else -> translationY = rest * 10.dp.toPx()
+                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else { translationX += rest * 56.dp.toPx(); scaleX *= 1f - rest * 0.02f; scaleY *= 1f - rest * 0.02f }
+                          -1 -> { translationX += -rest * 32.dp.toPx(); scaleX *= 1f - rest * 0.02f; scaleY *= 1f - rest * 0.02f }
+                          // a tab: the page rises in a little and settles from a touch smaller
+                          else -> { translationY = rest * 14.dp.toPx(); scaleX *= 1f - rest * 0.03f; scaleY *= 1f - rest * 0.03f }
                       }
                   }) { key(app.reload.value) {
                     when (cur) {
@@ -747,7 +757,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
         if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
     val m3 = LocalM3Bar.current
     val yt = LocalYtBar.current
-    val pillInk = if (m3) c.secondaryContainer else ink
+    val pillInk = if (m3) c.secondaryContainer else c.primaryContainer
     Column(
         Modifier.weight(1f).fillMaxHeight()
             .selectable(sel, interactionSource = touch, indication = null, role = Role.Tab, onClick = {
@@ -759,18 +769,24 @@ private fun androidx.compose.foundation.layout.RowScope.BarTab(t: Tab, sel: Bool
         Box(
             Modifier.size(width = if (m3) 64.dp else 56.dp, height = 32.dp.takeIf { m3 } ?: 30.dp).drawBehind {
                 // YouTube's: no pill for the open tab, only the filled icon and the press shade
-                val a = if (yt) shade else if (m3) maxOf(pill.coerceIn(0f, 1f), shade) else maxOf(pill.coerceIn(0f, 1f) * 0.14f, shade)
+                val a = if (yt) shade else maxOf(pill.coerceIn(0f, 1f), shade)
                 if (a > 0.005f) {
                     val p = pill.coerceIn(0f, 1.1f)
-                    val w = size.width * (if (shade > pill * (if (m3) 1f else 0.14f)) 1f else 0.7f + 0.3f * p)
-                    drawRoundRect((if (m3 && pill < 0.05f) ink else pillInk).copy(alpha = a.coerceAtMost(1f)), topLeft = Offset((size.width - w) / 2, 0f),
+                    val w = size.width * (if (shade > pill) 1f else 0.7f + 0.3f * p)
+                    drawRoundRect((if (pill < 0.05f) ink else pillInk).copy(alpha = a.coerceAtMost(1f)), topLeft = Offset((size.width - w) / 2, 0f),
                         size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
                 }
             },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (sel) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip },
-                tint = if (sel) (if (m3) c.onSecondaryContainer else c.onSurface) else c.onSurfaceVariant)
+            // the outline fills in as the tab is chosen (a quick cross-fade, the filled one growing in), not a swap
+            val tint by androidx.compose.animation.animateColorAsState(if (sel) (if (m3) c.onSecondaryContainer else c.onPrimaryContainer) else c.onSurfaceVariant, tween(Motion.MEDIUM), label = "tint")
+            androidx.compose.animation.AnimatedContent(sel, transitionSpec = {
+                (fadeIn(tween(Motion.MEDIUM)) + scaleIn(spring(0.5f, Spring.StiffnessMedium), initialScale = if (targetState) 0.7f else 1f))
+                    .togetherWith(fadeOut(tween(Motion.SHORT)))
+            }, label = "tabIcon") { on ->
+                Icon(if (on) t.on else t.off, null, Modifier.size(24.dp).graphicsLayer { scaleX = dip; scaleY = dip }, tint = tint)
+            }
         }
         Text(t.label, fontSize = if (yt) 10.sp else if (apple) 10.sp else if (m3) 12.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (sel) c.onSurface else c.onSurfaceVariant,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = if (apple) 1.dp else if (m3) 4.dp else 3.dp, start = 2.dp, end = 2.dp))

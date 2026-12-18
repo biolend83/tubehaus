@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.togetherWith
 import app.tubehaus.engine.Dislikes
 import app.tubehaus.engine.Details
 import androidx.compose.ui.text.style.TextAlign
@@ -45,7 +46,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
@@ -238,7 +238,7 @@ fun WatchScreen(app: AppState) {
             // phones: pull the video down and the whole page follows the finger, shrinking toward the
             // corner as it goes, as YouTube's page folds into its mini player; let go past a quarter
             // of the screen (or with a flick) and it drops into the mini player, otherwise it springs back
-            val scope = rememberCoroutineScope { Quiet }
+            val scope = rememberQuietScope()
             val pull = remember(v.id) { Animatable(0f) }
             val tall = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             Column(Modifier.fillMaxSize().graphicsLayer {
@@ -380,6 +380,10 @@ internal fun PlayerBox(
                 if (pb.errorAge) Button(onClick = { app.platform.openExternal("https://www.youtube.com/watch?v=" + (v?.id ?: "")) },
                     modifier = Modifier.padding(top = 12.dp)) { Text(tr("Open on YouTube")) }
                 else Button(onClick = { pb.retry() }, modifier = Modifier.padding(top = 12.dp)) { Text(tr("Try again")) }
+                // a playback method picked by hand that fails here: no controls to change it back from, so here too (#563)
+                if (app.store.settings.value.playMethod.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { pb.playWith("") }) {
+                    Text(tr("Playback method") + ": " + tr("Auto"), color = Color.White)
+                }
                 // a VPN YouTube walls off: leave TubeHaus out of it (most VPN apps can), or play through your own server
                 if (pb.errorWall) {
                     Text(tr("Most VPN apps can leave chosen apps out (split tunnelling): leave TubeHaus out and it plays while the VPN stays on. With your own TubeHaus server connected, it plays through the server instead."),
@@ -495,21 +499,30 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         } else {
             // the title and one quiet line under it; either opens the description
             Column(Modifier.fillMaxWidth().clip(Round(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
-                if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // the next video's title comes up in place of the last one's (autoplay, a related video opened)
+                if (has("title")) androidx.compose.animation.AnimatedContent(v.id to titleOf(v, app), transitionSpec = {
+                    (androidx.compose.animation.fadeIn(tween(Motion.MEDIUM)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(0.85f, 300f)) { it / 3 })
+                        .togetherWith(androidx.compose.animation.fadeOut(tween(Motion.SHORT)))
+                        .using(androidx.compose.animation.SizeTransform(clip = false))
+                }, contentKey = { it.first }, label = "title") { (_, t) ->
+                    Text(t, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (desc.isNotEmpty())
-                        Text(tr("...more"), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
+                    // always there (the description may still be loading, or be empty: the page still has the date,
+                    // the chapters and the links)
+                    Text(tr("...more"), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
         // the channel and its subscribe button side by side, then the buttons
         val showSub = v.channelId.isNotEmpty() && has("subscribe")
-        if (has("channel") || showSub) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (has("channel") || showSub) Row(Modifier.fillMaxWidth().padding(top = 14.dp).clip(Round(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (has("channel")) {
                 val open = { if (v.channelId.isNotEmpty()) app.go(Screen.Channel(v.channelId, v.author)) }
-                Avatar(d?.avatar?.ifEmpty { null } ?: v.avatar.ifEmpty { null } ?: lib.subs[v.channelId]?.thumb ?: "", if (desk) 40 else 36, Modifier.clickable { open() })
+                Avatar(d?.avatar?.ifEmpty { null } ?: v.avatar.ifEmpty { null } ?: lib.subs[v.channelId]?.thumb ?: "", if (desk) 44 else 42, Modifier.clickable { open() })
                 Column(Modifier.weight(1f, fill = !desk).padding(start = if (desk) 12.dp else 10.dp).clickable { open() }) {
                     Text(v.author, style = if (desk) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!calm && has("subscribers") && !d?.subsText.isNullOrEmpty())
@@ -520,6 +533,34 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             if (showSub) SubscribeButton(v.channelId, v.author, d?.avatar?.ifEmpty { null } ?: v.avatar, app)
         }
         Actions(app, v, ::has)
+        // a phone with chapters: the one playing in a row of its own, as YouTube's app; a tap opens the list
+        if (!desk && app.playback.chapters.isNotEmpty()) {
+            val pos = app.player.state.collectAsState().value.positionMs
+            val chs = app.playback.chapters
+            val i = chs.indexOfLast { it.startMs <= pos }.coerceAtLeast(0)
+            val ch = chs[i]
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                .clickable { if (openDescription != null) openDescription() else sheet = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (ch.thumb.isNotEmpty()) Img(ch.thumb, Modifier.width(64.dp).aspectRatio(16f / 9f).clip(Round(8.dp)))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(tr("Chapter") + " ${i + 1}/${chs.size} · " + durationMs(ch.startMs), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text(ch.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Sym.ChevronRight.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // a phone: the numbers and the start of the description in a soft card; a tap opens all of it
+        if (!desk && desc.isNotEmpty()) Column(
+            Modifier.fillMaxWidth().padding(top = 12.dp).clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                .clickable { if (openDescription != null) openDescription() else sheet = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Text(tr("...more"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        }
         // a computer opens the description in place, as YouTube's website does (a sheet from the bottom
         // in the middle of a wide window looked like a phone's); "Show less" folds it back
         if (desk && (line.isNotEmpty() || desc.isNotEmpty())) Column(
@@ -532,13 +573,15 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1)
             if (desc.isNotEmpty()) {
                 if (!open) {
-                    Text(desc, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // its links already marked, as on YouTube's website; a click beside them opens the rest
+                    LinkedText(desc, app, maxLines = 3, onTime = { s -> app.player.seekTo(s * 1000L) })
                     Text(tr("...more"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
                 } else {
                     SelectionContainer {
                         LinkedText(desc, app, Modifier.fillMaxWidth().padding(top = 2.dp), onTime = { s -> app.player.seekTo(s * 1000L) })
                     }
                     ChapterCards(app, Modifier.padding(top = 20.dp)) {}
+                    MusicCards(app, Modifier.padding(top = 20.dp)) {}
                     Text(tr("Show less"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 16.dp).clip(Round(6.dp)).clickable { open = false }.padding(vertical = 2.dp))
                 }
@@ -552,8 +595,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
 @Composable
 private fun DescriptionSheet(app: AppState, v: Video, viewsText: String, onClose: () -> Unit) {
     // open all the way at once, as the player's settings sheet does
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = Round(topStart = 24.dp, topEnd = 24.dp)) {
+    Sheet(onDismissRequest = onClose) {
         DescriptionBody(app, v, viewsText, onClose)
     }
 }
@@ -624,6 +666,8 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
             }
             // the chapters as cards in a row, as under YouTube's description; a tap jumps there
             if (app.playback.chapters.isNotEmpty()) item { ChapterCards(app, Modifier.padding(bottom = 32.dp)) { if (closeOnTime) onClose() } }
+            // the songs YouTube names in it (#491); a tap plays them as music
+            if (app.playback.videoMusic.isNotEmpty()) item { MusicCards(app, Modifier.padding(bottom = 32.dp)) { if (closeOnTime) onClose() } }
         }
     }
 }
@@ -637,10 +681,19 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
         Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chapters) { c ->
-                Column(Modifier.width(160.dp).clip(Round(8.dp)).clickable { app.player.seekTo(c.startMs); after() }) {
-                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(8.dp)))
-                    Text(c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                    Text(durationMs(c.startMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                // the chapter playing now framed in the accent colour; the start time on the picture, as YouTube
+                val pos = app.player.state.collectAsState().value.positionMs
+                val now = chapters.lastOrNull { it.startMs <= pos } === c
+                Column(Modifier.width(168.dp).clip(Round(16.dp))
+                    .background(if (now) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .clickable { app.player.seekTo(c.startMs); after() }.padding(if (now) 6.dp else 0.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxSize())
+                        Text(durationMs(c.startMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color(0xCC000000), Round(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    Text(c.title, style = MaterialTheme.typography.bodyMedium, fontWeight = if (now) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
                 }
             }
         }
@@ -678,7 +731,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     val showVotes = app.store.settings.value.showDislikes && !calm
     if (showVotes) LaunchedEffect(v.id) { votes = Dislikes.votes(v.id) }
     // the thumb pops when you press it, as on YouTube: squeezed, then springing past its size and back
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val upPop = remember { Animatable(1f) }
     val downPop = remember { Animatable(1f) }
     fun pop(a: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) = scope.launch {
@@ -687,32 +740,35 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     }
     LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (has("likes")) item {
-          Box(Modifier.clip(Round(20.dp))) {
-            Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
+          // a like sends a small burst out round the pill
+          Box(Modifier.burst(liked, MaterialTheme.colorScheme.primary, count = 12, reach = 1.4f).clip(Round(22.dp))) {
+            val lc = MaterialTheme.colorScheme
+            Row(Modifier.height(44.dp).background(if (liked) lc.primary else lc.secondaryContainer),
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
                     if (vote(app.store, v, like = true)) pop(upPop)
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
+                    Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), tint = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
                     // YouTube's count; where the channel hides it, the estimate
                     val n = pb.details?.likesText?.takeIf { !calm && it.any(Char::isDigit) }
                         ?: votes?.likes?.takeIf { showVotes && it > 0 }?.let(::compact) ?: pb.details?.likesText?.takeIf { !calm } ?: ""
-                    if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                    // the count rolls over when your like adds to it, as a counter
+                    if (n.isNotEmpty()) RollingText(n, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
                 }
-                Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
+                Box(Modifier.width(1.dp).height(20.dp).background((if (liked) lc.onPrimary else lc.onSecondaryContainer).copy(alpha = 0.3f)))
                 Box(Modifier.fillMaxHeight().tvClickable(Round(20.dp), sink = 0.94f) {
                     if (vote(app.store, v, like = false)) pop(downPop)
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })
+                        Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), tint = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })
                         val d = votes?.dislikes?.takeIf { showVotes }
-                        if (d != null) Text(compact(d), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                        if (d != null) Text(compact(d), style = MaterialTheme.typography.labelLarge, color = if (liked) lc.onPrimary else lc.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
           }
         }
-        if (has("later")) item { ActionChip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
+        if (has("later")) item { ActionChip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later"), on = saved) { app.store.setInList("wl", v, !saved) } }
         if (has("save")) item { ActionChip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
         if (has("share")) item { ActionChip(Sym.Share.outline, tr("Share")) { app.share(v.title, app.videoLink(v.id)) } }
         // nearby devices: carry on with this video on the TV or the computer
@@ -733,7 +789,7 @@ private fun DownloadChip(app: AppState, v: Video) {
     val saved by app.offline.saved.collectAsState()
     val p = app.offline.progress[v.id]
     when {
-        v.id in saved.items -> ActionChip(Sym.DownloadDone.fill, tr("Downloaded")) { app.go(Screen.Downloads) }
+        v.id in saved.items -> ActionChip(Sym.DownloadDone.fill, tr("Downloaded"), on = true) { app.go(Screen.Downloads) }
         p != null -> ActionChip(Sym.Downloading.outline, "${(p * 100).toInt()}%") { app.go(Screen.Downloads) }
         else -> ActionChip(Sym.Download.outline, tr("Download")) { app.offline.asking = v }
     }
@@ -741,21 +797,23 @@ private fun DownloadChip(app: AppState, v: Video) {
 
 /** A grey pill, 36dp tall: an icon and a short label */
 @Composable
-private fun ActionChip(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun ActionChip(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.height(40.dp).tvClickable(Round(20.dp), sink = 0.94f, onClick = onClick).clip(Round(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
+        Modifier.height(44.dp).tvClickable(Round(22.dp), sink = 0.94f, onClick = onClick).clip(Round(22.dp))
+            .background(if (on) c.primary else c.secondaryContainer).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(20.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        val fg = if (on) c.onPrimary else c.onSecondaryContainer
+        Icon(icon, null, Modifier.size(20.dp), tint = fg)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
 /** What sits under the video, by Settings → Under the video: everything, only the title, or nothing. */
 internal fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false, openDescription: (() -> Unit)? = null) {
     when (app.store.settings.value.underVideo) {
-        0 -> { item { Info(app, v, flush, openDescription) }; item { SmartCard(app, v) } }
+        0 -> { item { Info(app, v, flush, openDescription) } }
         1 -> item {
             Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))

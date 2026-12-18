@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.CircleShape
 import app.tubehaus.engine.YouTube
 import androidx.compose.ui.layout.layout
 import app.tubehaus.engine.Sys
@@ -283,7 +285,7 @@ private fun SheetGroup(app: AppState, content: @Composable () -> Unit) {
 
 /** a row of the settings sheet; with a remote or keyboard the focused one turns solid, so you can see where you are */
 @Composable
-private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit) {
+private fun SheetLine(onClick: () -> Unit, picked: Boolean = false, content: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val cs = MaterialTheme.colorScheme
@@ -291,7 +293,7 @@ private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (focused) cs.surface else androidx.compose.material3.LocalContentColor.current) {
         Row(
             Modifier.fillMaxWidth().then(if (seg) Modifier.clip(Round(6.dp)) else Modifier.padding(horizontal = 8.dp).clip(Round(12.dp)))
-                .background(if (focused) cs.onSurface else if (seg) cs.surfaceContainerHigh else Color.Transparent)
+                .background(if (focused) cs.onSurface else if (picked) cs.secondaryContainer else if (seg) cs.surfaceContainerHigh else Color.Transparent)
                 .clickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -302,15 +304,19 @@ private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose
 @Composable
 private fun SheetRow(icon: ImageVector, label: String, value: String, onClick: () -> Unit) {
     SheetLine(onClick) { focused ->
-        Icon(icon, null, tint = if (LocalSegmented.current && !focused) accent else androidx.compose.material3.LocalContentColor.current)
+        if (LocalSegmented.current && !focused) Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        } else Icon(icon, null, tint = androidx.compose.material3.LocalContentColor.current)
         // the label keeps its width; the value sits at the end or, when both don't fit, goes under it
         // (a long audio track name squeezed the label, #70; the computer's narrow menu cut it to "Qual")
-        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f).padding(start = 20.dp), horizontalArrangement = APART,
+        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f).padding(start = if (LocalSegmented.current) 14.dp else 20.dp), horizontalArrangement = APART,
             itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (value.isNotEmpty()) Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value.isNotEmpty()) Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
                 color = if (focused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (LocalSegmented.current) Icon(Sym.ChevronRight.outline, null, Modifier.padding(start = 4.dp).size(20.dp),
+            tint = if (focused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -323,9 +329,14 @@ private val APART = object : Arrangement.Horizontal {
 
 @Composable
 private fun Pick(label: String, on: Boolean, note: String = "", onClick: () -> Unit) {
-    SheetLine(onClick) {
-        Box(Modifier.width(40.dp)) { if (on) Icon(Sym.Check.fill, null) }
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+    // the one in use: a tinted row with a filled tick, so it is found at a glance
+    SheetLine(onClick, picked = on) {
+        Box(Modifier.width(40.dp)) {
+            if (on) Box(Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Icon(Sym.Check.fill, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            }
+        }
+        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
         // what sets it apart, to its right (the codec of a quality only it reaches)
         if (note.isNotEmpty()) Text(note, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

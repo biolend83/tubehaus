@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -57,7 +56,7 @@ fun Screen.underHome(): Boolean = this == Screen.Home || this == Screen.Subs || 
 @Composable
 fun TopicScreen(app: AppState, key: String) {
     val id = TOPICS[key] ?: return
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager("topic:$key", { YouTube.channel(id, null as String?).items }, { YouTube.browseMore(it) })
     val noShorts = app.noShorts
     val items: List<Item> = pager.items.filter { !(noShorts && it is Video && it.short) && !(it is Video && it.members) }
@@ -72,7 +71,7 @@ fun TopicScreen(app: AppState, key: String) {
             Empty(tr("YouTube shows nothing here for your region"))
         }
         else -> ItemGrid(
-            items, app, loading = pager.loading, onEnd = { pager.loadMore() },
+            items, app, loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null,
             header = { if (titled) SectionTitle(tr(key)) },
         )
     }

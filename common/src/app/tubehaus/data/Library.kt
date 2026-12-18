@@ -146,6 +146,8 @@ data class Settings(
     val playAfterSwipe: Boolean = false,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
     val calm: Boolean = false,
+    /** how much the app moves: 0 all of it, 1 less (pages and sheets, no lists coming in or bursts), 2 none */
+    val motion: Int = 0,
     val dark: Int = 0,            // 0 follow system, 1 light, 2 dark
     /** following the system: the dark theme it switches to, 2 dark or 3 black (#78) */
     val nightTheme: Int = 2,
@@ -226,6 +228,12 @@ data class Settings(
     val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
     val smartIds: List<String> = emptyList(),
+    /** the subscriptions whose new videos it keeps (empty: all of them) */
+    val smartChannels: List<String> = emptyList(),
+    /** only while the device is charging */
+    val smartCharging: Boolean = false,
+    /** the picture height it downloads at */
+    val smartHeight: Int = 720,
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
     val subsHideAll: Boolean = false,
     /** the tab Subscriptions opens on: a group's name, "" = all */
@@ -305,7 +313,8 @@ data class Settings(
     val offlineH264: Boolean = false,
     /** downloads: the sound's quality in kbps, about (0 = the best there is) */
     val offlineAudioKbps: Int = 0,
-    /** desktop: where downloads are kept; "" = the app's own folder */
+    /** where this person's downloads were kept up to 2.9.0; the folder is the device's since, as their list always
+     *  was (ui/Offline: OfflineIndex.dir), and this is only read to find them */
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
@@ -356,6 +365,8 @@ data class Settings(
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
     val lyricsAt: Int = 45,
+    /** lyrics earlier (+) or later (-) than the song says, ms: a Bluetooth headset's delay (#562) */
+    val lyricsShift: Int = 0,
     /** lyrics: each line's translation into the app's language under it */
     val lyricsTranslate: Boolean = false,
     /** feeds made from a few words each, in the top row's "More" (and as tabs on a TV) */
@@ -373,6 +384,8 @@ data class Settings(
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
      *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
     val kids: Boolean = false,
+    /** simple mode (ui/SimpleMode.kt): three big tabs, big cards, a plain video page */
+    val simple: Boolean = false,
     val kidsPin: String = "",
     val kidsChannels: List<String> = emptyList(),
     val kidsMinutes: Int = 0,
@@ -458,4 +471,6 @@ data class MusicData(
     val savedSorted: Boolean = false,
     /** true when the last playback session was Music (for Android Auto playback resumption) */
     val lastWasMusic: Boolean = false,
+    /** the server that has these lists (data/ServerSync): they went up once, and from then on only what changes does */
+    val sentTo: String = "",
 )

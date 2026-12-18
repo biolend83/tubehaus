@@ -1,5 +1,9 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 
 import androidx.compose.foundation.background
@@ -42,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -84,7 +87,9 @@ private val ROW_TABS = setOf("playlists", "courses", "releases", "podcasts", "se
 @Composable
 fun ChannelScreen(app: AppState, id: String, name: String) {
     if (!app.kidsAllow(id)) { KidsBlocked(app); return }
-    var head by remember { mutableStateOf<ChannelPage?>(null) }
+    // kept with the tabs' lists: Back to a list that was kept asks for nothing, and the header comes with what is asked for
+    val keptHead = "head" to Triple(id, null, null)
+    var head by remember { mutableStateOf(app.keptPages[keptHead] as? ChannelPage) }
     // the open tab's params; null is the channel's first tab (Home)
     var tab by remember { mutableStateOf(app.channelTabs[id]) }
     var searching by remember { mutableStateOf(false) }
@@ -106,7 +111,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     }
     suspend fun load(): ChannelPage {
         val c = YouTube.channel(id, tab)
-        if (head == null || tab == null) head = c
+        if (head == null || tab == null) { head = c; app.keptPages[keptHead] = c }
         return c
     }
     val header: @Composable () -> Unit = {
@@ -119,7 +124,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { if (draft.isNotBlank()) query = draft.trim() }),
                 trailingIcon = { IconButton(onClick = { if (draft.isNotBlank()) query = draft.trim() }) { Icon(Sym.Search.outline, tr("Search")) } },
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp).tvField(),
             )
         } else if (tabs.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             val open = if (tab == null) 0 else tabs.indexOfFirst { it.params == tab }.coerceAtLeast(0)
@@ -137,16 +142,18 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p; app.channelTabs[id] = p } }
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
-            val scope = rememberCoroutineScope { Quiet }
+            val scope = rememberQuietScope()
             val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
             }, { YouTube.browseMore(it) })
+            // the list was kept, the header dropped since: asked for again
+            LaunchedEffect(pager) { if (head == null && pager.started) runCatching { load() } }
             // a Short opened here goes on with this channel's next Shorts
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
-                pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() },
+                pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null,
                 rows = kind in ROW_TABS,
                 header = {
                     Column {
@@ -167,7 +174,6 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     }
 }
 
-private fun channelLink(id: String, handle: String) = "https://www.youtube.com/" + (handle.takeIf { it.startsWith("@") } ?: "channel/$id")
 
 /** banner, avatar, name, numbers, "...more", the link line, Subscribe and Share */
 @Composable
@@ -177,13 +183,18 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         // the banner rounded inside the page's margin, as on the web 1.0
         if (h != null && h.banner.isNotEmpty()) {
             val phone = LocalCompact.current
-            Img(h.banner, Modifier.padding(start = if (phone) 12.dp else 24.dp, end = if (phone) 12.dp else 24.dp, top = if (phone) 8.dp else 16.dp)
-                .fillMaxWidth().aspectRatio(6.2f).clip(Round(if (phone) 18.dp else 24.dp)))
+            // the picture settles from a little closer as the page opens
+            val near = remember { androidx.compose.animation.core.Animatable(1.12f) }
+            LaunchedEffect(Unit) { near.animateTo(1f, androidx.compose.animation.core.tween(1400, easing = Motion.out)) }
+            Box(Modifier.padding(start = if (phone) 12.dp else 24.dp, end = if (phone) 12.dp else 24.dp, top = if (phone) 8.dp else 16.dp)
+                .fillMaxWidth().aspectRatio(6.2f).clip(Round(if (phone) 18.dp else 24.dp))) {
+                Img(h.banner, Modifier.fillMaxSize().graphicsLayer { scaleX = near.value; scaleY = near.value })
+            }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             // a tap on the picture shows it big (Discord: "Channel refresh")
             var big by remember { mutableStateOf(false) }
-            Avatar(h?.avatar ?: "", 72, Modifier.clickable(enabled = !h?.avatar.isNullOrEmpty()) { big = true })
+            Avatar(h?.avatar ?: "", if (LocalCompact.current) 80 else 96, Modifier.border(3.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(3.dp).clickable(enabled = !h?.avatar.isNullOrEmpty()) { big = true })
             if (big && h != null) androidx.compose.ui.window.Dialog(onDismissRequest = { big = false }) {
                 // YouTube's picture addresses carry their size (=s176-...): the biggest one asked for
                 Img(h.avatar.replace(Regex("=s[0-9]+"), "=s900"),
@@ -202,8 +213,12 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         }
         // the first line of the description and "...more", which opens everything about the channel
         val first = h?.description?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: ""
-        if (h != null && (first.isNotEmpty() || h.aboutToken != null)) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 6.dp),
+        if (h != null && (first.isNotEmpty() || h.aboutToken != null || h.linkText.isNotEmpty())) Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(Round(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh).tvClickable(Round(16.dp)) { onAbout() }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+        if (first.isNotEmpty() || h.aboutToken != null) Row(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (first.isNotEmpty()) Text(first, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -211,8 +226,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
             Text((if (first.isNotEmpty()) " " else "") + tr("...more"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
         }
         // "jeongmilssaem.com and 4 more links", which opens the same panel
-        if (h != null && h.linkText.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 4.dp),
+        if (h.linkText.isNotEmpty()) Row(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Sym.Link.outline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -220,13 +234,14 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false))
             if (h.linkMore.isNotEmpty()) Text(" " + h.linkMore, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
-            OutlinedButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
-                contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = { app.share(h?.name ?: name, app.channelLink(id, h?.handle ?: "")) },
+                contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.height(40.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))
-                Text(tr("Share"), fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                Text(tr("Share"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
@@ -246,7 +261,7 @@ private fun <T> MoreAtEnd(state: LazyListState, pager: Pager<T>) {
 @Composable
 private fun ChannelHome(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit, openTab: (String) -> Unit) {
     var page by remember { mutableStateOf<ChannelPage?>(null) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id to "home:$tab", { load().also { page = it }.shelves }, { YouTube.shelvesMore(it, id) })
     val state = rememberLazyListState()
     MoreAtEnd(state, pager)
@@ -303,7 +318,7 @@ private fun ShelfRow(app: AppState, s: Shelf, openTab: (String) -> Unit) {
             }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(s.items.distinctBy { it.id }, key = { it.id }) { Tile(app, it, videos) }
+            itemsIndexed(s.items.distinctBy { it.id }, key = { _, it -> it.id }) { i, it -> Box(Modifier.arrive(it.id, i, Arrivals.of("ch-shelf"))) { Tile(app, it, videos) } }
         }
     }
 }
@@ -351,14 +366,14 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
 /** The Posts tab: what the channel wrote, with its pictures, polls and shared videos. */
 @Composable
 private fun ChannelPosts(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id to "posts:$tab", { load().posts }, { YouTube.postsMore(it) })
     val state = rememberLazyListState()
     MoreAtEnd(state, pager)
     LazyColumn(Modifier.fillMaxSize(), state) {
         item { header() }
         // each post once: a pinned post comes back in the next page, and two equal keys close the app
-        items(pager.items.distinctBy { it.id }, key = { it.id }) { p -> Narrow { PostCard(app, p) } }
+        itemsIndexed(pager.items.distinctBy { it.id }, key = { _, it -> it.id }) { i, p -> Box(Modifier.arrive(p.id, i, Arrivals.of("posts"))) { Narrow { PostCard(app, p) } } }
         if (pager.loading) item { Busy() }
         if (pager.items.isEmpty() && !pager.loading && pager.started) item {
             if (pager.error != null) Problem(pager.error!!) { scope.launch { pager.load() } } else Empty(tr("Nothing here"))
@@ -402,12 +417,19 @@ private fun PostCard(app: AppState, p: Post) {
                 Icon(Sym.ThumbUp.outline, null, Modifier.padding(start = 8.dp).size(18.dp))
                 Text(p.likes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, end = 12.dp))
             }
-            if (!calm && p.replies.isNotEmpty()) {
+            // the comments: a tap opens them in a sheet, as YouTube's app
+            var talk by remember { mutableStateOf(false) }
+            if (p.page != null) Row(Modifier.clip(Round(16.dp)).tvClickable(Round(16.dp)) { talk = true }.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Sym.Comment.outline, tr("Comments"), Modifier.size(18.dp))
+                Text(if (!calm && p.replies.isNotEmpty()) p.replies else tr("Comments"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp))
+            } else if (!calm && p.replies.isNotEmpty()) {
                 Icon(Sym.Comment.outline, null, Modifier.size(18.dp))
                 Text(p.replies, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, end = 12.dp))
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { app.share(p.author, "https://www.youtube.com/post/${p.id}") }) { Icon(Sym.Share.outline, tr("Share"), Modifier.size(20.dp)) }
+            if (talk && p.page != null) PostComments(app, p) { talk = false }
         }
     }
 }
@@ -425,8 +447,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
         val t = h.aboutToken ?: return@LaunchedEffect
         try { info = YouTube.channelAbout(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = true }
     }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = Round(topStart = 12.dp, topEnd = 12.dp)) {
+    Sheet(onDismissRequest = onClose) {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             item {
                 Text(h.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
@@ -464,7 +485,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
                     if (a.subsText.isNotEmpty() && !calm) InfoRow(Sym.Subscriptions.outline, a.subsText)
                     if (a.videoCountText.isNotEmpty()) InfoRow(Sym.VideoLibrary.outline, a.videoCountText)
                 }
-                InfoRow(Sym.Share.outline, tr("Share channel")) { app.share(h.name, channelLink(h.id, h.handle)) }
+                InfoRow(Sym.Share.outline, tr("Share channel")) { app.share(h.name, app.channelLink(h.id, h.handle)) }
                 Spacer(Modifier.height(32.dp))
             }
         }
@@ -489,7 +510,7 @@ private fun InfoRow(icon: ImageVector, text: String, onClick: (() -> Unit)? = nu
 @Composable
 fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") {
     var head by remember { mutableStateOf<PlaylistPage?>(null) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id, {
         val p = YouTube.playlist(id, seed)
         head = p
@@ -521,12 +542,36 @@ fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") 
                     }
                     PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title,
                         // a Mix opens on YouTube from its video; a playlist page would say it can't be shown
-                        if (id.startsWith("RD") && videos.isNotEmpty()) "https://www.youtube.com/watch?v=${seed.ifEmpty { videos.first().id }}&list=$id"
-                        else "https://www.youtube.com/playlist?list=$id") }
+                        app.playlistLink(id, if (videos.isNotEmpty()) seed.ifEmpty { videos.first().id } else null)) }
             }
     }
     SplitList({ header(true) }) { inList ->
-        ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, rows = true,
+        ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null, rows = true,
             header = if (inList) ({ header(false) }) else null, playsOn = true, listName = head?.title ?: title)
+    }
+}
+
+
+/** a post's comments in a sheet: its page asked for first (that is where they start), then the usual list */
+@Composable
+private fun PostComments(app: AppState, p: Post, close: () -> Unit) {
+    val (id, params) = p.page ?: return
+    var token by remember(p.id) { mutableStateOf<String?>(null) }
+    var failed by remember(p.id) { mutableStateOf(false) }
+    var tries by remember(p.id) { mutableStateOf(0) }
+    LaunchedEffect(p.id, tries) {
+        failed = false
+        token = runCatching { YouTube.postComments(id, params) }.getOrNull()
+        if (token == null) { failed = true; if (tries < 3) { kotlinx.coroutines.delay(1500L shl tries); tries++ } }
+    }
+    Sheet(onDismissRequest = close, title = tr("Comments"), count = p.replies.takeIf { !app.store.settings.value.calm }) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.8f)) {
+            val t = token
+            when {
+                t != null -> Comments(app, t, info = null)
+                failed && tries >= 3 -> Empty(tr("Couldn't load this"))
+                else -> Column { repeat(5) { BoneComment() } }
+            }
+        }
     }
 }

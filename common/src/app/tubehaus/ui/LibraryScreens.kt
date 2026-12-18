@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -39,7 +42,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +69,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
     var loading by remember { mutableStateOf(false) }
     suspend fun load(force: Boolean) {
@@ -125,8 +127,9 @@ fun SubsScreen(app: AppState) {
                     Modifier.fillMaxWidth().clickable { app.go(Screen.Channel(cid, s.name)) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Avatar(s.thumb, 40)
-                    Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
+                    Avatar(s.thumb, 44)
+                    Text(s.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 14.dp))
+                    Icon(Sym.ChevronRight.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -176,11 +179,21 @@ fun SubsScreen(app: AppState) {
                             Column(Modifier.width(64.dp).tvClickable(onClick = tap)
                                 .then(if (only != null && !picked) Modifier.alpha(0.45f) else Modifier),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box {
-                                    Avatar(s.thumb, 56)
-                                    if (cid in fresh) Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(androidx.compose.ui.graphics.Color(0xFF3EA6FF)))
+                                // a new upload you haven't seen: a coloured ring round the picture; the picked one: a thick one
+                                val ring = when {
+                                    picked -> androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary)
+                                    cid in fresh -> androidx.compose.ui.graphics.Brush.sweepGradient(listOf(
+                                        androidx.compose.ui.graphics.Color(0xFF3EA6FF), androidx.compose.ui.graphics.Color(0xFFB57BFF),
+                                        androidx.compose.ui.graphics.Color(0xFFFF5C8A), androidx.compose.ui.graphics.Color(0xFF3EA6FF)))
+                                    else -> null
+                                }
+                                // the new-upload ring turns slowly, as a story ring; picked, the picture gives a little bounce
+                                val spin = if (cid in fresh && !picked && Moving.extras) androidx.compose.animation.core.rememberInfiniteTransition(label = "ring")
+                                    .animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(6000, easing = androidx.compose.animation.core.LinearEasing)), label = "r").value else 0f
+                                Box(Modifier.size(64.dp).boing(picked), contentAlignment = Alignment.Center) {
+                                    if (ring != null) Box(Modifier.matchParentSize().graphicsLayer { rotationZ = spin }
+                                        .border(if (picked) 3.dp else 2.5.dp, ring, androidx.compose.foundation.shape.CircleShape))
+                                    Avatar(s.thumb, 54)
                                 }
                                 Text(s.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (picked) androidx.compose.ui.text.font.FontWeight.Bold else null)
@@ -392,7 +405,7 @@ fun LibraryScreen(app: AppState) {
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(196.dp).tvClickable { app.watch(v) }) {
+                    Column(Modifier.arrive(m.id, lib.hist.indexOf(m), Arrivals.of("lib-hist")).width(196.dp).tvClickable { app.watch(v) }) {
                         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
                         Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -459,9 +472,9 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { app.watch(v) }) {
-                        if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
-                        Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    Column(Modifier.arrive(m.id, lib.hist.indexOf(m), Arrivals.of("lib-hist2")).width(if (app.desk) 250.dp else 168.dp).clip(Round(14.dp)).clickable { app.watch(v) }) {
+                        if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 14)
+                        Text(v.title, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -477,11 +490,11 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lists, key = { it.first }) { (id, title, items) ->
-                    PlaylistTile(app, id, title, items, Modifier.width(if (app.desk) 250.dp else 160.dp))
+                    PlaylistTile(app, id, title, items, Modifier.arrive(id, lists.indexOfFirst { it.first == id }, Arrivals.of("lib-lists")).width(if (app.desk) 250.dp else 168.dp))
                 }
                 item(key = "new") {
-                    Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { newPlaylist() }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(Round(8.dp))
+                    Column(Modifier.width(if (app.desk) 250.dp else 168.dp).clip(Round(14.dp)).clickable { newPlaylist() }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(top = 4.dp).clip(Round(14.dp))
                             .background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                             Icon(Sym.Add.outline, null, Modifier.size(32.dp))
                         }
@@ -493,11 +506,13 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
         item { Spacer(Modifier.height(12.dp)) }
         // the rest as a plain list, as YouTube's
         item {
+          Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Round(24.dp)).background(c.surfaceContainer).padding(vertical = 6.dp)) {
             if (app.platform.canDownload) YouRow(Sym.DownloadForOffline.outline, tr("Downloads"), downloads) { app.go(Screen.Downloads) }
             YouRow(Sym.BarChart.outline, tr("Recap"), monthName(Sys.today().take(7))) { app.go(Screen.Stats) }
             YouRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
             YouRow(Sym.Bolt.outline, tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
             YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+          }
         }
     }
 }
@@ -527,12 +542,12 @@ fun PlaylistsScreen(app: AppState) {
             }
         }
         if (lib.playlists.size > 8) item(key = "find", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("Search playlists")) },
+            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth().tvField(), singleLine = true, placeholder = { Text(tr("Search playlists")) },
                 leadingIcon = { Icon(Sym.Search.outline, null) })
         }
         items(lists.size, key = { lists[it].first }) { i ->
             val (id, title, items) = lists[i]
-            PlaylistTile(app, id, title, items, Modifier.fillMaxWidth())
+            PlaylistTile(app, id, title, items, Modifier.arrive(id, i, Arrivals.of("all-lists")).fillMaxWidth())
         }
     }
     if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
@@ -543,12 +558,12 @@ fun PlaylistsScreen(app: AppState) {
 private fun PlaylistTile(app: AppState, id: String, title: String, items: List<app.tubehaus.data.Meta>, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     val hide = app.store.settings.value.hideThumbs
-    Column(modifier.clip(Round(8.dp)).clickable { app.go(Screen.Local(id)) }) {
+    Column(modifier.clip(Round(14.dp)).clickable { app.go(Screen.Local(id)) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             // the stack behind, as YouTube draws a playlist
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.86f).height(6.dp)
                 .clip(Round(topStart = 6.dp, topEnd = 6.dp)).background(c.surfaceVariant))
-            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(Round(8.dp)).background(c.surfaceContainerHigh)) {
+            Box(Modifier.fillMaxSize().padding(top = 4.dp).clip(Round(14.dp)).background(c.surfaceContainerHigh)) {
                 val first = items.firstOrNull()
                 if (first != null && !hide) Img(first.video().thumb, Modifier.fillMaxSize())
                 else Icon(if (id == "likes") Sym.ThumbUp.outline else if (id == "wl") Sym.WatchLater.outline else Sym.PlaylistPlay.outline, null,
@@ -561,7 +576,7 @@ private fun PlaylistTile(app: AppState, id: String, title: String, items: List<a
                 }
             }
         }
-        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Text(tr("Private") + " · " + tr("Playlist"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
     }
 }
@@ -580,12 +595,17 @@ private fun YouShelf(title: String, action: String = tr("View all"), onAll: () -
 
 @Composable
 private fun YouRow(icon: ImageVector, label: String, sub: String = "", onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(24.dp))
-        Column(Modifier.weight(1f).padding(start = 24.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // each in a soft coloured circle, the label bold, a chevron at the end: the rows of one card
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = c.onSecondaryContainer)
         }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Sym.ChevronRight.outline, null, Modifier.size(22.dp), tint = c.onSurfaceVariant)
     }
 }
 
@@ -803,7 +823,7 @@ fun LocalListScreen(app: AppState, key: String) {
                 placeholder = { Text(tr("Search this list")) },
                 leadingIcon = { Icon(Sym.Search.outline, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Sym.Close.outline, tr("Clear")) } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).tvField(),
             )
         }
         if (items.isEmpty()) item { Empty(tr("Nothing here")) }
@@ -860,26 +880,53 @@ fun LocalListScreen(app: AppState, key: String) {
 @Composable
 private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: (Int) -> Unit, row: @Composable () -> Unit) {
     val touch = LocalPlatform.current.touch
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberQuietScope()
+    // sideways: follows the finger, springs back if let go early; past the line a tick, and it slides away
+    val dx = remember { androidx.compose.animation.core.Animatable(0f) }
     val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
-    var dx by remember { mutableStateOf(0f) }
     var fromEdge by remember { mutableStateOf(false) }
     var dy by remember { mutableStateOf(0f) }
     var w by remember { mutableStateOf(1) }
     var h by remember { mutableStateOf(1) }
+    var armed by remember { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().onSizeChanged { w = it.width.coerceAtLeast(1); h = it.height.coerceAtLeast(1) }
-        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy }) {
-        if (dx != 0f) Box(Modifier.matchParentSize().background(c.errorContainer), contentAlignment = if (dx > 0) Alignment.CenterStart else Alignment.CenterEnd) {
-            Icon(Sym.Close.outline, null, Modifier.padding(horizontal = 24.dp), tint = c.onErrorContainer)
+        .zIndex(if (dy != 0f) 1f else 0f).graphicsLayer { translationY = dy; shadowElevation = if (dy != 0f) 12f else 0f }) {
+        if (dx.value != 0f) {
+            val bg by androidx.compose.animation.animateColorAsState(if (armed) c.error else c.errorContainer, tween(Motion.SHORT))
+            val grow by androidx.compose.animation.core.animateFloatAsState(if (armed) 1.25f else 1f, androidx.compose.animation.core.spring(0.5f, 600f))
+            Box(Modifier.matchParentSize().padding(horizontal = 8.dp, vertical = 2.dp).clip(Round(18.dp)).background(bg),
+                contentAlignment = if (dx.value > 0) Alignment.CenterStart else Alignment.CenterEnd) {
+                Row(Modifier.padding(horizontal = 22.dp).graphicsLayer { scaleX = grow; scaleY = grow }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Sym.Close.outline, null, tint = if (armed) c.onError else c.onErrorContainer)
+                    Text(tr("Remove"), color = if (armed) c.onError else c.onErrorContainer, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx }.background(c.background)
+        Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx.value }.background(c.background)
             .then(if (touch && onRemove != null) Modifier.pointerInput(at) {
                 // a drag from the screen's edge is the system's back gesture, not this row's
                 detectHorizontalDragGestures(
                     onDragStart = { o -> fromEdge = o.x < edge || o.x > w - edge },
-                    onDragEnd = { if (!fromEdge && kotlin.math.abs(dx) > w * 0.4f) { dx = 0f; onRemove!!() } else dx = 0f },
-                    onDragCancel = { dx = 0f },
-                ) { ch, d -> if (!fromEdge) { ch.consume(); dx += d } }
+                    onDragEnd = {
+                        scope.launch {
+                            if (!fromEdge && kotlin.math.abs(dx.value) > w * 0.4f) {
+                                dx.animateTo(if (dx.value > 0) w.toFloat() else -w.toFloat(), tween(Motion.SHORT))
+                                onRemove!!(); dx.snapTo(0f)
+                            } else dx.animateTo(0f, androidx.compose.animation.core.spring(0.7f, 500f))
+                            armed = false
+                        }
+                    },
+                    onDragCancel = { scope.launch { dx.animateTo(0f); armed = false } },
+                ) { ch, d ->
+                    if (fromEdge) return@detectHorizontalDragGestures
+                    ch.consume()
+                    scope.launch { dx.snapTo(dx.value + d) }
+                    val past = kotlin.math.abs(dx.value + d) > w * 0.4f
+                    if (past != armed) { armed = past; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick) }
+                }
             } else Modifier),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { row() }
@@ -914,11 +961,14 @@ private fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
                     Text(g.name)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
+                    val add = {
                         val n = name.trim()
                         if (n.isNotEmpty()) { app.store.newGroup(n); put(n, true); name = "" }
-                    }) { Text(tr("Add")) }
+                    }
+                    // the keyboard's Done adds it too: a TV remote's Right stays in the field (#531)
+                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f).tvField(),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }))
+                    TextButton(onClick = add) { Text(tr("Add")) }
                 }
             }
         },
@@ -932,7 +982,7 @@ fun NameDialog(title: String, initial: String, dismiss: () -> Unit, ok: (String)
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it.take(150) }, singleLine = true, placeholder = { Text(tr("Name")) }) },
+        text = { OutlinedTextField(name, { name = it.take(150) }, Modifier.tvField(), singleLine = true, placeholder = { Text(tr("Name")) }) },
         confirmButton = { TextButton(onClick = { if (name.isNotBlank()) { ok(name.trim()); dismiss() } }) { Text(tr("Save")) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(tr("Cancel")) } },
     )
@@ -957,7 +1007,7 @@ fun PlaylistPicker(v: Video, app: AppState, music: Boolean = false, dismiss: () 
                 }
                 if (lib.playlists.size > 8) OutlinedTextField(
                     find, { find = it }, singleLine = true, placeholder = { Text(tr("Search")) },
-                    leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).tvField(),
                 )
                 val f = find.trim()
                 LazyColumn(Modifier.weight(1f, fill = false)) {

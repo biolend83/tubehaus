@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.alpha
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
@@ -62,17 +63,22 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 private val PillShape = Round(50)
 
 /** a pill-shaped button: grey, or [filled] with the text colour (the main action, such as Play all) */
+/** two buttons joined as one: round on the outside, small corners where they meet */
+val JoinLeft get() = Round(topStart = 24.dp, bottomStart = 24.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+val JoinRight get() = Round(topStart = 6.dp, bottomStart = 6.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+
 @Composable
 fun PillButton(
     label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, filled: Boolean = false,
-    enabled: Boolean = true, modifier: Modifier = Modifier, height: Dp = 44.dp, onClick: () -> Unit,
+    enabled: Boolean = true, modifier: Modifier = Modifier, height: Dp = 44.dp,
+    shape: androidx.compose.ui.graphics.Shape = PillShape, onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     val fg = if (filled) c.surface else c.onSurface
     Row(
-        modifier.height(height).graphicsLayer { alpha = if (enabled) 1f else 0.4f }.clip(PillShape)
+        modifier.height(height).graphicsLayer { alpha = if (enabled) 1f else 0.4f }.clip(shape)
             .background(if (filled) c.onSurface else c.surfaceVariant)
-            .then(if (enabled) Modifier.tvClickable(PillShape, sink = 0.94f, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.tvClickable(shape, sink = 0.94f, onClick = onClick) else Modifier)
             .padding(horizontal = if (label.isEmpty()) 12.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -160,10 +166,17 @@ fun SearchField(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
+    val tv = LocalPlatform.current.tv
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.compose.material3.TextField(
-        value, onChange, modifier.fillMaxWidth().heightIn(min = 52.dp), singleLine = true,
+        value, onChange, modifier.fillMaxWidth().heightIn(min = 52.dp).tvField(), singleLine = true,
         shape = PillShape,
-        placeholder = { Text(placeholder, maxLines = 1) },
+        placeholder = {
+            androidx.compose.animation.AnimatedContent(placeholder, transitionSpec = {
+                (androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(0.85f, 300f)) { it } + androidx.compose.animation.fadeIn())
+                    .togetherWith(androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.spring(0.85f, 300f)) { -it } + androidx.compose.animation.fadeOut())
+            }, label = "hint") { Text(it, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+        },
         leadingIcon = { Icon(leading, null) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -172,7 +185,11 @@ fun SearchField(
             }
         },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = if (onSearch != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Done),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }, onDone = {
+            // on a TV, on into what it found (#531)
+            defaultKeyboardAction(androidx.compose.ui.text.input.ImeAction.Done)
+            if (tv) focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+        }),
         colors = androidx.compose.material3.TextFieldDefaults.colors(
             focusedContainerColor = c.surfaceVariant, unfocusedContainerColor = c.surfaceVariant,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
@@ -204,9 +221,9 @@ fun ListHeader(
                     modifier = Modifier.padding(top = 20.dp))
                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton(tr("Play all"), Sym.PlayArrow.fill, filled = true, enabled = enabled, modifier = Modifier.weight(1f), onClick = play)
-                    PillButton(tr("Shuffle"), Sym.Shuffle.fill, enabled = enabled, modifier = Modifier.weight(1f), onClick = shuffle)
+                Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    PillButton(tr("Play all"), Sym.PlayArrow.fill, filled = true, enabled = enabled, modifier = Modifier.weight(1f), height = 48.dp, shape = JoinLeft, onClick = play)
+                    PillButton(tr("Shuffle"), Sym.Shuffle.fill, enabled = enabled, modifier = Modifier.weight(1f), height = 48.dp, shape = JoinRight, onClick = shuffle)
                 }
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { more() }
             }
@@ -233,9 +250,9 @@ fun ListHeader(
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             // narrow: the two buttons share the width, as YouTube's app
-            Row(Modifier.padding(top = 14.dp).then(if (wide) Modifier else Modifier.fillMaxWidth()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PillButton(tr("Play all"), Sym.PlayArrow.fill, filled = true, enabled = enabled, onClick = play, modifier = if (wide) Modifier else Modifier.weight(1f))
-                PillButton(tr("Shuffle"), Sym.Shuffle.fill, enabled = enabled, onClick = shuffle, modifier = if (wide) Modifier else Modifier.weight(1f))
+            Row(Modifier.padding(top = 14.dp).then(if (wide) Modifier else Modifier.fillMaxWidth()), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                PillButton(tr("Play all"), Sym.PlayArrow.fill, filled = true, enabled = enabled, onClick = play, height = 48.dp, shape = JoinLeft, modifier = if (wide) Modifier else Modifier.weight(1f))
+                PillButton(tr("Shuffle"), Sym.Shuffle.fill, enabled = enabled, onClick = shuffle, height = 48.dp, shape = JoinRight, modifier = if (wide) Modifier else Modifier.weight(1f))
             }
             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { more() }
         }
@@ -274,7 +291,7 @@ fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boo
 @Composable
 fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     val platform = LocalPlatform.current
-    if (platform.tv) return this
+    if (platform.tv || !Moving.extras) return this
     val fresh = remember(key) {
         // the time the list first showed, kept in the same set
         if (seen.none { it is ArriveStart }) seen.add(ArriveStart(Sys.nowMs()))
@@ -290,7 +307,7 @@ fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     val a = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
         if (order in 1..11) delay(order * 30L)
-        a.animateTo(1f, tween(500, easing = Motion.out))
+        a.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 260f))
     }
     return graphicsLayer {
         alpha = a.value
