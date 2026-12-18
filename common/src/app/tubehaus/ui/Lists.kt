@@ -252,9 +252,17 @@ fun ItemGrid(
         app.store.settings.state.collectAsState().value.compactList
     val scope = rememberQuietScope()
     if (onEnd != null) {
+        // the next page is asked for 4 rows before the end, so a wide grid doesn't stop at its last row (#546),
+        // and at most one page ahead: the early ask waits until the newest page has come into view
+        val askedAt = remember(state) { intArrayOf(0) }
         LaunchedEffect(state, items.size) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-                if (last >= state.layoutInfo.totalItemsCount - 4) scope.launch { onEnd() }
+                val info = state.layoutInfo
+                val total = info.totalItemsCount
+                val lastRow = info.visibleItemsInfo.lastOrNull()?.row ?: 0
+                val cols = info.visibleItemsInfo.count { it.row == lastRow }.coerceAtLeast(1)
+                val early = last >= total - maxOf(4, cols * 4) && last >= askedAt[0]
+                if (early || last >= total - 4) { askedAt[0] = total; scope.launch { onEnd() } }
             }
         }
     }
