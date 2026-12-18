@@ -514,6 +514,9 @@ private fun SettingsRows(
                     listOf(1000, 2000, 3000, 4000, 5000, 7000, 10000, 15000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterBackMs = v.toInt()) } }
             }
         }
+        r.row("player", tr("Previous goes to the video before") + " previous back last video history") {
+            Toggle(tr("Previous goes to the video before"), tr("In a video's first 3 seconds, Previous opens the one you watched before it, where you left it"), s.prevVideo) { b -> set { it.copy(prevVideo = b) } }
+        }
         if (touch) r.row("player", tr("Tap the video to pause")) {
             Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
         }
@@ -532,6 +535,10 @@ private fun SettingsRows(
         // the player's touch gestures, one switch each (#57), and full screen when a phone turns sideways (#58)
         if (touch) r.row("player", tr("Double-tap to skip") + " gestures seek") {
             Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
+        }
+        if (touch && s.doubleTapSeek) r.row("player", tr("Skip by") + " double tap seek seconds") {
+            val opts = listOf(10, 15, 20, 30).map { "$it" to "$it s" }
+            Choice(tr("Skip by"), "${s.doubleTapSec} s", opts) { c -> set { it.copy(doubleTapSec = c.toInt()) } }
         }
         if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
             Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }

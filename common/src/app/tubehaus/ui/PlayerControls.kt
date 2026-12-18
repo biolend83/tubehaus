@@ -505,11 +505,12 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     fun jumpTo(side: Int, at: Offset, t: Long, more: Boolean) {
                         val s0 = player.state.value
                         val base = if (more && runTo >= 0) runTo else s0.positionMs
-                        val to = (base + side * 10_000L).coerceIn(0, maxOf(0, s0.durationMs - 500))
+                        val step = app.store.settings.value.doubleTapSec.coerceIn(5, 60)
+                        val to = (base + side * step * 1000L).coerceIn(0, maxOf(0, s0.durationMs - 500))
                         player.seekTo(to)
                         runTo = to
                         runUntil = t + 700
-                        jump = side to ((if (more && jump?.first == side) jump!!.second else 0) + 10)
+                        jump = side to ((if (more && jump?.first == side) jump!!.second else 0) + step)
                         jumpAt = at; jumpTick++
                         shown = false
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
