@@ -881,7 +881,7 @@ fun LocalListScreen(app: AppState, key: String) {
 private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: (Int) -> Unit, row: @Composable () -> Unit) {
     val touch = LocalPlatform.current.touch
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     // sideways: follows the finger, springs back if let go early; past the line a tick, and it slides away
     val dx = remember { androidx.compose.animation.core.Animatable(0f) }
     val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
@@ -921,6 +921,7 @@ private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: 
                     },
                     onDragCancel = { scope.launch { dx.animateTo(0f); armed = false } },
                 ) { ch, d ->
+                    if (fromEdge) return@detectHorizontalDragGestures
                     ch.consume()
                     scope.launch { dx.snapTo(dx.value + d) }
                     val past = kotlin.math.abs(dx.value + d) > w * 0.4f

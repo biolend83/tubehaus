@@ -88,7 +88,7 @@ fun Problem(msg: String, retry: (() -> Unit)? = null) {
     val inn = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { inn.animateTo(1f, androidx.compose.animation.core.spring(0.7f, 320f)) }
     val spin = remember { androidx.compose.animation.core.Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberQuietScope()
     var tries by remember { mutableStateOf(0) }
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), contentAlignment = Alignment.Center) {
         Column(

@@ -139,6 +139,8 @@ object LocalProxy {
             } catch (e: IOException) { last = e; return@repeat }
             if (r.code == 206 && startOf(r) == from || r.code == 200 && from == 0L) return r
             r.close()
+            // refused past the start: cut off (the player's "Try again" then gets the video the SABR way)
+            if (r.code == 403) app.tubehaus.engine.YouTube.streamCut(url, from)
             if (refuses(r.code)) throw Refused(r.code)
             if (r.isSuccessful) throw Refused(r.code, "HTTP ${r.code}, not from byte $from")
             last = IOException("HTTP ${r.code}")
