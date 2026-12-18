@@ -51,6 +51,7 @@ final class PlayerModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var captionTask: Task<Void, Never>?
     @ObservationIgnored private var glanceTask: Task<Void, Never>?
+    @ObservationIgnored private var chapterTask: Task<Void, Never>?
     @ObservationIgnored private var last: Double = 0
     @ObservationIgnored private var saved: Double = 0
     @ObservationIgnored private var keywords: [String] = []
@@ -137,13 +138,15 @@ final class PlayerModel {
         if video != nil && !ended && error == nil { player.play() }
     }
 
+    /// this opening of `v` only: a later one (Try again, or the same video opened again) cancels it, and a cancelled
+    /// load leaves the player alone even when the video is the same
     private func load(_ v: Video) async {
         let id = v.id
         async let d = try? YT.details(id)
         do {
             // through the TubeHaus server when one is connected: its own HLS, no bot check for this TV
             let s = Server.shared.connected ? try await Server.shared.stream(id) : try await YT.stream(id)
-            guard video?.id == id else { return }
+            guard !Task.isCancelled, video?.id == id else { return }
             stream = s
             // a video opened by id alone (or from an old list) gets its name and length from the streams
             if video?.title.isEmpty == true { video?.title = s.title }
@@ -154,12 +157,14 @@ final class PlayerModel {
             if s.live { video?.live = true }
             if let url = s.hls { start(url, s) } else { error = "This video has no stream the Apple TV can play" }
         } catch {
-            guard video?.id == id else { return }
+            guard !Task.isCancelled, video?.id == id else { return }
             if !(error is CancellationError) { self.error = error.localizedDescription }
         }
         loading = false
         let det = await d
-        guard video?.id == id, let det else { return }
+        guard !Task.isCancelled, video?.id == id else { return }
+        showChapters(det?.chapters ?? [])
+        guard let det else { return }
         details = det
         // the streams can fail (a bot check) while the page itself still names the video
         if video?.title.isEmpty == true { video?.title = det.title }
@@ -174,7 +179,8 @@ final class PlayerModel {
         MusicPlayer.shared.stop()
         let item = AVPlayerItem(asset: Server.shared.asset(url))
         item.allowedAudioSpatializationFormats = .multichannel   // stereo follows the user's Spatialize Stereo choice (#587)
-        item.externalMetadata = [meta(.commonIdentifierTitle, v.title), meta(.iTunesMetadataTrackSubTitle, v.author)]
+        item.externalMetadata = [Self.meta(.commonIdentifierTitle, v.title),
+                                 Self.meta(.iTunesMetadataTrackSubTitle, v.author)]
         let originalAudio = Settings.originalAudio
         player.appliesMediaSelectionCriteriaAutomatically = !originalAudio
         player.replaceCurrentItem(with: item)
@@ -238,6 +244,57 @@ final class PlayerModel {
         }
     }
 
+    /// The chapters in Apple's player (Chapters in its info panel): the video's own or YouTube's automatic ones,
+    /// else ones written in the description; their pictures follow once they're in. None for a live stream.
+    private func showChapters(_ found: [Chapter]) {
+        chapterTask?.cancel()
+        guard let v = video, let item = player.currentItem, !v.live, stream?.live != true else { return }
+        let found = found.isEmpty ? Chapter.written(in: stream?.description ?? "") : found
+        guard !found.isEmpty else { return }
+        let known = Double(v.lengthSec)
+        chapterTask = Task { [weak self, weak item] in
+            // a video whose length is still unknown: the stream's own, so the last chapter ends where it does
+            var length = known
+            if length <= 0, let d = try? await item?.asset.load(.duration), d.isNumeric { length = d.seconds }
+            guard length > 0, !Task.isCancelled, let self, let item, self.player.currentItem === item else { return }
+            let list = found.filter { $0.start < length }
+            guard !list.isEmpty else { return }
+            item.navigationMarkerGroups = Self.markers(list, length: length, art: [:])
+            let thumbs = Set(list.map(\.thumb)).compactMap { t in imageURL(t).map { (t, $0) } }
+            guard !thumbs.isEmpty else { return }
+            await Images.prefetch(thumbs.map(\.1), maxPixels: 480, minWidth: 1)
+            let art = await Task.detached(priority: .utility) {
+                var art: [String: Data] = [:]
+                for (t, u) in thumbs { art[t] = Images.cached([u])?.jpegData(compressionQuality: 0.8) }
+                return art
+            }.value
+            guard !Task.isCancelled, !art.isEmpty, self.player.currentItem === item else { return }
+            item.navigationMarkerGroups = Self.markers(list, length: length, art: art)
+        }
+    }
+
+    /// one marker a chapter, from its start to the next one's (the last to the end, `length`, after every start),
+    /// with its picture when it has one
+    private static func markers(_ list: [Chapter], length: Double, art: [String: Data]) -> [AVNavigationMarkersGroup] {
+        let marks = list.enumerated().map { i, c in
+            let end = i + 1 < list.count ? list[i + 1].start : length
+            var items = [meta(.commonIdentifierTitle, c.title.isEmpty ? "Chapter \(i + 1)" : c.title)]
+            if let d = art[c.thumb] {
+                let m = AVMutableMetadataItem()
+                m.identifier = .commonIdentifierArtwork
+                m.value = d as NSData
+                m.dataType = kCMMetadataBaseDataType_JPEG as String
+                m.extendedLanguageTag = "und"
+                items.append(m)
+            }
+            let range = CMTimeRange(start: CMTime(seconds: c.start, preferredTimescale: 600),
+                                    end: CMTime(seconds: end, preferredTimescale: 600))
+            return AVTimedMetadataGroup(items: items, timeRange: range)
+        }
+        // the chapters are the first group, with no title (AVPlayerItem.navigationMarkerGroups)
+        return [AVNavigationMarkersGroup(title: nil, timedNavigationMarkers: marks)]
+    }
+
     /// to `s` seconds and playing (a moment under the video)
     func seek(_ s: Double) {
         player.seek(to: CMTime(seconds: s, preferredTimescale: 600))
@@ -293,6 +350,7 @@ final class PlayerModel {
         endObserver = nil
         captionTask?.cancel()
         glanceTask?.cancel()
+        chapterTask?.cancel()
         glance = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -362,7 +420,7 @@ final class PlayerModel {
         vc.transportBarCustomMenuItems = items
     }
 
-    private func meta(_ id: AVMetadataIdentifier, _ value: String) -> AVMetadataItem {
+    private static func meta(_ id: AVMetadataIdentifier, _ value: String) -> AVMetadataItem {
         let m = AVMutableMetadataItem()
         m.identifier = id
         m.value = value as NSString

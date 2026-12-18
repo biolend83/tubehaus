@@ -193,6 +193,32 @@ struct Details {
     /// the live chat (a live stream, or the replay of one that ended)
     var chatToken: String? = nil
     var chatReplay = false
+    /// the chapters the seek bar shows (the video's own, or YouTube's automatic ones)
+    var chapters: [Chapter] = []
+}
+
+/// a part of a video: its title, where it starts (seconds) and its picture
+struct Chapter {
+    var title: String
+    var start: Double
+    var thumb = ""
+
+    /// chapters written in a description ("0:00 Intro", "1:23 - The part"), as YouTube reads them: at least
+    /// three, the first at 0:00, in order; none when it has none (chaptersIn in Parse.kt)
+    static func written(in text: String) -> [Chapter] {
+        let line = #/^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|.]?\s*(.+)$/#
+        var out: [Chapter] = []
+        for l in text.components(separatedBy: .newlines) {
+            guard let m = try? line.firstMatch(in: l) else { continue }
+            let parts = m.1.split(separator: ":").compactMap { Int($0) }
+            guard parts.count == m.1.split(separator: ":").count else { continue }
+            let title = m.2.trimmingCharacters(in: .whitespaces)
+            out.append(Chapter(title: title, start: Double(parts.reduce(0) { $0 * 60 + $1 })))
+        }
+        guard out.count >= 3, out[0].start == 0,
+              zip(out, out.dropFirst()).allSatisfy({ $0.start < $1.start }) else { return [] }
+        return out
+    }
 }
 
 /// a line of a live chat; offsetMs is where in the video it was said (a replay), paid a Super Chat's amount
@@ -298,7 +324,13 @@ enum YT {
                        viewsText: o["viewsText"] as? String ?? "",
                        related: (o["related"] as? [[String: Any]] ?? []).compactMap(Item.init),
                        relatedNext: o["relatedNext"] as? String, commentsToken: o["commentsToken"] as? String,
-                       chatToken: o["chatToken"] as? String, chatReplay: o["chatReplay"] as? Bool ?? false)
+                       chatToken: o["chatToken"] as? String, chatReplay: o["chatReplay"] as? Bool ?? false,
+                       chapters: (o["chapters"] as? [[String: Any]] ?? []).compactMap { c in
+                           (c["startMs"] as? NSNumber).map {
+                               Chapter(title: c["title"] as? String ?? "", start: $0.doubleValue / 1000,
+                                       thumb: c["thumb"] as? String ?? "")
+                           }
+                       })
     }
 
     /// a piece of a live chat (the engine's chat): its lines, the next piece's token, how long to wait for it
