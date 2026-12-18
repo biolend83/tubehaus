@@ -472,7 +472,13 @@ private fun startApp() {
     LinkHandler.register()
     // what nothing else plays: SABR in a small JavaScript engine of the app's own (QuickJS, no browser), its formats
     // kept in the cache while they play. TUBEHAUS_SABR=browser: the way before, a hidden Edge or Chrome page.
-    app.tubehaus.engine.Sabr.dir = File(platform.cacheDir.toString(), "sabr").apply { deleteRecursively() }
+    // last run's pieces go in the background (tens of MB took their time before the window showed): moved aside first
+    app.tubehaus.engine.Sabr.dir = File(platform.cacheDir.toString(), "sabr").apply {
+        if (exists() && !renameTo(File(parentFile, "sabr-old-" + System.currentTimeMillis()))) deleteRecursively()
+        val cache = parentFile
+        Thread({ cache?.listFiles { f -> f.name.startsWith("sabr-old-") }?.forEach { it.deleteRecursively() } }, "sabr-clean")
+            .apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
     app.tubehaus.engine.Sabr.host = if (System.getenv("TUBEHAUS_SABR") == "browser" && BrowserSabr.browser() != null)
         BrowserSabr(File(platform.cacheDir.toString(), "sabr-browser"))
     // QuickJS, and the browser page where QuickJS can't run on this machine
@@ -726,6 +732,17 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
                 WinFrame.darkTitleBar(window)
             }
+            // the first opening too (a second start already does this): the keyboard to the page inside, not to the frame,
+            // where every key did nothing until a click
+            androidx.compose.runtime.LaunchedEffect(window, visible) {
+                if (!visible) return@LaunchedEffect
+                for (wait in longArrayOf(150, 600, 1500)) {
+                    kotlinx.coroutines.delay(wait)
+                    val owner = window.focusOwner
+                    if (window.isActive && (owner == null || owner === window || owner is javax.swing.JRootPane))
+                        (window.focusTraversalPolicy?.getDefaultComponent(window) ?: window.mostRecentFocusOwner)?.requestFocusInWindow()
+                }
+            }
             keys.focus = LocalFocusManager.current
             // a page opened with a click leaves the keyboard's focus on what was clicked (the side menu's entry), and that
             // took the page keys: Space clicked it again, Page Down moved the side menu. A new page starts with nothing
@@ -750,7 +767,11 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                     },
                 ) {
                     // the TV layout's lists move with the remote's focus: the keys above leave it alone (it can be switched at any time)
-                    androidx.compose.runtime.CompositionLocalProvider(app.tubehaus.ui.LocalKeyScroll provides pageKeys) { App(state) }
+                    val d = androidx.compose.ui.platform.LocalDensity.current
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        app.tubehaus.ui.LocalKeyScroll provides pageKeys,
+                        androidx.compose.ui.platform.LocalDensity provides (if (LinuxScale.extra == 1f) d else androidx.compose.ui.unit.Density(d.density * LinuxScale.extra, d.fontScale)),
+                    ) { App(state) }
                 }
             }
         }
