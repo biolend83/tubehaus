@@ -27,6 +27,13 @@ pub fn dir() -> Option<PathBuf> { CONFIG.lock().unwrap().dir.clone() }
 pub fn answer(req: &Value) -> String {
     match req["kind"].as_str().unwrap_or("") {
         "visitor" => json!({ "value": visitor() }).to_string(),
+        // the app's own files, for the recommenders (store.rs)
+        "store" => match req["op"].as_str().unwrap_or("") {
+            "get" => crate::store::file_for_script(req["file"].as_str().unwrap_or("")).to_string(),
+            "set" => crate::store::set_from_script(req["file"].as_str().unwrap_or(""), req["value"].clone()).to_string(),
+            "libView" => crate::store::lib_view().to_string(),
+            _ => json!({ "error": "unknown store request" }).to_string(),
+        },
         "reroll" => json!({ "value": reroll() }).to_string(),
         "sleep" => {
             let ms = req["ms"].as_f64().unwrap_or(0.0).clamp(0.0, 60_000.0);

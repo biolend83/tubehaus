@@ -5,6 +5,8 @@
 pub mod cache;
 pub mod host;
 pub mod js;
+pub mod store;
+pub mod text;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
@@ -73,13 +75,54 @@ fn call_now(method: &str, a: &Value) -> Result<Value, Failure> {
             _ => Err(fail(format!("{method} needs \"{k}\""), "OTHER")),
         }
     };
+    let start_over = || { let _ = js::call("recStartOver", json!([])); };
     match method {
         // ------------------------------------------------------------ the app's own
         "open" => {
             let d = need("dir")?;
-            host::CONFIG.lock().unwrap().dir = d.as_str().map(PathBuf::from);
+            let dir = d.as_str().unwrap_or("").to_string();
+            host::CONFIG.lock().unwrap().dir = Some(PathBuf::from(&dir));
+            store::open(&dir);
             host::warm();
             Ok(json!(true))
+        }
+        "tr" => Ok(json!(text::tr(need("s")?.as_str().unwrap_or("")))),
+        "compact" => Ok(json!(text::compact(need("n")?.as_i64().unwrap_or(0)))),
+        "ago" => Ok(json!(text::ago(need("epoch")?.as_i64().unwrap_or(0)))),
+        "diag" => Ok(json!(format!("thcore {} / engine.js {}", env!("CARGO_PKG_VERSION"), js::source().1))),
+        // ------------------------------------------------------------ the app's data (store.rs) and what it learns (engine.js)
+        "searched" => {
+            let q = need("q")?.as_str().unwrap_or("").trim().to_string();
+            if store::searched(&q) { js::call("searched", json!([q]))?; }
+            Ok(json!(true))
+        }
+        "learn" => {
+            let v = need("video")?;
+            let id = v["id"].as_str().unwrap_or("").to_string();
+            let inl = |l: &str| store::call("inList", &json!({ "list": l, "id": id })).and_then(|r| r.ok()).and_then(|x| x.as_bool()).unwrap_or(false);
+            let (liked, disliked) = (inl("likes"), inl("dislikes"));
+            js::call("learn", json!([v, s("keywords"), s("watchedSec"), s("lengthSec"), liked, disliked, s("short").as_bool().unwrap_or(false)]))
+        }
+        "rememberRelated" => js::call("rememberRelated", json!([need("id")?, s("related")])),
+        "notInterested" => js::call("notInterested", json!([need("video")?, s("channel").as_bool().unwrap_or(false)])),
+        "resetTaste" => { store::set_from_script("taste", json!({})); start_over(); Ok(json!(true)) }
+        "home" => js::call("home", json!([s("n").as_i64().unwrap_or(60), s("skip")])),
+        "discover" => js::call("discover", json!([s("n").as_i64().unwrap_or(40), s("skip")])),
+        "shortsFeed" => js::call("shortsFeed", json!([s("n").as_i64().unwrap_or(10), s("skip"), s("seeds")])),
+        "homeAgain" => { start_over(); Ok(json!(true)) }
+        "needsTopics" => js::call("needsTopics", json!([])),
+        "setTopics" => js::call("setTopics", json!([s("picked"), s("all")])),
+        "subsFeed" => js::call("subsFeed", json!([s("force").as_bool().unwrap_or(false)])),
+        "subsCached" => js::call("subsCached", json!([])),
+        "sourceOf" => js::call("sourceOf", json!([need("id")?])),
+        "profiles" => store::profiles(),
+        "switchProfile" => { let r = store::switch_profile(need("name")?.as_str().unwrap_or("")); start_over(); r }
+        m if store::has(m) => {
+            let r = store::call(m, a).unwrap_or_else(|| Err(fail("no store", "OTHER")));
+            // another person's (or no) taste and subscriptions: what Home showed and read doesn't count for them
+            if matches!(m, "switchPerson" | "eraseAll") { start_over(); }
+            if matches!(m, "subscribe" | "unsubscribeAll") { let _ = js::call("feedStartOver", json!([])); }
+            r
         }
         "setLang" => { host::CONFIG.lock().unwrap().hl = need("lang")?.as_str().unwrap_or("en").to_string(); Ok(json!(true)) }
         "engineVersion" => Ok(json!(js::source().1)),

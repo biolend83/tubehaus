@@ -14,7 +14,7 @@
 // collects those with __drain(), answers each with __reply(rid, json), and reads the outcome
 // with __take(id).
 
-var ENGINE_VERSION = 15;
+var ENGINE_VERSION = 16;
 
 // ------------------------------------------------------------------------------ host bridge
 var ENV = { hl: "en", gl: "US", players: null };
@@ -1734,6 +1734,459 @@ function sha256Prefix(s) {
   return ("0000" + ((H[0] >>> 16) & 0xffff).toString(16)).slice(-4);
 }
 
+// ------------------------------------------------------------------------------ recommendations (rec/Recommend.kt)
+// It runs entirely on this device: it learns from what you watch, how much of it, what you like, dislike, skip and
+// hide, and keeps a score per channel and per keyword. Home is built from candidate pools (related videos, new
+// uploads from your subscriptions, searches for the words you like, channels you like, neighbour channels) ranked by
+// those scores, with every fifth slot kept for something new. The files are the app's (the host's "store" requests).
+
+var R_DECAY = 0.98, R_CAP = 10.0, R_SHORT_MAX = 180;
+var R_STOP = { shorts: 1, short: 1, youtubeshorts: 1, viral: 1, fyp: 1, trending: 1, video: 1, youtube: 1, "new": 1, official: 1 };
+var R_GENERIC = {};
+("the and for with you your this that from are was how what why who when best top full part episode ep vs feat ft live music mv lyrics lyric audio " +
+ "hd 4k 1080p 2024 2025 2026 2027 day time first last most ever all can will about just out not but one two my me we our his her they it is in on " +
+ "of to a an at by or be do so no up if as 공식 영상 라이브 풀버전 하이라이트 모음 최신 오늘 이번 그리고 진짜 너무 정말 가장 하는 있는 없는 되는 하기 보기 " +
+ "합니다 입니다 ㅋㅋ ㅋㅋㅋ eng sub kor").split(" ").forEach(function (w) { R_GENERIC[w] = 1; });
+var R_PARTICLES = ["에서", "으로", "까지", "부터", "에게", "한테", "의", "를", "을", "이", "가", "은", "는", "에", "와", "과", "도", "로"];
+var R_TOPICS = ["Music", "Gaming", "News", "Science", "Technology", "Cooking", "Travel", "Sports", "Comedy",
+  "Movies", "Podcasts", "Documentaries", "Fitness", "Art", "Nature", "Cars", "Anime", "Education", "DIY", "Finance"];
+
+async function storeGet(file) {
+  var r = await host({ kind: "store", op: "get", file: file });
+  if (r.error) throw ytError(r.error, "OTHER");
+  return r;
+}
+async function storeSet(file, value) { await host({ kind: "store", op: "set", file: file, value: value }); }
+async function libView() { return await host({ kind: "store", op: "libView" }); }
+
+/** at most [n] of [jobs] (functions giving promises) at once, results in order */
+async function limited(n, jobs) {
+  var out = new Array(jobs.length), next = 0;
+  async function worker() { while (next < jobs.length) { var i = next++; try { out[i] = await jobs[i](); } catch (e) { out[i] = null; } } }
+  var ws = [];
+  for (var i = 0; i < Math.min(n, jobs.length); i++) ws.push(worker());
+  await Promise.all(ws);
+  return out;
+}
+
+function rLetterRuns(s) { return s.match(/[\p{L}\p{N}]+/gu) || []; }
+function uniq(a) { var seen = {}, out = []; a.forEach(function (x) { if (!seen[x]) { seen[x] = 1; out.push(x); } }); return out; }
+function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+function shuffled(a) { var b = a.slice(); for (var i = b.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = b[i]; b[i] = b[j]; b[j] = t; } return b; }
+function topEntries(m, n, by) {
+  var e = Object.keys(m || {}).map(function (k) { return [k, m[k]]; });
+  e.sort(function (a, b) { return (by ? by(b[1]) - by(a[1]) : b[1] - a[1]); });
+  return n ? e.slice(0, n) : e;
+}
+function fromEntries(e) { var o = {}; e.forEach(function (x) { o[x[0]] = x[1]; }); return o; }
+
+/** words that describe a video: its tags and the #hashtags in its title */
+function rTokens(title, keywords) {
+  var tags = [], re = /#([^\s#]{2,40})/g, m;
+  while ((m = re.exec(title || ""))) tags.push(m[1]);
+  return uniq((keywords || []).slice(0, 15).concat(tags).map(function (x) { return String(x).trim().toLowerCase().replace(/^#/, ""); })
+    .filter(function (x) { return x.length >= 2 && x.length <= 40 && !R_STOP[x]; })).slice(0, 20);
+}
+
+/** a title's own words, for the videos without tags: lower case, particles and everyday words left out */
+function rWords(title) {
+  return uniq(rLetterRuns((title || "").toLowerCase().replace(/#[^\s#]+/g, " ")).map(function (w) {
+    if (!/[가-힣]/.test(w)) return w;
+    for (var i = 0; i < R_PARTICLES.length; i++) { var p = R_PARTICLES[i]; if (w.length > p.length + 1 && w.endsWith(p)) return w.slice(0, -p.length); }
+    return w;
+  }).filter(function (w) { return w.length >= 2 && !R_GENERIC[w] && !R_STOP[w] && !/^\d+$/.test(w); })).slice(0, 12);
+}
+
+/** the part of the week now: weekday or weekend, morning, afternoon, evening or night */
+function rBucket() {
+  var d = new Date(), h = d.getHours(), dow = d.getDay();
+  var part = h >= 6 && h <= 11 ? "m" : h >= 12 && h <= 17 ? "a" : h >= 18 ? "e" : "n";
+  return (dow === 0 || dow === 6 ? "we" : "wd") + part;
+}
+
+function recSyncOn(s) { return !!s.server && !s.profile && !!s.recHome; }
+/** nothing is learned: "Don't learn from what I watch", history off, incognito, or the account's switch while synced */
+function learnOff(g) { var s = g.settings; return g.incognito || s.learnOff || s.historyOff || (recSyncOn(s) && !s.recLearn); }
+
+async function learnState() {
+  var st = await storeGet("settings");
+  var t = await storeGet("taste");
+  return { settings: st.value, incognito: st.incognito, taste: t.value };
+}
+
+function trimAbs(x, keep) { var k = Object.keys(x); return k.length > keep ? fromEntries(topEntries(x, keep, Math.abs)) : x; }
+
+function decayed(t) {
+  var now = nowSec();
+  var days = (now - (t.decayed ? t.decayed : now)) / 86400;
+  if (days < 0.25) { if (!t.decayed) t.decayed = now; return t; }
+  var f = Math.pow(R_DECAY, days);
+  function m(x) { var o = {}; for (var k in x) { var v = x[k] * f; if (Math.abs(v) >= 0.05) o[k] = v; } return o; }
+  t.ch = m(t.ch || {}); t.kw = m(t.kw || {}); t.searched = m(t.searched || {});
+  var kt = {}; for (var b in (t.kwTime || {})) kt[b] = m(t.kwTime[b]); t.kwTime = kt;
+  t.decayed = now;
+  return t;
+}
+
+/** How much one viewing says you liked it: skipped < 0 < watched < finished < replayed < liked */
+function engagement(watched, length, liked, disliked) {
+  var len = Math.max(1, length), ratio = Math.max(0, watched) / len;
+  var e = watched < 2 || ratio < 0.15 ? -0.8 : ratio < 0.5 ? 0.2 : ratio < 0.85 ? 0.6 : 1.0 + 0.5 * Math.min(3, ratio >= 2 ? Math.floor(ratio) - 1 : 0);
+  if (liked) e += 2; if (disliked) e -= 3;
+  return e;
+}
+
+/** learn from one viewing; [short]: also remembered as seen so it doesn't come back */
+async function recLearn(v, keywords, watched, length, liked, disliked, short) {
+  var g = await learnState();
+  if (learnOff(g)) return true;
+  var e = engagement(watched || 0, length || 0, liked, disliked);
+  var toks = rTokens(v.title, keywords);
+  var ws = rWords(v.title).filter(function (w) { return toks.indexOf(w) < 0; });
+  var b = rBucket();
+  var t = decayed(g.taste);
+  var ch = t.ch || {}, names = t.names || {}, kw = t.kw || {};
+  if ((v.channelId || "").indexOf("UC") === 0) {
+    ch[v.channelId] = clamp((ch[v.channelId] || 0) + e, -R_CAP, R_CAP);
+    names[v.channelId] = (v.author || "").slice(0, 100);
+  }
+  toks.forEach(function (k) { kw[k] = clamp((kw[k] || 0) + e * 0.5, -R_CAP, R_CAP); });
+  ws.forEach(function (k) { kw[k] = clamp((kw[k] || 0) + e * 0.2, -R_CAP, R_CAP); });
+  var kt = t.kwTime || {}, bt = kt[b] || {};
+  toks.concat(ws).forEach(function (k) { bt[k] = clamp((bt[k] || 0) + e * 0.4, -R_CAP, R_CAP); });
+  kt[b] = trimAbs(bt, 150);
+  if (short) {
+    t.seen = t.seen || {}; t.seen[v.id] = nowSec();
+    if (Object.keys(t.seen).length > 3000) t.seen = fromEntries(topEntries(t.seen, 3000));
+  }
+  t.ch = trimAbs(ch, 400); t.kw = trimAbs(kw, 900); t.kwTime = kt;
+  var nm = {}; for (var c in names) if (t.ch[c] !== undefined) nm[c] = names[c]; t.names = nm;
+  await storeSet("taste", t);
+  return true;
+}
+
+/** a search: its words count a little as an interest, now and at this time of the week */
+async function recSearched(q) {
+  var g = await learnState();
+  if (learnOff(g)) return true;
+  var ws = rWords(q).slice(0, 5);
+  if (!ws.length) return true;
+  var t = g.taste, b = rBucket();
+  t.kw = t.kw || {}; t.kwTime = t.kwTime || {};
+  var bt = t.kwTime[b] || {};
+  ws.forEach(function (w) { t.kw[w] = Math.min(4, Math.max(0, t.kw[w] || 0) + 0.6); bt[w] = Math.min(4, (bt[w] || 0) + 0.4); });
+  t.kwTime[b] = bt;
+  await storeSet("taste", t);
+  return true;
+}
+
+async function recRemember(id, related) {
+  var st = await storeGet("settings");
+  if (st.value.historyOff || st.incognito) return true;
+  var t = (await storeGet("taste")).value;
+  var rel = t.related || {};
+  delete rel[id];
+  rel[id] = (related || []).filter(function (v) { return !v.short && !v.live; }).slice(0, 20).map(function (v) {
+    return { id: v.id, title: v.title || "", author: v.author || "", authorId: v.channelId || "", len: v.lengthSec || 0, published: v.publishedAt || 0, views: v.views || 0, live: !!v.live };
+  });
+  var keys = Object.keys(rel);
+  if (keys.length > 40) keys.slice(0, keys.length - 40).forEach(function (k) { delete rel[k]; });
+  t.related = rel;
+  await storeSet("taste", t);
+  return true;
+}
+
+async function recNotInterested(v, channel) {
+  var t = (await storeGet("taste")).value;
+  t.ch = t.ch || {};
+  if (channel) {
+    t.hiddenChannels = uniq((t.hiddenChannels || []).concat([v.channelId])).slice(-500);
+    t.ch[v.channelId] = -R_CAP;
+  } else {
+    t.hiddenVideos = uniq((t.hiddenVideos || []).concat([v.id])).slice(-2000);
+    if (v.channelId) t.ch[v.channelId] = clamp((t.ch[v.channelId] || 0) - 1.5, -R_CAP, R_CAP);
+  }
+  await storeSet("taste", t);
+  recPools = {};
+  return true;
+}
+
+async function recSetTopics(picked, all) {
+  var t = (await storeGet("taste")).value;
+  var p = (picked || []).map(function (x) { return x.toLowerCase(); });
+  t.kw = t.kw || {};
+  (all || []).forEach(function (a) { var l = a.toLowerCase(); if (p.indexOf(l) < 0) delete t.kw[l]; });
+  p.forEach(function (l) { t.kw[l] = Math.max(2, t.kw[l] || 0); });
+  await storeSet("taste", t);
+  recPools = {};
+  return true;
+}
+
+async function recNeedsTopics() {
+  var st = (await storeGet("settings")).value;
+  if (recSyncOn(st)) return false;
+  var t = (await storeGet("taste")).value, lib = await libView();
+  var kwEmpty = !Object.keys(t.kw || {}).length;
+  return kwEmpty && ((!!st.profile && !Object.keys(t.ch || {}).length) || (lib.histSize === 0 && !Object.keys(lib.subs).length));
+}
+
+// ---- the subscription feed: every subscription's new uploads from RSS, and what is live now (#237)
+var feedCache = {};      // cid -> [at, videos]
+var feedUpdated = 0;
+var feedRun = 0;
+var liveState = {};      // cid -> {at, recent, live, seen}
+var liveTried = {};
+
+async function feedChannel(cid, maxAge) {
+  var c = feedCache[cid];
+  if (c && nowSec() - c[0] < maxAge) return c[1];
+  try { var v = await feed(cid); feedCache[cid] = [nowSec(), v]; return v; }
+  catch (e) { return c ? c[1] : []; }
+}
+
+function liveDue(cid, t) {
+  var s = liveState[cid];
+  if (!s) return true;
+  return t - s.at > (s.recent || s.live.length ? 840 : 86400);
+}
+
+async function readLive(cid) {
+  var t = nowSec();
+  liveTried[cid] = t;
+  var page;
+  try { page = await channel(cid, "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"); } catch (e) { return; }
+  var vs = ((page.items && page.items.items) || []).filter(function (x) { return x.type === "video"; });
+  var old = (liveState[cid] && liveState[cid].seen) || {};
+  var on = vs.filter(function (v) { return v.live; }).sort(function (a, b) { return b.views - a.views; });
+  var seen = {}; on.forEach(function (v) { seen[v.id] = old[v.id] || t; });
+  var recent = on.length > 0 || vs.some(function (v) { var a = ago(v.publishedText); return a !== null && a < 30 * 86400; });
+  liveState[cid] = { at: t, recent: recent, seen: seen, live: on.slice(0, 3).map(function (v) {
+    var x = Object.assign({}, v); x.channelId = cid; x.author = v.author || page.name || ""; x.publishedAt = seen[v.id] || t; x.live = true; return x;
+  }) };
+}
+
+async function subsFeed(force) {
+  var mine = feedRun;
+  var lib = await libView();
+  var cids = Object.keys(lib.subs);
+  var lists = await limited(8, cids.map(function (cid) { return function () { return feedChannel(cid, force ? 60 : 900); }; }));
+  var t = nowSec();
+  var due = cids.filter(function (c) { return liveDue(c, t); }).sort(function (a, b) { return (liveTried[a] || 0) - (liveTried[b] || 0); }).slice(0, 20);
+  await limited(8, due.map(function (cid) { return function () { return readLive(cid); }; }));
+  if (feedRun === mine) feedUpdated = nowSec();
+  var items = [].concat.apply([], lists.map(function (l) { return l || []; })).sort(function (a, b) { return b.publishedAt - a.publishedAt; });
+  return withLive(items, cids).map(function (v) {
+    if (!v.avatar && lib.subs[v.channelId]) { var x = Object.assign({}, v); x.avatar = lib.subs[v.channelId].thumb || ""; return x; }
+    return v;
+  });
+}
+
+function withLive(items, cids) {
+  var states = cids.map(function (c) { return liveState[c]; }).filter(Boolean);
+  function newest(s) { var m = 0; for (var k in s.seen) m = Math.max(m, s.seen[k]); return m; }
+  var top = [].concat.apply([], states.filter(function (s) { return s.live.length; }).sort(function (a, b) { return newest(b) - newest(a); }).map(function (s) { return s.live; }));
+  var ids = {}; top.forEach(function (v) { ids[v.id] = 1; });
+  var on = {}; states.forEach(function (s) { for (var k in s.seen) on[k] = 1; });
+  return top.concat(items.filter(function (v) { return !ids[v.id]; }).map(function (v) {
+    if (on[v.id] && !v.live) { var x = Object.assign({}, v); x.live = true; return x; }
+    return v;
+  }));
+}
+
+/** the subscriptions' videos from the last full read; empty before one (#383) */
+async function subsCached() {
+  if (!feedUpdated) return [];
+  var lib = await libView();
+  var out = [];
+  for (var cid in feedCache) if (lib.subs[cid]) out = out.concat(feedCache[cid][1]);
+  return out.sort(function (a, b) { return b.publishedAt - a.publishedAt; });
+}
+
+// ---- Home, Discover, Shorts
+var recPools = {};        // key -> [at, cands]
+var recImpressions = {};  // id -> times handed to Home without being opened
+var recSources = {};      // id -> [src, tag]
+var recRun = 0;
+
+async function recPool(key, ttl, fetch) {
+  var p = recPools[key];
+  if (p && nowSec() - p[0] < ttl) return p[1];
+  var items;
+  try { items = await fetch(); } catch (e) { items = p ? p[1] : []; }
+  recPools[key] = [nowSec(), items];
+  return items;
+}
+
+async function recSearch(q, src, tag, shorts) {
+  var r = await search(q, shorts ? "EgIYAQ%3D%3D" : "EgIQAQ%3D%3D");
+  return r.items.filter(function (v) {
+    return v.type === "video" && (shorts ? (v.short || (v.lengthSec >= 1 && v.lengthSec <= R_SHORT_MAX)) : !v.short);
+  }).map(function (v) { return { v: v, src: src, tag: tag }; });
+}
+
+function metaVideo(m) {
+  return video({ id: m.id, title: m.title, author: m.author, channelId: m.authorId, lengthSec: m.len, views: m.views, publishedAt: m.published, live: m.live });
+}
+
+async function recHome(n, skip) {
+  n = n || 60;
+  var mine = recRun;
+  var st = (await storeGet("settings")).value;
+  var t = (await storeGet("taste")).value;
+  var lib = await libView();
+  var cands = [];
+  for (var k in (t.related || {})) t.related[k].forEach(function (m) { cands.push({ v: metaVideo(m), src: "rel" }); });
+  var cached = await subsCached();
+  var subs = (cached.length ? cached : await subsFeed(false)).filter(function (v) { return !v.short && nowSec() - v.publishedAt < 14 * 86400; });
+  subs.forEach(function (v) { cands.push({ v: v, src: "sub" }); });
+  // five of your top fifteen words, drawn by weight (the square root), and the two you favour at this time of the week
+  var top = topEntries(t.kw || {}).filter(function (e) { return e[1] > 0.5; }).slice(0, 15);
+  var drawn = [];
+  while (drawn.length < 5 && top.length) {
+    var sum = top.reduce(function (s, e) { return s + Math.sqrt(e[1]); }, 0), r = Math.random() * sum, i = top.length - 1;
+    for (var j = 0; j < top.length; j++) { r -= Math.sqrt(top[j][1]); if (r <= 0) { i = j; break; } }
+    drawn.push(top.splice(i, 1)[0][0]);
+  }
+  var nowKw = topEntries((t.kwTime || {})[rBucket()] || {}).filter(function (e) { return e[1] > 0.8 && drawn.indexOf(e[0]) < 0; }).slice(0, 2).map(function (e) { return e[0]; });
+  var liked = drawn.concat(nowKw);
+  var likedCh = topEntries(t.ch || {}).filter(function (e) { return e[1] > 1.5 && !lib.subs[e[0]]; }).map(function (e) { return e[0]; }).slice(0, 4);
+  // neighbour channels: listed beside the videos of two or more different channels you watched
+  var near = {};
+  for (var vid in (t.related || {})) {
+    var src = lib.histRecent[vid];
+    if (!src) continue;
+    t.related[vid].forEach(function (m) { if (m.authorId && m.authorId !== src) { (near[m.authorId] = near[m.authorId] || {})[src] = 1; } });
+  }
+  var hiddenC = {}; (t.hiddenChannels || []).forEach(function (c) { hiddenC[c] = 1; });
+  var neighbours = Object.keys(near).filter(function (cid) {
+    return Object.keys(near[cid]).length >= 2 && !lib.subs[cid] && likedCh.indexOf(cid) < 0 && !hiddenC[cid] && ((t.ch || {})[cid] || 0) > -1;
+  }).sort(function (a, b) { return Object.keys(near[b]).length - Object.keys(near[a]).length; }).slice(0, 3);
+  var pools = await Promise.all(
+    liked.map(function (kw) { return recPool("kw:" + kw, 3600, function () { return recSearch(kw, "kw", kw, false); }); })
+      .concat(likedCh.map(function (cid) { return recPool("ch:" + cid, 3600, async function () { return (await feedChannel(cid, 3600)).filter(function (v) { return !v.short; }).map(function (v) { return { v: v, src: "chan" }; }); }); }))
+      .concat(neighbours.map(function (cid) { return recPool("near:" + cid, 3600, async function () { return (await feedChannel(cid, 3600)).filter(function (v) { return !v.short; }).slice(0, 6).map(function (v) { return { v: v, src: "near" }; }); }); })));
+  pools.forEach(function (p) { cands = cands.concat(p); });
+  var focused = !!st.homeFocused && (liked.length > 0 || Object.keys(lib.subs).length > 0);
+  if (cands.length < 30 && !(focused && cands.length)) {
+    var any = (!st.profile || !liked.length) && !focused;
+    var seeds = uniq(liked.concat(any ? shuffled(R_TOPICS) : [])).slice(0, 4);
+    (await Promise.all(seeds.map(function (q) { return recPool("seed:" + q, 3600, function () { return recSearch(q, "pop", q, false); }); })))
+      .forEach(function (p) { cands = cands.concat(p); });
+  }
+  if (recRun === mine) cands.forEach(function (c) { if (!recSources[c.v.id]) recSources[c.v.id] = [c.src, c.tag || ""]; });
+  var out = rank(cands, n, skip, t, lib, st, false, focused);
+  if (recRun === mine) out.forEach(function (v) { recImpressions[v.id] = (recImpressions[v.id] || 0) + 1; });
+  return out;
+}
+
+/** Discover: popular videos from topics you haven't shown interest in, ranked without your taste */
+async function recDiscover(n, skip) {
+  var t = (await storeGet("taste")).value, st = (await storeGet("settings")).value, lib = await libView();
+  var liked = {}; Object.keys(t.kw || {}).forEach(function (k) { liked[k.toLowerCase()] = 1; });
+  var fresh = shuffled(R_TOPICS.filter(function (x) { return !liked[x.toLowerCase()]; })).slice(0, 6);
+  var cands = [].concat.apply([], await Promise.all(fresh.map(function (q) { return recPool("disc:" + q, 3600, function () { return recSearch(q, "pop", q, false); }); })));
+  return rank(cands, n || 40, skip, {}, lib, st, false, false);
+}
+
+/** [seeds]: Shorts just watched to the end or liked; YouTube's own Shorts list after each joins the pools */
+async function recShorts(n, skip, seeds) {
+  var t = (await storeGet("taste")).value, st = (await storeGet("settings")).value, lib = await libView();
+  var from = uniq((seeds && seeds.length) ? seeds : lib.shortLikes).slice(0, 2);
+  var likedCh = topEntries(t.ch || {}).filter(function (e) { return e[1] > 0.5 && !lib.subs[e[0]]; }).map(function (e) { return e[0]; }).slice(0, 6);
+  var likedKw = topEntries(t.kw || {}).filter(function (e) { return e[1] > 0.5; }).map(function (e) { return e[0]; }).slice(0, 5);
+  var cands = (await subsCached()).filter(function (v) { return v.short; }).map(function (v) { return { v: v, src: "sub" }; });
+  var jobs = from.map(function (id) { return recPool("reel:" + id, 1800, async function () { return (await shortsAfter(id)).items.map(function (v) { return { v: v, src: "reel" }; }); }); })
+    .concat(likedCh.map(function (cid) { return recPool("sch:" + cid, 3600, async function () { return (await feedChannel(cid, 3600)).filter(function (v) { return v.short; }).map(function (v) { return { v: v, src: "chan" }; }); }); }))
+    .concat(likedKw.map(function (kw) { return recPool("skw:" + kw, 1800, function () { return recSearch(kw + " #shorts", "kw", kw, true); }); }))
+    .concat([recPool("spop", 1800, function () { return recSearch("#shorts", "pop", null, true); })]);
+  (await Promise.all(jobs)).forEach(function (p) { cands = cands.concat(p); });
+  var seen = t.seen || {}, now = nowSec();
+  return rank(cands.filter(function (c) { return !(seen[c.v.id] && now - seen[c.v.id] < 30 * 86400); }), n || 10, skip, t, lib, st, true, false);
+}
+
+function gauss() { var u = Math.max(1e-9, Math.random()), v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+function rank(items, n, skip, t, lib, st, shorts, focused) {
+  var ch = t.ch || {}, kwm = t.kw || {};
+  var hiddenV = {}; (t.hiddenVideos || []).concat(lib.dislikes || [], skip || []).forEach(function (x) { hiddenV[x] = 1; });
+  var hiddenC = {}; (t.hiddenChannels || []).forEach(function (x) { hiddenC[x] = 1; });
+  var subBonus = st.profile ? 0 : 0.6;
+  var bonus = { sub: subBonus, rel: 0.5, reel: 0.5, chan: 0.4, near: 0.35, kw: 0.25, pop: 0 };
+  var nowKw = (t.kwTime || {})[rBucket()] || {};
+  var mature = lib.histSize >= 80;
+  var topicOf = {}, best = {};
+  var recent = lib.recentChannels || {};
+  items.forEach(function (c) {
+    var v = c.v;
+    if (hiddenV[v.id] || hiddenC[v.channelId]) return;
+    var lower = 0;
+    if (!shorts) {
+      var p = lib.pos[v.id];
+      if (p && (p[1] || 0) > 0 && p[0] > p[1] * 0.8) return;
+      if (lib.hist[v.id] && !p) return;
+      if (p && (p[1] || 0) > 0 && p[0] > p[1] * 0.15) lower += 0.2;
+      var im = recImpressions[v.id] || 0;
+      if (im >= 5) return;
+      lower += im >= 3 ? 0.8 : im >= 1 ? 0.3 : 0;
+    }
+    var rc = recent[v.channelId] || 0;
+    if (v.channelId) { if (rc >= 5) lower += 0.1; else if (rc >= 2) lower -= 0.15; }
+    var toks = rTokens(v.title, c.tag ? [c.tag] : []);
+    var ws = rWords(v.title).filter(function (w) { return toks.indexOf(w) < 0; });
+    var cnt = Math.max(1, toks.length + ws.length);
+    var kw = (toks.reduce(function (s, w) { return s + (kwm[w] || 0); }, 0) + 0.5 * ws.reduce(function (s, w) { return s + (kwm[w] || 0); }, 0)) / Math.sqrt(cnt);
+    var ctx = toks.concat(ws).reduce(function (s, w) { return s + (nowKw[w] || 0); }, 0) / Math.sqrt(cnt);
+    var chs = ch[v.channelId] || 0;
+    if (mature && c.src === "pop" && kw <= 0.05 && chs <= 0) lower += 0.35;
+    if (focused && c.src === "pop" && kw <= 0.05 && chs <= 0) return;
+    var topic = c.tag ? c.tag.toLowerCase() : null;
+    if (!topic) { var bw = null, bs = 0.5; toks.concat(ws).forEach(function (w) { if ((kwm[w] || 0) > bs) { bs = kwm[w]; bw = w; } }); topic = bw; }
+    topicOf[v.id] = topic;
+    var fresh = v.publishedAt > 0 && nowSec() - v.publishedAt < 3 * 86400;
+    var s = chs * 0.5 + 0.6 * kw + 0.3 * clamp(ctx, -2, 3) + (bonus[c.src] || 0) + 0.1 * Math.log10(1 + (v.views || 0)) / 7 + (fresh ? 0.25 : 0) + gauss() * 0.2 - lower;
+    var old = best[v.id];
+    best[v.id] = !old ? [s, c] : [Math.max(old[0], s) + 0.15, s > old[0] ? c : old[1]];
+  });
+  var ranked = Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return b[0] - a[0]; });
+  var explore = shuffled(ranked.filter(function (x) { return x[1].src === "pop" || x[1].src === "kw"; }).map(function (x) { return x[1]; }));
+  var out = [], perCh = {}, ids = {}, words = [], perTopic = {};
+  var perChMax = shorts ? 2 : 3;
+  function wordsOf(title) { var o = {}; rLetterRuns((title || "").toLowerCase()).forEach(function (w) { if (w.length >= 2) o[w] = 1; }); return Object.keys(o); }
+  function alike(a, b) {
+    if (a.length < 3 || b.length < 3) return false;
+    var both = a.filter(function (x) { return b.indexOf(x) >= 0; }).length;
+    return both / (a.length + b.length - both) >= 0.6;
+  }
+  function take(c) {
+    var v = c.v;
+    if (ids[v.id] || ((perCh[v.channelId] || 0) >= perChMax && v.channelId)) return false;
+    if ((ch[v.channelId] || 0) <= -3) return false;
+    var w = wordsOf(v.title);
+    if (words.some(function (x) { return alike(x, w); })) return false;
+    var topic = topicOf[v.id];
+    if (!focused && topic && out.length < 20 && (perTopic[topic] || 0) >= 3) return false;
+    if (topic) perTopic[topic] = (perTopic[topic] || 0) + 1;
+    words.push(w); out.push(v); ids[v.id] = 1;
+    perCh[v.channelId] = (perCh[v.channelId] || 0) + 1;
+    return true;
+  }
+  for (var i = 0; i < ranked.length; i++) {
+    if (out.length >= n) break;
+    if (!focused && out.length % 5 === 4) {
+      while (explore.length) if (take(explore.pop())) break;
+      if (out.length >= n) break;
+    }
+    take(ranked[i][1]);
+  }
+  return out;
+}
+
+function recSourceOf(id) { var s = recSources[id]; return s ? { why: s[0], channelId: s[1] || null } : null; }
+/** another person, or a reset: what was shown to the last one, and why, doesn't count */
+function recStartOver() { recRun++; recPools = {}; recImpressions = {}; recSources = {}; feedRun++; feedUpdated = 0; feedCache = {}; liveState = {}; return true; }
+function recClear() { recPools = {}; return true; }
+function feedStartOver() { feedRun++; feedUpdated = 0; return true; }
+
 var OPS = {
   ping: function () { return true; },
   chat: chat,
@@ -1744,6 +2197,9 @@ var OPS = {
   musicSearch: musicSearch, musicRadio: musicRadio, musicMix: musicMix, songsFor: songsFor, musicVideoOf: musicVideoOf,
   album: album, artist: artist, lyrics: lyrics, sponsor: sponsor, dearrow: dearrow, dislikes: dislikes,
   storyboard: storyboard, captionText: captionText,
+  learn: recLearn, searched: recSearched, rememberRelated: recRemember, notInterested: recNotInterested, setTopics: recSetTopics,
+  needsTopics: recNeedsTopics, home: recHome, discover: recDiscover, shortsFeed: recShorts, subsFeed: subsFeed, subsCached: subsCached,
+  sourceOf: recSourceOf, recStartOver: recStartOver, recClear: recClear, feedStartOver: feedStartOver,
 };
 
 // for the PC test (tools: node engine-test.mjs); ignored in the app
