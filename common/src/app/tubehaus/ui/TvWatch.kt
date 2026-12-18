@@ -411,6 +411,7 @@ fun TvWatch(app: AppState) {
                 Text(msg, color = Color.White, fontSize = 18.sp, lineHeight = 26.sp)
                 Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     TvPill(tr("Try again"), false, Modifier.focusRequester(retryFocus)) { pb.retry() }
+                    if (app.store.settings.value.playMethod.isNotEmpty()) TvPill(tr("Playback method") + ": " + tr("Auto"), false) { pb.playWith("") }
                     TvPill(tr("Back"), false) { app.back() }
                 }
             }

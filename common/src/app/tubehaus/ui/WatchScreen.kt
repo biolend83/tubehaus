@@ -380,6 +380,10 @@ internal fun PlayerBox(
                 if (pb.errorAge) Button(onClick = { app.platform.openExternal("https://www.youtube.com/watch?v=" + (v?.id ?: "")) },
                     modifier = Modifier.padding(top = 12.dp)) { Text(tr("Open on YouTube")) }
                 else Button(onClick = { pb.retry() }, modifier = Modifier.padding(top = 12.dp)) { Text(tr("Try again")) }
+                // a playback method picked by hand that fails here: no controls to change it back from, so here too (#563)
+                if (app.store.settings.value.playMethod.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { pb.playWith("") }) {
+                    Text(tr("Playback method") + ": " + tr("Auto"), color = Color.White)
+                }
                 // a VPN YouTube walls off: leave TubeHaus out of it (most VPN apps can), or play through your own server
                 if (pb.errorWall) {
                     Text(tr("Most VPN apps can leave chosen apps out (split tunnelling): leave TubeHaus out and it plays while the VPN stays on. With your own TubeHaus server connected, it plays through the server instead."),

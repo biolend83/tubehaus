@@ -292,6 +292,8 @@ class Store(dir: Path) {
             for (s in swaps) { begun += s; s.take() }
             people.update { it.copy(current = id, switching = null) }
             people.saveNow()
+            // incognito was the last person's choice, not the next one's (#524)
+            incognito.value = false
         } catch (e: Exception) {
             people.update { it.copy(current = cur, switching = id) }
             // the last one first: on a full disk it makes the room the others need
