@@ -99,12 +99,14 @@ enum People {
         guard id != current else { return }
         PlayerModel.shared.close()
         MusicPlayer.shared.stop()
+        ShortsModel.shared.reset()
         var l = list
         l.current = id
         list = l
         Library.shared.switchTo(id)
         Server.shared.reload()
         Recommender.shared.clearCache()
+        SubFeed.shared.reset()
         Nav.shared.go(.home)
         Task { await Server.shared.sync() }
     }
