@@ -87,7 +87,9 @@ private val ROW_TABS = setOf("playlists", "courses", "releases", "podcasts", "se
 @Composable
 fun ChannelScreen(app: AppState, id: String, name: String) {
     if (!app.kidsAllow(id)) { KidsBlocked(app); return }
-    var head by remember { mutableStateOf<ChannelPage?>(null) }
+    // kept with the tabs' lists: Back to a list that was kept asks for nothing, and the header comes with what is asked for
+    val keptHead = "head" to Triple(id, null, null)
+    var head by remember { mutableStateOf(app.keptPages[keptHead] as? ChannelPage) }
     // the open tab's params; null is the channel's first tab (Home)
     var tab by remember { mutableStateOf(app.channelTabs[id]) }
     var searching by remember { mutableStateOf(false) }
@@ -109,7 +111,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     }
     suspend fun load(): ChannelPage {
         val c = YouTube.channel(id, tab)
-        if (head == null || tab == null) head = c
+        if (head == null || tab == null) { head = c; app.keptPages[keptHead] = c }
         return c
     }
     val header: @Composable () -> Unit = {
@@ -145,6 +147,8 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
             }, { YouTube.browseMore(it) })
+            // the list was kept, the header dropped since: asked for again
+            LaunchedEffect(pager) { if (head == null && pager.started) runCatching { load() } }
             // a Short opened here goes on with this channel's next Shorts
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
