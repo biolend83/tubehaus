@@ -14,7 +14,7 @@
 // collects those with __drain(), answers each with __reply(rid, json), and reads the outcome
 // with __take(id).
 
-var ENGINE_VERSION = 13;
+var ENGINE_VERSION = 14;
 
 // ------------------------------------------------------------------------------ host bridge
 var ENV = { hl: "en", gl: "US", players: null };
@@ -418,7 +418,7 @@ function players() { return ENV.players && ENV.players.length ? ENV.players : DE
 function headers(c, visitor) {
   var h = {
     "User-Agent": c.userAgent, "X-YouTube-Client-Name": String(c.id), "X-YouTube-Client-Version": c.version,
-    "X-Goog-Api-Format-Version": "1", "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/",
+    "X-Goog-Api-Format-Version": "1", "Origin": "https://" + (c.host || "www.youtube.com"), "Referer": "https://" + (c.host || "www.youtube.com") + "/",
     "Accept-Language": ENV.hl, "Content-Type": "application/json",
   };
   if (visitor) h["X-Goog-Visitor-Id"] = visitor;
@@ -439,7 +439,7 @@ async function call(endpoint, body, c) {
   var payload = { context: context(c, visitor) };
   for (var k in body) if (body[k] !== null && body[k] !== undefined) payload[k] = body[k];
   var r = await host({
-    kind: "http", method: "POST", url: "https://www.youtube.com/youtubei/v1/" + endpoint + "?prettyPrint=false",
+    kind: "http", method: "POST", url: "https://" + (c.host || "www.youtube.com") + "/youtubei/v1/" + endpoint + "?prettyPrint=false",
     headers: headers(c, visitor), body: JSON.stringify(payload),
   });
   if (r.error) throw ytError("No connection to YouTube", "NETWORK");
@@ -447,8 +447,8 @@ async function call(endpoint, body, c) {
   return JSON.parse(r.body);
 }
 
-async function get(url) {
-  var r = await host({ kind: "http", method: "GET", url: url, headers: {} });
+async function get(url, headers) {
+  var r = await host({ kind: "http", method: "GET", url: url, headers: headers || {} });
   if (r.error) throw ytError("No connection", "NETWORK");
   if (r.status < 200 || r.status > 299) throw ytError("HTTP " + r.status, "NETWORK", r.status);
   return r.body;
@@ -1190,12 +1190,513 @@ async function rss(channelId) {
   return out;
 }
 
+// ------------------------------------------------------------------------------ YouTube Music
+// Music.kt, line for line: without an account and without Premium. Albums and artists from
+// music.youtube.com, songs from the matching albums and YouTube's search, the radio from YouTube's
+// watch page (YouTube keeps Music's own song lists for Premium in some countries, Korea among them).
+
+var MUSIC = {
+  name: "WEB_REMIX", version: "1.20261104.00.00", id: 67, host: "music.youtube.com",
+  userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+  extra: {},
+};
+var MUSIC_ANDROID = {
+  name: "ANDROID_MUSIC", version: "7.21.50", id: 21, host: "music.youtube.com",
+  userAgent: "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14) gzip",
+  extra: { osName: "Android", osVersion: "14", androidSdkVersion: 34 },
+};
+var M_ARTISTS = "EgWKAQIgAWoQEBAQBRAJEAoQBBAVEA4QEQ%3D%3D";
+var M_ALBUMS = "EgWKAQIYAWoQEBAQBRAJEAoQBBAVEA4QEQ%3D%3D";
+var M_KEEP = /live|cover|remix|acoustic|\bver\b|ver\.|version|perform|stage|practice|dance|sped|slowed|\binst|karaoke|piano|concert|fancam|teaser|relay|mashup|nightcore|medley|full album|playlist|커버|라이브|무대|직캠|교차|리믹스|연습/i;
+var M_BRACKETS = /\(.*?\)|\[.*?\]|（.*?）|【.*?】/g;
+var M_WORDS = /official|music video|m\/?v|lyrics?( video)?|audio|visualizer|performance video|live clip/gi;
+var M_IN_PARENS = /[(（]([^()（）]+)[)）]/g;
+
+function song(o) {
+  var id = o.id;
+  return {
+    id: id, title: o.title || "", artist: o.artist || "", artistId: o.artistId || "", album: o.album || "",
+    albumId: o.albumId || "", lengthSec: o.lengthSec || 0, art: o.art || ("https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"),
+  };
+}
+function songOfVideo(v) { return song({ id: v.id, title: v.title, artist: v.author, artistId: v.channelId, lengthSec: v.lengthSec }); }
+
+/** letters and digits only, lower case, without what's in brackets */
+function mnorm(s, keepBrackets) {
+  var t = keepBrackets ? s : s.replace(M_BRACKETS, " ");
+  return t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+function inParens(s) { var out = [], m; M_IN_PARENS.lastIndex = 0; while ((m = M_IN_PARENS.exec(s))) out.push(m[1]); return out; }
+
+/** [titles, artists] a video's title stands for: "[MV] IU(아이유) _ Blueming(블루밍)" */
+function mparts(title, channel) {
+  var t = title.replace(/\[.*?\]|【.*?】/g, " ").trim();
+  var ch = channel;
+  [" - Topic", "VEVO", " Official"].forEach(function (x) { if (ch.endsWith(x)) ch = ch.slice(0, -x.length); });
+  var arts = [ch];
+  var q = /['‘"“](.+?)['’"”]/.exec(t);
+  if (q) {
+    var before = t.substring(0, q.index).trim();
+    if (before) arts.push(before);
+    t = q[1];
+  } else {
+    var m = /^(.+?)\s+[-_–]\s+(.+)$/.exec(t);
+    if (m) { arts.push(m[1]); t = m[2]; }
+  }
+  t = t.replace(M_WORDS, " ");
+  return [[t.replace(M_BRACKETS, " ")].concat(inParens(t)), arts];
+}
+
+function msquare(u) { return u.replace(/=w\d+-h\d+/, "=w544-h544"); }
+
+function mkind(b) {
+  switch (str(at(b, "browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType"))) {
+    case "MUSIC_PAGE_TYPE_ARTIST": case "MUSIC_PAGE_TYPE_USER_CHANNEL": return "artist";
+    case "MUSIC_PAGE_TYPE_ALBUM": case "MUSIC_PAGE_TYPE_AUDIOBOOK": return "album";
+    case "MUSIC_PAGE_TYPE_PLAYLIST": return "playlist";
+    default: return "other";
+  }
+}
+
+/** search results: each row an artist, an album, a playlist... */
+function mcards(d) {
+  return findAll(d, "musicResponsiveListItemRenderer").map(function (r) {
+    var b = at(r, "navigationEndpoint.browseEndpoint");
+    var id = b && str(at(b, "browseId"));
+    if (!id) return null;
+    var cols = arr(at(r, "flexColumns")).map(function (c) { return text(at(c, "musicResponsiveListItemFlexColumnRenderer.text")) || ""; });
+    return { id: id, title: cols[0] || "", subtitle: cols[1] || "", art: msquare(bestImage(at(r, "thumbnail"))), kind: mkind(b) };
+  }).filter(Boolean);
+}
+
+function mtwoRow(t) {
+  var b = at(t, "navigationEndpoint.browseEndpoint");
+  var id = b && str(at(b, "browseId"));
+  if (!id) return null;
+  return { id: id, title: text(at(t, "title")) || "", subtitle: text(at(t, "subtitle")) || "", art: msquare(bestImage(at(t, "thumbnailRenderer"))), kind: mkind(b) };
+}
+
+/** a song in a list (an album's tracks, an artist's top songs) */
+function mrow(r) {
+  var id = str(at(r, "playlistItemData.videoId")) || str(at(findFirst(r, "watchEndpoint"), "videoId"));
+  if (!id) return null;
+  var cols = arr(at(r, "flexColumns")).map(function (c) { return at(c, "musicResponsiveListItemFlexColumnRenderer.text"); });
+  var title = text(cols[0]);
+  if (!title) return null;
+  var by = arr(at(cols[1], "runs"));
+  var artistRuns = by.filter(function (x) { var i = str(at(x, "navigationEndpoint.browseEndpoint.browseId")); return !!i && i.indexOf("UC") === 0; });
+  var artist = artistRuns.map(function (x) { return str(at(x, "text")) || ""; }).join(", ");
+  if (!artist) {
+    var f = by.length ? str(at(by[0], "text")) : null;
+    artist = f && f.trim() && f.indexOf(":") < 0 ? f : "";
+  }
+  var len = null;
+  arr(at(r, "fixedColumns")).some(function (c) { len = text(at(c, "musicResponsiveListItemFixedColumnRenderer.text")); return !!len; });
+  var art = msquare(bestImage(at(r, "thumbnail")));
+  return {
+    id: id, title: title, artist: artist,
+    artistId: artistRuns.length ? str(at(artistRuns[0], "navigationEndpoint.browseEndpoint.browseId")) : "",
+    album: "", albumId: "", lengthSec: secondsOf(len), art: art.indexOf("googleusercontent") >= 0 ? art : "",
+  };
+}
+
+async function musicAlbumRaw(browseId) {
+  var d = await call("browse", { browseId: browseId }, MUSIC);
+  var h = findFirst(d, "musicResponsiveHeaderRenderer") || findFirst(d, "musicDetailHeaderRenderer");
+  var strap = arr(at(h, "straplineTextOne.runs"));
+  var artist = strap.map(function (x) { return str(at(x, "text")) || ""; }).join("");
+  var artistId = "";
+  strap.some(function (x) { artistId = str(at(x, "navigationEndpoint.browseEndpoint.browseId")) || ""; return !!artistId; });
+  var art = msquare(bestImage(at(h, "thumbnail")));
+  var title = text(at(h, "title")) || "";
+  var songs = findAll(d, "musicResponsiveListItemRenderer").map(mrow).filter(Boolean).map(function (s) {
+    s.artist = s.artist || artist; s.artistId = s.artistId || artistId; s.album = title; s.albumId = browseId; s.art = art;
+    return s;
+  });
+  return { title: title, subtitle: text(at(h, "subtitle")) || "", info: text(at(h, "secondSubtitle")) || "", artist: artist, artistId: artistId, art: art, songs: songs };
+}
+
+async function album(browseId) {
+  var p = await musicAlbumRaw(browseId);
+  p.songs = p.songs.map(song);
+  return p;
+}
+
+async function artist(browseId) {
+  var d = await call("browse", { browseId: browseId }, MUSIC);
+  var hd = at(d, "header");
+  var h = hd ? (findFirst(hd, "musicImmersiveHeaderRenderer") || findFirst(hd, "musicVisualHeaderRenderer")) : null;
+  var name = text(at(h, "title")) || "";
+  var shelves = findAll(d, "musicCarouselShelfRenderer").map(function (s) {
+    var t = text(at(s, "header.musicCarouselShelfBasicHeaderRenderer.title"));
+    if (!t) return null;
+    var items = arr(at(s, "contents")).map(function (c) { var x = at(c, "musicTwoRowItemRenderer"); return x ? mtwoRow(x) : null; }).filter(Boolean);
+    return items.length ? { title: t, cards: items } : null;
+  }).filter(Boolean);
+  var songs = [];
+  findAll(d, "musicShelfRenderer").forEach(function (sh) {
+    findAll(sh, "musicResponsiveListItemRenderer").forEach(function (r) { var s = mrow(r); if (s) { s.artist = s.artist || name; songs.push(song(s)); } });
+  });
+  var desc = findFirst(d, "musicDescriptionShelfRenderer");
+  return {
+    name: name,
+    audience: text(at(h, "monthlyListenerCount")) || text(at(h, "subscriptionButton.subscribeButtonRenderer.subscriberCountText")) || "",
+    art: bestImage(at(h, "thumbnail")),
+    about: text(at(desc, "description")) || text(at(h, "description")) || "",
+    shuffleId: at(h, "playButton") ? str(findFirst(at(h, "playButton"), "playlistId")) : null,
+    radioId: at(h, "startRadioButton") ? str(findFirst(at(h, "startRadioButton"), "playlistId")) : null,
+    songs: songs,
+    shelves: shelves,
+  };
+}
+
+/** YouTube's videos for [q] that look like songs: not live, not Shorts, a song's length */
+async function songsForRaw(q) {
+  var r = await search(q, "EgIQAQ%3D%3D");
+  return r.items.filter(function (v) {
+    return v.type === "video" && !v.live && !v.short && !v.members && (v.lengthSec === 0 || (v.lengthSec >= 60 && v.lengthSec <= 900));
+  }).map(function (v) { return { id: v.id, title: v.title, artist: v.author, artistId: v.channelId, album: "", albumId: "", lengthSec: v.lengthSec, art: "" }; });
+}
+async function songsFor(q) { return (await songsForRaw(q)).map(song); }
+
+async function musicCards(q, params) {
+  try { return mcards(await call("search", { query: q, params: decodeURIComponent(params) }, MUSIC)); } catch (e) { return []; }
+}
+
+/** three requests at once: artists and albums from YouTube Music, songs from YouTube */
+async function musicSearch(q) {
+  var all = await Promise.all([musicCards(q, M_ARTISTS), musicCards(q, M_ALBUMS), songsForRaw(q).catch(function () { return []; })]);
+  var ar = all[0].filter(function (c) { return c.kind === "artist"; }).slice(0, 6);
+  var al = all[1].filter(function (c) { return c.kind === "album"; }).slice(0, 12);
+  var vs = all[2];
+  var list;
+  try { list = await albumSongsFirst(q, ar, al, vs); } catch (e) { list = vs; }
+  return { artists: ar, albums: al, songs: list.map(song) };
+}
+
+/**
+ * Songs as they are on their albums first (the plain recording), then the videos that aren't just another
+ * upload of one of them, other versions (live, covers) last. YouTube's video search alone is mostly music videos.
+ */
+async function albumSongsFirst(q, artists, albums, videos) {
+  var nq = mnorm(q);
+  var want = {}; want[nq] = 1;
+  var by = {};
+  var tops = videos.slice(0, 6).filter(function (v) { return !M_KEEP.test(v.title); });
+  tops.forEach(function (v) {
+    var p = mparts(v.title, v.artist);
+    p[0].forEach(function (t) { want[mnorm(t)] = 1; });
+    var names = p[1].concat(inParens(v.title + " " + v.artist));
+    names.concat([].concat.apply([], names.map(function (n) { return n.split(" "); }))).forEach(function (n) { by[mnorm(n)] = 1; });
+  });
+  Object.keys(want).forEach(function (k) { if (k.length < 2) delete want[k]; });
+  Object.keys(by).forEach(function (k) { if (k.length < 2) delete by[k]; });
+  var byList = Object.keys(by);
+  function ours(a) {
+    var ps = a.subtitle.split("•").map(function (x) { return x.trim(); });
+    var mid = ps.length > 2 ? ps.slice(1, ps.length - 1) : ps;
+    return mid.some(function (p) {
+      var x = mnorm(p);
+      return x !== "" && (nq.indexOf(x) >= 0 || byList.some(function (y) { return x === y || (Math.min(x.length, y.length) >= 4 && (y.indexOf(x) >= 0 || x.indexOf(y) >= 0)); }));
+    });
+  }
+  async function songsOf(a) { try { return (await musicAlbumRaw(a.id)).songs; } catch (e) { return []; } }
+  var opened = await Promise.all(albums.filter(ours).slice(0, 3).map(songsOf));
+  var found = [], seen = {};
+  function names(t) { return [mnorm(t)].concat(inParens(t).map(function (x) { return mnorm(x); })).filter(function (n) { return n.length >= 2; }); }
+  var versionWanted = M_KEEP.test(q);
+  function take(s) {
+    var ns = names(s.title);
+    if (!ns.length || ns.some(function (n) { return seen[n]; }) || (!versionWanted && M_KEEP.test(s.title)) || (ns.indexOf(nq) < 0 && ns.indexOf(mnorm(s.artist)) >= 0)) return;
+    ns.forEach(function (n) { seen[n] = 1; });
+    found.push(s);
+  }
+  opened.forEach(function (l) { l.forEach(function (s) { if (names(s.title).some(function (n) { return want[n]; })) take(s); }); });
+  opened.forEach(function (l) { l.forEach(function (s) { if (names(s.title).some(function (n) { return n.length >= 3 && nq.indexOf(n) >= 0; })) take(s); }); });
+  if (!found.length) {
+    for (var i = 0; i < Math.min(2, tops.length) && !found.length; i++) {
+      var p = mparts(tops[i].title, tops[i].artist);
+      var more = (await musicCards(p[0][0].trim() + " " + p[1][p[1].length - 1].trim(), M_ALBUMS))
+        .filter(function (c) { return c.kind === "album" && ours(c); }).slice(0, 3);
+      var lists = await Promise.all(more.map(songsOf));
+      lists.forEach(function (l) { l.forEach(function (s) { if (names(s.title).some(function (n) { return want[n]; })) take(s); }); });
+    }
+  }
+  if (!found.length && artists.some(function (a) { return mnorm(a.title) === nq; })) opened.forEach(function (l) { l.slice(0, 4).forEach(take); });
+  if (!found.length) return videos;
+  var seenKeys = Object.keys(seen);
+  function same(v) { var f = mnorm(v.title, true); return seenKeys.some(function (k) { return k.length >= 3 && f.indexOf(k) >= 0; }); }
+  return found
+    .concat(videos.filter(function (v) { return !same(v) && !M_KEEP.test(v.title); }))
+    .concat(videos.filter(function (v) { return M_KEEP.test(v.title); }));
+}
+
+/** the music video paired with a song (YouTube Music's Song/Video switch); null when none */
+async function musicVideoOf(videoId) {
+  var d = await call("next", { videoId: videoId, isAudioOnly: true }, MUSIC);
+  var c = findFirst(d, "counterpart");
+  var other = c ? str(findFirst(c, "videoId")) : null;
+  return other && other !== videoId ? other : null;
+}
+
+/** a YouTube mix or playlist as songs */
+async function musicMix(playlistId, videoId) {
+  var d = await call("next", { playlistId: playlistId, videoId: videoId || null });
+  var list = at(d, "contents.twoColumnWatchNextResults.playlist.playlist.contents");
+  return parseItems(list).filter(function (v) { return v.type === "video" && !v.live; }).map(songOfVideo);
+}
+
+/** the radio of a song: about 25 songs like it, the song itself first */
+async function musicRadio(videoId) { return musicMix("RDAMVM" + videoId, videoId); }
+
+// ------------------------------------------------------------------------------ lyrics
+// Lyrics.kt: YouTube Music's own first (timed where it has the times), else LRCLIB (lrclib.net).
+var lyricsCache = {};
+var lyricsMissing = {};
+var LRCLIB_HEADERS = { "User-Agent": "TubeHaus (https://github.com/biolend83/tubehaus)" };
+
+async function lyrics(s) {
+  if (lyricsCache[s.id]) return lyricsCache[s.id];
+  if (lyricsMissing[s.id]) return null;
+  var yt = await lyricsYouTube(s.id);
+  if (yt && yt.synced) return (lyricsCache[s.id] = yt);
+  var l = await lrclib(s);
+  if (l && (l.synced || !yt)) return (lyricsCache[s.id] = l);
+  if (yt) return (lyricsCache[s.id] = yt);
+  return null;
+}
+
+async function lyricsYouTube(videoId) {
+  try {
+    var next = await call("next", { videoId: videoId }, MUSIC);
+    var tab = findAll(next, "browseEndpoint").filter(function (b) { var i = str(at(b, "browseId")); return !!i && i.indexOf("MPLY") === 0; })[0];
+    if (!tab) return null;
+    var body = { browseId: str(at(tab, "browseId")), params: str(at(tab, "params")) };
+    var data = findAll(await call("browse", body, MUSIC_ANDROID), "timedLyricsData")[0];
+    var timed = arr(data).map(function (l) {
+      var ms = num(at(l, "cueRange.startTimeMilliseconds"));
+      return ms === null ? null : { ms: ms, text: (str(at(l, "lyricLine")) || "").trim() };
+    }).filter(Boolean);
+    if (timed.filter(function (l) { return /[^♪\s]/.test(l.text); }).length >= 2) return { lines: timed, synced: true, youTube: true };
+    var shelf = findAll(await call("browse", body, MUSIC), "musicDescriptionShelfRenderer")[0];
+    var plain = arr(at(shelf, "description.runs")).map(function (r) { return str(at(r, "text")) || ""; }).join("");
+    if (!plain.trim()) return null;
+    return { lines: plain.split("\n").map(function (t) { return { ms: 0, text: t.trim() }; }), synced: false, youTube: true };
+  } catch (e) { return null; }
+}
+
+async function lrclib(s) {
+  var failed = false;
+  var qs = lyricQueries(s.title, s.artist).slice(0, 3);
+  for (var i = 0; i < qs.length; i++) {
+    var list;
+    try { list = arr(JSON.parse(await get("https://lrclib.net/api/search?q=" + encodeURIComponent(qs[i]), LRCLIB_HEADERS))); }
+    catch (e) { failed = true; break; }
+    var exact = lyricChoose(list, s.lengthSec || 0);
+    var pick = exact || lyricLoose(list, qs[i]);
+    if (!pick) continue;
+    var synced = exact ? str(at(pick, "syncedLyrics")) : null;
+    var found = synced && synced.trim() ? { lines: lrc(synced), synced: true, youTube: false }
+      : { lines: (str(at(pick, "plainLyrics")) || "").split("\n").map(function (t) { return { ms: 0, text: t.trim() }; }), synced: false, youTube: false };
+    if (!found.lines.some(function (l) { return l.text; })) continue;
+    return found;
+  }
+  if (!failed) lyricsMissing[s.id] = true;
+  return null;
+}
+
+function lyricChoose(list, len) {
+  var fits = list.filter(function (r) {
+    if (bool(at(r, "instrumental"))) return false;
+    var d = num(at(r, "duration"));
+    if (d === null) return len === 0;
+    return len === 0 || Math.abs(d - len) <= 5;
+  });
+  return fits.filter(function (r) { var x = str(at(r, "syncedLyrics")); return x && x.trim(); })[0]
+    || fits.filter(function (r) { var x = str(at(r, "plainLyrics")); return x && x.trim(); })[0] || null;
+}
+
+function lyricLoose(list, q) {
+  var query = q.toLowerCase();
+  return list.filter(function (r) {
+    var name = lclean(str(at(r, "trackName")) || "").toLowerCase();
+    var p = str(at(r, "plainLyrics"));
+    return !bool(at(r, "instrumental")) && name.length >= 3 && query.indexOf(name) >= 0 && p && p.trim();
+  })[0] || null;
+}
+
+function lclean(s) { return s.replace(/["'“”‘’|]/g, " ").replace(/\s+/g, " ").trim(); }
+
+/** what to search LRCLIB for: the plain title and artist out of a YouTube title and channel */
+function lyricQueries(title, channel) {
+  var t = title.replace(/[\[【].*?[\]】]/g, " ");
+  var artistFromTitle = null;
+  var m = /^(.*?)(?:^|\s)['‘"“](.+?)['’"”](?=\s|$)(.*)$/.exec(t.trim());
+  if (m) { if (m[1].trim()) artistFromTitle = m[1].trim(); t = m[2] + " " + m[3]; }
+  if (artistFromTitle === null) {
+    var d = /^(.+?)\s+[-_–]\s+(.+)$/.exec(t.trim());
+    if (d) { artistFromTitle = d[1].trim(); t = d[2]; }
+  }
+  t = t.replace(/\b(official|music video|m\/?v|lyrics?( video)?|audio|visualizer|performance video|live clip)\b/gi, " ");
+  var main = lclean(t.replace(/\(.*?\)+|（.*?）/g, " "));
+  var inner = null, im, re = /\(([^()]+)\)/g;
+  while ((im = re.exec(t))) { var c = lclean(im[1]); if (c && !/^(feat|ft|prod|with|from|ost)\b/i.test(c)) { inner = c; break; } }
+  var ch = channel.endsWith(" - Topic") ? channel.slice(0, -8) : channel;
+  ch = ch.replace(/vevo|official|\bchannel\b/gi, " ");
+  var chMain = lclean(ch.replace(/[\[(（].*?[\])）]/g, " "));
+  var cm = /[\[(（]([^\])）]+)[\])）]/.exec(ch);
+  var chInner = cm ? lclean(cm[1]) : null;
+  var artists = [artistFromTitle ? lclean(artistFromTitle.replace(/\(.*?\)/g, " ")) : null, chInner, chMain]
+    .filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  var titles = [main || null, inner].filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  var out = [];
+  artists.slice(0, 2).forEach(function (a) { titles.forEach(function (x) { out.push(x + " " + a); }); });
+  if (titles.length) out.push(titles[0]);
+  return out.filter(function (x, i, a) { return a.indexOf(x) === i; });
+}
+
+/** "[01:02.34] words" (a line may carry several times) */
+function lrc(textIn) {
+  var out = [];
+  textIn.split("\n").forEach(function (l) {
+    var re = /\[(\d+):(\d+(?:\.\d+)?)\]/g, m, times = [], last = 0;
+    while ((m = re.exec(l))) { times.push(m); last = m.index + m[0].length; }
+    if (!times.length) return;
+    var words = l.substring(last).trim();
+    times.forEach(function (x) { out.push({ ms: parseInt(x[1], 10) * 60000 + Math.floor(parseFloat(x[2]) * 1000), text: words }); });
+  });
+  return out.sort(function (a, b) { return a.ms - b.ms; });
+}
+
+// ------------------------------------------------------------------------------ the watch page's extras
+// SponsorBlock.kt, DeArrow.kt, Dislikes.kt, Storyboard.kt. SponsorBlock and DeArrow get only the first
+// 4 characters of the video ID's SHA-256: they never learn which video is open.
+
+var SB_CATS = ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "music_offtopic", "filler"];
+
+async function sponsor(id, auto) {
+  auto = arr(auto);
+  var cats = SB_CATS.filter(function (c) { return c !== "filler" || auto.indexOf(c) >= 0; }).concat(["poi_highlight"]);
+  var q = "%5B" + cats.map(function (c) { return "%22" + c + "%22"; }).join("%2C") + "%5D";
+  var body;
+  try { body = await get("https://sponsor.ajay.app/api/skipSegments/" + sha256Prefix(id) + "?categories=" + q + "&actionTypes=%5B%22skip%22%2C%22poi%22%5D"); }
+  catch (e) { return []; }
+  var hit;
+  try { hit = arr(JSON.parse(body)).filter(function (x) { return str(at(x, "videoID")) === id; })[0]; } catch (e) { return []; }
+  if (!hit) return [];
+  return arr(at(hit, "segments")).map(function (s) {
+    var cat = str(at(s, "category"));
+    if (!cat) return null;
+    var act = str(at(s, "actionType")) || "skip";
+    if (!(act === "skip" || (act === "poi" && cat === "poi_highlight"))) return null;
+    var a = arr(at(s, "segment"));
+    var start = num(a[0]);
+    if (start === null) return null;
+    var end = num(a[1]);
+    if (end === null) end = start;
+    return { uuid: str(at(s, "UUID")) || (cat + start), category: cat, startMs: Math.floor(start * 1000), endMs: Math.floor(end * 1000) };
+  }).filter(Boolean).sort(function (a, b) { return a.startMs - b.startMs; });
+}
+
+var dislikeCache = {};
+async function dislikes(id) {
+  if (dislikeCache[id]) return dislikeCache[id];
+  if (!/^[\w-]{11}$/.test(id)) return null;
+  var d;
+  try { d = JSON.parse(await get("https://returnyoutubedislikeapi.com/votes?videoId=" + id)); } catch (e) { return null; }
+  var dl = num(at(d, "dislikes"));
+  if (dl === null) return null;
+  var v = { likes: num(at(d, "likes")) || 0, dislikes: dl };
+  if (Object.keys(dislikeCache).length < 500) dislikeCache[id] = v;
+  return v;
+}
+
+var brandPrefixes = {};
+async function dearrow(id) {
+  if (!/^[\w-]{11}$/.test(id)) return null;
+  var p = sha256Prefix(id);
+  if (!brandPrefixes[p]) {
+    brandPrefixes[p] = get("https://sponsor.ajay.app/api/branding/" + p).then(JSON.parse).catch(function () { delete brandPrefixes[p]; return null; });
+  }
+  var all = await brandPrefixes[p];
+  if (!all || !isObj(all[id])) return null;
+  var o = all[id];
+  function ok(x) { return bool(at(x, "locked")) || (num(at(x, "votes")) === null ? -1 : num(at(x, "votes"))) >= 0; }
+  var t = arr(o.titles).filter(ok)[0];
+  var th = arr(o.thumbnails).filter(ok)[0];
+  var title = t && !bool(at(t, "original")) ? (str(at(t, "title")) || "").replace(/(^|\s)>(?=\S)/g, "$1").trim() : "";
+  var time = th && !bool(at(th, "original")) ? num(at(th, "timestamp")) : null;
+  if (time !== null && time < 0) time = null;
+  return title || time !== null ? { title: title, timeSec: time } : null;
+}
+
+/** one picture of the seek bar's storyboard at [ms]: the sheet it is on, its column and row there */
+function storyboard(spec, ms, dur) {
+  if (!spec) return null;
+  var parts = String(spec).split("|");
+  if (parts.length < 2) return null;
+  var level = parts.length - 2;
+  var f = parts[parts.length - 1].split("#");
+  if (f.length < 8) return null;
+  var w = parseInt(f[0], 10), h = parseInt(f[1], 10), count = parseInt(f[2], 10), cols = parseInt(f[3], 10), rows = parseInt(f[4], 10), interval = parseInt(f[5], 10);
+  if ([w, h, count, cols, rows, interval].some(isNaN)) return null;
+  ms = Number(ms) || 0; dur = Number(dur) || 0;
+  var i = interval > 0 ? Math.floor(ms / interval) : dur > 0 ? Math.floor(ms * count / dur) : 0;
+  i = Math.max(0, Math.min(i, Math.max(0, count - 1)));
+  var per = cols * rows;
+  var sheet = Math.floor(i / per), atn = i % per;
+  var url = parts[0].replace("$L", String(level)).replace("$N", f[6].replace("$M", String(sheet))) + "&sigh=" + f[7];
+  return { url: url, col: atn % cols, row: Math.floor(atn / cols), w: w, h: h, cols: cols, rows: rows };
+}
+
+/** a caption track's text (the app reads the VTT itself) */
+async function captionText(url) { return await get(url); }
+
+/** SHA-256 of [s] (UTF-8), the first 2 bytes as 4 hex digits */
+function sha256Prefix(s) {
+  var bytes = unescape(encodeURIComponent(s)).split("").map(function (c) { return c.charCodeAt(0); });
+  var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  var l = bytes.length;
+  bytes.push(0x80);
+  while ((bytes.length % 64) !== 56) bytes.push(0);
+  var bits = l * 8;
+  for (var b = 7; b >= 0; b--) bytes.push(b >= 4 ? 0 : (bits >>> (8 * b)) & 255);
+  function rr(x, n) { return (x >>> n) | (x << (32 - n)); }
+  var w = new Array(64);
+  for (var c = 0; c < bytes.length; c += 64) {
+    for (var i = 0; i < 16; i++) w[i] = (bytes[c + 4 * i] << 24) | (bytes[c + 4 * i + 1] << 16) | (bytes[c + 4 * i + 2] << 8) | bytes[c + 4 * i + 3];
+    for (i = 16; i < 64; i++) {
+      var s0 = rr(w[i - 15], 7) ^ rr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      var s1 = rr(w[i - 2], 17) ^ rr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    var a = H[0], bb = H[1], cc = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (i = 0; i < 64; i++) {
+      var t1 = (h + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      var t2 = ((rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) + ((a & bb) ^ (a & cc) ^ (bb & cc))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = cc; cc = bb; bb = a; a = (t1 + t2) | 0;
+    }
+    H[0] = (H[0] + a) | 0; H[1] = (H[1] + bb) | 0; H[2] = (H[2] + cc) | 0; H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+  }
+  return ("0000" + ((H[0] >>> 16) & 0xffff).toString(16)).slice(-4);
+}
+
 var OPS = {
   chat: chat,
   search: search, searchMore: searchMore, suggestions: suggestions, stream: stream, details: details,
   relatedMore: relatedMore, comments: comments, channel: channel, browseMore: browseMore, playlist: playlist,
   resolve: resolve, feed: feed, shortsAfter: shortsAfter,
   shelvesMore: shelvesMore, postsMore: postsMore, channelSearch: channelSearch, channelAbout: channelAbout,
+  musicSearch: musicSearch, musicRadio: musicRadio, musicMix: musicMix, songsFor: songsFor, musicVideoOf: musicVideoOf,
+  album: album, artist: artist, lyrics: lyrics, sponsor: sponsor, dearrow: dearrow, dislikes: dislikes,
+  storyboard: storyboard, captionText: captionText,
 };
 
 // for the PC test (tools: node engine-test.mjs); ignored in the app

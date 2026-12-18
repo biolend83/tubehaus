@@ -90,7 +90,7 @@ fn rand01() -> f64 {
 
 /// any status comes back with its body; Err only when there was no answer at all
 pub fn http(method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<(u16, String), String> {
-    let youtube = url.starts_with("https://www.youtube.com/youtubei/");
+    let youtube = url.starts_with("https://www.youtube.com/youtubei/") || url.starts_with("https://music.youtube.com/youtubei/");
     let mut attempt = 0;
     loop {
         if youtube { cool(); }
@@ -127,24 +127,28 @@ const REROLL_WINDOW: Duration = Duration::from_secs(6 * 3600);
 const WEB_VERSION: &str = "2.20260708.00.00";
 const WEB_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36";
 
+/// the identity carries the region it was made in (#438): another region set, another identity
 struct Visitor {
     value: Option<String>,
+    gl: String,
     rerolls: Vec<Instant>,
 }
 
-static VISITOR: Mutex<Visitor> = Mutex::new(Visitor { value: None, rerolls: Vec::new() });
+static VISITOR: Mutex<Visitor> = Mutex::new(Visitor { value: None, gl: String::new(), rerolls: Vec::new() });
 
 fn now_sec() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 fn visitor_file() -> Option<PathBuf> { dir().map(|d| d.join("engine-visitor.json")) }
 
 pub fn visitor() -> Option<String> {
+    let region = gl();
     let mut v = VISITOR.lock().unwrap();
-    if let Some(x) = &v.value { return Some(x.clone()); }
+    if v.gl == region { if let Some(x) = &v.value { return Some(x.clone()); } }
+    v.gl = region.clone();
     if let Some(saved) = visitor_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
         let at = saved["at"].as_u64().unwrap_or(0);
         if let Some(s) = saved["value"].as_str().filter(|s| !s.is_empty()) {
-            if now_sec().saturating_sub(at) < KEEP_FOR {
+            if now_sec().saturating_sub(at) < KEEP_FOR && saved["gl"].as_str() == Some(region.as_str()) {
                 v.value = Some(s.to_string());
                 return v.value.clone();
             }
@@ -179,7 +183,7 @@ fn fetch_visitor() -> Option<String> {
     let d: Value = serde_json::from_str(&text).ok()?;
     let v = d["responseContext"]["visitorData"].as_str().filter(|s| !s.is_empty())?.to_string();
     if let Some(f) = visitor_file() {
-        let _ = std::fs::write(f, json!({ "value": v, "at": now_sec() }).to_string());
+        let _ = std::fs::write(f, json!({ "value": v, "at": now_sec(), "gl": gl() }).to_string());
     }
     Some(v)
 }

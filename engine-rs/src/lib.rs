@@ -71,6 +71,20 @@ pub fn call(method: &str, a: &Value) -> Result<Value, Failure> {
         "resolve" => js::call("resolve", json!([need("url")?])),
         "feed" => js::call("feed", json!([need("channelId")?])),
         "chat" => js::call("chat", json!([need("token")?, s("replay"), s("offsetMs")])),
+        // ------------------------------------------------------------ music and the watch page's extras
+        "musicSearch" => js::call("musicSearch", json!([need("q")?])),
+        "musicRadio" => js::call("musicRadio", json!([need("id")?])),
+        "musicMix" => js::call("musicMix", json!([need("id")?, s("video")])),
+        "songsFor" => js::call("songsFor", json!([need("q")?])),
+        "musicVideoOf" => js::call("musicVideoOf", json!([need("id")?])),
+        "album" => js::call("album", json!([need("id")?])),
+        "artist" => js::call("artist", json!([need("id")?])),
+        "lyrics" => js::call("lyrics", json!([need("song")?])),
+        "sponsor" => js::call("sponsor", json!([need("id")?, s("auto")])),
+        "dearrow" => js::call("dearrow", json!([need("id")?])),
+        "dislikes" => js::call("dislikes", json!([need("id")?])),
+        "storyboard" => js::call("storyboard", json!([s("spec"), s("ms"), s("dur")])),
+        "captionText" => js::call("captionText", json!([need("url")?])),
         _ => Err(fail(format!("no call \"{method}\" in this engine yet"), "OTHER")),
     }
 }
