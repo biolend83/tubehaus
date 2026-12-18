@@ -341,9 +341,6 @@ fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Bool
     val tick = app.reselect
     val start = remember { tick }
     LaunchedEffect(tick) { if (tick != start) { if (atTop()) again() else toTop() } }
-    val home = app.homeKey
-    val homeStart = remember { home }
-    LaunchedEffect(home) { if (home != homeStart && !atTop()) toTop() }
     // a long way down and turning back up: a round arrow comes down at the top that takes you all the way there
     // (it goes again as you scroll on down, or once you're at the top)
     var upward by remember { mutableStateOf(0f) }
