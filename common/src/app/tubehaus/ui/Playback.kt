@@ -377,7 +377,7 @@ class Playback(private val app: AppState) {
         // the one playing is remembered for Previous (#544): not on the way back, not songs, not the same video again
         val was = video
         if (!goingBack && !asSong && !music && was != null && was.id != v.id) {
-            earlier.addLast(was to player.state.value.positionMs.coerceAtLeast(0))
+            earlier.addLast(Earlier(was, leftAt(was), queue, round, listTitle, loopList, ownQueue))
             while (earlier.size > 30) earlier.removeFirst()
         }
         finishCurrent()
@@ -776,17 +776,34 @@ class Playback(private val app: AppState) {
         if (radio && songs.size - i <= 3) moreRadio()
     }
 
-    /** the videos watched before this one, with where they were left: Previous goes back through them (#544) */
-    private val earlier = ArrayDeque<Pair<Video, Long>>()
+    /** a video watched before this one, as it was left: where in it, and its list with what was still to come */
+    private class Earlier(val video: Video, val atMs: Long, val queue: List<Video>, val round: List<Video>, val title: String, val loop: Boolean, val own: Boolean)
+
+    /** the videos watched before this one: Previous goes back through them (#544) */
+    private val earlier = ArrayDeque<Earlier>()
     private var goingBack = false
+
+    /** where [v] is being left, to come back to: one that has ended, or nearly (as a resume point, Store.position),
+     *  starts over, or Previous would open it at its end and the next one would start again */
+    private fun leftAt(v: Video): Long {
+        val s = player.state.value.takeIf { it.videoId == v.id } ?: return 0
+        return if (s.ended || (s.durationMs > 0 && s.positionMs > s.durationMs - 15_000)) 0 else s.positionMs.coerceAtLeast(0)
+    }
 
     /** Previous's way back: on in Settings, in the video's first seconds, and a video before it */
     private fun backToEarlier(posMs: Long): Boolean {
         if (!store.settings.value.prevVideo || posMs > PREV_VIDEO_MS) return false
-        val (v, at) = earlier.removeLastOrNull() ?: return false
+        val e = earlier.removeLastOrNull() ?: return false
+        // a queue made by hand stays as it is now
+        val mine = ownQueue
         goingBack = true
-        try { open(v, startSec = at / 1000) } finally { goingBack = false }
-        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(v.id)
+        try { open(e.video, startSec = e.atMs / 1000) } finally { goingBack = false }
+        // its playlist comes back as it was, with what was still to come: the video left is the next one again
+        if (!mine) {
+            queue = e.queue.filter { it.id != e.video.id }; ownQueue = e.own && queue.isNotEmpty()
+            round = e.round; listTitle = e.title; loopList = e.loop
+        }
+        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(e.video.id)
         return true
     }
 
