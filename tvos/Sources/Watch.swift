@@ -165,7 +165,7 @@ final class PlayerModel {
         if video?.title.isEmpty == true { video?.title = det.title }
         if video?.author.isEmpty == true { video?.author = det.author }
         if video?.channelId.isEmpty == true { video?.channelId = det.channelId }
-        related.items = det.related.filter { Feed.keep($0) && $0.id != "v" + id }
+        related.items = Feed.unique(det.related.filter { Feed.keep($0) && $0.id != "v" + id })
         related.next = det.relatedNext
     }
 
@@ -984,7 +984,7 @@ struct ChannelView: View {
         do {
             let p = try await YT.channel(id)
             page = p
-            videos.items = p.videos.items.filter(Feed.keep)
+            videos.items = Feed.unique(p.videos.items.filter(Feed.keep))
             videos.next = p.videos.next
             videos.loaded = true
             library.refresh(Channel(id: id, name: p.name, avatar: p.avatar))   // keeps the saved name and picture up to date
@@ -1040,7 +1040,7 @@ struct PlaylistView: View {
         do {
             let p = try await YT.playlist(id)
             page = p
-            videos.items = p.videos.items
+            videos.items = Feed.unique(p.videos.items)
             videos.next = p.videos.next
         } catch {
             self.error = error.localizedDescription
