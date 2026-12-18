@@ -178,10 +178,9 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
                 IconButton(icon: "arrow.left") { Nav.shared.back() }
-                TextField("Search YouTube", text: $query)
+                TextField("Search YouTube", text: $query).fieldText(focus: $fieldFocused)
                     .font(Fonts.bodyLarge)
                     .autocorrectionDisabled()
-                    .focused($fieldFocused)
                     .onSubmit { search(query) }
                 IconButton(icon: "magnifyingglass") { search(query) }
             }
@@ -383,7 +382,7 @@ struct SubscriptionsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 16) {
-                TextField("Search this feed", text: $find)
+                TextField("Search this feed", text: $find).fieldText()
                     .font(Fonts.bodyMedium)
                     .frame(maxWidth: 700)
                 Spacer()
@@ -560,7 +559,7 @@ struct HistoryView: View {
             LazyVStack(alignment: .leading, spacing: 4) {
                 Text("History").font(Fonts.titleLarge).padding(.horizontal, 24)
                 HStack(spacing: 16) {
-                    TextField("Search watch history", text: $find).font(Fonts.bodyMedium).frame(maxWidth: 800)
+                    TextField("Search watch history", text: $find).fieldText().font(Fonts.bodyMedium).frame(maxWidth: 800)
                     Spacer()
                     TextButton("Clear all", color: Theme.error) { confirm = true }.disabled(library.history.isEmpty)
                 }
