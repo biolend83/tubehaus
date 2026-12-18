@@ -2,6 +2,7 @@
 //! thn_init(config, http) once, thn_call(method, json args) → {"ok": value} or {"error", "kind"}, thn_free.
 //! This engine does its own HTTP, so the app's http callback is ignored (and thn_http_done does nothing).
 
+pub mod cache;
 pub mod host;
 pub mod js;
 
@@ -26,8 +27,45 @@ const TAB_VIDEOS: &str = "EgZ2aWRlb3PyBgQKAjoA";
 
 fn fail(message: impl Into<String>, kind: &str) -> Failure { Failure { message: message.into(), kind: kind.into() } }
 
-/// one engine call by the app's name for it, arguments by name (as Api.kt takes them)
+/// one engine call by the app's name for it, arguments by name (as Api.kt takes them). An answer YouTube gave a
+/// moment ago comes back at once, and a call the same as one on its way waits for that one (cache.rs).
 pub fn call(method: &str, a: &Value) -> Result<Value, Failure> {
+    match method {
+        // calls to make now and keep for when the app asks: [{"method", "args"}], answered at once
+        "prefetch" => {
+            for c in a["calls"].as_array().into_iter().flatten().take(12) {
+                let (m, args) = (c["method"].as_str().unwrap_or("").to_string(), c["args"].clone());
+                if cache::ttl(&m).is_some() { std::thread::spawn(move || { let _ = ahead(&m, &args); }); }
+            }
+            Ok(json!(true))
+        }
+        "forget" => { cache::clear(); Ok(json!(true)) }
+        _ => match cache::ttl(method) {
+            Some(ttl) if a["fresh"].as_bool() != Some(true) => {
+                let r = cache::get_or(method, a, ttl, || call_now(method, a));
+                // the next page of a search, ready before the list is scrolled to its end
+                if method == "search" || method == "searchMore" {
+                    if let Some(t) = r.as_ref().ok().and_then(|v| v["next"].as_str()).map(String::from) {
+                        std::thread::spawn(move || { let _ = ahead("searchMore", &json!({ "token": t })); });
+                    }
+                }
+                r
+            }
+            Some(ttl) => { let r = call_now(method, a); cache::put(method, a, ttl, &r); r }
+            None => call_now(method, a),
+        },
+    }
+}
+
+/// a call made before the app asks: kept, and it starts nothing further (one page ahead, not all of them)
+fn ahead(method: &str, a: &Value) -> Result<Value, Failure> {
+    match cache::ttl(method) {
+        Some(ttl) => cache::get_or(method, a, ttl, || call_now(method, a)),
+        None => Ok(Value::Null),
+    }
+}
+
+fn call_now(method: &str, a: &Value) -> Result<Value, Failure> {
     let s = |k: &str| -> Value { a.get(k).cloned().unwrap_or(Value::Null) };
     let need = |k: &str| -> Result<Value, Failure> {
         match a.get(k) {
@@ -40,6 +78,7 @@ pub fn call(method: &str, a: &Value) -> Result<Value, Failure> {
         "open" => {
             let d = need("dir")?;
             host::CONFIG.lock().unwrap().dir = d.as_str().map(PathBuf::from);
+            host::warm();
             Ok(json!(true))
         }
         "setLang" => { host::CONFIG.lock().unwrap().hl = need("lang")?.as_str().unwrap_or("en").to_string(); Ok(json!(true)) }
@@ -101,6 +140,8 @@ pub unsafe extern "C" fn thn_init(config: *const c_char, _http: *const c_void) -
     if let Some(l) = c["lang"].as_str() { cfg.hl = l.to_string(); }
     if let Some(r) = c["region"].as_str() { cfg.gl = r.to_string(); }
     if let Some(d) = c["dir"].as_str() { cfg.dir = Some(PathBuf::from(d)); }
+    drop(cfg);
+    host::warm();
     1
 }
 

@@ -13,6 +13,17 @@ fn main() {
         c.gl = std::env::var("THCORE_GL").unwrap_or_else(|_| "KR".into());
         c.dir = std::env::var_os("THCORE_DIR").map(Into::into);
     }
+    let repeat: usize = std::env::var("THCORE_REPEAT").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    // THCORE_WARM: as the app starts (thn_init): visitor, connection and script ready before the first call
+    if std::env::var_os("THCORE_WARM").is_some() {
+        tubehaus::host::warm();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
+    for i in 1..repeat {
+        let t = std::time::Instant::now();
+        let r = tubehaus::call(&a[1], &args);
+        eprintln!("run {i}: {} in {} ms", if r.is_ok() { "ok" } else { "failed" }, t.elapsed().as_millis());
+    }
     let t = std::time::Instant::now();
     match tubehaus::call(&a[1], &args) {
         Ok(v) => {

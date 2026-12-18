@@ -38,12 +38,40 @@ pub fn answer(req: &Value) -> String {
                 .map(|h| h.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
                 .unwrap_or_default();
             match http(req["method"].as_str().unwrap_or("GET"), req["url"].as_str().unwrap_or(""), &headers, req["body"].as_str()) {
+                Ok((status, body)) if req["parse"].as_bool() == Some(true) && (200..300).contains(&status) => {
+                    match serde_json::from_str::<Value>(&body) {
+                        Ok(mut v) => { prune(&mut v); format!("{{\"status\":{status},\"json\":{}}}", v) }
+                        Err(_) => json!({ "status": status, "body": body }).to_string(),
+                    }
+                }
                 Ok((status, body)) => json!({ "status": status, "body": body }).to_string(),
                 Err(e) => json!({ "error": e }).to_string(),
             }
         }
         k => json!({ "error": format!("unknown request {k}") }).to_string(),
     }
+}
+
+/// what YouTube sends for its own logging and screen readers, which the engine never reads: about a third of a search
+const UNREAD: [&str; 6] = ["clickTrackingParams", "trackingParams", "loggingDirectives", "serviceTrackingParams", "accessibility", "accessibilityData"];
+
+fn prune(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            for k in UNREAD { m.shift_remove(k); }
+            for (_, x) in m.iter_mut() { prune(x); }
+        }
+        Value::Array(a) => for x in a.iter_mut() { prune(x); },
+        _ => {}
+    }
+}
+
+/// the first call's waits done early: the visitor identity, the TLS connection to YouTube, the script loaded
+pub fn warm() {
+    std::thread::spawn(|| {
+        let _ = crate::js::call("ping", json!([]));
+        if visitor().is_some() { let _ = once("GET", "https://www.youtube.com/generate_204", &[], None); }
+    });
 }
 
 // ------------------------------------------------------------------ HTTP
@@ -92,9 +120,11 @@ fn rand01() -> f64 {
 pub fn http(method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<(u16, String), String> {
     let youtube = url.starts_with("https://www.youtube.com/youtubei/") || url.starts_with("https://music.youtube.com/youtubei/");
     let mut attempt = 0;
+    let mut retried = false;
     loop {
         if youtube { cool(); }
-        let r = once(method, url, headers, body)?;
+        // a kept connection YouTube has closed meanwhile fails at once: once more on a new one
+        let r = match once(method, url, headers, body) { Ok(r) => r, Err(_) if !retried => { retried = true; once(method, url, headers, body)? } Err(e) => return Err(e) };
         if !(youtube && (r.0 == 429 || r.0 == 503) && attempt < 2) { return Ok(r); }
         std::thread::sleep(pause_for(attempt));
         attempt += 1;
@@ -102,6 +132,16 @@ pub fn http(method: &str, url: &str, headers: &[(String, String)], body: Option<
 }
 
 fn once(method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<(u16, String), String> {
+    let t = Instant::now();
+    let r = once_inner(method, url, headers, body);
+    if std::env::var_os("THCORE_TIMING").is_some() {
+        let n = r.as_ref().map(|x| x.1.len()).unwrap_or(0);
+        eprintln!("  net {:>4} ms {:>8} B  {}", t.elapsed().as_millis(), n, url.split('?').next().unwrap_or(url));
+    }
+    r
+}
+
+fn once_inner(method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<(u16, String), String> {
     let mut r = agent().request(method, url);
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("content-length") || k.eq_ignore_ascii_case("host") { continue; }

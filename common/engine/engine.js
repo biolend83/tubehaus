@@ -455,11 +455,12 @@ async function call(endpoint, body, c) {
   for (var k in body) if (body[k] !== null && body[k] !== undefined) payload[k] = body[k];
   var r = await host({
     kind: "http", method: "POST", url: "https://" + (c.host || "www.youtube.com") + "/youtubei/v1/" + endpoint + "?prettyPrint=false",
-    headers: headers(c, visitor), body: JSON.stringify(payload),
+    headers: headers(c, visitor), body: JSON.stringify(payload), parse: true,
   });
   if (r.error) throw ytError("No connection to YouTube", "NETWORK");
   if (r.status < 200 || r.status > 299) throw ytError("YouTube answered " + r.status, "NETWORK", r.status);
-  return JSON.parse(r.body);
+  // a host that can parses the answer for us, without what the engine never reads (one parse, not two)
+  return r.json !== undefined ? r.json : JSON.parse(r.body);
 }
 
 async function get(url, headers) {
@@ -1734,6 +1735,7 @@ function sha256Prefix(s) {
 }
 
 var OPS = {
+  ping: function () { return true; },
   chat: chat,
   search: search, searchMore: searchMore, suggestions: suggestions, stream: stream, details: details,
   relatedMore: relatedMore, comments: comments, channel: channel, browseMore: browseMore, playlist: playlist,

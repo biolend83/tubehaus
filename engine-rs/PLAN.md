@@ -42,3 +42,15 @@ These are the parts YouTube breaks most often, so a fixed `engine.js` can be del
 - No identity tokens, no forged browser headers, no invented input events for BotGuard.
 - Tests only from s12 through Korean WARP, few of them; never warp-us; never the home IP in a loop.
 - Every user-visible string goes through the shared 17-language strings.
+
+## Speed (12-18)
+Measured on s12 through WARP: YouTube itself takes 0.65–0.85 s before its first byte; the engine's own work is ~0.1 s
+(search) / ~0.03 s (details). So the gains are in not waiting:
+- cache.rs: answers kept (10 min pages, 20 min streams, 30–60 min extras), keyed by language+region; a call equal to one
+  on its way joins it. "fresh": true skips it (a stream that failed). "forget" empties it.
+- "prefetch" {calls:[{method,args}]}: the app names what the user will likely open (hovered video's details+stream,
+  first results); answered at once, kept for when the app asks.
+- the next page of a search is fetched as soon as a page arrives (one ahead only).
+- warm(): on thn_init/open the script loads, the visitor identity is read or made, the TLS connection opens.
+- one JSON parse instead of two (the host parses, drops tracking/accessibility keys, the script gets an object).
+Not done: MWEB search (0.1 s sooner, a third of the bytes) — different renderers, would drift from the Kotlin pages.
