@@ -171,6 +171,7 @@ struct SearchView: View {
     @State private var recent: [String] = UserDefaults.standard.stringArray(forKey: "searches") ?? []
     @State private var running: Task<Void, Never>?
     @FocusState private var fieldFocused: Bool
+    @FocusState private var recentFocused: String?
 
     private static let filters: [(YT.Filter, String)] = [(.all, "All"), (.videos, "Videos"), (.channels, "Channels"), (.playlists, "Playlists")]
 
@@ -251,12 +252,16 @@ struct SearchView: View {
                         }
                     }
                     ForEach(recent, id: \.self) { q in
-                        HStack(spacing: 8) {
+                        // a wide row grows by 5% when the remote is on it (about 45 points each side): room so it stays clear of the X
+                        HStack(spacing: 64) {
                             line(icon: "clock.arrow.circlepath", q) { query = q; search(q) }
                             IconButton(icon: "xmark", size: 36) {
+                                let was = recent
                                 recent.removeAll { $0 == q }
                                 UserDefaults.standard.set(recent, forKey: "searches")
+                                recentFocused = focusAfter(q, was: was, now: recent)
                             }
+                            .focused($recentFocused, equals: q)
                         }
                     }
                 }
@@ -422,6 +427,8 @@ struct SubscriptionsView: View {
 struct ManageSubsView: View {
     @State private var library = Library.shared
     @State private var confirm = false
+    /// the channel whose remove button the remote is on
+    @FocusState private var focused: String?
 
     var body: some View {
         ScrollView {
@@ -434,7 +441,8 @@ struct ManageSubsView: View {
                 }
                 .padding(.bottom, 16)
                 ForEach(library.subscriptions) { c in
-                    HStack(spacing: 16) {
+                    // a wide row grows by 5% when the remote is on it (about 45 points each side): room so it stays clear of the X
+                    HStack(spacing: 64) {
                         Button { Nav.shared.push(.channel(c.id)) } label: {
                             HStack(spacing: 28) {
                                 Avatar(url: c.avatarURL, name: c.name, size: 80)
@@ -444,7 +452,12 @@ struct ManageSubsView: View {
                             .padding(.horizontal, 24).padding(.vertical, 12)
                         }
                         .buttonStyle(.glow(radius: 16))
-                        IconButton(icon: "xmark", size: 36) { library.toggleSubscription(c) }
+                        IconButton(icon: "xmark", size: 36) {
+                            let was = library.subscriptions.map(\.id)
+                            library.toggleSubscription(c)
+                            focused = focusAfter(c.id, was: was, now: library.subscriptions.map(\.id))
+                        }
+                        .focused($focused, equals: c.id)
                     }
                 }
             }
@@ -620,11 +633,13 @@ struct LocalList: View {
 struct LearnedView: View {
     @State private var library = Library.shared
     @State private var confirm = false
+    /// the remove button (or Start over) the remote is on
+    @FocusState private var focused: Row?
+
+    private enum Row: Hashable { case channel(String), word(String), startOver }
 
     var body: some View {
-        let t = library.taste
-        let channels = t.ch.sorted { $0.value > $1.value }
-        let words = t.kw.sorted { $0.value > $1.value }
+        let (channels, words) = scores()
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
                 Text("What TubeHaus learned about you").font(Fonts.titleLarge)
@@ -636,16 +651,17 @@ struct LearnedView: View {
                 if !channels.isEmpty {
                     Text("Channels").font(Fonts.titleSmall).foregroundStyle(Theme.blue).padding(.top, 16)
                     ForEach(channels, id: \.key) { e in
-                        scoreRow(name(e.key), e.value) { library.forgetChannel(e.key) }
+                        scoreRow(name(e.key), e.value, .channel(e.key)) { library.forgetChannel(e.key) }
                     }
                 }
                 if !words.isEmpty {
                     Text("Topics").font(Fonts.titleSmall).foregroundStyle(Theme.blue).padding(.top, 24)
-                    ForEach(words.prefix(80), id: \.key) { e in
-                        scoreRow(e.key, e.value) { library.forgetWord(e.key) }
+                    ForEach(words, id: \.key) { e in
+                        scoreRow(e.key, e.value, .word(e.key)) { library.forgetWord(e.key) }
                     }
                 }
                 TextButton("Start over", color: Theme.error) { confirm = true }
+                    .focused($focused, equals: .startOver)
                     .padding(.top, 32)
             }
             .padding(48)
@@ -662,13 +678,49 @@ struct LearnedView: View {
         library.names[id] ?? library.subscriptions.first { $0.id == id }?.name ?? id
     }
 
-    private func scoreRow(_ label: String, _ score: Double, remove: @escaping () -> Void) -> some View {
+    /// the channels and the first 80 words, best first (ties by name, so the rows below one removed keep their order)
+    private func scores() -> (channels: [(key: String, value: Double)], words: [(key: String, value: Double)]) {
+        func ranked(_ d: [String: Double], _ label: (String) -> String) -> [(key: String, value: Double)] {
+            d.map { (key: $0.key, value: $0.value, label: label($0.key)) }
+                .sorted { a, b in
+                    if a.value != b.value { return a.value > b.value }
+                    let order = a.label.localizedCaseInsensitiveCompare(b.label)
+                    return order == .orderedSame ? a.key < b.key : order == .orderedAscending
+                }
+                .map { (key: $0.key, value: $0.value) }
+        }
+        let t = library.taste
+        return (ranked(t.ch, name), Array(ranked(t.kw) { $0 }.prefix(80)))
+    }
+
+    /// removes a row and keeps the remote where it was: on the row that took its place in that list,
+    /// else the other list, else Start over. A topic that just came in at the end of the 80 isn't
+    /// built yet, so the remote goes to the one before it instead.
+    private func remove(_ row: Row, _ forget: () -> Void) {
+        let was = rows()
+        forget()
+        let now = rows()
+        if case .word = row {
+            let shown = now.words.filter { was.words.contains($0) }
+            focused = focusAfter(row, was: was.words, now: shown) ?? now.channels.last ?? .startOver
+        } else {
+            focused = focusAfter(row, was: was.channels, now: now.channels) ?? now.words.first ?? .startOver
+        }
+    }
+
+    private func rows() -> (channels: [Row], words: [Row]) {
+        let (ch, kw) = scores()
+        return (ch.map { .channel($0.key) }, kw.map { .word($0.key) })
+    }
+
+    private func scoreRow(_ label: String, _ score: Double, _ row: Row, forget: @escaping () -> Void) -> some View {
         HStack(spacing: 24) {
             Text(label).font(Fonts.bodyMedium).lineLimit(1)
             Spacer()
             Text(score > 0 ? String(format: "+%.1f", score) : String(format: "%.1f", score))
                 .font(Fonts.bodyMedium.monospacedDigit()).foregroundStyle(score > 0 ? Theme.teal : Theme.error)
-            IconButton(icon: "xmark", size: 32, action: remove)
+            IconButton(icon: "xmark", size: 32) { remove(row, forget) }
+                .focused($focused, equals: row)
         }
         .padding(.horizontal, 16)
     }

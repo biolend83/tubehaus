@@ -836,6 +836,13 @@ extension View {
     func firstFocus() -> some View { modifier(FirstFocus()) }
 }
 
+/// where the remote goes when the row `removed` leaves a list in place: the row that took its place,
+/// or the one before it when it was the last (nil when none is left)
+func focusAfter<Key: Equatable>(_ removed: Key, was old: [Key], now new: [Key]) -> Key? {
+    guard let i = old.firstIndex(of: removed) else { return nil }
+    return i < new.count ? new[i] : new.last
+}
+
 /// a section's title (Library)
 struct SectionTitle: View {
     let text: String
