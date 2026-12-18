@@ -247,11 +247,22 @@ final class Server {
             return Caption(lang: c["language_code"] as? String ?? c["languageCode"] as? String ?? "", name: label,
                            url: u.hasPrefix("/") ? base + u : u, auto: label.localizedCaseInsensitiveContains("auto-generated"))
         }
+        // its list starts in the original: a mostly silent one is left for a dub here too (its streams as Invidious
+        // lists them)
+        let files = (o["adaptiveFormats"] as? [[String: Any]] ?? []).compactMap { f -> AudioStart.File? in
+            let type = f["type"] as? String ?? ""
+            guard type.hasPrefix("audio"), f["isDrc"] as? Bool != true,
+                  let track = (f["audioTrack"] as? [String: Any])?["id"] as? String, !track.isEmpty else { return nil }
+            return AudioStart.File(track: track, url: f["url"] as? String ?? "", opus: type.contains("opus"),
+                                   itag: Int(f["itag"] as? String ?? "") ?? 0,
+                                   size: Int(f["clen"] as? String ?? "") ?? 0)
+        }
         return StreamInfo(title: o["title"] as? String ?? "", author: o["author"] as? String ?? "",
                           channelId: o["authorId"] as? String ?? "", lengthSec: (o["lengthSeconds"] as? NSNumber)?.intValue ?? 0,
                           views: (o["viewCount"] as? NSNumber)?.intValue ?? 0,
                           description: o["description"] as? String ?? "", keywords: o["keywords"] as? [String] ?? [],
-                          live: live, hls: hls, captions: caps)
+                          live: live, hls: hls, captions: caps,
+                          startDub: live ? nil : AudioStart.choice(files, lang: Settings.hl))
     }
 
     /// the player's item for a URL on the server: its login goes with every request of it

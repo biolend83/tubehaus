@@ -178,7 +178,7 @@ final class PlayerModel {
         let originalAudio = Settings.originalAudio
         player.appliesMediaSelectionCriteriaAutomatically = !originalAudio
         player.replaceCurrentItem(with: item)
-        if originalAudio { pickOriginalAudio(item, language: s.originalAudioLanguage) }
+        if originalAudio { pickOriginalAudio(item, language: s.originalAudioLanguage, dub: s.startDub) }
         let at = Library.shared.resumeAt(v.id, length: v.lengthSec)
         if at > 0 { player.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         last = at
@@ -196,8 +196,9 @@ final class PlayerModel {
         menu()
     }
 
-    /// Choose once when the list is ready, so the listener can still change tracks in the player.
-    private func pickOriginalAudio(_ item: AVPlayerItem, language: String?) {
+    /// Choose once when the list is ready, so the listener can still change tracks in the player. `dub`: what to
+    /// start in instead when the original is mostly silence (the original when the list has none of its dubs)
+    private func pickOriginalAudio(_ item: AVPlayerItem, language: String?, dub: AudioStart.Choice?) {
         audioStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             guard item.status == .readyToPlay else { return }
             Task { @MainActor in
@@ -214,7 +215,12 @@ final class PlayerModel {
                             == tag.split(separator: "-").first
                     }
                 } ?? []
-                if let option = original ?? exact ?? (matches.count == 1 ? matches.first : nil) ?? group.defaultOption {
+                let dubbed = dub.flatMap {
+                    AudioStart.option(group.options.map(\.extendedLanguageTag),
+                                      original: group.options.firstIndex { $0 === original }, $0)
+                }.map { group.options[$0] }
+                if let option = dubbed ?? original ?? exact ?? (matches.count == 1 ? matches.first : nil)
+                    ?? group.defaultOption {
                     item.select(option, in: group)
                 }
             }

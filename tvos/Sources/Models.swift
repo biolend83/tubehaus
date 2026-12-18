@@ -176,6 +176,8 @@ struct StreamInfo {
     var hls: URL?
     var captions: [Caption]
     var originalAudioLanguage: String? = nil
+    /// what to start in instead when the original is mostly silence (`AudioStart`)
+    var startDub: AudioStart.Choice? = nil
 }
 
 struct Details {
@@ -277,6 +279,12 @@ enum YT {
             return url.range(of: #"acont=original(?=[:&]|$)"#, options: .regularExpression) != nil
         } ?? audio.first { $0["audioDefault"] as? Bool == true }
         let originalLanguage = (original?["audioTrack"] as? String)?.split(separator: ".").first.map(String.init)
+        let files = audio.map {
+            AudioStart.File(track: $0["audioTrack"] as? String ?? "", url: $0["url"] as? String ?? "",
+                            opus: ($0["codecs"] as? String ?? "").hasPrefix("opus"),
+                            itag: ($0["itag"] as? NSNumber)?.intValue ?? 0,
+                            size: ($0["contentLength"] as? NSNumber)?.intValue ?? 0)
+        }
         let caps = (o["captions"] as? [[String: Any]] ?? []).compactMap { c -> Caption? in
             guard let url = c["url"] as? String, !url.isEmpty else { return nil }
             return Caption(lang: c["lang"] as? String ?? "", name: c["name"] as? String ?? "", url: url, auto: c["auto"] as? Bool ?? false)
@@ -287,7 +295,8 @@ enum YT {
                           description: o["description"] as? String ?? "", keywords: o["keywords"] as? [String] ?? [],
                           live: o["live"] as? Bool ?? false,
                           hls: (o["hls"] as? String).flatMap(URL.init(string:)), captions: caps,
-                          originalAudioLanguage: originalLanguage)
+                          originalAudioLanguage: originalLanguage,
+                          startDub: o["live"] as? Bool == true ? nil : AudioStart.choice(files, lang: Settings.hl))
     }
 
     static func details(_ id: String) async throws -> Details {
