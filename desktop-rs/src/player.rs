@@ -100,7 +100,7 @@ impl Player {
         p
     }
 
-    pub fn available() -> bool { imp::AVAILABLE }
+    pub fn available() -> bool { imp::AVAILABLE() }
 
     /// the view's size in physical pixels: pictures are drawn for it
     pub fn set_view(&self, w: i32, h: i32) {
@@ -372,7 +372,8 @@ mod imp {
     use std::ffi::{CStr, CString};
     use thplay as api;
 
-    pub const AVAILABLE: bool = true;
+    #[allow(non_snake_case)]
+    pub fn AVAILABLE() -> bool { true }
     pub const LIVE: i32 = api::THP_LIVE;
     pub const PAUSED: i32 = api::THP_PAUSED;
     pub const LOOP: i32 = api::THP_LOOP;
@@ -446,38 +447,149 @@ mod imp {
     }
 }
 
+/// thplay.dll / libthplay next to the app (the same library the Kotlin desktop loads), when the player isn't built in
 #[cfg(not(feature = "player"))]
 mod imp {
     use super::Raw;
+    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    use std::sync::OnceLock;
 
-    pub const AVAILABLE: bool = false;
     pub const LIVE: i32 = 1;
     pub const PAUSED: i32 = 2;
     pub const LOOP: i32 = 4;
 
-    pub struct Thp;
+    #[repr(C)]
+    #[derive(Default)]
+    struct St {
+        pos_ms: i64, dur_ms: i64, buffered_ms: i64,
+        playing: c_int, paused: c_int, buffering: c_int, ended: c_int, error: c_int, has_audio: c_int,
+        audio_out_ok: c_int, audio_failed: c_int, first_frame: c_int, live: c_int,
+        speed: f64, late: i64, passed: i64, hw: c_int,
+    }
 
-    pub fn audio_devices() -> Vec<String> { Vec::new() }
+    type P = *mut c_void;
+    struct Lib {
+        _l: libloading::Library,
+        free_str: unsafe extern "C" fn(*mut c_char),
+        new: extern "C" fn() -> P,
+        load: unsafe extern "C" fn(P, *const c_char, *const c_char, *const c_char, i64, c_int) -> c_int,
+        p0: [unsafe extern "C" fn(P); 3], // stop play pause
+        seek: unsafe extern "C" fn(P, i64),
+        f64s: [unsafe extern "C" fn(P, f64); 2], // speed volume
+        ints: [unsafe extern "C" fn(P, c_int); 3], // loop muted light
+        sound: unsafe extern "C" fn(P, f64, *const f32, c_int, c_int, c_int),
+        buffer: unsafe extern "C" fn(P, f64, i64),
+        devices: extern "C" fn() -> *mut c_char,
+        device: unsafe extern "C" fn(P, *const c_char),
+        state: unsafe extern "C" fn(P, *mut St),
+        error: unsafe extern "C" fn(P) -> *mut c_char,
+        render: unsafe extern "C" fn(P, *mut u8, c_int, c_int, c_int, c_int) -> c_int,
+        snapshot: unsafe extern "C" fn(P, *mut u8, c_int, c_int, c_int) -> c_int,
+        size: unsafe extern "C" fn(P, *mut c_int, *mut c_int, *mut f32),
+    }
+
+    fn name() -> &'static str { if cfg!(windows) { "thplay.dll" } else if cfg!(target_os = "macos") { "libthplay.dylib" } else { "libthplay.so" } }
+
+    fn lib() -> Option<&'static Lib> {
+        static L: OnceLock<Option<Lib>> = OnceLock::new();
+        L.get_or_init(|| unsafe {
+            let mut at = Vec::new();
+            if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+                at.push(d.join(name()));
+                at.push(d.join("../Frameworks").join(name()));
+                at.push(d.join("../lib").join(name()));
+            }
+            at.push(name().into());
+            let l = at.iter().find_map(|p| libloading::Library::new(p).ok())?;
+            macro_rules! f { ($n:literal) => { *l.get($n).ok()? } }
+            Some(Lib {
+                free_str: f!(b"thp_free_str"), new: f!(b"thp_new"), load: f!(b"thp_load"),
+                p0: [f!(b"thp_stop"), f!(b"thp_play"), f!(b"thp_pause")], seek: f!(b"thp_seek"),
+                f64s: [f!(b"thp_set_speed"), f!(b"thp_set_volume")],
+                ints: [f!(b"thp_set_loop"), f!(b"thp_set_muted"), f!(b"thp_set_light")],
+                sound: f!(b"thp_set_sound"), buffer: f!(b"thp_set_buffer"), devices: f!(b"thp_audio_devices"),
+                device: f!(b"thp_set_audio_device"), state: f!(b"thp_state"), error: f!(b"thp_error"),
+                render: f!(b"thp_render"), snapshot: f!(b"thp_snapshot"), size: f!(b"thp_video_size"),
+                _l: l,
+            })
+        }).as_ref()
+    }
+
+    #[allow(non_snake_case)]
+    pub fn AVAILABLE() -> bool { lib().is_some() }
+
+    fn text(p: *mut c_char) -> String {
+        let Some(l) = lib() else { return String::new() };
+        if p.is_null() { return String::new(); }
+        let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        unsafe { (l.free_str)(p) };
+        s
+    }
+
+    pub fn audio_devices() -> Vec<String> {
+        let Some(l) = lib() else { return Vec::new() };
+        let t = text((l.devices)());
+        serde_json::from_str::<serde_json::Value>(&t).ok()
+            .and_then(|v| v.as_array().map(|a| a.iter().filter_map(|e| e["name"].as_str().map(String::from)).collect()))
+            .unwrap_or_default()
+    }
+
+    pub struct Thp(P);
+    unsafe impl Send for Thp {}
 
     impl Thp {
-        pub fn new() -> Thp { Thp }
-        pub fn load(&self, _v: &str, _a: Option<&str>, _s: i64, _f: i32) {}
-        pub fn play(&self) {}
-        pub fn pause(&self) {}
-        pub fn seek(&self, _ms: i64) {}
-        pub fn stop(&self) {}
-        pub fn set_speed(&self, _v: f64) {}
-        pub fn set_volume(&self, _v: f64) {}
-        pub fn set_muted(&self, _on: bool) {}
-        pub fn set_loop(&self, _on: bool) {}
-        pub fn set_light(&self, _on: bool) {}
-        pub fn set_sound(&self, _g: f64) {}
-        pub fn set_buffer(&self, _l: bool) {}
-        pub fn set_audio_device(&self, _n: &str) {}
-        pub fn state(&self) -> Raw { Raw { error: true, ..Default::default() } }
-        pub fn error(&self) -> String { "This build has no video player".into() }
-        pub fn render(&self, _b: &mut [u8], _w: i32, _h: i32, _f: bool) -> bool { false }
-        pub fn snapshot(&self, _b: &mut [u8], _w: i32, _h: i32) -> bool { false }
-        pub fn video_size(&self) -> (i32, i32, f32) { (0, 0, 0.0) }
+        pub fn new() -> Thp { Thp(lib().map(|l| (l.new)()).unwrap_or(std::ptr::null_mut())) }
+        fn go(&self) -> Option<&'static Lib> { if self.0.is_null() { None } else { lib() } }
+        pub fn load(&self, video: &str, audio: Option<&str>, start_ms: i64, flags: i32) {
+            let Some(l) = self.go() else { return };
+            let v = CString::new(video).unwrap_or_default();
+            let a = audio.map(|a| CString::new(a).unwrap_or_default());
+            let h = CString::new("").unwrap();
+            unsafe { (l.load)(self.0, v.as_ptr(), a.as_ref().map_or(std::ptr::null(), |a| a.as_ptr()), h.as_ptr(), start_ms, flags) };
+        }
+        pub fn stop(&self) { if let Some(l) = self.go() { unsafe { (l.p0[0])(self.0) } } }
+        pub fn play(&self) { if let Some(l) = self.go() { unsafe { (l.p0[1])(self.0) } } }
+        pub fn pause(&self) { if let Some(l) = self.go() { unsafe { (l.p0[2])(self.0) } } }
+        pub fn seek(&self, ms: i64) { if let Some(l) = self.go() { unsafe { (l.seek)(self.0, ms) } } }
+        pub fn set_speed(&self, v: f64) { if let Some(l) = self.go() { unsafe { (l.f64s[0])(self.0, v) } } }
+        pub fn set_volume(&self, v: f64) { if let Some(l) = self.go() { unsafe { (l.f64s[1])(self.0, v) } } }
+        pub fn set_loop(&self, on: bool) { if let Some(l) = self.go() { unsafe { (l.ints[0])(self.0, on as c_int) } } }
+        pub fn set_muted(&self, on: bool) { if let Some(l) = self.go() { unsafe { (l.ints[1])(self.0, on as c_int) } } }
+        pub fn set_light(&self, on: bool) { if let Some(l) = self.go() { unsafe { (l.ints[2])(self.0, on as c_int) } } }
+        pub fn set_sound(&self, gain_db: f64) { if let Some(l) = self.go() { unsafe { (l.sound)(self.0, gain_db, std::ptr::null(), 100, 0, 0) } } }
+        pub fn set_buffer(&self, long: bool) {
+            let (secs, bytes) = if long { (1200.0, 2048i64 << 20) } else { (300.0, 150i64 << 20) };
+            if let Some(l) = self.go() { unsafe { (l.buffer)(self.0, secs, bytes) } }
+        }
+        pub fn set_audio_device(&self, name: &str) {
+            let Some(l) = self.go() else { return };
+            let n = CString::new(name).unwrap_or_default();
+            unsafe { (l.device)(self.0, if name.is_empty() { std::ptr::null() } else { n.as_ptr() }) }
+        }
+        pub fn state(&self) -> Raw {
+            let Some(l) = self.go() else { return Raw { error: true, ..Default::default() } };
+            let mut s = St::default();
+            unsafe { (l.state)(self.0, &mut s) };
+            Raw {
+                pos_ms: s.pos_ms, dur_ms: s.dur_ms, buffered_ms: s.buffered_ms,
+                playing: s.playing != 0, paused: s.paused != 0, buffering: s.buffering != 0, ended: s.ended != 0,
+                error: s.error != 0, has_audio: s.has_audio != 0, audio_failed: s.audio_failed != 0,
+                first_frame: s.first_frame != 0, hw: s.hw != 0,
+            }
+        }
+        pub fn error(&self) -> String {
+            match self.go() { Some(l) => text(unsafe { (l.error)(self.0) }), None => "The video player (thplay) wasn't found next to the app".into() }
+        }
+        pub fn render(&self, buf: &mut [u8], w: i32, h: i32, force: bool) -> bool {
+            self.go().map_or(false, |l| unsafe { (l.render)(self.0, buf.as_mut_ptr(), w, h, w * 4, force as c_int) == 1 })
+        }
+        pub fn snapshot(&self, buf: &mut [u8], w: i32, h: i32) -> bool {
+            self.go().map_or(false, |l| unsafe { (l.snapshot)(self.0, buf.as_mut_ptr(), w, h, w * 4) == 1 })
+        }
+        pub fn video_size(&self) -> (i32, i32, f32) {
+            let (mut w, mut h, mut d) = (0, 0, 0f32);
+            if let Some(l) = self.go() { unsafe { (l.size)(self.0, &mut w, &mut h, &mut d) } }
+            (w, h, d)
+        }
     }
 }

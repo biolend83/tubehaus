@@ -40,16 +40,28 @@ impl Source for FileSource {
     fn pos(&self) -> u64 { self.pos }
 }
 
-fn agent() -> &'static ureq::Agent {
+/// this computer's own addresses (the app's SABR server) never go through a proxy
+fn agent_for(url: &str) -> &'static ureq::Agent {
+    let local = ["http://127.0.0.1", "http://localhost", "http://[::1]"].iter().any(|p| url.starts_with(p));
+    agent(local)
+}
+
+fn agent(direct: bool) -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
-    A.get_or_init(|| {
-        ureq::AgentBuilder::new()
+    static D: OnceLock<ureq::Agent> = OnceLock::new();
+    (if direct { &D } else { &A }).get_or_init(|| {
+        let b = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(10))
             // the app's own server on this computer (SABR) keeps a request open while it waits for YouTube
             .timeout_read(Duration::from_secs(40))
             .redirects(5)
-            .user_agent("Mozilla/5.0")
-            .build()
+            .user_agent("Mozilla/5.0");
+        // the system's proxy setting, as the engine follows it (the stream's address is tied to where it was asked from)
+        let b = match std::env::var("HTTPS_PROXY").ok().or_else(|| std::env::var("https_proxy").ok()).filter(|p| !p.is_empty() && !direct) {
+            Some(p) => match ureq::Proxy::new(p) { Ok(p) => b.proxy(p), Err(_) => b },
+            None => b,
+        };
+        b.build()
     })
 }
 
@@ -74,7 +86,7 @@ impl HttpSource {
         for i in 0..TRIES {
             if self.abort.load(Ordering::Relaxed) { return Err(io_err("stopped")); }
             if i > 0 { std::thread::sleep(Duration::from_millis(400 * i as u64)); }
-            let mut req = agent().get(&self.url);
+            let mut req = agent_for(&self.url).get(&self.url);
             for (k, v) in self.headers.iter() { req = req.set(k, v); }
             if self.ranged {
                 let to = self.size.map(|s| (self.pos + PIECE).min(s) - 1).unwrap_or(self.pos + PIECE - 1);
