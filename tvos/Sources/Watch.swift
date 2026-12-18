@@ -28,10 +28,30 @@ final class PlayerModel {
     private(set) var round: [Video] = []
     var loopList = false
 
+    /// a video watched before this one, with its list as it was left: what was still to come, the whole list, Repeat;
+    /// `finished`: it had ended, or was in its last 15 s, so it starts over
+    struct Earlier {
+        let video: Video
+        let queue: [Video]
+        let round: [Video]
+        let loop: Bool
+        let finished: Bool
+    }
+
+    /// the videos watched before this one since a video page was opened, the latest last: Previous goes back
+    /// through them (#544)
+    private(set) var earlier: [Earlier] = []
+    @ObservationIgnored private var goingBack = false
+    /// the video Previous went back to that had been finished: it starts from the beginning, not at its end
+    @ObservationIgnored private var fromStart: String?
+    /// the last time Previous took a video back to its start: the player may still tell the old place for a moment
+    @ObservationIgnored private var restarted: (id: String, at: Date)?
+
     /// [list] from its first video, in order
     func playAll(_ list: [Video]) {
         guard let first = list.first else { return }
         MusicPlayer.shared.stop()
+        open(first)     // the one playing now is remembered with its own list, before this list takes its place
         queue = Array(list.dropFirst())
         round = list
         Nav.shared.open(first)
@@ -73,6 +93,14 @@ final class PlayerModel {
             if !ended && error == nil && player.currentItem != nil && !fullscreen { player.play() }
             return
         }
+        // the one playing is remembered for Previous, with its list as it is now; not on the way back
+        if let was = video, !goingBack {
+            let t = player.currentTime().seconds, d = player.currentItem?.duration.seconds ?? .nan
+            let done = ended || (t.isFinite && d.isFinite && d > 0 && t > d - 15)
+            earlier.append(Earlier(video: was, queue: queue, round: round, loop: loopList, finished: done))
+            if earlier.count > 30 { earlier.removeFirst(earlier.count - 30) }
+        }
+        fromStart = nil
         leave()
         video = v
         sponsorBlock.open(v.id)
@@ -130,6 +158,7 @@ final class PlayerModel {
         queue = []
         round = []
         loopList = false
+        earlier = []
     }
 
     /// back from full screen: the page goes on playing
@@ -137,13 +166,15 @@ final class PlayerModel {
         if video != nil && !ended && error == nil { player.play() }
     }
 
+    /// this opening of `v` only: a later one (Try again, or the same video opened again) cancels it, and a cancelled
+    /// load leaves the player alone even when the video is the same
     private func load(_ v: Video) async {
         let id = v.id
         async let d = try? YT.details(id)
         do {
             // through the TubeHaus server when one is connected: its own HLS, no bot check for this TV
             let s = Server.shared.connected ? try await Server.shared.stream(id) : try await YT.stream(id)
-            guard video?.id == id else { return }
+            guard !Task.isCancelled, video?.id == id else { return }
             stream = s
             // a video opened by id alone (or from an old list) gets its name and length from the streams
             if video?.title.isEmpty == true { video?.title = s.title }
@@ -154,12 +185,12 @@ final class PlayerModel {
             if s.live { video?.live = true }
             if let url = s.hls { start(url, s) } else { error = "This video has no stream the Apple TV can play" }
         } catch {
-            guard video?.id == id else { return }
+            guard !Task.isCancelled, video?.id == id else { return }
             if !(error is CancellationError) { self.error = error.localizedDescription }
         }
         loading = false
         let det = await d
-        guard video?.id == id, let det else { return }
+        guard !Task.isCancelled, video?.id == id, let det else { return }
         details = det
         // the streams can fail (a bot check) while the page itself still names the video
         if video?.title.isEmpty == true { video?.title = det.title }
@@ -179,13 +210,15 @@ final class PlayerModel {
         player.appliesMediaSelectionCriteriaAutomatically = !originalAudio
         player.replaceCurrentItem(with: item)
         if originalAudio { pickOriginalAudio(item, language: s.originalAudioLanguage) }
-        let at = Library.shared.resumeAt(v.id, length: v.lengthSec)
+        let at = fromStart == v.id ? 0 : Library.shared.resumeAt(v.id, length: v.lengthSec)
+        fromStart = nil
         if at > 0 { player.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         last = at
         saved = at
         keywords = s.keywords
         player.defaultRate = rate
         if !UserDefaults.standard.bool(forKey: "noAutoplay") { player.play() }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.didEnd() }
         }
@@ -260,13 +293,48 @@ final class PlayerModel {
         if let d = player.currentItem?.duration.seconds, d.isFinite { last = d }
         Library.shared.watched(v, at: last)
         if let n = next() {
-            if queue.first?.id == n.id { queue.removeFirst() }
-            else if queue.isEmpty && loopList && round.first?.id == n.id { queue = Array(round.dropFirst()) }
-            Nav.shared.replace(with: n)     // its page opens it (WatchView)
+            go(to: n)
         } else {
             ended = true
             fullscreen = false
         }
+    }
+
+    /// on to `n` (Next, or the one after a video that ended): it is opened here first, so the one playing is
+    /// remembered with what was still to come, then taken off the queue
+    func go(to n: Video) {
+        let refill = queue.isEmpty && loopList && round.first?.id == n.id
+        open(n)
+        if queue.first?.id == n.id { queue.removeFirst() } else if refill { queue = Array(round.dropFirst()) }
+        Nav.shared.replace(with: n)     // its page finds it open (WatchView)
+    }
+
+    /// Previous (#544, #592), as in the Kotlin apps: in a video's first 3 seconds, the one watched before it, with
+    /// its list as it was, so Next goes on to the one left (it opens where it was left, from the start if it had
+    /// ended); later in a video, or with none before it, back to its start. A live stream has no start to go back
+    /// to: always the one before.
+    func previous() {
+        let live = video?.live == true || stream?.live == true
+        var t = player.currentTime().seconds
+        if let r = restarted, r.id == video?.id, Date().timeIntervalSince(r.at) < 1.5 { t = 0 }
+        guard let e = earlier.last, live || !(t.isFinite && t > 3) else {
+            guard !live, let id = video?.id, player.currentItem != nil else { return }
+            restarted = (id, Date())
+            if ended { toggle(); return }       // plays it again from the start
+            sponsorBlock.replay()
+            player.seek(to: .zero)
+            return
+        }
+        earlier.removeLast()
+        restarted = nil
+        goingBack = true
+        open(e.video)
+        goingBack = false
+        if e.finished { fromStart = e.video.id }
+        queue = e.queue.filter { $0.id != e.video.id }
+        round = e.round
+        loopList = e.loop
+        Nav.shared.replace(with: e.video)
     }
 
     /// what plays when this one ends: the queue, then (with Autoplay) the first of Up next not seen yet
@@ -589,11 +657,22 @@ struct WatchView: View {
                         ActionChip(model.loopList ? "Repeating playlist" : "Repeat playlist",
                                    icon: model.loopList ? "repeat.circle.fill" : "repeat") { model.loopList.toggle() }
                     }
-                    if mine, let n = model.next() {
-                        ActionChip("Next", icon: "forward.end.fill") {
-                            if model.queue.first?.id == n.id { model.queue.removeFirst() }
-                            Nav.shared.replace(with: n)
+                    if mine && !model.earlier.isEmpty {
+                        // Previous and Next: round buttons with only their icons, so both fit on the row in a playlist
+                        Button { model.previous() } label: {
+                            Image(systemName: "backward.end.fill").font(.system(size: 34)).foregroundStyle(Theme.text)
+                                .frame(width: 72, height: 72)
                         }
+                        .buttonStyle(Glow(shape: Circle(), fill: Theme.chip))
+                        .accessibilityLabel("Previous")
+                    }
+                    if mine, let n = model.next() {
+                        Button { model.go(to: n) } label: {
+                            Image(systemName: "forward.end.fill").font(.system(size: 34)).foregroundStyle(Theme.text)
+                                .frame(width: 72, height: 72)
+                        }
+                        .buttonStyle(Glow(shape: Circle(), fill: Theme.chip))
+                        .accessibilityLabel("Next")
                     }
                 }
                 .padding(.vertical, 12)
@@ -853,7 +932,7 @@ struct WatchView: View {
 /// launch option `-fullscreen YES` is acted on once
 @MainActor private var openedFullscreen = false
 
-/// a rounded grey button with an icon and a word (Watch later, Next)
+/// a rounded grey button with an icon and a word (Watch later, Repeat playlist)
 struct ActionChip: View {
     let title: String
     let icon: String
