@@ -11,6 +11,8 @@ import Observation
 /// what was learned
 struct Taste: Codable {
     static let cap = 10.0
+    /// a live stream has no length: half an hour of it watched counts as a whole video
+    static let liveScale = 1800.0
     private static let decay = 0.98      // per day: old tastes fade
 
     var ch: [String: Double] = [:]
