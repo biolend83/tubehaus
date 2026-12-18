@@ -102,6 +102,9 @@ object YouTube {
         }, d.at("next").str, d.at("waitMs").long ?: 5000)
     }
 
+    /** a channel post's comments: not asked for here yet (the post shows without them) */
+    suspend fun postComments(browseId: String, params: String): String? = null
+
     suspend fun comments(token: String): Page<Comment> {
         val d = run("comments", token)
         return Page(d.at("items").arr.map(::comment), d.at("next").str)

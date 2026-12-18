@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import platform.AVFAudio.AVAudioSession
+import platform.AVFoundation.allowedAudioSpatializationFormats
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
 import platform.AVFoundation.AVLayerVideoGravityResizeAspect
@@ -329,6 +330,8 @@ class IosPlayer : VideoPlayer {
     /** the highest quality AVPlayer may pick; 0 = no limit (it adapts to the connection) */
     private fun limit(item: AVPlayerItem, h: Int) {
         item.preferredMaximumResolution = if (h in 1..4319) CGSizeMake(h * 16.0 / 9.0, h.toDouble()) else CGSizeMake(0.0, 0.0)
+        // only surround sound is made spatial: stereo follows the user's Spatialize Stereo choice in Control Center (#587)
+        item.allowedAudioSpatializationFormats = platform.AVFoundation.AVAudioSpatializationFormatMultichannel
     }
 
     override fun play() {

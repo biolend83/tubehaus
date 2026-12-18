@@ -140,7 +140,7 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
         try {
             fs.write(tmp) { writeUtf8(text) }
             // really on the disk: soon it's the only copy
-            fs.openReadWrite(tmp).use { it.flush() }
+            fs.openReadWrite(tmp).let { h -> try { h.flush() } finally { h.close() } }
             fs.atomicMove(tmp, to)
         } catch (e: okio.IOException) { runCatching { fs.delete(tmp) }; throw e }
     }

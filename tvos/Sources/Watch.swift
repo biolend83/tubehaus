@@ -173,6 +173,7 @@ final class PlayerModel {
         guard let v = video else { return }
         MusicPlayer.shared.stop()
         let item = AVPlayerItem(asset: Server.shared.asset(url))
+        item.allowedAudioSpatializationFormats = .multichannel   // stereo follows the user's Spatialize Stereo choice (#587)
         item.externalMetadata = [meta(.commonIdentifierTitle, v.title), meta(.iTunesMetadataTrackSubTitle, v.author)]
         let originalAudio = Settings.originalAudio
         player.appliesMediaSelectionCriteriaAutomatically = !originalAudio

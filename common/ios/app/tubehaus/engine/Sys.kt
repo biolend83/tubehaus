@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import platform.Foundation.NSDate
+import platform.Foundation.NSTimeZone
+import platform.Foundation.localTimeZone
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSDateFormatterNoStyle
 import platform.Foundation.NSDateFormatterShortStyle
@@ -24,6 +26,8 @@ import kotlin.concurrent.AtomicReference
 /** The few things the shared code needs from the system, Apple's way. The JVM twin is in common/jvm. */
 object Sys {
     fun nowMs(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
+    fun timeZone(): String = NSTimeZone.localTimeZone.name
+    fun utcOffsetMinutes(): Int = (NSTimeZone.localTimeZone.secondsFromGMTForDate(NSDate()) / 60).toInt()
 
     val IO: CoroutineDispatcher = Dispatchers.IO
 

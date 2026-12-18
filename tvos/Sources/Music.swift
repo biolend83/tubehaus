@@ -56,6 +56,7 @@ final class MusicPlayer {
                 let info = try await Server.shared.stream(s.id)
                 guard !Task.isCancelled, song?.id == s.id, let url = info.hls else { return }
                 let item = AVPlayerItem(asset: Server.shared.asset(url))
+                item.allowedAudioSpatializationFormats = .multichannel
                 item.externalMetadata = [Self.meta(.commonIdentifierTitle, s.title), Self.meta(.iTunesMetadataTrackSubTitle, s.artist)]
                 player.replaceCurrentItem(with: item)
                 if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
