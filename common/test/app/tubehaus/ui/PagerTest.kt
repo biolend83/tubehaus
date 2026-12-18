@@ -26,6 +26,33 @@ class PagerTest {
         assertTrue(p.started)
     }
 
+    /** "Try again" after a failure, and the page left before the answer (DrSkyfaR's case, #583) */
+    @Test fun aRetryLeftBeforeItCameIsAskedForAnew() = runBlocking {
+        var asked = 0
+        val never = CompletableDeferred<Unit>()
+        val p = Pager<Int>({ when (++asked) { 1 -> throw IllegalStateException("no network"); 2 -> never.await() }; Page(listOf(1), null) }, { Page(emptyList()) })
+        p.start()
+        assertEquals("no network", p.error)
+        val retry = launch { p.load() }
+        yield(); retry.cancel(); retry.join()
+        p.start()
+        assertEquals(listOf(1), p.items.toList())
+        assertNull(p.error)
+    }
+
+    /** a list that has videos keeps them when a fresh load of it is left */
+    @Test fun aRefreshLeftBeforeItCameKeepsWhatWasThere() = runBlocking {
+        var asked = 0
+        val never = CompletableDeferred<Unit>()
+        val p = Pager<Int>({ if (++asked == 2) never.await(); Page(listOf(asked), null) }, { Page(emptyList()) })
+        p.start()
+        val refresh = launch { p.load() }
+        yield(); refresh.cancel(); refresh.join()
+        p.start()
+        assertEquals("not asked a third time", 2, asked)
+        assertEquals(listOf(1), p.items.toList())
+    }
+
     @Test fun thePageThatTakesItOverWaitsForTheLastOneToLetGo() = runBlocking {
         var asked = 0
         val never = CompletableDeferred<Unit>()

@@ -147,10 +147,16 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
             }, { YouTube.browseMore(it) })
-            // the list was kept, the header dropped since: asked for again
-            LaunchedEffect(pager) { if (head == null && pager.started) runCatching { load() } }
+            // the header comes with the list when this page asks for it. A list that was kept asks through the page that
+            // made it (or not at all), and a search never brings one: then it is taken from where that page put it, or asked for
+            LaunchedEffect(pager) {
+                pager.start()
+                if (head == null) head = app.keptPages[keptHead] as? ChannelPage
+                if (head == null) runCatching { load() }
+            }
             // a Short opened here goes on with this channel's next Shorts
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
+            // (with a header, the list's own failure is said under it)
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
                 pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null,
@@ -166,7 +172,8 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                             Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
                             Text(tr("Play all"), modifier = Modifier.padding(start = 4.dp))
                         }
-                        if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
+                        if (pager.items.isEmpty() && pager.started && !pager.loading) pager.error?.let { e -> Problem(e) { scope.launch { pager.load() } } }
+                            ?: Empty(tr(if (query != null) "No results" else "Nothing here"))
                     }
                 },
             )
