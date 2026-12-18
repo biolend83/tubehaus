@@ -98,7 +98,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         InnerTube.identityFile = platform.dataDir / "identity.json"
         Remote.clientsFile = platform.dataDir / "clients.json"
         Remote.restoreClients()
-        if (parent == null) TvAccount.load(java.io.File(platform.dataDir.toString(), "tv-account.json"))
+        if (parent == null) TvAccount.load((platform.dataDir / "tv-account.json").toString())
         // not only once a window draws: the upload alerts and the car read the same feeds without one
         useLanguage(store.settings.value)
     }
