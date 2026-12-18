@@ -254,6 +254,24 @@ final class Server {
                           live: live, hls: hls, captions: caps)
     }
 
+    /// what is live now on the subscribed channels, from the server's subscription feed (it reads their Live tabs as
+    /// the TV would, #237), each stream dated from when the server first saw it live. nil while it hasn't read
+    /// them yet (just started: an empty feed, still being made), so the TV reads them itself meanwhile
+    func liveNow() async throws -> [Video]? {
+        let o = try await json("/api/p/yt/feed")
+        guard let items = o["items"] as? [[String: Any]] else { throw ServerError.notTubeHaus }
+        let live = items.compactMap { e -> Video? in
+            guard e["live"] as? Bool == true, let id = e["id"] as? String, !id.isEmpty else { return nil }
+            var v = Video(id: id, title: e["title"] as? String ?? "", author: e["author"] as? String ?? "",
+                          channelId: e["authorId"] as? String ?? "", lengthSec: 0)
+            v.publishedAt = (e["published"] as? NSNumber)?.intValue ?? 0
+            v.views = (e["views"] as? NSNumber)?.intValue ?? 0
+            v.live = true
+            return v
+        }
+        return live.isEmpty && o["updating"] as? Bool == true ? nil : live
+    }
+
     /// the player's item for a URL on the server: its login goes with every request of it
     func asset(_ url: URL) -> AVURLAsset {
         guard connected, url.absoluteString.hasPrefix(base), let a = authHeader else { return AVURLAsset(url: url) }
