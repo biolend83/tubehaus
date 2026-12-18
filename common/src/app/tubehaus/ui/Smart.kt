@@ -248,7 +248,7 @@ fun SmartCard(app: AppState, v: Video) {
         if (open && lines.isNotEmpty()) {
             OutlinedTextField(
                 find, { find = it }, singleLine = true, label = { Text(tr("Find in this video")) },
-                shape = Round(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                shape = Round(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp).tvField(),
             )
             val q = find.trim()
             if (q.length >= 2) {

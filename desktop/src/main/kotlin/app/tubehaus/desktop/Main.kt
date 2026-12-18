@@ -580,7 +580,7 @@ private fun startApp() {
                 // gone at once; its player lets go behind it (a second or two, which held every window still), and
                 // only then the window it draws into
                 x.platform.frame?.isVisible = false
-                Thread { runCatching { x.platform.mpv.shutdown() }; java.awt.EventQueue.invokeLater { extras.remove(x) } }
+                Thread { runCatching { x.platform.mpv.shutdown() }; java.awt.EventQueue.invokeLater { extras.remove(x); x.state.gone() } }
                     .apply { isDaemon = true; start() }
             }
             androidx.compose.runtime.LaunchedEffect(x) { x.state.watch(x.video, x.queue) }

@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -192,7 +191,7 @@ fun TvRecommended(app: AppState) {
     val items = remember { mutableStateListOf<Video>().apply { addAll(TvHomeCache.rec) } }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     suspend fun more() {
         if (loading) return
         loading = true; error = null
@@ -213,11 +212,14 @@ fun TvRecommended(app: AppState) {
 }
 
 /** what Home showed last, kept while you watch so coming back finds the same rows */
-private object TvHomeCache {
+internal object TvHomeCache {
     val rec = mutableStateListOf<Video>()
     val topics = mutableStateListOf<Pair<String, List<Video>>>()
     var at = 0L
 }
+
+/** nothing of it is left, as when the app just opened (another person uses it now) */
+internal fun forgetTvHome() { TvHomeCache.rec.clear(); TvHomeCache.topics.clear(); TvHomeCache.at = 0L }
 
 /**
  * Home on a TV, as the big-screen apps lay it out: the chosen video large at the top (its picture
@@ -231,23 +233,26 @@ fun TvHome(app: AppState) {
     var askTopics by remember(profile) { mutableStateOf(!settings.homeOff && app.rec.needsTopics()) }
     if (askTopics) { TopicPicker(app) { askTopics = false }; return }
     val lib by app.store.lib.state.collectAsState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val noShorts = app.noShorts
     suspend fun load() {
         if (loading || settings.homeOff) return
         loading = true; error = null
+        val person = app.store.people.value.current
         try {
             coroutineScope {
                 val topics = listOf("Music", "Live", "Gaming").map { k ->
                     async { k to runCatching { YouTube.channel(TOPICS[k]!!, null as String?).items.items.filterIsInstance<Video>() }.getOrDefault(emptyList()) }
                 }
                 val got = if (app.discover) app.rec.discover(48) else app.rec.home(48)
+                if (app.store.people.value.current != person) throw kotlinx.coroutines.CancellationException("another person")
                 TvHomeCache.rec.clear(); TvHomeCache.rec.addAll(got.filter { !(noShorts && it.short) })
                 if (!app.discover) app.saveHomeSnap(got)
-                TvHomeCache.topics.clear()
-                TvHomeCache.topics.addAll(topics.map { it.await() }.map { (k, l) -> k to l.filter { !it.short && !it.members } }.filter { it.second.isNotEmpty() })
+                val rows = topics.map { it.await() }.map { (k, l) -> k to l.filter { !it.short && !it.members } }.filter { it.second.isNotEmpty() }
+                if (app.store.people.value.current != person) throw kotlinx.coroutines.CancellationException("another person")
+                TvHomeCache.topics.clear(); TvHomeCache.topics.addAll(rows)
                 TvHomeCache.at = Sys.nowMs()
             }
         } catch (e: Exception) {
@@ -257,8 +262,9 @@ fun TvHome(app: AppState) {
     LaunchedEffect(Unit) {
         // the TV just started: the last Home at once (HomeScreen.kt HomeSnap), while the fresh one loads
         if (TvHomeCache.rec.isEmpty() && TvHomeCache.at == 0L && !app.discover && !settings.homeOff) {
+            val person = app.store.people.value.current
             val last = app.readHomeSnap().filter { !(noShorts && it.short) }
-            if (TvHomeCache.rec.isEmpty()) TvHomeCache.rec.addAll(last)
+            if (TvHomeCache.rec.isEmpty() && app.store.people.value.current == person) TvHomeCache.rec.addAll(last)
         }
         if (TvHomeCache.rec.isEmpty() || Sys.nowMs() - TvHomeCache.at > 30 * 60_000) load()
     }
@@ -291,10 +297,11 @@ fun TvHome(app: AppState) {
     suspend fun loadMore() {
         if (more || loading || settings.homeOff || TvHomeCache.rec.size >= 400) return
         more = true
+        val person = app.store.people.value.current
         try {
             val have = TvHomeCache.rec.map { it.id }.toHashSet()
             val got = if (app.discover) app.rec.discover(24, have) else app.rec.home(24, have)
-            TvHomeCache.rec.addAll(got.filter { it.id !in have && !(noShorts && it.short) })
+            if (app.store.people.value.current == person) TvHomeCache.rec.addAll(got.filter { it.id !in have && !(noShorts && it.short) })
         } catch (_: Exception) {
         } finally { more = false }
     }

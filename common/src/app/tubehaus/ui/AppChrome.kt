@@ -171,9 +171,8 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Sym.Menu.fill, tr("Menu")) }
-            // a computer: only on a video opened from search results (back to them); elsewhere the mouse's side
-            // buttons, Alt+arrows and the side menu go back
-            if (depth > 1 && (!app.desk || page is Screen.Watch && app.stack.getOrNull(app.stack.size - 2) is Screen.Search)) {
+            // on a computer too: a touchpad has no side buttons, and Alt+arrows aren't known to everyone (#442, #502)
+            if (depth > 1) {
                 IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             }
             if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.tubehaus.data.JsonFile
+import app.tubehaus.data.meta
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Vtt
@@ -21,7 +22,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -49,47 +52,95 @@ fun SavedFile.format(f: File) = Format(
 class Offline(private val app: AppState) {
     /** the app's own folder: the list of saved videos always stays here */
     private val home = File(app.platform.dataDir.toString(), "offline")
-    /** where the videos' files are: the folder picked in Downloads, or the app's own */
-    private val dir: File get() = app.store.settings.value.offlineDir.ifEmpty { null }?.let(::File) ?: home
+    /** where new downloads go: the folder picked in Downloads, or the app's own. The same for everyone, like the list:
+     *  while each person had their own, one's videos went off the list when another opened it (#525) */
+    private val dir: File get() = at(index.value.dir ?: app.store.settings.value.offlineDir)
+    private fun at(d: String) = if (d.isEmpty()) home else File(d)
+    /** where [s]'s files are */
+    private fun place(s: SavedVideo) = s.dir?.let(::at) ?: dir
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO + Quiet)
-    private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
+    /** another window's: the list and the folder are kept once, or one window would write its own over the other's */
+    private val main: Offline? = app.first.takeIf { it !== app }?.offline
+    private val index: JsonFile<OfflineIndex> = main?.index ?: JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
+    /** the downloads under way, so the ones the app was closed during start again (discussion #455) */
+    private val queue: JsonFile<DownloadQueue> = main?.queue ?: JsonFile(File(home, "queue.json").toOkioPath(), DownloadQueue.serializer(), DownloadQueue(), io)
+    /** the ones stopped by hand: a cancel that isn't the app closing */
+    private val stopped: HashSet<String> = main?.stopped ?: HashSet()
+    /** held while files are moved or looked for: one on its way to another folder isn't a deleted one */
+    private val files: Mutex = main?.files ?: Mutex()
 
     /** a folder of the user's own (not the app's): the files go straight into it under their titles, where a
      *  gallery shows them (Discord: they were in folders named with the video's id) */
-    private val own get() = app.store.settings.value.offlineDir.isNotEmpty()
+    private val own get() = dir != home
 
     /** a saved file moved from its video's folder to the top of [dir], under a name not taken there yet */
     private fun flatten(name: String): String {
         if (!own) return name
         val f = File(dir, name)
-        val base = f.nameWithoutExtension; val ext = f.extension
-        var out = File(dir, "$base.$ext"); var n = 2
-        while (out.exists()) out = File(dir, "$base ($n).$ext").also { n++ }
+        val out = free(dir, f.name)
         if (!f.renameTo(out)) return name
         app.platform.mediaChanged(out.absolutePath)
         return out.name
     }
 
-    /** a video deleted in the gallery or a file app goes from the list too (Discord); not while the folder itself is
-     *  missing (a card taken out), when nothing is known */
-    fun prune() = io.launch {
-        val d = dir
-        if (!d.isDirectory) return@launch
-        val gone = index.value.items.values.filter { s -> s.id !in progress && !File(d, s.video.file).isFile }.map { it.id }
-        if (gone.isNotEmpty()) index.update { it.copy(items = it.items - gone.toSet()) }
+    /** [name] in [folder], or "name (2)" when that's taken */
+    private fun free(folder: File, name: String): File {
+        val f = File(folder, name)
+        val base = f.nameWithoutExtension; val ext = f.extension
+        var out = f; var n = 2
+        while (out.exists()) out = File(folder, "$base ($n).$ext").also { n++ }
+        return out
     }
 
+    /** the folder, up to 2.9.0 in each person's settings, for the device: the one this person picked, or another one
+     *  did. Videos in someone's other folder stay there, and the list says so */
+    private fun takeFolder() {
+        if (index.value.dir != null) return
+        // (someone's settings can't be read: the next start, and until then nothing goes off the list)
+        val others = try { app.store.othersSettings() } catch (e: okio.IOException) { return }
+        val all = (listOf(app.store.settings.value) + others).map { it.offlineDir }.distinct()
+        val picked = all.filter { it.isNotEmpty() }
+        val now = picked.firstOrNull { File(it).isDirectory } ?: picked.firstOrNull() ?: ""
+        // (asked once each: a network folder can take long to say no)
+        val (here, away) = (listOf(now) + all + "").distinct().partition { it.isEmpty() || File(it).isDirectory }
+        index.update { x -> if (x.dir != null) x else x.copy(dir = now, items = x.items.mapValues { (_, s) ->
+            // (two folders can have a file of the same name: the one of the right size.) In none of them: in one that
+            // isn't there now (a card taken out), or deleted
+            val has = here.filter { File(at(it), s.video.file).isFile }
+            val d = has.firstOrNull { File(at(it), s.video.file).length() == s.video.size } ?: has.firstOrNull() ?: away.firstOrNull() ?: now
+            if (d == now) s else s.copy(dir = d)
+        }) }
+    }
+
+    /** a video deleted in the gallery or a file app goes from the list too (Discord); not while the folder itself is
+     *  missing (a card taken out), when nothing is known */
+    fun prune() = io.launch { files.withLock {
+        takeFolder()
+        if (index.value.dir == null) return@withLock
+        val gone = index.value.items.values.filter { s -> s.id !in progress && place(s).let { it.isDirectory && !File(it, s.video.file).isFile } }.map { it.id }
+        if (gone.isNotEmpty()) index.update { it.copy(items = it.items - gone.toSet()) }
+    } }
+
     init {
+        if (main == null) io.launch { files.withLock { takeFolder() } }
+        // the downloads the app was closed during go on (without captions picked for them: those were asked again)
+        if (main == null) app.scope.launch {
+            kotlinx.coroutines.delay(5_000)
+            for (q in queue.value.items.values.toList()) {
+                if (has(q.v.id)) { queue.update { it.copy(items = it.items - q.v.id) }; continue }
+                start(q.v.video(), q.height, q.track, null, q.audioOnly, q.h264, q.kbps)
+            }
+        }
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
-        io.launch {
+        if (main == null) io.launch {
             kotlinx.coroutines.delay(15_000)
             prune()
             for (s in index.value.items.values.toList()) {
                 if (s.video.file != s.audio.file || s.id in progress) continue
-                val mark = File(dir, "${s.id}/.seekable")
+                val mark = File(place(s), "${s.id}/.seekable")
                 if (mark.exists()) continue
-                if (MuxIndex.ensure(File(dir, s.video.file))) runCatching { mark.createNewFile() }
+                if (MuxIndex.ensure(File(place(s), s.video.file))) runCatching { mark.createNewFile() }
             }
         }
     }
@@ -98,45 +149,75 @@ class Offline(private val app: AppState) {
      * Moves the saved videos to [path] and keeps new ones there. Waits for no download: false
      * while one is under way, or when the folder can't be written; then nothing has moved.
      */
-    suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO) {
-        if (progress.isNotEmpty()) return@withContext false
-        val from = dir
+    suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO) { files.withLock {
+        if (progress.isNotEmpty()) return@withLock false
+        takeFolder()
+        val before = index.value
+        if (before.dir == null) return@withLock false
         val to = File(path)
-        if (to.canonicalPath == from.canonicalPath) return@withContext true
-        if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
-        val moved = ArrayList<String>()
-        fun move(a: File, b: File) = a.renameTo(b) || runCatching { a.copyRecursively(b, overwrite = true) }.isSuccess && a.deleteRecursively()
-        for (s in index.value.items.values) {
-            // a file at the top of the folder (one saved straight into the user's): moved by its name
-            val id = if (s.video.file.contains('/')) s.id else s.video.file
-            val a = File(from, id)
-            if (!a.exists()) continue
-            if (move(a, File(to, id))) moved += id
-            else {
-                // put back what already went, so every video still plays from where the list says
-                File(to, id).deleteRecursively()
-                for (m in moved) move(File(to, m), File(from, m))
-                return@withContext false
+        val real = try { to.canonicalFile } catch (_: java.io.IOException) { return@withLock false }
+        // (a path that can't be resolved is taken as it's written)
+        fun File.sure() = try { canonicalFile } catch (_: java.io.IOException) { absoluteFile }
+        fun there(f: File) = f.sure().path == real.path
+        if (there(dir) && before.items.values.all { there(place(it)) }) return@withLock true
+        // one of the videos' own folders: it would be moved into itself, and be gone
+        if (before.items.values.any { real.startsWith(File(place(it), it.id).sure()) }) return@withLock false
+        if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withLock false
+        val now = if (there(home)) "" else to.absolutePath
+        val moved = ArrayList<Pair<File, File>>()      // from, to
+        // (one that can't be deleted after it was copied stays behind; half a copy doesn't)
+        fun move(a: File, b: File) = a.renameTo(b) || runCatching { a.copyRecursively(b, overwrite = true) }.isSuccess.also { if (it) a.deleteRecursively() else b.deleteRecursively() }
+        for (s in before.items.values) {
+            if (there(place(s))) continue
+            // a file at the top of the folder (one saved straight into the user's): moved by its name, under another one
+            // when that's taken (two folders can have the same, and so can the user's own); its captions are in its folder
+            val top = if (s.video.file.contains('/')) null else File(place(s), s.video.file)
+            if (top?.exists() == false) continue
+            val name = top?.let { free(to, it.name) }
+            val parts = listOfNotNull(name?.let { top to it }, File(place(s), s.id) to File(to, s.id)).filter { it.first.exists() }
+            if (parts.isEmpty()) continue
+            val went = parts.takeWhile { (a, b) -> move(a, b) }
+            // removed from the list meanwhile
+            if (s.id !in index.value.items) { went.forEach { it.second.deleteRecursively() }; continue }
+            moved += went
+            if (went.size < parts.size) {
+                // put back what already went; one that can't go back (the drive was pulled out) is still where it went
+                for ((was, new) in moved) if (new.exists()) move(new, was)
+                index.update { x -> x.copy(items = x.items.mapValues { (id, v) ->
+                    before.items[id]?.takeIf { File(place(it), it.video.file).isFile } ?: v
+                }) }
+                index.flushNow()
+                return@withLock false
             }
+            // on disk at once: the app may be closed before the last one is there
+            index.update { x -> x.copy(items = x.items.mapValues { (id, v) ->
+                if (id != s.id) v else if (name == null) v.copy(dir = now)
+                else v.copy(dir = now, video = v.video.copy(file = name.name), audio = v.audio.copy(file = name.name))
+            }) }
+            index.flushNow()
         }
-        app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
+        index.update { x -> x.copy(dir = now, items = x.items.mapValues { (_, s) ->
+            val d = s.dir ?: x.dir
+            s.copy(dir = d.takeIf { it != now })
+        }) }
+        index.flushNow()
         true
-    }
+    } }
     val saved: StateFlow<OfflineIndex> get() = index.state
 
     /** downloads under way: video id → done 0..1 */
-    val progress = mutableStateMapOf<String, Float>()
+    val progress: MutableMap<String, Float> = main?.progress ?: mutableStateMapOf()
     /** what the downloads under way are (for the Downloads page) */
-    val pending = mutableStateMapOf<String, Video>()
+    val pending: MutableMap<String, Video> = main?.pending ?: mutableStateMapOf()
     /** the quality question is open for this video */
     var asking by mutableStateOf<Video?>(null)
     /** the download dialog can offer the audio tracks and captions */
     val pickTracks = true
 
-    private val jobs = HashMap<String, Job>()
+    private val jobs: HashMap<String, Job> = main?.jobs ?: HashMap()
     // four at a time, the rest wait their turn: more would only split the same connection, and many
     // parallel streams from one address is what makes YouTube ask for a sign-in
-    private val slots = Semaphore(4)
+    private val slots: Semaphore = main?.slots ?: Semaphore(4)
 
     fun has(id: String) = id in index.value.items
     fun downloading(id: String) = id in progress
@@ -144,6 +225,7 @@ class Offline(private val app: AppState) {
     /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
     fun stream(id: String): Stream? {
         val s = index.value.items[id] ?: return null
+        val dir = place(s)
         val vf = File(dir, s.video.file)
         val af = File(dir, s.audio.file)
         if (!vf.isFile || !af.isFile) return null
@@ -172,9 +254,12 @@ class Offline(private val app: AppState) {
         if (has(v.id) || downloading(v.id)) return
         progress[v.id] = 0f
         pending[v.id] = v
+        queue.update { it.copy(items = it.items + (v.id to QueuedDownload(v.meta(), maxHeight, track, audioOnly, h264, audioKbps))) }
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         jobs[v.id] = app.scope.launch {
             try {
+                // (its folder stays the same from here on: it isn't changed while one is under way)
+                withContext(Dispatchers.IO) { files.withLock { takeFolder() } }
                 val got = slots.withPermit { withContext(Dispatchers.IO) {
                     val s = if (audioOnly) downloadSound(v, audioKbps) else download(v, maxHeight, track, caption, h264, audioKbps)
                     val name = flatten(s.video.file)
@@ -185,13 +270,18 @@ class Offline(private val app: AppState) {
                     } else s
                 } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
+                queue.update { it.copy(items = it.items - v.id) }
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
             } catch (e: CancellationException) {
+                // stopped by hand: gone from the queue; the app closing: kept, to start again next time. (First: coming
+                // back from withContext throws, as this is cancelled, and the download started again by itself)
+                if (stopped.remove(v.id)) queue.update { it.copy(items = it.items - v.id) }
                 withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, v.id).deleteRecursively() }
                 throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.IO) { File(dir, v.id).deleteRecursively() }
+                queue.update { it.copy(items = it.items - v.id) }
                 app.toast(tr("Couldn't download: {e}").replace("{e}", e.message ?: e.toString()))
             } finally {
                 progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id)
@@ -199,17 +289,21 @@ class Offline(private val app: AppState) {
         }
     }
 
-    fun cancel(id: String) { jobs[id]?.cancel() }
+    fun cancel(id: String) { stopped += id; jobs[id]?.cancel(); if (id !in jobs) queue.update { it.copy(items = it.items - id) } }
 
     /** the picture and the sound put together into one file next to the downloads; [done] gets its path, or null */
     fun export(id: String, done: (String?) -> Unit) {
         val s = index.value.items[id] ?: return done(null)
         io.launch {
             done(runCatching {
-                val name = fileName(s.title, id)
-                val out = File(dir, name + "." + s.video.file.substringAfterLast('.'))
-                if (s.video.file == s.audio.file) File(dir, s.video.file).copyTo(out, overwrite = true)
-                else Mux.join(File(dir, s.video.file), File(dir, s.audio.file), out)
+                // one straight in the user's folder is that file already (copied onto itself, it was deleted)
+                if (!s.video.file.contains('/')) return@runCatching File(place(s), s.video.file).takeIf { it.isFile }?.absolutePath
+                val name = fileName(s.title, id) + "." + s.video.file.substringAfterLast('.')
+                // (saved that way before)
+                File(dir, name).takeIf { s.video.file == s.audio.file && it.isFile && it.length() == File(place(s), s.video.file).length() }?.let { return@runCatching it.absolutePath }
+                val out = free(dir, name)
+                if (s.video.file == s.audio.file) File(place(s), s.video.file).copyTo(out)
+                else Mux.join(File(place(s), s.video.file), File(place(s), s.audio.file), out)
                 out.absolutePath
             }.getOrNull())
         }
@@ -221,6 +315,7 @@ class Offline(private val app: AppState) {
 
     fun remove(id: String) {
         val s = index.value.items[id]
+        val dir = s?.let(::place) ?: dir
         index.update { it.copy(items = it.items - id) }
         io.launch {
             File(dir, id).deleteRecursively()
@@ -270,6 +365,15 @@ class Offline(private val app: AppState) {
         )
     }
 
+    /** the video's picture as JPEG bytes for a song's cover: the large one, else the one every video has */
+    private fun cover(id: String): ByteArray? = listOf("maxresdefault", "hqdefault").firstNotNullOfOrNull { n ->
+        runCatching {
+            Net.client.newCall(okhttp3.Request.Builder().url("https://i.ytimg.com/vi/$id/$n.jpg").build()).execute().use { r ->
+                if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size in 1000..2_000_000 } else null
+            }
+        }.getOrNull()
+    }
+
     /** a song's sound alone: the best mp4 (AAC) track, which every player opens, saved as one file */
     private suspend fun downloadSound(v: Video, audioKbps: Int = 0): SavedVideo {
         val s = YouTube.stream(v.id)
@@ -284,7 +388,9 @@ class Offline(private val app: AppState) {
         fetch(v.id, audio, raw) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // an ordinary .m4a, not YouTube's pieces: phones' music and file apps played those crackling (Discord)
-        if (ext(audio) == "m4a") runCatching { Mux.single(raw, File(dir, name)) }.onFailure { raw.copyTo(File(dir, name), overwrite = true) }
+        // with the song's name, artist and cover inside, so music apps list it properly (#506)
+        val tags = Mux.Tags(shownTitle(null, v.title, s.title), s.author.ifEmpty { v.author }, cover(v.id))
+        if (ext(audio) == "m4a") runCatching { Mux.single(raw, File(dir, name), tags) }.onFailure { raw.copyTo(File(dir, name), overwrite = true) }
         else raw.copyTo(File(dir, name), overwrite = true)
         raw.delete()
         val size = File(dir, name).length()
@@ -330,7 +436,7 @@ class Offline(private val app: AppState) {
                     // refused past its start, or again at once on a fresh link: YouTube cuts this client's streams off
                     // without a token (12-13, a megabyte in) — the same file the web player's way, SABR, from here on
                     if (have > 0 || renewed > 1) YouTube.streamCut(url, maxOf(have, 1))
-                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { same(it, f) }?.url } ?: error("HTTP $code")
+                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { it.sameFile(f) }?.url } ?: error("HTTP $code")
                     continue
                 }
                 var got = 0L
@@ -357,9 +463,6 @@ class Offline(private val app: AppState) {
         if (!part.renameTo(out)) { out.delete(); part.renameTo(out) }
         return have
     }
-
-    private fun same(a: Format, b: Format) = a.itag == b.itag && a.audioTrack == b.audioTrack && a.drc == b.drc && a.xtags == b.xtags &&
-        (a.contentLength <= 0 || b.contentLength <= 0 || a.contentLength == b.contentLength)
 
     private fun saved(f: Format, size: Long, name: String) = SavedFile(
         itag = f.itag, mime = f.mime, codecs = f.codecs, width = f.width, height = f.height, fps = f.fps, bitrate = f.bitrate,

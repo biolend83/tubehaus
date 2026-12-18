@@ -46,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -123,7 +122,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { if (draft.isNotBlank()) query = draft.trim() }),
                 trailingIcon = { IconButton(onClick = { if (draft.isNotBlank()) query = draft.trim() }) { Icon(Sym.Search.outline, tr("Search")) } },
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp).tvField(),
             )
         } else if (tabs.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             val open = if (tab == null) 0 else tabs.indexOfFirst { it.params == tab }.coerceAtLeast(0)
@@ -141,7 +140,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p; app.channelTabs[id] = p } }
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
-            val scope = rememberCoroutineScope { Quiet }
+            val scope = rememberQuietScope()
             val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
@@ -171,7 +170,6 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     }
 }
 
-private fun channelLink(id: String, handle: String) = "https://www.youtube.com/" + (handle.takeIf { it.startsWith("@") } ?: "channel/$id")
 
 /** banner, avatar, name, numbers, "...more", the link line, Subscribe and Share */
 @Composable
@@ -236,7 +234,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
-            androidx.compose.material3.FilledTonalButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
+            androidx.compose.material3.FilledTonalButton(onClick = { app.share(h?.name ?: name, app.channelLink(id, h?.handle ?: "")) },
                 contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.height(40.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))
                 Text(tr("Share"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
@@ -259,7 +257,7 @@ private fun <T> MoreAtEnd(state: LazyListState, pager: Pager<T>) {
 @Composable
 private fun ChannelHome(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit, openTab: (String) -> Unit) {
     var page by remember { mutableStateOf<ChannelPage?>(null) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id to "home:$tab", { load().also { page = it }.shelves }, { YouTube.shelvesMore(it, id) })
     val state = rememberLazyListState()
     MoreAtEnd(state, pager)
@@ -364,7 +362,7 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
 /** The Posts tab: what the channel wrote, with its pictures, polls and shared videos. */
 @Composable
 private fun ChannelPosts(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id to "posts:$tab", { load().posts }, { YouTube.postsMore(it) })
     val state = rememberLazyListState()
     MoreAtEnd(state, pager)
@@ -483,7 +481,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
                     if (a.subsText.isNotEmpty() && !calm) InfoRow(Sym.Subscriptions.outline, a.subsText)
                     if (a.videoCountText.isNotEmpty()) InfoRow(Sym.VideoLibrary.outline, a.videoCountText)
                 }
-                InfoRow(Sym.Share.outline, tr("Share channel")) { app.share(h.name, channelLink(h.id, h.handle)) }
+                InfoRow(Sym.Share.outline, tr("Share channel")) { app.share(h.name, app.channelLink(h.id, h.handle)) }
                 Spacer(Modifier.height(32.dp))
             }
         }
@@ -508,7 +506,7 @@ private fun InfoRow(icon: ImageVector, text: String, onClick: (() -> Unit)? = nu
 @Composable
 fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") {
     var head by remember { mutableStateOf<PlaylistPage?>(null) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager(id, {
         val p = YouTube.playlist(id, seed)
         head = p
@@ -540,8 +538,7 @@ fun PlaylistScreen(app: AppState, id: String, title: String, seed: String = "") 
                     }
                     PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title,
                         // a Mix opens on YouTube from its video; a playlist page would say it can't be shown
-                        if (id.startsWith("RD") && videos.isNotEmpty()) "https://www.youtube.com/watch?v=${seed.ifEmpty { videos.first().id }}&list=$id"
-                        else "https://www.youtube.com/playlist?list=$id") }
+                        app.playlistLink(id, if (videos.isNotEmpty()) seed.ifEmpty { videos.first().id } else null)) }
             }
     }
     SplitList({ header(true) }) { inList ->

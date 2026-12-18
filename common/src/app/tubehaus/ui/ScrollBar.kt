@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -84,7 +83,7 @@ private fun LazyGridState.bar(height: Float, minThumb: Float): Bar? {
 @Composable
 private fun Modifier.scrollBar(state: ScrollableState, geo: (Float, Float) -> Bar?): Modifier {
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var hover by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     return this

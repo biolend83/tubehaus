@@ -59,7 +59,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -100,7 +99,7 @@ fun ShortsScreen(app: AppState) {
     val list = remember { mutableStateListOf<Video>() }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val player = app.player
     // the Shorts watched to the end or liked, newest first: what YouTube's Shorts list goes on from
     val seeds = remember { mutableStateListOf<String>() }
@@ -136,6 +135,7 @@ fun ShortsScreen(app: AppState) {
     val fetching = remember { HashMap<String, Deferred<Result<Stream>>>() }
     var current by remember { mutableStateOf<Video?>(null) }
     var watchStart by remember { mutableStateOf(0L) }
+    val person = remember { app.store.people.value.current }
 
     /** one fetch per Short, shared by whoever asks first */
     suspend fun streamOf(id: String): Stream {
@@ -161,6 +161,8 @@ fun ShortsScreen(app: AppState) {
     }
 
     fun learnFrom(v: Video) {
+        // the page closes because someone else was picked: what played isn't what they like
+        if (app.store.people.value.current != person) return
         val s = streams[v.id] ?: return
         val st = player.state.value
         if (st.videoId != v.id) return
@@ -457,7 +459,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 RoundAction(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), info?.likesText?.ifEmpty { null }, on = liked) { app.store.setInList("likes", full, !liked) }
                 RoundAction(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), on = disliked) { app.store.setInList("dislikes", full, !disliked) }
                 if (!app.store.settings.value.hideComments) RoundAction(Sym.Comment.outline, tr("Comments"), info?.commentsCount?.ifEmpty { null }) { comments = true }
-                RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtube.com/shorts/${v.id}") }
+                RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, app.shortsLink(v.id)) }
                 // the channel's picture last, a rounded square, as YouTube puts the sound's there
                 if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(Round(10.dp))
                     .background(Color(0x33FFFFFF)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }) {

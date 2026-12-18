@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,7 +61,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -206,6 +206,28 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
 fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties { canFocus = false } else this
 
 /**
+ * A text field on a TV: Down and Up go on to what is below or above it once the keyboard is closed (#531). Compose
+ * does that by itself only for a remote that says it is a D-pad, and not every TV's does (an IR remote can come as a
+ * keyboard or a virtual device): with those the field kept the keys for its cursor, and the remote couldn't get out.
+ * Phones and computers keep the keys as they were.
+ */
+@Composable
+fun Modifier.tvField(): Modifier {
+    if (!LocalPlatform.current.tv) return this
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    return onPreviewKeyEvent { e ->
+        e.type == KeyEventType.KeyDown && when (e.key) {
+            Key.DirectionDown -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+            Key.DirectionUp -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+            else -> false
+        }
+    }
+}
+
+/** the keyboard's Next: the field below, also on a TV */
+val NextField = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next)
+
+/**
  * Back closes this first while [enabled] (a panel, the lyrics...), then goes back as usual. Hooks
  * stack: the newest one gets Back first, and one that is off lets it through, so a panel left open
  * on a page that is no longer in front never swallows a press.
@@ -230,7 +252,8 @@ fun Segment(first: Boolean, last: Boolean, modifier: Modifier = Modifier, conten
     val big = 24.dp
     val small = 6.dp
     val shape = Round(if (first) big else small, if (first) big else small, if (last) big else small, if (last) big else small)
-    Box(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
+    // a column: a row that puts out two things (two switches) shows them one under the other, never drawn over each other
+    Column(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
 }
 
 /** a section's name over its group: small, bold, in the accent colour */
@@ -273,13 +296,13 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
     val pp = app.platform.previewPlayer ?: return
     if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
-    val scope = rememberCoroutineScope { Quiet }
     DisposableEffect(v.id) {
-        val job = scope.launch {
+        // in the app's scope, not this card's: a lookup that fails (a sign-in wanted, an upcoming stream, no connection)
+        // ends a composable's scope and with it the whole window, which then never draws again (#362, #516)
+        val job = app.scope.launch {
             delay(HOVER_WAIT_MS)
-            val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
-            // only a video that's there to watch: an upcoming stream or premiere (live, no length, no formats yet)
-            // left the preview player hanging, and with it the whole window (#362)
+            val s = runCatching { Streams.get(app.scope, v.id) }.getOrNull() ?: return@launch
+            // only a video that's there to watch, not a live one
             if (s.live || s.lengthSec <= 0 || s.video.isEmpty()) return@launch
             val set = app.store.settings.value
             pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))

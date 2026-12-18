@@ -117,26 +117,8 @@ object Beta {
 
 @Composable
 fun BetaGate(content: @Composable () -> Unit) {
-    val st by Beta.status.collectAsState()
-    LaunchedEffect(Unit) { Beta.recheck() }
-    when (val s = st) {
-        Beta.Status.Open -> content()
-        is Beta.Status.Ended -> BetaPage("TubeHaus preview") {
-            Text(s.msg, textAlign = TextAlign.Center)
-            Text("github.com/biolend83/tubehaus/releases", color = MaterialTheme.colorScheme.primary)
-        }
-        Beta.Status.Need -> BetaPage("Supporter preview") {
-            var code by remember { mutableStateOf("") }
-            var err by remember { mutableStateOf<String?>(null) }
-            var busy by remember { mutableStateOf(false) }
-            val scope = rememberCoroutineScope()
-            Text("Thanks for supporting TubeHaus! Enter the activation code you were sent.", textAlign = TextAlign.Center)
-            OutlinedTextField(code, { code = it; err = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Activation code") }, isError = err != null)
-            err?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-            if (busy) CircularProgressIndicator()
-            else Button({ busy = true; scope.launch { err = Beta.activate(code); busy = false } }) { Text("Activate") }
-        }
-    }
+    // 3.0 is out for everyone: the supporter preview's code is no longer asked
+    content()
 }
 
 @Composable

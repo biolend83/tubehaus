@@ -42,7 +42,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +69,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
     var loading by remember { mutableStateOf(false) }
     suspend fun load(force: Boolean) {
@@ -81,9 +80,12 @@ fun SubsScreen(app: AppState) {
     // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
     val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
-    val group = lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
-    val shown: Set<String> = group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
-    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, group?.name, hideAll) }
+    // "Ungrouped" (#468): the channels in no group, kept by the app itself
+    val ungrouped = set.subsGroup == UNGROUPED && lib.groups.isNotEmpty()
+    val group = if (ungrouped) null else lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
+    val shown: Set<String> = if (ungrouped) lib.groups.flatMapTo(HashSet()) { it.channels }.let { inSome -> lib.subs.keys.filterTo(HashSet()) { it !in inSome } }
+        else group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
+    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, if (ungrouped) UNGROUPED else group?.name, hideAll) }
     // typed words narrow the feed as you type (title or channel)
     var query by remember { mutableStateOf("") }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
@@ -254,8 +256,12 @@ private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, 
         items(groups, key = { "g" + it.name }) { g ->
             Chip(selected == g.name, onClick = { pick(g.name) }, label = g.name)
         }
+        if (groups.isNotEmpty()) item { Chip(selected == UNGROUPED, onClick = { pick(UNGROUPED) }, label = tr("Ungrouped")) }
     }
 }
+
+/** the "Ungrouped" tab's value in Settings.subsGroup: a group's name is trimmed, so it can never be this (#468) */
+private const val UNGROUPED = "\u0000ungrouped"
 
 /** Every subscribed channel, to remove one or all of them, and the groups they are sorted into. */
 @Composable
@@ -536,7 +542,7 @@ fun PlaylistsScreen(app: AppState) {
             }
         }
         if (lib.playlists.size > 8) item(key = "find", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("Search playlists")) },
+            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth().tvField(), singleLine = true, placeholder = { Text(tr("Search playlists")) },
                 leadingIcon = { Icon(Sym.Search.outline, null) })
         }
         items(lists.size, key = { lists[it].first }) { i ->
@@ -714,7 +720,9 @@ fun LocalListScreen(app: AppState, key: String) {
     var clean by remember { mutableStateOf(false) }
     var empty by remember { mutableStateOf(false) }
     var fitMenu by remember { mutableStateOf(false) }
-    val all = items.map { it.video() }
+    // a video once (a list from before #499 can have the same one twice: as rows they'd crash the list)
+    val all = items.map { it.video() }.distinctBy { it.id }
+    val repeats = all.size != items.size
     // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
     val watched = all.filter { v ->
         val p = lib.pos[v.id] ?: return@filter false
@@ -735,7 +743,7 @@ fun LocalListScreen(app: AppState, key: String) {
             }
         }
     // moving by hand only makes sense in your own order with the whole list showing
-    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty()
+    val movable = (pl != null || key == "wl") && sort == 0 && q.isEmpty() && !repeats
     val total = all.sumOf { it.lengthSec.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val line = tr("{n} videos").replace("{n}", "${items.size}") + if (total > 0) " · " + duration(total) else ""
     val canSave = LocalPlatform.current.canDownload
@@ -815,7 +823,7 @@ fun LocalListScreen(app: AppState, key: String) {
                 placeholder = { Text(tr("Search this list")) },
                 leadingIcon = { Icon(Sym.Search.outline, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Sym.Close.outline, tr("Clear")) } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).tvField(),
             )
         }
         if (items.isEmpty()) item { Empty(tr("Nothing here")) }
@@ -828,8 +836,16 @@ fun LocalListScreen(app: AppState, key: String) {
             }
             // swiped aside it leaves the list; the handle at the end drags it to another place (Discord)
             ListRow(movable && videos.size > 1, i, onRemove = if (key == "likes") null else ({
+                // a swipe taken by mistake (the edge's back gesture, a scroll a little sideways) is put back with Undo,
+                // in its place (#495)
+                val at = items.indexOfFirst { it.id == v.id }
                 app.store.setInList(key, v, false)
-                if (key == "wl") app.toast(tr("Removed from Watch later"))
+                app.toast(tr(if (key == "wl") "Removed from Watch later" else "Removed from this list"), tr("Undo")) {
+                    app.store.setInList(key, v, true)
+                    val now = if (key == "wl") app.store.lib.value.wl else app.store.lib.value.playlists[key]?.items.orEmpty()
+                    val from = now.indexOfFirst { it.id == v.id }
+                    if (at >= 0 && from >= 0 && from != at) app.store.movePlaylistItem(key, from, at.coerceAtMost(now.lastIndex))
+                }
             }), onMove = { to -> app.store.movePlaylistItem(key, i, to.coerceIn(0, videos.lastIndex)) }) {
                 // the list from here: the whole of it in the watch page's box (the ones above too), under its name
                 VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, before = videos.take(i)) }
@@ -868,6 +884,8 @@ private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: 
     val scope = rememberCoroutineScope { Quiet }
     // sideways: follows the finger, springs back if let go early; past the line a tick, and it slides away
     val dx = remember { androidx.compose.animation.core.Animatable(0f) }
+    val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
+    var fromEdge by remember { mutableStateOf(false) }
     var dy by remember { mutableStateOf(0f) }
     var w by remember { mutableStateOf(1) }
     var h by remember { mutableStateOf(1) }
@@ -889,10 +907,12 @@ private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: 
         }
         Row(Modifier.fillMaxWidth().graphicsLayer { translationX = dx.value }.background(c.background)
             .then(if (touch && onRemove != null) Modifier.pointerInput(at) {
+                // a drag from the screen's edge is the system's back gesture, not this row's
                 detectHorizontalDragGestures(
+                    onDragStart = { o -> fromEdge = o.x < edge || o.x > w - edge },
                     onDragEnd = {
                         scope.launch {
-                            if (kotlin.math.abs(dx.value) > w * 0.4f) {
+                            if (!fromEdge && kotlin.math.abs(dx.value) > w * 0.4f) {
                                 dx.animateTo(if (dx.value > 0) w.toFloat() else -w.toFloat(), tween(Motion.SHORT))
                                 onRemove!!(); dx.snapTo(0f)
                             } else dx.animateTo(0f, androidx.compose.animation.core.spring(0.7f, 500f))
@@ -940,11 +960,14 @@ private fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
                     Text(g.name)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
+                    val add = {
                         val n = name.trim()
                         if (n.isNotEmpty()) { app.store.newGroup(n); put(n, true); name = "" }
-                    }) { Text(tr("Add")) }
+                    }
+                    // the keyboard's Done adds it too: a TV remote's Right stays in the field (#531)
+                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f).tvField(),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }))
+                    TextButton(onClick = add) { Text(tr("Add")) }
                 }
             }
         },
@@ -958,7 +981,7 @@ fun NameDialog(title: String, initial: String, dismiss: () -> Unit, ok: (String)
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it.take(150) }, singleLine = true, placeholder = { Text(tr("Name")) }) },
+        text = { OutlinedTextField(name, { name = it.take(150) }, Modifier.tvField(), singleLine = true, placeholder = { Text(tr("Name")) }) },
         confirmButton = { TextButton(onClick = { if (name.isNotBlank()) { ok(name.trim()); dismiss() } }) { Text(tr("Save")) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(tr("Cancel")) } },
     )
@@ -983,7 +1006,7 @@ fun PlaylistPicker(v: Video, app: AppState, music: Boolean = false, dismiss: () 
                 }
                 if (lib.playlists.size > 8) OutlinedTextField(
                     find, { find = it }, singleLine = true, placeholder = { Text(tr("Search")) },
-                    leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).tvField(),
                 )
                 val f = find.trim()
                 LazyColumn(Modifier.weight(1f, fill = false)) {

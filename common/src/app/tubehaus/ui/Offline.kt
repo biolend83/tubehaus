@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import app.tubehaus.data.SongMeta
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -100,13 +99,28 @@ data class SavedVideo(
     /** the audio track's name when it isn't the original (a dub, audio description) */
     val audioName: String = "",
     val caption: SavedCaption? = null,
+    /** the folder it is in when that isn't the one downloads are kept in now (as [OfflineIndex.dir]) */
+    val dir: String? = null,
 ) {
     val size: Long get() = if (video.file == audio.file) video.size else video.size + audio.size
     fun asVideo() = Video(id, title, author, channelId, lengthSec)
 }
 
 @Serializable
-data class OfflineIndex(val items: Map<String, SavedVideo> = emptyMap())
+data class OfflineIndex(
+    val items: Map<String, SavedVideo> = emptyMap(),
+    /** where downloads are kept, for everyone on the device like this list; "" = the app's own folder, null = not
+     *  taken over yet from the people's settings, where it was up to 2.9.0 */
+    val dir: String? = null,
+)
+
+/** a download not finished yet, kept so it starts again after the app was closed (discussion #455) */
+@Serializable
+data class QueuedDownload(val v: app.tubehaus.data.Meta, val height: Int, val track: String? = null, val audioOnly: Boolean = false,
+                          val h264: Boolean = false, val kbps: Int = 0)
+
+@Serializable
+data class DownloadQueue(val items: Map<String, QueuedDownload> = emptyMap())
 
 /** "123 MB", "1.4 GB" */
 fun sizeText(bytes: Long): String = when {
@@ -267,7 +281,7 @@ fun OfflineDialog(app: AppState, v: Video) {
 
 @Composable
 private fun DownloadFolder(app: AppState) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var folder by remember { mutableStateOf(app.offline.folder) }
     var note by remember { mutableStateOf("") }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

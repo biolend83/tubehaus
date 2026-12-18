@@ -58,7 +58,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -237,7 +236,7 @@ fun ItemGrid(
     // Settings → Compact list (#342): a phone's lists of cards become rows
     val rows = rows || LocalCompact.current && app.platform.touch && !app.platform.tv &&
         app.store.settings.state.collectAsState().value.compactList
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     if (onEnd != null) {
         LaunchedEffect(state, items.size) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -316,7 +315,7 @@ fun ItemGrid(
  */
 @Composable
 fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Boolean, toTop: suspend () -> Unit, content: @Composable () -> Unit) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var busy by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val again: () -> Unit = {

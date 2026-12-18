@@ -1,8 +1,15 @@
 package app.tubehaus.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.Dp
 import app.tubehaus.engine.Diag
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
+import kotlinx.coroutines.plus
 
 /*
  * Guards against the two ways a small slip used to close the whole app.
@@ -28,3 +35,14 @@ fun Dp.coerceIn(minimumValue: Dp, maximumValue: Dp): Dp =
  *    coroutine scope of the app carries this: the error is written to the error log and the app carries on.
  */
 val Quiet = CoroutineExceptionHandler { _, e -> Diag.note("task", e) }
+
+/**
+ * A composable's own scope, ended when it leaves the screen: use this, not rememberCoroutineScope { Quiet }. There
+ * an error is logged too, but it also ends the scope and, above it, the window's recomposer: nothing is drawn again
+ * until the app is restarted (#516). Here only the work that failed ends.
+ */
+@Composable
+fun rememberQuietScope(): CoroutineScope {
+    val scope = rememberCoroutineScope { Quiet }
+    return remember(scope) { scope + SupervisorJob(scope.coroutineContext.job) }
+}

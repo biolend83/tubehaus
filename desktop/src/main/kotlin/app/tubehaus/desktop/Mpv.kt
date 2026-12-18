@@ -41,6 +41,7 @@ interface LibMpv : Library {
     companion object {
         const val FORMAT_DOUBLE = 5
         const val EVENT_SHUTDOWN = 1
+        const val EVENT_START_FILE = 6
         const val EVENT_END_FILE = 7
         const val EVENT_FILE_LOADED = 8
         const val EVENT_PLAYBACK_RESTART = 21

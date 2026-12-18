@@ -90,7 +90,12 @@ class MainActivity : ComponentActivity() {
 
     fun pickFolder(done: (String?) -> Unit) {
         pendingFolder = done
-        runCatching { folderPicker.launch(null) }.onFailure { pendingFolder = null; done(null) }
+        // without a picker (#509) the Change button did nothing at all: say why
+        runCatching { folderPicker.launch(null) }.onFailure {
+            pendingFolder = null
+            state.toast(app.tubehaus.ui.tr("This device has no folder picker, so the download folder can't be changed."))
+            done(null)
+        }
     }
 
     private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
@@ -162,7 +167,7 @@ class MainActivity : ComponentActivity() {
 
     fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) {
         pendingTree = done
-        runCatching { treeOpener.launch(null) }.onFailure { pendingTree = null; done(emptyList()) }
+        runCatching { treeOpener.launch(null) }.onFailure { pendingTree = null; noPicker(); done(emptyList()) }
     }
 
     /**
@@ -256,18 +261,21 @@ class MainActivity : ComponentActivity() {
 
     fun saveFile(name: String, @Suppress("UNUSED_PARAMETER") mime: String, bytes: ByteArray, done: (Boolean) -> Unit) {
         pendingSave = bytes to done
-        saver.launch(name)
+        runCatching { saver.launch(name) }.onFailure { pendingSave = null; noPicker(); done(false) }
     }
 
     fun openTextFile(done: (String?) -> Unit) {
         pendingOpen = done
-        opener.launch(arrayOf("*/*"))
+        runCatching { opener.launch(arrayOf("*/*")) }.onFailure { pendingOpen = null; noPicker(); done(null) }
     }
 
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
         pendingOpenMany = done
-        openerMany.launch(arrayOf("*/*"))
+        runCatching { openerMany.launch(arrayOf("*/*")) }.onFailure { pendingOpenMany = null; noPicker(); done(emptyList()) }
     }
+
+    /** a Fire TV and some other TVs have no file picker: opening one crashed the app (#509) */
+    private fun noPicker() = state.toast(app.tubehaus.ui.tr("This device has no file picker. Import on a phone or computer connected to the same TubeHaus server, or install a file manager."))
 
     // Full screen the YouTube way: the button turns the screen and holds it there until the phone
     // is physically turned the same way; from then on turning the phone enters and leaves full

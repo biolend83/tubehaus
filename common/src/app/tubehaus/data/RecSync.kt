@@ -1,7 +1,6 @@
 package app.tubehaus.data
 
 import app.tubehaus.engine.HttpError
-import app.tubehaus.engine.Net
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import app.tubehaus.rec.Learn
@@ -173,22 +172,27 @@ object RecSync {
     }
 
     /** the account's switches (GET /yt/rec); null on a server without them, or when it can't be reached */
-    suspend fun get(store: Store, sync: ServerSync): JsonObject? {
+    suspend fun get(store: Store, sync: ServerSync): JsonObject? = sync.forThisPerson { getNow(store, sync) }
+
+    private suspend fun getNow(store: Store, sync: ServerSync): JsonObject? {
         val (base, h) = sync.endpoint() ?: return null
-        val o = runCatching { storeJson.parseToJsonElement(Net.get("$base/api/p/yt/rec", h)) as? JsonObject }.getOrNull()
+        val o = runCatching { storeJson.parseToJsonElement(PersonNet.get("$base/api/p/yt/rec", h)) as? JsonObject }.getOrNull()
         if (o == null || flag(o["learn"]) == null) return null
         if (mirror(store, o)) sync.refreshSoon()
         return o
     }
 
     /** changes the account's switches on the server; false when it didn't take it */
-    suspend fun set(store: Store, sync: ServerSync, learn: Boolean? = null, home: Boolean? = null): Boolean {
+    suspend fun set(store: Store, sync: ServerSync, learn: Boolean? = null, home: Boolean? = null): Boolean =
+        sync.forThisPerson { setNow(store, sync, learn, home) }
+
+    private suspend fun setNow(store: Store, sync: ServerSync, learn: Boolean?, home: Boolean?): Boolean {
         val (base, h) = sync.endpoint() ?: return false
         val body = buildJsonObject {
             learn?.let { put("learn", it) }
             home?.let { put("home", it) }
         }
-        val o = runCatching { storeJson.parseToJsonElement(Net.post("$base/api/p/yt/rec", body.toString(), h)) as? JsonObject }.getOrNull()
+        val o = runCatching { storeJson.parseToJsonElement(PersonNet.post("$base/api/p/yt/rec", body.toString(), h)) as? JsonObject }.getOrNull()
         if (o == null || flag(o["learn"]) == null) return false
         // just switched on: the next sync sends this device's taste up and takes the account's
         if (mirror(store, o)) sync.refreshSoon()
@@ -225,7 +229,7 @@ object RecSync {
             var sent = false
             if (body != null) {
                 try {
-                    Net.post("$base/api/p/yt/rec/merge", body.toString(), headers)
+                    PersonNet.post("$base/api/p/yt/rec/merge", body.toString(), headers)
                     sent = true
                 } catch (e: HttpError) {
                     if (e.code == 401 || e.code == 403) throw e

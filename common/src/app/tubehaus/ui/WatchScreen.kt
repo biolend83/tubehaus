@@ -46,7 +46,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
@@ -160,7 +159,11 @@ fun WatchScreen(app: AppState) {
                     val cp = if (deskComments && (!focus || commentsShown)) rememberPager(sorted, { YouTube.comments(sorted ?: "") }, { YouTube.comments(it) }) else null
                     // a scroll bar on each of the two columns (#371)
                     val mainList = androidx.compose.foundation.lazy.rememberLazyListState()
-                    LazyColumn(Modifier.weight(1f).let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
+                    // a window wider than the video can be tall: the column no wider than the video, beside up next, so
+                    // the video, its details and the comments line up instead of the video leaving a gap (#508)
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopEnd) {
+                    LazyColumn((if (theater) Modifier.fillMaxWidth() else Modifier.widthIn(max = tallest * ratio + 40.dp).fillMaxWidth())
+                        .let { if (!app.platform.touch) it.scrollBar(mainList) else it }, state = mainList,
                         contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
                         // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
                         // with the player's buttons below the bottom edge (#327)
@@ -195,6 +198,7 @@ fun WatchScreen(app: AppState) {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 val tabs = buildList {
@@ -234,7 +238,7 @@ fun WatchScreen(app: AppState) {
             // phones: pull the video down and the whole page follows the finger, shrinking toward the
             // corner as it goes, as YouTube's page folds into its mini player; let go past a quarter
             // of the screen (or with a flick) and it drops into the mini player, otherwise it springs back
-            val scope = rememberCoroutineScope { Quiet }
+            val scope = rememberQuietScope()
             val pull = remember(v.id) { Animatable(0f) }
             val tall = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             Column(Modifier.fillMaxSize().graphicsLayer {
@@ -719,7 +723,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     val showVotes = app.store.settings.value.showDislikes && !calm
     if (showVotes) LaunchedEffect(v.id) { votes = Dislikes.votes(v.id) }
     // the thumb pops when you press it, as on YouTube: squeezed, then springing past its size and back
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val upPop = remember { Animatable(1f) }
     val downPop = remember { Animatable(1f) }
     fun pop(a: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) = scope.launch {

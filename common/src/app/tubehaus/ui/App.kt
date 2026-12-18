@@ -43,7 +43,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.VectorConverter
@@ -114,7 +113,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.tubehaus.engine.InnerTube
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
@@ -129,11 +127,8 @@ val LocalMid = compositionLocalOf { false }
 fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
     val lang = settings.lang.ifEmpty { "en" }
-    L.lang = lang
+    app.useLanguage(settings)
     Sym.apple = app.platform.name == "ios"
-    InnerTube.hl = if (lang == "zh") "zh-CN" else lang
-    InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
-    InnerTube.timeZone = Sys.timeZone(); InnerTube.utcOffset = Sys.utcOffsetMinutes()
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     // Hide AI-made channels: AiSList's lists, from the kept copy, fetched again once a day
     LaunchedEffect(settings.aiSlop) {
@@ -301,6 +296,12 @@ internal fun tabs(app: AppState, phone: Boolean): List<Tab> {
     )
 }
 
+/**
+ * The height the top bar that slides away with the scroll takes: [measured] less the part scrolled away ([offset], 0 or
+ * below). A bar that just got shorter (its tabs gone) can still carry the old, larger offset: never below 0 (#451).
+ */
+internal fun slidingBarHeight(measured: Int, offset: Float): Int = (measured + offset.roundToInt()).coerceIn(0, measured)
+
 @Composable
 internal fun Shell(app: AppState) {
     val now = app.current
@@ -341,7 +342,7 @@ internal fun Shell(app: AppState) {
     // touch screens, as YouTube's: pushed past a side it tucks in there with a strip showing (a tap brings it
     // back); pulled down past the bottom it closes. It glides to where it ends up instead of jumping.
     var floatDocked by remember { mutableStateOf(false) }
-    val floatScope = rememberCoroutineScope { Quiet }
+    val floatScope = rememberQuietScope()
     val floatEdge = with(LocalDensity.current) { 16.dp.toPx() }
     val floatPeek = with(LocalDensity.current) { 36.dp.toPx() }
     val glideFloat = { to: Offset ->
@@ -421,7 +422,7 @@ internal fun Shell(app: AppState) {
     val dens = LocalDensity.current
     // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
     val edge = remember { Animatable(0f) }
-    val edgeScope = rememberCoroutineScope { Quiet }
+    val edgeScope = rememberQuietScope()
     val swipeBack = app.platform.name == "ios" && app.stack.size > 1 && !app.fullscreen
     val backSwipe = Modifier.edgeSwipe({ edgeScope.launch { edge.snapTo(it) } }) { go ->
         edgeScope.launch {
@@ -437,8 +438,7 @@ internal fun Shell(app: AppState) {
         topBar = { if (showTop) Box(Modifier.clipToBounds().layout { m, c ->
             val p = m.measure(c)
             topScroll.state.heightOffsetLimit = -p.height.toFloat()
-            // a bar that just got shorter (its tabs gone) can still carry the old, larger offset
-            val h = (p.height + topScroll.state.heightOffset.roundToInt()).coerceIn(0, p.height)
+            val h = slidingBarHeight(p.height, topScroll.state.heightOffset)
             layout(p.width, h) { p.place(0, h - p.height) }
         }) { TopBar(app, if (deskBar) deskMenu else if (railCollapsed) unfold else null, page = cur, depth = depth, tabs = !railShown) } },
         bottomBar = {
