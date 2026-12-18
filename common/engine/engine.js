@@ -14,7 +14,7 @@
 // collects those with __drain(), answers each with __reply(rid, json), and reads the outcome
 // with __take(id).
 
-var ENGINE_VERSION = 14;
+var ENGINE_VERSION = 15;
 
 // ------------------------------------------------------------------------------ host bridge
 var ENV = { hl: "en", gl: "US", players: null };
@@ -87,6 +87,8 @@ function num(e) {
   var n = Number(s);
   return isFinite(n) ? Math.trunc(n) : null;
 }
+/** a number with its fraction (num drops it) */
+function dbl(e) { var s = str(e); if (s === null) return null; var n = Number(s); return isFinite(n) ? n : null; }
 function bool(e) { return str(e) === "true"; }
 function arr(e) { return Array.isArray(e) ? e : []; }
 function isObj(e) { return e !== null && typeof e === "object" && !Array.isArray(e); }
@@ -227,27 +229,40 @@ function video(o) {
     lengthSec: o.lengthSec || 0, viewsText: o.viewsText || "", views: o.views || 0, publishedText: o.publishedText || "",
     publishedAt: o.publishedAt || 0, live: !!o.live, short: !!o.short, avatar: o.avatar || "",
     // for the channel's paying members only (the "Members only" badge): it won't play without their account
-    members: !!o.members,
+    members: !!o.members, section: "",
   };
 }
 
 /** every item below root, in order, without duplicates */
-function parseItems(root) {
+function parseItems(root, sections) {
   if (root === null || root === undefined) return [];
   var out = [];
   var seen = {};
-  (function walk(e) {
-    if (Array.isArray(e)) { for (var i = 0; i < e.length; i++) walk(e[i]); }
+  (function walk(e, section) {
+    if (Array.isArray(e)) { for (var i = 0; i < e.length; i++) walk(e[i], section); }
     else if (isObj(e)) {
       for (var k in e) {
         if (ITEM_KEYS[k]) {
           var it = parseItem(k, e[k]);
-          if (it && !seen[it.id]) { seen[it.id] = 1; out.push(it); }
-        } else if (!NOISE[k] && k !== "continuationItemRenderer") walk(e[k]);
+          if (it && !seen[it.id]) {
+            seen[it.id] = 1;
+            if (it.type === "video") it.section = section && !it.short ? section : "";
+            out.push(it);
+          }
+        } else if (sections && k === "shelfRenderer") walk(e[k], searchShelfTitle(e[k]) || section);
+        else if (!NOISE[k] && k !== "continuationItemRenderer") walk(e[k], section);
       }
     }
-  })(root);
+  })(root, "");
   return out;
+}
+
+/** a search shelf's title (#409) when it is a list of YouTube's suggestions (not Shorts, not untitled) */
+function searchShelfTitle(v) {
+  var t = (text(at(v, "title")) || "").trim();
+  if (!t) return null;
+  if (findAll(v, "reelItemRenderer").length || findAll(v, "shortsLockupViewModel").length) return null;
+  return t;
 }
 
 /** the last "load more" token below root */
@@ -458,13 +473,13 @@ async function get(url, headers) {
 async function search(query, params) {
   var d = await call("search", { query: query, params: params ? decodeURIComponent(params) : null });
   var root = at(d, "contents");
-  return { items: parseItems(root), next: continuationOf(root) };
+  return { items: parseItems(root, true), next: continuationOf(root) };
 }
 
 async function searchMore(token) {
   var d = await call("search", { continuation: token });
   var root = at(d, "onResponseReceivedCommands");
-  return { items: parseItems(root), next: continuationOf(root) };
+  return { items: parseItems(root, true), next: continuationOf(root) };
 }
 
 async function suggestions(q) {
@@ -595,6 +610,33 @@ function withParam(url, k, v) {
   return base + "?" + parts.join("&");
 }
 
+/** the original audio first when YouTube marks it (acont=original), else the ".4" track over the ".3" dubs (Models.kt) */
+function audioContent(f) {
+  var m = /acont(?:=|%3D)([a-z-]+)/i.exec(f.url || "") || /acont(?:=|%3D)([a-z-]+)/i.exec(f.xtags || "");
+  return m ? m[1] : null;
+}
+function originalFirst(audio) {
+  if (audio.some(function (f) { return audioContent(f) === "original"; }))
+    return audio.map(function (f) { f.audioDefault = audioContent(f) === "original"; return f; });
+  var ends = function (f, s) { return !!f.audioTrack && f.audioTrack.slice(-2) === s; };
+  if (audio.some(function (f) { return ends(f, ".4"); }) && audio.some(function (f) { return ends(f, ".3"); }))
+    return audio.map(function (f) { f.audioDefault = ends(f, ".4"); return f; });
+  return audio;
+}
+function latencyClass(s) { if (!s) return null; var i = s.indexOf("LATENCY_"); return i >= 0 && s.length > i + 8 ? s.substring(i + 8) : null; }
+/** how much louder than YouTube's target the video is, in dB (Models.kt loudnessIn) */
+function loudnessIn(d) {
+  var ac = at(d, "playerConfig.audioConfig");
+  var target = dbl(at(ac, "loudnessTargetLkfs"));
+  if (target === null) target = -14;
+  var ks = ["perceptualLoudnessDb", "trackAbsoluteLoudnessLkfs"];
+  for (var i = 0; i < ks.length; i++) { var v = dbl(at(ac, ks[i])); if (v !== null) return v - target; }
+  var l = dbl(at(ac, "loudnessDb"));
+  if (l !== null) return l;
+  var f = arr(at(d, "streamingData.adaptiveFormats")).filter(function (x) { return (str(at(x, "mimeType")) || "").indexOf("audio") === 0 && dbl(at(x, "loudnessDb")) !== null; })[0];
+  return f ? dbl(at(f, "loudnessDb")) : null;
+}
+
 /** waits [ms]: the app's "sleep" when it has one, else small requests until the time has passed */
 async function pause(ms) {
   var until = Date.now() + ms;
@@ -676,7 +718,9 @@ function parsePlayer(id, d, c, unlocked) {
   }
   var vd = at(d, "videoDetails");
   var sd = at(d, "streamingData");
-  var formats = arr(at(sd, "adaptiveFormats")).map(function (f, i) { return format(f, unlocked ? unlocked[i] : null); }).filter(function (f) { return f && !f.drc; });
+  // an ended live stream YouTube hasn't finished processing: its formats have no index, its HLS playlist is whole (#454)
+  var postLive = bool(at(vd, "isPostLiveDvr")) && !!str(at(sd, "hlsManifestUrl"));
+  var formats = postLive ? [] : arr(at(sd, "adaptiveFormats")).map(function (f, i) { return format(f, unlocked ? unlocked[i] : null); }).filter(function (f) { return f && !f.drc; });
   var hls = str(at(sd, "hlsManifestUrl"));
   if (!formats.length && !hls) throw ytError("No playable streams", "UNAVAILABLE");
   var caps = arr(at(d, "captions.playerCaptionsTracklistRenderer.captionTracks")).map(function (t) {
@@ -689,9 +733,10 @@ function parsePlayer(id, d, c, unlocked) {
     description: str(at(vd, "shortDescription")) || "", keywords: arr(at(vd, "keywords")).map(str).filter(function (s) { return s !== null; }),
     live: bool(at(vd, "isLive")), hls: hls,
     video: formats.filter(function (f) { return f.mime.indexOf("video") === 0; }),
-    audio: formats.filter(function (f) { return f.mime.indexOf("video") !== 0; }),
+    audio: originalFirst(formats.filter(function (f) { return f.mime.indexOf("video") !== 0; })),
     captions: caps, expiresAt: nowSec() + (num(at(sd, "expiresInSeconds")) || 18000), client: c.name,
     storyboard: str(at(d, "storyboards.playerStoryboardSpecRenderer.spec")),
+    latency: latencyClass(str(at(vd, "latencyClass"))), loudnessDb: loudnessIn(d),
   };
 }
 
@@ -760,7 +805,7 @@ async function details(id) {
     // "Top" / "Newest" sit in the comments panel's header
     commentSorts: arr(at(findFirst(at(comments, "header"), "sortFilterSubMenuRenderer", {}), "subMenuItems")).map(function (m) {
       var t = str(findFirst(m, "token", {})), title = str(at(m, "title"));
-      return t !== null && title !== null ? [title, t] : null;
+      return t !== null && title !== null ? { first: title, second: t } : null;
     }).filter(function (x) { return x; }),
     commentsCount: text(findFirst(at(comments, "header"), "contextualInfo")) || "",
     // the title and channel as the watch page shows them (a video opened from a link knows only its id)
@@ -1508,7 +1553,7 @@ async function lrclib(s) {
 function lyricChoose(list, len) {
   var fits = list.filter(function (r) {
     if (bool(at(r, "instrumental"))) return false;
-    var d = num(at(r, "duration"));
+    var d = dbl(at(r, "duration"));
     if (d === null) return len === 0;
     return len === 0 || Math.abs(d - len) <= 5;
   });
@@ -1590,9 +1635,9 @@ async function sponsor(id, auto) {
     var act = str(at(s, "actionType")) || "skip";
     if (!(act === "skip" || (act === "poi" && cat === "poi_highlight"))) return null;
     var a = arr(at(s, "segment"));
-    var start = num(a[0]);
+    var start = dbl(a[0]);
     if (start === null) return null;
-    var end = num(a[1]);
+    var end = dbl(a[1]);
     if (end === null) end = start;
     return { uuid: str(at(s, "UUID")) || (cat + start), category: cat, startMs: Math.floor(start * 1000), endMs: Math.floor(end * 1000) };
   }).filter(Boolean).sort(function (a, b) { return a.startMs - b.startMs; });
@@ -1625,7 +1670,7 @@ async function dearrow(id) {
   var t = arr(o.titles).filter(ok)[0];
   var th = arr(o.thumbnails).filter(ok)[0];
   var title = t && !bool(at(t, "original")) ? (str(at(t, "title")) || "").replace(/(^|\s)>(?=\S)/g, "$1").trim() : "";
-  var time = th && !bool(at(th, "original")) ? num(at(th, "timestamp")) : null;
+  var time = th && !bool(at(th, "original")) ? dbl(at(th, "timestamp")) : null;
   if (time !== null && time < 0) time = null;
   return title || time !== null ? { title: title, timeSec: time } : null;
 }
