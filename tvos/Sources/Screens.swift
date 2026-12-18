@@ -363,6 +363,23 @@ struct SubscriptionsView: View {
         return Array(all.prefix(shown))
     }
 
+    /// the channels row (#568): newest upload first, a dot on a channel with something from the last 7 days not
+    /// watched yet; channels the feed has nothing from stay in their order at the end
+    private var orderedChannels: [(c: Channel, fresh: Bool)] {
+        var latest: [String: Video] = [:]
+        for v in feed.videos where v.publishedAt > (latest[v.channelId]?.publishedAt ?? -1) { latest[v.channelId] = v }
+        let now = Int(Date().timeIntervalSince1970)
+        let seen = Set(library.history.map { $0.video.id })
+        let subs = library.subscriptions
+        let known = subs.filter { latest[$0.id] != nil }
+            .sorted { (latest[$0.id]?.publishedAt ?? 0) > (latest[$1.id]?.publishedAt ?? 0) }
+        let rest = subs.filter { latest[$0.id] == nil }
+        return (known + rest).map { c in
+            guard let v = latest[c.id] else { return (c, false) }
+            return (c, v.publishedAt > 0 && now - v.publishedAt < 7 * 86400 && !seen.contains(v.id))
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 16) {
@@ -377,10 +394,13 @@ struct SubscriptionsView: View {
             .focusSection()
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 16) {
-                    ForEach(library.subscriptions) { c in
+                    ForEach(orderedChannels, id: \.c.id) { c, fresh in
                         Button { Nav.shared.push(.channel(c.id)) } label: {
                             VStack(spacing: 10) {
                                 Avatar(url: c.avatarURL, name: c.name, size: 112)
+                                    .overlay(alignment: .topTrailing) {
+                                        if fresh { Circle().fill(Theme.red).frame(width: 22, height: 22).overlay(Circle().stroke(Color.black, lineWidth: 3)) }
+                                    }
                                 Text(c.name).font(Fonts.bodySmall).foregroundStyle(Theme.text).lineLimit(1)
                             }
                             .frame(width: 128)
