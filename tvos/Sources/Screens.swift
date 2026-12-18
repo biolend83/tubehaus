@@ -206,9 +206,11 @@ struct SearchView: View {
                 if feed.items.isEmpty {
                     Status(error: feed.loaded ? (feed.error ?? "No results for “\(searched)”") : nil) { run(searched) }
                 } else if grid {
-                    ItemGrid(items: feed.items, more: { await feed.more(YT.searchMore) }, focusFirst: true)
+                    ItemGrid(items: feed.items, more: { await feed.more(YT.searchMore) }, failed: feed.moreError,
+                             retry: { await feed.retry(YT.searchMore) }, focusFirst: true)
                 } else {
-                    ItemList(items: feed.items, more: { await feed.more(YT.searchMore) }, focusFirst: true) { EmptyView() }
+                    ItemList(items: feed.items, more: { await feed.more(YT.searchMore) }, failed: feed.moreError,
+                             retry: { await feed.retry(YT.searchMore) }, focusFirst: true) { EmptyView() }
                 }
             } else if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 recentList

@@ -18,6 +18,9 @@ final class PlayerModel {
     private(set) var details: Details?
     private(set) var related = Feed()
     private(set) var error: String?
+    /// why the watch page (Up next, the channel, comments) didn't come; "Try again" asks for it again (retryDetails)
+    private(set) var detailsError: String?
+    private(set) var retryingDetails = false
     private(set) var loading = false
     private(set) var paused = true
     private(set) var ended = false
@@ -49,6 +52,7 @@ final class PlayerModel {
     @ObservationIgnored private var audioStatus: NSKeyValueObservation?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var detailsTask: Task<Void, Never>?
     @ObservationIgnored private var captionTask: Task<Void, Never>?
     @ObservationIgnored private var glanceTask: Task<Void, Never>?
     @ObservationIgnored private var last: Double = 0
@@ -80,12 +84,15 @@ final class PlayerModel {
         details = nil
         related = Feed()
         error = nil
+        detailsError = nil
+        retryingDetails = false
         loading = true
         ended = false
         choices = []
         choice = nil
         setCues([])
         task?.cancel()
+        detailsTask?.cancel()
         task = Task { await load(v) }
     }
 
@@ -121,11 +128,14 @@ final class PlayerModel {
     func close() {
         leave()
         task?.cancel()
+        detailsTask?.cancel()
         video = nil
         stream = nil
         details = nil
         related = Feed()
         error = nil
+        detailsError = nil
+        retryingDetails = false
         fullscreen = false
         queue = []
         round = []
@@ -139,7 +149,7 @@ final class PlayerModel {
 
     private func load(_ v: Video) async {
         let id = v.id
-        async let d = try? YT.details(id)
+        async let d = Self.fetchDetails(id)
         do {
             // through the TubeHaus server when one is connected: its own HLS, no bot check for this TV
             let s = Server.shared.connected ? try await Server.shared.stream(id) : try await YT.stream(id)
@@ -158,15 +168,43 @@ final class PlayerModel {
             if !(error is CancellationError) { self.error = error.localizedDescription }
         }
         loading = false
-        let det = await d
-        guard video?.id == id, let det else { return }
-        details = det
-        // the streams can fail (a bot check) while the page itself still names the video
-        if video?.title.isEmpty == true { video?.title = det.title }
-        if video?.author.isEmpty == true { video?.author = det.author }
-        if video?.channelId.isEmpty == true { video?.channelId = det.channelId }
-        related.items = det.related.filter { Feed.keep($0) && $0.id != "v" + id }
-        related.next = det.relatedNext
+        took(await d, id)
+    }
+
+    private nonisolated static func fetchDetails(_ id: String) async -> Result<Details, Error> {
+        do { return .success(try await YT.details(id)) } catch { return .failure(error) }
+    }
+
+    /// the watch page of `id` came, or didn't: then Up next and the comments say why, with "Try again"
+    /// (a request cancelled on its way may come back as the engine's own error: the task says it was cancelled)
+    private func took(_ r: Result<Details, Error>, _ id: String) {
+        guard !Task.isCancelled, video?.id == id else { return }
+        switch r {
+        case .failure(let e):
+            if !(e is CancellationError) { detailsError = e.localizedDescription }
+        case .success(let det):
+            details = det
+            detailsError = nil
+            // the streams can fail (a bot check) while the page itself still names the video
+            if video?.title.isEmpty == true { video?.title = det.title }
+            if video?.author.isEmpty == true { video?.author = det.author }
+            if video?.channelId.isEmpty == true { video?.channelId = det.channelId }
+            related.items = det.related.filter { Feed.keep($0) && $0.id != "v" + id }
+            related.next = det.relatedNext
+        }
+    }
+
+    /// "Try again" where the watch page didn't come: asks for it once more, the video plays on. The error
+    /// (and its button, where the remote is) stays until the answer comes.
+    func retryDetails() {
+        guard let id = video?.id, details == nil, detailsError != nil, !retryingDetails else { return }
+        retryingDetails = true
+        detailsTask = Task {
+            let r = await Self.fetchDetails(id)
+            guard !Task.isCancelled else { return }
+            retryingDetails = false
+            took(r, id)
+        }
     }
 
     private func start(_ url: URL, _ s: StreamInfo) {
@@ -464,11 +502,21 @@ struct WatchView: View {
     @State private var comments: [Comment] = []
     @State private var commentsNext: String?
     @State private var commentsLoaded = false
+    /// a page of comments that didn't come (its token, and why): the list ends with "Try again" instead
+    @State private var commentsFailed: String?
+    @State private var commentsError: String?
+    @State private var commentsBusy = false
+    /// counts the requests for comments: only the last one's answer is taken
+    @State private var commentsAsk = 0
+    /// comments whose replies didn't load: their button offers to try again
+    @State private var repliesFailed: Set<String> = []
     @State private var chat: [ChatLine] = []
     @State private var chatFailed = false
     @State private var replies: [String: [Comment]] = [:]
     @State private var reading: Reading?
     @FocusState private var playerFocused: Bool
+    /// a row of Up next or a comment, by id: after "Try again" the remote goes on to the first that came
+    @FocusState private var sideFocused: String?
 
     enum Side { case next, comments, chat }
 
@@ -508,6 +556,11 @@ struct WatchView: View {
 
     private var current: Video { model.video?.id == video.id ? model.video! : video }
     private var mine: Bool { model.video?.id == video.id }
+    /// why this video's watch page didn't come, while it hasn't (or that it's being asked for again)
+    private var detailsError: String? {
+        guard mine, model.details == nil, let e = model.detailsError else { return nil }
+        return model.retryingDetails ? "Loading…" : e
+    }
     private var showsSide: Bool { !(Settings.hideRelated && Settings.hideComments) }
     private var chatKey: String { "\(video.id)|\(side == .chat)|\(model.details?.chatToken ?? "")" }
     private var commentsKey: String { "\(video.id)|\(side == .comments)|\(model.details?.commentsToken != nil)" }
@@ -706,7 +759,11 @@ struct WatchView: View {
             LazyVStack(alignment: .leading, spacing: 4) {
                 let items = mine ? model.related.items : []
                 if items.isEmpty {
-                    Status(error: mine && model.details != nil ? "Nothing to show" : nil).frame(height: 400)
+                    if let e = detailsError {
+                        Status(error: e) { model.retryDetails() }.frame(height: 400)
+                    } else {
+                        Status(error: mine && model.details != nil ? "Nothing to show" : nil).frame(height: 400)
+                    }
                 }
                 ForEach(items) { item in
                     Group {
@@ -716,9 +773,13 @@ struct WatchView: View {
                             ItemRow(item: item)
                         }
                     }
+                    .focused($sideFocused, equals: item.id)
                     .onAppear {
                         if items.suffix(3).contains(where: { $0.id == item.id }) { Task { await model.related.more(YT.relatedMore) } }
                     }
+                }
+                if mine, !items.isEmpty, let e = model.related.moreError {
+                    MoreFailed(error: e, retry: { await model.related.retry(YT.relatedMore) }) { sideFocused = $0 }
                 }
             }
             .padding(.horizontal, 8).padding(.bottom, 32)
@@ -729,15 +790,25 @@ struct WatchView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
                 if comments.isEmpty {
-                    Status(error: commentsLoaded ? "No comments" : nil).frame(height: 400)
+                    if let e = detailsError {
+                        Status(error: e) { model.retryDetails() }.frame(height: 400)
+                    } else if let e = commentsError {
+                        MoreFailed(error: commentsBusy ? "Loading…" : e, retry: commentsAgain) { sideFocused = $0 }
+                            .frame(height: 400)
+                    } else {
+                        Status(error: commentsLoaded ? "No comments" : nil).frame(height: 400)
+                    }
                 }
                 ForEach(comments) { c in
                     VStack(alignment: .leading, spacing: 4) {
                         CommentView(comment: c, creator: c.channelId == current.channelId && !c.channelId.isEmpty) {
                             reading = Reading(title: c.author, text: c.text)
                         }
+                        .focused($sideFocused, equals: c.id)
                         if c.replies > 0, c.repliesToken != nil {
-                            TextButton(replies[c.id] == nil ? "\(c.replies) replies" : "Hide replies", color: Theme.link) {
+                            let label = replies[c.id] != nil ? "Hide replies"
+                                : repliesFailed.contains(c.id) ? "The replies didn't load: try again" : "\(c.replies) replies"
+                            TextButton(label, color: Theme.link) {
                                 Task { await toggleReplies(c) }
                             }
                             .padding(.leading, 96)
@@ -749,7 +820,10 @@ struct WatchView: View {
                             .padding(.leading, 80)
                         }
                     }
-                    .onAppear { if c.id == comments.last?.id { Task { await moreComments() } } }
+                    .onAppear { if c.id == comments.last?.id { Task { await moreComments(commentsNext) } } }
+                }
+                if !comments.isEmpty, let e = commentsError {
+                    MoreFailed(error: commentsBusy ? "Loading…" : e, retry: commentsAgain) { sideFocused = $0 }
                 }
             }
             .padding(.horizontal, 8).padding(.bottom, 32)
@@ -830,23 +904,56 @@ struct WatchView: View {
             return
         }
         commentsNext = token
-        await moreComments()
-        commentsLoaded = true
+        // "No comments" only once it was answered: one left before it came (the panel switched away and back, its
+        // request cancelled) is asked for again here, not counted as an empty list
+        if await moreComments(token, first: true) { commentsLoaded = true }
     }
 
-    private func moreComments() async {
-        guard let token = commentsNext else { return }
-        commentsNext = nil
-        guard let page = try? await YT.comments(token) else { return }
-        let seen = Set(comments.map(\.id))
-        comments += page.items.filter { !seen.contains($0.id) }
-        commentsNext = page.next
+    /// the page of comments at `token` (the next one, or one that didn't come, again from "Try again"); whether it
+    /// was answered, with comments or an error. The first page doesn't wait for a request it takes the place of.
+    @discardableResult
+    private func moreComments(_ token: String?, first: Bool = false) async -> Bool {
+        guard let token, first || !commentsBusy else { return false }
+        commentsAsk += 1
+        let mine = commentsAsk
+        commentsBusy = true
+        defer { if commentsAsk == mine { commentsBusy = false } }
+        do {
+            let page = try await YT.comments(token)
+            guard commentsAsk == mine else { return false }
+            let seen = Set(comments.map(\.id))
+            comments += page.items.filter { !seen.contains($0.id) }
+            commentsNext = page.next
+            commentsFailed = nil
+            commentsError = nil
+        } catch {
+            guard commentsAsk == mine, !Task.isCancelled, !(error is CancellationError) else { return false }
+            commentsNext = nil
+            commentsFailed = token
+            commentsError = error.localizedDescription
+        }
+        return true
+    }
+
+    /// "Try again" for a page of comments: the id of the first comment it brought (MoreFailed moves the remote there).
+    /// One with only comments shown already asks for the next page at once, once, as nothing new comes into view.
+    private func commentsAgain() async -> String? {
+        let had = comments.count
+        if await moreComments(commentsFailed), commentsError == nil, comments.count == had {
+            await moreComments(commentsNext)
+        }
+        return comments.count > had ? comments[had].id : nil
     }
 
     private func toggleReplies(_ c: Comment) async {
         if replies[c.id] != nil { replies[c.id] = nil; return }
-        guard let token = c.repliesToken, let page = try? await YT.comments(token) else { return }
-        replies[c.id] = page.items
+        guard let token = c.repliesToken else { return }
+        do {
+            replies[c.id] = try await YT.comments(token).items
+            repliesFailed.remove(c.id)
+        } catch {
+            if !Task.isCancelled && !(error is CancellationError) { repliesFailed.insert(c.id) }
+        }
     }
 }
 
@@ -942,7 +1049,8 @@ struct ChannelView: View {
             Status(error: error) { Task { await load() } }
                 .task(id: id) { await load() }
         } else if let p = page {
-            ItemGrid(items: videos.items, more: { await videos.more(YT.browseMore) }, focusFirst: true) {
+            ItemGrid(items: videos.items, more: { await videos.more(YT.browseMore) }, failed: videos.moreError,
+                     retry: { await videos.retry(YT.browseMore) }, focusFirst: true) {
                 if !p.banner.isEmpty {
                     Picture(imageURL(p.banner))
                         .aspectRatio(6.2, contentMode: .fit)
@@ -973,7 +1081,9 @@ struct ChannelView: View {
                 .padding(.horizontal, 32)
                 .focusSection()
                 if videos.items.isEmpty {
-                    Status(error: videos.loaded ? (videos.error ?? "Nothing here") : nil).frame(height: 400)
+                    Status(error: videos.loaded ? (videos.error ?? "Nothing here") : nil,
+                           retry: videos.error == nil ? nil : { Task { await loadTab() } })
+                        .frame(height: 400)
                 }
             }
         }
@@ -1011,7 +1121,8 @@ struct PlaylistView: View {
 
     var body: some View {
         if let p = page {
-            ItemList(items: videos.items, more: { await videos.more(YT.browseMore) }, focusFirst: true) {
+            ItemList(items: videos.items, more: { await videos.more(YT.browseMore) }, failed: videos.moreError,
+                     retry: { await videos.retry(YT.browseMore) }, focusFirst: true) {
                 HStack(alignment: .center, spacing: 32) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(p.title).font(Fonts.titleLarge).lineLimit(2)
