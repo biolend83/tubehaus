@@ -40,6 +40,9 @@ object TvAccount {
     private val lock = Mutex()
 
     val signedIn: Boolean get() = saved != null
+    const val supported = true
+
+    fun load(path: String) = load(File(path))
 
     fun load(f: File) {
         file = f
