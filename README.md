@@ -601,11 +601,13 @@ TUBEHAUS_TRUSTED_PROXIES=172.16.0.0/12  # where Docker's networks usually are: n
 Several ranges or addresses go in one line, separated by spaces; `private_ranges` trusts every private
 address.
 
-`TUBEHAUS_PUBLIC_PROXIES` is how many proxies with public addresses sit between the visitor and TubeHaus's
-Caddy, since the server can't tell those from visitors. Your own proxy with a public address counts too, and so
-does a proxy in front of it whose `X-Forwarded-For` it passes on (Cloudflare's orange cloud): your proxy on a
-private address behind Cloudflare is `1`, your proxy on a public address behind Cloudflare is `2`. Set it only
-when a firewall (or something like it) lets no one reach your proxy except through every proxy you counted.
+`TUBEHAUS_PUBLIC_PROXIES` is how many public addresses of proxies end up in the `X-Forwarded-For` chain after
+the visitor's, since the server can't tell those from visitors. Count what TubeHaus's Caddy sees, not what your
+proxy listens on: your own proxy counts only when it reaches TubeHaus's Caddy from a public address. Your proxy
+on this machine or a private network is `0`, even if it also has a public address (nginx on the host reaching
+Caddy through Docker's gateway); behind Cloudflare's orange cloud, which your proxy passes on, it is `1`. Your
+proxy reaching Caddy from a public address is `1`, and `2` behind Cloudflare. Counting one too many skips the
+visitor's own address. Set it only when a firewall (or something like it) lets no one reach your proxy except through every proxy you counted.
 Otherwise a visitor who connects to your proxy directly gets their own address skipped, and the server believes
 whatever address they wrote in `X-Forwarded-For` themselves.
 
@@ -1122,7 +1124,7 @@ Running one? [Add it here](https://github.com/biolend83/tubehaus/issues/new?temp
 | `TUBEHAUS_AUTH=accounts` | | Docker: a sign-in page and a library for each person (`HT_ACCOUNTS=1` in a manual setup); `TUBEHAUS_MAX_ACCOUNTS` closes sign-ups |
 | `HT_OIDC_ISSUER`, `HT_OIDC_CLIENT_ID`, `HT_OIDC_CLIENT_SECRET` (`TUBEHAUS_OIDC_*`) | empty | with accounts: sign in through your OpenID Connect provider; redirect URI `<HT_PUBLIC_URL>/api/p/auth/oidc/callback`. A first sign-in makes the account, named after the `preferred_username` claim (`HT_OIDC_USER_CLAIM`) |
 | `HT_OIDC_NAME`, `HT_OIDC_ONLY`, `HT_OIDC_SCOPES` | `SSO`, `0`, `openid profile email` | the button's name ("Continue with …"), `1` = no passwords at all, the scopes asked for |
-| `HT_PUBLIC_PROXIES` (`TUBEHAUS_PUBLIC_PROXIES`) | `0` | proxies with public addresses between the visitor and TubeHaus (they can't be told from visitors), your own included; only when a firewall forces every request through them; see [Security](#security) |
+| `HT_PUBLIC_PROXIES` (`TUBEHAUS_PUBLIC_PROXIES`) | `0` | public proxy addresses in the forwarded chain after the visitor's (they can't be told from visitors), your own only when it reaches Caddy from a public address; only when a firewall forces every request through them; see [Security](#security) |
 | `TUBEHAUS_TRUSTED_PROXIES` | empty | Docker: the addresses of your own reverse proxy in front of TubeHaus's Caddy (ranges or addresses separated by spaces, or `private_ranges`), whose `X-Forwarded-For` Caddy passes on; see [Running TubeHaus behind your own reverse proxy](#running-tubehaus-behind-your-own-reverse-proxy) |
 | `HT_MAX_BODY_MB` | `64` | largest request body (YouTube history imports) |
 | `HT_MUSIC_LIKES_MAX` | `5000` | most liked songs kept for each person (the newest first) |
@@ -1866,7 +1868,7 @@ removed by hand.
   proxy on the same machine or a private network, and it's read from the end, so a visitor can't
   get around the limits by writing a different address in it. When proxies with public addresses are in
   front, set `HT_PUBLIC_PROXIES` to how many (`TUBEHAUS_PUBLIC_PROXIES` with Docker), your own proxy
-  included when its address is public, and only when a firewall lets nobody past them: anyone who can
+  included only when it reaches TubeHaus from a public address, and only when a firewall lets nobody past them: anyone who can
   skip a counted proxy can choose their own address. The Docker stack's Caddy passes the header on only
   from the proxies in `TUBEHAUS_TRUSTED_PROXIES` (nobody, unless you set it).
 - **Requests have limits:** request bodies over `HT_MAX_BODY_MB` (64 MB) are refused before they're

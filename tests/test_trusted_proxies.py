@@ -118,9 +118,16 @@ class Documented(unittest.TestCase):
         self.assertIn("firewall", part)
         self.assertIn("firewall", (ROOT / ".env.example").read_text(encoding="utf-8"))
 
-    def test_public_proxy_count_includes_your_own_public_proxy(self):
-        # ServerReadsTheChain.test_own_proxy_with_a_public_address_counts
-        self.assertRegex(readme_proxy_part(), r"(?i)your own proxy[^.]*public address[^.]*counts")
+    def test_public_proxy_count_is_about_the_address_caddy_sees(self):
+        # your own proxy counts only when it reaches Caddy from a public address
+        # (ServerReadsTheChain.test_own_proxy_reaching_caddy_from_a_public_address_counts); one with a public address
+        # that reaches Caddy over a private network doesn't (..._over_a_private_network_does_not_count)
+        part = readme_proxy_part()
+        self.assertRegex(part, r"(?i)reaches TubeHaus's Caddy from a public address")
+        self.assertRegex(part, r"(?i)private network[^.]*(?:is|stays) `0`")
+        self.assertNotRegex(part, r"(?i)your own proxy with a public address counts")
+        env = (ROOT / ".env.example").read_text(encoding="utf-8")
+        self.assertIn("reaches TubeHaus's Caddy from a public address", " ".join(l.lstrip("# ") for l in env.splitlines()))
 
 
 def caddy_bin():
@@ -196,10 +203,17 @@ class ServerReadsTheChain(unittest.TestCase):
         self.assertEqual(self.ip(xff), "104.16.0.1")                     # without it: everyone is one Cloudflare edge
         self.assertEqual(self.ip(xff, public_proxies=1), "9.9.9.9")
 
-    def test_own_proxy_with_a_public_address_counts(self):
-        xff = "9.9.9.9, 8.8.4.4"                          # visitor, then your own proxy on a public address
+    def test_own_proxy_reaching_caddy_from_a_public_address_counts(self):
+        xff = "9.9.9.9, 8.8.4.4"                          # visitor, then your own proxy as Caddy saw it: public
         self.assertEqual(self.ip(xff), "8.8.4.4")
         self.assertEqual(self.ip(xff, public_proxies=1), "9.9.9.9")
+
+    def test_own_proxy_over_a_private_network_does_not_count(self):
+        # nginx on the host with a public address, but Caddy sees it on Docker's private gateway: 0 is right, and
+        # counting it 1 would skip the visitor and believe the 1.2.3.4 they typed
+        xff = "1.2.3.4, 9.9.9.9, 172.18.0.1"
+        self.assertEqual(self.ip(xff), "9.9.9.9")
+        self.assertEqual(self.ip(xff, public_proxies=1), "1.2.3.4")
 
     def test_counted_hop_that_can_be_skipped_lets_a_typed_address_in(self):
         # Cloudflare counted, but the visitor 9.9.9.9 reaches your proxy directly and types 1.2.3.4: the count skips
