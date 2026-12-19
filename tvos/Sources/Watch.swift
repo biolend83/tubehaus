@@ -343,7 +343,7 @@ final class PlayerModel {
         player.appliesMediaSelectionCriteriaAutomatically = !originalAudio
         player.replaceCurrentItem(with: item)
         if originalAudio || keep != nil {
-            pickAudio(item, originalAudio: originalAudio, language: s.originalAudioLanguage, keep: keep)
+            pickAudio(item, originalAudio: originalAudio, language: s.originalAudioLanguage, dub: s.startDub, keep: keep)
         }
         if at > 0 { player.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         last = at
@@ -359,8 +359,10 @@ final class PlayerModel {
     private struct AudioChoice { let name: String; let tag: String? }
 
     /// Choose once when the list is ready, so the listener can still change tracks in the player: the one
-    /// [keep] names, else ([originalAudio]) the video's original sound.
-    private func pickAudio(_ item: AVPlayerItem, originalAudio: Bool, language: String?, keep: AudioChoice?) {
+    /// [keep] names, else ([originalAudio]) the video's original sound. `dub`: what to start in instead when the
+    /// original is mostly silence (the original when the list has none of its dubs)
+    private func pickAudio(_ item: AVPlayerItem, originalAudio: Bool, language: String?, dub: AudioStart.Choice? = nil,
+                           keep: AudioChoice?) {
         audioStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             guard item.status == .readyToPlay else { return }
             Task { @MainActor in
@@ -384,7 +386,12 @@ final class PlayerModel {
                             == tag.split(separator: "-").first
                     }
                 } ?? []
-                if let option = original ?? exact ?? (matches.count == 1 ? matches.first : nil) ?? group.defaultOption {
+                let dubbed = dub.flatMap {
+                    AudioStart.option(group.options.map(\.extendedLanguageTag),
+                                      original: group.options.firstIndex { $0 === original }, $0)
+                }.map { group.options[$0] }
+                if let option = dubbed ?? original ?? exact ?? (matches.count == 1 ? matches.first : nil)
+                    ?? group.defaultOption {
                     item.select(option, in: group)
                 }
             }
