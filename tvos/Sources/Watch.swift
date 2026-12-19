@@ -72,6 +72,8 @@ final class PlayerModel {
     @ObservationIgnored private var glanceTask: Task<Void, Never>?
     @ObservationIgnored private var last: Double = 0
     @ObservationIgnored private var saved: Double = 0
+    /// seconds actually played, without seeks and skips (a live stream's own clock says nothing of that)
+    @ObservationIgnored private var played: Double = 0
     @ObservationIgnored private var keywords: [String] = []
     @ObservationIgnored weak var screen: AVPlayerViewController?
     @ObservationIgnored private var rate: Float = 1
@@ -380,6 +382,7 @@ final class PlayerModel {
     private func ticked(_ t: Double) {
         guard t.isFinite, t > 0, let v = video else { return }
         for l in layers.allObjects { l.update(t) }
+        if t > last && t - last < 1 { played += t - last }
         last = t
         // it has played on for 30 s: a later failure has its tries again
         if retries > 0, let since = playingSince, Date().timeIntervalSince(since) >= 30 { retries = 0 }
@@ -599,8 +602,15 @@ final class PlayerModel {
         if t.isFinite && t > 0 { last = t }
         if last > 0 {
             Library.shared.watched(v, at: last)
-            Library.shared.learn(v, keywords: keywords, watched: last, length: Double(v.lengthSec))
-            if last >= 30 { Library.shared.rememberRelated(v.id, related.items.compactMap(\.video)) }
+            // a live stream has no length, and where it stopped is the stream's clock: it is judged by the
+            // time watched, and a few minutes of it (looking in) teach nothing either way
+            let live = v.lengthSec == 0
+            let watched = live ? played : last
+            if !live || watched >= 300 {
+                let length = live ? Taste.liveScale : Double(v.lengthSec)
+                Library.shared.learn(v, keywords: keywords, watched: watched, length: length)
+                if watched >= 30 { Library.shared.rememberRelated(v.id, related.items.compactMap(\.video)) }
+            }
         }
         captionTask?.cancel()
         glanceTask?.cancel()
@@ -609,6 +619,7 @@ final class PlayerModel {
         player.replaceCurrentItem(with: nil)
         last = 0
         saved = 0
+        played = 0
         keywords = []
     }
 
