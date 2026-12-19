@@ -371,7 +371,7 @@ class Playback(private val app: AppState) {
         openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList()) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList(), autoplay: Boolean = true) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         // the one playing is remembered for Previous (#544): not on the way back, not songs, not the same video again
@@ -447,7 +447,7 @@ class Playback(private val app: AppState) {
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
                 // songs start from the top; a video where you left it
-                start(s, startSec ?: if (asSong) null else store.position(v.id))
+                start(s, startSec ?: if (asSong) null else store.position(v.id), autoplay)
             } catch (e: YtError) {
                 Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
                 errorAge = e.kind == YtError.Kind.AGE
@@ -628,7 +628,15 @@ class Playback(private val app: AppState) {
         YouTube.force = method
         Streams.clear()
         val v = video ?: return
-        open(v, queue, startSec = player.state.value.positionMs / 1000)
+        // the player's place only when it is this video's: one that failed to load leaves the last video's in the
+        // player, and it starts where it was left instead (#563). Paused stays paused: Settings → Quality can
+        // change the method while the video waits in the mini player
+        val st = player.state.value.takeIf { it.videoId == v.id }
+        val at = st?.let { it.positionMs / 1000 }
+        val go = st == null || st.playing || st.buffering
+        // a song stays a song, with its list or radio
+        if (music && songs.getOrNull(songAt)?.id == v.id) playSongAt(songAt, at, autoplay = go)
+        else openVideo(v, queue, at, asSong = false, autoplay = go)
     }
 
     private fun onEnded() {
@@ -766,13 +774,13 @@ class Playback(private val app: AppState) {
     /** one song, then songs like it */
     fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
 
-    fun playSongAt(i: Int, startSec: Long? = null) {
+    fun playSongAt(i: Int, startSec: Long? = null, autoplay: Boolean = true) {
         val s = songs.getOrNull(i) ?: return
         songAt = i
         music = true
         emitControls()
         store.rememberSong(s.meta())
-        openVideo(s.video(), emptyList(), startSec, asSong = true)
+        openVideo(s.video(), emptyList(), startSec, asSong = true, autoplay = autoplay)
         if (radio && songs.size - i <= 3) moreRadio()
     }
 
