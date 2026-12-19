@@ -55,9 +55,9 @@ App and server release separately, so the app version may not match the server v
 | Platform | Recommended download | Notes |
 |---|---|---|
 | Android / Android TV | [APK](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0.apk) | Android 8+. On Android TV, Downloader code **3155410**. Updates with Obtainium |
-| Windows | MSI pending in 3.0.0 release assets | Or `scoop bucket add tubehaus https://github.com/biolend83/tubehaus` then `scoop install tubehaus` |
-| macOS | DMG pending in 3.0.0 release assets | Or `brew tap biolend83/tubehaus https://github.com/biolend83/tubehaus && brew trust biolend83/tubehaus && brew install --cask tubehaus` |
-| Linux | [.flatpak](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-linux-x86_64.flatpak) · DEB/RPM pending in 3.0.0 release assets | ARM64, AppImage, Flatpak, Snap, and tar.gz in all files; Arch: `packaging/aur` |
+| Windows | [MSI](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0.msi) | Or `scoop bucket add tubehaus https://github.com/biolend83/tubehaus` then `scoop install tubehaus` |
+| macOS | [Apple Silicon](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-mac-arm64.dmg) · [Intel](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-mac-x64.dmg) | Or `brew tap biolend83/tubehaus https://github.com/biolend83/tubehaus && brew trust biolend83/tubehaus && brew install --cask tubehaus` |
+| Linux | [.deb](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-linux-amd64.deb) · [.rpm](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-linux-x86_64.rpm) · [.flatpak](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-linux-x86_64.flatpak) | ARM64, AppImage, Flatpak, Snap, and tar.gz in all files; Arch: `packaging/aur` |
 | iPhone / iPad | [.ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-ipad.ipa) | iOS 16+, beta, sideload with Sideloadly or BeamIPA and your Apple ID; free Apple ID re-signs every 7 days |
 | Apple TV | [Apple TV beta .ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-AppleTV-beta.ipa) | Beta sideload |
 
