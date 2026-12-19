@@ -14,7 +14,7 @@
 // collects those with __drain(), answers each with __reply(rid, json), and reads the outcome
 // with __take(id).
 
-var ENGINE_VERSION = 13;
+var ENGINE_VERSION = 14;
 
 // ------------------------------------------------------------------------------ host bridge
 var ENV = { hl: "en", gl: "US", players: null };
@@ -219,6 +219,8 @@ var ITEM_KEYS = {
 var ID = /^[\w-]{11}$/;
 var UC = /^UC[\w-]{22}$/;
 var VIEWS = /\bviews?\b|\bwatching\b|조회수|시청 ?중|vues?\b|visualiza|просмотр|व्यू|ditonton|görüntüleme|ভিউ|观看|回視聴|Aufrufe/i;
+/** "4:05", "1:02:03": a thumbnail's length among its badges */
+var DURATION = /^\d{1,3}(:\d{2}){1,2}$/;
 var AGO = /\bago\b|전$|^streamed|스트리밍|^il y a|^há |назад|पहले|yang lalu|önce|আগে|前$|^hace |^vor /i;
 
 function video(o) {
@@ -260,6 +262,12 @@ function continuationOf(root) {
     if (t !== null) last = t;
   }
   return last;
+}
+
+/** a playlist's "load more": the one ending its videos' section. A section after it has one too, and the last one
+ *  isn't theirs (#478) */
+function playlistContinuationOf(contents) {
+  return continuationOf(findFirst(contents, "itemSectionRenderer") || contents);
 }
 
 function parseItem(kind, v) {
@@ -339,7 +347,9 @@ function lockup(v) {
     var dateText = parts.filter(function (p) { return p !== viewsText && AGO.test(p); })[0] || (stats[1] !== viewsText ? stats[1] : "") || "";
     return video({
       id: id, title: title, author: author, channelId: channelId,
-      lengthSec: badgeText.indexOf(":") >= 0 ? secondsOf(badgeText) : 0,
+      // the duration isn't always the first badge (a "New" or "4K" one can come first) (#452)
+      lengthSec: secondsOf(badges.map(function (b) { return str(at(b, "text")); })
+        .filter(function (t) { return t !== null && DURATION.test(t.trim()); })[0]),
       viewsText: viewsText, views: countOf(viewsText), publishedText: dateText,
       live: live, avatar: bestImage(at(meta, "image")),
       // channel pages put a "Members only" badge in a metadata row of its own
@@ -415,32 +425,33 @@ var KIDS = {
 };
 function players() { return ENV.players && ENV.players.length ? ENV.players : DEFAULT_PLAYERS; }
 
-function headers(c, visitor) {
+function headers(c, visitor, lang) {
   var h = {
     "User-Agent": c.userAgent, "X-YouTube-Client-Name": String(c.id), "X-YouTube-Client-Version": c.version,
     "X-Goog-Api-Format-Version": "1", "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/",
-    "Accept-Language": ENV.hl, "Content-Type": "application/json",
+    "Accept-Language": lang || ENV.hl, "Content-Type": "application/json",
   };
   if (visitor) h["X-Goog-Visitor-Id"] = visitor;
   return h;
 }
 
-function context(c, visitor) {
-  var client = { clientName: c.name, clientVersion: c.version, hl: ENV.hl, gl: ENV.gl, userAgent: c.userAgent };
+function context(c, visitor, lang) {
+  var client = { clientName: c.name, clientVersion: c.version, hl: lang || ENV.hl, gl: ENV.gl, userAgent: c.userAgent };
   if (visitor) client.visitorData = visitor;
   var extra = c.extra || {};
   for (var k in extra) client[k] = typeof extra[k] === "number" ? extra[k] : String(extra[k]);
   return { client: client };
 }
 
-async function call(endpoint, body, c) {
+/** lang: the language YouTube answers in, the app's own unless a caller must read the words itself */
+async function call(endpoint, body, c, lang) {
   c = c || WEB;
   var visitor = (await host({ kind: "visitor" })).value || null;
-  var payload = { context: context(c, visitor) };
+  var payload = { context: context(c, visitor, lang) };
   for (var k in body) if (body[k] !== null && body[k] !== undefined) payload[k] = body[k];
   var r = await host({
     kind: "http", method: "POST", url: "https://www.youtube.com/youtubei/v1/" + endpoint + "?prettyPrint=false",
-    headers: headers(c, visitor), body: JSON.stringify(payload),
+    headers: headers(c, visitor, lang), body: JSON.stringify(payload),
   });
   if (r.error) throw ytError("No connection to YouTube", "NETWORK");
   if (r.status < 200 || r.status > 299) throw ytError("YouTube answered " + r.status, "NETWORK", r.status);
@@ -891,8 +902,8 @@ function selectedTab(d) {
 }
 
 /** The tab tabParams stands for (one of the page's tabs); null is the channel's first tab, Home. */
-async function channel(id, tabParams) {
-  var d = await call("browse", { browseId: id, params: tabParams ? urlDecode(tabParams) : null });
+async function channel(id, tabParams, lang) {
+  var d = await call("browse", { browseId: id, params: tabParams ? urlDecode(tabParams) : null }, WEB, lang);
   var tabs = arr(at(d, "contents.twoColumnBrowseResultsRenderer.tabs"));
   var sel = selectedTab(d);
   var sections = arr(at(sel, "sectionListRenderer.contents"));
@@ -1109,7 +1120,9 @@ async function playlist(id) {
     title: text(at(head, "title")) || str(at(d, "metadata.playlistMetadataRenderer.title")) || "",
     author: rows.length && rows[0].length ? rows[0][0] : "",
     countText: flat.filter(function (r) { return /\d/.test(r); })[0] || "",
-    items: { items: parseItems(content).filter(function (x) { return x.type === "video"; }), next: continuationOf(content) },
+    items: {
+      items: parseItems(content).filter(function (x) { return x.type === "video"; }), next: playlistContinuationOf(content),
+    },
   };
 }
 
@@ -1128,41 +1141,148 @@ async function resolve(url) {
   return null;
 }
 
-// RSS failed lately (YouTube takes it down for hours now and then): go straight to the channel page
+// Whether YouTube's RSS feeds are worth asking (times in ms). YouTube takes them down for hours now and then: after
+// several failures in a row none is asked for an hour. One alone used to do that for every channel, and it may be a
+// deleted channel or a moment without a network: rssFailed is only for a channel whose page still had its videos
+var rssFails = 0;
 var rssDownUntil = 0;
+/** as the TubeHaus server (RSS_DOWN_AFTER) */
+var RSS_DOWN_AFTER = 8;
 var TAB_VIDEOS = "EgZ2aWRlb3PyBgQKAjoA";
+/** channel id → what its English page gave: {at: when it was asked (epoch seconds), seen: {video id: 1} on the
+ *  channel's page then, dates: {video id: upload time (epoch seconds)}}. It is asked again for a video it wasn't
+ *  asked for yet, and for the others still without a date at most every half hour. The channel's last page only */var englishDates = {};
+
+function rssFailed(now) {
+  // feeds asked before the last failure still come in: they don't count for the next hour
+  if (now < rssDownUntil || ++rssFails < RSS_DOWN_AFTER) return;
+  rssFails = 0;
+  rssDownUntil = now + 3600000;
+}
 
 /** "3 days ago" / "3일 전" → seconds; null when it can't be read */
 function ago(t) {
-  var m = /(\d+)\s*(second|minute|hour|day|week|month|year|초|분|시간|일|주|개월|달|년)/i.exec(t || "");
+  // also the short spellings YouTube uses in some lists ("5 min ago", "2 hr", "3 wk", "1 mo", "2 yr"). An English
+  // unit is a whole word, so "10 more videos" or "1 moment" isn't one; the Korean ones are followed by anything
+  var en = "seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?";
+  var m = new RegExp("(\\d+)\\s*(?:(" + en + ")\\b|(초|분|시간|일|주|개월|달|년))", "i").exec(t || "");
   if (!m) return null;
-  var unit = { second: 1, "초": 1, minute: 60, "분": 60, hour: 3600, "시간": 3600, day: 86400, "일": 86400,
-    week: 604800, "주": 604800, month: 2592000, "개월": 2592000, "달": 2592000 }[m[2].toLowerCase()] || 31536000;
+  var unit = { second: 1, sec: 1, "초": 1, minute: 60, min: 60, "분": 60, hour: 3600, hr: 3600, "시간": 3600,
+    day: 86400, "일": 86400, week: 604800, wk: 604800, "주": 604800,
+    month: 2592000, mo: 2592000, "개월": 2592000, "달": 2592000 }[m[2] ? m[2].toLowerCase().replace(/s$/, "") : m[3]]
+    || 31536000;
   return parseInt(m[1], 10) * unit;
+}
+
+// (unit, seconds); a unit matches the start of the word after the number. Short Latin ones only match the whole
+// word ("an" in French, "ay" in Turkish). As the other apps' SearchRefine.ago
+var AGO_UNITS = [
+  ["second", 1], ["segundo", 1], ["seconde", 1], ["sekunde", 1], ["секунд", 1], ["detik", 1], ["saniye", 1],
+  ["초", 1], ["秒", 1],
+  ["minute", 60], ["minuto", 60], ["minut", 60], ["минут", 60], ["хв", 60], ["menit", 60], ["dakika", 60],
+  ["분", 60], ["分", 60],
+  ["hour", 3600], ["hora", 3600], ["heure", 3600], ["stunde", 3600], ["час", 3600], ["годин", 3600], ["jam", 3600],
+  ["saat", 3600], ["시간", 3600], ["時間", 3600], ["小时", 3600], ["小時", 3600],
+  ["day", 86400], ["día", 86400], ["dia", 86400], ["jour", 86400], ["tag", 86400], ["день", 86400], ["дн", 86400],
+  ["дня", 86400], ["hari", 86400], ["gün", 86400], ["일", 86400], ["日", 86400], ["天", 86400],
+  ["week", 604800], ["semana", 604800], ["semaine", 604800], ["woche", 604800], ["недел", 604800], ["тиж", 604800],
+  ["minggu", 604800], ["hafta", 604800], ["주", 604800], ["週", 604800], ["周", 604800],
+  ["month", 2592000], ["mes", 2592000], ["mês", 2592000], ["mois", 2592000], ["monat", 2592000], ["месяц", 2592000],
+  ["міс", 2592000], ["bulan", 2592000], ["ay", 2592000], ["개월", 2592000], ["달", 2592000], ["か月", 2592000],
+  ["ヶ月", 2592000], ["ヵ月", 2592000], ["个月", 2592000], ["個月", 2592000],
+  ["year", 31536000], ["año", 31536000], ["ano", 31536000], ["an", 31536000], ["ans", 31536000], ["jahr", 31536000],
+  ["год", 31536000], ["лет", 31536000], ["рік", 31536000], ["рок", 31536000], ["р.", 31536000], ["tahun", 31536000],
+  ["yıl", 31536000], ["년", 31536000], ["年", 31536000],
+];
+
+/** "3 days ago", "3일 전", "vor 3 Tagen", "3日前"... → seconds; null when it can't be read */
+function agoAnyLanguage(t) {
+  var re = /(\d+)\s*([^\s\d]+)/g, m;
+  var low = t.toLowerCase();
+  while ((m = re.exec(low))) {
+    var n = parseInt(m[1], 10);
+    var word = m[2];
+    // "5 год тому" is hours in Ukrainian; "1 год назад" is a year in Russian
+    if (word === "год" && t.indexOf("тому") >= 0) return n * 3600;
+    for (var i = 0; i < AGO_UNITS.length; i++) {
+      var u = AGO_UNITS[i][0];
+      var prefix = u.length >= 3 || u.charCodeAt(0) >= 0x2e80 || (u[0] >= "а" && u[0] <= "я");
+      if (word === u || (prefix && word.indexOf(u) === 0)) return n * AGO_UNITS[i][1];
+    }
+  }
+  return null;
+}
+
+/** the languages (as ENV.hl) whose "3 days ago" agoAnyLanguage reads in every unit; the Apple TV asks in "zh" */
+var FEED_AGE_READ = { es: 1, ja: 1, de: 1, zh: 1, "zh-CN": 1, "zh-TW": 1, pt: 1, fr: 1, ru: 1, id: 1, tr: 1, uk: 1 };
+/** "6:00 PM", "15:00", "15h00"; not the colon of Korean's "스트리밍 시간: 3일 전" (streamed 3 days ago) */
+var CLOCK = /\d[:h]\d\d/;
+
+/**
+ * How long ago a card in lang says it was uploaded, in seconds; null when that can't be read, rather than a wrong
+ * age. English and Korean have their own reader, which also knows the short spellings ("3 wk ago"). Those would
+ * misread other languages ("3 minggu", three weeks in Indonesian, as minutes).
+ */
+function feedAge(t, lang) {
+  // a planned premiere's date and time, no age
+  if (CLOCK.test(t)) return null;
+  if (lang === "en" || lang === "ko") return ago(t);
+  if (FEED_AGE_READ[lang]) return agoAnyLanguage(t.replace(/\u00a0/g, " ").replace(/\u202f/g, " "));
+  return null;
 }
 
 function unxml(s) {
   return s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'");
 }
 
-/** a channel's latest uploads: its RSS feed, or when that fails its Videos tab */
+/** a channel's latest uploads: its RSS feed, or when that fails its Videos tab, with the times from "3 days ago" */
 async function feed(channelId) {
-  if (Date.now() > rssDownUntil) {
+  var failed = false;
+  if (Date.now() >= rssDownUntil) {
     try {
-      return await rss(channelId);
+      var r = await rss(channelId);
+      rssFails = 0;
+      return r;
     } catch (e) {
       if (e.kind === "NETWORK" && e.code && !(e.code >= 500 && e.code <= 599) && e.code !== 404) throw e;
-      rssDownUntil = Date.now() + 3600000;
+      // YouTube's own answer only. No answer at all (a lost connection, or none in time: the app can't tell which)
+      // says nothing about the feeds, and the page, which is asked then, often still loads
+      failed = e.kind === "NETWORK" && !!e.code;
     }
   }
-  var c = await channel(channelId, TAB_VIDEOS);
-  var now = nowSec();
+  var lang = ENV.hl;
+  var c = await channel(channelId, TAB_VIDEOS, lang);
   // the Videos tab also lists members-only videos, which won't play here
-  return c.items.items.filter(function (x) { return x.type === "video" && !x.members; }).map(function (v) {
-    var a = ago(v.publishedText);
+  var videos = c.items.items.filter(function (x) { return x.type === "video" && !x.members; });
+  if (failed && videos.length) rssFailed(Date.now());
+  // titles and words stay in the app's language. Where its "3 hours ago" can't be read, the dates come from the
+  // same page in English: without them the feed lay one channel after the other (#512)
+  var now = nowSec();
+  var kept = englishDates[channelId] || { at: 0, seen: {}, dates: {} };
+  var undated = videos.filter(function (v) { return v.publishedText.trim() && !kept.dates[v.id]; });
+  if (lang !== "en" && undated.length && !videos.some(function (v) { return feedAge(v.publishedText, lang) !== null; })
+      && (now - kept.at >= 1800 || undated.some(function (v) { return !kept.seen[v.id]; }))) {
+    var en = {};
+    try {
+      (await channel(channelId, TAB_VIDEOS, "en")).items.items.forEach(function (v) {
+        var a = v.type === "video" ? feedAge(v.publishedText, "en") : null;
+        if (a !== null) en[v.id] = now - a;
+      });
+    } catch (e) { /* the videos without their dates, rather than none */ }
+    // an empty or failed answer, or a planned premiere, dates nothing: those are asked again in half an hour
+    kept = { at: now, seen: {}, dates: {} };
+    videos.forEach(function (v) {
+      kept.seen[v.id] = 1;
+      var d = en[v.id] || (englishDates[channelId] && englishDates[channelId].dates[v.id]);
+      if (d) kept.dates[v.id] = d;
+    });
+    englishDates[channelId] = kept;
+  }
+  return videos.map(function (v) {
+    var a = feedAge(v.publishedText, lang);
     v.author = v.author || c.name;
     v.channelId = channelId;
-    v.publishedAt = a === null ? 0 : now - a;
+    v.publishedAt = a !== null ? now - a : kept.dates[v.id] || 0;
     return v;
   });
 }
