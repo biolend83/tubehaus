@@ -1,6 +1,6 @@
 ## Thanks
 
-**Supporters** keep TubeHaus going on [Ko-fi](https://ko-fi.com/tubehaus_official) (it stays free, nothing is locked): they get new versions to try first and a monthly note on what's coming. See [SUPPORTERS.md](SUPPORTERS.md).
+**Supporters** keep TubeHaus going on [Ko-fi](https://ko-fi.com/tubehaus_official) (it stays free, nothing is locked): they get new versions to try first and a monthly note on what's coming. See [SUPPORTERS.md](../SUPPORTERS.md).
 
 People who made TubeHaus better, with code, translations, testing or ideas:
 

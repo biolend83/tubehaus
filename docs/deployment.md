@@ -12,7 +12,7 @@ browser ──► Caddy ─┬─ /y/*, page navigations ──► web/ (the app
                                                 YouTube
 ```
 
-The engine asks YouTube the way YouTube's own apps do: lists (search, channels, playlists, comments) from the web client, the video streams from the visionOS client (plain addresses, no PO token) or over SABR when that one is refused, and the exact upload time and category from the web player, over kept-open, compressed connections. It answers in Invidious' API shapes (`/api/v1/videos`, `/api/v1/search`, ...; `?local=true` included), so tools that speak that API can use it too. Streams, captions and pictures come through the server, so the viewer's browser only ever talks to it. More in [How TubeHaus is put together](#how-tubehaus-is-put-together).
+The engine asks YouTube the way YouTube's own apps do: lists (search, channels, playlists, comments) from the web client, the video streams from the visionOS client (plain addresses, no PO token) or over SABR when that one is refused, and the exact upload time and category from the web player, over kept-open, compressed connections. It answers in Invidious' API shapes (`/api/v1/videos`, `/api/v1/search`, ...; `?local=true` included), so tools that speak that API can use it too. Streams, captions and pictures come through the server, so the viewer's browser only ever talks to it. More in [How TubeHaus is put together](architecture.md#how-tubehaus-is-put-together).
 
 ### On a spare Android phone
 
@@ -73,7 +73,7 @@ Optional extras:
 - **Live captions:** build whisper.cpp and download `ggml-base-q5_1.bin`; set `HT_WHISPER_BIN` / `HT_WHISPER_MODEL`
 - **Offline save:** `ffmpeg`
 
-**3. Caddy or nginx.** Copy `web/` to `/srv/tubehaus/web` and adapt [`deploy/Caddyfile.example`](deploy/Caddyfile.example). For nginx, start from [`deploy/nginx.conf.example`](deploy/nginx.conf.example) and replace the hostname, certificate paths and upstream addresses; it keeps video streams, long polls and downloads unbuffered with extended timeouts.
+**3. Caddy or nginx.** Copy `web/` to `/srv/tubehaus/web` and adapt [`deploy/Caddyfile.example`](../deploy/Caddyfile.example). For nginx, start from [`deploy/nginx.conf.example`](../deploy/nginx.conf.example) and replace the hostname, certificate paths and upstream addresses; it keeps video streams, long polls and downloads unbuffered with extended timeouts.
 
 Without `HT_ACCOUNTS=1`, anyone who can open it shares the same library: put your own login in front (Caddy `basic_auth`, or `forward_auth` to Authelia / Authentik / a passkey gate) before exposing it. Set `window.TUBEHAUS_LOGIN_URL` in `index.html` if expired sessions should be sent to your login page.
 

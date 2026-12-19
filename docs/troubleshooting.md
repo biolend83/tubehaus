@@ -6,6 +6,8 @@ Start with the self-check. It tests every piece TubeHaus depends on and prints o
 docker compose exec tubehaus python3 /app/server/tubehaus_server.py --doctor
 ```
 
+Home Compose users should use the home file and proxy environment from [household access](household-access.md#after-its-running) so the check runs against the correct service.
+
 ```
 [ok  ] WARP proxy             127.0.0.1:40000 -> warp=on ip=2a09:...
 [ok  ] YouTube reachable      via WARP

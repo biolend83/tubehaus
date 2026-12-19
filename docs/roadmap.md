@@ -14,7 +14,7 @@ What's planned and where help is welcome. Plans, not promises: priorities change
 Small, self-contained tasks are labelled
 [`good first issue`](https://github.com/biolend83/tubehaus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 Bigger ones are labelled [`help wanted`](https://github.com/biolend83/tubehaus/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
-[How TubeHaus is put together](#how-tubehaus-is-put-together) shows where things live in the code.
+[How TubeHaus is put together](architecture.md#how-tubehaus-is-put-together) shows where things live in the code.
 
 Also always welcome:
 
@@ -24,8 +24,7 @@ Also always welcome:
 
 ### Not planned
 
-- **A personal recommendation algorithm.** Nothing learns from what you watch, on purpose. (Shorts ranking is
-  the one exception, and it stays on your server)
+- **A personal recommendation algorithm.** Learning stays local and opt-in: Personal recommendations can profile regular videos and order Home, and Shorts ranking stays on your server.
 - **Playing age-restricted videos.** That needs a Google account, which TubeHaus never uses
 - **An Invidious account system.** Since 1.6 the server asks YouTube itself and answers in Invidious' API format, but
   Invidious' own accounts, login and its classic pages are not part of it

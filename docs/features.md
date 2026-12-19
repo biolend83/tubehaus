@@ -10,8 +10,8 @@ A video starts in about a sixth of a second, pages you've seen open from a cache
 </td>
 <td width="50%" valign="top">
 
-**🔒 Your devices never talk to Google**<br>
-Video, thumbnails and pages all come through your server: no Google cookies or YouTube scripts in your browser. YouTube sees a Cloudflare WARP address, never your home.
+**🔒 Server mode keeps devices off Google**<br>
+Video, thumbnails and pages all come through your server: no Google cookies or YouTube scripts in your browser. When the server routes YouTube traffic through WARP, YouTube sees a Cloudflare WARP address instead of your home. Standalone apps connect to YouTube directly, and an empty `HT_YT_PROXY` means the server connects directly.
 
 </td>
 </tr>

@@ -421,7 +421,7 @@ The apps learn their Home feed **on the device**. The server learns Shorts and, 
 
 YouTube changes things without notice, and a broken engine is usually noticed by users first. TubeHaus tries to notice first:
 
-- **Every day**, a [GitHub Actions check](.github/workflows/engine-check.yml) runs each engine call (search, channel, playlist, comments, a normal video, a kids' video, captions, a few bytes of a real stream) against live YouTube through a fresh WARP address. If YouTube walls the runner, it retries on a new address before calling it a failure.
+- **Every day**, a [GitHub Actions check](../.github/workflows/engine-check.yml) runs each engine call (search, channel, playlist, comments, a normal video, a kids' video, captions, a few bytes of a real stream) against live YouTube through a fresh WARP address. If YouTube walls the runner, it retries on a new address before calling it a failure.
 - When something breaks, it opens an issue, and runs a **repair tool** that probes the known clients and versions (gathered from the apps, yt-dlp and YouTube.js), finds a combination that works, and proposes an updated `clients.json` on a branch.
 - On your own server, `docker compose exec tubehaus python3 /app/server/tubehaus_server.py --doctor` runs the same checks, one line each: WARP, YouTube, a search, a real video and a few bytes of its stream, and the optional tools.
 

@@ -13,11 +13,11 @@ saved positions. TubeHaus doesn't ask who you are, so **whoever can open the add
 changes that library**. That's fine on your home network or behind a VPN, but before it can be
 reached from the internet, put a login in front of it:
 
-- the built-in password (`TUBEHAUS_AUTH=basic` in `.env`, see the README),
+- the built-in password (`TUBEHAUS_AUTH=basic` in `.env`, see [household access](household-access.md#3-on-the-internet-with-a-login)),
 - a sign-in for each person (`TUBEHAUS_AUTH=accounts`): everyone gets a library of their own, and
   the server itself refuses library calls from anyone not signed in,
 - Authelia, Authentik or a passkey gate through `forward_auth`,
-- or don't expose it at all and reach it over WireGuard or Tailscale: [Opening TubeHaus to your household](#opening-tubehaus-to-your-household).
+- or don't expose it at all and reach it over WireGuard or Tailscale: [Opening TubeHaus to your household](household-access.md).
 
 A **public instance** (`HT_PUBLIC_MODE=1`) keeps every visitor's library in their own browser, and
 the server refuses the library, download and casting calls entirely. With `HT_ACCOUNTS=1`, people

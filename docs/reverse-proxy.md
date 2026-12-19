@@ -2,8 +2,8 @@
 
 If nginx, Traefik or another proxy already owns ports 80 and 443 on your server, let it handle HTTPS
 and pass everything to TubeHaus's Caddy on a local port. This page is for the Docker setup from the
-[Quick start](#quick-start-docker). For a setup without Docker, see
-[`deploy/nginx.conf.example`](deploy/nginx.conf.example) instead.
+[Quick start](../README.md#run-the-server). For a setup without Docker, see
+[`deploy/nginx.conf.example`](../deploy/nginx.conf.example) instead.
 
 ### 1. Move TubeHaus's Caddy to a local port
 
@@ -19,7 +19,7 @@ TUBEHAUS_URL=https://tube.example.com
 Then `docker compose up -d`. `curl -I http://127.0.0.1:8080/` on the server should answer.
 
 **Add a login before the proxy makes it public:** `TUBEHAUS_AUTH=basic`, `TUBEHAUS_USER` and
-`TUBEHAUS_PASSWORD_HASH` in `.env` (see [Add a login](#add-a-login-before-you-expose-it)).
+`TUBEHAUS_PASSWORD_HASH` in `.env` (see [Add a login](household-access.md#3-on-the-internet-with-a-login)).
 Or use your proxy's own login (nginx `auth_request`, a Traefik `forwardAuth` middleware with
 Authelia or Authentik) for the whole site.
 

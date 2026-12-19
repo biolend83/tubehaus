@@ -10,7 +10,7 @@ password at all, because nobody outside can get to the server.
 | [Over a VPN](#2-over-a-vpn-tailscale-or-wireguard) | your own phones and laptops, anywhere | Tailscale or WireGuard on each device |
 | [On the internet with a login](#3-on-the-internet-with-a-login) | anyone with the password | a domain (or sslip.io) and a login |
 
-Install TubeHaus first with the [Quick start](#quick-start-docker), then come back here.
+Install TubeHaus first with the [Quick start](../README.md#run-the-server), then come back here.
 
 ### 1. Home network only
 
@@ -89,7 +89,7 @@ itself; ports 80 and 443 must be open.
   Server settings. Passwords can be changed in Settings.
 - **Your own sign-in service:** Authelia, Authentik or a passkey gate, with Caddy's `forward_auth`.
 
-Already running nginx, Traefik or another Caddy? See [Running behind your own reverse proxy](#running-tubehaus-behind-your-own-reverse-proxy).
+Already running nginx, Traefik or another Caddy? See [Running behind your own reverse proxy](reverse-proxy.md).
 
 ### Phones, tablets and TVs
 
@@ -119,6 +119,10 @@ Already running nginx, Traefik or another Caddy? See [Running behind your own re
 
   Use the same Compose file and project options you used to start TubeHaus. The check connects
   directly when `HT_PROXY` is empty and uses your configured proxy otherwise.
-- [Updating and backups](#updating-and-backups): what to copy so a new server has the same library.
-- [Troubleshooting](#troubleshooting) when videos stop playing.
-- [Security](#security): what the server protects against, and what it doesn't.
+- [Updating and backups](operations.md#updating-and-backups): what to copy so a new server has the same library.
+- [Troubleshooting](troubleshooting.md) when videos stop playing.
+- [Security](security.md): what the server protects against, and what it doesn't.
+
+#### Signing in on a TV or another device
+
+With accounts, open Settings → *Sign in a TV or another device* on a signed-in phone, scan the QR code or open `<your server>/activate`, type the code, and tap Allow. Codes last 10 minutes.

@@ -89,6 +89,7 @@ Most people who want a server should use Docker Compose.
 git clone https://github.com/biolend83/tubehaus.git
 cd tubehaus
 cp .env.example .env
+# edit .env: set TUBEHAUS_SITE to your domain or LAN address
 docker compose pull
 docker compose up -d
 ```
