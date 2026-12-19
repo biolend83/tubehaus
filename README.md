@@ -1,10 +1,3 @@
-<!--
-DRAFT ONLY - not posted, not a PR.
-Inspired by Open WebUI README structure: pitch, demo, install, docs links, support.
-Do not copy Open WebUI text.
-Placeholders marked TODO need maintainer assets, links, or version confirmation.
--->
-
 # TubeHaus
 
 YouTube as you know it, without Google looking over your shoulder.
@@ -26,7 +19,6 @@ No Google account. No ads. No tracking. Your subscriptions, history, playlists, 
 
 <img src="docs/devices.jpg" alt="TubeHaus on Android TV, iPad and an Android phone" width="860">
 
-<!-- TODO maintainer asset: optional demo GIF can replace or sit below devices.jpg, see capture plan below. -->
 
 > [!WARNING]
 > **Do not buy $TUBEHAUS.** TubeHaus has no coin or token, and never will. $TUBEHAUS on pump.fun was made by someone else, without asking, and is not official. Its creator fees are registered to my GitHub account, but I will not claim them. I don't buy, sell or promote it, and I have no part in it. It is not an investment and can fall to zero at any time.
@@ -101,13 +93,13 @@ Ports depend on the setup. Use the port shown by your compose file or store page
 
 Full server guides:
 
-- Deployment shapes: `docs/deployment.md` <!-- TODO create/link -->
-- Household access, LAN, VPN, and internet exposure: `docs/household-access.md` <!-- TODO create/link -->
-- Reverse proxy: `docs/reverse-proxy.md` <!-- TODO create/link -->
-- Flisk: `docs/flisk.md` <!-- TODO create/link -->
-- Public instance: `docs/public-instance.md` <!-- TODO create/link -->
-- Configuration: `docs/configuration.md` <!-- TODO create/link -->
-- Updating and backups: `docs/operations.md` <!-- TODO create/link -->
+- Deployment shapes: [docs/deployment.md](docs/deployment.md)
+- Household access, LAN, VPN, and internet exposure: [docs/household-access.md](docs/household-access.md)
+- Reverse proxy: [docs/reverse-proxy.md](docs/reverse-proxy.md)
+- Flisk: [docs/flisk.md](docs/flisk.md)
+- Public instance: [docs/public-instance.md](docs/public-instance.md)
+- Configuration: [docs/configuration.md](docs/configuration.md)
+- Updating and backups: [docs/operations.md](docs/operations.md)
 
 ## First success checklist
 
@@ -130,60 +122,27 @@ Asking for help? Include app version, server version if you use one, device, And
 - **Import and export:** bring in Google Takeout data, and keep your library portable.
 - **Your server, your rules:** run the server at home, on a VPS, or not at all.
 
-Long feature list: `docs/features.md` <!-- TODO create/link -->
-Comparison with other clients: `docs/comparison.md` <!-- TODO create/link -->
-How the YouTube engine works: `docs/how-it-works.md` <!-- TODO create/link -->
+Long feature list: [docs/features.md](docs/features.md)
+Comparison with other clients: [docs/comparison.md](docs/comparison.md)
+How the YouTube engine works: [docs/how-it-works.md](docs/how-it-works.md)
 
-## Demo GIF capture plan
-
-<!-- Maintainer asset plan, remove this section from final README once GIF exists. -->
-
-Goal: one short loop that proves TubeHaus is a real YouTube replacement in under 10 seconds.
-
-Capture specs:
-
-- Length: 8 to 12 seconds, loop cleanly.
-- Size: 1280x720 preferred, 960x540 acceptable if file size is large.
-- Frame rate: 24 or 30 fps.
-- File size target: under 8 MB, hard limit 15 MB.
-- Format: GIF for README compatibility, or WebP/MP4 only if GitHub rendering is verified.
-- No personal data: use a fresh test person, no real subscriptions, history, server address, account name, notifications, or private videos.
-- No copyrighted thumbnail wall close-ups longer than needed; use normal browsing speed.
-- Dark mode preferred if it matches current screenshots.
-- Add captions only if needed: "Pick a person", "Play", "Switch person", "Your library stays yours".
-
-Suggested shot list:
-
-1. Home feed already loaded, cursor or finger taps a video.
-2. Video plays, quality menu opens briefly, 1080p or 2160p selected.
-3. Back to Home, switch person, Home changes.
-4. Open Library or Subscriptions, show playlists/history belong to that person.
-5. End on TubeHaus logo or Home feed so loop feels natural.
-
-Alt text for final image:
-
-```markdown
-![TubeHaus demo: opening a video, choosing quality, switching person, and viewing the library](docs/assets/tubehaus-demo.gif)
-```
-
-TODO maintainer asset: record GIF, confirm file path, confirm no private data, confirm file size.
 
 ## Documentation
 
 Start here:
 
-- App install notes: TODO link
-- Server deployment: `docs/deployment.md` <!-- TODO create/link -->
-- Household access: `docs/household-access.md` <!-- TODO create/link -->
-- Reverse proxy: `docs/reverse-proxy.md` <!-- TODO create/link -->
-- Configuration: `docs/configuration.md` <!-- TODO create/link -->
-- Updating and backups: `docs/operations.md` <!-- TODO create/link -->
-- Troubleshooting: `docs/troubleshooting.md` <!-- TODO create/link -->
-- Public instance: `docs/public-instance.md` <!-- TODO create/link -->
-- Architecture: `docs/architecture.md` <!-- TODO create/link -->
-- How it works: `docs/how-it-works.md` <!-- TODO create/link -->
-- Security model: `docs/security.md` <!-- TODO create/link -->
-- Comparison and benchmark history: `docs/comparison.md` <!-- TODO create/link -->
+- App install notes: see [Get the app](#get-the-app)
+- Server deployment: [docs/deployment.md](docs/deployment.md)
+- Household access: [docs/household-access.md](docs/household-access.md)
+- Reverse proxy: [docs/reverse-proxy.md](docs/reverse-proxy.md)
+- Configuration: [docs/configuration.md](docs/configuration.md)
+- Updating and backups: [docs/operations.md](docs/operations.md)
+- Troubleshooting: [docs/troubleshooting.md](docs/troubleshooting.md)
+- Public instance: [docs/public-instance.md](docs/public-instance.md)
+- Architecture: [docs/architecture.md](docs/architecture.md)
+- How it works: [docs/how-it-works.md](docs/how-it-works.md)
+- Security model: [docs/security.md](docs/security.md)
+- Comparison and benchmark history: [docs/comparison.md](docs/comparison.md)
 
 ## FAQ
 
@@ -250,7 +209,7 @@ Short version:
 - If you expose a server to the internet, use accounts, HTTPS, updates, and backups.
 - Do not run a public instance unless you understand the visitor, account, bandwidth, and abuse limits.
 
-Full security model: `docs/security.md` <!-- TODO create/link -->
+Full security model: [docs/security.md](docs/security.md)
 
 ## Contributing
 
