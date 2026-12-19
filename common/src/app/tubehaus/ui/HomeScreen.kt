@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.DropdownMenu
@@ -33,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,10 +52,10 @@ import kotlinx.coroutines.launch
 /**
  * The last Home, kept on disk: shown the moment the app opens instead of grey shapes, while the fresh feed
  * loads behind it and then takes its place (and still there with no connection). Only the main feed, and only
- * for the taste profile it was made for.
+ * for the person and the taste profile it was made for.
  */
 @kotlinx.serialization.Serializable
-private data class HomeSnap(val profile: String = "", val videos: List<SnapVideo> = emptyList())
+private data class HomeSnap(val profile: String = "", val videos: List<SnapVideo> = emptyList(), val person: String? = null)
 
 @kotlinx.serialization.Serializable
 private data class SnapVideo(
@@ -70,25 +72,27 @@ internal suspend fun AppState.readHomeSnap(): List<Video> = withContext(Sys.IO) 
         val f = homeSnapFile()
         if (!fs.exists(f)) return@runCatching emptyList()
         val snap = storeJson.decodeFromString(HomeSnap.serializer(), fs.read(f) { readUtf8() })
-        if (snap.profile != store.settings.value.profile) emptyList()
+        if (snap.profile != store.settings.value.profile || snap.person != store.people.value.current) emptyList()
         else snap.videos.map { Video(it.id, it.title, it.author, it.channelId, it.lengthSec, it.viewsText, it.views, it.publishedText, it.publishedAt, it.live, it.short, it.avatar) }
     }.getOrDefault(emptyList())
 }
 
-internal suspend fun AppState.saveHomeSnap(items: List<Item>) = withContext(Sys.IO) {
-    runCatching {
-        val videos = items.filterIsInstance<Video>().take(60).map {
-            SnapVideo(it.id, it.title, it.author, it.channelId, it.lengthSec, it.viewsText, it.views, it.publishedText, it.publishedAt, it.live, it.short, it.avatar)
+internal suspend fun AppState.saveHomeSnap(items: List<Item>) {
+    val snap = HomeSnap(store.settings.value.profile, items.filterIsInstance<Video>().take(60).map {
+        SnapVideo(it.id, it.title, it.author, it.channelId, it.lengthSec, it.viewsText, it.views, it.publishedText, it.publishedAt, it.live, it.short, it.avatar)
+    }, store.people.value.current)
+    withContext(Sys.IO) {
+        runCatching {
+            val fs = okio.FileSystem.SYSTEM
+            val f = homeSnapFile()
+            f.parent?.let { fs.createDirectories(it) }
+            fs.write(f) { writeUtf8(storeJson.encodeToString(HomeSnap.serializer(), snap)) }
         }
-        val fs = okio.FileSystem.SYSTEM
-        val f = homeSnapFile()
-        f.parent?.let { fs.createDirectories(it) }
-        fs.write(f) { writeUtf8(storeJson.encodeToString(HomeSnap.serializer(), HomeSnap(store.settings.value.profile, videos))) }
     }
 }
 
 /** Remembered across visits to the tab so going back to Home doesn't reshuffle it. */
-private object HomeCache {
+internal object HomeCache {
     val items = mutableStateListOf<Item>()
     var at = 0L
 }
@@ -118,17 +122,19 @@ fun HomeScreen(app: AppState) {
         TopicPicker(app) { askTopics = false }
         return
     }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun load(more: Boolean) {
         if (loading) return
         loading = true; error = null
+        val person = app.store.people.value.current
         try {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
             val got = if (app.discover) app.rec.discover(40, skip)
                 else if (app.newToYou) newToYou(app, skip)
                 else app.rec.home(40, skip)
+            if (app.store.people.value.current != person) return
             if (!more) HomeCache.items.clear()
             val before = HomeCache.items.size
             HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
@@ -144,8 +150,9 @@ fun HomeScreen(app: AppState) {
     LaunchedEffect(Unit) {
         // the app just opened: the last Home at once, while the fresh one loads (HomeCache.at stays 0, so it does)
         if (HomeCache.items.isEmpty() && HomeCache.at == 0L && !app.discover && !app.newToYou) {
+            val person = app.store.people.value.current
             val last = app.readHomeSnap()
-            if (HomeCache.items.isEmpty()) HomeCache.items.addAll(last)
+            if (HomeCache.items.isEmpty() && app.store.people.value.current == person) HomeCache.items.addAll(last)
         }
         if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 30 * 60_000) load(false)
     }
@@ -167,12 +174,8 @@ fun HomeScreen(app: AppState) {
             refresh = { app.rec.clearCache(); load(false) },
             header = {
                 // the chips (All, Discover, the region...) are in the one row of tabs above the page
-                if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                else if (app.newToYou) Text(tr("Only channels you aren't subscribed to, and nothing you've watched."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                if (app.discover) HomeNote(Sym.Explore, tr("Videos from topics you don't usually watch. Your likes aren't used here."))
+                else if (app.newToYou) HomeNote(Sym.Sparkle, tr("Only channels you aren't subscribed to, and nothing you've watched."))
                 else {
                     if (app.store.settings.state.collectAsState().value.homeFocused) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Focused: only what's close to what you watch"), style = MaterialTheme.typography.bodySmall,
@@ -184,6 +187,17 @@ fun HomeScreen(app: AppState) {
                 NearbyBanner(app)
             },
         )
+    }
+}
+
+/** what this kind of Home is, in a soft card with its icon, above the videos */
+@Composable
+private fun HomeNote(icon: Symbol, text: String) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(20.dp)).background(c.secondaryContainer)
+        .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon.fill, null, Modifier.size(22.dp), tint = c.onSecondaryContainer)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSecondaryContainer, modifier = Modifier.padding(start = 12.dp))
     }
 }
 
@@ -221,6 +235,9 @@ fun importProfile(app: AppState, text: String): String? =
 
 /** the home feed is built again next time (after a profile changed elsewhere) */
 fun clearHome() = HomeCache.items.clear()
+
+/** nothing of it is left, as when the app just opened (another person uses it now) */
+internal fun forgetHome() { HomeCache.items.clear(); HomeCache.at = 0L }
 
 /**
  * Taste profiles (rec/Profiles): a chip with the one in use, the others and a new one in its menu.
@@ -360,6 +377,8 @@ fun LanguagePicker(app: AppState) {
 fun Welcome(app: AppState) {
     fun finish() = app.store.settings.update { it.copy(welcomed = true) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // Skip always in sight, top right: on a short window (display scaling) the one at the bottom was below the edge
+        TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { Text(tr("Skip for now")) }
         Column(
             Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

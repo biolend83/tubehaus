@@ -15,8 +15,17 @@ object LinuxScale {
         if (!System.getProperty("os.name").startsWith("Linux")) return
         if (System.getProperty("sun.java2d.uiScale") != null || System.getenv("J2D_UISCALE") != null) return
         val s = runCatching { find() }.getOrNull() ?: return
-        if (s in 1.05..4.0) System.setProperty("sun.java2d.uiScale", "%.2f".format(java.util.Locale.ROOT, s))
+        if (s !in 1.05..4.0) return
+        // Java on X11 only scales by whole numbers (1.5 came out as 1, KDE report): Java gets the whole part,
+        // and the rest is drawn by Compose through [extra]
+        val whole = kotlin.math.floor(s).coerceAtLeast(1.0)
+        if (whole > 1.0) System.setProperty("sun.java2d.uiScale", whole.toInt().toString())
+        extra = (s / whole).toFloat()
     }
+
+    /** the part of the desktop's scale Java can't do (1.5 → 1.5, 2.5 → 1.25), applied to the app's density */
+    @Volatile var extra = 1f
+        private set
 
     private fun num(s: String?): Double? = s?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }
 

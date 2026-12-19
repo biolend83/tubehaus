@@ -1,0 +1,6 @@
+- TubeHaus 3.0: a new look across the app
+- Simple mode; TV pages for search, channels and playlists
+- Smart downloads: new videos from chosen channels
+- Live chat, faster video over QUIC, faster starts
+- Music in this video; keyboard scrolling on computers
+- Many fixes from 2.10

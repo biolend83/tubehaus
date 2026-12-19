@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Store
@@ -43,17 +44,17 @@ fun personLabel(app: AppState, entry: String): String {
     return if (entry.isEmpty()) p.firstName.ifEmpty { tr("First person") } else Store.personName(entry)
 }
 
-/** switches to [id], asking for their PIN first when they set one; [done] after it switched */
+/** switches to [id], asking for their PIN first when they set one; [done] after it switched, [cancel] when it didn't */
 @Composable
 fun PersonSwitch(app: AppState, id: String?, cancel: () -> Unit, done: () -> Unit = {}) {
     if (id == null) return
     if (!app.store.hasPin(id) || id == app.store.people.value.current) {
-        androidx.compose.runtime.LaunchedEffect(id) { app.switchPerson(id); done() }
+        androidx.compose.runtime.LaunchedEffect(id) { if (app.switchPerson(id)) done() else cancel() }
         return
     }
     val who = app.store.people.value.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
     PinDialog(app, tr("PIN for {n}").replace("{n}", who), cancel) { pin ->
-        if (app.store.pinOk(id, pin)) { app.switchPerson(id); done(); true } else false
+        if (app.store.pinOk(id, pin)) { if (app.switchPerson(id)) done() else cancel(); true } else false
     }
 }
 
@@ -67,7 +68,7 @@ fun PinDialog(app: AppState, title: String, cancel: () -> Unit, check: (String) 
         title = { Text(title) },
         text = {
             OutlinedTextField(
-                pin, { pin = it.filter(Char::isDigit).take(8); wrong = false }, Modifier.fillMaxWidth(), singleLine = true,
+                pin, { pin = it.filter(Char::isDigit).take(8); wrong = false }, Modifier.fillMaxWidth().tvField(), singleLine = true,
                 label = { Text(tr("PIN")) }, isError = wrong,
                 supportingText = if (wrong) ({ Text(tr("Wrong PIN")) }) else null,
                 visualTransformation = PasswordVisualTransformation(),
@@ -94,13 +95,13 @@ fun SetPinDialog(app: AppState, close: () -> Unit) {
             Column {
                 Text(tr("Asked before switching to you, so others can't open your library"), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
-                    pin, { pin = it.filter(Char::isDigit).take(8) }, Modifier.fillMaxWidth(), singleLine = true,
+                    pin, { pin = it.filter(Char::isDigit).take(8) }, Modifier.fillMaxWidth().tvField(), singleLine = true,
                     label = { Text(tr("PIN")) },
                     visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
                 )
                 OutlinedTextField(
-                    again, { again = it.filter(Char::isDigit).take(8) }, Modifier.fillMaxWidth(), singleLine = true,
+                    again, { again = it.filter(Char::isDigit).take(8) }, Modifier.fillMaxWidth().tvField(), singleLine = true,
                     label = { Text(tr("PIN again")) }, isError = again.length >= 4 && again != pin,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -130,11 +131,11 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
             Column {
                 if (p.names.isEmpty()) {
                     Text(tr("Your name (the library on this device now)"), style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(first, { first = it.take(30) }, Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(first, { first = it.take(30) }, Modifier.fillMaxWidth().tvField(), singleLine = true, keyboardOptions = NextField)
                     Spacer(Modifier.height(12.dp))
                 }
                 Text(tr("Their name"), style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(name, { name = it.take(30).replace(":", "") }, Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(name, { name = it.take(30).replace(":", "") }, Modifier.fillMaxWidth().tvField(), singleLine = true)
             }
         },
         confirmButton = {
@@ -142,8 +143,7 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
                 if (p.names.isEmpty()) app.store.people.update { it.copy(firstName = first.trim()) }
                 val id = app.store.addPerson(name.trim())
                 close()
-                app.switchPerson(id)
-                app.toast(tr("Now using the app: {n}").replace("{n}", name.trim()))
+                if (app.switchPerson(id)) app.toast(tr("Now using the app: {n}").replace("{n}", name.trim()))
             }) { Text(tr("Add")) }
         },
         dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },

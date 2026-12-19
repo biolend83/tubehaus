@@ -59,7 +59,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -100,7 +99,7 @@ fun ShortsScreen(app: AppState) {
     val list = remember { mutableStateListOf<Video>() }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val player = app.player
     // the Shorts watched to the end or liked, newest first: what YouTube's Shorts list goes on from
     val seeds = remember { mutableStateListOf<String>() }
@@ -136,6 +135,7 @@ fun ShortsScreen(app: AppState) {
     val fetching = remember { HashMap<String, Deferred<Result<Stream>>>() }
     var current by remember { mutableStateOf<Video?>(null) }
     var watchStart by remember { mutableStateOf(0L) }
+    val person = remember { app.store.people.value.current }
 
     /** one fetch per Short, shared by whoever asks first */
     suspend fun streamOf(id: String): Stream {
@@ -145,14 +145,24 @@ fun ShortsScreen(app: AppState) {
         return try { d.await().getOrThrow().also { streams[id] = it } } finally { fetching.remove(id) }
     }
 
+    val preloaded = remember { HashSet<String>() }
     fun ahead(page: Int) {
         for (p in listOf(page + 1, page + 2, page - 1)) {
             val n = list.getOrNull(p) ?: continue
-            if (n.id !in streams && n.id !in fetching) scope.launch { runCatching { streamOf(n.id) } }
+            scope.launch {
+                val s = runCatching { streamOf(n.id) }.getOrNull() ?: return@launch
+                // the next one's first 10 seconds come too: swiped to, it plays at once
+                if (p == page + 1 && preloaded.add(n.id)) {
+                    val set = app.store.settings.value
+                    player.preload(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec), 10)
+                }
+            }
         }
     }
 
     fun learnFrom(v: Video) {
+        // the page closes because someone else was picked: what played isn't what they like
+        if (app.store.people.value.current != person) return
         val s = streams[v.id] ?: return
         val st = player.state.value
         if (st.videoId != v.id) return
@@ -172,12 +182,15 @@ fun ShortsScreen(app: AppState) {
         if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
     }
 
+    val shortsHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(pager) {
         // the page and the Short on it: the first Short arrives after the pager exists
         snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
             val v = got ?: return@collect
             if (current?.id == v.id) return@collect
             current?.let { runCatching { learnFrom(it) } }
+            // a light tick as each new Short settles, so the swipe feels it land
+            if (current != null) shortsHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
             current = v
             if (page >= list.size - 4) scope.launch { more() }
             ahead(page)
@@ -363,7 +376,9 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 },
         ) {
             // the video plays behind the page (ShortsScreen): its picture only until it starts
-            if (!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0))) Img(v.thumb, Modifier.fillMaxSize())
+            // it fades away as the video starts under it, rather than vanishing in one frame
+            AnimatedVisibility(!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0)), Modifier.fillMaxSize(),
+                enter = fadeIn(tween(0)), exit = fadeOut(tween(260))) { Img(v.thumb, Modifier.fillMaxSize()) }
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),
@@ -372,8 +387,11 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     Icon(Sym.PlayArrow.fill, null, tint = Color.White, modifier = Modifier.size(56.dp))
                 }
             }
-            if (active && st.buffering) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center).size(40.dp), color = Color.White, strokeWidth = 3.dp)
+            // waiting: nothing for the first half second (most starts are quicker), then a soft spinner fades in
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(active && st.buffering) { slow = false; if (active && st.buffering) { kotlinx.coroutines.delay(500); slow = true } }
+            AnimatedVisibility(active && st.buffering && slow, Modifier.align(Alignment.Center), enter = fadeIn(tween(Motion.MEDIUM)) + scaleIn(initialScale = 0.7f), exit = fadeOut(tween(Motion.SHORT))) {
+                CircularProgressIndicator(Modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
             }
             for ((n, at) in hearts.toList()) androidx.compose.runtime.key(n) { Heart(at, n) { hearts.removeAll { it.first == n } } }
             AnimatedVisibility(fast, Modifier.align(Alignment.TopCenter).padding(top = 56.dp), enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT))) {
@@ -441,7 +459,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 RoundAction(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), info?.likesText?.ifEmpty { null }, on = liked) { app.store.setInList("likes", full, !liked) }
                 RoundAction(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), on = disliked) { app.store.setInList("dislikes", full, !disliked) }
                 if (!app.store.settings.value.hideComments) RoundAction(Sym.Comment.outline, tr("Comments"), info?.commentsCount?.ifEmpty { null }) { comments = true }
-                RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtube.com/shorts/${v.id}") }
+                RoundAction(Sym.Share.outline, tr("Share")) { app.share(v.title, app.shortsLink(v.id)) }
                 // the channel's picture last, a rounded square, as YouTube puts the sound's there
                 if (avatar.isNotEmpty()) Box(Modifier.padding(top = 2.dp).size(40.dp).clip(Round(10.dp))
                     .background(Color(0x33FFFFFF)).clickable { if (cid.isNotEmpty()) app.go(Screen.Channel(cid, author)) }) {
@@ -459,7 +477,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
             }
         }
     }
-    if (comments) ModalBottomSheet(onDismissRequest = { comments = false }) {
+    if (comments) Sheet(onDismissRequest = { comments = false }) {
         val d = info
         val token = d?.commentsToken
         Box(Modifier.fillMaxWidth().fillMaxHeight(0.7f)) {
@@ -483,7 +501,7 @@ private fun RoundAction(icon: ImageVector, label: String, count: String? = null,
     }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = { haptic.performHapticFeedback(if (on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn); onClick() }, modifier = Modifier.size(48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.background(Color(0x33000000), CircleShape)) {
+        IconButton(onClick = { haptic.performHapticFeedback(if (on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn); onClick() }, modifier = Modifier.size(48.dp).burst(on, Color.White, reach = 0.9f).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.background(Color(0x33000000), CircleShape)) {
             Icon(icon, label, tint = Color.White, modifier = Modifier.size(28.dp))
         }
         Text(count ?: label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,

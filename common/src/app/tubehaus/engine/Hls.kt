@@ -25,7 +25,7 @@ object Hls {
         val videos = video(s)
         // one audio per track (dubbed videos have several), the best AAC of each
         val audios = audio(s).groupBy { it.audioTrack ?: "" }.values.map { g -> g.maxBy { it.bitrate } }
-        val main = audios.firstOrNull { it.audioContent == "original" } ?: audios.firstOrNull { it.audioDefault } ?: audios.first()
+        val main = audios.firstOrNull { it.audioDefault } ?: audios.first()      // (see originalFirst)
         val sb = StringBuilder("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n")
         for (a in audios) {
             val name = (a.audioTrackName ?: a.audioLang ?: "Audio").replace("\"", "'")

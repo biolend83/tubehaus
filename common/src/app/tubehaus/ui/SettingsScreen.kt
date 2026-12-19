@@ -1,9 +1,11 @@
 package app.tubehaus.ui
 
 import app.tubehaus.engine.Diag
+import app.tubehaus.engine.TvAccount
 import app.tubehaus.data.Store
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.YouTube
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -58,7 +61,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -75,7 +77,7 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "2.10.0"
+const val VERSION = "3.0.0"
 
 /** Settings' categories, as cards on its first page: key, icon, title, what is inside */
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
@@ -125,12 +127,19 @@ fun SettingsScreen(app: AppState) {
 @Composable
 private fun TvSettingsScreen(app: AppState) {
     var q by remember { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Narrow {
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
-                q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).tvField(),
                 singleLine = true, shape = Round(26.dp),
                 placeholder = { Text(tr("Search settings...")) },
+                // Done: on into what it found (#531)
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
+                    defaultKeyboardAction(androidx.compose.ui.text.input.ImeAction.Done)
+                    focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+                }),
                 leadingIcon = { Icon(Sym.Search.outline, null) },
                 trailingIcon = if (q.isNotEmpty()) ({ IconButton(onClick = { q = "" }) { Icon(Sym.Close.fill, tr("Clear")) } }) else null,
             )
@@ -177,7 +186,7 @@ private fun SettingsHome(app: AppState, start: String?) {
     val starts = remember { HashMap<String, Int>() }
     var jump by remember { mutableStateOf(start) }
     val all = remember { cats(app) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = !LocalCompact.current && maxWidth >= 860.dp
         val top = if (wide) 0 else 3
@@ -342,10 +351,10 @@ private fun Piece(tv: Boolean, first: Boolean, last: Boolean, content: @Composab
 @Composable
 private fun CatHead(icon: Symbol, title: String) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(Round(11.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Icon(icon.outline, null, Modifier.size(20.dp), tint = accent)
+        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon.fill, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, modifier = Modifier.padding(start = 12.dp))
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, modifier = Modifier.padding(start = 12.dp))
     }
 }
 
@@ -373,12 +382,18 @@ private fun SettingsRows(
             val themes = listOf("0" to tr("Follow the system"), "1" to tr("Light"), "2" to tr("Dark"), "3" to tr("Black (AMOLED)")) +
                 // Android 12+: Material You, the colours of the wallpaper
                 listOfNotNull(("4" to tr("Wallpaper colours")).takeIf { app.platform.wallpaperColors(false) != null })
+            if (!app.platform.tv) r.row("display", tr("Simple mode") + " simple easy big large basic elderly") {
+                Toggle(tr("Simple mode"), tr("Three big tabs (New, Search, Saved), large text and buttons, nothing else"), s.simple) { on -> set { it.copy(simple = on) } }
+            }
+            if (!app.platform.tv) r.row("display", tr("Motion") + " animation animations movement reduce") {
+                Seg(tr("Motion"), "${s.motion}", listOf("0" to tr("Full"), "1" to tr("Less"), "2" to tr("Off"))) { c -> set { it.copy(motion = c.toInt()) } }
+            }
             r.row("display", tr("Theme") + " dark light black") { Seg(tr("Theme"), "${s.dark}", themes) { c -> set { it.copy(dark = c.toInt()) } } }
             if (s.dark == 0) r.row("display", tr("When it's dark") + " night dark black amoled") {
                 Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
             }
             if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards") {
-                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
+                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("4" to "YouTube", "3" to tr("TubeHaus 1.5"), "0" to tr("Classic"))) { c -> set { it.copy(look = c.toInt()) } }
             }
             if (!app.platform.tv) r.row("display", tr("Corners") + " round rounded square shape radius") {
                 val steps = listOf("0" to tr("Square"), "50" to tr("Less round"), "100" to tr("Normal"), "150" to tr("Rounder"), "200" to tr("Round"))
@@ -417,9 +432,9 @@ private fun SettingsRows(
         if (android) r.row("display", tr("Hide system bars")) {
             Toggle(tr("Hide system bars"), tr("Hide the status and navigation bars everywhere. Swipe from the edge to see them."), s.hideBars) { b -> set { it.copy(hideBars = b) } }
         }
-        if (app.platform.touch && app.platform.name != "ios") r.row("display", tr("Tab bar") + " navigation bottom material floating") {
-            Choice(tr("Tab bar"), tr(if (s.phoneBar == "m3") "Material" else "Floating"),
-                listOf("" to tr("Floating"), "m3" to tr("Material"))) { c -> set { it.copy(phoneBar = c) } }
+        if (app.platform.touch) r.row("display", tr("Tab bar") + " navigation bottom material floating youtube") {
+            Choice(tr("Tab bar"), when (s.phoneBar) { "m3" -> tr("Material"); "yt" -> "YouTube"; "fl" -> tr("Floating"); else -> tr("Automatic") },
+                listOf("" to tr("Automatic"), "fl" to tr("Floating"), "yt" to "YouTube", "m3" to tr("Material")).filter { it.first != "m3" || app.platform.name != "ios" }) { c -> set { it.copy(phoneBar = c) } }
         }
         r.row("display", tr("Beside the video") + tr("Comments") + tr("Up next")) {
             Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
@@ -500,6 +515,9 @@ private fun SettingsRows(
                     listOf(1000, 2000, 3000, 4000, 5000, 7000, 10000, 15000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterBackMs = v.toInt()) } }
             }
         }
+        r.row("player", tr("Previous goes to the video before") + " previous back last video history") {
+            Toggle(tr("Previous goes to the video before"), tr("In a video's first 3 seconds, Previous opens the one you watched before it, where you left it"), s.prevVideo) { b -> set { it.copy(prevVideo = b) } }
+        }
         if (touch) r.row("player", tr("Tap the video to pause")) {
             Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
         }
@@ -518,6 +536,10 @@ private fun SettingsRows(
         // the player's touch gestures, one switch each (#57), and full screen when a phone turns sideways (#58)
         if (touch) r.row("player", tr("Double-tap to skip") + " gestures seek") {
             Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
+        }
+        if (touch && s.doubleTapSeek) r.row("player", tr("Skip by") + " double tap seek seconds") {
+            val opts = listOf(10, 15, 20, 30).map { "$it" to "$it s" }
+            Choice(tr("Skip by"), "${s.doubleTapSec} s", opts) { c -> set { it.copy(doubleTapSec = c.toInt()) } }
         }
         if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
             Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }
@@ -582,6 +604,9 @@ private fun SettingsRows(
             Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
         }
+        if (android) r.row("player", tr("Fast video connection") + " quic cronet network http3") {
+            Toggle(tr("Fast video connection"), tr("Video downloads over QUIC, as Chrome does: faster starts and seeks. Turn off if videos stall on your network"), !s.noQuic) { b -> set { it.copy(noQuic = !b) } }
+        }
         if (app.platform.player.memoryLimit) r.row("player", tr("Memory for the video (MB)") + " memory buffer ram") {
             // an exact number of MB (#87); 0 = automatic
             var text by remember { mutableStateOf(if (s.bufferMb > 0) s.bufferMb.toString() else "0") }
@@ -592,7 +617,7 @@ private fun SettingsRows(
                     text = t.filter(Char::isDigit).take(5)
                     val mb = (text.toIntOrNull() ?: 0).let { if (it == 0) 0 else it.coerceIn(16, 16384) }
                     set { it.copy(bufferMb = mb) }
-                }, Modifier.width(140.dp).padding(top = 8.dp), singleLine = true, suffix = { Text("MB") })
+                }, Modifier.width(140.dp).padding(top = 8.dp).tvField(), singleLine = true, suffix = { Text("MB") })
             }
         }
         if (app.platform.player.canLightPicture) r.row("player", tr("Lower processor use") + " cpu gpu lag slow old") {
@@ -602,6 +627,11 @@ private fun SettingsRows(
             // the desktop: which speaker or headphones (#46)
             val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
             Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
+        }
+        // with the player's other rows: a "player" row among another category's would make "Player & playback" a second
+        // time, and the menu jumped to that one (#526)
+        if (app.platform.player.canSound) r.row("player", tr("Loudness matching") + " volume loudness normalize") {
+            Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
         }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player
@@ -641,11 +671,13 @@ private fun SettingsRows(
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
         }
+        // here too, not only in the player's menu: a method that can't play leaves no player to open that menu from (#563)
+        if (YouTube.methods.isNotEmpty()) r.row("quality", tr("Playback method") + " client auto server tv sabr") {
+            val opts = listOf("" to tr("Auto")) + YouTube.methods.map { it to methodName(it) }
+            Choice(tr("Playback method"), methodName(s.playMethod), opts) { c -> if (c != s.playMethod) app.playback.playWith(c) }
+        }
         // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {
-            r.row("player", tr("Loudness matching") + " volume loudness normalize") {
-                Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
-            }
             r.row("music", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {
                 SItem(tr("Equalizer & effects"), tr("Presets and a 10-band equalizer, stereo width, balance, night mode")) { app.playback.soundOpen = true }
             }
@@ -656,6 +688,11 @@ private fun SettingsRows(
         r.row("music", tr("Lyrics position") + " lyrics position") {
             val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
             Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
+        }
+        r.row("music", tr("Lyrics timing") + " lyrics timing delay sync offset") {
+            fun label(ms: Int) = when { ms == 0 -> "0 (" + tr("Default") + ")"; else -> (if (ms > 0) "+" else "-") + "${kotlin.math.abs(ms) / 1000}.${kotlin.math.abs(ms) % 1000 / 100} s" }
+            val opts = listOf(-1000, -500, 0, 250, 500, 750, 1000, 1500, 2000, 3000).map { "$it" to label(it) }
+            Choice(tr("Lyrics timing"), label(s.lyricsShift), opts) { c -> set { it.copy(lyricsShift = c.toInt()) } }
         }
         r.row("music", tr("Lyrics") + " lyrics lrclib") {
             Note(tr("Lyrics are looked for first on YouTube Music (only the song's video id is sent), then on LRCLIB (lrclib.net), a free database of lyrics (the song's title and artist are sent). Only when you open the lyrics."))
@@ -694,7 +731,7 @@ private fun SettingsRows(
                 OutlinedTextField(text, { t ->
                     text = t.take(2000)
                     set { it.copy(blockWords = text.split(',').map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
-                }, Modifier.fillMaxWidth().padding(top = 8.dp))
+                }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField())
             }
         }
         r.row("focus", tr("Hide AI-made channels") + " ai slop aislist generated filter") {
@@ -796,12 +833,12 @@ private fun SettingsRows(
                 Text(tr("AI assistant"), style = MaterialTheme.typography.bodyLarge)
                 Text(tr("Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField(),
                     singleLine = true, label = { Text(tr("Address")) }, placeholder = { Text("https://api.openai.com/v1") })
-                OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField(),
                     singleLine = true, label = { Text(tr("API key (if it needs one)")) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField(),
                     singleLine = true, label = { Text(tr("Model")) }, placeholder = { Text("gpt-4o-mini, gemini-2.5-flash, llama3.2…") })
             }
         }
@@ -901,7 +938,8 @@ private fun SettingsRows(
                         "↑ / ↓" to tr("Volume"), "M" to tr("Mute"), "F" to tr("Full screen"), "C" to tr("Captions"),
                         ", / ." to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "0–9" to tr("Jump to 0–90%"),
                         "F5" to tr("Refresh the page"), "F11" to tr("Full screen window"), "Esc" to tr("Back"), "Alt+← / Alt+→" to tr("Back / forward"), tr("Middle click") to tr("Open a video in a new window"),
-                        "Home" to tr("Back to the top of the page"),
+                        "Home" to tr("Back to the top of the page"), "End" to tr("To the bottom of the page"),
+                        "PgUp / PgDn" to tr("Up / down a screen"),
                     )) Row(Modifier.padding(vertical = 3.dp)) {
                         Text(k, Modifier.width(150.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                         Text(d, style = MaterialTheme.typography.bodyMedium)
@@ -959,11 +997,13 @@ private fun SettingsRows(
         r.row("about", tr("Support on Ko-fi") + " donate support kofi") { SItem(tr("Support on Ko-fi"), tr("Supporters get new versions to try first and a monthly note on what's coming")) { app.platform.openExternal(KOFI_URL) } }
         r.row("about", tr("Thank you, supporters") + " supporters credits thanks donors") { SItem(tr("Thank you, supporters"), tr("Everyone whose support keeps TubeHaus going")) { app.platform.openExternal(SUPPORTERS_URL) } }
         r.row("about", "Discord" + " community chat help") { SItem("Discord", tr("Help, bug reports, ideas and news")) { app.platform.openExternal(DISCORD) } }
+        if (TvAccount.supported) r.row("about", "YouTube account") { SItem("YouTube account", if (TvAccount.signedIn) "Signed in" else "Not signed in") { dialog = "tvlogin" } }
         r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("TubeHaus is independent, free, open-source software, not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) { app.platform.openExternal("https://github.com/biolend83/tubehaus#disclaimer") } }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
         "kids" -> KidsSetupDialog(app) { dialog = null }
+        "tvlogin" -> TvLoginDialog(app) { dialog = null }
         "region" -> {
             var code by remember { mutableStateOf(s.region) }
             AlertDialog(
@@ -972,7 +1012,7 @@ private fun SettingsRows(
                 text = {
                     Column {
                         Text(tr("Two letters, like US, KR, DE. Empty means this device's region."), style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(code, { code = it.filter(Char::isLetter).take(2).uppercase() }, singleLine = true)
+                        OutlinedTextField(code, { code = it.filter(Char::isLetter).take(2).uppercase() }, Modifier.tvField(), singleLine = true)
                     }
                 },
                 confirmButton = { TextButton(onClick = { set { it.copy(region = code) }; app.rec.clearCache(); dialog = null }) { Text(tr("Save")) } },

@@ -37,6 +37,8 @@ object Sys {
 
     fun deviceLanguage(): String = Locale.getDefault().language
     fun deviceRegion(): String = Locale.getDefault().country
+    fun timeZone(): String = java.util.TimeZone.getDefault().id
+    fun utcOffsetMinutes(): Int = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
 
     fun <K : Any, V : Any> concurrentMap(): MutableMap<K, V> = ConcurrentHashMap()
 

@@ -36,7 +36,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +68,7 @@ private val MINI_R = 20.dp
 fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     val pb = app.playback
     val v = pb.video ?: return
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     // 0: the whole page; 1: the mini player
     val f = remember { Animatable(if (expanded) 0f else 1f) }
     var held by remember { mutableStateOf(false) }
@@ -151,6 +150,8 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                         sx += step.x
                         val to = sx
                         scope.launch { swipe.snapTo(to) }
+                    } else if (!fromMini && f.value < 0.01f && acc.y > 0f) {
+                        // pulled down on the open page: the page stays; let go, the video fills the screen upright
                     } else {
                         at = (at + step.y / range).coerceIn(0f, 1f)
                         val to = at
@@ -171,6 +172,12 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                         }
                         // pushed up on the open page: full screen, as before (#64)
                         !fromMini && at < 0.01f && acc.y < -60.dp.toPx() -> { held = false; app.setFull(true) }
+                        // pulled down on it: full screen kept upright, the video in the middle and the title above
+                        !fromMini && at < 0.01f && acc.y > 60.dp.toPx() -> {
+                            held = false
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
+                            app.setFull(true, portrait = true)
+                        }
                         else -> land(vel.y, at)
                     }
                 },
@@ -232,6 +239,8 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                 p.placeWithLayer((side * k).toInt(), (top + (miniTop - top) * k).toInt()) {
                     translationX = swipe.value; alpha = fade()
                     if (k > 0f) { shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = radius * k * Corners.k, bottomStart = radius * k * Corners.k); clip = true }
+                    // open on the page: the picture's lower corners round, as the cards under it
+                    else if (!app.fullscreen) { shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp); clip = true }
                 }
             }
         }
@@ -309,7 +318,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
 /** A panel over the space under the video that its top pulls down: it follows the finger and closes past a quarter (or flung). */
 @Composable
 internal fun PullDown(onClose: () -> Unit, content: @Composable (grip: Modifier) -> Unit) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val down = remember { Animatable(0f) }
     var tall by remember { mutableStateOf(1f) }
     val grip = Modifier.pointerInput(Unit) {

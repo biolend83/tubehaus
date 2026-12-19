@@ -39,6 +39,10 @@ val accent: Color
         else -> Color(0xFF0D9488)
     }
 
+/** the blue of links in descriptions, comments and posts, as on YouTube: deeper on a light page (#579) */
+val linkBlue: Color
+    @Composable @ReadOnlyComposable get() = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF3EA6FF) else Blue
+
 /** the soft teal behind the open tab and the chosen section (--acc-soft) */
 val accentSoft: Color
     @Composable @ReadOnlyComposable get() = when {
@@ -102,13 +106,14 @@ private val dark = darkColorScheme(
     outline = Color(0xFF2A2C30), outlineVariant = Color(0xFF2A2C30), error = Color(0xFFFF4E45),
 )
 
-/** dark with pure black behind everything: the pixels of an AMOLED screen switch off */
-private val black by lazy {
-    dark.copy(
-        background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0B0B0C),
-        surfaceVariant = Color(0xFF1C1D20), surfaceContainer = Color(0xFF141517), surfaceContainerHigh = Color(0xFF232428),
-    )
-}
+/** a design's dark side with pure black behind everything: the pixels of an AMOLED screen switch off, the design's colours stay */
+private fun blackOf(d: ColorScheme) = d.copy(
+    background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0B0B0C),
+    surfaceVariant = Color(0xFF1C1D20), surfaceContainer = Color(0xFF141517), surfaceContainerHigh = Color(0xFF232428),
+)
+private val black by lazy { blackOf(dark) }
+private val auroraBlack by lazy { blackOf(auroraDark) }
+private val youtubeBlack by lazy { blackOf(youtubeDark) }
 
 /** the web's type: bold titles drawn a touch tighter, quiet details */
 private fun type(f: FontFamily?): Typography {
@@ -177,10 +182,12 @@ fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: F
     // 0 follow the system, 1 light, 2 dark, 3 black (pure black for AMOLED screens),
     // 4 the wallpaper's colours (Material You, Android 12+), light or dark with the system
     val darkOn = when (mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
+    // black keeps the design's colours (the bar's accent among them)
+    val blackFor = when (look) { 3 -> auroraBlack; 4 -> youtubeBlack; else -> black }
     val scheme = when {
-        mode == 3 -> black
+        mode == 3 -> blackFor
         // following the system, its dark side can be the black one (#78)
-        mode == 0 && darkOn && night == 3 -> black
+        mode == 0 && darkOn && night == 3 -> blackFor
         mode == 4 -> wallpaper?.invoke(darkOn) ?: if (darkOn) dark else light
         look == 3 -> if (darkOn) auroraDark else auroraLight
         look == 4 -> if (darkOn) youtubeDark else youtubeLight

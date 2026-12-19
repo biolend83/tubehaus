@@ -1,5 +1,14 @@
 package app.tubehaus.ui
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import app.tubehaus.rec.Learn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -31,7 +40,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +81,7 @@ fun SearchScreen(app: AppState, initial: String) {
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     // read as state, so switching list/grid or moving the box redraws at once
     val prefs by app.store.settings.state.collectAsState()
 
@@ -131,7 +139,14 @@ fun SearchScreen(app: AppState, initial: String) {
         Row(modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             // a round, filled field (Material 3's search bar), not a boxed outline
-            SearchField(text, { text = it; if (it.isEmpty()) runCatching { focus.requestFocus() } }, tr("Search YouTube"),
+            // empty, the hint takes turns with what you looked for lately, each sliding up in place of the last
+            val past = app.store.settings.value.recentSearches.take(4)
+            var turn by remember { mutableStateOf(0) }
+            LaunchedEffect(past.size, text.isEmpty()) {
+                while (text.isEmpty() && past.isNotEmpty()) { kotlinx.coroutines.delay(3200); turn = (turn + 1) % (past.size + 1) }
+            }
+            val hint = if (turn == 0 || turn > past.size) tr("Search YouTube") else "\u201C" + past[turn - 1] + "\u201D"
+            SearchField(text, { text = it; if (it.isEmpty()) runCatching { focus.requestFocus() } }, hint,
                 Modifier.weight(1f).padding(end = 8.dp).focusRequester(focus), onSearch = { submit(text) })
         }
     }
@@ -155,16 +170,27 @@ fun SearchScreen(app: AppState, initial: String) {
                     }
                 }
                 items(recent, key = { "r$it" }) { s ->
-                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Sym.History.outline, null)
-                        Text(s, Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // a removed search slides out and the rest close up; new suggestions settle into place as you type
+                    Row(Modifier.animateItem().fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WordIcon(Sym.History)
+                        Text(s, Modifier.weight(1f).padding(start = 14.dp, top = 12.dp, bottom = 12.dp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = { forget(s) }) { Icon(Sym.Close.outline, tr("Remove")) }
                     }
                 }
                 items(suggestions.filter { s -> recent.none { it.equals(s, true) } }, key = { "s$it" }) { s ->
-                    Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Sym.Search.outline, null)
-                        Text(s, Modifier.padding(start = 16.dp))
+                    Row(Modifier.animateItem().fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WordIcon(Sym.Search)
+                        // the words typed so far plain, the rest in bold: what the suggestion adds stands out
+                        val typed = text.trim()
+                        val shown = if (typed.isNotEmpty() && s.startsWith(typed, true)) buildAnnotatedString {
+                            append(s.substring(0, typed.length))
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(s.substring(typed.length)) }
+                        } else AnnotatedString(s)
+                        Text(shown, Modifier.weight(1f).padding(start = 14.dp, top = 12.dp, bottom = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // put the words in the box to add more, without searching yet
+                        IconButton(onClick = { text = "$s " }) {
+                            Icon(Sym.ArrowBack.outline, tr("Edit"), Modifier.rotate(45f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -199,7 +225,7 @@ fun SearchScreen(app: AppState, initial: String) {
         val pager = remember(query, filter, run) {
             memo?.pager?.takeIf { memo.query == query && memo.filter == filter && memo.run == run } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
         }
-        LaunchedEffect(pager) { if (!pager.started) pager.load() }
+        LaunchedEffect(pager) { pager.start() }
         val gridState = remember(pager) {
             if (pager === memo?.pager) gridState(memo.index, memo.offset) else gridState()
         }
@@ -270,7 +296,7 @@ fun SearchScreen(app: AppState, initial: String) {
  */
 @Composable
 private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: SearchRefine, setR: (SearchRefine) -> Unit, close: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close) {
+    Sheet(onDismissRequest = close, title = tr("Filters")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             @Composable
             fun group(title: String, options: List<Pair<Int, String>>, now: Int, pick: (Int) -> Unit) {
@@ -293,7 +319,7 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
                 @Composable
                 fun limit(label: String, now: Long?, pick: (Long?) -> Unit, m: Modifier) {
                     var t by remember(now == null) { mutableStateOf(now?.toString() ?: "") }
-                    OutlinedTextField(t, { x -> t = x.filter { it.isDigit() }.take(15); pick(t.toLongOrNull()) }, m,
+                    OutlinedTextField(t, { x -> t = x.filter { it.isDigit() }.take(15); pick(t.toLongOrNull()) }, m.tvField(),
                         label = { Text(tr(label)) }, placeholder = { Text(tr("No limit")) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
@@ -350,7 +376,7 @@ private fun SearchShorts(app: AppState, list: List<Video>) {
             items(list, key = { it.id }) { v ->
                 val shape = Round(14.dp)
                 androidx.compose.foundation.layout.Box(
-                    Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
+                    Modifier.arrive(v.id, list.indexOf(v), Arrivals.of("search-shorts")).width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
                 ) {
                     Img(v.thumb, Modifier.fillMaxSize())
                     androidx.compose.foundation.layout.Box(Modifier.matchParentSize().background(
@@ -360,5 +386,13 @@ private fun SearchShorts(app: AppState, list: List<Video>) {
                 }
             }
         }
+    }
+}
+
+/** a suggestion's icon in a soft circle */
+@Composable
+private fun WordIcon(icon: Symbol) {
+    Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        Icon(icon.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
