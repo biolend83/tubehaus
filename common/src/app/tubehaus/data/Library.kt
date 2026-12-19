@@ -111,6 +111,8 @@ data class Settings(
     val chapterSkip: Boolean = false,
     val chapterDoubleMs: Int = 500,
     val chapterBackMs: Int = 4000,
+    /** Previous in a video's first seconds opens the video watched before it, where it was left (#544) */
+    val prevVideo: Boolean = false,
     val captions: Boolean = false,
     val captionLang: String = "",
     /** captions: text size in % (50..200), the box behind them in % opacity (0 = no box, an outline instead),
@@ -120,6 +122,8 @@ data class Settings(
     val captionPos: Int = 0,
     /** player gestures on touch screens, each its own switch (#57): double-tap the sides to skip 10 s; swipe for brightness and volume */
     val doubleTapSeek: Boolean = true,
+    /** how far each double tap skips, in seconds (#545) */
+    val doubleTapSec: Int = 10,
     val swipeGestures: Boolean = true,
     /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
     val swipeSeek: Boolean = true,
@@ -146,6 +150,8 @@ data class Settings(
     val playAfterSwipe: Boolean = false,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
     val calm: Boolean = false,
+    /** how much the app moves: 0 all of it, 1 less (pages and sheets, no lists coming in or bursts), 2 none */
+    val motion: Int = 0,
     val dark: Int = 0,            // 0 follow system, 1 light, 2 dark
     /** following the system: the dark theme it switches to, 2 dark or 3 black (#78) */
     val nightTheme: Int = 2,
@@ -226,6 +232,12 @@ data class Settings(
     val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
     val smartIds: List<String> = emptyList(),
+    /** the subscriptions whose new videos it keeps (empty: all of them) */
+    val smartChannels: List<String> = emptyList(),
+    /** only while the device is charging */
+    val smartCharging: Boolean = false,
+    /** the picture height it downloads at */
+    val smartHeight: Int = 720,
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
     val subsHideAll: Boolean = false,
     /** the tab Subscriptions opens on: a group's name, "" = all */
@@ -305,7 +317,8 @@ data class Settings(
     val offlineH264: Boolean = false,
     /** downloads: the sound's quality in kbps, about (0 = the best there is) */
     val offlineAudioKbps: Int = 0,
-    /** desktop: where downloads are kept; "" = the app's own folder */
+    /** where this person's downloads were kept up to 2.9.0; the folder is the device's since, as their list always
+     *  was (ui/Offline: OfflineIndex.dir), and this is only read to find them */
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
@@ -317,6 +330,8 @@ data class Settings(
     val ambient: Boolean = true,
     /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
     val noNeon: Boolean = false,
+    /** Android: video bytes over Chrome's network stack (Cronet, QUIC) instead of OkHttp; off = OkHttp only */
+    val noQuic: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
     /** dots on the seek bar where the top comments mention a time, and chapters from a comment that lists them (ui/Moments) */
@@ -354,6 +369,8 @@ data class Settings(
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
     val lyricsAt: Int = 45,
+    /** lyrics earlier (+) or later (-) than the song says, ms: a Bluetooth headset's delay (#562) */
+    val lyricsShift: Int = 0,
     /** lyrics: each line's translation into the app's language under it */
     val lyricsTranslate: Boolean = false,
     /** feeds made from a few words each, in the top row's "More" (and as tabs on a TV) */
@@ -366,10 +383,13 @@ data class Settings(
     val bedStart: Int = -1,
     val bedEnd: Int = 6,
     /** Settings → Display → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (Classic's layout, YouTube's red); 1 and 2 were the big cards and glass looks, shown as 3 (ui/Theme.kt, Components.kt) */
-    val look: Int = 3,
+    // YouTube's look by default (its colours, flat tab bar, cards); TubeHaus 1.5 and Classic stay in Settings
+    val look: Int = 4,
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
      *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
     val kids: Boolean = false,
+    /** simple mode (ui/SimpleMode.kt): three big tabs, big cards, a plain video page */
+    val simple: Boolean = false,
     val kidsPin: String = "",
     val kidsChannels: List<String> = emptyList(),
     val kidsMinutes: Int = 0,
@@ -455,4 +475,6 @@ data class MusicData(
     val savedSorted: Boolean = false,
     /** true when the last playback session was Music (for Android Auto playback resumption) */
     val lastWasMusic: Boolean = false,
+    /** the server that has these lists (data/ServerSync): they went up once, and from then on only what changes does */
+    val sentTo: String = "",
 )

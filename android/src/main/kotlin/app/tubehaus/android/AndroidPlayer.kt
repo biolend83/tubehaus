@@ -91,6 +91,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
+    override fun setQuic(on: Boolean) { QuickNet.on = on; QuickNet.warm(ctx) }
 
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
@@ -102,7 +103,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
-    private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client))
+    private val dataSource = DefaultDataSource.Factory(ctx, QuickNet.factory(ctx, OkHttpDataSource.Factory(Net.client)))
 
     /**
      * The memory this app may use. The read-ahead lives there: ExoPlayer's usual ~130 MB of video is more than a
@@ -371,6 +372,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
                 val s = stream ?: return
+                // refused past the start (YouTube cuts token-free streams off): the fresh links below come the SABR way
+                (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.let { e ->
+                    if (e.responseCode == 403) YouTube.streamCut(e.dataSpec.uri.toString(), e.dataSpec.position)
+                }
                 // a live stream fallen out of its window: back to the live edge
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     exo.seekToDefaultPosition(); exo.prepare(); return
@@ -438,9 +443,29 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
+    override fun preload(s: Stream, o: PlayOptions, seconds: Int) {
+        val f = startFormats(s, o).ifEmpty { return }
+        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.tubehaus.engine.Ahead.fetch(f, seconds) }
+    }
+
+    private fun startFormats(s: Stream, o: PlayOptions): List<app.tubehaus.engine.Format> {
+        if (s.live || s.video.isEmpty()) return emptyList()
+        val audio = Dash.audioFor(s.audio, o.audioQuality).ifEmpty { s.audio }.filter { it.audioDefault }.ifEmpty { s.audio }.maxByOrNull { it.bitrate }
+        val order = if (o.codec.isNotEmpty()) listOf(o.codec) + codecs else codecs
+        val family = order.firstOrNull { c -> s.video.any { it.codecFamily == c && it.indexRange != null } }
+        val cap = minOf(o.maxHeight, maxOf(720, minOf(screen.x, screen.y)))
+        // the player's first pick isn't known ahead (it goes by the connection): the two it is most likely to start on
+        val pics = s.video.filter { it.codecFamily == family && it.indexRange != null && it.height <= cap }
+            .sortedByDescending { it.height }.take(2)
+        return listOfNotNull(audio) + pics
+    }
+
     override fun load(s: Stream, o: PlayOptions) {
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
+        // and the quality picked in the player: fresh links after a refusal (or a lost network) went back to Auto,
+        // which then dropped a picked 4K to 1080p (Discord "Lower Video Resolution")
+        val keepHeight = exo.trackSelectionParameters.minVideoHeight.takeIf { stream?.id == s.id && it > 0 && it != Int.MAX_VALUE } ?: 0
         if (stream?.id != s.id) { sabrHeight = 0; sabrLang = null }
         stream = s
         opts = o
@@ -450,9 +475,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         loadedTranslate = if (caption != null) translateTo else o.standbyTranslate
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setMinVideoSize(0, 0)
-            .setMaxVideoSize(Int.MAX_VALUE, o.maxHeight)
-            .viewport(o.maxHeight)
+            .let {
+                if (keepHeight > 0) it.setMinVideoSize(0, keepHeight).setMaxVideoSize(Int.MAX_VALUE, keepHeight).clearViewportSizeConstraints()
+                else it.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, o.maxHeight).viewport(o.maxHeight)
+            }
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)

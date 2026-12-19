@@ -1,5 +1,11 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.shape.CircleShape
 import app.tubehaus.engine.Details
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
@@ -81,7 +87,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,7 +115,7 @@ fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.de
         Row(Modifier.fillMaxWidth().then(handle).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // YouTube's count takes in the replies, which sit under their comments: said so, or the list looks short
             val count = info?.takeIf { it.commentsToken == token }?.commentsCount?.takeIf { it.isNotEmpty() }?.let { "$it · " + tr("incl. replies") } ?: ""
-            Text(tr("Comments"), style = MaterialTheme.typography.titleMedium)
+            Text(tr("Comments"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
             Text(count, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp).weight(1f))
             IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
@@ -139,16 +144,35 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
         }
         if (pager.items.isEmpty() && pager.loading) items(6) { BoneComment() }
         if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
-        items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
+        items(pager.items, key = { "c" + it.id }) { Box(Modifier.animateItem().arrive(it.id, pager.items.indexOf(it), Arrivals.of("c:" + sorted))) { CommentView(app, it) } }
         if (pager.next != null) item("more") {
             // reaching the end asks for the next page (again after a page that brought nothing new)
             LaunchedEffect(pager.items.size, pager.next) { pager.loadMore() }
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
         } else if (pager.failed != null) item("retry") {
-            // a page that didn't load doesn't end the comments: tap for it again
-            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                TextButton(onClick = { pager.retry() }) { Text(tr("Try again")) }
+            // a page that didn't load doesn't end the comments: scrolled to the end, it's asked for again by itself,
+            // a little later each time (no button to press)
+            var tries by remember(sorted) { mutableStateOf(0) }
+            LaunchedEffect(pager.failed) {
+                if (tries >= 6) return@LaunchedEffect
+                kotlinx.coroutines.delay(800L shl tries.coerceAtMost(4))
+                tries++
+                pager.retry()
             }
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                if (tries < 6) CircularProgressIndicator(Modifier.size(24.dp))
+                else Text(tr("Couldn't load this"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // the first page didn't come: asked for again by itself too
+        if (pager.items.isEmpty() && pager.error != null && !pager.loading) item("again") {
+            var tries by remember(sorted) { mutableStateOf(0) }
+            LaunchedEffect(pager.error, tries) {
+                if (tries >= 5) return@LaunchedEffect
+                kotlinx.coroutines.delay(1000L shl tries); tries++; pager.load()
+            }
+            if (tries >= 5) Empty(tr("Couldn't load this"))
+            else Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
         }
     }
 }
@@ -162,8 +186,28 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     if (boxed) item(key = "list") { ListBox(app, thumb, if (big) 360.dp else 520.dp) }
     if (app.store.settings.value.hideRelated) return
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
-    if (heading && !boxed) item(key = "upnext") { SectionTitle(tr("Up next")) }
-    val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
+    // with YouTube's Autoplay switch beside it: whether the first of these plays when the video ends
+    if (heading && !boxed) item(key = "upnext") {
+        val set by app.store.settings.state.collectAsState()
+        Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SectionTitle(tr("Up next")) }
+            if (!set.calm) {
+                Text(tr("Autoplay"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                androidx.compose.material3.Switch(set.autoplay, { on -> app.store.settings.update { it.copy(autoplay = on) } },
+                    modifier = Modifier.graphicsLayer { scaleX = 0.8f; scaleY = 0.8f })
+            }
+        }
+    }
+    val d = pb.details ?: run {
+        // the watch page didn't load, also after YouTube's own retries: a tap asks again, instead of grey rows for good
+        if (pb.detailsFailed) item(key = "pagefailed") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { pb.reloadDetails() }) { Text(tr("Try again")) }
+            }
+        } else items(4) { BoneVideo(big, thumb) }
+        return
+    }
     val pages = pb.related
     val hidden = app.store.taste.value.hiddenChannels.toSet()
     items((pages?.items ?: d.related).filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
@@ -184,21 +228,41 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
 @Composable
 internal fun CommentsTeaser(token: String, count: String = "", open: () -> Unit) {
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
-    val first = pager.items.firstOrNull()
+    // the top comments take turns in the card, each sliding up in place of the last, as YouTube's teaser does
+    val top = pager.items.take(5).filter { it.text.isNotBlank() }
+    var turn by remember(token) { mutableStateOf(0) }
+    val calmTv = LocalPlatform.current.tv
+    LaunchedEffect(token, top.size) {
+        if (calmTv) return@LaunchedEffect
+        while (top.size > 1) { kotlinx.coroutines.delay(5000); turn = (turn + 1) % top.size }
+    }
+    val first = top.getOrNull(turn.coerceAtMost((top.size - 1).coerceAtLeast(0))) ?: pager.items.firstOrNull()
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(Round(18.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(onClick = open).padding(12.dp),
+            .tvClickable(Round(20.dp), onClick = open).padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        // "Comments 1.2K", as YouTube's
-        Row(verticalAlignment = Alignment.Bottom) {
+        // "Comments 1.2K", as YouTube's, and an arrow: the whole card opens them
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Comments"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            Spacer(Modifier.weight(1f))
+            Icon(Sym.KeyboardArrowDown.outline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (first != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(first.avatar, 24)
-            Text(first.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 10.dp))
+        if (first != null) androidx.compose.animation.AnimatedContent(first, transitionSpec = {
+            (androidx.compose.animation.slideInVertically(spring(0.85f, 260f)) { it / 2 } + androidx.compose.animation.fadeIn(tween(Motion.MEDIUM)))
+                .togetherWith(androidx.compose.animation.slideOutVertically(tween(Motion.SHORT)) { -it / 2 } + androidx.compose.animation.fadeOut(tween(Motion.SHORT)))
+                .using(androidx.compose.animation.SizeTransform(clip = true))
+        }, contentKey = { it.id }, label = "teaser") { one ->
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(one.avatar, 28)
+                Text(one.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 10.dp))
+            }
+        } else if (pager.loading) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // a stand-in line while the first comment loads, so the card doesn't jump
+            Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest))
+            Box(Modifier.padding(start = 10.dp).fillMaxWidth(0.7f).height(12.dp).clip(Round(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest))
         }
     }
 }
@@ -208,13 +272,29 @@ internal fun CommentsTeaser(token: String, count: String = "", open: () -> Unit)
 internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     var showReplies by remember { mutableStateOf(false) }
     val calm = app.store.settings.value.calm
-    Row(Modifier.fillMaxWidth().padding(start = if (reply) 52.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
-        Avatar(c.avatar, if (reply) 24 else 32, Modifier.clickable { if (c.channelId.isNotEmpty()) app.go(Screen.Channel(c.channelId, c.author)) })
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            // as YouTube: the name in the text colour, the time after it in grey
+    val line = MaterialTheme.colorScheme.outlineVariant
+    // the comment and its replies one under the other, whatever the list wraps it in (a Box stacked them)
+    Column(Modifier.fillMaxWidth().animateContentSize(spring(0.9f, Spring.StiffnessMediumLow))) {
+    // a reply hangs off its comment by a thin line: down the left, then a curve into its picture
+    Row(Modifier.fillMaxWidth().then(if (reply) Modifier.drawBehind {
+        val x = 30.dp.toPx(); val y = 8.dp.toPx() + 13.dp.toPx(); val r = 10.dp.toPx(); val w = 1.5.dp.toPx()
+        drawLine(line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), w)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(x, y - r); quadraticTo(x, y, x + r, y); lineTo(52.dp.toPx() - 4.dp.toPx(), y)
+        }
+        drawPath(path, line, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+    } else Modifier).padding(start = if (reply) 52.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+        Avatar(c.avatar, if (reply) 26 else 36, Modifier.clickable { if (c.channelId.isNotEmpty()) app.go(Screen.Channel(c.channelId, c.author)) })
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            // pinned by the channel: said above the name, as YouTube
+            if (c.pinned && !reply) Text("📌 " + tr("Pinned"), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp))
+            // as YouTube: the name in the text colour, the time after it in grey; the video's own channel in a grey pill
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.author, style = MaterialTheme.typography.bodySmall, fontWeight = if (c.byCreator) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(c.author, style = MaterialTheme.typography.bodySmall, fontWeight = if (c.byCreator) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).then(if (c.byCreator) Modifier.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 1.dp) else Modifier))
                 if (c.published.isNotEmpty()) Text(c.published, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
             }
@@ -228,7 +308,7 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
             val likes = !calm && c.likes.isNotEmpty()
             if (canTr || likes) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (canTr) {
-                    val scope = rememberCoroutineScope { Quiet }
+                    val scope = rememberQuietScope()
                     val busy = app.translations.busy(c.id)
                     // plain text, not a TextButton: its minimum width would push the word off the comment's left edge
                     Text(
@@ -262,12 +342,13 @@ internal fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     }
     if (showReplies && c.repliesToken != null) {
         val pager = rememberPager(c.repliesToken, { YouTube.comments(c.repliesToken) }, { YouTube.comments(it) })
-        val scope = rememberCoroutineScope { Quiet }
+        val scope = rememberQuietScope()
         for (r in pager.items) CommentView(app, r, reply = true)
         if (pager.loading) Busy()
-        if (pager.next != null && !pager.loading) TextButton(onClick = { scope.launch { pager.loadMore() } }, modifier = Modifier.padding(start = 52.dp)) {
-            Text(tr("More replies"))
-        }
+        // the rest of the replies come by themselves, page after page, while the thread is open
+        if (pager.next != null) LaunchedEffect(pager.items.size, pager.next) { scope.launch { pager.loadMore() } }
+        if (pager.failed != null) LaunchedEffect(pager.failed) { kotlinx.coroutines.delay(1500); pager.retry() }
+    }
     }
 }
 
@@ -304,7 +385,7 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
     var saving by remember { mutableStateOf(false) }
     val shape = Round(12.dp)
     val state = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {
         // the header in a box colour of its own (the description's), as YouTube's: it sets the box apart from the page
         Row(Modifier.fillMaxWidth().background(c.surfaceContainer).clickable { open = !open }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),

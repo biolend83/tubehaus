@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -44,64 +46,168 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     private val fs: FileSystem get() = FileSystem.SYSTEM
     // the debounced save (a background thread) and flushNow (the main one) may meet
     private val writing = SysLock()
+    /** what the file holds, as far as we know; [writing] while nobody can say */
+    private var written: Any? = writing
+    /** what's in memory isn't its owner's (see [recover]): nothing is saved until it is */
+    private var waits = false
+    private var broken = false
+    /** the file is there and couldn't be read yet: nothing is written over it until it was (see [ready]) */
+    private var unread = false
     private val flow = MutableStateFlow(load() ?: empty)
     val state: StateFlow<T> get() = flow
     val value: T get() = flow.value
 
     init {
+        if (!broken) written = flow.value
         // Windows: an antivirus, the search indexer or a second copy of the app can hold the file for a moment.
         // Try again a few times, and never let a save that fails take the app down (it did: issue #47)
-        flow.drop(1).debounce(400).onEach { v ->
-            for (i in 1..5) { if (trySave(v)) break; delay(300L * i) }
+        flow.drop(1).debounce(400).onEach {
+            for (i in 1..5) { if (trySave()) break; delay(300L * i) }
         }.launchIn(scope)
+        if (unread) scope.launch { while (!ready()) delay(1000) }
     }
 
     private fun load(): T? = try {
-        if (fs.exists(file)) storeJson.decodeFromString(ser, fs.read(file) { readUtf8() }) else null
+        if (fs.exists(file)) storeJson.decodeFromString(ser, patiently { fs.read(file) { readUtf8() } }) else null
+    } catch (e: okio.IOException) {
+        unread = true
+        null
     } catch (e: Exception) {
+        broken = true
         // keep the unreadable file for the user instead of overwriting it with nothing
         runCatching { fs.copy(file, (file.toString() + ".broken-" + Sys.nowMs()).toPath()) }
         null
     }
 
-    private fun save(v: T) = writing.run {
-        file.parent?.let { fs.createDirectories(it) }
-        val tmp = (file.toString() + ".tmp").toPath()
-        val text = storeJson.encodeToString(ser, v)
-        fs.write(tmp) { writeUtf8(text) }
-        try {
-            fs.atomicMove(tmp, file)
-        } catch (e: okio.IOException) {
-            // the swap was refused (the file is open elsewhere): write it in place, which Windows often still allows
-            fs.write(file) { writeUtf8(text) }
-            runCatching { fs.delete(tmp) }
+    /** what's in it now, unless the file has that already (not a value from a moment ago: it may be the last person's) */
+    private fun save() = writing.run {
+        if (waits) throw okio.IOException("$file waits for its owner's copy")
+        if (unread && !readable()) throw okio.IOException("$file can't be read")
+        val v = flow.value
+        if (written !== v) {
+            written = writing
+            file.parent?.let { fs.createDirectories(it) }
+            val tmp = (file.toString() + ".tmp").toPath()
+            val text = storeJson.encodeToString(ser, v)
+            // (half a copy on a full disk would take the room the next file needs)
+            try { fs.write(tmp) { writeUtf8(text) } } catch (e: okio.IOException) { runCatching { fs.delete(tmp) }; throw e }
+            try {
+                fs.atomicMove(tmp, file)
+            } catch (e: okio.IOException) {
+                // the swap was refused (the file is open elsewhere): write it in place, which Windows often still allows
+                fs.write(file) { writeUtf8(text) }
+                runCatching { fs.delete(tmp) }
+            }
+            written = v
         }
     }
 
+    /** what the file held all along takes the place of what is in memory since a start that couldn't read it */
+    private fun reread() {
+        val was = read(file)
+        unread = false
+        if (was != null) { flow.value = was.v; written = flow.value }
+    }
+
+    /** false while the file is there but can't be read */
+    fun ready(): Boolean = writing.run { readable() }
+    private fun readable(): Boolean = try {
+        // (after a switch that didn't end it may hold the other person's: [recover] looks)
+        if (unread && !waits) reread()
+        !waits
+    } catch (e: okio.IOException) { false } catch (e: Exception) {
+        // not JSON any more: kept, as in [load]
+        runCatching { fs.copy(file, (file.toString() + ".broken-" + Sys.nowMs()).toPath()) }
+        unread = false
+        true
+    }
+
     /** false when the file couldn't be written this time (the next change, or the retry, writes it) */
-    private fun trySave(v: T): Boolean = try { save(v); true } catch (e: Exception) { false }
+    fun trySave(): Boolean = try { save(); true } catch (e: Exception) { false }
 
     fun update(f: (T) -> T) = flow.update(f)
 
-    fun flushNow() { trySave(flow.value) }
+    fun flushNow() { trySave() }
 
     /** back to how it was before anything was kept, saved at once */
-    fun reset() { flow.value = empty; trySave(empty) }
+    fun reset() { unread = false; flow.value = empty; trySave() }
 
     /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson) */
-    fun copyTo(to: Path) {
+    fun copyTo(to: Path) = patiently {
         val text = storeJson.encodeToString(ser, flow.value)
         to.parent?.let { fs.createDirectories(it) }
-        fs.write(to) { writeUtf8(text) }
+        val tmp = ("$to.tmp").toPath()
+        try {
+            fs.write(tmp) { writeUtf8(text) }
+            // really on the disk: soon it's the only copy
+            fs.openReadWrite(tmp).let { h -> try { h.flush() } finally { h.close() } }
+            fs.atomicMove(tmp, to)
+        } catch (e: okio.IOException) { runCatching { fs.delete(tmp) }; throw e }
     }
 
-    /** what [from] holds (nothing there: empty) in place of what it held; saved to its own file shortly */
-    fun takeFrom(from: Path) {
-        flow.value = try {
-            if (fs.exists(from)) storeJson.decodeFromString(ser, fs.read(from) { readUtf8() }) else empty
-        } catch (e: Exception) { empty }
-        trySave(flow.value)
+    /** throws when it can't be written */
+    fun saveNow() = patiently { save() }
+
+    private class Content<T>(val v: T)
+
+    /** null: no such file. Throws an IOException when it can't be read, an IllegalArgumentException when it isn't JSON any more */
+    private fun read(from: Path): Content<T>? =
+        if (!fs.isThere(from)) null else Content(storeJson.decodeFromString(ser, patiently { fs.read(from) { readUtf8() } }))
+
+    /**
+     * What [from] holds ([missing]: when there is no such file). Throws when it can't be read: taken for empty, it
+     * would be overwritten with nothing the next time its owner is put away. One that isn't JSON any more is kept
+     * beside it, as in [load].
+     */
+    fun peek(from: Path, missing: T = empty): T = try { read(from).let { if (it == null) missing else it.v } } catch (e: IllegalArgumentException) {
+        fs.copy(from, (from.toString() + ".broken-" + Sys.nowMs()).toPath())
+        missing
     }
+
+    /** what [from] holds, read now, to take the place of what's in it with [Swap.take] */
+    fun swapFor(from: Path, missing: T = empty): Swap {
+        val theirs = peek(from, missing)
+        return object : Swap {
+            private var mine = flow.value
+            override fun take() { mine = flow.value; flow.value = theirs; saveNow() }
+            override fun back() { flow.value = mine; runCatching { saveNow() } }
+        }
+    }
+
+    /** one file's part in Store.switchPerson: [take] throws when it can't be saved, [back] undoes it (on disk if that works now) */
+    interface Swap { fun take(); fun back() }
+
+    /**
+     * After a switch that didn't end: the file is either still its owner's, maybe changed since, and stays, or it is
+     * what [theirs] holds (or half written), and the owner's copy [mine] comes back. False when that can't be told
+     * now: it is empty then, and isn't saved, until it can.
+     */
+    fun recover(mine: Path, theirs: Path, missing: () -> T = { empty }): Boolean = try {
+        val here = try { read(file) } catch (e: IllegalArgumentException) { null }
+        flow.value = if (here != null && here.v != peek(theirs, missing())) here.v else peek(mine)
+        waits = false
+        unread = false
+        true
+    } catch (e: Exception) {
+        waits = true
+        flow.value = empty
+        false
+    }
+}
+
+/** tries [f] again for a quarter of a second while a file is held (Windows: a virus scanner looks at each one just written) */
+private fun <R> patiently(f: () -> R): R {
+    repeat(5) {
+        try { return f() } catch (_: okio.IOException) { runBlocking { delay(50) } }
+    }
+    return f()
+}
+
+/** like exists(), which also says no when it isn't allowed to look: this throws then */
+private fun FileSystem.isThere(p: Path): Boolean {
+    if (exists(p)) return true
+    val folder = p.parent ?: return false
+    return isThere(folder) && list(folder).any { it.name == p.name }
 }
 
 /** The people who use the app on this device, each with a library, taste and settings of their own (a household on one TV) */
@@ -116,6 +222,11 @@ data class People(
     val pins: Map<String, String> = emptyMap(),
     /** phones and computers: ask who is watching when the app opens (a TV always asks) */
     val askOnOpen: Boolean = false,
+    /**
+     * who is coming, while Store.switchPerson changes the files: still there at the start of the app, it ended in the
+     * middle, and some files may be theirs
+     */
+    val switching: String? = null,
 )
 
 private fun now() = Sys.nowMs() / 1000
@@ -155,29 +266,94 @@ class Store(dir: Path) {
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
         queue to "sync-queue.json", stats to "stats.json", music to "music.json", ownTaste to "taste-own.json")
-    private fun folder(id: String) = base / "people" / id
+    private fun folder(id: String) = base / "people" / id.ifEmpty { "_first" }
 
     /**
      * Another person's things in place of this one's: whoever uses the app now is put away in
      * people/<id>/, and [id]'s come out (nothing yet: an empty library and the usual settings).
      * The files in the data folder are always the person using it, so nothing else needs to know.
+     * All or nothing: when a file can't be read or written it throws, and whoever uses the app now stays; when the
+     * app ends in the middle, the next start brings them back ([settled]).
      */
-    fun switchPerson(id: String) {
+    fun switchPerson(id: String) = moving.run {
+        // what a switch before this one left undone
+        patiently { if (!settled()) throw okio.IOException("the files can't be saved") }
         val cur = people.value.current
-        if (id == cur) return
-        val shared = settings.value.let { Triple(it.lang, it.region, it.dark) }
-        val fresh = !FileSystem.SYSTEM.exists(folder(id.ifEmpty { "_first" }) / "settings.json")
-        flush()
-        for ((f, name) in own) f.copyTo(folder(cur.ifEmpty { "_first" }) / name)
-        for ((f, name) in own) f.takeFrom(folder(id.ifEmpty { "_first" }) / name)
-        // a new person starts in the device's language and look, not the defaults
-        if (fresh) settings.update { it.copy(lang = shared.first, region = shared.second, dark = shared.third) }
-        people.update { it.copy(current = id) }
-        flush(); people.flushNow()
+        if (id == cur) return@run
+        val swaps = own.map { (f, name) ->
+            // a new person starts in the device's language and look, not the defaults
+            if (f === settings) settings.swapFor(folder(id) / name, usual(settings.value)) else f.swapFor(folder(id) / name)
+        }
+        for ((f, name) in own) f.copyTo(folder(cur) / name)
+        val begun = ArrayList<JsonFile.Swap>()
+        try {
+            people.update { it.copy(switching = id) }
+            people.saveNow()
+            for (s in swaps) { begun += s; s.take() }
+            people.update { it.copy(current = id, switching = null) }
+            people.saveNow()
+            // incognito was the last person's choice, not the next one's (#524)
+            incognito.value = false
+        } catch (e: Exception) {
+            people.update { it.copy(current = cur, switching = id) }
+            // the last one first: on a full disk it makes the room the others need
+            for (s in begun.asReversed()) s.back()
+            if (!settled()) settleSoon()
+            throw e
+        }
     }
+
+    /** the settings of the others on this device. Throws an IOException when one's can't be read now */
+    fun othersSettings(): List<Settings> =
+        (listOf("") + people.value.names.map { personId(it) }).distinct().filter { it != people.value.current }.mapNotNull { id ->
+            val f = folder(id.ifEmpty { "_first" }) / "settings.json"
+            if (!FileSystem.SYSTEM.exists(f)) return@mapNotNull null
+            val text = FileSystem.SYSTEM.read(f) { readUtf8() }
+            runCatching { storeJson.decodeFromString(Settings.serializer(), text) }.getOrNull()
+        }
+    private fun usual(s: Settings) = Settings(lang = s.lang, region = s.region, dark = s.dark)
+
+    /** one at a time: a switch, and what is left of one */
+    private val moving = SysLock()
+    /** files that may be the other person's, after the app ended in the middle of a switch */
+    private val waiting = ArrayList<Pair<JsonFile<*>, String>>()
+    private var settling = false
+    private var looked = false
+
+    /**
+     * Everything is on disk as it is in memory, and nothing of a switch is left over: what the app ended in the middle
+     * of is put right first, and [People.switching] goes last. False when some of it doesn't work now. In [moving].
+     */
+    private fun settled(): Boolean {
+        if (!people.ready()) return false
+        if (!looked) { looked = true; if (people.value.switching != null) waiting += own }
+        people.value.switching?.let { id ->
+            val cur = folder(people.value.current)
+            waiting.removeAll { (f, name) ->
+                if (f === settings) settings.recover(cur / name, folder(id) / name) { usual(settings.peek(cur / name)) }
+                else f.recover(cur / name, folder(id) / name)
+            }
+        }
+        val saved = own.map { (f, _) -> f.trySave() }.all { it }
+        if (!saved || waiting.isNotEmpty()) return false
+        people.update { it.copy(switching = null) }
+        return people.trySave()
+    }
+
+    /** [settled], tried until it works */
+    private fun settleSoon() {
+        if (settling) return
+        settling = true
+        scope.launch {
+            var wait = 2000L
+            do { delay(wait); wait = minOf(wait * 2, 60_000) } while (!moving.run { settled().also { if (it) settling = false } })
+        }
+    }
+    init { if ((!people.ready() || people.value.switching != null) && !settled()) settleSoon() }
 
     /** a new person (their library starts empty); returns their id */
     fun addPerson(name: String): String {
+        people.ready()      // (if it can be: the others would come back without the new one)
         val id = "p" + Sys.nowMs().toString(36)
         people.update { it.copy(names = (if (it.names.isEmpty()) listOf("") else it.names) + "$id:$name") }
         people.flushNow()
@@ -195,8 +371,9 @@ class Store(dir: Path) {
 
     /** someone else on this device leaves: their folder is deleted (never the one using it now) */
     fun removePerson(id: String) {
-        if (id == people.value.current) return
-        runCatching { FileSystem.SYSTEM.deleteRecursively(folder(id.ifEmpty { "_first" })) }
+        // (nor the one a switch that went wrong was for, while their folder still tells whose a file is)
+        if (id == people.value.current || !moving.run { settled() } && id == people.value.switching) return
+        runCatching { FileSystem.SYSTEM.deleteRecursively(folder(id)) }
         people.update { p -> p.copy(names = p.names.filter { personId(it) != id }, pins = p.pins - id) }
         people.flushNow()
     }
@@ -205,8 +382,8 @@ class Store(dir: Path) {
     var onQueued: (() -> Unit)? = null
 
     fun flush() {
-        lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        stats.flushNow(); music.flushNow(); ownTaste.flushNow()
+        moving.run { settled() }
+        avatars.flushNow()
     }
 
     companion object {

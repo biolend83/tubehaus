@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,18 +77,18 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
-    val bleed = phone && LocalPlatform.current.touch
+    val bleed = false
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
         .warmOnPress(app, v).tvClickable(Round(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue, before = earlier) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
-                Avatar(channelAvatar(app, v.channelId, v.avatar), 36,
+                Avatar(channelAvatar(app, v.channelId, v.avatar), 38,
                     Modifier.notOnTv().clickable { app.go(Screen.Channel(v.channelId, v.author)) })
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(titleOf(v, app), fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
@@ -112,11 +111,11 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
         Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(Round(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
-        Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 10.dp)) {
+        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 20 else 14)
+        Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 12.dp, top = 2.dp)) {
             val title = titleOf(v, app)
             if (big) Text(title, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            else Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
@@ -128,13 +127,15 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
 @Composable
 fun ChannelRow(c: Channel, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(Round(16.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Round(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .tvClickable(Round(24.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // the picture at the start (it sat alone in the middle of a thumbnail's width)
         Avatar(c.avatar, if (LocalCompact.current) 56 else 88)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (c.handle.isNotEmpty()) Text(c.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (c.subsText.isNotEmpty()) Text(c.subsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
@@ -148,7 +149,14 @@ fun PlaylistRow(p: Playlist, app: AppState) {
         Modifier.fillMaxWidth().tvClickable(Round(16.dp)) { app.go(Screen.Playlist(p.id, p.title, p.seed)) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // with thumbnails off the box stays (it carries the video count) but is left plain
-        Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(Round(12.dp))) {
+        val w = if (app.store.settings.value.hideThumbs) 72.dp else 168.dp
+        // two cards peeking out above the picture: a list of videos, not one
+        Box(Modifier.width(w)) {
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.8f).height(4.dp).clip(Round(topStart = 6.dp, topEnd = 6.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)))
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp).fillMaxWidth(0.9f).height(4.dp).clip(Round(topStart = 6.dp, topEnd = 6.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)))
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(Round(14.dp))) {
             if (!app.store.settings.value.hideThumbs) Img(p.thumb, Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
             Row(
@@ -159,8 +167,9 @@ fun PlaylistRow(p: Playlist, app: AppState) {
                 Text(p.countText, color = Color.White, fontSize = 12.sp)
             }
         }
+        }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(p.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val kind = when (p.kind) { Playlist.Kind.MIX -> tr("Mix"); Playlist.Kind.ALBUM -> tr("Album"); else -> tr("Playlist") }
             Text(listOf(p.author, kind).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -177,7 +186,7 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
     val bg by animateColorAsState(if (subbed) c.surfaceVariant else c.primary, tween(Motion.MEDIUM))
     val fg by animateColorAsState(if (subbed) c.onSurface else c.onPrimary, tween(Motion.MEDIUM))
     val pop = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // subscribed, with the bell in use: the pill carries the channel's bell and opens YouTube's menu (all, none, unsubscribe)
     val set by app.store.settings.state.collectAsState()
@@ -199,7 +208,7 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
             },
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
             contentPadding = PaddingValues(start = if (withBell) 12.dp else 18.dp, end = if (withBell) 10.dp else 18.dp),
-            modifier = Modifier.height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+            modifier = Modifier.burst(subbed, c.primary, count = 12, reach = 1.6f).height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
         ) {
             if (withBell) Icon(if (muted) Sym.Notifications.outline else Sym.Notifications.fill, null, Modifier.padding(end = 6.dp).size(18.dp))
             Text(tr(if (subbed) "Subscribed" else "Subscribe"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -337,19 +346,19 @@ fun ResumeCard(app: AppState) {
     }
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
-            .clip(Round(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(Round(18.dp)) { go() }.padding(10.dp),
+            .clip(Round(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .tvClickable(Round(24.dp)) { go() }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
+        Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 16)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(tr("Pick up where you left off"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Pick up where you left off"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             // "0:00 / 12:34" in every language: right to left the two times swapped places (#390)
             Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()), style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            androidx.compose.material3.FilledTonalButton(onClick = { go() }, modifier = Modifier.padding(top = 8.dp)) {
+            androidx.compose.material3.Button(onClick = { go() }, modifier = Modifier.padding(top = 10.dp).height(40.dp)) {
                 Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
                 Text(tr("Continue"), Modifier.padding(start = 6.dp))
             }

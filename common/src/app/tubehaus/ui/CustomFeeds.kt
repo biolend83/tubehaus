@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -98,7 +97,7 @@ object Feeds {
 @Composable
 fun FeedScreen(app: AppState, name: String) {
     val f = app.store.settings.value.feeds.firstOrNull { it.name == name } ?: run { Empty(tr("This feed was removed")); return }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val pager = rememberPager("feed:" + f.name + "\u0000" + f.prompt, { Feeds.first(f) }, { Feeds.more(f, it) })
     var editing by remember { mutableStateOf(false) }
     if (editing) FeedDialog(app, f) { editing = false }
@@ -115,7 +114,7 @@ fun FeedScreen(app: AppState, name: String) {
         pager.items.isEmpty() && pager.error != null -> Problem(pager.error!!) { scope.launch { pager.load() } }
         pager.items.isEmpty() && (pager.loading || !pager.started) -> Skeleton()
         pager.items.isEmpty() -> Column { header(); Empty(tr("Nothing found for these words. Try others")) }
-        else -> ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, header = header, playsOn = true)
+        else -> ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, ended = pager.started && pager.next == null && pager.failed == null, header = header, playsOn = true)
     }
 }
 
@@ -130,10 +129,10 @@ fun FeedDialog(app: AppState, old: CustomFeed?, done: () -> Unit) {
         title = { Text(tr(if (old == null) "New custom feed" else "Edit feed")) },
         text = {
             Column {
-                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text(tr("Name")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text(tr("Name")) }, modifier = Modifier.fillMaxWidth().tvField(), keyboardOptions = NextField)
                 OutlinedTextField(prompt, { prompt = it.take(300) }, label = { Text(tr("What should it show?")) }, minLines = 2,
                     placeholder = { Text(tr("e.g. woodworking, japanese home cooking, no shorts, not reactions")) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).tvField())
                 Text(tr("Separate topics with commas. \"no …\" keeps a word out; \"no shorts\" and \"long videos\" work too."),
                     Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (taken) Text(tr("That name is already used"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

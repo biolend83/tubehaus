@@ -291,7 +291,8 @@ class ServerSyncWatchedTest {
         assertTrue(reloadedMark.isWatched(wlVideo.id))
         assertEquals(listOf(wlVideo.id), reloadedMark.lib.value.wl.map { it.id })
         assertEquals(listOf(likedVideo.id), reloadedMark.lib.value.likes.map { it.id })
-        assertEquals(listOf("DeviceGroup"), reloadedMark.lib.value.groups.map { it.name })
+        // the subscription groups are the server's once it has some (#431)
+        assertEquals(listOf("Tech"), reloadedMark.lib.value.groups.map { it.name })
 
         val unmarkErr = sync.setWatched(wlVideo, false)
         assertNull(unmarkErr)
@@ -308,7 +309,7 @@ class ServerSyncWatchedTest {
         assertEquals(listOf(wlVideo.id), reloadedUnmark.lib.value.wl.map { it.id })
         assertEquals(listOf(likedVideo.id), reloadedUnmark.lib.value.likes.map { it.id })
         assertEquals(listOf("ddddddddddd"), reloadedUnmark.lib.value.dislikes)
-        assertEquals(listOf("DeviceGroup"), reloadedUnmark.lib.value.groups.map { it.name })
+        assertEquals(listOf("Tech"), reloadedUnmark.lib.value.groups.map { it.name })
     }
 
     @Test

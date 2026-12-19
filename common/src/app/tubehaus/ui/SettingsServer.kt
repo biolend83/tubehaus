@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
@@ -116,17 +117,18 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(tr("The address of your TubeHaus server (the web version). Your subscriptions, history and playlists from here are added to it, and from then on both stay the same."),
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
-                    placeholder = { Text("tube.example.com") })
+                OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp).tvField(), singleLine = true,
+                    placeholder = { Text("tube.example.com") }, keyboardOptions = NextField)
                 Text(tr("If the server asks for a login:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("User name")) })
+                OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth().tvField(), singleLine = true, placeholder = { Text(tr("User name")) },
+                    keyboardOptions = NextField)
                 PasswordField(app, pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 4.dp))
                 // a proxy in front of the server with its own sign-in (Cloudflare Access, ...) wants headers of its own
                 if (!showExtra) TextButton(onClick = { showExtra = true }, modifier = Modifier.padding(top = 4.dp)) { Text(tr("Extra headers")) }
                 else {
                     Text(tr("Extra headers, sent with every request to the server. One a line, Name: value"),
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                    OutlinedTextField(extra, { extra = it }, Modifier.fillMaxWidth().padding(top = 4.dp), minLines = 2, maxLines = 5,
+                    OutlinedTextField(extra, { extra = it }, Modifier.fillMaxWidth().padding(top = 4.dp).tvField(), minLines = 2, maxLines = 5,
                         textStyle = MaterialTheme.typography.bodySmall,
                         placeholder = { Text("CF-Access-Client-Id: …\nCF-Access-Client-Secret: …", style = MaterialTheme.typography.bodySmall) },
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
@@ -158,11 +160,11 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
                     TextButton(enabled = !busy && address.isNotBlank(), onClick = {
                         busy = true; error = null
                         job = app.scope.launch {
-                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app"), extra.trim()) { url, code ->
+                            // (another person picked in another window ends it)
+                            val e = try { app.sync.connectInBrowser(address, "TubeHaus " + tr("app"), extra.trim()) { url, code ->
                                 browser = url to code
                                 app.platform.openExternal(url)
-                            }
-                            busy = false; browser = null
+                            } } finally { busy = false; browser = null }
                             if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
                         }
                     }) { Text(tr("Sign in with the browser")) }
@@ -180,8 +182,7 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
             TextButton(enabled = !busy && address.isNotBlank(), onClick = {
                 busy = true; error = null
                 app.scope.launch {
-                    val e = app.sync.connect(address, user, pass, extra.trim())
-                    busy = false
+                    val e = try { app.sync.connect(address, user, pass, extra.trim()) } finally { busy = false }
                     if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
                 }
             }) { Text(if (busy) tr("Connecting…") else tr("Connect")) }
@@ -203,7 +204,7 @@ private fun PasswordField(app: AppState, value: String, onChange: (String) -> Un
         if (focused) { delay(80); app.platform.plainKeys(true) } else app.platform.plainKeys(false)
     }
     DisposableEffect(Unit) { onDispose { app.platform.plainKeys(false) } }
-    OutlinedTextField(value, onChange, modifier.onFocusChanged { focused = it.isFocused }, singleLine = true,
+    OutlinedTextField(value, onChange, modifier.tvField().onFocusChanged { focused = it.isFocused }, singleLine = true,
         placeholder = { Text(tr("Password")) }, visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done))
 }

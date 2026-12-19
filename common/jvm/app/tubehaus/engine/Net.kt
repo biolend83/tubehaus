@@ -128,13 +128,25 @@ object Net {
             if (auth != null) b.header("Authorization", auth)
             chain.proceed(b.build())
         }
+        // a video link asked for as the app it was made for (Clients.mediaAgent)
+        .addInterceptor { chain ->
+            val req = chain.request()
+            val ua = if (req.header("User-Agent") == null) Clients.mediaAgent(req.url.toString()) else null
+            chain.proceed(if (ua == null) req else req.newBuilder().header("User-Agent", ua).build())
+        }
         // subtitles arrive cleaned (Vtt): the player never sees YouTube's repeated lines
+        // the first bytes of a video that came with its fast start (see [Onesie]) are answered from memory
+        .addInterceptor { chain -> Onesie.serve(chain.request()) ?: chain.proceed(chain.request()) }
+        // the next Short's first seconds, fetched ahead (see [Ahead])
+        .addInterceptor { chain -> Ahead.serve(chain) ?: chain.proceed(chain.request()) }
         .addInterceptor { chain ->
             val r = chain.proceed(chain.request())
             if (!r.isSuccessful || !Vtt.isCaption(chain.request().url.toString())) return@addInterceptor r
             val text = r.body?.string() ?: ""
             r.newBuilder().body(Vtt.clean(text).toResponseBody("text/vtt".toMediaType())).build()
         }
+        // a video server that is down: its mirrors (see Mirrors)
+        .addInterceptor(Mirrors)
         .build()
 
     /** a subtitle track, cleaned, as a file the desktop player can open; null when it can't be fetched */

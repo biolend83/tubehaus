@@ -27,7 +27,9 @@ object Remote {
 
     /** the list saved by an earlier check, if any; called once at start */
     fun restoreClients() {
-        runCatching { clientsFile?.readTextOrNull()?.let(::clients) }?.getOrNull()?.let { Clients.PLAYERS = it }
+        val text = runCatching { clientsFile?.readTextOrNull() }.getOrNull() ?: return
+        runCatching { clients(text) }.getOrNull()?.let { Clients.PLAYERS = it }
+        runCatching { web(text) }
     }
 
     /** fetches the client list; keeps the current one when the file is missing or doesn't make sense */
@@ -35,7 +37,24 @@ object Remote {
         val text = runCatching { Net.get(CLIENTS_URL) }.getOrNull() ?: return
         val list = runCatching { clients(text) }.getOrNull() ?: return
         Clients.PLAYERS = list
+        runCatching { web(text) }
         runCatching { clientsFile?.writeText(text) }
+    }
+
+    /**
+     * {"web": {"chrome": "160", "year": "2026", "version": "2.20261210.10.00", "pageCl": "...", "pageLabel": "..."}}:
+     * the Chrome and web-site set ([Web]), each part optional
+     */
+    private fun web(text: String) {
+        val w = parse(text).at("web").obj ?: return
+        fun s(k: String) = w[k]?.str?.takeIf { it.isNotBlank() && it.length < 80 }
+        s("chrome")?.takeIf { it.all(Char::isDigit) }?.let { Web.chrome = it }
+        s("year")?.takeIf { it.length == 4 && it.all(Char::isDigit) }?.let { Web.year = it }
+        s("version")?.let { Web.version = it }
+        s("pageCl")?.let { Web.pageCl = it }
+        s("pageLabel")?.let { Web.pageLabel = it }
+        Clients.WEB = Clients.WEB.copy(version = Web.version, userAgent = Web.ua)
+        Clients.MUSIC = Clients.MUSIC.copy(userAgent = Web.ua)
     }
 
     /**

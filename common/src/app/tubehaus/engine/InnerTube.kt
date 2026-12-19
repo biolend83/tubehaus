@@ -35,11 +35,22 @@ data class Client(
     val host: String = "www.youtube.com",
 )
 
+/**
+ * What Chrome and YouTube's web site send today (checked December 2026): one set, as they change together.
+ * clients.json's "web" part replaces it without a new release ([Remote]).
+ */
+object Web {
+    @Volatile var chrome = "160"
+    @Volatile var year = "2026"
+    @Volatile var version = "2.20261210.10.00"
+    @Volatile var pageCl = "1041723927"
+    @Volatile var pageLabel = "youtube.desktop.web_20261210_10_RC00"
+    val ua: String get() = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome.0.0.0 Safari/537.36"
+    fun isChrome(c: Client) = c.userAgent.contains("Chrome/")
+}
+
 object Clients {
-    val WEB = Client(
-        "WEB", "2.20260708.00.00", 1,
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
-    )
+    @Volatile var WEB = Client("WEB", Web.version, 1, Web.ua)
     val VISIONOS = Client(
         "VISIONOS", "1.02", 101,
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -60,9 +71,9 @@ object Clients {
         mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
     )
     /** YouTube Music's web site: albums and artists (its songs and charts are Premium-only in some countries) */
-    val MUSIC = Client(
+    @Volatile var MUSIC = Client(
         "WEB_REMIX", "1.20261104.00.00", 67,
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+        Web.ua,
         host = "music.youtube.com",
     )
     /**
@@ -99,12 +110,25 @@ object Clients {
     val WEB_SABR = Client("WEB_SABR", "2.20261119.01.00", 1, "")
     /** in the order the player tries them; replaced by the list on GitHub when there is a newer one (Remote) */
     @Volatile var PLAYERS = listOf(VISIONOS, IOS_PRODUCER)
+
+    /**
+     * The app a video link was made for (its c= part) as that app's User-Agent: the video servers are asked as that
+     * app would ask them, as yt-dlp and NewPipe do. Null for anything else (the web player's links, other sites).
+     */
+    fun mediaAgent(url: String): String? {
+        if (!url.contains(".googlevideo.com/")) return null
+        val c = Regex("[?&]c=([A-Z_0-9]+)").find(url)?.groupValues?.get(1) ?: return null
+        return (PLAYERS + listOf(VISIONOS, IOS_PRODUCER, KIDS, TV, MUSIC_ANDROID)).firstOrNull { it.name == c }?.userAgent?.ifEmpty { null }
+    }
 }
 
 object InnerTube {
     /** interface language and content region of the requests; set from the app settings */
     @Volatile var hl = "en"
     @Volatile var gl = "US"
+    /** the device's time zone ("Asia/Seoul") and its offset from UTC in minutes, sent like the web site does */
+    @Volatile var timeZone = "UTC"
+    @Volatile var utcOffset = 0
 
     /** the content regions YouTube serves (its Location menu); any other gl, e.g. MM, gets empty pages */
     val REGIONS = ("AE AM AR AT AU AZ BA BD BE BG BH BO BR BY CA CH CL CO CR CY CZ DE DK DO DZ EC EE EG ES FI FR GB GE GH GR GT " +
@@ -126,22 +150,46 @@ object InnerTube {
 
     private fun now() = Sys.nowMs() / 1000
 
-    /** The visitor identity in use: the saved one while it is under a week old, else a new one. */
+    @Volatile private var visitorUntil = 0L
+
+    /**
+     * How long an identity is used: a week; a short one (the bare visitor_id call's, when the home page failed) an
+     * hour, then the home page again — on 2026-12-13 such a one sat in one of YouTube's trials that cut token-free
+     * streams off a megabyte in.
+     */
+    private fun keep(v: String) = if (v.length >= 200) VISITOR_MAX_AGE else SHORT_MAX_AGE
+    private const val SHORT_MAX_AGE = 3600L
+
+    /** The visitor identity in use: the saved one while it is young enough (see [keep]), else a new one. */
     suspend fun visitor(): String? {
         // the identity carries the region it was made in (#438): another region set, another identity
-        visitorData?.takeIf { visitorGl == gl }?.let { return it }
+        visitorData?.takeIf { visitorGl == gl && now() < visitorUntil }?.let { return it }
         return visitorLock.withLock {
-            visitorData?.takeIf { visitorGl == gl } ?: (restore() ?: fetchVisitor())?.also { visitorData = it; visitorGl = gl }
+            val v = visitorData
+            if (v != null && visitorGl == gl) {
+                if (now() < visitorUntil) return@withLock v
+                // its time is up (a short one): the home page again; kept when that fails, asked again in 10 minutes
+                val nv = pageVisitor()
+                if (nv != null) { visitorData = nv; visitorUntil = now() + keep(nv); return@withLock nv }
+                visitorUntil = now() + 600
+                return@withLock v
+            }
+            val saved = restore()
+            (saved?.first ?: fetchVisitor())?.also {
+                visitorData = it; visitorGl = gl
+                visitorUntil = (saved?.second ?: now()) + keep(it)
+            }
         }
     }
 
-    private fun restore(): String? = try {
+    /** the saved identity and when it was made, while it is young enough */
+    private fun restore(): Pair<String, Long>? = try {
         val o = identityFile?.readTextOrNull()?.let(::parse)
         val v = o.at("visitorData").str
         val at = o.at("at").long ?: 0
         // one saved before the region was kept with it counts as made here
         val made = o.at("gl").str ?: gl
-        v?.takeIf { it.isNotBlank() && now() - at in 0 until VISITOR_MAX_AGE && made == gl }
+        v?.takeIf { it.isNotBlank() && now() - at in 0 until keep(it) && made == gl }?.let { it to at }
     } catch (e: Exception) { null }
 
     private fun save(v: String) {
@@ -151,7 +199,19 @@ object InnerTube {
         }
     }
 
-    private suspend fun fetchVisitor(): String? = try {
+    /**
+     * A new identity, from YouTube's home page as a browser gets it: that one carries a signed part (some 450
+     * characters in all) the bare visitor_id call leaves out (under 50). The call stays as the fallback.
+     */
+    private suspend fun fetchVisitor(): String? = pageVisitor() ?: apiVisitor()
+
+    private suspend fun pageVisitor(): String? = try {
+        val html = Net.get("https://www.youtube.com/?hl=$hl&gl=$gl&persist_gl=1&persist_hl=1",
+            mapOf("User-Agent" to Web.ua, "Accept-Language" to hl, "X-Browser-Channel" to "stable", "X-Browser-Year" to Web.year))
+        Regex(""""VISITOR_DATA":"([^"]{20,})"""").find(html)?.groupValues?.get(1)?.also(::save)
+    } catch (e: Exception) { null }
+
+    private suspend fun apiVisitor(): String? = try {
         val body = buildJsonObject { put("context", context(Clients.WEB, null)) }
         val d = parse(Net.post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", body.toString(), headers(Clients.WEB, null)))
         d.at("responseContext.visitorData").str?.takeIf { it.isNotBlank() }?.also(::save)
@@ -164,7 +224,7 @@ object InnerTube {
         if (rerolls.size >= REROLL_LIMIT) return@withLock false
         val fresh = fetchVisitor() ?: return@withLock false
         rerolls += t
-        visitorData = fresh; visitorGl = gl
+        visitorData = fresh; visitorGl = gl; visitorUntil = t + keep(fresh)
         true
     }
 
@@ -177,6 +237,12 @@ object InnerTube {
         put("Referer", "https://${c.host}/")
         put("Accept-Language", lang)
         if (visitor != null) put("X-Goog-Visitor-Id", visitor)
+        if (Web.isChrome(c)) {
+            put("X-Browser-Channel", "stable"); put("X-Browser-Year", Web.year)
+            put("X-YouTube-Device", "cbr=Chrome&cbrver=${Web.chrome}.0.0.0&ceng=WebKit&cengver=537.36&cos=Windows&cosver=10.0&cplatform=DESKTOP")
+            put("X-YouTube-Time-Zone", timeZone); put("X-YouTube-Utc-Offset", utcOffset.toString())
+        }
+        if (c.name == "WEB") { put("X-YouTube-Page-Cl", Web.pageCl); put("X-YouTube-Page-Label", Web.pageLabel) }
     }
 
     private fun context(c: Client, visitor: String?, lang: String = hl): JsonObject = buildJsonObject {
@@ -194,20 +260,29 @@ object InnerTube {
         })
     }
 
+    private fun payload(body: Map<String, Any?>, client: Client, visitor: String?, lang: String = hl) = buildJsonObject {
+        put("context", context(client, visitor, lang))
+        for ((k, v) in body) when (v) {
+            null -> {}
+            is JsonElement -> put(k, v)
+            is Boolean -> put(k, v)
+            is Number -> put(k, v)
+            else -> put(k, JsonPrimitive(v.toString()))
+        }
+    }
+
+    /** the body and headers [call] would send, for a request carried another way (the fast start) */
+    suspend fun prepared(body: Map<String, Any?>, client: Client): Pair<String, Map<String, String>> {
+        val visitor = visitor()
+        return payload(body, client, visitor).toString() to headers(client, visitor)
+    }
+
     /** [lang]: the language YouTube answers in, the app's own unless a caller must read the words itself */
     suspend fun call(endpoint: String, body: Map<String, Any?>, client: Client = Clients.WEB, lang: String = hl): JsonElement {
         val visitor = visitor()
-        val payload = buildJsonObject {
-            put("context", context(client, visitor, lang))
-            for ((k, v) in body) when (v) {
-                null -> {}
-                is JsonElement -> put(k, v)
-                is Boolean -> put(k, v)
-                is Number -> put(k, v)
-                else -> put(k, JsonPrimitive(v.toString()))
-            }
-        }
-        val headers = headers(client, visitor, lang)
+        val payload = payload(body, client, visitor, lang)
+        // signed in the TV way: only the TV client carries the account
+        val headers = headers(client, visitor, lang).let { h -> if (client === Clients.TV) TvAccount.bearer()?.let { h + ("Authorization" to it) } ?: h else h }
         // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers
         // handle (the player tries its next client) instead of the parser's message on the screen
         for (attempt in 0..1) {
