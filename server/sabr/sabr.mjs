@@ -237,12 +237,15 @@ async function playerApi(vid, hl, gl) {
 // a watch page with no player answer (a "sorry" page, 429): the same error for 30 s instead of a fetch on
 // every /track request, which kept the address blocked (#513)
 const prepFailed = new Map();
-async function prepare(vid, hl = "en", gl = "US") {
+// a refused answer ("Sign in to confirm you're not a bot") is kept for 2 minutes, not the 4 hours of a good one
+const FAILED_SESSION_MS = 120e3;
+async function prepare(vid, hl = "en", gl = "US", lookup = false) {
   const s = sessions.get(vid);
-  if (s && Date.now() - s.at < SESSION_MS) return s;
+  if (s && Date.now() - s.at < (s.failed ? FAILED_SESSION_MS : SESSION_MS)) return s;
   if (preparing.has(vid)) return preparing.get(vid);
+  // not for the server's own lookup: it asks once per video, and again at once after a new WARP address
   const bad = prepFailed.get(vid);
-  if (bad && Date.now() - bad.at < 30_000) throw bad.err;
+  if (bad && !lookup && Date.now() - bad.at < 30_000) throw bad.err;
   const p = (async () => {
     const t = Date.now();
     const q = await playerApi(vid, hl, gl).catch(() => null);
@@ -954,7 +957,7 @@ Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => { log("listening
     if (url.pathname === "/prepare") {
       const vid = url.searchParams.get("v") || "";
       if (!/^[\w-]{11}$/.test(vid)) return new Response("bad id", { status: 400 });
-      const s = await prepare(vid, url.searchParams.get("hl") || "en", url.searchParams.get("gl") || "US");
+      const s = await prepare(vid, url.searchParams.get("hl") || "en", url.searchParams.get("gl") || "US", true);
       if (s.failed) return Response.json({ playabilityStatus: s.d.playabilityStatus || { status: "ERROR" } });
       return Response.json(await answer(vid, s));
     }
