@@ -38,6 +38,12 @@ class KeyScrollTest {
         /** a few frames, so a glide gets where it goes */
         fun frames(n: Int = 30) { repeat(n) { t += 16_000_000; scene.render(t) } }
         fun press(k: Key, shift: Boolean = false): Boolean = keys!!.key(k, shift).also { frames() }
+        /** the wheel lets go of the list when real time has passed, not frames: a key before that doesn't move it, so wait */
+        fun wheelLetGo() {
+            val end = System.nanoTime() + 5_000_000_000L
+            while (main.isScrollInProgress && System.nanoTime() < end) { frames(1); Thread.sleep(5) }
+            assertFalse("the wheel still holds the list", main.isScrollInProgress)
+        }
         val mainY get() = main.firstVisibleItemIndex * 50 + main.firstVisibleItemScrollOffset
         val sideY get() = side.firstVisibleItemIndex * 50 + side.firstVisibleItemScrollOffset
     }
@@ -161,6 +167,7 @@ class KeyScrollTest {
         scene.sendPointerEvent(PointerEventType.Enter, Offset(500f, 200f))
         scene.sendPointerEvent(PointerEventType.Scroll, Offset(500f, 200f), scrollDelta = Offset(0f, 1f))
         frames(60)
+        wheelLetGo()
         val at = mainY
         assertTrue(press(Key.DirectionUp))
         assertEquals(at - 48, mainY)
