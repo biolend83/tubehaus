@@ -14,7 +14,7 @@ const val BOT_CHECK = "YouTube wants this network to sign in, which it often doe
 
 val LANGS = listOf(
     "en" to "English", "ko" to "한국어", "es" to "Español", "ja" to "日本語", "de" to "Deutsch",
-    "zh" to "简体中文", "zh-TW" to "繁體中文", "pt" to "Português", "fr" to "Français", "ru" to "Русский", "hi" to "हिन्दी", "id" to "Bahasa Indonesia", "tr" to "Türkçe", "bn" to "বাংলা", "uk" to "Українська", "vi" to "Tiếng Việt", "pl" to "Polski", "ar" to "العربية",
+    "zh" to "简体中文", "zh-TW" to "繁體中文", "pt" to "Português", "fr" to "Français", "ru" to "Русский", "hi" to "नमस्ते", "id" to "Bahasa Indonesia", "tr" to "Türkçe", "bn" to "বাংলা", "uk" to "Українська", "vi" to "Tiếng Việt", "pl" to "Polski", "ar" to "العربية",
     "it" to "Italiano",
 )
 
