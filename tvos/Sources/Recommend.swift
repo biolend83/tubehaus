@@ -88,12 +88,23 @@ final class SubFeed {
     private(set) var videos: [Video] = []
     private(set) var loading = false
     private var cache: [String: (at: Date, videos: [Video])] = [:]
+    /// counts person switches: a load started before the last one is for someone else
+    @ObservationIgnored private var run = 0
+
+    /// someone else uses the TV now: the last person's feed is gone at once, and a load still on its way for
+    /// them ends without showing it (each channel's own uploads stay in the cache, they're the same for anyone)
+    func reset() {
+        run += 1
+        videos = []
+        loading = false
+    }
 
     /// the newest uploads, newest first (Shorts left out when they're hidden)
     func load(force: Bool = false) async {
         guard !loading else { return }
+        let mine = run
         loading = true
-        defer { loading = false }
+        defer { if run == mine { loading = false } }
         let subs = Library.shared.subscriptions.map(\.id)
         let now = Date()
         let todo = subs.filter { force || cache[$0].map { now.timeIntervalSince($0.at) > 900 } ?? true }
@@ -103,9 +114,11 @@ final class SubFeed {
             for _ in 0..<6 { if let c = it.next() { g.addTask { (c, try? await YT.feed(c)) } } }
             for await (c, vs) in g {
                 if let vs { cache[c] = (Date(), vs) }
+                guard run == mine else { g.cancelAll(); return }
                 if let c = it.next() { g.addTask { (c, try? await YT.feed(c)) } }
             }
         }
+        guard run == mine else { return }
         let keep = Set(subs)
         cache = cache.filter { keep.contains($0.key) }
         videos = cache.values.flatMap { $0.videos }

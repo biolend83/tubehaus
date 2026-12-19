@@ -168,7 +168,8 @@ struct SearchView: View {
     @State private var feed = Feed()
     @State private var filter: YT.Filter = .all
     @State private var grid = false
-    @State private var recent: [String] = UserDefaults.standard.stringArray(forKey: "searches") ?? []
+    /// this person's own searches (kept with their library, People.swift), not everyone's on the TV
+    @State private var recent: [String] = Library.shared.defaults.stringArray(forKey: "searches") ?? []
     @State private var running: Task<Void, Never>?
     @FocusState private var fieldFocused: Bool
 
@@ -249,7 +250,7 @@ struct SearchView: View {
                         Spacer()
                         TextButton("Clear all") {
                             recent = []
-                            UserDefaults.standard.set(recent, forKey: "searches")
+                            Library.shared.defaults.set(recent, forKey: "searches")
                         }
                     }
                     ForEach(recent, id: \.self) { q in
@@ -257,7 +258,7 @@ struct SearchView: View {
                             line(icon: "clock.arrow.circlepath", q) { query = q; search(q) }
                             IconButton(icon: "xmark", size: 36) {
                                 recent.removeAll { $0 == q }
-                                UserDefaults.standard.set(recent, forKey: "searches")
+                                Library.shared.defaults.set(recent, forKey: "searches")
                             }
                         }
                     }
@@ -286,7 +287,7 @@ struct SearchView: View {
         recent.removeAll { $0.caseInsensitiveCompare(q) == .orderedSame }
         recent.insert(q, at: 0)
         recent = Array(recent.prefix(20))
-        UserDefaults.standard.set(recent, forKey: "searches")
+        Library.shared.defaults.set(recent, forKey: "searches")
         // a link to a video, channel or playlist, or a @handle: straight there
         if q.hasPrefix("@") || q.contains("youtube.com/") || q.contains("youtu.be/") {
             Task {

@@ -118,7 +118,8 @@ final class MusicPlayer {
 
 struct MusicView: View {
     @State private var server = Server.shared
-    @State private var query = UserDefaults.standard.string(forKey: "musicQ") ?? ""
+    /// this person's last search
+    @State private var query = Library.shared.defaults.string(forKey: "musicQ") ?? ""
     @State private var results: MusicResults?
     @State private var error: String?
     @State private var loading = false
@@ -161,7 +162,7 @@ struct MusicView: View {
     private func search() {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
-        UserDefaults.standard.set(q, forKey: "musicQ")
+        Library.shared.defaults.set(q, forKey: "musicQ")
         loading = true
         results = nil
         Task {

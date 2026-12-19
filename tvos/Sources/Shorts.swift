@@ -26,6 +26,8 @@ final class ShortsModel {
     /// the next page of YouTube's own Shorts list, and the Short it follows
     @ObservationIgnored private var reelNext: String?
     @ObservationIgnored private var reelSeed: String?
+    /// counts person switches: Shorts asked for before the last one were picked for someone else
+    @ObservationIgnored private var run = 0
 
     var current: Video? { items.indices.contains(index) ? items[index] : nil }
 
@@ -37,9 +39,12 @@ final class ShortsModel {
 
     func start() async {
         guard items.isEmpty else { player.play(); return }
+        let mine = run
         loading = true
         error = nil
-        items = await Recommender.shared.shorts()
+        let got = await Recommender.shared.shorts()
+        guard run == mine else { return }
+        items = got
         loading = false
         if items.isEmpty { error = "Couldn't reach YouTube"; return }
         go(0)
@@ -48,6 +53,30 @@ final class ShortsModel {
     func stop() {
         learn()
         player.pause()
+    }
+
+    /// someone else uses the TV now: the last person's Shorts (from their subscriptions and likes) and where they
+    /// were in them are gone, and Shorts still on their way for them aren't added; the next visit starts afresh.
+    /// Called before the library changes hands (People.switchTo), so what was watched of the one on screen is theirs.
+    func reset() {
+        learn()
+        run += 1
+        playing?.cancel()
+        player.pause()
+        looper?.disableLooping()
+        looper = nil
+        player.removeAllItems()
+        items = []
+        index = 0
+        error = nil
+        loading = true
+        ready = false
+        paused = false
+        progress = 0
+        watched = 0
+        fetchingMore = false
+        reelNext = nil
+        reelSeed = nil
     }
 
     func move(_ by: Int) {
@@ -85,7 +114,7 @@ final class ShortsModel {
             ready = true
             // the next two, ahead of time
             for n in [i + 1, i + 2] where items.indices.contains(n) { _ = await self.url(items[n].id) }
-            if items.count - i < 6 { await more() }
+            if !Task.isCancelled, items.count - i < 6 { await more() }
         }
     }
 
@@ -106,8 +135,9 @@ final class ShortsModel {
 
     private func more() async {
         guard !fetchingMore else { return }
+        let mine = run
         fetchingMore = true
-        defer { fetchingMore = false }
+        defer { if run == mine { fetchingMore = false } }
         let have = Set(items.map(\.id))
         // what YouTube's own app plays next after the Short on screen (its Shorts-only list), as the phone app
         // does; a few of this device's own picks go in between so it keeps to what is watched here
@@ -115,14 +145,17 @@ final class ShortsModel {
         if let seed = current?.id {
             if seed != reelSeed && reelNext == nil { reelSeed = seed }
             if let page = try? await YT.shortsAfter(reelSeed ?? seed, reelNext) {
+                guard run == mine else { return }
                 reelNext = page.next
                 reel = page.items.compactMap(\.video).filter { !have.contains($0.id) }
                 if page.next == nil { reelSeed = nil }
             } else {
+                guard run == mine else { return }
                 reelSeed = nil; reelNext = nil
             }
         }
         let own = await Recommender.shared.shorts(skip: have.union(reel.map(\.id)))
+        guard run == mine else { return }
         var mixed: [Video] = []
         var o = own.makeIterator()
         for (k, v) in reel.enumerated() {

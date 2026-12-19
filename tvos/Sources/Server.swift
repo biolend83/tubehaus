@@ -27,11 +27,14 @@ final class Server {
 
     @ObservationIgnored private var store: UserDefaults { Library.shared.defaults }
     @ObservationIgnored private var flushing = false
+    /// counts reloads: an answer to a request made before the last one was for another person (or server)
+    @ObservationIgnored private var run = 0
 
     private init() { reload() }
 
     /// the person using the TV changed: their server (or none)
     func reload() {
+        run += 1
         base = store.string(forKey: "server") ?? ""
         user = store.string(forKey: "serverUser") ?? ""
         pass = store.string(forKey: "serverPass") ?? ""
@@ -42,8 +45,9 @@ final class Server {
 
     /// asks the server which release it runs (Settings → About shows it); it may have been updated since
     func checkVersion() async {
+        let mine = run
         guard connected,
-              let d = try? await request("/api/p/health"),
+              let d = try? await request("/api/p/health"), run == mine,
               let h = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         version = (h["version"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -161,8 +165,11 @@ final class Server {
     /// the server's library in place of this TV's (it already has everything sent from here)
     func pull() async {
         guard connected else { return }
+        let mine = run
         do {
             let d = try await request("/api/p/yt/export?format=tubehaus")
+            // someone else uses the TV now: this is the last person's library, not theirs
+            guard run == mine else { return }
             guard let o = try JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw ServerError.notTubeHaus }
             // a change made while it was on its way goes first; the next sync brings it back
             if queue.isEmpty { Library.shared.take(server: o) }
@@ -170,9 +177,9 @@ final class Server {
             syncedAt = Date()
         } catch is CancellationError {
         } catch let e as ServerError {
-            problem = e.code
+            if run == mine { problem = e.code }
         } catch {
-            problem = "network"
+            if run == mine { problem = "network" }
         }
     }
 
@@ -184,14 +191,24 @@ final class Server {
 
     /// changes the server hasn't taken yet ("/yt/sub" and its body), kept until it has them
     private var queue: [[String: Any]] {
-        get { (store.array(forKey: "serverQueue") as? [[String: Any]]) ?? [] }
+        get { Self.queue(store) }
         set { store.set(newValue, forKey: "serverQueue") }
+    }
+
+    private static func queue(_ d: UserDefaults) -> [[String: Any]] {
+        (d.array(forKey: "serverQueue") as? [[String: Any]]) ?? []
     }
 
     /// one change for the server (the endpoints the web version uses); a newer one with the same key replaces it
     nonisolated func send(_ path: String, key: String = "", _ body: [String: Any]) {
         let b = body as NSDictionary
-        Task { @MainActor in self.sendNow(path, key: key, b as? [String: Any] ?? [:]) }
+        guard Thread.isMainThread else {
+            Task { @MainActor in self.sendNow(path, key: key, b as? [String: Any] ?? [:]) }
+            return
+        }
+        // queued at once: People.switchTo saves where the video stopped just before the person changes, and that
+        // goes in the queue of the person who watched it, not the next one's
+        MainActor.assumeIsolated { self.sendNow(path, key: key, b as? [String: Any] ?? [:]) }
     }
 
     private func sendNow(_ path: String, key: String, _ body: [String: Any]) {
@@ -203,25 +220,37 @@ final class Server {
         Task { await flush() }
     }
 
+    /// the changes waiting, one at a time (never two flushes at once, so none is sent twice)
     func flush() async {
         guard connected, !flushing else { return }
         flushing = true
-        defer { flushing = false }
-        while let op = queue.first {
+        let mine = run
+        await flush(store, mine)
+        flushing = false
+        // the person (or the server) changed on the way: the changes waiting now are theirs, and go next
+        if run != mine { await flush() }
+    }
+
+    /// the queue in `store` (that person's), until a change fails or someone else uses the TV: their server and
+    /// login are another's then, and the rest waits for this person's next turn
+    private func flush(_ store: UserDefaults, _ mine: Int) async {
+        while run == mine, let op = Self.queue(store).first {
             do {
                 _ = try await request("/api/p" + (op["path"] as? String ?? ""), method: "POST", body: op["body"] ?? [:])
             } catch ServerError.http(let code) where (400...499).contains(code) && code != 429 {
                 // refused (a playlist deleted elsewhere, an older server): dropped rather than blocking the rest
             } catch let e as ServerError {
-                problem = e.code
+                if run == mine { problem = e.code }
                 return
             } catch {
-                problem = "network"
+                if run == mine { problem = "network" }
                 return
             }
-            var q = queue
-            if !q.isEmpty { q.removeFirst() }
-            queue = q
+            // sent (or refused): off the queue it came from, even when someone else uses the TV now. Only that
+            // one: a newer one with the same key may have taken its place meanwhile, and still has to go
+            var q = Self.queue(store)
+            if let i = q.firstIndex(where: { NSDictionary(dictionary: $0).isEqual(to: op) }) { q.remove(at: i) }
+            store.set(q, forKey: "serverQueue")
         }
     }
 
