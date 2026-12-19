@@ -25,11 +25,6 @@ No Google account. No ads. No tracking. Your subscriptions, history, playlists, 
 >
 > **Official downloads only:** get TubeHaus from this page or GitHub Releases. Files named `TubeHaus-x64.7z` or `TubeHaus-Linux-x64.run` are not official. TubeHaus has never shipped a `.7z` or `.run` file.
 
-## Screenshots
-
-<img src="docs/assets/desktop-music.png" alt="TubeHaus desktop Music" width="860">
-
-<img src="docs/assets/desktop-shorts.png" alt="TubeHaus desktop Shorts" width="860">
 
 ## At a glance
 
