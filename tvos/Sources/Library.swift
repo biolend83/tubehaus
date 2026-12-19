@@ -124,15 +124,24 @@ final class Library {
         Server.shared.send("/yt/pos", key: "pos:\(v.id)", ["id": v.id, "t": Int(position), "len": v.lengthSec, "meta": Self.meta(v)])
     }
 
+    /// off the history, and what YouTube suggested beside it out of Home (the scores it gave fade on their own)
     func forget(_ id: String) {
         history.removeAll { $0.video.id == id }
         write("history", history)
+        if taste.related.contains(where: { $0.id == id }) {
+            taste.related.removeAll { $0.id == id }
+            write("taste", taste)
+        }
         Server.shared.send("/yt/hist/del", ["id": id])
     }
 
     func clearHistory() {
         history = []
         write("history", history)
+        if !taste.related.isEmpty {
+            taste.related = []
+            write("taste", taste)
+        }
         Server.shared.send("/yt/hist/del", ["all": true])
     }
 
@@ -290,6 +299,7 @@ final class Library {
         }
         sortSubs()
         let pos = o["pos"] as? [String: [NSNumber]] ?? [:]
+        let had = Set(history.map(\.video.id))
         history = (o["hist"] as? [[String: Any]] ?? []).prefix(500).compactMap { m in
             guard let v = Self.video(m) else { return nil }
             let p = pos[v.id]
@@ -301,6 +311,12 @@ final class Library {
         disliked = o["dislikes"] as? [String] ?? []
         write("subscriptions", subscriptions); write("history", history); write("later", later)
         write("liked", liked); write("disliked", disliked)
+        // what was removed from the history elsewhere stops feeding Home here too (as `forget`)
+        let gone = had.subtracting(history.map(\.video.id))
+        if taste.related.contains(where: { gone.contains($0.id) }) {
+            taste.related.removeAll { gone.contains($0.id) }
+            write("taste", taste)
+        }
     }
 
     /// this TV's library as a TubeHaus export, for the server to merge in when it is connected
