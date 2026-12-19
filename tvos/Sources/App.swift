@@ -130,7 +130,7 @@ struct RootView: View {
 
     var body: some View {
         if !asked {
-            WhoIsWatching { asked = true }
+            WhoIsWatching { People.switchTo($0); asked = true }
         } else {
             main
         }

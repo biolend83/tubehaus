@@ -41,24 +41,28 @@ enum People {
 
     static func name(_ entry: String) -> String {
         if entry.isEmpty {
-            // the first person's name is asked for when someone is added (and easily skipped there), or set in
-            // Settings → Your name; until then their TubeHaus server login (before any "@") says who they are
-            // better than "First person"
+            // the first person's name is set in Settings → Your name; until then their TubeHaus server login
+            // (before any "@") says who they are better than "First person"
             if !list.firstName.isEmpty { return list.firstName }
-            let login = (UserDefaults.standard.string(forKey: "serverUser") ?? "").prefix { $0 != "@" }
-            return login.isEmpty ? "First person" : String(login)
+            return firstLogin.isEmpty ? "First person" : firstLogin
         }
         guard let i = entry.firstIndex(of: ":") else { return entry }
         return String(entry[entry.index(after: i)...])
     }
 
+    /// the first person's TubeHaus server login before any "@"; "" when they have none
+    static var firstLogin: String {
+        String((UserDefaults.standard.string(forKey: "serverUser") ?? "").prefix { $0 != "@" })
+    }
+
     /// everyone, the first person included even before anyone was added
     static var everyone: [String] { list.names.isEmpty ? [""] : list.names }
 
-    static func add(_ name: String, firstName: String?) -> String {
+    /// someone new, with an empty library; the person using the TV keeps their name
+    static func add(_ name: String) -> String {
         var l = list
         let id = "p" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
-        if l.names.isEmpty { l.names = [""]; if let f = firstName { l.firstName = f } }
+        if l.names.isEmpty { l.names = [""] }
         l.names.append("\(id):\(name.replacingOccurrences(of: ":", with: ""))")
         list = l
         return id
@@ -123,11 +127,15 @@ enum People {
     }
 }
 
-/// "Who's watching?": everyone as a big round letter and "Add a person"; OK picks (their PIN first, if they set one)
+/// "Who's watching?": everyone as a big round letter and "Add a person"; OK picks (their PIN first, if they set one).
+/// Asked when the app opens, and from Settings to switch to someone else.
 struct WhoIsWatching: View {
-    let done: () -> Void
+    /// who picked (or was just added); the caller switches to them, once nothing is shown over this
+    let done: (String) -> Void
     @State private var asking: String?
     @State private var adding = false
+    /// picked in a sheet (their PIN given, or just added): told once the sheet has closed
+    @State private var picked: String?
 
     var body: some View {
         VStack(spacing: 64) {
@@ -136,7 +144,7 @@ struct WhoIsWatching: View {
                 ForEach(People.everyone, id: \.self) { e in
                     let id = People.id(e)
                     Tile(letter: String(People.name(e).prefix(1)).uppercased(), name: People.name(e), locked: People.hasPin(id)) {
-                        if People.hasPin(id) && id != People.current { asking = id } else { pick(id) }
+                        if People.hasPin(id) && id != People.current { asking = id } else { done(id) }
                     }
                     .modifier(FocusIf(on: id == People.current))
                 }
@@ -147,22 +155,21 @@ struct WhoIsWatching: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .foregroundStyle(Theme.text)
-        .sheet(item: Binding(get: { asking.map(Asked.init) }, set: { asking = $0?.id })) { a in
+        .sheet(item: Binding(get: { asking.map(Asked.init) }, set: { asking = $0?.id }), onDismiss: told) { a in
             PinEntry(title: "PIN for \(People.name(People.everyone.first { People.id($0) == a.id } ?? ""))") { pin in
                 guard People.pinOK(a.id, pin) else { return false }
+                picked = a.id
                 asking = nil
-                pick(a.id)
                 return true
             }
         }
-        .sheet(isPresented: $adding) {
-            AddPerson { adding = false; done() }
+        .sheet(isPresented: $adding, onDismiss: told) {
+            AddPerson { picked = $0 }
         }
     }
 
-    private func pick(_ id: String) {
-        People.switchTo(id)
-        done()
+    private func told() {
+        if let id = picked { picked = nil; done(id) }
     }
 
     private struct Asked: Identifiable { let id: String }
@@ -239,11 +246,14 @@ struct PinEntry: View {
     }
 }
 
-/// a name for someone new; the first time, a name for the person whose library is here already too
+/// a name for someone new. The person using the TV changes their own in Settings → Your name; only a first
+/// person with no name at all (none set, no server login) is asked for theirs here, in a field of its own
 struct AddPerson: View {
-    let done: () -> Void
+    /// the new person's id, before the sheet closes; the caller switches to them once it has
+    let done: (String) -> Void
     @State private var name = ""
-    @State private var first = People.list.firstName
+    @State private var first = ""
+    private let asksFirst = People.list.names.isEmpty && People.list.firstName.isEmpty && People.firstLogin.isEmpty
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -251,25 +261,115 @@ struct AddPerson: View {
             Text("Add a person").font(Fonts.titleLarge)
             Text("They start with an empty library: their own subscriptions, history and recommendations, and their own TubeHaus server login.")
                 .font(Fonts.bodySmall).foregroundStyle(Theme.sub).frame(maxWidth: 1100, alignment: .leading)
-            if People.list.names.isEmpty {
-                Text("Your name (the library on this TV now)").font(Fonts.bodySmall).foregroundStyle(Theme.sub)
-                TextField("Your name", text: $first).fieldText().font(Fonts.bodyLarge).frame(width: 800)
-            }
             Text("Their name").font(Fonts.bodySmall).foregroundStyle(Theme.sub)
             TextField("Name", text: $name).fieldText(first: true).font(Fonts.bodyLarge).frame(width: 800)
+            if asksFirst {
+                Text("Your name, for the library on this TV now (optional: “First person” until you set it)")
+                    .font(Fonts.bodySmall).foregroundStyle(Theme.sub)
+                TextField("Your name", text: $first).fieldText().font(Fonts.bodyLarge).frame(width: 800)
+            }
             HStack(spacing: 24) {
                 FilledButton("Add", enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
                     let n = String(name.trimmingCharacters(in: .whitespaces).prefix(30))
-                    let id = People.add(n, firstName: People.list.names.isEmpty ? first.trimmingCharacters(in: .whitespaces) : nil)
-                    People.switchTo(id)
+                    if asksFirst { People.rename("", first) }       // nothing when it's left empty
+                    let id = People.add(n)
+                    done(id)
                     dismiss()
-                    done()
                 }
                 TextButton("Cancel") { dismiss() }
             }
         }
         .padding(80)
     }
+}
+
+/// someone else leaves this TV: everyone but the person using it as in "Who's watching?", OK on one asks their
+/// PIN if they set one, then "Remove <name>?". Back (upper left) or Menu goes back to Settings; so does removing
+/// the last of them
+struct RemovePerson: View {
+    /// whose PIN is asked
+    @State private var unlocking: String?
+    /// their PIN was right: asked "Remove <name>?" once the PIN sheet has closed
+    @State private var unlocked: String?
+    /// whose "Remove <name>?" is shown
+    @State private var confirming: String?
+    @FocusState private var focused: String?
+    @Environment(\.dismiss) private var dismiss
+
+    /// everyone but the person using the TV
+    private var others: [String] { People.everyone.map(People.id).filter { $0 != People.current } }
+
+    var body: some View {
+        VStack(spacing: 64) {
+            Text("Remove someone").font(.system(size: 64, weight: .semibold))
+            HStack(spacing: 56) {
+                ForEach(others, id: \.self) { id in
+                    let name = Self.name(id)
+                    WhoIsWatching.Tile(letter: String(name.prefix(1)).uppercased(), name: name, locked: People.hasPin(id)) {
+                        if People.hasPin(id) { unlocking = id } else { confirming = id }
+                    }
+                    .focused($focused, equals: id)
+                }
+            }
+            .focusSection()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            // Back in the upper left as well as Menu; the whole top row is its focus section, so Up from any tile
+            // reaches it
+            HStack {
+                IconButton(icon: "chevron.left", size: 56) { dismiss() }
+                    .accessibilityLabel("Back")
+                Spacer()
+            }
+            .padding(.horizontal, 64).padding(.top, 48)
+            .focusSection()
+        }
+        .background(Theme.bg)
+        .foregroundStyle(Theme.text)
+        .defaultFocus($focused, others.first)
+        .sheet(item: Binding(get: { unlocking.map(Asked.init) }, set: { unlocking = $0?.id }), onDismiss: {
+            if let id = unlocked { unlocked = nil; confirming = id }
+        }) { a in
+            PinEntry(title: "PIN for \(Self.name(a.id)), to remove them") { pin in
+                guard People.pinOK(a.id, pin) else { return false }
+                unlocked = a.id
+                unlocking = nil
+                return true
+            }
+        }
+        .confirmationDialog(confirming.map { "Remove \(Self.name($0))?" } ?? "",
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible, presenting: confirming) { id in
+            Button("Remove \(Self.name(id))", role: .destructive) { remove(id) }
+        } message: { id in
+            // the first person's library is the TV's own, kept with its settings: it isn't deleted (People.remove)
+            Text(id.isEmpty
+                 ? "They're taken off “Who's watching?”. Their library stays on this TV: "
+                   + "it's the one the TV had before anyone was added."
+                 : "Their subscriptions, history, recommendations and TubeHaus server login on this TV are deleted. "
+                   + "What's on a TubeHaus server stays there.")
+        }
+    }
+
+    private static func name(_ id: String) -> String {
+        People.name(People.everyone.first { People.id($0) == id } ?? "")
+    }
+
+    /// the remote goes to the tile that took their place (or the one before, when theirs was last), once the
+    /// dialog has closed and given it back; with no one left to remove, back to Settings
+    private func remove(_ id: String) {
+        let was = others
+        People.remove(id)
+        let now = others
+        let next = was.firstIndex(of: id).flatMap { $0 < now.count ? now[$0] : now.last } ?? now.first
+        Task {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            if let next { focused = next } else { dismiss() }
+        }
+    }
+
+    private struct Asked: Identifiable { let id: String }
 }
 
 /// a new name for the person using the TV
