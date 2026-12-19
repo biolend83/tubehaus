@@ -37,6 +37,15 @@
       },
       "versions": [
         {
+          "version": "3.0.0",
+          "buildVersion": "68",
+          "date": "2026-12-19T12:59:51+00:00",
+          "localizedDescription": "3.0.0: a new look, simple mode, smart downloads, live chat, music in videos, and many fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-ipad.ipa",
+          "size": 26345643,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.9.0",
           "buildVersion": "66",
           "date": "2026-12-12T06:45:16+00:00",
@@ -392,11 +401,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "2.9.0",
-      "versionDate": "2026-12-12T06:45:16+00:00",
-      "versionDescription": "2.9.0: moments from comments, chapters from a comment, Fit my time, Italian, Windows full screen fixes, and many fixes.",
-      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v2.9.0/TubeHaus-2.9.0-ipad.ipa",
-      "size": 25493265
+      "version": "3.0.0",
+      "versionDate": "2026-12-19T12:59:51+00:00",
+      "versionDescription": "3.0.0: a new look, simple mode, smart downloads, live chat, music in videos, and many fixes.",
+      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-ipad.ipa",
+      "size": 26345643
     }
   ],
   "news": [],
