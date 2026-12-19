@@ -89,7 +89,7 @@ struct HomeView: View {
         if discover {
             got = await Recommender.shared.discover(40)
         } else {
-            if !library.subscriptions.isEmpty { await SubFeed.shared.load(force: refresh) }
+            if !library.subscriptions.isEmpty { await SubFeed.shared.load(force: refresh, live: false) }
             got = await Recommender.shared.home(40)
         }
         items = got
@@ -349,7 +349,9 @@ struct SubscriptionsView: View {
                 ItemGrid(items: shownVideos.map(Item.video), more: { shown += 40 }, focusFirst: true) {
                     header
                     if shownVideos.isEmpty {
-                        Status(error: feed.loading ? nil : (find.isEmpty ? "Nothing new from your channels" : "Nothing matches “\(find)”")) {
+                        // still reading (the uploads, or what is live): no "nothing" yet
+                        let busy = feed.loading || feed.liveLoading
+                        Status(error: busy ? nil : (find.isEmpty ? "Nothing new from your channels" : "Nothing matches “\(find)”")) {
                             Task { await feed.load(force: true) }
                         }
                         .frame(height: 500)
@@ -372,11 +374,16 @@ struct SubscriptionsView: View {
         return Array(all.prefix(shown))
     }
 
-    /// the channels row (#568): newest upload first, a dot on a channel with something from the last 7 days not
-    /// watched yet; channels the feed has nothing from stay in their order at the end
+    /// the channels row (#568): newest upload first (a stream live now counts from when it was first seen live, as
+    /// on Android TV), a dot on a channel with an upload from the last 7 days not watched yet (not for a stream: its
+    /// date is only when this app first saw it live, which a restart sets again); channels the feed has nothing from
+    /// stay in their order at the end
     private var orderedChannels: [(c: Channel, fresh: Bool)] {
-        var latest: [String: Video] = [:]
+        var latest: [String: Video] = [:], upload: [String: Video] = [:]
         for v in feed.videos where v.publishedAt > (latest[v.channelId]?.publishedAt ?? -1) { latest[v.channelId] = v }
+        for v in feed.videos where !v.live && v.publishedAt > (upload[v.channelId]?.publishedAt ?? -1) {
+            upload[v.channelId] = v
+        }
         let now = Int(Date().timeIntervalSince1970)
         let seen = Set(library.history.map { $0.video.id })
         let subs = library.subscriptions
@@ -384,7 +391,7 @@ struct SubscriptionsView: View {
             .sorted { (latest[$0.id]?.publishedAt ?? 0) > (latest[$1.id]?.publishedAt ?? 0) }
         let rest = subs.filter { latest[$0.id] == nil }
         return (known + rest).map { c in
-            guard let v = latest[c.id] else { return (c, false) }
+            guard let v = upload[c.id] else { return (c, false) }
             return (c, v.publishedAt > 0 && now - v.publishedAt < 7 * 86400 && !seen.contains(v.id))
         }
     }

@@ -241,6 +241,7 @@ struct PlaylistPage {
 /// The engine's operations, typed.
 enum YT {
     static let videosTab = "EgZ2aWRlb3PyBgQKAjoA"
+    static let liveTab = "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"
     /// the search filters, as YouTube writes them
     enum Filter: String, CaseIterable {
         case all = "", videos = "EgIQAQ%3D%3D", channels = "EgIQAg%3D%3D", playlists = "EgIQAw%3D%3D"
@@ -332,7 +333,7 @@ enum YT {
 
     static let channelTabs = [
         ChannelTab(name: "Videos", params: videosTab), ChannelTab(name: "Shorts", params: "EgZzaG9ydHPyBgUKA5oBAA%3D%3D"),
-        ChannelTab(name: "Live", params: "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"), ChannelTab(name: "Playlists", params: "EglwbGF5bGlzdHPyBgQKAkIA"),
+        ChannelTab(name: "Live", params: liveTab), ChannelTab(name: "Playlists", params: "EglwbGF5bGlzdHPyBgQKAkIA"),
     ]
 
     static func channel(_ id: String, tab: String = videosTab) async throws -> ChannelPage {

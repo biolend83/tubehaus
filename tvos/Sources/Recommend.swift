@@ -81,11 +81,14 @@ struct Taste: Codable {
     }
 }
 
-/// New uploads of every subscription, from their RSS feeds; kept for a quarter of an hour.
+/// New uploads of every subscription, from their RSS feeds; kept for a quarter of an hour. What is live now goes on
+/// top, from the channels' Live tabs (as the Android app does, #237).
 @MainActor
 @Observable
 final class SubFeed {
     static let shared = SubFeed()
+    private static let liveAskMax = 20
+    private static let livePerChannel = 3
 
     private(set) var videos: [Video] = []
     private(set) var loading = false
@@ -98,12 +101,36 @@ final class SubFeed {
     func reset() {
         run += 1
         videos = []
+        uploads = []
         loading = false
     }
 
-    /// the newest uploads, newest first (Shorts left out when they're hidden)
-    func load(force: Bool = false) async {
-        guard !loading else { return }
+    /// the uploads as last read, newest first, without what is live
+    private var uploads: [Video] = []
+
+    /// a channel's Live tab when it was last read: whether it streamed lately, what is live (`seen`: when each
+    /// stream was first seen live, epoch seconds)
+    private struct LiveNow {
+        var at: Date
+        var recent: Bool
+        var live: [Video]
+        var seen: [String: Int]
+    }
+    private var live: [String: LiveNow] = [:]
+    /// when each channel's Live tab was last asked for and answered (or failed): the order the due ones get their turn
+    private var liveTried: [String: Date] = [:]
+    /// asking what is live (after the uploads)
+    private(set) var liveLoading = false
+
+    /// what is live now on top, then the newest uploads, newest first (Shorts left out when they're hidden). The
+    /// uploads show as soon as they're read; `live` then asks what is live and shows it on top. Home leaves it out.
+    func load(force: Bool = false, live withLive: Bool = true) async {
+        let mine = run
+        if !loading { await loadUploads(force: force) }
+        if withLive, run == mine { await loadLive() }
+    }
+
+    private func loadUploads(force: Bool) async {
         let mine = run
         loading = true
         defer { if run == mine { loading = false } }
@@ -123,11 +150,147 @@ final class SubFeed {
         guard run == mine else { return }
         let keep = Set(subs)
         cache = cache.filter { keep.contains($0.key) }
-        videos = cache.values.flatMap { $0.videos }
+        uploads = cache.values.flatMap { $0.videos }
             .filter { !($0.short && Settings.hideShorts) }
             .sorted { $0.publishedAt > $1.publishedAt }
         // cards still without a length ask again: a video newer than its channel's last answer can have one now
         if !todo.isEmpty { Lengths.shared.feedRead() }
+        publish()
+    }
+
+    /// the feed as shown: what is live (of the channels still subscribed) on top of the uploads
+    private func publish() {
+        let subs = Library.shared.subscriptions.map(\.id)
+        let keep = Set(subs)
+        live = live.filter { keep.contains($0.key) }
+        liveTried = liveTried.filter { keep.contains($0.key) }
+        videos = withLive(uploads, subs)
+    }
+
+    // RSS lists a channel's 15 newest uploads, so a stream that began hours or days ago (a 24/7 radio, a news
+    // channel's live desk) isn't in it, and one that is shows as a plain upload. The channel's Live tab says what is
+    // live right now: read on each load for channels that streamed lately, once a day for the others, at most
+    // liveAskMax a load, the ones whose last read was longest ago first. A TubeHaus server reads them already: its
+    // feed says.
+
+    private func loadLive() async {
+        guard !liveLoading else { return }
+        liveLoading = true
+        defer { liveLoading = false }
+        let fromServer = Server.shared.connected ? (try? await Server.shared.liveNow()) ?? nil : nil
+        if let streams = fromServer {
+            serverLive(streams)
+        } else {
+            guard !Task.isCancelled else { return }
+            await lives(Library.shared.subscriptions.map(\.id))
+        }
+        publish()
+    }
+
+    /// what the server's feed has live, instead of the channels' Live tabs (it reads them, and knows since when)
+    private func serverLive(_ streams: [Video]) {
+        let now = Date()
+        var next: [String: LiveNow] = [:]
+        for v in streams where !v.channelId.isEmpty {
+            var s = next[v.channelId] ?? LiveNow(at: now, recent: true, live: [], seen: [:])
+            if s.seen[v.id] != nil { continue }
+            s.seen[v.id] = v.publishedAt
+            if s.live.count < Self.livePerChannel { s.live.append(v) }
+            next[v.channelId] = s
+        }
+        // the others have no state: read at once should the server go
+        live = next
+    }
+
+    private func liveDue(_ c: String, _ now: Date) -> Bool {
+        guard let s = live[c] else { return true }
+        return now.timeIntervalSince(s.at) > (s.recent || !s.live.isEmpty ? 840 : 86400)
+    }
+
+    private func lives(_ subs: [String]) async {
+        let now = Date()
+        let due = subs.filter { liveDue($0, now) }
+            .sorted { (liveTried[$0] ?? .distantPast) < (liveTried[$1] ?? .distantPast) }
+            .prefix(Self.liveAskMax)
+        // two at a time (few connections to YouTube at once); one that fails keeps what it had. A read cut short
+        // (the page left) doesn't count as tried, nor do the ones not started.
+        await withTaskGroup(of: (String, ChannelPage?, Bool).self) { g in
+            func ask(_ c: String) {
+                g.addTask {
+                    do { return (c, try await YT.channel(c, tab: YT.liveTab), false) } catch {
+                        return (c, nil, error is CancellationError || Task.isCancelled)
+                    }
+                }
+            }
+            var it = due.makeIterator()
+            for _ in 0..<2 { if let c = it.next() { ask(c) } }
+            for await (c, page, cut) in g {
+                if !cut { liveTried[c] = Date() }
+                if let page { readLive(c, page) }
+                if !Task.isCancelled, let c = it.next() { ask(c) }
+            }
+        }
+    }
+
+    private func readLive(_ c: String, _ page: ChannelPage) {
+        let t = Int(Date().timeIntervalSince1970)
+        // only its own: should YouTube answer with another tab (a channel without a Live one), its shelves can hold
+        // other channels' videos
+        let vs = page.videos.items.compactMap(\.video).filter { $0.channelId.isEmpty || $0.channelId == c }
+        let old = live[c]?.seen ?? [:]
+        let on = vs.filter(\.live).sorted { $0.views > $1.views }
+        // a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each load
+        var seen: [String: Int] = [:]
+        for v in on { seen[v.id] = old[v.id] ?? t }
+        let recent = !on.isEmpty || vs.contains { (Self.age($0.publishedText) ?? .max) < 30 * 86400 }
+        let shown = on.prefix(Self.livePerChannel).map { v -> Video in
+            var v = v
+            v.channelId = c
+            if v.author.isEmpty { v.author = page.name }
+            v.publishedAt = seen[v.id] ?? t
+            v.live = true
+            return v
+        }
+        live[c] = LiveNow(at: Date(), recent: recent, live: shown, seen: seen)
+    }
+
+    /// the feed with what is live now on top, the channel whose stream went live last first; an upload the feed
+    /// already lists is moved up instead of shown twice, or marked live where it is;
+    /// past 30 minutes without a read (they fail, or YouTube walls them), a channel's streams aren't taken as live
+    private func withLive(_ items: [Video], _ subs: [String]) -> [Video] {
+        let now = Date()
+        let states = subs.compactMap { live[$0] }.filter { now.timeIntervalSince($0.at) < 1800 }
+        var ids = Set<String>()
+        let top = states.filter { !$0.live.isEmpty }
+            .sorted { ($0.seen.values.max() ?? 0) > ($1.seen.values.max() ?? 0) }
+            .flatMap(\.live)
+            .filter { ids.insert($0.id).inserted }
+        let on = Set(states.flatMap { $0.seen.keys })
+        return top + items.filter { !ids.contains($0.id) }.map { v in
+            var v = v
+            if on.contains(v.id) { v.live = true }
+            return v
+        }
+    }
+
+    private static let agoText = #/(?i)(\d+)\s*(second|sec|minute|min|hour|hr|day|week|wk|month|mo|year|yr|초|분|시간|일|주|개월|달|년)/#
+
+    /// how long ago "3 days ago" / "3일 전" was, in seconds; nil when it can't be read rather than a wrong age: in
+    /// languages other than English and Korean (whose short spellings would misread others), and for a premiere's
+    /// date and time
+    private static func age(_ text: String) -> Int? {
+        let hl = Settings.hl
+        guard hl == "en" || hl == "ko", text.firstMatch(of: #/\d[:h]\d\d/#) == nil,
+              let m = text.firstMatch(of: agoText), let n = Int(m.1) else { return nil }
+        switch m.2.lowercased() {
+        case "second", "sec", "초": return n
+        case "minute", "min", "분": return n * 60
+        case "hour", "hr", "시간": return n * 3600
+        case "day", "일": return n * 86400
+        case "week", "wk", "주": return n * 7 * 86400
+        case "month", "mo", "개월", "달": return n * 30 * 86400
+        default: return n * 365 * 86400
+        }
     }
 }
 
@@ -172,9 +335,11 @@ final class Recommender {
         for r in t.related { cands += r.videos.map { Cand(v: $0, src: "rel") } }
         // subscriptions: the last two weeks
         if !lib.subscriptions.isEmpty {
-            if SubFeed.shared.videos.isEmpty { await SubFeed.shared.load() }
+            if SubFeed.shared.videos.isEmpty { await SubFeed.shared.load(live: false) }
             let since = Int(Date().timeIntervalSince1970) - 14 * 86400
-            cands += SubFeed.shared.videos.filter { !$0.short && $0.publishedAt > since }.map { Cand(v: $0, src: "sub") }
+            // uploads only: what is live is on top of Subscriptions
+            cands += SubFeed.shared.videos.filter { !$0.short && !$0.live && $0.publishedAt > since }
+                .map { Cand(v: $0, src: "sub") }
         }
         // the words you like, and channels you like but aren't subscribed to
         let likedKw = t.kw.filter { $0.value > 0.5 }.sorted { $0.value > $1.value }.prefix(5).map { $0.key }
@@ -216,7 +381,7 @@ final class Recommender {
         let t = lib.taste
         var lists: [[Video]] = []
         if !lib.subscriptions.isEmpty {
-            if SubFeed.shared.videos.isEmpty { await SubFeed.shared.load() }
+            if SubFeed.shared.videos.isEmpty { await SubFeed.shared.load(live: false) }
             lists.append(SubFeed.shared.videos.filter(Recommender.isShort).shuffled())
         }
         let likedCh = t.ch.filter { $0.value > 0.5 && !lib.isSubscribed($0.key) }.sorted { $0.value > $1.value }.prefix(6).map { $0.key }
