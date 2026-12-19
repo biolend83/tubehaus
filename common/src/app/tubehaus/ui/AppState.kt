@@ -422,14 +422,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
                 w.stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
                 if (w.stack.isEmpty()) w.stack.add(homeRoot)
             }
-            sync.refreshSoon()
+            sync.syncNow()
             toast(tr("Something went wrong"))
             return false
         }
         sync.personChanged()
         forgetHome(); forgetTvHome(); forgetMusicSearch(); forgetTalks()
         for (w in windows) w.startOver()
-        sync.refreshSoon()
+        sync.syncNow()
         return true
     }
 
