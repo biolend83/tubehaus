@@ -96,7 +96,7 @@ private fun rowsOf(lines: List<Lyrics.Line>): List<Row> {
 @Composable
 fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit, footer: String, modifier: Modifier = Modifier, at: Int = 45, flat: Color? = null) {
     val rows = remember(lines) { rowsOf(lines) }
-    val active by remember(rows) { derivedStateOf { rows.indexOfLast { it.ms <= now() + LEAD_MS }.coerceAtLeast(0) } }
+    val active by remember(rows, now) { derivedStateOf { rows.indexOfLast { it.ms <= now() + LEAD_MS }.coerceAtLeast(0) } }
     // each row's own view of where the list is: they all head for the same place, at different moments
     val scroll = remember(rows) { List(rows.size + 1) { Animatable(0f) } }
     val tops = remember(rows) { FloatArray(rows.size + 1) }
