@@ -26,7 +26,9 @@ final class Server {
     var connected: Bool { !base.isEmpty }
 
     @ObservationIgnored private var store: UserDefaults { Library.shared.defaults }
-    @ObservationIgnored private var flushing = false
+    /// whose changes are being sent: one flush per person, so a hanging server of the last person doesn't hold up
+    /// the next one's, and coming back to someone never sends their first change twice
+    @ObservationIgnored private var flushing: Set<String> = []
     /// counts reloads: an answer to a request made before the last one was for another person (or server)
     @ObservationIgnored private var run = 0
 
@@ -153,6 +155,7 @@ final class Server {
     func connect(_ address: String, user u: String, pass p: String) async -> String? {
         guard let b = Self.normalize(address) else { return "address" }
         let auth = u.isEmpty ? nil : "Basic " + Data("\(u):\(p)".utf8).base64EncodedString()
+        let mine = run
         do {
             let d = try await request("/api/p/health", base: b, auth: auth)
             guard let h = try JSONSerialization.jsonObject(with: d) as? [String: Any], h["ok"] as? Bool == true else { return "notTubeHaus" }
@@ -164,9 +167,14 @@ final class Server {
         } catch {
             return "network"
         }
+        // someone else uses the TV now (the sheet was left and the person switched while the server answered):
+        // this login was entered for the last person, and is saved for no one
+        guard run == mine, !Task.isCancelled else { return "network" }
         store.set(b, forKey: "server"); store.set(u, forKey: "serverUser"); store.set(p, forKey: "serverPass")
         reload()
+        let now = run
         await pushAll()
+        guard run == now else { return nil }
         await pull()
         return problem
     }
@@ -238,11 +246,12 @@ final class Server {
 
     /// the changes waiting, one at a time (never two flushes at once, so none is sent twice)
     func flush() async {
-        guard connected, !flushing else { return }
-        flushing = true
+        let who = People.current
+        guard connected, !flushing.contains(who) else { return }
+        flushing.insert(who)
         let mine = run
         await flush(store, mine)
-        flushing = false
+        flushing.remove(who)
         // the person (or the server) changed on the way: the changes waiting now are theirs, and go next
         if run != mine { await flush() }
     }
@@ -444,6 +453,7 @@ struct ConnectServer: View {
     @State private var pass = ""
     @State private var busy = false
     @State private var problem: String?
+    @State private var attempt: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -460,7 +470,7 @@ struct ConnectServer: View {
             HStack(spacing: 24) {
                 FilledButton(busy ? "Connecting…" : "Connect", enabled: !busy && !address.isEmpty) {
                     busy = true; problem = nil
-                    Task {
+                    attempt = Task {
                         let r = await Server.shared.connect(address, user: user, pass: pass)
                         busy = false
                         if let r { problem = r } else { dismiss() }
@@ -470,5 +480,7 @@ struct ConnectServer: View {
             }
         }
         .padding(80)
+        // Cancel or Menu ends the attempt too, rather than leaving it to finish (and sign in) after the sheet is gone
+        .onDisappear { attempt?.cancel() }
     }
 }
