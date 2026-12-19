@@ -298,7 +298,7 @@ export function card(v, kind = "grid", extra = "") {
   const th = `<a href="${href}" data-nav class="th"><img loading="lazy" src="${thumb(v.id)}" alt="">${badge(v)}</a>`;
   if (kind === "short") {
     return `<div class="card short" data-vid="${esc(v.id)}"><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
-      <div class="meta"><a href="/shorts/${esc(v.id)}" data-nav class="t" dir="auto">${esc(v.title)}</a><div class="s">${v.views != null ? fmtViews(v.views) : ""}</div></div>${more}</div>`;
+      <div class="meta"><a href="/shorts/${esc(v.id)}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a><div class="s">${v.views != null ? fmtViews(v.views) : ""}</div></div>${more}</div>`;
   }
   if (kind === "grid") {
     const av = chAvatar(v);
