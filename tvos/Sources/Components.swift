@@ -160,6 +160,11 @@ enum Images {
         }
     }
 
+    /// whether a picture not in memory yet stays on screen long enough to be worth fetching: held down, the remote
+    /// sweeps cards past faster than this, and their pictures (downloads and decodes) would only hold up the ones
+    /// where it stops. Leaving the screen cancels the view's task, and with it the wait.
+    static func stays() async -> Bool { (try? await Task.sleep(for: .milliseconds(300))) != nil }
+
     static func cached(_ urls: [URL]) -> UIImage? {
         for u in urls { if let i = cache.object(forKey: u as NSURL) { return i } }
         return nil
@@ -228,7 +233,7 @@ struct Picture: View {
             .task(id: urls) {
                 if let i = Images.cached(urls) { image = i; return }
                 image = nil      // another video's picture (the next one in Up next)
-                guard !urls.isEmpty else { return }
+                guard !urls.isEmpty, await Images.stays() else { return }
                 let i = await Images.load(urls, maxPixels: maxPixels, minWidth: minWidth)
                 if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { image = i } }
             }
@@ -270,6 +275,7 @@ struct Avatar: View {
             if let i = Images.cached([url]) { image = i; failed = false; return }
             image = nil
             failed = Images.isMissing(url)
+            guard await Images.stays() else { return }
             let i = await Images.load([url], maxPixels: 300, minWidth: 1)
             if Task.isCancelled { return }
             withAnimation(.easeOut(duration: 0.15)) { image = i; failed = i == nil }
