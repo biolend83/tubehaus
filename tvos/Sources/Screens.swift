@@ -139,12 +139,19 @@ struct TopicPicker: View {
                     }
                 }
                 .focusSection()
+                // each button a section as wide as the topics above it, so Down from any topic comes to Continue
+                // first: by itself the remote goes to what is straight below, and below most topics that's only
+                // the wider Import button
                 FilledButton("Continue", enabled: !picked.isEmpty) {
                     Library.shared.pickTopics(picked)
                     finish()
                 }
+                .frame(maxWidth: .infinity)
+                .focusSection()
                 .padding(.top, 48)
                 TextButton("Import subscriptions from another app") { Nav.shared.push(.importSubs) }
+                    .frame(maxWidth: .infinity)
+                    .focusSection()
                     .padding(.top, 16)
             }
             .frame(maxWidth: 1280)
