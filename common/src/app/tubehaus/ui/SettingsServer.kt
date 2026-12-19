@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -168,13 +169,7 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
                             if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
                         }
                     }) { Text(tr("Sign in with the browser")) }
-                } else {
-                    Text(tr("Sign in on the page that opened and press Allow. On a TV, open this on your phone:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(b.first, style = MaterialTheme.typography.bodySmall, color = Blue, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    Text(tr("Code") + ": " + b.second, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-                }
+                } else BrowserWait(app, b.first, b.second)
                 error?.let { Text(serverProblem(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             }
         },
@@ -189,6 +184,25 @@ internal fun ServerDialog(app: AppState, close: () -> Unit) {
         },
         dismissButton = { TextButton(enabled = !busy || browser != null, onClick = { job?.cancel(); close() }) { Text(tr("Cancel")) } },
     )
+}
+
+/** while the browser sign-in waits: the page to open and the code the page may ask for */
+@Composable
+internal fun BrowserWait(app: AppState, url: String, code: String) {
+    Text(tr("Sign in on the page that opened and press Allow. On a TV, open this on your phone:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Text(url, style = MaterialTheme.typography.bodySmall, color = Blue, modifier = Modifier.padding(top = 4.dp))
+    }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp)) {
+        Text(tr("Code") + ": " + code, style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.CenterVertically))
+        // the page often asks for the code to be typed (#619); only the code itself: its box takes nine
+        // characters, so "Code: " pasted along would cut it short. A TV has nothing to paste it into
+        if (!app.platform.tv) TextButton(onClick = {
+            clip.setText(androidx.compose.ui.text.AnnotatedString(code))
+            app.toast(tr("Copied"))
+        }) { Text(tr("Copy code")) }
+    }
 }
 
 /**
