@@ -320,7 +320,7 @@ object Music {
         // "IU • Palette • 3:38" on an artist's top songs; just the artists on an album's (or nothing)
         val artistRuns = by.filter { it.at("navigationEndpoint.browseEndpoint.browseId").str?.startsWith("UC") == true }
         val artist = artistRuns.joinToString(", ") { it.at("text").str ?: "" }.ifEmpty {
-            by.firstOrNull()?.at("text").str?.takeIf { it.isNotBlank() && ":" !in it } ?: ""
+            by.firstOrNull()?.at("text").str?.takeIf { it.isNotBlank() && !isLength(it) } ?: ""
         }
         val len = r.at("fixedColumns").arr.firstNotNullOfOrNull { it.at("musicResponsiveListItemFixedColumnRenderer.text").text }
         return Song(

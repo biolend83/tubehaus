@@ -129,9 +129,17 @@ fun countOf(s: String?): Long {
     return if (mult == 1.0) n.toLong() else kotlin.math.round(n * mult).toLong()
 }
 
-/** "1:02:03" -> 3723 */
+/** a length as YouTube writes it: "4:05", "1:02:03", and in Indonesian "4.05", "1.02.03" */
+private val LENGTH = Regex("""\d{1,3}(:\d{2}){1,2}|\d{1,3}(\.\d{2}){1,2}""")
+
+/** whether [s] is a length ("4:05", "1.02.03"), not another badge ("New", "4K") or a name */
+fun isLength(s: String): Boolean = LENGTH.matches(s.trim())
+
+/** "1:02:03" -> 3723; "1.02.03" too, the way YouTube writes lengths in Indonesian */
 fun secondsOf(s: String?): Int {
     if (s.isNullOrBlank()) return 0
-    val parts = s.trim().split(':').map { it.trim().toIntOrNull() ?: return 0 }
+    val t = s.trim()
+    val sep = if (':' !in t && isLength(t)) '.' else ':'
+    val parts = t.split(sep).map { it.trim().toIntOrNull() ?: return 0 }
     return parts.fold(0) { acc, p -> acc * 60 + p }
 }
