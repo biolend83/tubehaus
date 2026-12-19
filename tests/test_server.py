@@ -6077,6 +6077,7 @@ class HouseholdAccounts(unittest.TestCase):
         # a malformed moment is refused, not a dropped connection
         self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "seek", "to": "abc"}})[0], 400)
         self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "seek", "d": "abc"}})[0], 400)
+        self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "play", "id": "dQw4w9WgXcQ", "t": "abc"}})[0], 400)
         # the screen renewing its poll keeps the state it reported
         self.as_user("hh_state_tv")
         ts.cast_wait({"id": "tv-state-room", "name": "TV", "tv": "1", "open": "1", "remote": "1"})
@@ -6084,6 +6085,24 @@ class HouseholdAccounts(unittest.TestCase):
         self.assertEqual(ts.screen_state_get({"id": "tv-state-room"})[1]["now"]["v"], "dQw4w9WgXcQ")
         self.as_user(None)
         self.assertEqual(ts.screen_state_get({"id": "tv-state-room"})[0], 404)
+
+    def test_party_join_evicts_stale_members(self):
+        code, room = ts.party_create({"v": "dQw4w9WgXcQ", "name": "Host"})
+        self.assertEqual(code, 200)
+        rc = room["code"]
+        try:
+            old = time.time() - 120
+            with ts.party_cond:
+                for i in range(19):
+                    ts.parties[rc]["members"][f"stale{i:011d}"] = {"name": f"Gone{i}", "seen": old}
+            code, joined = ts.party_join({"code": rc, "name": "Newcomer"})
+            self.assertEqual(code, 200)
+            self.assertIn("Newcomer", joined["members"])
+            self.assertIn("Host", joined["members"])
+            self.assertEqual(len(joined["members"]), 2)
+        finally:
+            with ts.party_cond:
+                ts.parties.pop(rc, None)
 
     def test_library_calls_need_a_sign_in(self):
         class F:
