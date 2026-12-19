@@ -511,7 +511,8 @@ struct SmallCard: View {
     var body: some View {
         Button { Nav.shared.open(video) } label: {
             VStack(alignment: .leading, spacing: 12) {
-                Thumb(urls: video.cardPictures, badge: video.badge, progress: library.progress(video.id), radius: 16)
+                Thumb(urls: video.cardPictures, badge: Lengths.shared.badge(video),
+                      progress: library.progress(video.id), radius: 16)
                 Text(video.title).font(Fonts.bodySmall).foregroundStyle(Theme.text).lineLimit(2)
                     .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
                     .padding(.horizontal, 8).padding(.bottom, 8)
@@ -520,6 +521,7 @@ struct SmallCard: View {
         }
         .buttonStyle(CardFocus(radius: 16))
         .videoMenu(video, history: true)
+        .wantsLength(video)
     }
 }
 

@@ -546,7 +546,8 @@ struct VideoCard: View {
     var body: some View {
         Button { Nav.shared.open(video) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Thumb(urls: video.cardPictures, badge: video.badge, progress: library.progress(video.id))
+                Thumb(urls: video.cardPictures, badge: Lengths.shared.badge(video),
+                      progress: library.progress(video.id))
                 HStack(alignment: .top, spacing: 24) {
                     // a channel's own page leaves its name off its videos; an empty circle would stand in for nothing
                     let avatar = video.avatarURL ?? library.avatar(of: video.channelId)
@@ -566,6 +567,7 @@ struct VideoCard: View {
         }
         .buttonStyle(CardFocus(radius: 24))
         .videoMenu(video, history: library.progress(video.id) != nil)
+        .wantsLength(video)
     }
 }
 
@@ -581,7 +583,8 @@ struct VideoRow: View {
     var body: some View {
         Button { if let action { action() } else { Nav.shared.open(video) } } label: {
             HStack(alignment: .top, spacing: 24) {
-                Thumb(urls: video.cardPictures, badge: video.badge, progress: library.progress(video.id), radius: 16)
+                Thumb(urls: video.cardPictures, badge: Lengths.shared.badge(video),
+                      progress: library.progress(video.id), radius: 16)
                     .frame(width: thumb)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(video.title).font(Fonts.titleSmall).foregroundStyle(Theme.text).lineLimit(2)
@@ -598,6 +601,7 @@ struct VideoRow: View {
         }
         .buttonStyle(CardFocus(radius: 20, scale: 1.02))
         .videoMenu(video, history: history)
+        .wantsLength(video)
     }
 
     private var rest: String {
