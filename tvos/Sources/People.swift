@@ -15,9 +15,20 @@ enum People {
         var pins: [String: String] = [:]
     }
 
+    /// kept in UserDefaults, and here so SwiftUI sees it change: what shows a name or a PIN (Settings,
+    /// "Who's watching?") is drawn again as soon as someone is added, renamed, removed or switched to
+    @Observable
+    fileprivate final class Store {
+        var list = UserDefaults.standard.data(forKey: "people").flatMap { try? JSONDecoder().decode(List.self, from: $0) } ?? List()
+    }
+    private static let store = Store()
+
     static var list: List {
-        get { UserDefaults.standard.data(forKey: "people").flatMap { try? JSONDecoder().decode(List.self, from: $0) } ?? List() }
-        set { if let d = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(d, forKey: "people") } }
+        get { store.list }
+        set {
+            if let d = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(d, forKey: "people") }
+            store.list = newValue
+        }
     }
 
     static var current: String { list.current }
@@ -115,7 +126,6 @@ enum People {
 /// "Who's watching?": everyone as a big round letter and "Add a person"; OK picks (their PIN first, if they set one)
 struct WhoIsWatching: View {
     let done: () -> Void
-    @State private var people = People.list
     @State private var asking: String?
     @State private var adding = false
 
@@ -128,7 +138,7 @@ struct WhoIsWatching: View {
                     Tile(letter: String(People.name(e).prefix(1)).uppercased(), name: People.name(e), locked: People.hasPin(id)) {
                         if People.hasPin(id) && id != People.current { asking = id } else { pick(id) }
                     }
-                    .modifier(FocusIf(on: id == people.current))
+                    .modifier(FocusIf(on: id == People.current))
                 }
                 Tile(letter: "+", name: "Add a person", locked: false) { adding = true }
             }
@@ -146,7 +156,7 @@ struct WhoIsWatching: View {
             }
         }
         .sheet(isPresented: $adding) {
-            AddPerson { adding = false; people = People.list; done() }
+            AddPerson { adding = false; done() }
         }
     }
 
