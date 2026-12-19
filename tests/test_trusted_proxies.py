@@ -99,16 +99,16 @@ class FliskManifestsMatchCompose(unittest.TestCase):
 
 
 def readme_proxy_part():
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs/reverse-proxy.md").read_text(encoding="utf-8")
     start = text.index("**Tell TubeHaus's Caddy to trust your proxy**")
     return text[start:text.index("\n### ", start)]
 
 
 class Documented(unittest.TestCase):
     def test_env_example_and_readme_and_image(self):
-        for f in (".env.example", "README.md", "Dockerfile.web"):
+        for f in (".env.example", "docs/reverse-proxy.md", "Dockerfile.web"):
             self.assertIn("TUBEHAUS_TRUSTED_PROXIES", (ROOT / f).read_text(encoding="utf-8"), f)
-        for f in (".env.example", "README.md"):
+        for f in (".env.example", "docs/configuration.md"):
             self.assertIn("TUBEHAUS_PUBLIC_PROXIES", (ROOT / f).read_text(encoding="utf-8"), f)
 
     def test_public_proxy_count_says_when_it_is_safe(self):

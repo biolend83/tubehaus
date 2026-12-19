@@ -268,7 +268,7 @@ docker compose up -d
 <details>
 <summary><b>도메인이 없거나, 이미 쓰는 리버스 프록시 뒤에 둘 때</b></summary>
 
-Caddy가 아무 포트에서나 HTTP로 열 수 있어요. 설정 예시와 nginx·Traefik 전체 예시는 [영어 README](README.md#quick-start-docker)와 [Running behind your own reverse proxy](README.md#running-tubehaus-behind-your-own-reverse-proxy)(영어)에 있어요.
+Caddy가 아무 포트에서나 HTTP로 열 수 있어요. 설정 예시와 nginx·Traefik 전체 예시는 [영어 README](README.md#run-the-server)와 [Running behind your own reverse proxy](docs/reverse-proxy.md)(영어)에 있어요.
 
 </details>
 
@@ -299,7 +299,7 @@ flisk up                          # flisk status / flisk logs --service tubehaus
 - **내 문지기:** Authelia, Authentik, 패스키 게이트를 `forward_auth`로 앞에
 - **아예 안 열기:** 집 네트워크에서만, 또는 Tailscale·WireGuard로 어디서든
 
-차례로 적어 둔 안내: [가족에게 TubeHaus 열어 주기](README.md#opening-tubehaus-to-your-household)(영어).
+차례로 적어 둔 안내: [가족에게 TubeHaus 열어 주기](docs/household-access.md)(영어).
 
 ### 잘 돌아가는지 점검
 
