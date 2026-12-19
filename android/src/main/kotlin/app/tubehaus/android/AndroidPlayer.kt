@@ -463,6 +463,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun load(s: Stream, o: PlayOptions) {
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
+        // and the quality picked in the player: fresh links after a refusal (or a lost network) went back to Auto,
+        // which then dropped a picked 4K to 1080p (Discord "Lower Video Resolution")
+        val keepHeight = exo.trackSelectionParameters.minVideoHeight.takeIf { stream?.id == s.id && it > 0 && it != Int.MAX_VALUE } ?: 0
         if (stream?.id != s.id) { sabrHeight = 0; sabrLang = null }
         stream = s
         opts = o
@@ -472,9 +475,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         loadedTranslate = if (caption != null) translateTo else o.standbyTranslate
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setMinVideoSize(0, 0)
-            .setMaxVideoSize(Int.MAX_VALUE, o.maxHeight)
-            .viewport(o.maxHeight)
+            .let {
+                if (keepHeight > 0) it.setMinVideoSize(0, keepHeight).setMaxVideoSize(Int.MAX_VALUE, keepHeight).clearViewportSizeConstraints()
+                else it.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, o.maxHeight).viewport(o.maxHeight)
+            }
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
