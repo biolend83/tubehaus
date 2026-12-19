@@ -848,8 +848,34 @@ struct FirstFocus: ViewModifier {
     }
 }
 
+/// A text or PIN field's text: light like the rest of the app, and dark while the remote is on it, where tvOS
+/// lights the field up (the app's light text would be white on white there). It holds the field's one focus state:
+/// the page's own when it has one (`focus`), and with `first` the remote starts on the field, as `firstFocus()` does.
+struct FieldText: ViewModifier {
+    var first = false
+    var focus: FocusState<Bool>.Binding?
+    @FocusState private var own: Bool
+    @State private var done = false
+
+    func body(content: Content) -> some View {
+        let focused = focus ?? $own
+        content
+            .focused(focused)
+            .foregroundStyle(focused.wrappedValue ? Theme.bg : Theme.text)
+            .task {
+                guard first, !done else { return }
+                done = true
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                focused.wrappedValue = true
+            }
+    }
+}
+
 extension View {
     func firstFocus() -> some View { modifier(FirstFocus()) }
+    func fieldText(first: Bool = false, focus: FocusState<Bool>.Binding? = nil) -> some View {
+        modifier(FieldText(first: first, focus: focus))
+    }
 }
 
 /// a section's title (Library)

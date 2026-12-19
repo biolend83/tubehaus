@@ -404,11 +404,11 @@ struct ConnectServer: View {
             Text("Connect to a TubeHaus server").font(Fonts.titleLarge)
             Text("Your library is shared with the server and your other devices, videos play through it, and the Music tab opens.")
                 .font(Fonts.bodySmall).foregroundStyle(Theme.sub).frame(maxWidth: 1100, alignment: .leading)
-            TextField("Address (tube.example.com)", text: $address).font(Fonts.bodyLarge).frame(width: 900)
-                .textContentType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).firstFocus()
-            TextField("User name (if it has accounts)", text: $user).font(Fonts.bodyLarge).frame(width: 900)
+            TextField("Address (tube.example.com)", text: $address).fieldText(first: true).font(Fonts.bodyLarge).frame(width: 900)
+                .textContentType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField("User name (if it has accounts)", text: $user).fieldText().font(Fonts.bodyLarge).frame(width: 900)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
-            SecureField("Password", text: $pass).font(Fonts.bodyLarge).frame(width: 900)
+            SecureField("Password", text: $pass).fieldText().font(Fonts.bodyLarge).frame(width: 900)
             if let p = problem { Text(Server.say(p)).font(Fonts.bodySmall).foregroundStyle(Theme.error) }
             HStack(spacing: 24) {
                 FilledButton(busy ? "Connecting…" : "Connect", enabled: !busy && !address.isEmpty) {

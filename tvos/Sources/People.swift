@@ -209,11 +209,10 @@ struct PinEntry: View {
     var body: some View {
         VStack(spacing: 40) {
             Text(title).font(Fonts.titleLarge)
-            SecureField("PIN", text: $pin)
+            SecureField("PIN", text: $pin).fieldText(first: true)
                 .keyboardType(.numberPad)
                 .font(Fonts.bodyLarge).frame(width: 600)
                 .onSubmit(submit)
-                .firstFocus()
             if wrong { Text("Wrong PIN").font(Fonts.bodyMedium).foregroundStyle(Theme.error) }
             HStack(spacing: 24) {
                 FilledButton("OK", enabled: pin.count >= 4, action: submit)
@@ -244,10 +243,10 @@ struct AddPerson: View {
                 .font(Fonts.bodySmall).foregroundStyle(Theme.sub).frame(maxWidth: 1100, alignment: .leading)
             if People.list.names.isEmpty {
                 Text("Your name (the library on this TV now)").font(Fonts.bodySmall).foregroundStyle(Theme.sub)
-                TextField("Your name", text: $first).font(Fonts.bodyLarge).frame(width: 800)
+                TextField("Your name", text: $first).fieldText().font(Fonts.bodyLarge).frame(width: 800)
             }
             Text("Their name").font(Fonts.bodySmall).foregroundStyle(Theme.sub)
-            TextField("Name", text: $name).font(Fonts.bodyLarge).frame(width: 800).firstFocus()
+            TextField("Name", text: $name).fieldText(first: true).font(Fonts.bodyLarge).frame(width: 800)
             HStack(spacing: 24) {
                 FilledButton("Add", enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
                     let n = String(name.trimmingCharacters(in: .whitespaces).prefix(30))
@@ -276,7 +275,7 @@ struct RenamePerson: View {
             Text("Your name").font(Fonts.titleLarge)
             Text("As it's shown in “Who's watching?” on this TV.")
                 .font(Fonts.bodySmall).foregroundStyle(Theme.sub).frame(maxWidth: 1100, alignment: .leading)
-            TextField(Self.shown, text: $name).font(Fonts.bodyLarge).frame(width: 800).firstFocus()
+            TextField(Self.shown, text: $name).fieldText(first: true).font(Fonts.bodyLarge).frame(width: 800)
             HStack(spacing: 24) {
                 FilledButton("Save", enabled: !People.cleanName(name).isEmpty) {
                     People.rename(People.current, name)
@@ -300,8 +299,9 @@ struct SetPin: View {
         VStack(alignment: .leading, spacing: 32) {
             Text("PIN for \(People.name(People.everyone.first { People.id($0) == me } ?? ""))").font(Fonts.titleLarge)
             Text("Asked before switching to you, so others can't open your library").font(Fonts.bodySmall).foregroundStyle(Theme.sub)
-            SecureField("PIN (4 to 8 digits)", text: $pin).keyboardType(.numberPad).font(Fonts.bodyLarge).frame(width: 600).firstFocus()
-            SecureField("PIN again", text: $again).keyboardType(.numberPad).font(Fonts.bodyLarge).frame(width: 600)
+            SecureField("PIN (4 to 8 digits)", text: $pin).fieldText(first: true)
+                .keyboardType(.numberPad).font(Fonts.bodyLarge).frame(width: 600)
+            SecureField("PIN again", text: $again).fieldText().keyboardType(.numberPad).font(Fonts.bodyLarge).frame(width: 600)
             if again.count >= 4 && again != pin { Text("The two PINs are different").font(Fonts.bodySmall).foregroundStyle(Theme.error) }
             HStack(spacing: 24) {
                 let ok = pin.filter(\.isNumber).count >= 4 && pin.count <= 8 && pin == again && pin.allSatisfy(\.isNumber)

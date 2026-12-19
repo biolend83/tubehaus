@@ -130,7 +130,7 @@ struct MusicView: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 16) {
-                    TextField("Search songs, albums, artists", text: $query)
+                    TextField("Search songs, albums, artists", text: $query).fieldText()
                         .font(Fonts.bodyLarge).autocorrectionDisabled()
                         .onSubmit(search)
                     IconButton(icon: "magnifyingglass", action: search)
