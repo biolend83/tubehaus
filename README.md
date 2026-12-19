@@ -44,8 +44,6 @@ TubeHaus is free for everyone, with nothing locked. Supporters keep it going, an
 
 </div>
 
-> [!WARNING]
-> **Do not buy $TUBEHAUS.** TubeHaus has no coin or token, and never will. $TUBEHAUS on pump.fun was made by someone else, without asking, and is not official. Its creator fees are registered to my GitHub account, but I will not claim them. I don't buy, sell or promote it, and I have no part in it. It is not an investment and can fall to zero at any time.
 
 ## At a glance
 
