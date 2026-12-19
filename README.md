@@ -27,11 +27,9 @@ No Google account. No ads. No tracking. Your subscriptions, history, playlists, 
 
 ## Screenshots
 
-![TubeHaus desktop Home](docs/assets/desktop-home.png)
+<img src="docs/assets/desktop-music.png" alt="TubeHaus desktop Music" width="860">
 
-![TubeHaus desktop Music](docs/assets/desktop-music.png)
-
-![TubeHaus desktop Shorts](docs/assets/desktop-shorts.png)
+<img src="docs/assets/desktop-shorts.png" alt="TubeHaus desktop Shorts" width="860">
 
 ## At a glance
 
