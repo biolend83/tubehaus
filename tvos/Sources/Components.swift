@@ -787,7 +787,9 @@ struct ItemGrid<Header: View>: View {
     }
 
     private func nearEnd(_ item: Item) {
-        guard let more, items.suffix(4).contains(where: { $0.id == item.id }) else { return }
+        // 20 ahead: a held remote fast-scrolls about 25 cards a second, and reaching the last card before
+        // the next page arrives ends the fast scroll there
+        guard let more, items.suffix(20).contains(where: { $0.id == item.id }) else { return }
         Task { await more() }
     }
 }
@@ -823,7 +825,8 @@ struct ItemList<Header: View>: View {
                     ItemRow(item: item)
                         .focused($focused, equals: item.id)
                         .onAppear {
-                            if let more, items.suffix(4).contains(where: { $0.id == item.id }) { Task { await more() } }
+                            // 20 ahead, as in ItemGrid
+                            if let more, items.suffix(20).contains(where: { $0.id == item.id }) { Task { await more() } }
                         }
                 }
                 if let failed { MoreFailed(error: failed, retry: retry) { focused = $0 } }
