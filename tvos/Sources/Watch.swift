@@ -1524,6 +1524,10 @@ struct ChannelView: View {
             videos.next = p.videos.next
             videos.loaded = true
             library.refresh(Channel(id: id, name: p.name, avatar: p.avatar))   // keeps the saved name and picture up to date
+            // the subscriptions row's new-upload dot goes once the channel has been looked at: its newest upload in the
+            // feed, as the dot goes by (not a stream live now, which the feed puts on top)
+            library.saw(id, upload: SubFeed.shared.videos.filter { $0.channelId == id && !$0.live }
+                .max { $0.publishedAt < $1.publishedAt }?.id)
         } catch {
             self.error = error.localizedDescription
         }

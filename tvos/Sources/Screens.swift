@@ -364,10 +364,11 @@ struct SubscriptionsView: View {
                 }
             }
         }
-        .task(id: library.subscriptions.count) { await feed.load() }
         .task(id: library.subscriptions.count) {
-            // the first channels' pictures, before they scroll in (not all: each is kept in memory)
-            await Images.prefetch(Array(library.subscriptions.compactMap(\.avatarURL).prefix(120)), maxPixels: 300)
+            await feed.load()
+            // the first channels' pictures, before they scroll in (not all: each is kept in memory), in the row's
+            // order, which the feed sets: the channels with new uploads first
+            await Images.prefetch(Array(orderedChannels.compactMap(\.c.avatarURL).prefix(120)), maxPixels: 300)
         }
     }
 
@@ -380,9 +381,9 @@ struct SubscriptionsView: View {
     }
 
     /// the channels row (#568): newest upload first (a stream live now counts from when it was first seen live, as
-    /// on Android TV), a dot on a channel with an upload from the last 7 days not watched yet (not for a stream: its
-    /// date is only when this app first saw it live, which a restart sets again); channels the feed has nothing from
-    /// stay in their order at the end
+    /// on Android TV), a dot on a channel with an upload from the last 7 days not watched yet and not there when the
+    /// channel's page was last opened (not for a stream: its date is only when this app first saw it live, which a
+    /// restart sets again); channels the feed has nothing from stay in their order at the end
     private var orderedChannels: [(c: Channel, fresh: Bool)] {
         var latest: [String: Video] = [:], upload: [String: Video] = [:]
         for v in feed.videos where v.publishedAt > (latest[v.channelId]?.publishedAt ?? -1) { latest[v.channelId] = v }
@@ -397,7 +398,7 @@ struct SubscriptionsView: View {
         let rest = subs.filter { latest[$0.id] == nil }
         return (known + rest).map { c in
             guard let v = upload[c.id] else { return (c, false) }
-            return (c, v.publishedAt > 0 && now - v.publishedAt < 7 * 86400 && !seen.contains(v.id))
+            return (c, v.publishedAt > 0 && now - v.publishedAt < 7 * 86400 && !seen.contains(v.id) && !library.seen(v))
         }
     }
 
@@ -428,6 +429,7 @@ struct SubscriptionsView: View {
                             .padding(12)
                         }
                         .buttonStyle(.glow(radius: 20))
+                        .accessibilityValue(fresh ? "New videos" : "")   // the dot, for VoiceOver
                     }
                 }
                 .padding(.horizontal, 32).padding(.vertical, 16)
