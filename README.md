@@ -4,7 +4,7 @@ YouTube as you know it, without Google looking over your shoulder.
 
 No Google account. No ads. No tracking. Your subscriptions, history, playlists, and people stay on your device or on a server you control.
 
-**[Get the app](#get-the-app)** · **[Run the server](#run-the-server)** · **[Documentation](#documentation)** · **[FAQ](#faq)** · **[Discord](#support)**
+**[⬇ Get the app](#get-the-app)** · **[🖥️ Run the server](#run-the-server)** · **[📖 Documentation](#documentation)** · **[❓ FAQ](#faq)** · **[💬 Discord](https://discord.gg/GX88xUZMgm)** · **English** · [한국어](README.ko.md) · [Tiếng Việt](README.vi.md)
 
 [![GitHub stars](https://img.shields.io/github/stars/biolend83/tubehaus?style=flat-square)](https://github.com/biolend83/tubehaus/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/biolend83/tubehaus?style=flat-square)](https://github.com/biolend83/tubehaus/forks)
@@ -144,6 +144,8 @@ Start here:
 - How it works: [docs/how-it-works.md](docs/how-it-works.md)
 - Security model: [docs/security.md](docs/security.md)
 - Comparison and benchmark history: [docs/comparison.md](docs/comparison.md)
+- Roadmap: [docs/roadmap.md](docs/roadmap.md)
+- Thanks and credits: [docs/thanks.md](docs/thanks.md)
 
 ## FAQ
 
@@ -183,6 +185,10 @@ No.
 Discord: https://discord.gg/GX88xUZMgm
 
 GitHub issues: https://github.com/biolend83/tubehaus/issues
+
+Discussions: https://github.com/biolend83/tubehaus/discussions
+
+Releases: https://github.com/biolend83/tubehaus/releases
 
 When asking for help, include:
 
@@ -234,6 +240,13 @@ TubeHaus is free for everyone, with nothing locked. Supporters keep it going, an
 **Supporters:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · **SkyfaR** · **billi379b** · **füsi** · **Juju-956701** · **Tacco** · and everyone who gave anonymously · [full list](SUPPORTERS.md)
 
 [![Support TubeHaus on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
+
+## Disclaimer
+
+> [!CAUTION]
+> **TubeHaus is independent, free, open-source software. It is not affiliated with, endorsed by or sponsored by YouTube or Google.** "YouTube" is a trademark of Google LLC.
+>
+> TubeHaus does not host, store or distribute any videos. Downloaded videos are for your own personal viewing. It is provided "as is", without warranty of any kind, as the license says. You are responsible for using it in line with the laws where you live and the terms of the services you connect to. The maintainer does not run a public instance or any other service for it.
 
 ## License
 
