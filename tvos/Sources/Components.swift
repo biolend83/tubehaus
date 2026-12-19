@@ -985,7 +985,9 @@ struct MoreFailed: View {
     }
 }
 
-/// a page of items with "more" handled one at a time
+/// a page of items with "more" handled one at a time. On the main actor: the lists read `items` there, and the
+/// last few cards coming into view at once each ask for more, which must find `busy` set by the first
+@MainActor
 @Observable
 final class Feed {
     var items: [Item] = []
@@ -1006,7 +1008,7 @@ final class Feed {
         failure = nil
         do {
             let p = try await first()
-            items = p.items.filter(Feed.keep); next = p.next
+            items = Feed.unique(p.items.filter(Feed.keep)); next = p.next
         } catch {
             // left before it came: not "Nothing here", it's asked for again on the way back. The task says so; the
             // error may not, as the engine answers a request cancelled on its way with an error of its own
@@ -1040,8 +1042,7 @@ final class Feed {
         defer { busy = false }
         do {
             let p = try await rest(token)
-            let seen = Set(items.map(\.id))
-            items += p.items.filter { Feed.keep($0) && !seen.contains($0.id) }
+            items += Feed.unique(p.items.filter(Feed.keep), after: items)
             next = p.next
             failed = nil
             failure = nil
@@ -1054,6 +1055,13 @@ final class Feed {
             failure = error.localizedDescription
             return false
         }
+    }
+
+    /// `new` without what `have` holds already, or a second copy of one of its own: an id shown twice confuses
+    /// the grid, and can take away the card the remote is on
+    static func unique(_ new: [Item], after have: [Item] = []) -> [Item] {
+        var seen = Set(have.map(\.id))
+        return new.filter { seen.insert($0.id).inserted }
     }
 
     static func keep(_ i: Item) -> Bool {
