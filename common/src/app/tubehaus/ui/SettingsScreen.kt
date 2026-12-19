@@ -5,6 +5,7 @@ import app.tubehaus.engine.TvAccount
 import app.tubehaus.data.Store
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.YouTube
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -669,6 +670,11 @@ private fun SettingsRows(
         }
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
+        }
+        // here too, not only in the player's menu: a method that can't play leaves no player to open that menu from (#563)
+        if (YouTube.methods.isNotEmpty()) r.row("quality", tr("Playback method") + " client auto server tv sabr") {
+            val opts = listOf("" to tr("Auto")) + YouTube.methods.map { it to methodName(it) }
+            Choice(tr("Playback method"), methodName(s.playMethod), opts) { c -> if (c != s.playMethod) app.playback.playWith(c) }
         }
         // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {
