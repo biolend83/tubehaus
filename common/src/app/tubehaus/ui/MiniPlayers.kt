@@ -225,7 +225,8 @@ internal fun MiniPlayer(app: AppState) {
                 else Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             if (song != null) {
-                val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == song.id }
+                // a song liked on the web is only a liked song: its heart is red here too (#560)
+                val liked = rememberSongLiked(app, song.id)
                 IconButton(onClick = { toggleSongLike(app, song) }) {
                     Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
                 }

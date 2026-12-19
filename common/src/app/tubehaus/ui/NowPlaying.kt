@@ -104,9 +104,8 @@ fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier =
         lyricsCache[s.id] = runCatching { Lyrics.find(s) }.getOrNull(); lyricsCached++
     }
     val f = remember(s.id, lyricsCached) { lyricsCache[s.id]?.takeIf { it.synced } }
-    val st by app.player.state.collectAsState()
-    val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
-    val line by remember(f) { androidx.compose.runtime.derivedStateOf {
+    val clock = rememberLyricsClock(app)
+    val line by remember(f, clock) { androidx.compose.runtime.derivedStateOf {
         val l = f?.lines ?: return@derivedStateOf ""
         val t = clock()
         l.lastOrNull { it.ms <= t + 150 }?.text?.trim().orEmpty()
@@ -388,9 +387,8 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     }
     val f = remember(s.id, lyricsCached) { lyricsCache[s.id] }
     if (f == null || f.lines.isEmpty()) return
-    val st by app.player.state.collectAsState()
-    val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
-    val cur by remember(f) { androidx.compose.runtime.derivedStateOf { if (!f.synced) -1 else clock().let { t -> f.lines.indexOfLast { it.ms <= t + 150 } } } }
+    val clock = rememberLyricsClock(app)
+    val cur by remember(f, clock) { androidx.compose.runtime.derivedStateOf { if (!f.synced) -1 else clock().let { t -> f.lines.indexOfLast { it.ms <= t + 150 } } } }
     val from = (cur - 1).coerceAtLeast(0).coerceAtMost((f.lines.size - 6).coerceAtLeast(0))
     val face = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.1f)
     val dim = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.55f)
@@ -409,6 +407,18 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * the song's position for its lyrics, moved by Settings → Music → Lyrics timing (#562): the same in all
+ * three places they show (the full lyrics, the card under the player and the line in the mini player)
+ */
+@Composable
+fun rememberLyricsClock(app: AppState): () -> Long {
+    val st by app.player.state.collectAsState()
+    val songClock = rememberSongClock(st.positionMs, st.playing, st.speed)
+    val shift = app.store.settings.state.collectAsState().value.lyricsShift.toLong()
+    return remember(songClock, shift) { { songClock() + shift } }
 }
 
 /** a song is liked as a video or as a song: one liked on the web is only a liked song (#560) */
@@ -813,9 +823,8 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
         else -> {
             val st by app.player.state.collectAsState()
             if (f.synced) {
-                val songClock = rememberSongClock(st.positionMs, st.playing, st.speed)
                 val shift = app.store.settings.state.collectAsState().value.lyricsShift.toLong()
-                val clock = remember(songClock, shift) { { songClock() + shift } }
+                val clock = rememberLyricsClock(app)
                 SyncedLyrics(f.lines, clock, { app.player.seekTo((it - shift).coerceAtLeast(0)) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
                     flat = tone?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.62f) })
             } else {
