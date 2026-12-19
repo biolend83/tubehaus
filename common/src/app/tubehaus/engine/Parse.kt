@@ -16,7 +16,6 @@ private val ITEM_KEYS = setOf(
 
 private val ID = Regex("[\\w-]{11}")
 private val UC = Regex("UC[\\w-]{22}")
-private val DURATION = Regex("\\d{1,3}(:\\d{2}){1,2}")
 /** "1.2M views", "조회수 79만회", "12K watching", "1,7 млн переглядів" */
 private val VIEWS = Regex("(?i)\\bviews?\\b|\\bwatching\\b|조회수|시청 ?중|vues?\\b|visualiza|просмотр|перегляд|дивляться|व्यू|ditonton|görüntüleme|ভিউ|观看|回視聴|Aufrufe")
 /** "3 days ago", "3일 전", "Streamed 2 weeks ago" */
@@ -163,7 +162,7 @@ private fun lockup(v: JsonElement): Item? {
         return Video(
             id = id, title = title, author = author, channelId = channelId,
             // the duration isn't always the first badge (a "New" or "4K" one can come first) (#452)
-            lengthSec = secondsOf(badges.mapNotNull { it.at("text").str }.firstOrNull { DURATION.matches(it.trim()) }),
+            lengthSec = secondsOf(badges.mapNotNull { it.at("text").str }.firstOrNull(::isLength)),
             viewsText = viewsText, views = countOf(viewsText),
             publishedText = dateText,
             live = live,
@@ -200,7 +199,8 @@ private fun shortsLockup(v: JsonElement): Video? {
     val id = v.at("onTap.innertubeCommand.reelWatchEndpoint.videoId").str
         ?: v.at("entityId").str?.substringAfterLast('-')?.takeIf { ID.matches(it) }
         ?: return null
-    val views = v.at("overlayMetadata.secondaryText").text ?: ""
+    // the newer layout keeps the views in a second row of parts
+    val views = v.at("overlayMetadata.secondRow.metadataParts")?.arr?.firstOrNull()?.at("text")?.text ?: v.at("overlayMetadata.secondaryText").text ?: ""
     return Video(id, v.at("overlayMetadata.primaryText").text ?: "", viewsText = views, views = countOf(views), short = true)
 }
 
@@ -308,6 +308,10 @@ private fun post(p: JsonElement): Post? = try {
             playlist = shared.firstOrNull { it is Playlist } as? Playlist,
             poll = poll.at("choices").arr.mapNotNull { it.at("text").text },
             pollVotes = poll.at("totalVotes").text ?: "",
+            page = (p.at("actionButtons")?.findFirst("replyButton") ?: p).findFirst("browseEndpoint")?.let { b ->
+                val id = b.at("browseId").str; val pr = b.at("params").str
+                if (id != null && pr != null) id to pr else null
+            },
         )
     }
 } catch (e: Exception) {

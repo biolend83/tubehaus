@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.animation.core.spring
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.BoxScope
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,11 +59,23 @@ fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
     // a new address starts afresh: Coil otherwise keeps showing the last picture until the new one arrives,
     // and the next video's page showed the previous video's picture for a second or two
     androidx.compose.runtime.key(url) {
+        // a picture that had to be fetched fades in (and settles from a touch larger) over the grey; one already
+        // in memory is simply there, so scrolling back up never flickers
+        val shown = remember { androidx.compose.animation.core.Animatable(1f) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val still = LocalPlatform.current.tv || !Moving.extras
         AsyncImage(
             model = app.tubehaus.engine.imageUrl(url).ifEmpty { null },
             contentDescription = null,
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                .graphicsLayer { alpha = shown.value; val k = 1f + (1f - shown.value) * 0.04f; scaleX = k; scaleY = k },
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+            onLoading = { if (!still) scope.launch { shown.snapTo(0f) } },
+            onSuccess = { st ->
+                if (st.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE || still) scope.launch { shown.snapTo(1f) }
+                else scope.launch { shown.animateTo(1f, androidx.compose.animation.core.tween(380, easing = Motion.out)) }
+            },
+            onError = { scope.launch { shown.snapTo(1f) } },
         )
     }
 }
@@ -74,7 +89,7 @@ fun Avatar(url: String, size: Int = 36, modifier: Modifier = Modifier) {
 @Composable
 fun Video.badge(): String {
     // a subscription feed video comes without its length: its channel is asked for it (#131)
-    if (lengthSec <= 0 && !live && !short) LaunchedEffect(id) { app.tubehaus.rec.Lengths.want(this@badge) }
+    if (lengthSec <= 0 && !live && !short) LaunchedEffect(id, app.tubehaus.rec.Lengths.round) { app.tubehaus.rec.Lengths.want(this@badge) }
     return when {
         live -> tr("LIVE")
         short -> tr("SHORTS")
@@ -186,19 +201,34 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
         if (watched) WatchedBadge(tv = LocalPlatform.current.tv, compact = rounded < 12)
         val label = v.badge()
         if (label.isNotEmpty()) {
-            Text(
-                label,
-                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(if (rounded >= 12) 8.dp else 4.dp)
-                    .background(if (v.live) Red else Color(0xB3000000), Round(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            // a live video: a pulsing white dot before the word, as YouTube's
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(if (rounded >= 12) 8.dp else 4.dp)
+                    .background(if (v.live) Red else Color(0xCC000000), Round(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (v.live) LiveDot()
+                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp)
+            }
         }
         // how much was watched fills from the left in every language, as the player's bar and the time beside it (#390)
         if (progress != null) TimeLtr {
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
-                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Red))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x59FFFFFF))) {
+                // it fills to where you stopped as the card comes in, rather than being drawn there
+                val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(progress) { grow.animateTo(progress, spring(0.9f, 120f)) }
+                Box(Modifier.fillMaxWidth(grow.value.coerceIn(0f, 1f)).height(4.dp).clip(Round(topEnd = 2.dp, bottomEnd = 2.dp)).background(Red))
             }
         }
     }
+}
+
+/** the small white dot before LIVE, breathing slowly */
+@Composable
+internal fun LiveDot() {
+    val a by androidx.compose.animation.core.rememberInfiniteTransition().animateFloat(
+        1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+    )
+    Box(Modifier.padding(end = 5.dp).size(6.dp).graphicsLayer { alpha = a }.clip(CircleShape).background(Color.White))
 }

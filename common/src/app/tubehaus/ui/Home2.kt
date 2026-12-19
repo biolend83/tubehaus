@@ -47,7 +47,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -75,6 +74,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,12 +108,25 @@ fun HomeFeed(
     else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
 }
 
+/**
+ * [items] without the Shorts (a computer's Home has them in a row of their own), as the list is now: Home fills one
+ * and the same list anew and adds to it, so what was read from it once doesn't do.
+ */
+@Composable
+internal fun withoutShorts(items: List<Item>): List<Item> {
+    val videos by remember(items) { derivedStateOf { items.filter { it !is Video || !it.short } } }
+    return videos
+}
+
+/** the cards in a row of a computer's [ItemGrid]: 320 dp or more each, 16 dp between them, 24 dp at the sides */
+internal fun deskColumns(width: Dp): Int = ((width - 48.dp + 16.dp) / (320.dp + 16.dp)).toInt().coerceAtLeast(1)
+
 @Composable
 private fun DeskFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
     val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
-    val videos = remember(items) { items.filter { it !is Video || !it.short } }
+    val videos = withoutShorts(items)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val cols = ((maxWidth - 48.dp) / 320.dp).toInt().coerceAtLeast(1)
+        val cols = deskColumns(maxWidth)
         ItemGrid(videos, app, loading = loading, onEnd = onEnd, header = header, refresh = refresh,
             shelf = if (shorts) ({ DeskShorts(app, 0.dp) }) else null, shelfAt = cols * 2)
     }
@@ -249,7 +262,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     val rest = videos.filter { it.id !in inShelf }
     val phone = LocalCompact.current
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (last >= list.layoutInfo.totalItemsCount - 3) scope.launch { onEnd() }
@@ -301,7 +314,7 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
     val shorts = "shorts" !in prefs.homeHidden
     val compact = prefs.compactList
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (last >= list.layoutInfo.totalItemsCount - 4) scope.launch { onEnd() }
@@ -393,7 +406,7 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
         modifier = Modifier.padding(bottom = 22.dp)) {
         items(list, key = { it.id }) { v ->
             val shape = Round(12.dp)
-            Box(Modifier.width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
+            Box(Modifier.arrive(v.id, list.indexOf(v), Arrivals.of("shorts-rail")).width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
                 Img(v.thumb, Modifier.fillMaxSize())
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC000000))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
@@ -420,7 +433,7 @@ private fun Heading(text: String, edge: androidx.compose.ui.unit.Dp, trailing: @
 @Composable
 private fun Picks(app: AppState, heroes: List<Video>, pager: PagerState, edge: androidx.compose.ui.unit.Dp) {
     val phone = LocalCompact.current
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     Column {
         HorizontalPager(pager, contentPadding = PaddingValues(horizontal = edge), pageSpacing = 14.dp) { i ->
             Pick(app, heroes[i], i, heroes.size)
@@ -501,7 +514,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
 private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: androidx.compose.ui.unit.Dp) {
     val phone = LocalCompact.current
     val state = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val cardW = if (phone) 250.dp else 300.dp
     val calm = app.store.settings.value.calm
     Heading(title, edge) {
@@ -512,7 +525,7 @@ private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: an
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(videos, key = { it.id }) { v ->
-            Column(Modifier.width(cardW).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
+            Column(Modifier.arrive(v.id, videos.indexOf(v), Arrivals.of("rail")).width(cardW).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
                 Thumb(v, app, Modifier.fillMaxWidth(), rounded = 20)
                 Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))

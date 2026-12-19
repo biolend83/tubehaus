@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -41,6 +44,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,7 +61,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,7 +109,19 @@ fun Modifier.tvClickable(shape: Shape = Round(12.dp), onLongClick: (() -> Unit)?
         val shade by animateFloatAsState(if (pressed) 0.1f else 0f, tween(if (pressed) 90 else Motion.LONG, easing = Motion.standard))
         val ink = MaterialTheme.colorScheme.onSurface
         val click = androidx.compose.runtime.rememberUpdatedState(onClick)
-        return graphicsLayer { scaleX = sink; scaleY = sink }
+        // held for a menu: once it has been held a moment the card stops sinking and lifts towards the finger
+        // instead, so you can tell the long press has taken before the menu comes up
+        var held by remember { mutableStateOf(false) }
+        LaunchedEffect(pressed) {
+            held = false
+            if (pressed && onLongClick != null && Moving.extras) { kotlinx.coroutines.delay(260); held = true }
+        }
+        val lift by animateFloatAsState(if (held && pressed) 1f else 0f, spring(0.6f, Spring.StiffnessMediumLow), label = "lift")
+        return graphicsLayer {
+                val k = sink + (1.03f - sink) * lift
+                scaleX = k; scaleY = k
+                if (lift > 0.01f) { shadowElevation = 14.dp.toPx() * lift; this.shape = shape; clip = false }
+            }
             // the mouse's middle button: as a click, with a video going to a new window
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -162,24 +177,55 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
     val c = MaterialTheme.colorScheme
     // YouTube's chips: rounded rectangles (a TV keeps the pills, easier to see from the sofa)
     val tvChip = LocalPlatform.current.tv
-    val shape = if (tvChip) Round(50) else Round(8.dp)
+    val shape = if (tvChip) Round(50) else Round(10.dp)
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
+    // chosen: a small bounce, as a key pressed home
+    val pop = remember { Animatable(1f) }
+    var was by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected && !was && !tvChip) { pop.snapTo(0.9f); pop.animateTo(1f, spring(0.45f, Spring.StiffnessMedium)) }
+        was = selected
+    }
     Row(
-        Modifier.height(if (tvChip) 36.dp else 32.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
-            .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 12.dp),
+        Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            .height(if (tvChip) 36.dp else 34.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
+            .animateContentSize(spring(0.8f, Spring.StiffnessMediumLow))
+            .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = fg)
         if (icon != null && label.isNotEmpty()) Spacer(Modifier.width(6.dp))
-        if (label.isNotEmpty()) Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        if (label.isNotEmpty()) Text(label, color = fg, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
     }
 }
 
 /** on a TV the remote skips this (a button inside a card, reached by holding OK instead) */
 @Composable
 fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties { canFocus = false } else this
+
+/**
+ * A text field on a TV: Down and Up go on to what is below or above it once the keyboard is closed (#531). Compose
+ * does that by itself only for a remote that says it is a D-pad, and not every TV's does (an IR remote can come as a
+ * keyboard or a virtual device): with those the field kept the keys for its cursor, and the remote couldn't get out.
+ * Phones and computers keep the keys as they were.
+ */
+@Composable
+fun Modifier.tvField(): Modifier {
+    if (!LocalPlatform.current.tv) return this
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    return onPreviewKeyEvent { e ->
+        e.type == KeyEventType.KeyDown && when (e.key) {
+            Key.DirectionDown -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+            Key.DirectionUp -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+            else -> false
+        }
+    }
+}
+
+/** the keyboard's Next: the field below, also on a TV */
+val NextField = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next)
 
 /**
  * Back closes this first while [enabled] (a panel, the lyrics...), then goes back as usual. Hooks
@@ -206,7 +252,8 @@ fun Segment(first: Boolean, last: Boolean, modifier: Modifier = Modifier, conten
     val big = 24.dp
     val small = 6.dp
     val shape = Round(if (first) big else small, if (first) big else small, if (last) big else small, if (last) big else small)
-    Box(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
+    // a column: a row that puts out two things (two switches) shows them one under the other, never drawn over each other
+    Column(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
 }
 
 /** a section's name over its group: small, bold, in the accent colour */
@@ -249,13 +296,13 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
     val pp = app.platform.previewPlayer ?: return
     if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
-    val scope = rememberCoroutineScope { Quiet }
     DisposableEffect(v.id) {
-        val job = scope.launch {
+        // in the app's scope, not this card's: a lookup that fails (a sign-in wanted, an upcoming stream, no connection)
+        // ends a composable's scope and with it the whole window, which then never draws again (#362, #516)
+        val job = app.scope.launch {
             delay(HOVER_WAIT_MS)
-            val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
-            // only a video that's there to watch: an upcoming stream or premiere (live, no length, no formats yet)
-            // left the preview player hanging, and with it the whole window (#362)
+            val s = runCatching { Streams.get(app.scope, v.id) }.getOrNull() ?: return@launch
+            // only a video that's there to watch, not a live one
             if (s.live || s.lengthSec <= 0 || s.video.isEmpty()) return@launch
             val set = app.store.settings.value
             pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))

@@ -42,6 +42,9 @@ data class MusicControlState(val music: Boolean = false, val shuffle: Boolean = 
  * keeps the history and resume point up to date, learns from how much you watched and
  * plays the next one (your queue, else the top related video).
  */
+/** Previous within this far into a video goes to the one before, when Settings says so (#544) */
+private const val PREV_VIDEO_MS = 3000L
+
 class Playback(private val app: AppState) {
     companion object { const val END = -1L; const val CHAPTER = -2L }
 
@@ -106,6 +109,9 @@ class Playback(private val app: AppState) {
     var songs by mutableStateOf<List<Song>>(emptyList())
         private set
     var songAt by mutableStateOf(0)
+        private set
+    /** goes up when the queue is made anew (another list, shuffled, a video, stopped), not when a song is added or removed */
+    var queueMade = 0
         private set
     val song: Song? get() = if (music) songs.getOrNull(songAt) else null
     private val _controls = MutableStateFlow(MusicControlState())
@@ -264,6 +270,11 @@ class Playback(private val app: AppState) {
             .ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
     private var chapterCache: Pair<String, List<Chapter>> = "" to emptyList()
 
+    /** "Music in this video" (#491): from the watch page, else from the server's answer (it plays through the server
+     *  where YouTube wants a sign-in from this device, and the watch page may not come) */
+    val videoMusic: List<app.tubehaus.engine.VideoSong>
+        get() = details?.music?.takeIf { it.isNotEmpty() } ?: stream?.takeIf { it.id == video?.id }?.music.orEmpty()
+
     // ------------------------------------------------------------------ Next and Previous by chapters
     /** Settings → Player → "Next and Previous by chapters", and the video has chapters to go by */
     val byChapters: Boolean get() = !music && store.settings.value.chapterSkip && chapters.size > 1
@@ -360,11 +371,17 @@ class Playback(private val app: AppState) {
         openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList()) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList(), autoplay: Boolean = true) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
+        // the one playing is remembered for Previous (#544): not on the way back, not songs, not the same video again
+        val was = video
+        if (!goingBack && !asSong && !music && was != null && was.id != v.id) {
+            earlier.addLast(Earlier(was, leftAt(was), queue, round, listTitle, loopList, ownQueue))
+            while (earlier.size > 30) earlier.removeFirst()
+        }
         finishCurrent()
-        if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
+        if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false; queueMade++ }
         store.setLastWasMusic(asSong)
         emitControls()
         withVideo = false
@@ -391,7 +408,7 @@ class Playback(private val app: AppState) {
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false; listTitle = "" }
         }
         stream = null
-        details = null; related = null
+        details = null; related = null; detailsFailed = false
         error = null; errorAge = false; errorWall = false
         loading = true
         watchedMs = 0
@@ -409,39 +426,7 @@ class Playback(private val app: AppState) {
                 val ignore = store.settings.value.sponsorIgnore
                 if (video?.id == v.id) segments = s.filter { it.category !in ignore }
             }
-            launch {
-                try {
-                    val d = Infos.get(app.scope, v.id)
-                    if (video?.id == v.id) {
-                        related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
-                        details = d
-                        // its title is in the app's language (#384); a video opened from a link or a notification knows
-                        // only its id, and if it then won't play, this is also where its channel comes from
-                        video?.let { cur ->
-                            val title = shownTitle(d.title, cur.title, "")
-                            if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
-                                title = title, author = cur.author.ifEmpty { d.author },
-                                channelId = cur.channelId.ifEmpty { d.channelId },
-                            )
-                            // the notification and the cast got the title known when it started
-                            if (song == null && stream?.id == v.id) player.setTitle(title)
-                        }
-                        Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
-                        // the top comments' moments and chapters: once it has started, as YouTube's page loads its comments
-                        val set = store.settings.value
-                        if (set.commentMoments && !set.hideComments) d.commentsToken?.let { t ->
-                            launch {
-                                delay(2500)
-                                val top = runCatching { YouTube.comments(t).items }.getOrElse { Diag.note("moments", it); emptyList() }
-                                if (video?.id == v.id) {
-                                    moments = v.id to Moments.of(top)
-                                    commentChapters = v.id to Moments.chapters(top)
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
+            launch { loadDetails(v) }
             try {
                 // a saved copy plays from the device, also without internet
                 val s = app.offline.stream(v.id) ?: Streams.get(app.scope, v.id)
@@ -462,7 +447,7 @@ class Playback(private val app: AppState) {
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
                 // songs start from the top; a video where you left it
-                start(s, startSec ?: if (asSong) null else store.position(v.id))
+                start(s, startSec ?: if (asSong) null else store.position(v.id), autoplay)
             } catch (e: YtError) {
                 Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
                 errorAge = e.kind == YtError.Kind.AGE
@@ -490,6 +475,65 @@ class Playback(private val app: AppState) {
                 if (coroutineContext[kotlinx.coroutines.Job]?.isActive != false) loading = false
             }
         }
+    }
+
+    // ------------------------------------------------------------------ the watch page
+    /** the watch page didn't load, also when asked again: it offers "Try again" instead of empty rows */
+    var detailsFailed by mutableStateOf(false)
+        private set
+
+    /**
+     * The watch page of [v]: its title in the app's language, the related videos, the comments, and the top comments'
+     * moments and chapters. YouTube's requests are asked again by themselves (Backoff: busy, a server hiccup, a dropped
+     * connection); when the page still doesn't come, the reason goes to the error log (Settings → Copy error log) and
+     * the page offers "Try again" instead of grey rows for good, as before, while the video played on.
+     */
+    private suspend fun loadDetails(v: Video) = kotlinx.coroutines.coroutineScope {
+        val d = try {
+            Infos.get(app.scope, v.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Diag.note("watch page ${v.id}", e)
+            if (video?.id == v.id) detailsFailed = true
+            return@coroutineScope
+        }
+        if (video?.id != v.id) return@coroutineScope
+        try {
+            related = Pager({ Page(d.related, d.relatedNext) }, YouTube::relatedMore).also { it.load() }
+            details = d
+            // its title is in the app's language (#384); a video opened from a link or a notification knows
+            // only its id, and if it then won't play, this is also where its channel comes from
+            video?.let { cur ->
+                val title = shownTitle(d.title, cur.title, "")
+                if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
+                    title = title, author = cur.author.ifEmpty { d.author },
+                    channelId = cur.channelId.ifEmpty { d.channelId },
+                )
+                // the notification and the cast got the title known when it started
+                if (song == null && stream?.id == v.id) player.setTitle(title)
+            }
+            Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
+            // the top comments' moments and chapters: once it has started, as YouTube's page loads its comments
+            val set = store.settings.value
+            if (set.commentMoments && !set.hideComments) d.commentsToken?.let { t ->
+                launch {
+                    delay(2500)
+                    val top = runCatching { YouTube.comments(t).items }.getOrElse { Diag.note("moments", it); emptyList() }
+                    if (video?.id == v.id) {
+                        moments = v.id to Moments.of(top)
+                        commentChapters = v.id to Moments.chapters(top)
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+    }
+
+    /** "Try again" on a watch page that didn't load */
+    fun reloadDetails() {
+        val v = video ?: return
+        detailsFailed = false
+        app.scope.launch { loadDetails(v) }
     }
 
     /** the same video again from [posMs] on whichever player is in use now (casting started or stopped) */
@@ -584,7 +628,15 @@ class Playback(private val app: AppState) {
         YouTube.force = method
         Streams.clear()
         val v = video ?: return
-        open(v, queue, startSec = player.state.value.positionMs / 1000)
+        // the player's place only when it is this video's: one that failed to load leaves the last video's in the
+        // player, and it starts where it was left instead (#563). Paused stays paused: Settings → Quality can
+        // change the method while the video waits in the mini player
+        val st = player.state.value.takeIf { it.videoId == v.id }
+        val at = st?.let { it.positionMs / 1000 }
+        val go = st == null || st.playing || st.buffering
+        // a song stays a song, with its list or radio
+        if (music && songs.getOrNull(songAt)?.id == v.id) playSongAt(songAt, at, autoplay = go)
+        else openVideo(v, queue, at, asSong = false, autoplay = go)
     }
 
     private fun onEnded() {
@@ -654,7 +706,7 @@ class Playback(private val app: AppState) {
         video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
-        music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
+        music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L; queueMade++
         picked = null
         emitControls()
     }
@@ -712,7 +764,7 @@ class Playback(private val app: AppState) {
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
-        music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
+        music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled; queueMade++
         emitControls()
         playSongAt(i, startSec)
         // a single song: its radio follows it
@@ -722,14 +774,45 @@ class Playback(private val app: AppState) {
     /** one song, then songs like it */
     fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
 
-    fun playSongAt(i: Int, startSec: Long? = null) {
+    fun playSongAt(i: Int, startSec: Long? = null, autoplay: Boolean = true) {
         val s = songs.getOrNull(i) ?: return
         songAt = i
         music = true
         emitControls()
         store.rememberSong(s.meta())
-        openVideo(s.video(), emptyList(), startSec, asSong = true)
+        openVideo(s.video(), emptyList(), startSec, asSong = true, autoplay = autoplay)
         if (radio && songs.size - i <= 3) moreRadio()
+    }
+
+    /** a video watched before this one, as it was left: where in it, and its list with what was still to come */
+    private class Earlier(val video: Video, val atMs: Long, val queue: List<Video>, val round: List<Video>, val title: String, val loop: Boolean, val own: Boolean)
+
+    /** the videos watched before this one: Previous goes back through them (#544) */
+    private val earlier = ArrayDeque<Earlier>()
+    private var goingBack = false
+
+    /** where [v] is being left, to come back to: one that has ended, or nearly (as a resume point, Store.position),
+     *  starts over, or Previous would open it at its end and the next one would start again */
+    private fun leftAt(v: Video): Long {
+        val s = player.state.value.takeIf { it.videoId == v.id } ?: return 0
+        return if (s.ended || (s.durationMs > 0 && s.positionMs > s.durationMs - 15_000)) 0 else s.positionMs.coerceAtLeast(0)
+    }
+
+    /** Previous's way back: on in Settings, in the video's first seconds, and a video before it */
+    private fun backToEarlier(posMs: Long): Boolean {
+        if (!store.settings.value.prevVideo || posMs > PREV_VIDEO_MS) return false
+        val e = earlier.removeLastOrNull() ?: return false
+        // a queue made by hand stays as it is now
+        val mine = ownQueue
+        goingBack = true
+        try { open(e.video, startSec = e.atMs / 1000) } finally { goingBack = false }
+        // its playlist comes back as it was, with what was still to come: the video left is the next one again
+        if (!mine) {
+            queue = e.queue.filter { it.id != e.video.id }; ownQueue = e.own && queue.isNotEmpty()
+            round = e.round; listTitle = e.title; loopList = e.loop
+        }
+        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(e.video.id)
+        return true
     }
 
     fun previous() {
@@ -740,6 +823,7 @@ class Playback(private val app: AppState) {
                 val ch = chapters
                 val pos = chapterPos(now)
                 val at = ch.indexOfLast { it.startMs <= pos + 500 }
+                if (at <= 0 && backToEarlier(pos)) return
                 jump(when {
                     at < 0 -> 0L
                     at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
@@ -747,6 +831,7 @@ class Playback(private val app: AppState) {
                 }, now)
                 return
             }
+            if (backToEarlier(player.state.value.positionMs)) return
             player.seekTo(0); return
         }
         // as music players do: a song more than a few seconds in starts over, else the one before
@@ -759,6 +844,7 @@ class Playback(private val app: AppState) {
         if (shuffle) {
             val head = songs.take(songAt + 1)
             songs = head + songs.drop(songAt + 1).shuffled()
+            queueMade++
         }
         emitControls()
     }
@@ -768,6 +854,21 @@ class Playback(private val app: AppState) {
         if (i == songAt || i !in songs.indices) return
         songs = songs.toMutableList().also { it.removeAt(i) }
         if (i < songAt) songAt--
+    }
+
+    /**
+     * [s] into the queue ("Music in this video": a song found while the first plays): right after the song [after]
+     * (its id), first when null, after the one playing when [after] was taken out. Already there, it stays where it is.
+     * false, and nothing changes, when the queue was made anew since [made] ([queueMade]) or the music stopped;
+     * Play next, Add to queue and removing a song don't count
+     */
+    fun insertSong(made: Int, after: String?, s: Song): Boolean {
+        if (made != queueMade || !music) return false
+        if (songs.any { it.id == s.id }) return true
+        val i = if (after == null) 0 else songs.indexOfFirst { it.id == after }.let { if (it >= 0) it + 1 else songAt + 1 }
+        songs = songs.subList(0, i) + s + songs.subList(i, songs.size)
+        if (i <= songAt) songAt++
+        return true
     }
 
     /** "Play next" on a song: right after the one playing */

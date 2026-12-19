@@ -56,7 +56,8 @@ fun LinkedText(
     onTime: ((Int) -> Unit)? = null,
     onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
-    val color = MaterialTheme.colorScheme.primary
+    // not the theme's primary: in every look that is the colour of the text itself (#579)
+    val color = linkBlue
     val spans = ArrayList<Triple<Int, Int, () -> Unit>>()
     fun free(a: Int, b: Int) = spans.none { a < it.second && it.first < b }
     for (l in links) if (l.start < l.end && l.end <= text.length && free(l.start, l.end)) spans += Triple(l.start, l.end) { app.openLink(l.url) }

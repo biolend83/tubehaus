@@ -881,6 +881,12 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
 
     override fun seekToNext() = app.playback.skipNext()
     override fun seekToNextMediaItem() = app.playback.skipNext()
+    // a car's Play right as a song or video ends (many send one with the track change): the session takes Play on an
+    // ended player as "from the start", which played the same one again (#565). With something next, that goes on
+    private fun endedWithNext() = wrappedPlayer.playbackState == Player.STATE_ENDED && !(app.playback.music && app.playback.repeat == 2) &&
+        (if (app.playback.music) app.playback.songAt + 1 < app.playback.songs.size || app.playback.repeat == 1 else app.playback.next != null)
+    override fun seekToDefaultPosition() { if (endedWithNext()) app.playback.skipNext() else super.seekToDefaultPosition() }
+    override fun play() { if (endedWithNext()) app.playback.skipNext() else super.play() }
     override fun hasNextMediaItem(): Boolean = app.playback.next != null || app.playback.byChapters
     // music: Previous goes to the song before (or the start of this one); a video by chapters, to the chapter before
     override fun seekToPrevious() { if (app.playback.music || app.playback.byChapters) app.playback.previous() else super.seekToPrevious() }

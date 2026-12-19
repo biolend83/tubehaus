@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -160,16 +161,18 @@ fun HistoryScreen(app: AppState) {
                 }
             }
             if (list.isEmpty()) item(key = "empty") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Sym.History.outline, null, Modifier.size(64.dp), tint = c.onSurfaceVariant)
-                    Text(if (lib.hist.isEmpty()) tr("Videos you watch show up here") else tr("Nothing here"),
-                        color = c.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
-                }
+                Empty(if (lib.hist.isEmpty()) tr("Videos you watch show up here") else tr("Nothing here"))
             }
             for ((label, ms) in groups) {
-                item(key = "h:$label") {
-                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
+                // the day stays at the top while its videos scroll under it, with how many there were
+                @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+                stickyHeader(key = "h:$label") {
+                    Row(Modifier.fillMaxWidth().background(c.background).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        Text("${ms.size}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = c.onSecondaryContainer,
+                            modifier = Modifier.padding(start = 8.dp).clip(CircleShape).background(c.secondaryContainer).padding(horizontal = 8.dp, vertical = 1.dp))
+                    }
                 }
                 items(ms, key = { "v:" + it.id }) { m ->
                     VideoRow(m.video(), app, big = phone, extra = listOf(tr("Remove from history") to {
@@ -231,14 +234,15 @@ fun AppState.bellShown(): Boolean {
 @Composable
 fun NotifBell(app: AppState) {
     val set by app.store.settings.state.collectAsState()
+    val person = app.store.people.state.collectAsState().value.current
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(person) {
         delay(8000)
         if (app.feed.cached().isEmpty()) runCatching { app.feed.all() }
         while (true) { tick++; delay(180_000) }
     }
     val seen = remember(set.notifSeen) { app.notifSeen() }
-    val n = remember(tick, seen) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
+    val n = remember(tick, seen, person) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
     Box {
         IconButton(onClick = { app.go(Screen.Notifications) }) {
             Icon(if (n > 0) Sym.Notifications.fill else Sym.Notifications.outline, tr("Notifications"))
@@ -278,8 +282,11 @@ fun NotificationsScreen(app: AppState) {
             .onFailure { failed = items.isEmpty() }
         loading = false
     }
-    // whatever was on the page when it is left is read now
-    DisposableEffect(Unit) { onDispose { app.store.settings.update { it.copy(notifSeen = nowSec()) } } }
+    // whatever was on the page when it is left is read now (left for another person: theirs isn't)
+    DisposableEffect(Unit) {
+        val person = app.store.people.value.current
+        onDispose { if (app.store.people.value.current == person) app.store.settings.update { it.copy(notifSeen = nowSec()) } }
+    }
     var read by remember { mutableStateOf(false) }
     val (fresh, older) = items.partition { !read && it.publishedAt > seen }
     val c = MaterialTheme.colorScheme
@@ -309,11 +316,11 @@ fun NotificationsScreen(app: AppState) {
                 else -> {
                     if (fresh.isNotEmpty()) {
                         item(key = "h:new") { NotifHeading(tr("New")) }
-                        items(fresh, key = { "n:" + it.id }) { v -> NotifRow(v, app, unread = true) }
+                        itemsIndexed(fresh, key = { _, it -> "n:" + it.id }) { i, v -> Box(Modifier.arrive(v.id, i, Arrivals.of("notif"))) { NotifRow(v, app, unread = true) } }
                     }
                     if (older.isNotEmpty()) {
                         item(key = "h:old") { NotifHeading(tr("Earlier")) }
-                        items(older, key = { "o:" + it.id }) { v -> NotifRow(v, app, unread = false) }
+                        itemsIndexed(older, key = { _, it -> "o:" + it.id }) { i, v -> Box(Modifier.arrive(v.id, i + fresh.size, Arrivals.of("notif"))) { NotifRow(v, app, unread = false) } }
                     }
                 }
             }
@@ -337,7 +344,7 @@ private fun NotifRow(v: Video, app: AppState, unread: Boolean) {
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.width(16.dp).padding(top = 18.dp), contentAlignment = Alignment.Center) {
-            if (unread) Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF3EA6FF)))
+            if (unread) Box(Modifier.breathe(0.5f, 1400).size(6.dp).clip(CircleShape).background(Color(0xFF3EA6FF)))
         }
         Avatar(channelAvatar(app, v.channelId, v.avatar), 44, Modifier.clickable { app.go(Screen.Channel(v.channelId, v.author)) })
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {

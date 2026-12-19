@@ -69,9 +69,11 @@ fun AlbumScreen(app: AppState, id: String, title: String) {
                         PlayButtons(enabled = p.songs.isNotEmpty(), play = { app.playback.playSongs(p.songs, 0) }, shuffle = { app.playback.playSongs(p.songs, (p.songs.indices).random(), shuffled = true) })
                         if (p.songs.isNotEmpty()) {
                             val likes = app.store.lib.state.collectAsState().value.likes
-                            val all = p.songs.all { s -> likes.any { it.id == s.id } }
+                            val songs = app.store.music.state.collectAsState().value.liked
+                            fun on(id: String) = likes.any { it.id == id } || songs.any { it.id == id }
+                            val all = p.songs.all { s -> on(s.id) }
                             TextButton(onClick = {
-                                for (s in p.songs) if (all || likes.none { it.id == s.id }) toggleSongLike(app, s)
+                                for (s in p.songs) if (all || !on(s.id)) toggleSongLike(app, s)
                                 app.toast(tr(if (all) "Removed from favorites" else "Added to favorites"))
                             }) {
                                 Icon(if (all) Sym.Favorite.fill else Sym.Favorite.outline, null, Modifier.size(18.dp), tint = if (all) Red else LocalContentColor.current)

@@ -18,7 +18,7 @@ android {
         minSdk = 25
         targetSdk = 36
         versionCode = appVersionCode
-        versionName = appVersion
+        versionName = providers.gradleProperty("app.versionName").orNull ?: appVersion
         // -PsabrOnly=true: a test build that plays every video the SABR way
         val sabrOnly = (findProperty("sabrOnly") ?: "false").toString()
         manifestPlaceholders["sabrOnly"] = sabrOnly
@@ -116,12 +116,15 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.webkit:webkit:1.14.0")
 
-    implementation("androidx.media3:media3-exoplayer:1.7.1")
-    implementation("androidx.media3:media3-exoplayer-dash:1.7.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.7.1")
-    implementation("androidx.media3:media3-datasource-okhttp:1.7.1")
-    implementation("androidx.media3:media3-session:1.7.1")
-    implementation("androidx.media3:media3-ui:1.7.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
+    // video bytes over QUIC (Chrome's network stack, inside the app: no Play Services)
+    implementation("androidx.media3:media3-datasource-cronet:1.11.1")
+    implementation("org.chromium.net:cronet-embedded:143.7445.0")
+    implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")

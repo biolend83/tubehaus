@@ -25,7 +25,7 @@ interface JsRuntime {
 
 /** [JsRuntime] in QuickJS (quickjs-kt): every platform */
 @OptIn(ExperimentalUnsignedTypes::class)
-class QuickJsRuntime(thread: CoroutineDispatcher, memory: Long, stack: Long) : JsRuntime {
+class QuickJsRuntime(private val thread: CoroutineDispatcher, memory: Long, stack: Long) : JsRuntime {
     private val q = QuickJs.create(thread).apply { memoryLimit = memory; maxStackSize = stack }
     private fun inn(a: Array<Any?>) = Array(a.size) { i -> a[i].let { if (it is UByteArray) it.asByteArray() else it } }
     private fun out(v: Any?) = if (v is ByteArray) v.asUByteArray() else v
@@ -33,5 +33,7 @@ class QuickJsRuntime(thread: CoroutineDispatcher, memory: Long, stack: Long) : J
     override fun asyncFunction(name: String, f: suspend (Array<Any?>) -> Any?) { q.asyncFunction(name) { a -> out(f(inn(a))) } }
     override suspend fun evaluate(code: String, name: String): Any? = q.evaluate<Any?>(code, name, false)
     override suspend fun await(code: String, name: String) { q.evaluate<Any?>("await ($code)", name, false) }
-    override fun close() { runCatching { q.close() } }
+    // on the engine's own thread, after what runs there now: close() frees the engine even while a job of an async function
+    // is in it on that thread, and the app went down in QuickJS (EXCEPTION_ACCESS_VIOLATION in executePendingJob)
+    override fun close() { thread.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { runCatching { q.close() } }) }
 }

@@ -52,6 +52,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -343,6 +350,9 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val dtap = !touch || prefs.doubleTapSeek
     val swipe = prefs.swipeGestures
     val swipeSeek = prefs.swipeSeek
+    // full screen reaches the screen's bottom edge, where the phone's own swipe (home, recent apps) starts: a drag
+    // from there is the phone's, not a seek
+    val gestureBottom = if (fullscreen) WindowInsets.mandatorySystemGestures.getBottom(androidx.compose.ui.platform.LocalDensity.current) else 0
     // everything on the picture left to right, as time runs, in every language: the buttons, the time, the thin line and
     // the double tap's half-moon on the side tapped (#390). Not the settings sheet under it; menus opened in here use AppDirection
     // the mouse: on the outer box, so moving over the buttons counts too
@@ -446,20 +456,24 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 }
                 // swiped sideways: the whole width is a minute and a half (less in a short video), a tick
                 // every five seconds; it jumps there when the finger lifts
-                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, swipeSeek) {
+                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, swipeSeek, gestureBottom) {
                     if (!touch || !swipeSeek || app.playback.video?.live == true) return@pointerInput
                     var base = 0L; var travel = 0f; var lastTick = 0L
+                    var phones = false
                     detectHorizontalDragGestures(
-                        onDragStart = {
+                        onDragStart = { at ->
+                            phones = gestureBottom > 0 && at.y >= size.height - gestureBottom
+                            if (phones) return@detectHorizontalDragGestures
                             base = player.state.value.positionMs; travel = 0f; lastTick = base
                             scrub = base to 0L
                         },
                         onDragEnd = {
-                            scrub?.let { (to, by) -> if (by != 0L) player.seekTo(to) }
+                            if (!phones) scrub?.let { (to, by) -> if (by != 0L) player.seekTo(to) }
                             scrub = null
                         },
                         onDragCancel = { scrub = null },
                     ) { c, dx ->
+                        if (phones) return@detectHorizontalDragGestures
                         c.consume()
                         val dur = player.state.value.durationMs
                         if (dur <= 0 || size.width <= 0) return@detectHorizontalDragGestures
@@ -505,11 +519,12 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     fun jumpTo(side: Int, at: Offset, t: Long, more: Boolean) {
                         val s0 = player.state.value
                         val base = if (more && runTo >= 0) runTo else s0.positionMs
-                        val to = (base + side * 10_000L).coerceIn(0, maxOf(0, s0.durationMs - 500))
+                        val step = app.store.settings.value.doubleTapSec.coerceIn(5, 60)
+                        val to = (base + side * step * 1000L).coerceIn(0, maxOf(0, s0.durationMs - 500))
                         player.seekTo(to)
                         runTo = to
                         runUntil = t + 700
-                        jump = side to ((if (more && jump?.first == side) jump!!.second else 0) + 10)
+                        jump = side to ((if (more && jump?.first == side) jump!!.second else 0) + step)
                         jumpAt = at; jumpTick++
                         shown = false
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
@@ -717,7 +732,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     } }
     if (touch && settings) {
         // opened all the way and scrolling: a phone held sideways has room for only a few rows
-        ModalBottomSheet(onDismissRequest = { settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Sheet(onDismissRequest = { settings = false }, belowVideo = !app.fullscreen) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { SettingsPages(app) { settings = false } }
         }
     }
@@ -790,7 +805,10 @@ private fun TouchOverlay(
         // bottom: time, full screen, seek bar
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .let { if (fullscreen) it.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp) else it },
+                // above the navigation bar, and above the phone's swipe-up area when the bar is hidden: the seek bar
+                // took the swipe for home or recent apps
+                .let { if (fullscreen) it.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)))
+                    .padding(horizontal = 16.dp, vertical = 8.dp) else it },
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TimePills(app, st, dragging, remaining, toLive = { player.seekTo(st.durationMs); poke() }) { remaining = !remaining; poke() }
@@ -1152,8 +1170,7 @@ internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
     val pos = player.state.collectAsState().value.positionMs
     val chapters = app.playback.chapters
     val now = chapters.lastOrNull { it.startMs <= pos }
-    ModalBottomSheet(onDismissRequest = onClose) {
-        Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Sheet(onDismissRequest = onClose, title = tr("Chapters"), count = chapters.size.toString()) {
         LazyColumn(Modifier.fillMaxWidth()) {
             items(chapters) { c ->
                 Row(
