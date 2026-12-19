@@ -14,7 +14,7 @@
 // collects those with __drain(), answers each with __reply(rid, json), and reads the outcome
 // with __take(id).
 
-var ENGINE_VERSION = 14;
+var ENGINE_VERSION = 15;
 
 // ------------------------------------------------------------------------------ host bridge
 var ENV = { hl: "en", gl: "US", players: null };
@@ -179,10 +179,17 @@ function countOf(s) {
   return mult === 1 ? Math.trunc(n) : Math.round(n * mult);
 }
 
-/** "1:02:03" → 3723 */
+/** a length as YouTube writes it: "4:05", "1:02:03", and in Indonesian "4.05", "1.02.03" */
+var LENGTH = /^\d{1,3}(:\d{2}){1,2}$|^\d{1,3}(\.\d{2}){1,2}$/;
+
+/** whether `s` is a length ("4:05", "1.02.03"), not another badge ("New", "4K") or a name */
+function isLength(s) { return LENGTH.test(String(s).trim()); }
+
+/** "1:02:03" → 3723; "1.02.03" too, the way YouTube writes lengths in Indonesian */
 function secondsOf(s) {
   if (!s || !String(s).trim()) return 0;
-  var parts = String(s).trim().split(":");
+  var t = String(s).trim();
+  var parts = t.split(t.indexOf(":") < 0 && isLength(t) ? "." : ":");
   var t = 0;
   for (var i = 0; i < parts.length; i++) {
     var p = parseInt(parts[i].trim(), 10);
@@ -219,8 +226,6 @@ var ITEM_KEYS = {
 var ID = /^[\w-]{11}$/;
 var UC = /^UC[\w-]{22}$/;
 var VIEWS = /\bviews?\b|\bwatching\b|조회수|시청 ?중|vues?\b|visualiza|просмотр|व्यू|ditonton|görüntüleme|ভিউ|观看|回視聴|Aufrufe/i;
-/** "4:05", "1:02:03": a thumbnail's length among its badges */
-var DURATION = /^\d{1,3}(:\d{2}){1,2}$/;
 var AGO = /\bago\b|전$|^streamed|스트리밍|^il y a|^há |назад|पहले|yang lalu|önce|আগে|前$|^hace |^vor /i;
 
 function video(o) {
@@ -349,7 +354,7 @@ function lockup(v) {
       id: id, title: title, author: author, channelId: channelId,
       // the duration isn't always the first badge (a "New" or "4K" one can come first) (#452)
       lengthSec: secondsOf(badges.map(function (b) { return str(at(b, "text")); })
-        .filter(function (t) { return t !== null && DURATION.test(t.trim()); })[0]),
+        .filter(function (t) { return t !== null && isLength(t); })[0]),
       viewsText: viewsText, views: countOf(viewsText), publishedText: dateText,
       live: live, avatar: bestImage(at(meta, "image")),
       // channel pages put a "Members only" badge in a metadata row of its own
@@ -1245,9 +1250,9 @@ async function feed(channelId) {
       return r;
     } catch (e) {
       if (e.kind === "NETWORK" && e.code && !(e.code >= 500 && e.code <= 599) && e.code !== 404) throw e;
-      // YouTube's own answer only. No answer at all (a lost connection, or none in time: the app can't tell which)
-      // says nothing about the feeds, and the page, which is asked then, often still loads
-      failed = e.kind === "NETWORK" && !!e.code;
+      // no answer counts too: a feed that hangs until the app gives up would otherwise be waited for on every
+      // load. A lost connection isn't taken for that: it only counts when the page, asked next, still loads
+      failed = e.kind === "NETWORK";
     }
   }
   var lang = ENV.hl;
