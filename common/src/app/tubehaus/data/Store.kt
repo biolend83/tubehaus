@@ -390,6 +390,12 @@ class Store(dir: Path) {
         /** names are kept as "id:name" ("" for the first person) */
         fun personId(entry: String) = if (entry.isEmpty()) "" else entry.substringBefore(":")
         fun personName(entry: String) = entry.substringAfter(":", "")
+
+        /** as many hidden channels as the server keeps for an account (its /yt/block) */
+        const val MAX_BLOCKED = 5000
+        private val CHANNEL = Regex("^UC[\\w-]{22}$")
+        /** a channel id the server's list takes */
+        fun blockable(cid: String) = CHANNEL.matches(cid)
     }
 
     /** with a server connected: the same change for it (the endpoints the web version uses) */
@@ -486,6 +492,15 @@ class Store(dir: Path) {
     fun subscribe(cid: String, name: String, thumb: String, on: Boolean) {
         lib.update { l -> l.copy(subs = if (on) l.subs + (cid to Sub(name, thumb, now())) else l.subs - cid) }
         push("/yt/sub", "sub:$cid") { put("id", cid); put("on", on); put("name", name); put("thumb", thumb) }
+    }
+
+    /**
+     * A channel hidden ("Don't recommend this channel") or shown again, for the server's list, which hides it on every
+     * device (#622). Whatever profile is in use: what you hid belongs to you and goes with every profile, as subscriptions do
+     */
+    fun pushBlock(cid: String, name: String, on: Boolean) {
+        if (!blockable(cid)) return
+        push("/yt/block", "block:$cid") { put("id", cid); put("name", name.take(200)); put("on", on) }
     }
 
     /** fills in a channel's name and picture (imports often come without them); keeps the subscription date */

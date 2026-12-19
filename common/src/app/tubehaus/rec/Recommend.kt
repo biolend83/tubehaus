@@ -185,7 +185,9 @@ object Learn {
             fun trim(x: Map<String, Double>, keep: Int) =
                 if (x.size > keep) x.entries.sortedByDescending { abs(it.value) }.take(keep).associate { it.key to it.value } else x
             val chT = trim(ch, 400)
-            t.copy(ch = chT, kw = trim(kw, 900), seen = seen, names = names.filterKeys { it in chT },
+            // (a hidden channel keeps its name, for the list of them: one hidden on another device has no score here)
+            val hidden = t.hiddenChannels.toSet()
+            t.copy(ch = chT, kw = trim(kw, 900), seen = seen, names = names.filterKeys { it in chT || it in hidden },
                 kwTime = t.kwTime + (b to trim(bt, 150)))
         }
     }
@@ -210,18 +212,26 @@ object Learn {
         t.copy(related = if (m.size > 40) m.entries.toList().takeLast(40).associate { it.key to it.value } else m)
     }
 
-    fun notInterested(store: Store, v: Video, channel: Boolean) = store.taste.update { t ->
-        if (channel) t.copy(hiddenChannels = (t.hiddenChannels + v.channelId).distinct().takeLast(500),
-            ch = t.ch + (v.channelId to -CAP))
-        else t.copy(hiddenVideos = (t.hiddenVideos + v.id).distinct().takeLast(2000),
-            ch = if (v.channelId.isEmpty()) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
+    fun notInterested(store: Store, v: Video, channel: Boolean) {
+        store.taste.update { t ->
+            // (as many channels as the server keeps: a list that came from it isn't cut down by the next one hidden here)
+            if (channel) t.copy(hiddenChannels = (t.hiddenChannels + v.channelId).distinct().takeLast(Store.MAX_BLOCKED),
+                ch = t.ch + (v.channelId to -CAP))
+            else t.copy(hiddenVideos = (t.hiddenVideos + v.id).distinct().takeLast(2000),
+                ch = if (v.channelId.isEmpty()) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
+        }
+        // a connected server hides the channel on every device (#622); hidden videos stay on this one
+        if (channel) store.pushBlock(v.channelId, v.author, true)
     }
 
     /** Undo of [notInterested]: the video (or channel) as [before] had it; what was learned since stays */
-    fun undoNotInterested(store: Store, v: Video, channel: Boolean, before: Taste) = store.taste.update { t ->
-        val ch = if (v.channelId.isEmpty()) t.ch else before.ch[v.channelId]?.let { t.ch + (v.channelId to it) } ?: (t.ch - v.channelId)
-        if (channel) t.copy(hiddenChannels = t.hiddenChannels - v.channelId, ch = ch)
-        else t.copy(hiddenVideos = t.hiddenVideos - v.id, ch = ch)
+    fun undoNotInterested(store: Store, v: Video, channel: Boolean, before: Taste) {
+        store.taste.update { t ->
+            val ch = if (v.channelId.isEmpty()) t.ch else before.ch[v.channelId]?.let { t.ch + (v.channelId to it) } ?: (t.ch - v.channelId)
+            if (channel) t.copy(hiddenChannels = t.hiddenChannels - v.channelId, ch = ch)
+            else t.copy(hiddenVideos = t.hiddenVideos - v.id, ch = ch)
+        }
+        if (channel) store.pushBlock(v.channelId, v.author, false)
     }
 
     fun reset(store: Store) = store.taste.update { Taste() }

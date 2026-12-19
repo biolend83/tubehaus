@@ -164,7 +164,9 @@ object RecSync {
         // what was seen stays joined, and what is only kept here (related videos, hidden ones, times of day) as it is;
         // it fades from now on: put away, it didn't age, and the times of day already did against the account's;
         // the searches made meanwhile went with the account's words, so they go with them
-        fun back(t: Taste) = t.copy(ch = own.ch, kw = own.kw, names = own.names, searched = emptyMap(), decayed = now, resetAt = -1)
+        // (a hidden channel keeps its name, for the list of them: one hidden on another device has no score here)
+        fun back(t: Taste) = t.copy(ch = own.ch, kw = own.kw, names = own.names + t.names.filterKeys { it in t.hiddenChannels },
+            searched = emptyMap(), decayed = now, resetAt = -1)
         // the main profile is in use, or waits while another one is
         if (store.settings.value.profile.isEmpty()) store.taste.update(::back)
         else store.profiles.update { m -> m[""]?.let { m + ("" to back(it)) } ?: m }
@@ -293,7 +295,9 @@ object RecSync {
         val searched = if (over) emptyMap() else aged(t.searched)
         val kw = scores(sh["kw"], ::word).toMutableMap()
         for ((w, b) in searched) if (word(w)) kw[w] = (kw[w] ?: 0.0).let { s -> minOf(s + b, maxOf(s, 4.0)) }
-        return t.copy(ch = ch, kw = kw, names = names(sh["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
+        // (the hidden channels' names stay, for the list of them: the account's only name the channels it scores)
+        val hidden = t.hiddenChannels.toSet()
+        return t.copy(ch = ch, kw = kw, names = t.names.filterKeys { it in hidden } + names(sh["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
             kwTime = if (over) emptyMap() else t.kwTime.mapValues { aged(it.value) }, searched = searched, decayed = at,
             resetAt = maxOf(resetAt, t.resetAt))
     }
