@@ -1,0 +1,48 @@
+## Running a public instance
+
+<details>
+<summary><b>Let people try it without installing: <code>TUBEHAUS_PUBLIC=1</code></b></summary>
+
+Set `TUBEHAUS_PUBLIC=1` in `.env` (or `HT_PUBLIC_MODE=1` for a manual install). Then:
+
+- **Every visitor's library lives in their own browser.** The server stores nothing about its visitors, and visitors never see each other's data. A note in Settings tells them to export a backup now and then
+- **The server only does stateless work:** fetching feeds for the channels a browser sends, parsing imports and converting exports, and playing video
+- **Switched off:** send to TV and server-side downloads (they would be shared between strangers), and recommendations don't learn (Shorts or Home)
+
+**Handling a crowd.** TubeHaus protects itself, and your YouTube access, when many people show up at once:
+
+| Setting (`.env`) | Default | What it does |
+|---|---|---|
+| `TUBEHAUS_MAX_VIEWERS` | `0` (off) | people watching at once; newcomers beyond it get "busy, try again in a few minutes", people already watching are never cut off |
+| `TUBEHAUS_MAX_HEIGHT` | `0` (off) | highest quality offered, e.g. `1080`, to keep bandwidth in check |
+| `TUBEHAUS_RATE_PER_MIN` | `120` on public instances | API requests per visitor per minute; more get "slow down" (429) |
+| `HT_MAX_CONNECTIONS` | `256` | requests handled at the same time; beyond it the server answers "busy" at once instead of falling over |
+
+Always on: when many people open the same video (or the same channel feeds) at once, YouTube is asked once and the answer is shared; live streams are fetched once per stream however many people watch; idle connections are dropped after 30 seconds; and public instances don't pre-load recommended videos.
+
+**The ready-made public setup.** `deploy/docker-compose.public.yml` puts all of this together:
+
+- **Anubis** in front: every visitor's browser solves a short proof-of-work check before anything else loads, which keeps scrapers and bulk bots out
+- **Sign-up required** (`HT_ACCOUNTS=1`): a user name and a password, no e-mail or other personal details. Passwords are stored as PBKDF2 hashes (600,000 rounds); sessions are signed HttpOnly cookies; sign-ups and log-ins are rate-limited per network
+- Load limits, memory/CPU caps, no access log
+
+```sh
+docker compose --env-file .env -f deploy/docker-compose.public.yml up -d
+```
+
+Also firewall the box so the containers can reach the internet only: no private networks, no cloud metadata service, none of your other servers. Before you open one:
+
+- **Bandwidth:** video is streamed through your server. Watch your provider's traffic limits
+- **YouTube blocks:** many viewers on one address get it flagged sooner; WARP rotation helps but has limits
+- **Trust:** visitors' requests pass through your server. Be clear about what you log (TubeHaus logs no viewing history), and don't put the built-in password on it
+- Leave `TUBEHAUS_AUTH=none`, and consider rate limiting in Caddy
+
+**Public instances**
+
+| Address | Region | Limits | Run by |
+|---|---|---|---|
+| *none listed yet* | | | |
+
+Running one? [Add it here](https://github.com/biolend83/tubehaus/issues/new?template=public_instance.yml) (or in the [discussion](https://github.com/biolend83/tubehaus/discussions/18)) so others can find it.
+
+</details>
