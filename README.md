@@ -1,4 +1,10 @@
+<div align="center">
+
+<img src="docs/icon.svg" width="96" height="96" alt="">
+
 # TubeHaus
+
+</div>
 
 YouTube as you know it, without Google looking over your shoulder.
 
@@ -25,6 +31,21 @@ No Google account. No ads. No tracking. Your subscriptions, history, playlists, 
 >
 > **Official downloads only:** get TubeHaus from this page or GitHub Releases. Files named `TubeHaus-x64.7z` or `TubeHaus-Linux-x64.run` are not official. TubeHaus has never shipped a `.7z` or `.run` file.
 
+
+<div align="center">
+
+## 💖 Thank you, supporters
+
+TubeHaus is free for everyone, with nothing locked. Supporters keep it going, and get **new versions to try first**, **a monthly note on what's coming** and **their name right here**.
+
+**Supporters:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · **SkyfaR** · **billi379b** · **füsi** · **Juju-956701** · **Tacco** · and everyone who gave anonymously &nbsp;·&nbsp; [full list](SUPPORTERS.md)
+
+[![Support TubeHaus on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
+
+</div>
+
+> [!WARNING]
+> **Do not buy $TUBEHAUS.** TubeHaus has no coin or token, and never will. $TUBEHAUS on pump.fun was made by someone else, without asking, and is not official. Its creator fees are registered to my GitHub account, but I will not claim them. I don't buy, sell or promote it, and I have no part in it. It is not an investment and can fall to zero at any time.
 
 ## At a glance
 
@@ -233,13 +254,6 @@ Useful help includes:
 
 Bug fixes and translations can go straight to a pull request. Feature ideas need maintainer decision first. Pull requests should link the issue, say how they were tested, and disclose whether an AI tool helped.
 
-## Supporters
-
-TubeHaus is free for everyone, with nothing locked. Supporters keep it going, and get **new versions to try first**, **a monthly note on what's coming** and **their name right here**.
-
-**Supporters:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · **SkyfaR** · **billi379b** · **füsi** · **Juju-956701** · **Tacco** · and everyone who gave anonymously · [full list](SUPPORTERS.md)
-
-[![Support TubeHaus on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
 
 ## Thanks
 
