@@ -741,16 +741,21 @@ struct ItemRow: View {
 }
 
 /// Cards two across (at least 640 points wide each, like Android's Adaptive(320.dp)), asking for
-/// more as the end comes into view. `header` sits above them, inside the same scrolling page.
+/// more as the end comes into view. `header` sits above them, inside the same scrolling page. When
+/// the next page didn't come, the end says why (`failed`) with "Try again" (`retry`).
 struct ItemGrid<Header: View>: View {
     let items: [Item]
     let more: (() async -> Void)?
+    let failed: String?
+    let retry: () async -> String?
     let focusFirst: Bool
     let header: Header
     @FocusState private var focused: String?
 
-    init(items: [Item], more: (() async -> Void)? = nil, focusFirst: Bool = false, @ViewBuilder header: () -> Header) {
-        self.items = items; self.more = more; self.focusFirst = focusFirst; self.header = header()
+    init(items: [Item], more: (() async -> Void)? = nil, failed: String? = nil,
+         retry: @escaping () async -> String? = { nil }, focusFirst: Bool = false, @ViewBuilder header: () -> Header) {
+        self.items = items; self.more = more; self.failed = failed; self.retry = retry
+        self.focusFirst = focusFirst; self.header = header()
     }
 
     private let columns = [GridItem(.adaptive(minimum: 640), spacing: 32, alignment: .top)]
@@ -768,6 +773,7 @@ struct ItemGrid<Header: View>: View {
                 }
                 .padding(.horizontal, 32).padding(.vertical, 16)
                 .focusSection()
+                if let failed { MoreFailed(error: failed, retry: retry) { focused = $0 } }
             }
         }
         .onAppear { if focusFirst, focused == nil { focused = items.first?.id } }
@@ -781,21 +787,26 @@ struct ItemGrid<Header: View>: View {
 }
 
 extension ItemGrid where Header == EmptyView {
-    init(items: [Item], more: (() async -> Void)? = nil, focusFirst: Bool = false) {
-        self.init(items: items, more: more, focusFirst: focusFirst) { EmptyView() }
+    init(items: [Item], more: (() async -> Void)? = nil, failed: String? = nil,
+         retry: @escaping () async -> String? = { nil }, focusFirst: Bool = false) {
+        self.init(items: items, more: more, failed: failed, retry: retry, focusFirst: focusFirst) { EmptyView() }
     }
 }
 
-/// A list of rows, one under another, asking for more near the end.
+/// A list of rows, one under another, asking for more near the end; "Try again" there when it didn't come.
 struct ItemList<Header: View>: View {
     let items: [Item]
     let more: (() async -> Void)?
+    let failed: String?
+    let retry: () async -> String?
     let focusFirst: Bool
     let header: Header
     @FocusState private var focused: String?
 
-    init(items: [Item], more: (() async -> Void)? = nil, focusFirst: Bool = false, @ViewBuilder header: () -> Header) {
-        self.items = items; self.more = more; self.focusFirst = focusFirst; self.header = header()
+    init(items: [Item], more: (() async -> Void)? = nil, failed: String? = nil,
+         retry: @escaping () async -> String? = { nil }, focusFirst: Bool = false, @ViewBuilder header: () -> Header) {
+        self.items = items; self.more = more; self.failed = failed; self.retry = retry
+        self.focusFirst = focusFirst; self.header = header()
     }
 
     var body: some View {
@@ -809,6 +820,7 @@ struct ItemList<Header: View>: View {
                             if let more, items.suffix(4).contains(where: { $0.id == item.id }) { Task { await more() } }
                         }
                 }
+                if let failed { MoreFailed(error: failed, retry: retry) { focused = $0 } }
             }
             .padding(.horizontal, 32).padding(.vertical, 16)
         }
@@ -900,18 +912,41 @@ struct FlowLayout: Layout {
 struct Status: View {
     let error: String?
     var retry: (() -> Void)? = nil
+    /// whether the remote is on "Try again"
+    var retryFocused: FocusState<Bool>.Binding? = nil
 
     var body: some View {
         VStack(spacing: 32) {
             if let error {
                 Text(error).font(Fonts.bodyLarge).multilineTextAlignment(.center).foregroundStyle(Theme.sub).frame(maxWidth: 1000)
-                if let retry { TextButton("Try again", action: retry) }
+                if let retry, let retryFocused {
+                    TextButton("Try again", action: retry).focused(retryFocused)
+                } else if let retry {
+                    TextButton("Try again", action: retry)
+                }
             } else {
                 ProgressView().scaleEffect(1.4)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(64)
+        .focusSection()     // "Try again" is reached from anywhere above or beside it, not only from straight over it
+    }
+}
+
+/// The end of a list whose next page didn't come: why, and "Try again" (`retry`, which gives the first new item's id).
+/// The button goes when the page comes; if the remote was still on it, it moves to that item (`focus`) rather than
+/// wherever tvOS would put it. Moved on meanwhile (another tab, the player), the remote stays where it is.
+struct MoreFailed: View {
+    let error: String
+    let retry: () async -> String?
+    let focus: (String) -> Void
+    @FocusState private var onButton: Bool
+
+    var body: some View {
+        Status(error: error, retry: {
+            Task { if let id = await retry(), onButton { focus(id) } }
+        }, retryFocused: $onButton)
     }
 }
 
@@ -922,29 +957,67 @@ final class Feed {
     var next: String?
     var error: String?
     var loaded = false
+    /// the next page's token when asking for it failed, and why: the list ends with "Try again" (retry), not quietly
+    private var failed: String?
+    private var failure: String?
     private var busy = false
+
+    /// what the end of the list says when its next page didn't come (or that it's being asked for again)
+    var moreError: String? { failure.map { busy ? "Loading…" : $0 } }
 
     func load(_ first: @escaping () async throws -> Page) async {
         error = nil
+        failed = nil
+        failure = nil
         do {
             let p = try await first()
             items = p.items.filter(Feed.keep); next = p.next
         } catch {
-            if !(error is CancellationError) { self.error = error.localizedDescription }
+            // left before it came: not "Nothing here", it's asked for again on the way back. The task says so; the
+            // error may not, as the engine answers a request cancelled on its way with an error of its own
+            if Task.isCancelled || error is CancellationError { return }
+            self.error = error.localizedDescription
         }
         loaded = true
     }
 
     func more(_ rest: @escaping (String) async throws -> Page) async {
         guard let token = next, !busy else { return }
+        await page(token, rest)
+    }
+
+    /// "Try again" at the end of the list: the page that didn't come, asked for once more; the id of the first item
+    /// it brought (nil: it failed again, or brought nothing new)
+    @discardableResult
+    func retry(_ rest: @escaping (String) async throws -> Page) async -> String? {
+        guard let token = failed, !busy else { return nil }
+        let had = items.count
+        // a page with nothing left to show (all Shorts, or seen already) adds no card whose coming into view asks for
+        // more: the one after it is asked for at once, once
+        if await page(token, rest), items.count == had, let n = next { await page(n, rest) }
+        return items.count > had ? items[had].id : nil
+    }
+
+    /// whether the page came
+    @discardableResult
+    private func page(_ token: String, _ rest: @escaping (String) async throws -> Page) async -> Bool {
         busy = true
         defer { busy = false }
-        if let p = try? await rest(token) {
+        do {
+            let p = try await rest(token)
             let seen = Set(items.map(\.id))
             items += p.items.filter { Feed.keep($0) && !seen.contains($0.id) }
             next = p.next
-        } else {
+            failed = nil
+            failure = nil
+            return true
+        } catch {
+            // left before it came (cancelled, whatever the error says): the list goes on from here next time
+            guard !Task.isCancelled, !(error is CancellationError) else { return false }
             next = nil
+            failed = token
+            failure = error.localizedDescription
+            return false
         }
     }
 
