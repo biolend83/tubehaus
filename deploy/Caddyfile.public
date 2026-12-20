@@ -90,8 +90,8 @@
 		respond 404
 	}
 
-	# sign-up / sign-in pages and their API stay open; everything else needs an account
-	@member not path /signup /login /y/* /api/p/auth/* /api/p/health /robots.txt
+	# sign-up / sign-in pages and their API stay open (and the usage page's numbers, which ask for the admin key); everything else needs an account
+	@member not path /signup /login /y/* /api/p/auth/* /api/p/health /api/p/admin/stats /robots.txt
 	forward_auth @member tubehaus:3010 {
 		uri /api/p/auth/check
 		@unauth status 401

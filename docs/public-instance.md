@@ -66,7 +66,7 @@ To keep the sign-up page but let people in without an account too, change the si
 
 ```
 	@member {
-		not path /signup /login /y/* /api/p/auth/* /api/p/health /robots.txt
+		not path /signup /login /y/* /api/p/auth/* /api/p/health /api/p/admin/stats /robots.txt
 		not header Cookie *th_guest=1*
 	}
 	handle /y/guest-mode {
