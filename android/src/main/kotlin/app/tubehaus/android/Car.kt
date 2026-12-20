@@ -236,8 +236,10 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
     private val artistCache = ConcurrentHashMap<String, ArtistPage>()
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (isCar(session, controller)) ctx.tube.platform.androidPlayer.audioOnly(true)
-        // the heart, shuffle, and repeat in the notification / car
-        val r = super.onConnect(session, controller)
+        // the heart, shuffle, and repeat in the notification / car. The defaults for this controller, not
+        // super.onConnect: since Media3 1.11 that is a stand-in with no commands at all, and taking its lists gave every
+        // controller none, the system's notification one too: no notification, no lock screen or car controls (#631, #633)
+        val r = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
             .setAvailableSessionCommands(r.availableSessionCommands.buildUpon().add(LIKE).add(SHUFFLE).add(REPEAT).build())
             .setAvailablePlayerCommands(r.availablePlayerCommands)
