@@ -1,8 +1,11 @@
-# A stream worker for a public TubeHaus: plays the videos of the main server's viewers near it, so their traffic
-# never passes through the main server. Its own address in .env (TUBEHAUS_WORKER_SITE, e.g. ca.example.org, or
-# 1-2-3-4.sslip.io), the main one's (TUBEHAUS_URL), and the key the two share (TUBEHAUS_WORKER_KEY). From the repo root:
+# A stream worker box for a public TubeHaus: plays the videos of the main server's viewers near it, so their traffic
+# never passes through the main server. Four workers (w1 ... w4), each with its own WARP registration, so YouTube
+# sees up to four addresses instead of one. In .env: this box's address (TUBEHAUS_WORKER_SITE, e.g. ca.example.org
+# or 1-2-3-4.sslip.io), a short name (TUBEHAUS_WORKER_ID=ca: the workers are ca1 ... ca4), the main server's address
+# (TUBEHAUS_URL) and the key the servers share (TUBEHAUS_WORKER_KEY). From the repo root:
 #   docker compose --env-file .env -f deploy/docker-compose.worker.yml up -d
-# On the main server: TUBEHAUS_WORKERS=<id>=https://<this address>, and the same key (docs/deployment.md).
+# Fewer workers (a small box): name them, e.g. `up -d caddy w1 w2`.
+# On the main server: TUBEHAUS_WORKERS=ca1=https://<this address>/w1,ca2=https://<this address>/w2,... (docs/public-instance.md)
 name: tubehaus-worker
 
 x-hardening: &hard
@@ -14,6 +17,26 @@ x-hardening: &hard
     options:
       max-size: "1m"
       max-file: "2"
+
+# one worker; its WARP registration lives in the container, so a new container gets a new one (and often a new address)
+x-worker: &worker
+  <<: *hard
+  image: ghcr.io/biolend83/tubehaus:latest
+  cap_add: [NET_ADMIN]       # WARP sets up its own routing, inside this container only
+  init: true
+  networks: [pub]
+  mem_limit: 900m
+  pids_limit: 512
+
+x-env: &env
+  HT_WORKER_KEY: ${TUBEHAUS_WORKER_KEY}         # the main server's, the same
+  HT_PUBLIC_URL: ${TUBEHAUS_URL}                # the main server: live streams, captions and pictures stay there
+  HT_PUBLIC_MODE: "1"
+  HT_ACCOUNTS: "0"
+  HT_RATE_PER_MIN: "0"                          # every request for formats comes from the main server
+  HT_VID_PREFETCH: "0"
+  HT_MAX_CONNECTIONS: "256"
+  HT_WHISPER_BIN: ""
 
 services:
   caddy:
@@ -35,35 +58,30 @@ services:
     mem_limit: 256m
     pids_limit: 256
 
-  tubehaus:
-    <<: *hard
-    image: ghcr.io/biolend83/tubehaus:latest
-    cap_add: [NET_ADMIN]       # WARP sets up its own routing, inside this container only
-    init: true
+  w1:
+    <<: *worker
     environment:
-      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}           # a short name, e.g. ca or de
-      HT_WORKER_KEY: ${TUBEHAUS_WORKER_KEY}         # the main server's, the same
-      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}
-      HT_PUBLIC_URL: ${TUBEHAUS_URL}                # the main server: live streams, captions and pictures stay there
-      HT_PUBLIC_MODE: "1"
-      HT_ACCOUNTS: "0"
-      HT_RATE_PER_MIN: "0"                          # every request comes from the main server
-      HT_VID_PREFETCH: "0"
-      HT_MAX_CONNECTIONS: "256"
-      HT_WHISPER_BIN: ""
-    volumes:
-      - data:/data
-      - warp:/var/lib/cloudflare-warp
-    networks: [pub]
-    mem_limit: 1g
-    pids_limit: 512
-
-  bgutil:
-    <<: *hard
-    image: brainicism/bgutil-ytdlp-pot-provider
-    network_mode: "service:tubehaus"
-    mem_limit: 512m
-    pids_limit: 256
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}1
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w1
+  w2:
+    <<: *worker
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}2
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w2
+  w3:
+    <<: *worker
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}3
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w3
+  w4:
+    <<: *worker
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}4
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w4
 
 networks:
   pub:
@@ -72,5 +90,3 @@ networks:
 volumes:
   caddy-data:
   caddy-config:
-  data:
-  warp:

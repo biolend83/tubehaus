@@ -10,14 +10,14 @@
 # answer's streams point at the worker. The bytes never pass through the main server (whose traffic is what the
 # operator pays for, or has a monthly allowance of: HT_EGRESS_*).
 #
-# Main:   HT_WORKERS="ca=https://ca.example.org,de=https://de.example.org"  HT_WORKER_KEY=<long random>
-#         HT_WORKER_ROUTES="na=ca,de;eu=de,ca;as=self"  (region=workers to try in order; "self" = this server)
+# Main:   HT_WORKERS="ca1=https://ca.example.org/w1,ca2=https://ca.example.org/w2,de1=..."  HT_WORKER_KEY=<long random>
+#         HT_WORKER_ROUTES="na=ca*,de*;eu=de*,ca*;as=self"  (region=groups to try in order; ca* = ca1, ca2...; "self" = this server)
 #         HT_SELF_MAX_HEIGHT=720  (the highest quality this server streams itself)
 #         HT_EGRESS_TX=/host/tx_bytes  HT_EGRESS_SOFT_GB=7500  HT_EGRESS_HARD_GB=8000
 # Worker: HT_WORKER_ID=ca  HT_WORKER_URL=https://ca.example.org  HT_WORKER_KEY=<the same>
 #         HT_PUBLIC_URL=<the main server's address> (so what a worker leaves to the main one, live streams,
 #         captions and pictures, points there)
-import bisect, gzip, hmac, ipaddress, sys
+import bisect, gzip, hmac, ipaddress, sys, zlib
 
 WORKER_KEY = env("HT_WORKER_KEY", "").strip()
 WORKER_ID = re.sub(r"[^a-z0-9]", "", env("HT_WORKER_ID", "").strip().lower())[:12] if WORKER_KEY else ""
@@ -30,7 +30,7 @@ def _workers_parse(s):
         k, _, u = part.strip().partition("=")
         k = re.sub(r"[^a-z0-9]", "", k.strip().lower())[:12]
         u = u.strip().rstrip("/")
-        if k and k != "self" and re.match(r"https?://[\w.-]+(:\d+)?$", u):
+        if k and k != "self" and re.match(r"https?://[\w.-]+(:\d+)?(/[\w.-]+)*$", u):   # a path: one of several on a box
             out[k] = u
     return out
 
@@ -39,18 +39,31 @@ WORKERS = _workers_parse(env("HT_WORKERS", "")) if WORKER_KEY and not WORKER_ID 
 
 
 def _routes_parse(s):
-    """"na=ca,de;eu=de,ca;as=self" -> {"na": ["ca", "de"], ...}; a worker not in HT_WORKERS is left out"""
+    """"na=ca*,de*;eu=de*,ca*;as=self" -> {"na": [["ca1", "ca2"], ["de1"]], ...}: groups in order of preference; a
+    viewer stays on one worker of a group (several workers on one box, each with its own WARP address, share it).
+    "ca" alone is the worker ca; "ca*" every worker whose name starts with ca; a worker not in HT_WORKERS is left out"""
     out = {}
     for part in (s or "").split(";"):
         k, _, v = part.strip().partition("=")
         k = k.strip().lower()
-        if k in ("na", "eu", "as"):
-            out[k] = [w for w in (x.strip().lower() for x in v.split(",")) if w == "self" or w in WORKERS]
+        if k not in ("na", "eu", "as"):
+            continue
+        groups = []
+        for x in (x.strip().lower() for x in v.split(",")):
+            if x == "self":
+                g = ["self"]
+            elif x.endswith("*"):
+                g = sorted(w for w in WORKERS if w.startswith(x[:-1]))
+            else:
+                g = [x] if x in WORKERS else []
+            if g:
+                groups.append(g)
+        out[k] = groups
     return out
 
 
 # (empty, as docker compose passes an unset one, means the default)
-WORKER_ROUTES = _routes_parse(env("HT_WORKER_ROUTES", "").strip() or "na=ca,de;eu=de,ca;as=self")
+WORKER_ROUTES = _routes_parse(env("HT_WORKER_ROUTES", "").strip() or "na=ca*,de*;eu=de*,ca*;as=self")
 SELF_MAX_HEIGHT = env_int("HT_SELF_MAX_HEIGHT", 720 if WORKERS else 0)
 
 
@@ -242,16 +255,22 @@ def worker_for(ip):
     """the worker this viewer's videos come from: an id, or "self" (this server), or None (nobody can: too much
     traffic out this month and no worker answering)"""
     region = region_of_country(country_of(ip)) if WORKERS else "as"
-    order = list(WORKER_ROUTES.get(region) or ["self"])
+    order = [list(g) for g in (WORKER_ROUTES.get(region) or [["self"]])]
     state = egress_state()
     if state != "ok":
         # past the allowance: this server's viewers go to whichever worker answers, this server last or never
-        order = [w for w in order if w != "self"] + [w for w in WORKERS if w not in order]
+        order = [g for g in order if g != ["self"]]
+        named = {w for g in order for w in g}
+        order += [[w] for w in WORKERS if w not in named]
         if state == "soft":
-            order.append("self")
-    for w in order:
-        if w == "self" or worker_up.get(w, True):
-            return w
+            order.append(["self"])
+    pick = zlib.crc32((ip or "").encode())
+    for g in order:
+        if g == ["self"]:
+            return "self"
+        up = [w for w in g if worker_up.get(w, True)]
+        if up:
+            return up[pick % len(up)]          # the same one for this viewer while it answers
     return None
 
 

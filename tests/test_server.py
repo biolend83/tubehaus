@@ -8222,7 +8222,7 @@ class StreamWorkers(unittest.TestCase):
     def main(self, workers):
         ts.WORKER_ID = ""
         ts.WORKERS = workers
-        ts.WORKER_ROUTES = ts._routes_parse("na=ca,de;eu=de,ca;as=self")
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca*,de*;eu=de*,ca*;as=self")
         ts.SELF_MAX_HEIGHT = 720
 
     def test_country_and_region(self):
@@ -8237,9 +8237,20 @@ class StreamWorkers(unittest.TestCase):
 
     def test_routes_leave_out_unknown_workers(self):
         self.main({"ca": "https://ca.example"})
-        self.assertEqual(ts._routes_parse("na=ca,de;eu=de,ca;as=self;xx=ca"), {"na": ["ca"], "eu": ["ca"], "as": ["self"]})
-        self.assertEqual(ts._workers_parse("ca=https://ca.example/, de=ftp://x, self=https://s, =https://y"),
-                         {"ca": "https://ca.example"})
+        self.assertEqual(ts._routes_parse("na=ca,de;eu=de,ca;as=self;xx=ca"), {"na": [["ca"]], "eu": [["ca"]], "as": [["self"]]})
+        self.assertEqual(ts._workers_parse("ca=https://ca.example/, de=ftp://x, self=https://s, =https://y, ca2=https://ca.example/w2/"),
+                         {"ca": "https://ca.example", "ca2": "https://ca.example/w2"})
+
+    def test_several_workers_on_one_box_share_its_viewers(self):
+        self.main({"ca1": "https://ca.example/w1", "ca2": "https://ca.example/w2", "ca3": "https://ca.example/w3",
+                   "de1": "https://de.example/w1"})
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca*,de*;eu=de*,ca*;as=self")
+        self.assertEqual(ts.WORKER_ROUTES["na"], [["ca1", "ca2", "ca3"], ["de1"]])
+        got = {ts.worker_for("8.0.%d.%d" % (i, i * 7 % 250)) for i in range(60)}
+        self.assertEqual(got, {"ca1", "ca2", "ca3"})                        # spread over the box
+        self.assertEqual(ts.worker_for("8.1.2.3"), ts.worker_for("8.1.2.3"))   # and a viewer keeps one
+        ts.worker_up.update(ca1=False, ca2=False, ca3=False)
+        self.assertEqual(ts.worker_for("8.1.2.3"), "de1")
 
     def test_worker_by_region_and_health(self):
         self.main({"ca": "https://ca.example", "de": "https://de.example"})
