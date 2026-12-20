@@ -226,6 +226,22 @@ class GooglevideoPool(unittest.TestCase):
         c.close()
 
 
+class WhisperCpu(unittest.TestCase):
+    """#479: a processor without AVX2 is told from /proc/cpuinfo"""
+    def check(self, flags):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("processor\t: 0\nflags\t\t: %s\n" % flags)
+        self.addCleanup(os.unlink, f.name)
+        return ts.cpu_lacks_avx2(f.name)
+
+    def test_flags(self):
+        self.assertFalse(self.check("fpu sse4_2 avx avx2 fma f16c bmi2"))
+        self.assertTrue(self.check("fpu sse4_2 aes"))              # a Celeron J4125
+        self.assertTrue(self.check("fpu sse4_2 avx"))              # Sandy Bridge: AVX, no AVX2
+        self.assertFalse(ts.cpu_lacks_avx2("/no/such/file"))
+
+
 class GooglevideoMirrors(unittest.TestCase):
     """#642: a googlevideo server that can't be reached is given up on in seconds, and the stream comes from another
     of the servers its address names (mn=)"""
