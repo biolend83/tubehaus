@@ -667,10 +667,7 @@ private fun SettingsRows(
             }
         }
         // ------------------------------------------------------------------ quality
-        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
-        if (android && !app.platform.tv) r.row("quality", tr("Quality on mobile data")) {
-            Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
-        }
+        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; app.playback.settingsChanged(keepHeight = false) } }
         // which wins when the limit allows a bigger picture at 30 fps or a smaller one at 60 (#411)
         r.row("quality", tr("Frame rate") + " fps 60 smooth") {
             val opts = listOf("" to tr("Automatic"), "res" to tr("Resolution first, 60 fps at the same size"), "fps" to tr("60 fps first, then the highest resolution"))

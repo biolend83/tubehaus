@@ -96,9 +96,9 @@ data class Settings(
     /** interface language, "" until chosen (then English is used) */
     val lang: String = "",
     val region: String = "",
-    /** highest video height to play, 0 = no limit */
-    val maxHeight: Int = 1080,
-    val maxHeightMobileData: Int = 480,
+    /** highest video height to play, 0 = no limit: the best there is until a limit is chosen in Settings, on any
+     *  connection (there is no separate one for mobile data any more: it played everything at 480p there, #644) */
+    val maxHeight: Int = 0,
     /** Settings → Frame rate (#411): "" automatic, "res" resolution first (60 fps at the same size), "fps" 60 fps first */
     val fpsPref: String = "",
     /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */

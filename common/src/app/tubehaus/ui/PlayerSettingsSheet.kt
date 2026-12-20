@@ -355,10 +355,10 @@ internal fun methodName(m: String): String = when (m) {
     else -> m
 }
 
-/** "Auto", and with a highest quality set in Settings (for this connection) "Auto · up to 1080p" (#207) */
+/** "Auto", and with a highest quality set in Settings "Auto · up to 1080p" (#207) */
 fun autoLabel(app: AppState): String {
     val set = app.store.settings.value
-    val cap = if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight
+    val cap = set.maxHeight
     return if (cap > 0) tr("Auto") + " · " + tr("up to {q}").replace("{q}", "${cap}p") else tr("Auto")
 }
 

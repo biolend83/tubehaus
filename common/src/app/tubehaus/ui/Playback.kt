@@ -602,7 +602,7 @@ class Playback(private val app: AppState) {
     private fun start(s: Stream, startSec: Long?, autoplay: Boolean = true) {
         wasPlaying = false
         val set = store.settings.value
-        val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
+        val cap = heightCap(s, set.maxHeight)
         val choice = captionChoice(s)
         val activeSong = song
         player.load(
