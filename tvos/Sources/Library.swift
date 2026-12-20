@@ -15,6 +15,12 @@ final class Library {
         var id: String { video.id }
     }
 
+    /// when a channel's page was last opened, and its newest upload in the subscriptions feed then
+    struct SeenChannel: Codable {
+        var at: Int
+        var upload: String?
+    }
+
     private(set) var subscriptions: [Channel] = []
     private(set) var history: [Watched] = []
     private(set) var later: [Video] = []
@@ -23,6 +29,9 @@ final class Library {
     private(set) var taste = Taste()
     /// channel names, for the list of what was learned (the scores are kept by channel id)
     private(set) var names: [String: String] = [:]
+    /// when each channel's page was last opened, and its newest upload in the feed then: the subscriptions row
+    /// shows no new-upload dot for what was there by that time
+    private(set) var seenChannels: [String: SeenChannel] = [:]
 
     /// the person using the TV: the first one keeps the TV's own UserDefaults, the others a suite each
     private(set) var defaults = People.defaults(for: People.current)
@@ -44,6 +53,7 @@ final class Library {
         disliked = read("disliked") ?? []
         taste = read("taste") ?? Taste()
         names = read("names") ?? [:]
+        seenChannels = read("seenChannels") ?? [:]
     }
 
     private func read<T: Decodable>(_ key: String) -> T? {
@@ -95,6 +105,21 @@ final class Library {
         subscriptions[i].avatar = avatar
         sortSubs()
         write("subscriptions", subscriptions)
+    }
+
+    /// a subscribed channel's page was opened now, while `upload` was its newest video in the feed (nil when the
+    /// feed hasn't loaded it)
+    func saw(_ channelId: String, upload: String?) {
+        guard isSubscribed(channelId) else { return }
+        seenChannels[channelId] = SeenChannel(at: Int(Date().timeIntervalSince1970), upload: upload)
+        write("seenChannels", seenChannels)
+    }
+
+    /// `v` was there when its channel's page was last opened: by its upload time, or (as that time is only
+    /// estimated when YouTube's channel feed is down) by being the newest upload the feed showed then
+    func seen(_ v: Video) -> Bool {
+        guard let s = seenChannels[v.channelId] else { return false }
+        return v.publishedAt <= s.at || v.id == s.upload
     }
 
     private func sortSubs() {
