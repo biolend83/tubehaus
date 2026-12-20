@@ -8275,7 +8275,7 @@ class StreamWorkers(unittest.TestCase):
     """a public instance over several servers: the main one picks a worker by the viewer's country, passes the
     request for a video's formats on to it, and sends the apps' stream addresses over to it"""
     NAMES = ("WORKER_KEY", "WORKER_ID", "WORKER_URL", "WORKERS", "WORKER_ROUTES", "SELF_MAX_HEIGHT",
-             "EGRESS_SOFT", "EGRESS_HARD", "vid_fetch")
+             "EGRESS_SOFT", "EGRESS_HARD", "vid_fetch", "LOCAL_WORKERS")
 
     def setUp(self):
         self.saved = {n: getattr(ts, n) for n in self.NAMES}
@@ -8362,6 +8362,30 @@ class StreamWorkers(unittest.TestCase):
         ts.egress_tick(60)
         self.assertEqual(ts.egress_state(), "hard")
         self.assertIsNone(ts.worker_for("1.2.3.4"))
+
+    def test_workers_on_this_box_count_as_this_server(self):
+        self.main({"kr1": "https://m.example/w1", "kr2": "https://m.example/w2", "ca1": "https://ca.example"})
+        ts.LOCAL_WORKERS = ("kr",)
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca*,kr*;eu=kr*;as=kr*,self")
+        ts.EGRESS_SOFT, ts.EGRESS_HARD = 100, 200
+        ts.egress.update(month=time.strftime("%Y-%m", time.gmtime()), bytes=0, last=None)
+        self.assertIn(ts.worker_for("1.2.3.4"), ("kr1", "kr2"))   # Asia: this box's workers
+        ts.egress["bytes"] = 150
+        self.assertEqual(ts.worker_for("1.2.3.4"), "ca1")         # past the soft line: away from this box
+        ts.worker_up["ca1"] = False
+        self.assertIn(ts.worker_for("1.2.3.4"), ("kr1", "kr2"))   # nobody else: still here
+        ts.egress["bytes"] = 250
+        self.assertIsNone(ts.worker_for("1.2.3.4"))               # past the hard line: not from this box at all
+
+    def test_a_worker_keeps_to_its_own_limit(self):
+        class Req:
+            path = "/api/v1/videos/abcdefghijk"
+        ts.WORKER_ID, ts.WORKERS, ts.SELF_MAX_HEIGHT = "kr1", {}, 1080
+        self.assertFalse(ts.worker_forward(Req(), Req.path))
+        self.assertEqual(ts._req.cap, 1080)
+        ts.SELF_MAX_HEIGHT = 0
+        ts.worker_forward(Req(), Req.path)
+        self.assertEqual(ts._req.cap, 0)
 
     def test_sabr_signature(self):
         ts.WORKER_ID, ts.WORKER_URL = "ca", "https://ca.example"

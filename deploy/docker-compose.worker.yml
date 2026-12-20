@@ -37,6 +37,7 @@ x-env: &env
   HT_VID_PREFETCH: "0"
   HT_MAX_CONNECTIONS: "256"
   HT_WHISPER_BIN: ""
+  HT_SELF_MAX_HEIGHT: ${TUBEHAUS_WORKER_MAX_HEIGHT:-}  # the highest quality these workers stream (empty: no limit)
 
 services:
   caddy:

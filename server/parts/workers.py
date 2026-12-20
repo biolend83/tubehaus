@@ -13,8 +13,11 @@
 # Main:   HT_WORKERS="ca1=https://ca.example.org/w1,ca2=https://ca.example.org/w2,de1=..."  HT_WORKER_KEY=<long random>
 #         HT_WORKER_ROUTES="na=ca*,de*;eu=de*,ca*;as=self"  (region=groups to try in order; ca* = ca1, ca2...; "self" = this server)
 #         HT_SELF_MAX_HEIGHT=720  (the highest quality this server streams itself)
+#         HT_LOCAL_WORKERS=kr  (workers on this same box, kr1, kr2...: their traffic is this server's, so past
+#         HT_EGRESS_SOFT_GB they are left like "self")
 #         HT_EGRESS_TX=/host/tx_bytes  HT_EGRESS_SOFT_GB=7500  HT_EGRESS_HARD_GB=8000
 # Worker: HT_WORKER_ID=ca  HT_WORKER_URL=https://ca.example.org  HT_WORKER_KEY=<the same>
+#         HT_SELF_MAX_HEIGHT=1080  (optional: the highest quality this worker streams)
 #         HT_PUBLIC_URL=<the main server's address> (so what a worker leaves to the main one, live streams,
 #         captions and pictures, points there)
 import bisect, gzip, hmac, ipaddress, sys, zlib
@@ -65,6 +68,12 @@ def _routes_parse(s):
 # (empty, as docker compose passes an unset one, means the default)
 WORKER_ROUTES = _routes_parse(env("HT_WORKER_ROUTES", "").strip() or "na=ca*,de*;eu=de*,ca*;as=self")
 SELF_MAX_HEIGHT = env_int("HT_SELF_MAX_HEIGHT", 720 if WORKERS else 0)
+LOCAL_WORKERS = tuple(x for x in (re.sub(r"[^a-z0-9]", "", x.lower()) for x in env("HT_LOCAL_WORKERS", "").split(",")) if x)
+
+
+def _here(g):
+    """a group of workers that streams from this box: "self", or workers named in HT_LOCAL_WORKERS"""
+    return g == ["self"] or bool(LOCAL_WORKERS) and all(w.startswith(LOCAL_WORKERS) for w in g)
 
 
 # ---- where a viewer is: country (DB-IP's free list, CC BY 4.0) -> region ----
@@ -258,12 +267,14 @@ def worker_for(ip):
     order = [list(g) for g in (WORKER_ROUTES.get(region) or [["self"]])]
     state = egress_state()
     if state != "ok":
-        # past the allowance: this server's viewers go to whichever worker answers, this server last or never
-        order = [g for g in order if g != ["self"]]
+        # past the allowance: this server's viewers (and its own box's workers') go to whichever other worker
+        # answers, this box last or never
+        here = [g for g in order if _here(g)]
+        order = [g for g in order if not _here(g)]
         named = {w for g in order for w in g}
-        order += [[w] for w in WORKERS if w not in named]
+        order += [[w] for w in WORKERS if w not in named and not _here([w])]
         if state == "soft":
-            order.append(["self"])
+            order += here or [["self"]]
     pick = zlib.crc32((ip or "").encode())
     for g in order:
         if g == ["self"]:
@@ -282,7 +293,7 @@ VIDEO_ROUTE = re.compile(r"(/api/v1/videos/[\w-]{11}$|/api/p/dash/[\w-]{11}\.mpd
 def worker_forward(h, p):
     """True when the request has been answered: from a worker, or with a 503 when nobody can stream it.
     Otherwise this server answers, at most SELF_MAX_HEIGHT high (_req.cap)."""
-    _req.cap = 0
+    _req.cap = SELF_MAX_HEIGHT if WORKER_ID else 0   # a worker: its own limit, if it has one
     if WORKER_ID or not (WORKERS or EGRESS_HARD or SELF_MAX_HEIGHT) or not VIDEO_ROUTE.search(p):
         return False
     ip = h.client_ip()
