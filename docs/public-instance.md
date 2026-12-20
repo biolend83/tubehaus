@@ -62,6 +62,18 @@ TUBEHAUS_EGRESS_HARD_GB=8000               # past this, it streams nothing itsel
 
 Workers can also run on the main server's own box, for more WARP addresses there: name them in `TUBEHAUS_LOCAL_WORKERS` (e.g. `kr` for kr1 ... kr4) so they count as the main server for its monthly traffic, set `TUBEHAUS_WORKER_MAX_HEIGHT` on them for its quality limit, and route its region to them (`as=kr*,self`).
 
+To keep the sign-up page but let people in without an account too, change the sign-up wall in your Caddyfile so a browser with the `th_guest` cookie passes, and answer `/y/guest-mode`: the sign-up page then shows a "Continue without an account" button that sets the cookie (their library stays in their browser, as it does for everyone on a public instance).
+
+```
+	@member {
+		not path /signup /login /y/* /api/p/auth/* /api/p/health /robots.txt
+		not header Cookie *th_guest=1*
+	}
+	handle /y/guest-mode {
+		respond 204
+	}
+```
+
 A worker box with a monthly allowance of its own sets `TUBEHAUS_EGRESS_TX` and `TUBEHAUS_EGRESS_HARD_GB` in its .env: past that, its workers say so and the main server sends nobody there until the next month.
 
 A worker that stops answering is skipped until it does again. A worker answers only stream requests and the main server's (by its key); everything else gets 404. Live streams stay on the main server.
