@@ -132,6 +132,8 @@ data class Settings(
     val swipeGestures: Boolean = true,
     /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
     val swipeSeek: Boolean = true,
+    /** touch screens: the open video pulled down goes full screen upright; off (the default), into the mini player (#639) */
+    val pullDownFull: Boolean = false,
     /** the audio track picked last when it was not the original: a video that has it starts in it (#355); "" = original */
     val audioLang: String = "",
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */

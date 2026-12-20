@@ -552,6 +552,9 @@ private fun SettingsRows(
         if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
             Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }
         }
+        if (touch && !app.platform.tv) r.row("player", tr("Pull down for full screen") + " gestures swipe mini player upright") {
+            Toggle(tr("Pull down for full screen"), tr("Pull the open video down to watch it full screen, upright. Off: it goes to the mini player"), s.pullDownFull) { b -> set { it.copy(pullDownFull = b) } }
+        }
         if (touch) r.row("player", tr("Swipe for brightness and volume") + " gestures") {
             Toggle(tr("Swipe for brightness and volume"), tr("In full screen, swipe up or down on the left for brightness, on the right for volume"), s.swipeGestures) { b -> set { it.copy(swipeGestures = b) } }
         }
