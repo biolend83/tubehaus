@@ -898,4 +898,6 @@ export default {
  "그룹 없음": "Tanpa grup",
  "내 음악 재생목록": "Playlist musik saya",
  "{0}곡": "{0} lagu",
+ "화면에 맞게 확대": "Diperbesar penuh",
+ "원래 크기": "Ukuran asli",
 };

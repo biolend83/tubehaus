@@ -653,6 +653,8 @@ body[data-route="shorts"] { overflow: hidden; }
 /* ================================================= player */
 .ytp { position: relative; width: 100%; height: 100%; background: #000; overflow: hidden; color: #eee; font-family: Roboto, "Noto Sans KR", Arial, sans-serif; outline: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .ytp video { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.ytp.fs.zoomed video { object-fit: cover; }   /* spread two fingers in fullscreen (player.js) */
+.ytp.fs { touch-action: pan-x pan-y; }   /* two fingers there are the player's (fill / whole picture), not the page zoom */
 /* Never keep an always-on layer over the video: Chrome then cannot hand the video to a hardware overlay
    (decoder straight to screen) and composites it on the GPU - 39 dropped frames/s at 8K60 (measured on an
    Intel Arc 130V). Without the layer: 0. */

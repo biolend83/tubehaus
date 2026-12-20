@@ -898,4 +898,6 @@ export default {
  "그룹 없음": "Không thuộc nhóm",
  "내 음악 재생목록": "Danh sách nhạc của tôi",
  "{0}곡": "{0} bài hát",
+ "화면에 맞게 확대": "Đã phóng to lấp đầy",
+ "원래 크기": "Kích thước gốc",
 };

@@ -898,4 +898,6 @@ export default {
  "그룹 없음": "Grupsuz",
  "내 음악 재생목록": "Müzik çalma listelerim",
  "{0}곡": "{0} şarkı",
+ "화면에 맞게 확대": "Ekranı dolduracak şekilde",
+ "원래 크기": "Orijinal boyut",
 };

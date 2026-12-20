@@ -1020,6 +1020,7 @@ export class Player {
     this.q(".b-fs").innerHTML = icon(fs ? "fsx" : "fs");
     this.q(".b-theater").innerHTML = icon(this.mode === "theater" ? "theaterx" : "theater");
     this.root.classList.toggle("fs", fs);
+    if (!fs) this.root.classList.remove("zoomed");   // filled only in fullscreen, as it was asked for there
     this.q(".b-next").style.display = this.next ? "" : "none";
     this.q(".c-next").style.visibility = this.next ? "" : "hidden";
     this.q(".b-prev").style.display = this.hasPrev ? "" : "none";
@@ -1095,6 +1096,36 @@ export class Player {
       };
       r.addEventListener("touchend", end);
       r.addEventListener("touchcancel", () => { this.root.classList.remove("swiping"); sw = null; });
+
+      // two fingers in fullscreen, as in the apps and on YouTube: spread them to fill the screen (the edges cut
+      // off), pinch them to see the whole picture again. Also keeps the browser from zooming the page.
+      let pinch = null;
+      const apart = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      r.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 2 || !this.root.classList.contains("fs")) { pinch = null; return; }
+        if (sw?.on) this.root.classList.remove("swiping");
+        sw = null;
+        pinch = { d: apart(e) || 1, done: false };
+      }, { passive: true });
+      r.addEventListener("touchmove", (e) => {
+        if (!pinch || e.touches.length !== 2) return;
+        e.preventDefault();
+        const k = apart(e) / pinch.d;
+        if (pinch.done || (k < 1.15 && k > 0.87)) return;
+        pinch.done = true;
+        const fill = k > 1;
+        if (fill === this.root.classList.contains("zoomed")) return;
+        this.root.classList.toggle("zoomed", fill);
+        this.flash(fill ? $t("화면에 맞게 확대") : $t("원래 크기"));
+        navigator.vibrate?.(8);
+      }, { passive: false });
+      const pinchEnd = (e) => {
+        if (!pinch || e.touches.length >= 2) return;
+        if (pinch.done) { swallow = true; setTimeout(() => { swallow = false; }, 400); }
+        pinch = null;
+      };
+      r.addEventListener("touchend", pinchEnd);
+      r.addEventListener("touchcancel", pinchEnd);
     }
 
     // held down on the picture: twice the speed until let go, as YouTube (not on a live stream or past 2x)

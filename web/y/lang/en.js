@@ -898,4 +898,6 @@ export default {
  "그룹 없음": "Ungrouped",
  "내 음악 재생목록": "My music playlists",
  "{0}곡": "{0} songs",
+ "화면에 맞게 확대": "Zoomed to fill",
+ "원래 크기": "Original size",
 };

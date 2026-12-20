@@ -898,4 +898,6 @@ export default {
  "그룹 없음": "Ohne Gruppe",
  "내 음악 재생목록": "Meine Musik-Playlists",
  "{0}곡": "{0} Titel",
+ "화면에 맞게 확대": "Bildschirmfüllend",
+ "원래 크기": "Originalgröße",
 };
