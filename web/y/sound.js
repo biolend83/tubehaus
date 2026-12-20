@@ -90,12 +90,14 @@ export function sound(el, kind) {
       h.gain();
     },
     gain() {
-      const v = (CAN_LEVEL ? levelOf(h.db) : 1) * h.fadeV;
+      // the music player's slider (#536) on top of the level and the fades
+      const mv = kind === "music" ? Math.max(0, Math.min(1, +settings.musicVolume >= 0 ? +settings.musicVolume : 1)) : 1;
+      const v = (CAN_LEVEL ? levelOf(h.db) : 1) * h.fadeV * mv;
       if (h.g) {
         // the element's own volume (the video's slider) still applies before the graph
         if (kind === "music") el.volume = 1;
         h.g.level.gain.setTargetAtTime(v, h.g.c.currentTime, 0.015);
-      } else if (kind === "music" && CAN_LEVEL) el.volume = v;
+      } else if (kind === "music") el.volume = CAN_LEVEL ? v : mv;
     },
     attach() {
       if (h.g) return;
@@ -155,4 +157,7 @@ export function sound(el, kind) {
   handles.add(h);
   return h;
 }
-addEventListener("settings", (e) => { if (e.detail === "soundNorm" || e.detail === "soundVideo") for (const h of handles) h.update(); });
+addEventListener("settings", (e) => {
+  if (e.detail === "soundNorm" || e.detail === "soundVideo") for (const h of handles) h.update();
+  else if (e.detail === "musicVolume") for (const h of handles) if (h.kind === "music") h.gain();
+});

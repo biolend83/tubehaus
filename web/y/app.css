@@ -1362,6 +1362,7 @@ a.m-by:hover { text-decoration: underline; }
 .mb-ctl .mb-x { display: none; }
 #mbar.wait .mb-play { animation: shim 1s ease-in-out infinite; }
 .mb-end { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.mb-vol { width: 88px; margin: 0 6px; accent-color: var(--fg); cursor: pointer; }
 .mb-time { color: var(--fg2); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 8px; white-space: nowrap; }
 .mb-like.on, .mf-like.on { color: #f43f5e; }
 body.has-mbar { padding-bottom: 84px; }

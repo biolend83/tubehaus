@@ -446,6 +446,7 @@ function build() {
     </div>
     <div class="mb-end">
       <span class="mb-time"></span>
+      <input class="mb-vol" type="range" min="0" max="1" step="0.01" aria-label="${$t("볼륨")}" title="${$t("볼륨")}">
       <button class="ib mb-like" data-mb="like" aria-label="${$t("좋아요")}">${icon("heart")}</button>
       <button class="ib" data-mb="lyrics" aria-label="${$t("가사")}">${icon("lyrics")}</button>
       <button class="ib" data-mb="queue" aria-label="${$t("다음 곡 목록")}">${icon("qmusic")}</button>
@@ -464,6 +465,12 @@ function build() {
     else if (a === "lyrics" || a === "queue") openFull(a);
     else if (a === "close") stop();
   });
+  // the volume (#536): kept in the settings; the mouse wheel over it moves it too
+  const vol = $(".mb-vol", bar);
+  const showVol = () => { const v = +settings.musicVolume >= 0 ? +settings.musicVolume : 1; vol.value = v; vol.style.setProperty("--p", v * 100 + "%"); };
+  showVol();
+  vol.addEventListener("input", () => { settings.musicVolume = +vol.value; showVol(); });
+  vol.addEventListener("wheel", (e) => { e.preventDefault(); settings.musicVolume = Math.max(0, Math.min(1, Math.round((+vol.value + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100)); showVol(); }, { passive: false });
   // tap / drag on the thin line seeks
   const pr = $(".mb-prog", bar);
   pr.addEventListener("click", (e) => { const r = pr.getBoundingClientRect(); if (dur()) audio.currentTime = ((e.clientX - r.left) / r.width) * dur(); });

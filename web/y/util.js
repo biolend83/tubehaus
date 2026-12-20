@@ -84,6 +84,7 @@ const DEFAULTS = {
   speed: 1,
   rememberSpeed: false,
   volume: 1,
+  musicVolume: 1,         // the music player's own volume (#536)
   muted: false,
   ambient: true,
   theater: false,
