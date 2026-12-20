@@ -147,7 +147,9 @@ class IosPlayer : VideoPlayer {
      * controller each time the video changed place piled up on the same AVPlayer and fought over it
      * (a black or misplaced picture, PiP that stopped working) after going back and forth a few times.
      */
-    private val picture by lazy { PlayerView(av) { inPip = it } }
+    /** Settings → Background play: whether the sound goes on with the screen locked (set by Main) */
+    var keepPlaying: () -> Boolean = { true }
+    private val picture by lazy { PlayerView(av, { inPip = it }, { keepPlaying() }) }
     /** the places on screen, newest last: the newest one gets the picture */
     private val hosts = ArrayList<PlayerHost>()
 
@@ -508,7 +510,7 @@ private class PlayerHost(private val moved: (PlayerHost, Boolean) -> Unit) : UIV
  * The picture: an AVPlayerLayer that follows the view's size; taps go through to the controls.
  * Going to the home screen while it plays moves the video into a picture-in-picture window.
  */
-private class PlayerView(player: AVPlayer, pipChanged: (Boolean) -> Unit) : UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) {
+private class PlayerView(private val player: AVPlayer, pipChanged: (Boolean) -> Unit, keepPlaying: () -> Boolean) : UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) {
     private val picture = AVPlayerLayer.playerLayerWithPlayer(player)
     val pip: AVPictureInPictureController? =
         if (AVPictureInPictureController.isPictureInPictureSupported()) AVPictureInPictureController(playerLayer = picture) else null
@@ -522,6 +524,20 @@ private class PlayerView(player: AVPlayer, pipChanged: (Boolean) -> Unit) : UIVi
         layer.addSublayer(picture)
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
         pip?.delegate = pipWatch
+        // iOS pauses a player whose picture is on a layer once the app is in the background (the screen locked):
+        // the sound stopped with it (#639). The picture lets go of the player there, unless it is in its
+        // picture-in-picture window, and takes it again on coming back (Apple's QA1668)
+        val center = platform.Foundation.NSNotificationCenter.defaultCenter
+        center.addObserverForName(platform.UIKit.UIApplicationDidEnterBackgroundNotification, null, platform.Foundation.NSOperationQueue.mainQueue) { _ ->
+            val playing = player.rate != 0f
+            if (pip?.isPictureInPictureActive() != true && keepPlaying()) {
+                picture.player = null
+                if (playing) player.play()
+            }
+        }
+        center.addObserverForName(platform.UIKit.UIApplicationWillEnterForegroundNotification, null, platform.Foundation.NSOperationQueue.mainQueue) { _ ->
+            if (picture.player == null) picture.player = player
+        }
     }
 
     fun fill(on: Boolean) { picture.videoGravity = if (on) AVLayerVideoGravityResizeAspectFill else AVLayerVideoGravityResizeAspect }

@@ -65,6 +65,7 @@ fun MainViewController(hideBars: (Boolean) -> Unit): UIViewController {
     Handoff.start(state)
     // Control Center and the lock screen: what plays and its buttons
     MediaControls(state).start()
+    (platform.player as? IosPlayer)?.keepPlaying = { state.store.settings.value.backgroundPlay }
     PhoneBits.start(state)
     val center = NSNotificationCenter.defaultCenter
     // written to disk before iOS may end the app; synced when it comes back
