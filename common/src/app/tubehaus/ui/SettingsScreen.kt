@@ -77,7 +77,7 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "3.0.0"
+const val VERSION = "3.0.1"
 
 /** Settings' categories, as cards on its first page: key, icon, title, what is inside */
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
