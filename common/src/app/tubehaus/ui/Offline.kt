@@ -243,7 +243,7 @@ fun OfflineDialog(app: AppState, v: Video) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (ServerVideo.on) Row(
+                if (ServerVideo.on && !app.store.settings.value.serverPublic) Row(
                     Modifier.fillMaxWidth().clickable { onServer = !onServer }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

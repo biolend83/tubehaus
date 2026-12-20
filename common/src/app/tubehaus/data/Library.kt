@@ -271,6 +271,8 @@ data class Settings(
     val serverHeaders: String = "",
     /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
     val serverPlayback: Boolean = true,
+    /** the server is a public instance (tube.haus): its account only lets videos through, the library stays here */
+    val serverPublic: Boolean = false,
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
     val recHome: Boolean = false,
     val recLearn: Boolean = true,

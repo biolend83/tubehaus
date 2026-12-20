@@ -375,6 +375,34 @@ class ServerSyncRecTest {
     }
 
     @Test
+    fun aPublicInstanceOnlyPlays() = env(token = false) { srv, store, sync ->
+        sync.disconnect()
+        val health = RecFixtures.NEW_HEALTH.replaceFirst("{", "{\"public\": true, ")
+        srv.routes["GET /api/p/health"] = 200 to health
+        // no account: it says how to sign in; a wrong one: "login"
+        assertEquals("publicLogin", sync.connect(srv.url, "", ""))
+        srv.routes["GET /api/p/auth/me"] = 200 to RecFixtures.OLD_AUTH_ME.replace("\"accounts\": false", "\"accounts\": true")
+        assertEquals("login", sync.connect(srv.url, "alice", "nope"))
+        assertTrue(store.settings.value.server.isEmpty())
+        // the account's right: videos come through it, the library is never sent or asked for
+        srv.routes["GET /api/p/auth/me"] = 200 to RecFixtures.NEW_AUTH_ME
+        srv.requests.clear()
+        assertNull(sync.connect(srv.url, "alice", "pw"))
+        val s = store.settings.value
+        assertTrue(s.serverPublic && s.server == srv.url && s.serverUser == "alice" && !s.recHome)
+        var tries = 0
+        while (!ServerVideo.on && tries++ < 100) kotlinx.coroutines.delay(20)
+        assertTrue(ServerVideo.on)
+        assertFalse(sync.connected)
+        watch(store)
+        sync.sync()
+        assertTrue(store.queue.value.isEmpty())
+        assertEquals(listOf("GET /api/p/health", "GET /api/p/auth/me"), srv.requests.map { it.first })
+        sync.disconnect()
+        assertFalse(store.settings.value.serverPublic)
+    }
+
+    @Test
     fun signingInAgainToTheSameAccountKeepsItsState() = env(token = false, exportText = RecFixtures.NEW_EXPORT_AFTER_RESET) { srv, store, sync ->
         val me = "GET /api/p/auth/me"
         val reset = "POST /api/p/yt/rec/reset"

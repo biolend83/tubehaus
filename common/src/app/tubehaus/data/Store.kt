@@ -436,7 +436,7 @@ class Store(dir: Path) {
 
     /** with a server connected: the same change for it (the endpoints the web version uses) */
     private fun push(path: String, key: String = "", body: JsonObjectBuilder.() -> Unit) {
-        if (settings.value.server.isEmpty()) return
+        if (settings.value.server.isEmpty() || settings.value.serverPublic) return   // a public instance keeps no library
         val op = SyncOp(path, buildJsonObject(body), key)
         queue.update { q -> (if (key.isEmpty()) q else q.filter { it.key != key }) + op }
         onQueued?.invoke()
