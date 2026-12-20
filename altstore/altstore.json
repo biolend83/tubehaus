@@ -37,6 +37,15 @@
       },
       "versions": [
         {
+          "version": "3.0.1",
+          "buildVersion": "69",
+          "date": "2026-12-20T03:40:00+00:00",
+          "localizedDescription": "3.0.1: notification and lock screen controls back, hidden channels on every device, and fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-3.0.1-ipad.ipa",
+          "size": 26369738,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.0.0",
           "buildVersion": "68",
           "date": "2026-12-19T12:59:51+00:00",
@@ -401,11 +410,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "3.0.0",
-      "versionDate": "2026-12-19T12:59:51+00:00",
-      "versionDescription": "3.0.0: a new look, simple mode, smart downloads, live chat, music in videos, and many fixes.",
-      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.0.0/TubeHaus-3.0.0-ipad.ipa",
-      "size": 26345643
+      "version": "3.0.1",
+      "versionDate": "2026-12-20T03:40:00+00:00",
+      "versionDescription": "3.0.1: notification and lock screen controls back, hidden channels on every device, and fixes.",
+      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-3.0.1-ipad.ipa",
+      "size": 26369738
     }
   ],
   "news": [],
