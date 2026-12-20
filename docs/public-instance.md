@@ -37,6 +37,31 @@ Also firewall the box so the containers can reach the internet only: no private 
 - **Trust:** visitors' requests pass through your server. Be clear about what you log (TubeHaus logs no viewing history), and don't put the built-in password on it
 - Leave `TUBEHAUS_AUTH=none`, and consider rate limiting in Caddy
 
+**Stream workers (more than one server).** The main server keeps the pages, search and accounts; workers near your viewers play their videos, so the video traffic never passes through the main server. Each viewer goes by country (the free [DB-IP](https://db-ip.com) country list, downloaded monthly): the Americas, Europe/Middle East/Africa, and the rest. Each worker asks YouTube for the video itself, because YouTube's stream addresses only work from the address that asked.
+
+On each worker, with `deploy/docker-compose.worker.yml`, in its `.env`:
+
+```sh
+TUBEHAUS_WORKER_SITE=ca.example.org        # this worker's own address (a sslip.io name works)
+TUBEHAUS_WORKER_ID=ca
+TUBEHAUS_WORKER_KEY=...                    # openssl rand -hex 32, the same on every server
+TUBEHAUS_URL=https://tube.example.org      # the main server
+```
+
+On the main server, in its `.env`:
+
+```sh
+TUBEHAUS_WORKERS=ca=https://ca.example.org,de=https://de.example.org
+TUBEHAUS_WORKER_KEY=...
+TUBEHAUS_WORKER_ROUTES=na=ca,de;eu=de,ca;as=self   # the default: na/eu/as, in order of preference, self = this server
+TUBEHAUS_SELF_MAX_HEIGHT=720               # the highest quality this server streams itself
+TUBEHAUS_EGRESS_TX=/sys/class/net/eth0/statistics/tx_bytes   # its traffic counter
+TUBEHAUS_EGRESS_SOFT_GB=7500               # past this in a month, its own viewers go to the workers
+TUBEHAUS_EGRESS_HARD_GB=8000               # past this, it streams nothing itself
+```
+
+A worker that stops answering is skipped until it does again. A worker answers only stream requests and the main server's (by its key); everything else gets 404. Live streams stay on the main server.
+
 **Public instances**
 
 | Address | Region | Limits | Run by |

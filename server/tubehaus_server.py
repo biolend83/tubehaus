@@ -26,7 +26,7 @@ PARTS = (
     "engine", "engine_text", "engine_video", "engine_tv", "engine_search_channels", "engine_playlists_comments",
     "engine_trending_cache", "googlevideo", "images", "music", "lyrics", "replayed_dearrow",
     "feed", "offline_save", "saved", "autosave", "tv_party", "live_captions", "doctor",
-    "accounts", "signin_codes", "invites", "server_settings", "oidc", "limits", "handler",
+    "accounts", "signin_codes", "invites", "server_settings", "oidc", "limits", "workers", "handler",
 )
 for _part in PARTS:
     _file = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "parts", _part + ".py")
@@ -48,5 +48,6 @@ if __name__ == "__main__":
     threading.Thread(target=autosave_loop, name="autosave", daemon=True).start()
     threading.Thread(target=mem_gc_loop, name="mem-gc", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
+    threading.Thread(target=workers_loop, name="workers", daemon=True).start()
     log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
     Server(BIND, H).serve_forever()

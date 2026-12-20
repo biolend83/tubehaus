@@ -7,7 +7,8 @@ def gv_url(path):
     host = next((v for k, v in q if k == "host"), "")
     if not re.fullmatch(r"[\w-]+(\.[\w-]+)*\.googlevideo\.com", host or ""):
         return None
-    rest = urllib.parse.urlencode([(k, v) for k, v in q if k != "host"])
+    # thw/tht: which stream server an address belongs to and its signature (workers), not YouTube's
+    rest = urllib.parse.urlencode([(k, v) for k, v in q if k not in ("host", "thw", "tht")])
     return "https://%s/videoplayback?%s" % (host, rest)
 
 

@@ -1,0 +1,76 @@
+# A stream worker for a public TubeHaus: plays the videos of the main server's viewers near it, so their traffic
+# never passes through the main server. Its own address in .env (TUBEHAUS_WORKER_SITE, e.g. ca.example.org, or
+# 1-2-3-4.sslip.io), the main one's (TUBEHAUS_URL), and the key the two share (TUBEHAUS_WORKER_KEY). From the repo root:
+#   docker compose --env-file .env -f deploy/docker-compose.worker.yml up -d
+# On the main server: TUBEHAUS_WORKERS=<id>=https://<this address>, and the same key (docs/deployment.md).
+name: tubehaus-worker
+
+x-hardening: &hard
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "1m"
+      max-file: "2"
+
+services:
+  caddy:
+    <<: *hard
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      TUBEHAUS_WORKER_SITE: ${TUBEHAUS_WORKER_SITE}
+    volumes:
+      - ./Caddyfile.worker:/etc/caddy/Caddyfile:ro${TUBEHAUS_MOUNT_LABEL:-}
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    networks: [pub]
+    mem_limit: 256m
+    pids_limit: 256
+
+  tubehaus:
+    <<: *hard
+    image: ghcr.io/biolend83/tubehaus:latest
+    cap_add: [NET_ADMIN]       # WARP sets up its own routing, inside this container only
+    init: true
+    environment:
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}           # a short name, e.g. ca or de
+      HT_WORKER_KEY: ${TUBEHAUS_WORKER_KEY}         # the main server's, the same
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}
+      HT_PUBLIC_URL: ${TUBEHAUS_URL}                # the main server: live streams, captions and pictures stay there
+      HT_PUBLIC_MODE: "1"
+      HT_ACCOUNTS: "0"
+      HT_RATE_PER_MIN: "0"                          # every request comes from the main server
+      HT_VID_PREFETCH: "0"
+      HT_MAX_CONNECTIONS: "256"
+      HT_WHISPER_BIN: ""
+    volumes:
+      - data:/data
+      - warp:/var/lib/cloudflare-warp
+    networks: [pub]
+    mem_limit: 1g
+    pids_limit: 512
+
+  bgutil:
+    <<: *hard
+    image: brainicism/bgutil-ytdlp-pot-provider
+    network_mode: "service:tubehaus"
+    mem_limit: 512m
+    pids_limit: 256
+
+networks:
+  pub:
+    driver: bridge
+
+volumes:
+  caddy-data:
+  caddy-config:
+  data:
+  warp:

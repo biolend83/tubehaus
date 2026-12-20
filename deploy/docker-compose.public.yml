@@ -71,9 +71,19 @@ services:
       HT_MAX_CONNECTIONS: "128"
       HT_WHISPER_BIN: ""          # live captions use a whole CPU core; off on a public instance
       HT_SUB_LANG: ${TUBEHAUS_SUB_LANG:-en}
+      # stream workers near the viewers (docs/deployment.md, "Stream workers"); empty = this server streams everything
+      HT_WORKERS: ${TUBEHAUS_WORKERS:-}             # ca=https://ca.example.org,de=https://de.example.org
+      HT_WORKER_KEY: ${TUBEHAUS_WORKER_KEY:-}
+      HT_WORKER_ROUTES: ${TUBEHAUS_WORKER_ROUTES:-}  # default na=ca,de;eu=de,ca;as=self
+      HT_SELF_MAX_HEIGHT: ${TUBEHAUS_SELF_MAX_HEIGHT:-}
+      # this server's own monthly traffic out (the host's counter, e.g. /sys/class/net/enp0s6/statistics/tx_bytes)
+      HT_EGRESS_TX: ${TUBEHAUS_EGRESS_TX:+/host/tx_bytes}
+      HT_EGRESS_SOFT_GB: ${TUBEHAUS_EGRESS_SOFT_GB:-}
+      HT_EGRESS_HARD_GB: ${TUBEHAUS_EGRESS_HARD_GB:-}
     volumes:
       - data:/data
       - warp:/var/lib/cloudflare-warp
+      - ${TUBEHAUS_EGRESS_TX:-/dev/null}:/host/tx_bytes:ro
     networks: [pub]
     cpus: 0.5
     mem_limit: 768m

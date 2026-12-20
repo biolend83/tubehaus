@@ -8190,5 +8190,215 @@ class LiveCaptions(unittest.TestCase):
             self.assertIsNone(ts.CC_TAG.fullmatch(spoken), spoken)
 
 
+class StreamWorkers(unittest.TestCase):
+    """a public instance over several servers: the main one picks a worker by the viewer's country, passes the
+    request for a video's formats on to it, and sends the apps' stream addresses over to it"""
+    NAMES = ("WORKER_KEY", "WORKER_ID", "WORKER_URL", "WORKERS", "WORKER_ROUTES", "SELF_MAX_HEIGHT",
+             "EGRESS_SOFT", "EGRESS_HARD", "vid_fetch")
+
+    def setUp(self):
+        self.saved = {n: getattr(ts, n) for n in self.NAMES}
+        self.geo = {k: ts._geo[k] for k in ("v4", "v6", "month")}
+        self.eg = dict(ts.egress)
+        self.up = dict(ts.worker_up)
+        ts.WORKER_KEY = "k" * 32
+        ts.worker_up.clear()
+        ts.vid_cache.clear()
+        # 8.0.0.0-8.255.255.255 US, 85.0.0.0-85.255.255.255 DE, 1.0.0.0-1.255.255.255 KR
+        path = os.path.join(STATE, "geo-test.csv.gz")
+        with gzip.open(path, "wt") as fh:
+            fh.write("1.0.0.0,1.255.255.255,KR\n8.0.0.0,8.255.255.255,US\n85.0.0.0,85.255.255.255,DE\n"
+                     "2a00:1450::,2a00:1450::ffff,DE\n")
+        ts._geo.update(ts.geo_load(path), month="test")
+
+    def tearDown(self):
+        for n, v in self.saved.items():
+            setattr(ts, n, v)
+        ts._geo.update(self.geo)
+        ts.egress.clear(); ts.egress.update(self.eg)
+        ts.worker_up.clear(); ts.worker_up.update(self.up)
+        ts.vid_cache.clear()
+
+    def main(self, workers):
+        ts.WORKER_ID = ""
+        ts.WORKERS = workers
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca,de;eu=de,ca;as=self")
+        ts.SELF_MAX_HEIGHT = 720
+
+    def test_country_and_region(self):
+        self.assertEqual(ts.country_of("8.8.8.8"), "US")
+        self.assertEqual(ts.country_of("85.1.2.3"), "DE")
+        self.assertEqual(ts.country_of("2a00:1450::5"), "DE")
+        self.assertEqual(ts.country_of("9.9.9.9"), "US")         # past the last US range's end is someone else's in
+        self.assertEqual(ts.country_of("0.1.2.3"), "")            # the real list; before the first range: nobody's
+        self.assertEqual(ts.country_of("192.168.1.2"), "")
+        self.assertEqual([ts.region_of_country(c) for c in ("US", "BR", "DE", "SA", "ZA", "KR", "AU", "")],
+                         ["na", "na", "eu", "eu", "eu", "as", "as", "as"])
+
+    def test_routes_leave_out_unknown_workers(self):
+        self.main({"ca": "https://ca.example"})
+        self.assertEqual(ts._routes_parse("na=ca,de;eu=de,ca;as=self;xx=ca"), {"na": ["ca"], "eu": ["ca"], "as": ["self"]})
+        self.assertEqual(ts._workers_parse("ca=https://ca.example/, de=ftp://x, self=https://s, =https://y"),
+                         {"ca": "https://ca.example"})
+
+    def test_worker_by_region_and_health(self):
+        self.main({"ca": "https://ca.example", "de": "https://de.example"})
+        self.assertEqual(ts.worker_for("8.8.8.8"), "ca")
+        self.assertEqual(ts.worker_for("85.1.1.1"), "de")
+        self.assertEqual(ts.worker_for("1.2.3.4"), "self")
+        self.assertEqual(ts.worker_for("10.0.0.1"), "self")      # unknown: this server
+        ts.worker_up["ca"] = False
+        self.assertEqual(ts.worker_for("8.8.8.8"), "de")
+        ts.worker_up["de"] = False
+        self.assertIsNone(ts.worker_for("8.8.8.8"))              # the Americas never fall back to this server
+
+    def test_monthly_allowance(self):
+        self.main({"ca": "https://ca.example", "de": "https://de.example"})
+        ts.EGRESS_SOFT, ts.EGRESS_HARD = 100, 200
+        month = time.strftime("%Y-%m", time.gmtime())
+        ts.egress.update(month="2000-01", bytes=10**12, last=None)
+        self.assertEqual(ts.egress_state(), "ok")                # an old month counts nothing
+        ts.egress_tick(1000)
+        self.assertEqual((ts.egress["month"], ts.egress["bytes"]), (month, 0))
+        ts.egress_tick(1150)
+        self.assertEqual(ts.egress_state(), "soft")
+        self.assertEqual(ts.worker_for("1.2.3.4"), "ca")         # Asia over to a worker
+        ts.worker_up.update(ca=False, de=False)
+        self.assertEqual(ts.worker_for("1.2.3.4"), "self")       # none answering: here, until the hard line
+        ts.egress_tick(40)                                       # the machine restarted: the counter began again
+        self.assertEqual(ts.egress["bytes"], 190)
+        ts.egress_tick(60)
+        self.assertEqual(ts.egress_state(), "hard")
+        self.assertIsNone(ts.worker_for("1.2.3.4"))
+
+    def test_sabr_signature(self):
+        ts.WORKER_ID, ts.WORKER_URL = "ca", "https://ca.example"
+        u = ts.worker_mark("/companion/sabr?v=abcdefghijk&itag=299", True)
+        self.assertTrue(u.startswith("https://ca.example/companion/sabr?v=abcdefghijk&itag=299&thw=ca&tht="))
+        self.assertTrue(ts.sabr_sig_ok(u))
+        self.assertFalse(ts.sabr_sig_ok(u.replace("itag=299", "itag=137")))
+        self.assertFalse(ts.sabr_sig_ok("/companion/sabr?v=abcdefghijk&itag=299"))
+        exp = int(time.time()) - 5
+        old = "/companion/sabr?v=abcdefghijk&itag=299&tht=%d.%s" % (exp, ts._sabr_sig("abcdefghijk", "299", exp))
+        self.assertFalse(ts.sabr_sig_ok(old))
+        ts.WORKER_KEY = "other" * 8
+        self.assertFalse(ts.sabr_sig_ok(u))
+
+    def test_worker_marks_its_streams(self):
+        ts.WORKER_ID, ts.WORKER_URL = "ca", "https://ca.example"
+        gv = "https://rr1---sn-x.googlevideo.com/videoplayback?expire=1&itag=137"
+        self.assertEqual(ts.worker_mark(gv, False), gv + "&thw=ca")
+        self.assertEqual(ts._companion_url(gv),
+                         "https://ca.example/companion/videoplayback?expire=1&itag=137&host=rr1---sn-x.googlevideo.com&thw=ca")
+        body = ts.worker_json(json.dumps({"adaptiveFormats": [{"url": gv}], "formatStreams": [{"url": "/companion/sabr?v=abcdefghijk&itag=18"}]}).encode())
+        d = json.loads(body)
+        self.assertEqual(d["adaptiveFormats"][0]["url"], gv + "&thw=ca")
+        self.assertTrue(d["formatStreams"][0]["url"].startswith("/companion/sabr?v=abcdefghijk&itag=18&thw=ca&tht="))
+        # what goes to YouTube has neither
+        self.assertEqual(ts.gv_url("/companion/videoplayback?expire=1&itag=137&host=rr1---sn-x.googlevideo.com&thw=ca&tht=1.x"),
+                         "https://rr1---sn-x.googlevideo.com/videoplayback?expire=1&itag=137")
+
+    def test_cap(self):
+        d = {"adaptiveFormats": [{"type": "video/mp4", "size": "1920x1080"}, {"type": "video/mp4", "size": "1280x720"},
+                                 {"type": "audio/mp4"}],
+             "formatStreams": [{"type": "video/mp4", "qualityLabel": "360p"}]}
+        got = ts.cap_formats(d, 720)
+        self.assertEqual([f.get("size") for f in got["adaptiveFormats"]], ["1280x720", None])
+        self.assertEqual(len(got["formatStreams"]), 1)
+        self.assertEqual(len(d["adaptiveFormats"]), 3)            # the cached answer stays whole
+        self.assertIs(ts.cap_formats(d, 0), d)
+
+    def serve(self):
+        import http.client
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(5)))
+
+        def get(path, ip="", headers=None):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+            h = dict(headers or {})
+            if ip:
+                h["X-Forwarded-For"] = ip
+            c.request("GET", path, headers=h)
+            r = c.getresponse()
+            b = r.read()
+            c.close()
+            return r.status, b, r
+        return get
+
+    def fake_worker(self, seen):
+        import http.server
+
+        class W(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("X-TH-Key")))
+                b = json.dumps({"videoId": "abcdefghijk", "from": "worker"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), W)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(5)))
+        return "http://127.0.0.1:%d" % srv.server_port
+
+    def test_main_passes_formats_on_and_streams_over(self):
+        seen = []
+        self.main({"ca": self.fake_worker(seen), "de": "https://de.example"})
+        ts.vid_fetch = lambda key: (200, json.dumps({"videoId": "abcdefghijk", "adaptiveFormats": [
+            {"type": "video/mp4", "size": "1920x1080", "url": "https://r.googlevideo.com/videoplayback?a=1"},
+            {"type": "video/mp4", "size": "854x480", "url": "https://r.googlevideo.com/videoplayback?a=2"}]}).encode())
+        get = self.serve()
+        st, b, _ = get("/api/v1/videos/abcdefghijk?hl=en", ip="8.8.8.8")
+        self.assertEqual((st, json.loads(b)["from"]), (200, "worker"))
+        self.assertEqual(seen, [("/api/v1/videos/abcdefghijk?hl=en", "k" * 32)])
+        # Asia: from here, no higher than 720
+        st, b, _ = get("/api/v1/videos/abcdefghijk", ip="1.2.3.4")
+        self.assertEqual([f["size"] for f in json.loads(b)["adaptiveFormats"]], ["854x480"])
+        # an app's address for the worker's stream: over to it
+        st, _, r = get("/companion/videoplayback?a=1&host=r.googlevideo.com&thw=ca", ip="8.8.8.8")
+        self.assertEqual(st, 307)
+        self.assertEqual(r.getheader("Location"), ts.WORKERS["ca"] + "/companion/videoplayback?a=1&host=r.googlevideo.com&thw=ca")
+        self.assertEqual(get("/companion/videoplayback?a=1&host=r.googlevideo.com&thw=zz")[0], 404)
+        # a worker that doesn't answer: the next one in the route
+        ts.WORKERS["ca"] = "http://127.0.0.1:9"
+        st, b, _ = get("/api/v1/videos/abcdefghijk", ip="8.8.8.8")
+        self.assertFalse(ts.worker_up["ca"])
+        ts.worker_up["de"] = False
+        self.assertEqual(get("/api/v1/videos/abcdefghijk", ip="8.8.8.8")[0], 503)
+
+    def test_worker_answers_only_streams_and_the_main_server(self):
+        ts.WORKER_ID, ts.WORKER_URL, ts.WORKERS = "ca", "https://ca.example", {}
+        ts.vid_fetch = lambda key: (200, json.dumps({"videoId": "abcdefghijk", "adaptiveFormats": [
+            {"type": "video/mp4", "size": "1920x1080", "url": "https://r.googlevideo.com/videoplayback?a=1"}]}).encode())
+        get = self.serve()
+        self.assertEqual(get("/api/v1/videos/abcdefghijk")[0], 404)                       # no key
+        self.assertEqual(get("/api/v1/videos/abcdefghijk", headers={"X-TH-Key": "nope"})[0], 404)
+        self.assertEqual(get("/api/v1/search?q=x", headers={"X-TH-Key": "k" * 32})[0], 404)   # only formats
+        self.assertEqual(get("/")[0], 404)
+        st, b, _ = get("/api/v1/videos/abcdefghijk", headers={"X-TH-Key": "k" * 32})
+        self.assertEqual(json.loads(b)["adaptiveFormats"][0]["url"], "https://r.googlevideo.com/videoplayback?a=1&thw=ca")
+        st, b, _ = get("/api/p/health")
+        self.assertEqual(json.loads(b)["worker"], "ca")
+        self.assertEqual(get("/companion/sabr?v=abcdefghijk&itag=299")[0], 403)          # unsigned
+        st, _, r = get("/companion/videoplayback?a=1")                                    # no host: refused, CORS once
+        self.assertEqual(st, 400)
+        self.assertEqual(len(r.headers.get_all("Access-Control-Allow-Origin")), 1)
+
+    def test_hard_line_stops_this_servers_streams(self):
+        self.main({})
+        ts.EGRESS_HARD = 100
+        ts.egress.update(month=time.strftime("%Y-%m", time.gmtime()), bytes=500, last=None)
+        get = self.serve()
+        self.assertEqual(get("/companion/videoplayback?a=1&host=r.googlevideo.com")[0], 503)
+        self.assertEqual(get("/api/v1/videos/abcdefghijk", ip="1.2.3.4")[0], 503)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,23 @@
+# A stream worker of a public TubeHaus (see "Stream workers" in docs/deployment.md): only the streams and the main
+# server's requests for a video's formats; TubeHaus itself refuses the rest. With deploy/docker-compose.worker.yml.
+{
+	admin off
+}
+
+{$TUBEHAUS_WORKER_SITE} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	@tubehaus path /companion/* /videoplayback /api/v1/videos/* /api/p/dash/* /api/manifest/dash/* /api/p/hls/* /api/p/health
+	handle @tubehaus {
+		reverse_proxy tubehaus:3010 {
+			header_up X-Real-Ip {remote_host}
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}

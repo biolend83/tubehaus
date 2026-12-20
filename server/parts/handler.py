@@ -96,7 +96,7 @@ class H(BaseHTTPRequestHandler):
             return
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
         self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -299,6 +299,8 @@ class H(BaseHTTPRequestHandler):
         _req.user = self.cookie_user() if ACCOUNTS else None
         _req.gen = self._gen if _req.user else None
         p = self.path.split("?")[0].rstrip("/")
+        if worker_gate(self, p):
+            return
         if self.basic_guard(p):
             return
         if p.endswith("/api/p/auth/check"):         # asked by the reverse proxy for every request
@@ -558,6 +560,8 @@ class H(BaseHTTPRequestHandler):
             return
         if re.fullmatch(r"(/companion)?/api/v1/captions/[\w-]{11}", p):
             return self.captions_clean()
+        if p in ("/companion/videoplayback", "/videoplayback", "/companion/sabr") and worker_redirect(self):
+            return
         if p in ("/companion/videoplayback", "/videoplayback"):
             return self.stream()
         if p == "/companion/sabr":
@@ -577,6 +581,9 @@ class H(BaseHTTPRequestHandler):
         _req.user = self.cookie_user() if ACCOUNTS else None
         _req.gen = self._gen if _req.user else None    # what an Allow checks again once the body is in (signin_codes)
         p = self.path.split("?")[0].rstrip("/")
+        if WORKER_ID:                              # a worker takes nothing sent to it
+            self.close_connection = True
+            return self.send(404, {"error": "not found"})
         if self.basic_guard(p):
             return
         try:
@@ -841,6 +848,8 @@ class H(BaseHTTPRequestHandler):
         url = gv_url(self.path)
         if not url:
             return self.send(400, {"error": "Not a stream address"})
+        if not self_stream_ok(self):
+            return
         h = {"User-Agent": VIS_UA, "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/"}
         if self.headers.get("Range"):
             h["Range"] = self.headers["Range"]
@@ -871,9 +880,13 @@ class H(BaseHTTPRequestHandler):
 
     def sabr_stream(self):
         # /companion/sabr?v=<id>&itag=<n>[&xtags=]: a format YouTube gives only over SABR, from the helper (ranges pass through)
+        if not self_stream_ok(self):
+            return
         t0 = time.time()
         try:
-            r = sabr_get("/track?" + self.path.split("?", 1)[-1], self.headers.get("Range"), 90)
+            # (without a worker's thw/tht, which are the stream server's and not the helper's)
+            q = "&".join(x for x in self.path.split("?", 1)[-1].split("&") if not x.startswith(("thw=", "tht=")))
+            r = sabr_get("/track?" + q, self.headers.get("Range"), 90)
         except urllib.error.HTTPError as e:
             log("stream", "SABR %d" % e.code, t0, every=0)
             return self.send(e.code if e.code in (400, 404, 416) else 502, {"error": "No SABR stream"})
@@ -911,6 +924,8 @@ class H(BaseHTTPRequestHandler):
     def videos_api(self):
         # The engine's answer, with hlsUrl pointing at our own live proxy for live streams,
         # from the cache above when we can, because otherwise every click waits on YouTube.
+        if worker_forward(self, self.path.split("?")[0].rstrip("/")):
+            return
         t0 = time.time()
         key = self.path
         if key.endswith(("?fast=1", "&fast=1")):        # "?fast=1" or "?hl=it&fast=1"
@@ -947,6 +962,11 @@ class H(BaseHTTPRequestHandler):
                 # the comments are YouTube's slowest answer (~0.8 s): asked for now, they're ready when the page scrolls there
                 threading.Thread(target=eng_api, args=("/api/v1/comments/" + m.group(1), dict({"sort_by": "top"}, **({"hl": hl} if hl else {}))),
                                  name="comments-warm", daemon=True).start()
+        if code == 200 and (WORKER_ID or getattr(_req, "cap", 0)):
+            try:                                   # a worker's streams marked as its own; this server's capped
+                body = worker_json(json.dumps(cap_formats(json.loads(body), getattr(_req, "cap", 0)), ensure_ascii=False).encode())
+            except Exception:
+                pass
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -955,6 +975,11 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def end_headers(self):
+        if WORKER_ID and self.path.startswith("/companion/") and \
+                b"access-control-allow-origin" not in b"".join(getattr(self, "_headers_buffer", [])).lower():
+            # streams for the main server's pages (once: a second copy of the header and the browser refuses it)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range")
         if "/live/" in self.path:
             self.send_header("Access-Control-Allow-Origin", "*")
         super().end_headers()
@@ -1047,6 +1072,8 @@ class H(BaseHTTPRequestHandler):
 
     def dash(self, p):
         # /api/p/dash/<id>.mpd: every quality for the web player (dash_mpd)
+        if worker_forward(self, self.path.split("?")[0].rstrip("/")):
+            return
         m = re.search(r"/dash/([\w-]{11})\.mpd$", p)
         if not m:
             return self.send(404, {"error": "not found"})
@@ -1066,6 +1093,8 @@ class H(BaseHTTPRequestHandler):
 
     def hls(self, p):
         # /api/p/hls/<id>.m3u8 (the list of qualities), /api/p/hls/<id>/<itag>.m3u8 (one of them)
+        if worker_forward(self, self.path.split("?")[0].rstrip("/")):
+            return
         m = re.search(r"/hls/([\w-]{11})(?:/(\d+(?:-[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)?))?\.m3u8$", p)
         if not m:
             return self.send(404, {"error": "not found"})
