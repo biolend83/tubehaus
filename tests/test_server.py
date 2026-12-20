@@ -1275,6 +1275,23 @@ class ShortsRecommender(unittest.TestCase):
         self.assertTrue(all(v["authorId"] != self.DOG for v in out))       # swiped away + disliked
         self.assertLessEqual(sum(v["authorId"] == self.CAT for v in out), 2)  # at most 2 per channel
 
+    def test_learned_filters_every_source_and_topics_vary(self):
+        # #576: a swiped-away channel's popular Shorts don't come back in the "new" slots, YouTube's next Shorts are
+        # half a batch at most, and one topic fills 3 places of a batch while there are others
+        import random
+        for vid in ("ddddddddddd", "dddddddddde", "ddddddddddf"):
+            self.watch(vid, self.DOG, 0.5, disliked=True)
+        d = ts._sh_load()
+        items = [{"id": "p%010d" % i, "title": "", "authorId": self.DOG, "views": 10**7, "src": "pop"} for i in range(6)]
+        items += [{"id": "r%010d" % i, "title": "", "authorId": "", "views": 0, "src": "reel"} for i in range(10)]
+        items += [{"id": "k%010d" % i, "title": "#homelander", "authorId": "UC%022d" % i, "views": 10, "src": "kw"} for i in range(6)]
+        items += [{"id": "m%010d" % i, "title": "#geology", "authorId": "UD%022d" % i, "views": 10, "src": "kw"} for i in range(6)]
+        out = ts.shorts_rank(d, items, 10, rnd=random.Random(2))
+        self.assertTrue(all(v["authorId"] != self.DOG for v in out))
+        self.assertLessEqual(sum(v["src"] == "reel" for v in out), 5)
+        self.assertLessEqual(sum("homelander" in v["title"] for v in out), 3)
+        self.assertEqual(len(out), 10)
+
     def test_reset(self):
         self.watch("aaaaaaaaaaa", self.CAT, 60)
         ts.shorts_reset()
