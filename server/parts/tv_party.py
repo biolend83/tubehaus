@@ -37,7 +37,10 @@ def cast_send(b):
         if not re.fullmatch(r"[\w-]{11}", str(cmd.get("id", ""))):
             return 400, {"error": "Invalid video ID"}
         clean["id"] = cmd["id"]
-        clean["t"] = max(0, int(cmd.get("t") or 0))
+        try:
+            clean["t"] = max(0, int(cmd.get("t") or 0))
+        except (TypeError, ValueError):
+            return 400, {"error": "Bad request"}
         if cmd.get("list") and re.fullmatch(r"[\w-]{2,64}", str(cmd["list"])):
             clean["list"] = cmd["list"]
     if typ == "seek":
@@ -197,10 +200,14 @@ def party_join(b):
         r = parties.get(code)
         if not r:
             return 404, {"error": "That room is closed"}
-        if len(r["members"]) >= 20 and b.get("me") not in r["members"]:
+        now = time.time()
+        me = b.get("me")
+        for k in [k for k, m in r["members"].items() if k != me and now - m["seen"] >= 60]:
+            del r["members"][k]
+        if len(r["members"]) >= 20 and me not in r["members"]:
             return 403, {"error": "That room is full"}
-        mid = b.get("me") if b.get("me") in r["members"] else secrets.token_hex(8)
-        r["members"][mid] = {"name": _party_name(b.get("name")), "seen": time.time()}
+        mid = me if me in r["members"] else secrets.token_hex(8)
+        r["members"][mid] = {"name": _party_name(b.get("name")), "seen": now}
         r["seq"] += 1
         party_cond.notify_all()
         return 200, {"code": code, **_party_view(r, mid)}
