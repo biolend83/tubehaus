@@ -25,6 +25,9 @@ x-worker: &worker
   cap_add: [NET_ADMIN]       # WARP sets up its own routing, inside this container only
   init: true
   networks: [pub]
+  volumes:
+    - egress:/egress
+    - ${TUBEHAUS_EGRESS_TX:-/dev/null}:/host/tx_bytes:ro
   mem_limit: 900m
   pids_limit: 512
 
@@ -38,6 +41,10 @@ x-env: &env
   HT_MAX_CONNECTIONS: "256"
   HT_WHISPER_BIN: ""
   HT_SELF_MAX_HEIGHT: ${TUBEHAUS_WORKER_MAX_HEIGHT:-}  # the highest quality these workers stream (empty: no limit)
+  # this box's monthly traffic out (TUBEHAUS_EGRESS_TX=/sys/class/net/<nic>/statistics/tx_bytes): past
+  # TUBEHAUS_EGRESS_HARD_GB the main server sends nobody here until the next month
+  HT_EGRESS_TX: ${TUBEHAUS_EGRESS_TX:+/host/tx_bytes}
+  HT_EGRESS_HARD_GB: ${TUBEHAUS_EGRESS_HARD_GB:-}
 
 services:
   caddy:
@@ -65,29 +72,34 @@ services:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}1
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w1
+      HT_EGRESS_FILE: /egress/w1.json
   w2:
     <<: *worker
     environment:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}2
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w2
+      HT_EGRESS_FILE: /egress/w2.json
   w3:
     <<: *worker
     environment:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}3
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w3
+      HT_EGRESS_FILE: /egress/w3.json
   w4:
     <<: *worker
     environment:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}4
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w4
+      HT_EGRESS_FILE: /egress/w4.json
 
 networks:
   pub:
     driver: bridge
 
 volumes:
+  egress:
   caddy-data:
   caddy-config:

@@ -79,7 +79,7 @@ def health():
             "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "logo": LOGO or None, "links": LINKS, "defaults": CLIENT_DEFAULTS or None,
             "sso": OIDC_NAME if OIDC else None, "app_sign_in": ACCOUNTS, "guests": GUESTS, "invite_only": INVITE_ONLY,
             "keep_on_server": not PUBLIC_MODE, "version": VERSION, "music_likes_max": MUSIC_LISTS["likes"],
-            "setup": setup["needed"]}
+            "setup": setup["needed"], "egress": egress_state() if WORKER_ID and EGRESS_HARD else None}
 
 
 viewers, rate, load_lk = {}, {}, threading.Lock()   # ip -> last seen / (tokens, time)

@@ -8387,6 +8387,28 @@ class StreamWorkers(unittest.TestCase):
         ts.worker_forward(Req(), Req.path)
         self.assertEqual(ts._req.cap, 0)
 
+    def test_a_worker_past_its_month_is_left_out(self):
+        from unittest import mock
+        self.main({"kr1": "https://w.example/w1", "ca1": "https://ca.example"})
+        ts.WORKER_ROUTES = ts._routes_parse("as=kr*,ca*")
+        answer = {"worker": "kr1", "egress": "ok"}
+
+        class Resp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return json.dumps(answer).encode()
+        with mock.patch.object(ts.urllib.request, "urlopen", lambda *a, **k: Resp()):
+            ts._worker_ping("kr1")
+            self.assertTrue(ts.worker_up["kr1"])
+            answer["egress"] = "hard"
+            ts._worker_ping("kr1")
+        self.assertFalse(ts.worker_up["kr1"])
+        self.assertEqual(ts.worker_for("1.2.3.4"), "ca1")
+        ts.WORKER_ID, ts.EGRESS_HARD = "kr1", 100                 # and a worker says where it stands
+        ts.egress.update(month=time.strftime("%Y-%m", time.gmtime()), bytes=150, last=None)
+        self.assertEqual(ts.health()["egress"], "hard")
+
     def test_sabr_signature(self):
         ts.WORKER_ID, ts.WORKER_URL = "ca", "https://ca.example"
         u = ts.worker_mark("/companion/sabr?v=abcdefghijk&itag=299", True)

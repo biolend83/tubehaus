@@ -18,6 +18,8 @@
 #         HT_EGRESS_TX=/host/tx_bytes  HT_EGRESS_SOFT_GB=7500  HT_EGRESS_HARD_GB=8000
 # Worker: HT_WORKER_ID=ca  HT_WORKER_URL=https://ca.example.org  HT_WORKER_KEY=<the same>
 #         HT_SELF_MAX_HEIGHT=1080  (optional: the highest quality this worker streams)
+#         HT_EGRESS_TX=/host/tx_bytes  HT_EGRESS_HARD_GB=2000  (optional: past this in a month the box's workers say so
+#         in their health and the main server sends nobody to them; HT_EGRESS_FILE keeps the count per worker)
 #         HT_PUBLIC_URL=<the main server's address> (so what a worker leaves to the main one, live streams,
 #         captions and pictures, points there)
 import bisect, gzip, hmac, ipaddress, sys, zlib
@@ -183,7 +185,7 @@ def geo_refresh():
 EGRESS_TX = env("HT_EGRESS_TX", "").strip()
 EGRESS_SOFT = env_int("HT_EGRESS_SOFT_GB", 0) * 10**9     # past this, viewers this server would stream to go to a worker
 EGRESS_HARD = env_int("HT_EGRESS_HARD_GB", 0) * 10**9     # past this, it streams nothing itself
-EGRESS_FILE = os.path.join(STATE, "egress.json")
+EGRESS_FILE = env("HT_EGRESS_FILE", "").strip() or os.path.join(STATE, "egress.json")
 egress = {"month": "", "bytes": 0, "last": None}
 _egress_lk = threading.Lock()
 
@@ -225,7 +227,8 @@ def _worker_ping(wid):
     try:
         req = urllib.request.Request(WORKERS[wid] + "/api/p/health", headers={"X-TH-Key": WORKER_KEY})
         with urllib.request.urlopen(req, timeout=8) as r:
-            ok = r.status == 200 and json.loads(r.read(65536)).get("worker") == wid
+            d = json.loads(r.read(65536))
+            ok = r.status == 200 and d.get("worker") == wid and d.get("egress") != "hard"   # its box's month is used up
     except Exception:
         ok = False
     if worker_up.get(wid, True) != ok:
