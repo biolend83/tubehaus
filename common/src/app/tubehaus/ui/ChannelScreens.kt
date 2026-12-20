@@ -64,6 +64,7 @@ import app.tubehaus.data.meta
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.ChannelAbout
 import app.tubehaus.engine.ChannelPage
+import app.tubehaus.engine.ChannelSort
 import app.tubehaus.engine.ChannelTab
 import app.tubehaus.engine.Item
 import app.tubehaus.engine.Page
@@ -109,9 +110,15 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         app.channelTabs[id] = tab
         query = null; searching = false
     }
+    // the order picked over this tab's videos (#584): its token, null for YouTube's first (Latest)
+    val sortsKey = Triple("sorts", id, tab)
+    @Suppress("UNCHECKED_CAST")
+    var sorts by remember(tab) { mutableStateOf(app.keptPages[sortsKey] as? List<ChannelSort> ?: emptyList()) }
+    var sort by remember(tab) { mutableStateOf(app.keptPages[Triple("sort", id, tab)] as? String) }
     suspend fun load(): ChannelPage {
         val c = YouTube.channel(id, tab)
         if (head == null || tab == null) { head = c; app.keptPages[keptHead] = c }
+        if (tab != null && c.sorts.size > 1) { sorts = c.sorts; app.keptPages[sortsKey] = c.sorts }
         return c
     }
     val header: @Composable () -> Unit = {
@@ -137,15 +144,29 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             }
             if (head?.searchable == true) IconButton(onClick = { searching = true }) { Icon(Sym.Search.outline, tr("Search this channel")) }
         }
+        // Latest, Popular, Oldest (YouTube's own words, in the app's language)
+        if (!searching && query == null && sorts.size > 1) Row(
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val on = sorts.indexOfFirst { it.token == sort }.takeIf { it >= 0 } ?: 0
+            sorts.forEachIndexed { i, o ->
+                Chip(i == on, onClick = {
+                    sort = if (i == 0) null else o.token
+                    if (sort == null) app.keptPages.remove(Triple("sort", id, tab)) else app.keptPages[Triple("sort", id, tab)] = o.token
+                }, label = o.title)
+            }
+        }
     }
     when (kind) {
         "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p; app.channelTabs[id] = p } }
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
             val scope = rememberQuietScope()
-            val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
+            val pager = rememberKeptPager(app.keptPages, Triple(id, if (sort == null) tab else "$tab#$sort", query), {
                 val q = query
-                if (q != null) YouTube.channelSearch(id, q) else load().items
+                val o = sort
+                if (q != null) YouTube.channelSearch(id, q) else if (o != null) YouTube.browseMore(o) else load().items
             }, { YouTube.browseMore(it) })
             // the header comes with the list when this page asks for it. A list that was kept asks through the page that
             // made it (or not at all), and a search never brings one: then it is taken from where that page put it, or asked for
