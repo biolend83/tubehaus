@@ -456,7 +456,9 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .you-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .you-h h3 { margin: 0; font-size: 16px; font-weight: 500; }
 .chlist .chrow { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.chrow a { display: flex; align-items: center; gap: 16px; font-size: 16px; }
+/* a long channel name is cut short, so it can't push the buttons (and the page) off the screen */
+.chrow a { display: flex; align-items: center; gap: 16px; font-size: 16px; flex: 1; min-width: 0; }
+.chrow a > span[dir] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* calm mode: no Shorts, trending or recommendations anywhere */
 html.calm .gi[data-r="shorts"], html.calm #mguide a[data-r="shorts"], html.calm .g-explore,
 html.calm .shorts-shelf, html.calm .chips:not(.small), html.calm .w-related { display: none !important; }
@@ -474,7 +476,7 @@ html.public .w-actions .cast { display: none !important; }
 .exp-row:hover { background: var(--hover); }
 .exp-row span { font-size: 13px; color: var(--fg2); }
 .addch { display: flex; gap: 8px; flex: 1; min-width: 280px; }
-.addch input { flex: 1; height: 36px; padding: 0 12px; border: 1px solid var(--input-line); background: var(--input); outline: 0; }
+.addch input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--input-line); background: var(--input); outline: 0; }
 .trend-head { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
 .trend-head h1 { font-size: 24px; font-weight: 400; margin: 0; }
 .ic.big { width: 64px; height: 64px; }
@@ -1700,11 +1702,12 @@ label.sx-row { cursor: pointer; }
 .sx-seg label:hover span { color: var(--fg); }
 .sx-seg input:checked + span { background: var(--box2, var(--bg)); color: var(--fg); box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
 .sx-seg input:focus-visible + span { outline: 2px solid var(--acc, var(--blue)); }
-.sx-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; padding: 4px 0 16px; transition: opacity .2s; }
+.sx-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px; padding: 4px 0 16px; transition: opacity .2s; }
 .sx-cats.off { opacity: .45; }
 .sx-row.sx-systh.off { display: none; }
 .sx-rows > .sx-cats { border-top: 0; }
 .sx-cat { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--box2, var(--bg)); cursor: pointer; font-size: 13px; font-weight: 600; }
+.sx-cat select.sx-in { margin-inline-start: auto; padding: 0 8px 0 10px; }
 .sx-cat input { position: absolute; opacity: 0; pointer-events: none; }
 .sx-cat i { width: 20px; height: 20px; border-radius: 6px; flex: none; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 2px var(--c); transition: background .15s; }
 .sx-cat i .ic { width: 15px; height: 15px; color: #fff; opacity: 0; transition: opacity .15s; }
@@ -2000,7 +2003,13 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .grp-del { display: flex; padding: 0; border: 0; background: none; color: inherit; opacity: .7; cursor: pointer; }
 .grp-del:hover { opacity: 1; }
 .grp-del svg { width: 16px; height: 16px; }
-.chrow-b { display: flex; align-items: center; gap: 8px; flex: none; }
+.chrow-b { display: flex; align-items: center; gap: 8px; flex: none; margin-inline-start: 12px; }
+/* on a phone the two buttons go under the name: beside it they leave no room for it */
+@media (max-width: 640px) {
+  .chlist .chrow { flex-wrap: wrap; row-gap: 8px; }
+  .chrow a { flex-basis: 100%; }
+  .chrow-b { margin-inline-start: auto; }
+}
 .grp-dlg { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; margin: 8px 0 12px; }
 .grp-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-radius: 8px; cursor: pointer; }
 .grp-row:hover { background: var(--hover); }
