@@ -900,4 +900,7 @@ export default {
  "{0}곡": "{0} brani",
  "화면에 맞게 확대": "Ingrandito per riempire",
  "원래 크기": "Dimensioni originali",
+ "계정 삭제": "Elimina account",
+ "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Il tuo account e le iscrizioni, la cronologia e le playlist salvate su questo server verranno eliminati. Non si può annullare.",
+ "계정을 지웠어요": "Account eliminato",
 };

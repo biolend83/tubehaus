@@ -1,6 +1,6 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
-import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, INSTANCE_PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
 // a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
@@ -958,7 +958,7 @@ export class Player {
     v.addEventListener("playing", () => {
       this.setBuffering(false); r.classList.remove("poster"); this.hideErr();
       // public instances count how many videos are played (just the number, see stat() on the server)
-      if (PUBLIC && this.info && this.counted !== this.info) { this.counted = this.info; navigator.sendBeacon?.("/api/p/stat/play"); }
+      if (INSTANCE_PUBLIC && this.info && this.counted !== this.info) { this.counted = this.info; navigator.sendBeacon?.("/api/p/stat/play"); }
     });
     v.addEventListener("waiting", () => this.setBuffering(true));
     v.addEventListener("loadeddata", () => r.classList.remove("poster"));

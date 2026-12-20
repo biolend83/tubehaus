@@ -1,9 +1,10 @@
 # TubeHaus server, part "library": loaded by tubehaus_server.py into its one namespace, in order
 # ---------- library: subscriptions / history / resume points / playlists ----------
 # Without accounts every device shares this one file (put TubeHaus behind a login). With
-# accounts on a household server (HT_ACCOUNTS=1, not public), everyone who signs in has a library
-# of their own in STATE/users/<name>/: subscriptions, history, playlists, Shorts and the TVs
-# they can cast to. The subscription feed is gathered from YouTube RSS every 15 min.
+# accounts (HT_ACCOUNTS=1), everyone who signs in has a library of their own in STATE/users/<name>/:
+# subscriptions, history, playlists, Shorts and the TVs they can cast to; on a public instance too,
+# where visitors without an account keep theirs in the browser. The subscription feed is gathered
+# from YouTube RSS every 15 min (on a public instance per visitor, feed_for).
 YTLIB = f"{STATE}/ytlib.json"
 yt_lock = threading.Lock()
 yt_feed = {"items": {}, "updated": 0, "running": False}   # cid -> [entries]
@@ -17,14 +18,18 @@ def guest():
 
 
 def _uid():
-    """The account whose library this request uses; None = the one shared library."""
-    return getattr(_req, "user", None) if ACCOUNTS and not PUBLIC_MODE else None
+    """The account whose library this request uses; None = the one shared library (never on a public instance:
+    public_blocked keeps its visitors without an account away from the library calls)."""
+    return getattr(_req, "user", None) if ACCOUNTS else None
 
 
 def own_lib():
     """this request has a library on the server: an account's, or the shared one on a server without accounts.
-    Guests and public visitors keep theirs in the browser (the shared file may be what the first account took over)."""
-    return not PUBLIC_MODE and (not ACCOUNTS or bool(_udir(getattr(_req, "user", None))))
+    Guests and public visitors without an account keep theirs in the browser (the shared file may be what the first
+    account took over); a public instance's accounts have theirs here."""
+    if PUBLIC_MODE:
+        return ACCOUNTS and bool(_udir(getattr(_req, "user", None)))
+    return not ACCOUNTS or bool(_udir(getattr(_req, "user", None)))
 
 
 def _udir(u):
@@ -233,7 +238,7 @@ def ytlib_post(path, b):
                 d["subs"].pop(cid, None)
                 # the feed is shared: what is known of the channel goes only with its last subscriber
                 mine = _ytlib_file()
-                if not any(cid in _yt_load(u)["subs"] for u in _lib_owners() if _ytlib_file(u) != mine):
+                if not PUBLIC_MODE and not any(cid in _yt_load(u)["subs"] for u in _lib_owners() if _ytlib_file(u) != mine):
                     yt_feed["items"].pop(cid, None)
                     live_forget(cid)
         elif path.endswith("/yt/groups"):         # the whole set of subscription groups, as the page has it now

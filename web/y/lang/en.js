@@ -900,4 +900,7 @@ export default {
  "{0}곡": "{0} songs",
  "화면에 맞게 확대": "Zoomed to fill",
  "원래 크기": "Original size",
+ "계정 삭제": "Delete account",
+ "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Your account and the subscriptions, history and playlists kept on this server will all be deleted. This can't be undone.",
+ "계정을 지웠어요": "Account deleted",
 };

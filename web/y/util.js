@@ -202,6 +202,8 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
 export let PUBLIC = false;
 // watching without an account on a server with accounts (HT_GUESTS): the library stays in this browser too
 export let GUEST = false;
+// the server is a public instance (its accounts may still keep their library on it: PUBLIC is then false for them)
+export let INSTANCE_PUBLIC = false;
 export let SERVER_MAX_H = Infinity;     // the operator's quality cap (HT_MAX_HEIGHT), to save bandwidth
 // the instance's own name (HT_NAME) and extra menu links (HT_LINKS)
 let NAME = "";
@@ -223,7 +225,7 @@ export const pickName = (v) => !v || typeof v === "string" ? v || "" : String(v[
 export const siteName = () => pickName(NAME) || $t("튜브하우스");
 export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
   .then((r) => (r.ok ? r.json() : {})).then((h) => {
-    PUBLIC = !!h.public;
+    PUBLIC = INSTANCE_PUBLIC = !!h.public;
     SERVER_MAX_H = +h.max_height || Infinity;
     NAME = typeof h.name === "string" || (h.name && typeof h.name === "object") ? h.name : "";
     LINKS = Array.isArray(h.links) ? h.links : [];
@@ -243,6 +245,12 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
         GUEST = !m.user;
         PUBLIC = PUBLIC || GUEST;
       }
+      // a public instance that keeps its accounts' libraries: signed in, it is theirs, as on a household server
+      if (h.library_on_server) {
+        GUEST = !m.user;
+        PUBLIC = GUEST;
+        if (m.user) return moveBrowserLibrary(m.user);
+      }
       SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
     }, () => { });
   })
@@ -251,6 +259,25 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     return PUBLIC;
   })
   .catch(() => false);
+// the first time an account is signed in on a public instance that keeps libraries: what this browser kept
+// before (subscriptions, history, playlists) goes into the account, once; the browser's copy stays as it was
+async function moveBrowserLibrary(user) {
+  const key = "tubehaus-lib-moved:" + user, l = L.libAll();
+  try { if (localStorage.getItem(key)) return; } catch { return; }
+  const has = Object.keys(l.subs || {}).length || (l.hist || []).length || (l.wl || []).length || (l.likes || []).length || Object.keys(l.playlists || {}).length;
+  try {
+    if (has) {
+      const r = await fetch("/api/p/yt/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format: "tubehaus", lib: l }) });
+      if (!r.ok) return;
+      const text = await r.text();
+      const i = await fetch("/api/p/yt/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, name: "browser.json" }) });
+      if (!i.ok && i.status !== 400) return;      // 400: nothing the account didn't have
+    }
+    localStorage.setItem(key, "1");
+  } catch { }
+}
 // the videos kept on the server (#126), read once a minute: {id: item}
 let keptAt = 0, keptP = null;
 export function kept(fresh) {

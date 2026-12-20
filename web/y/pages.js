@@ -1,5 +1,5 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, INSTANCE_PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
@@ -1235,7 +1235,7 @@ export function settingsPage(page) {
   // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {
     if (!d?.accounts || !d.user) return;
-    const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span>${d.sso && !d.sso_linked ? `<a class="pill ghost" href="/api/p/auth/oidc?link=1&r=%2Fsettings">${esc($t("{0} 연결", d.sso))}</a>` : ""}${d.code_sign_in ? `<a class="pill ghost" href="/activate">${esc($t("TV나 다른 기기 로그인"))}</a>` : ""}<button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost signins">${$t("최근 로그인")}</button><button class="pill ghost logout">${$t("로그아웃")}</button></div>`);
+    const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span>${d.sso && !d.sso_linked ? `<a class="pill ghost" href="/api/p/auth/oidc?link=1&r=%2Fsettings">${esc($t("{0} 연결", d.sso))}</a>` : ""}${d.code_sign_in ? `<a class="pill ghost" href="/activate">${esc($t("TV나 다른 기기 로그인"))}</a>` : ""}<button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost signins">${$t("최근 로그인")}</button><button class="pill ghost logout">${$t("로그아웃")}</button>${INSTANCE_PUBLIC ? `<button class="pill ghost delacct">${$t("계정 삭제")}</button>` : ""}</div>`);
     $("#sx-data .sx-rows", page).prepend(r);
     $(".logout", r).onclick = async () => {
       await api("/api/p/auth/logout", { method: "POST", body: {} }).catch(() => { });
@@ -1260,6 +1260,26 @@ export function settingsPage(page) {
           await api("/api/p/auth/logout", { method: "POST", quiet: true, body: { all: true } });
           location.href = "/login";
         } catch (err) { toast(err.message); }
+      };
+    };
+    // a public instance's account deletes itself, with its library on the server (needs the password)
+    if (INSTANCE_PUBLIC) $(".delacct", r).onclick = () => {
+      const { box } = dialog(`
+        <div class="dh"><b>${esc($t("계정 삭제"))}</b><button data-close>${icon("close")}</button></div>
+        <p class="sx-note">${esc($t("계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요."))}</p>
+        <form class="pwform"><input type="text" name="username" autocomplete="username" value="${esc(d.user)}" hidden>
+        <label>${$t("지금 비밀번호")}<input type="password" name="pw" autocomplete="current-password" required></label>
+        <div class="pwbtns"><button class="pill" type="submit">${$t("계정 삭제")}</button></div></form>`, { cls: "narrow" });
+      const f = $("form", box);
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const b = $("button[type=submit]", f);
+        b.disabled = true;
+        try {
+          await api("/api/p/auth/delete", { method: "POST", quiet: true, body: { password: f.pw.value } });
+          toast($t("계정을 지웠어요"));
+          setTimeout(() => { location.href = "/signup"; }, 1200);
+        } catch (err) { toast(err.message); b.disabled = false; }
       };
     };
     // a new password signs every other device out (the server bumps the session generation)

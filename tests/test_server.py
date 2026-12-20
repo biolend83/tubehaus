@@ -4444,6 +4444,59 @@ class KeptOnServer(unittest.TestCase):
             ts.PUBLIC_MODE = False
 
 
+class PublicAccounts(unittest.TestCase):
+    """A public instance's accounts keep their library on it; visitors without one keep theirs in the browser."""
+    CID = "UC" + "p" * 22
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts._yt_import_fill,
+                      ts.jload(ts.USERS, {}))
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = True, False, True, None
+        ts._yt_import_fill = lambda *a: None          # no network in tests
+        self.addCleanup(shutil.rmtree, os.path.join(ts.STATE, "users", "pa_anna"), True)
+
+    def tearDown(self):
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts._yt_import_fill, users = self.saved
+        ts.jsave(ts.USERS, users)
+
+    def importing(self):
+        return ts.ytlib_import({"text": "Channel Id,Channel Url,Channel Title\n" + self.CID + ",x,Dogs\n"})
+
+    def test_visitors_without_an_account_keep_nothing_here(self):
+        self.assertFalse(ts.own_lib())
+        for m, p in (("GET", "/api/p/yt/lib"), ("POST", "/api/p/yt/sub"), ("GET", "/api/p/yt/mstate"), ("GET", "/api/p/yt/home")):
+            self.assertTrue(ts.public_blocked(m, p), (m, p))
+        self.assertTrue(self.importing()[1]["dry"])
+
+    def test_an_account_has_its_library_here(self):
+        ts._req.user = "pa_anna"
+        self.assertTrue(ts.own_lib())
+        for m, p in (("GET", "/api/p/yt/lib"), ("POST", "/api/p/yt/sub"), ("GET", "/api/p/yt/mstate"), ("GET", "/api/p/yt/home"),
+                     ("POST", "/api/p/yt/rec/sig"), ("GET", "/api/p/yt/feed")):
+            self.assertFalse(ts.public_blocked(m, p), (m, p))
+        # files on the server stay closed
+        for m, p in (("POST", "/api/p/yt/dl"), ("GET", "/api/p/yt/saved"), ("GET", "/latest_version")):
+            self.assertTrue(ts.public_blocked(m, p), (m, p))
+        code, r = self.importing()
+        self.assertEqual(code, 200)
+        self.assertFalse(r.get("dry"))
+        self.assertIn(os.path.join("users", "pa_anna"), ts._ytlib_file())
+        self.assertIn(self.CID, ts._yt_load()["subs"])
+        self.assertTrue(ts.health()["library_on_server"])
+
+    def test_an_account_deletes_itself(self):
+        salt = b"\1" * 16
+        ts.jsave(ts.USERS, dict(self.saved[5], pa_anna={"salt": salt.hex(), "hash": ts._pw_hash("long secret", salt), "gen": 1}))
+        ts._req.user = "pa_anna"
+        self.importing()
+        self.assertEqual(ts.auth_delete({"password": "nope"}, "pa_anna", "192.0.2.9")[0], 403)
+        self.assertEqual(ts.auth_delete({"password": "long secret"}, "pa_anna", "192.0.2.9"), (200, {"ok": True}))
+        self.assertNotIn("pa_anna", ts.jload(ts.USERS, {}))
+        self.assertFalse(os.path.exists(os.path.join(ts.STATE, "users", "pa_anna")))
+        ts.PUBLIC_MODE = False                        # a household's accounts are the owner's to remove
+        self.assertEqual(ts.auth_delete({"password": "x"}, "pa_bob", "192.0.2.9")[0], 403)
+
+
 class ExactPublished(unittest.TestCase):
     """Recent videos Invidious dates at 00:00 UTC get their real time from the channel's RSS feed."""
     CID = "UC" + "a" * 22
@@ -6082,10 +6135,13 @@ class HouseholdAccounts(unittest.TestCase):
         self.as_user("hh_anna")
         self.assertEqual(ts._ytlib_file(), ts.YTLIB)
 
-    def test_public_instances_keep_libraries_in_browsers(self):
+    def test_a_public_instances_accounts_keep_their_own_library(self):
         ts.PUBLIC_MODE = True
         self.as_user("hh_anna")
-        self.assertEqual(ts._ytlib_file(), ts.YTLIB)
+        self.assertIn(os.path.join("users", "hh_anna"), ts._ytlib_file())
+        ts._req.user = None                       # a visitor without an account: no library calls at all
+        self.assertFalse(ts.own_lib())
+        self.assertTrue(ts.public_blocked("GET", "/api/p/yt/lib"))
 
     def test_first_account_takes_over_the_shared_library(self):
         ts.jsave(ts.YTLIB, {"subs": {"UCaaaaaaaaaaaaaaaaaaaaaa": {"name": "x"}}, "hist": [], "pos": {}})

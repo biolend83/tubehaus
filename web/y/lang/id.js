@@ -900,4 +900,7 @@ export default {
  "{0}곡": "{0} lagu",
  "화면에 맞게 확대": "Diperbesar penuh",
  "원래 크기": "Ukuran asli",
+ "계정 삭제": "Hapus akun",
+ "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Akun Anda serta langganan, riwayat, dan playlist yang disimpan di server ini akan dihapus. Tidak bisa dibatalkan.",
+ "계정을 지웠어요": "Akun dihapus",
 };

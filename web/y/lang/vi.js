@@ -900,4 +900,7 @@ export default {
  "{0}곡": "{0} bài hát",
  "화면에 맞게 확대": "Đã phóng to lấp đầy",
  "원래 크기": "Kích thước gốc",
+ "계정 삭제": "Xóa tài khoản",
+ "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Tài khoản của bạn cùng các kênh đăng ký, lịch sử và danh sách phát lưu trên máy chủ này sẽ bị xóa. Không thể hoàn tác.",
+ "계정을 지웠어요": "Đã xóa tài khoản",
 };

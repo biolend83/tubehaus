@@ -900,4 +900,7 @@ export default {
  "{0}곡": "{0} şarkı",
  "화면에 맞게 확대": "Ekranı dolduracak şekilde",
  "원래 크기": "Orijinal boyut",
+ "계정 삭제": "Hesabı sil",
+ "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Hesabınız ve bu sunucuda tutulan abonelikler, geçmiş ve oynatma listeleri silinecek. Bu geri alınamaz.",
+ "계정을 지웠어요": "Hesap silindi",
 };

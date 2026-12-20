@@ -375,7 +375,7 @@ def ytlib_import(b):
     p = ytlib_parse_import(text, str(b.get("name") or ""))
     if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"])):
         return 400, {"error": "Couldn't find anything to import in this file"}
-    if PUBLIC_MODE or guest() or b.get("dry"):
+    if not own_lib() or b.get("dry"):
         return 200, dict(p, dry=True)       # the browser merges it into its own library
     now = int(time.time())
     n = {"format": p["format"], "subs": 0, "hist": 0, "playlists": 0, "wl": 0, "likes": 0, "videos": 0}

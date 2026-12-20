@@ -1,5 +1,5 @@
 // App skeleton: router, shared state (my library), cards, popup menus, dialogs
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, fmtViews, ago, exactTime, thumb, normVideo, metaOf, pickThumb, dropCache, PUBLIC, siteName, KEEP, kept } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, fmtViews, ago, exactTime, thumb, normVideo, metaOf, pickThumb, dropCache, PUBLIC, INSTANCE_PUBLIC, siteName, KEEP, kept } from "./util.js";
 import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
@@ -455,7 +455,7 @@ export function videoMenu(anchor, v, ctx = {}) {
     mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
     mi("wl", "later", inList("wl", v.id) ? $t("나중에 볼 동영상에서 삭제") : $t("나중에 볼 동영상에 저장")),
     mi("save", "save", $t("재생목록에 저장")),
-    v.live || PUBLIC ? "" : mi("dl", "download", $t("오프라인 저장 (다운로드)")),
+    v.live || PUBLIC || INSTANCE_PUBLIC ? "" : mi("dl", "download", $t("오프라인 저장 (다운로드)")),
     mi("share", "share", $t("공유")),
     PUBLIC ? "" : mi("cast", "tv", $t("TV로 보내기")),
     "<hr>",

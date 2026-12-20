@@ -900,4 +900,7 @@ export default {
  "{0}곡": "{0} músicas",
  "화면에 맞게 확대": "Ampliado para preencher",
  "원래 크기": "Tamanho original",
+ "계정 삭제": "Excluir conta",
+ "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Sua conta e as inscrições, o histórico e as playlists guardados neste servidor serão todos excluídos. Não dá para desfazer.",
+ "계정을 지웠어요": "Conta excluída",
 };

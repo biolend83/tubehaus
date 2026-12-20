@@ -372,6 +372,39 @@ def auth_password(b, user, ip):
     return 200, {"ok": True}
 
 
+def auth_delete(b, user, ip):
+    """A public instance's account deletes itself, with its password: the account, its library and its sign-in
+    history go at once, and every device signed in to it is signed out (the name is free again)."""
+    if not user:
+        return 401, {"error": "Please sign in"}
+    if not PUBLIC_MODE:
+        return 403, {"error": "Ask the server's owner"}
+    if _too_many("pw:" + user, 5, 600) or _too_many("pwip:" + ip, 10, 600):
+        return 429, {"error": "Too many attempts. Please wait a few minutes"}
+    u = jload(USERS, {}).get(user)
+    if not u or not u.get("hash") or not hmac.compare_digest(_pw_hash(str(b.get("password", "")), bytes.fromhex(u["salt"])), u["hash"]):
+        return 403, {"error": "The current password is wrong"}
+    with auth_lk:
+        users = jload(USERS, {})
+        users.pop(user, None)
+        jsave(USERS, users)
+        os.chmod(USERS, 0o600)
+        basic_ok.clear()
+    with app_lock:
+        for k in [k for k, v in app_pairs.items() if v.get("user") == user]:
+            del app_pairs[k]
+    d = _udir(user)
+    if d and os.path.isdir(d):
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+    with auth_lk:
+        s = jload(SIGNINS, {})
+        if isinstance(s, dict) and s.pop(user, None) is not None:
+            jsave(SIGNINS, s)
+    log("auth", "account deleted", every=0)
+    return 200, {"ok": True}
+
+
 def auth_login(b, ip):
     user = str(b.get("username", "")).strip().lower()
     pw = str(b.get("password", ""))
