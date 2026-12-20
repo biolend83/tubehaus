@@ -112,6 +112,9 @@ private fun SimpleEmpty(icon: ImageVector, text: String) {
     }
 }
 
+// Hide Shorts and calm mode reach simple mode too: its lists leave Shorts out as the full app's do (#624)
+internal fun simpleShown(items: List<Video>, noShorts: Boolean): List<Video> = if (noShorts) items.filter { !it.short } else items
+
 @Composable
 private fun SimpleList(app: AppState, videos: List<Video>, loading: Boolean, emptyIcon: ImageVector, empty: String) {
     when {
@@ -155,7 +158,7 @@ private fun SimpleNew(app: AppState) {
         loading = true
         try { items = app.feed.all(false) } catch (_: Exception) {} finally { loading = false }
     }
-    SimpleList(app, items, loading, Sym.Subscriptions.outline,
+    SimpleList(app, simpleShown(items, app.noShorts), loading, Sym.Subscriptions.outline,
         if (lib.subs.isEmpty()) tr("No channels yet. Search for one and open it to subscribe.") else tr("Nothing new right now."))
 }
 
@@ -170,7 +173,7 @@ private fun SimpleSearch(app: AppState) {
         if (q.isBlank()) return
         asked = true; loading = true; found = emptyList()
         scope.launch {
-            try { found = YouTube.search(q.trim()).items.filterIsInstance<Video>() } catch (_: Exception) {} finally { loading = false }
+            try { found = simpleShown(YouTube.search(q.trim()).items.filterIsInstance<Video>(), app.noShorts) } catch (_: Exception) {} finally { loading = false }
         }
     }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
