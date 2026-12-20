@@ -269,6 +269,8 @@ data class Settings(
     val recMerged: Boolean = false,
     /** whose these are: the account as the server names it ("" on one without accounts); null while not known */
     val recAccount: String? = null,
+    /** the server that has the channels hidden here (data/ServerSync): they went up once, from then on its list wins (#622) */
+    val blockedSentTo: String = "",
     /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */

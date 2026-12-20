@@ -438,6 +438,8 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     if (cid.isNotEmpty()) {
                         val subbed = cid in lib.subs
                         Text(tr(if (subbed) "Subscribed" else "Subscribe"), color = if (subbed) Color.White else Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            // one line in every language: German "Abonniert" broke into "Abonnie" / "rt" on a TV (#638)
+                            maxLines = 1, softWrap = false,
                             modifier = Modifier.padding(start = 4.dp).clip(Round(50))
                                 .background(if (subbed) Color(0x40FFFFFF) else Color.White)
                                 .clickable {
