@@ -97,12 +97,14 @@ final class SubFeed {
     @ObservationIgnored private var run = 0
 
     /// someone else uses the TV now: the last person's feed is gone at once, and a load still on its way for
-    /// them ends without showing it (each channel's own uploads stay in the cache, they're the same for anyone)
+    /// them ends without showing it (each channel's own uploads and what is live on it stay, they're the same for
+    /// anyone)
     func reset() {
         run += 1
         videos = []
         uploads = []
         loading = false
+        liveLoading = false
     }
 
     /// the uploads as last read, newest first, without what is live
@@ -175,14 +177,18 @@ final class SubFeed {
 
     private func loadLive() async {
         guard !liveLoading else { return }
+        let mine = run
         liveLoading = true
-        defer { liveLoading = false }
+        defer { if run == mine { liveLoading = false } }
         let fromServer = Server.shared.connected ? (try? await Server.shared.liveNow()) ?? nil : nil
+        // someone else uses the TV now: their own load asks, from their server or their channels
+        guard run == mine else { return }
         if let streams = fromServer {
             serverLive(streams)
         } else {
             guard !Task.isCancelled else { return }
-            await lives(Library.shared.subscriptions.map(\.id))
+            await lives(Library.shared.subscriptions.map(\.id), run: mine)
+            guard run == mine else { return }
         }
         publish()
     }
@@ -207,7 +213,7 @@ final class SubFeed {
         return now.timeIntervalSince(s.at) > (s.recent || !s.live.isEmpty ? 840 : 86400)
     }
 
-    private func lives(_ subs: [String]) async {
+    private func lives(_ subs: [String], run mine: Int) async {
         let now = Date()
         let due = subs.filter { liveDue($0, now) }
             .sorted { (liveTried[$0] ?? .distantPast) < (liveTried[$1] ?? .distantPast) }
@@ -227,6 +233,8 @@ final class SubFeed {
             for await (c, page, cut) in g {
                 if !cut { liveTried[c] = Date() }
                 if let page { readLive(c, page) }
+                // someone else uses the TV now: the rest are the last person's channels
+                guard run == mine else { g.cancelAll(); return }
                 if !Task.isCancelled, let c = it.next() { ask(c) }
             }
         }

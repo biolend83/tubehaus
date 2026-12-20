@@ -636,6 +636,8 @@ final class PlayerModel {
                 let live = s.live
                 let autoplay = self.wantsPlay && UIApplication.shared.applicationState != .background
                 self.play(url, s, from: live ? 0 : self.last, autoplay: autoplay, keep: self.keptAudio)
+                // the fresh item has the chapters again (once the page has come, or failed: else took() adds them)
+                if self.details != nil || self.detailsError != nil { self.showChapters(self.details?.chapters ?? []) }
             } catch {
                 guard !Task.isCancelled, self.video?.id == v.id else { return }
                 self.recovery = nil
@@ -695,6 +697,8 @@ final class PlayerModel {
             restarted = (id, Date())
             if ended { toggle(); return }       // plays it again from the start
             sponsorBlock.replay()
+            // an item that failed (or is being fetched again) comes back from the start
+            if player.currentItem?.status == .failed || recovery != nil { last = 0 }
             player.seek(to: .zero)
             return
         }
