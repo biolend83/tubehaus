@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -299,10 +300,15 @@ private suspend fun smartWanted(app: AppState): List<Video> {
  * what it brought earlier that isn't wanted any more (watched, or no longer new). Your own downloads
  * are never touched: only the ones it started itself are in [smartIds]. Mobile data is left alone.
  */
-suspend fun smartPass(app: AppState) {
+/** why the last round brought nothing, shown under "0 ready" (empty: nothing to say) */
+val smartStatus = mutableStateOf("")
+
+suspend fun smartPass(app: AppState, force: Boolean = false) {
     val s = app.store.settings.value
-    if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
-    if (s.smartCharging && !app.platform.charging()) return
+    if (!s.smartDownloads || !app.platform.canDownload) return
+    // "Download now" goes ahead on any connection and without the charger
+    if (!force && app.platform.metered()) { smartStatus.value = tr("Waiting for Wi-Fi that isn't metered (this network counts as mobile data)"); return }
+    if (!force && s.smartCharging && !app.platform.charging()) { smartStatus.value = tr("Waiting for the charger"); return }
     val person = app.store.people.value.current
     val want = smartWanted(app)
     // A cancelled feed read can return an empty cache. It must not delete saved videos.
@@ -312,6 +318,7 @@ suspend fun smartPass(app: AppState) {
     val now = app.store.settings.value
     if (!now.smartDownloads || now.smartList != s.smartList || now.smartCount != s.smartCount ||
         now.smartChannels != s.smartChannels || now.smartIds != s.smartIds) return
+    smartStatus.value = if (want.isEmpty()) tr("Nothing to download: the list is empty and there are no new videos from the last 3 days") else ""
     val wantIds = want.mapTo(HashSet()) { it.id }
     val mine = s.smartIds.toMutableList()
     // the ones no longer wanted go, unless they are still coming down
@@ -337,7 +344,7 @@ fun SmartDownloads(app: AppState) {
         if (!on || !app.platform.canDownload) return@LaunchedEffect
         delay(20_000)
         while (true) {
-            runCatching { smartPass(app) }
+            runCatching { smartPass(app) }.onFailure { smartStatus.value = tr("Couldn't start: {e}").replace("{e}", it.message ?: "$it") }
             delay(30 * 60_000L)
         }
     }
@@ -412,15 +419,22 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
                 Switch(s.smartCharging, { on -> app.store.settings.update { it.copy(smartCharging = on) } })
             }
             val ready = s.smartIds.count { app.offline.has(it) }
+            val coming = s.smartIds.count { app.offline.downloading(it) }
+            val why by smartStatus
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (coming > 0) tr("{n} downloading").replace("{n}", "$coming") else why,
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                TextButton({ smartStatus.value = ""; app.app.launchSmart(force = true) }) { Text(tr("Download now")) }
+            }
             Text(tr("{n} ready").replace("{n}", "$ready") + " · " + tr("Up to {h}p").replace("{h}", "${s.smartHeight}"),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
 
-private fun AppState.launchSmart() {
+private fun AppState.launchSmart(force: Boolean = false) {
     val owner = first
-    owner.scope.launch { runCatching { smartPass(owner) } }
+    owner.scope.launch { runCatching { smartPass(owner, force) }.onFailure { smartStatus.value = tr("Couldn't start: {e}").replace("{e}", it.message ?: "$it") } }
 }
 
 // ------------------------------------------------------------------ Your benefits
