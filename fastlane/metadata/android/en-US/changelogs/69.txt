@@ -1,0 +1,5 @@
+- Media notification, lock screen and car controls are back
+- Channels you hide are hidden on every device connected to your server
+- Fire TV: no freeze at the start with a server library
+- Simple mode follows Hide Shorts; the sign-in code can be copied
+- Smaller fixes

@@ -130,10 +130,11 @@ fun ToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
 }
 
 /** an icon for a message, from its words (in English or the app's language) */
-private fun toastIcon(msg: String, action: String?): ImageVector {
+internal fun toastIcon(msg: String, action: String?): ImageVector {
     fun has(vararg w: String) = w.any { k -> msg.contains(tr(k), ignoreCase = true) || msg.contains(k, ignoreCase = true) }
     return when {
-        has("copied", "Link copied") -> Sym.Share.fill
+        // "Copied" is a key, so its translation matches too; English still matches any case
+        has("Copied", "Link copied") -> Sym.Share.fill
         has("Download") -> Sym.Download.fill
         has("Removed", "Unsubscribed", "Deleted") -> Sym.Close.fill
         has("Saved", "Added", "Subscribed") -> Sym.Check.fill
