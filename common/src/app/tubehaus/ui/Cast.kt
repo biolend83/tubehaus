@@ -87,6 +87,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     var speedSets = 0L
         private set
     override fun load(s: Stream, o: PlayOptions) { speedSets++; p.load(s, o) }
+    override fun preload(s: Stream, o: PlayOptions, seconds: Int) = p.preload(s, o, seconds)
     override fun play() = p.play()
     override fun pause() = p.pause()
     override fun seekTo(ms: Long) = p.seekTo(ms)
