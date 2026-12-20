@@ -9,7 +9,9 @@ import app.tubehaus.engine.bool
 import app.tubehaus.engine.long
 import app.tubehaus.engine.str
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -21,6 +23,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -29,6 +32,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import app.tubehaus.engine.Sys
+import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -52,7 +56,9 @@ internal object PersonNet {
  * Nothing here runs unless the user connects a server in Settings. With Personal recommendations on for the
  * account, what the recommenders learn is shared with it too (RecSync).
  */
-class ServerSync(private val store: Store, private val scope: CoroutineScope) {
+class ServerSync(private val store: Store, private val scope: CoroutineScope,
+                 /** where the server's library is read and merged, away from the main thread (a test gives its own) */
+                 private val work: CoroutineDispatcher = Dispatchers.Default) {
     /** what Settings shows: null while not connected, "" when the last sync worked, else why it didn't */
     val problem = MutableStateFlow<String?>(null)
     /** when the server's library last arrived, epoch ms */
@@ -79,6 +85,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     fun personLeaves() {
         person.cancel()
         person = Job()
+        // its last sync may still wait on the server; with no server for the next person syncNow leaves this alone
+        soon = null
         // (a request to a server that doesn't answer holds the old one for up to half a minute)
         mutex = Mutex()
     }
@@ -110,9 +118,21 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         Net.setCustomCerts(s.serverCerts, base)
     }
 
-    /** now, in the background: when the app comes to the front, after an import, "Sync now" */
+    /** the last of [syncNow]'s */
+    @Volatile private var soon: Job? = null
+
+    /** now, in the background, whatever ran just before: "Sync now", another person, the account's switches changed */
+    fun syncNow() {
+        if (connected) soon = scope.launch { runCatching { sync() } }
+    }
+
+    /**
+     * When the app comes to the front: [syncNow], but not while one runs or just ended. At a cold start the activity
+     * and the window both ask, and the second one read the whole library from the server again (#626).
+     */
     fun refreshSoon() {
-        if (connected) scope.launch { runCatching { sync() } }
+        if (soon?.isActive == true || Sys.nowMs() - syncedAt.value < 10_000) return
+        syncNow()
     }
 
     @OptIn(ExperimentalEncodingApi::class)
@@ -280,32 +300,58 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private suspend fun pull(base: String) {
         val asOf = RecSync.answers()
         val text = PersonNet.get("$base/api/p/yt/export?format=tubehaus", headers())
-        val lib = storeJson.decodeFromString(Library.serializer(), text)
+        // a library with years of history is megabytes: on a weak TV (a Fire TV stick) reading it took long enough on
+        // the main thread for Android to call the app frozen (#626). Taking it in stays on the caller's thread, as before:
+        // what changed meanwhile (a position saved, another profile) is looked at again there.
+        val (lib, sh) = withContext(work) { storeJson.decodeFromString(Library.serializer(), text) to RecSync.shorts(text) }
         // a change made while it was on its way goes first; the next sync brings it back
-        // the subscription groups are the server's too (#431): kept here only while it has none
-        // another profile than the main one keeps its own history: the server's is the main profile's
         val own = store.settings.value.profile.isNotEmpty()
-        // a list the server has nothing of while this device has some (a new account on the server, a server set up
-        // again) is kept here and sent up, never emptied: replacing it lost people's subscriptions and playlists (#311)
-        var kept = false
         if (store.queue.value.isEmpty()) {
-            store.lib.update { cur ->
-                fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
-                lib.copy(groups = keep(lib.groups, cur.groups) { it.isEmpty() }, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
-                    subs = keep(lib.subs, cur.subs) { it.isEmpty() },
-                    playlists = keep(mergeServerPlaylists(lib.playlists, cur.playlists), cur.playlists) { it.isEmpty() },
-                    wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
+            val was = store.lib.value
+            val made = withContext(work) { fromServer(lib, was, own) }
+            if (store.queue.value.isEmpty()) {
+                var kept = false
+                // another profile meanwhile has its own history, or not: the main profile's must not go into it
+                val ownNow = store.settings.value.profile.isNotEmpty()
+                // (changed meanwhile, a subscription's picture filled in say: worked out again here, only what changed)
+                val before = if (ownNow == own) was to made.first else null
+                store.lib.update { cur -> (if (cur === was && before != null) made else fromServer(lib, cur, ownNow, before)).let { (l, k) -> kept = k; l } }
+                withContext(Sys.IO) { store.lib.flushNow() }
+                if (kept) try { pushAll(base, store.settings.value) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
-            store.lib.flushNow()
-            if (kept) try { pushAll(base, store.settings.value) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         // this device's taste just went to the account: read it again at once, to take what the server made of it
-        if (RecSync.pulled(store, base, headers(), RecSync.shorts(text), asOf)) return pull(base)
+        if (RecSync.pulled(store, base, headers(), sh, asOf)) return pull(base)
         // whose account it is, once (connected before the app knew to ask), so that signing in again keeps its state
         if (store.settings.value.recHome && store.settings.value.recAccount == null)
             account(base, store.settings.value)?.let { a -> store.settings.update { it.copy(recAccount = a) } }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
+    }
+
+    /**
+     * The server's library [lib] in place of [cur], and whether something of [cur] was kept to send up. A list that came
+     * back as it is here stays the one here, so that the library's StateFlow tells them apart at once (on the main thread).
+     * [before] is a library and what this made of it already: a list still the very one there is taken from that.
+     */
+    private fun fromServer(lib: Library, cur: Library, own: Boolean, before: Pair<Library, Library>? = null): Pair<Library, Boolean> {
+        // a list the server has nothing of while this device has some (a new account on the server, a server set up
+        // again) is kept here and sent up, never emptied: replacing it lost people's subscriptions and playlists (#311)
+        var kept = false
+        fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
+        // the subscription groups are the server's too (#431): kept here only while it has none
+        // another profile than the main one keeps its own history: the server's is the main profile's
+        val n = lib.copy(groups = keep(lib.groups, cur.groups) { it.isEmpty() }, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
+            subs = keep(lib.subs, cur.subs) { it.isEmpty() },
+            playlists = keep(mergeServerPlaylists(lib.playlists, cur.playlists), cur.playlists) { it.isEmpty() },
+            wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
+        // (a list still the very one it was is not compared again: years of history took long on the main thread)
+        fun <T> same(next: T, mine: T, f: (Library) -> T) =
+            if (before != null && f(before.first) === mine) f(before.second) else if (next == mine) mine else next
+        val next = n.copy(subs = same(n.subs, cur.subs) { it.subs }, hist = same(n.hist, cur.hist) { it.hist }, pos = same(n.pos, cur.pos) { it.pos },
+            wl = same(n.wl, cur.wl) { it.wl }, likes = same(n.likes, cur.likes) { it.likes }, dislikes = same(n.dislikes, cur.dislikes) { it.dislikes },
+            playlists = same(n.playlists, cur.playlists) { it.playlists }, groups = same(n.groups, cur.groups) { it.groups })
+        return (if (next == cur) cur else next) to kept
     }
 
     /** the music tab's lists: this device's go up once (the server keeps its own first), then the server's come down;

@@ -2,6 +2,7 @@ package app.tubehaus.data
 
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
+import app.tubehaus.rec.Profiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,8 +27,13 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
-/** a sync on its way when another person takes over: its answer is the first one's, and never goes into the other's library */
+/**
+ * A sync on its way when another person takes over: its answer is the first one's, and never goes into the other's library.
+ * And what of a sync is done on the app's one thread.
+ */
 class PersonSyncTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -73,8 +80,19 @@ class PersonSyncTest {
     private val export = "GET /api/p/yt/export"
     private val mstate = "/api/p/yt/mstate"
 
+    /** runs what it is given on other threads, the [n]th of it (the first: reading the export, the second: merging it) only after [go] */
+    private class Gate(private val n: Int = 1) : CoroutineDispatcher() {
+        private val count = AtomicInteger(0)
+        val parked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        override fun dispatch(context: CoroutineContext, block: Runnable) = Dispatchers.Default.dispatch(context, Runnable {
+            if (count.incrementAndGet() == n) { parked.countDown(); go.await(10, TimeUnit.SECONDS) }
+            block.run()
+        })
+    }
+
     /** the first person (who follows "mine") uses the app; [theirs] is the second one's */
-    private fun device(theirs: (Store) -> Unit = {}, test: suspend Device.() -> Unit) = runBlocking {
+    private fun device(theirs: (Store) -> Unit = {}, work: CoroutineDispatcher = Dispatchers.Default, test: suspend Device.() -> Unit) = runBlocking {
         val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()   // the app's one thread for all this
         val scope = CoroutineScope(SupervisorJob() + main)
         val srv = Server()
@@ -89,7 +107,7 @@ class PersonSyncTest {
             srv.routes["GET /api/p/health"] = 200 to """{"ok":true}"""
             srv.routes["GET /api/p/auth/me"] = 200 to """{"accounts":true,"user":"first"}"""
             srv.routes["POST /api/p/yt/import"] = 200 to "{}"
-            Device(store, second, withContext(main) { ServerSync(store, scope) }, srv, scope, main).test()
+            Device(store, second, withContext(main) { ServerSync(store, scope, work) }, srv, scope, main).test()
         } finally {
             scope.cancel(); main.close(); srv.close()
             ServerVideo.set("", "", "", ""); Net.setCustomCerts(emptyList(), "")
@@ -221,5 +239,103 @@ class PersonSyncTest {
         }
         srv.go.countDown()
         withTimeout(10_000) { running.join() }
+    }
+
+    /** a library with years of history takes seconds to read on a weak TV (#626): the app's thread goes on meanwhile */
+    @Test fun theExportIsReadAwayFromTheAppsThread() = Gate().let { gate -> device(work = gate) {
+        store.settings.update { it.copy(server = srv.url) }
+        val running = scope.launch { sync.sync() }
+        assertTrue("nothing was read on another thread", withContext(Dispatchers.IO) { gate.parked.await(10, TimeUnit.SECONDS) })
+        // the app's thread answers, and nothing of the export is in the library yet
+        assertEquals(setOf("mine"), withTimeout(5_000) { main { store.lib.value.subs.keys } })
+        gate.go.countDown()
+        withTimeout(10_000) { running.join() }
+        assertEquals(setOf("server"), store.lib.value.subs.keys)
+        assertEquals("", sync.problem.value)
+    } }
+
+    /** someone else took over while it was being read: it doesn't go into their library */
+    @Test fun anExportReadForTheLastPersonIsDropped() = Gate().let { gate ->
+        device({ s -> s.lib.update { it.copy(subs = mapOf("theirs" to Sub("Theirs"))) } }, gate) {
+            store.settings.update { it.copy(server = srv.url) }
+            val running = scope.launch { sync.sync() }
+            assertTrue(withContext(Dispatchers.IO) { gate.parked.await(10, TimeUnit.SECONDS) })
+            main { sync.personLeaves(); store.switchPerson(second); sync.personChanged() }
+            gate.go.countDown()
+            withTimeout(10_000) { running.join() }
+            assertEquals(setOf("theirs"), store.lib.value.subs.keys)
+            assertEquals(null, sync.problem.value)
+        }
+    }
+
+    /** a list that came back as it is here stays the very one here: only what changed is told apart on the app's thread */
+    @Test fun whatDidNotChangeStaysAsItIs() = device {
+        store.settings.update { it.copy(server = srv.url) }
+        srv.routes[export] = 200 to """{"subs":{"server":{"name":"Server"}},"hist":[{"id":"aaaaaaaaaaa"}]}"""
+        main { sync.sync() }
+        val subs = store.lib.value.subs
+        srv.routes[export] = 200 to """{"subs":{"server":{"name":"Server"}},"hist":[{"id":"bbbbbbbbbbb"},{"id":"aaaaaaaaaaa"}]}"""
+        main { sync.sync() }
+        assertEquals(listOf("bbbbbbbbbbb", "aaaaaaaaaaa"), store.lib.value.hist.map { it.id })
+        assertSame(subs, store.lib.value.subs)
+        assertEquals(setOf("server"), store.lib.value.subs.keys)
+    }
+
+    /** [meanwhile] on the app's thread while the server's library is being merged with this one's */
+    private fun duringTheMerge(answer: String, before: (Store) -> Unit = {}, meanwhile: (Store) -> Unit, test: Device.() -> Unit) =
+        Gate(2).let { gate -> device(work = gate) {
+            store.settings.update { it.copy(server = srv.url) }
+            srv.routes[export] = 200 to answer
+            main { before(store) }
+            val running = scope.launch { sync.sync() }
+            assertTrue("nothing was merged on another thread", withContext(Dispatchers.IO) { gate.parked.await(10, TimeUnit.SECONDS) })
+            main { meanwhile(store) }
+            gate.go.countDown()
+            withTimeout(10_000) { running.join() }
+            assertEquals("", sync.problem.value)
+            test()
+        } }
+
+    /** another profile than the main one keeps its own history: the server's (the main profile's) doesn't go into it */
+    @Test fun aProfileTakenMeanwhileKeepsItsHistory() =
+        duringTheMerge("""{"hist":[{"id":"aaaaaaaaaaa"}]}""", meanwhile = { Profiles.switch(it, "Kids") }) {
+            assertEquals("Kids", store.settings.value.profile)
+            assertEquals(emptyList<String>(), store.lib.value.hist.map { it.id })
+        }
+
+    /** the same with one put away before profiles had their own history: the library isn't touched by the switch */
+    @Test fun anOlderProfileTakenMeanwhileKeepsItsHistory() =
+        duringTheMerge("""{"hist":[{"id":"aaaaaaaaaaa"}]}""", { s -> s.profiles.update { it + ("Kids" to Taste()) } },
+            { Profiles.switch(it, "Kids") }) {
+            assertEquals("Kids", store.settings.value.profile)
+            assertEquals(emptyList<String>(), store.lib.value.hist.map { it.id })
+        }
+
+    /** a subscription's picture filled in meanwhile (at start, for those without): it is kept, with the server's history */
+    @Test fun aChangeMadeMeanwhileIsKept() =
+        duringTheMerge("""{"hist":[{"id":"aaaaaaaaaaa"}]}""", meanwhile = { it.updateSub("mine", "", "pic") }) {
+            assertEquals(mapOf("mine" to Sub("Mine", "pic")), store.lib.value.subs)
+            assertEquals(listOf("aaaaaaaaaaa"), store.lib.value.hist.map { it.id })
+        }
+
+    private fun Device.pulls() = srv.asked.count { it == export }
+    /** until what was started before has ended (the lock takes them in turn) */
+    private suspend fun Device.settled() = main { sync.sync(pull = false) }
+
+    /** at a cold start the activity and the window both ask: the server's library is read once (#626) */
+    @Test fun openingTheAppPullsOnce() = device {
+        store.settings.update { it.copy(server = srv.url) }
+        main { sync.refreshSoon(); sync.refreshSoon() }
+        settled()
+        assertEquals(1, pulls())
+        // just ended
+        main { sync.refreshSoon() }
+        settled()
+        assertEquals(1, pulls())
+        // "Sync now" always does
+        main { sync.syncNow() }
+        settled()
+        assertEquals(2, pulls())
+        assertEquals(setOf("server"), store.lib.value.subs.keys)
     }
 }

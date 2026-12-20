@@ -62,7 +62,7 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
         }
         RecItems(app, s)
         SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
-            app.sync.refreshSoon()
+            app.sync.syncNow()
         }
         SItem(tr("Disconnect"), tr("This device keeps its copy of the library")) { app.sync.disconnect() }
         // another account on the server (#437): a person of its own on this device, with its own login, a tap apart
