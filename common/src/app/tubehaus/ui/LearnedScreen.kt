@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.RecSync
+import app.tubehaus.data.ServerSync
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
 import kotlin.math.abs
@@ -131,11 +132,18 @@ fun LearnedScreen(app: AppState) {
             }
             if (t.hiddenChannels.isNotEmpty()) {
                 item { SectionTitle(tr("Channels you hid")) }
+                // (once the connected server took the list, data/ServerSync: one before 2.6 keeps none)
+                if (st.blockedSentTo.isNotEmpty() && st.blockedSentTo == ServerSync.normalize(st.server)) item {
+                    Text(tr("Hidden on all devices connected to {s}.").replace("{s}", st.server.substringAfter("://")),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
                 items(t.hiddenChannels, key = { "h$it" }) { cid ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(t.names[cid] ?: cid, Modifier.weight(1f))
                         TextButton(onClick = {
                             app.store.taste.update { x -> x.copy(hiddenChannels = x.hiddenChannels - cid, ch = x.ch - cid) }
+                            app.store.pushBlock(cid, t.names[cid] ?: cid, false)
                         }) { Text(tr("Show again")) }
                     }
                 }
