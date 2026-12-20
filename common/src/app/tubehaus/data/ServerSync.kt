@@ -582,9 +582,10 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
             // a web page instead of JSON: not TubeHaus, or a login page the app can't fill in
             ?: return "notTubeHaus"
         if (h["ok"] != JsonPrimitive(true)) return "notTubeHaus"
-        // a public instance keeps no libraries: its account (made on its website) only lets the videos through, and
-        // the library stays on this device
-        if (h.at("public").bool) {
+        // a public instance that keeps no libraries (older than 3.1, or without accounts): its account (made on its
+        // website) only lets the videos through, and the library stays on this device; one that keeps its accounts'
+        // libraries syncs as any other server
+        if (h.at("public").bool && !h.at("library_on_server").bool) {
             if (s.serverToken.isEmpty() && s.serverUser.isEmpty()) return "publicLogin"
             val who = try {
                 (storeJson.parseToJsonElement(PersonNet.get("$base/api/p/auth/me", headers(s))) as JsonObject)["user"]

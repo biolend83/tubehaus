@@ -400,6 +400,11 @@ class ServerSyncRecTest {
         assertEquals(listOf("GET /api/p/health", "GET /api/p/auth/me"), srv.requests.map { it.first })
         sync.disconnect()
         assertFalse(store.settings.value.serverPublic)
+        // one that keeps its accounts' libraries: an ordinary server
+        srv.routes["GET /api/p/health"] = 200 to health.replaceFirst("{", "{\"library_on_server\": true, ")
+        sync.connect(srv.url, "alice", "pw")
+        assertFalse(store.settings.value.serverPublic)
+        assertTrue(srv.requests.any { "/api/p/yt/" in it.first })
     }
 
     @Test
