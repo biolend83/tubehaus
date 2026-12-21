@@ -65,18 +65,6 @@
 			respond 401
 		}
 	}
-	handle /signup {
-		root * /srv/web
-		header Cache-Control "no-cache"
-		rewrite * /y/auth.html
-		file_server
-	}
-	handle /login {
-		root * /srv/web
-		header Cache-Control "no-cache"
-		rewrite * /y/auth.html
-		file_server
-	}
 }
 
 {$TUBEHAUS_SITE::8080} {
@@ -140,6 +128,15 @@
 			TXT 200
 	}
 
+	# the sign-up and sign-in pages, whatever TUBEHAUS_AUTH says: invite links (/signup#invite=...) need them (#643)
+	@authpage path /signup /login
+	handle @authpage {
+		root * /srv/web
+		header Cache-Control "no-cache"
+		rewrite * /y/auth.html
+		file_server
+	}
+
 	handle /y/* {
 		root * /srv/web
 		header Cache-Control "no-cache"
@@ -164,6 +161,12 @@
 	handle {
 		reverse_proxy {$TUBEHAUS_SERVER:tubehaus:3010} {
 			flush_interval -1
+			# a server that was restarting comes back without Caddy holding on to refused connections (#647)
+			lb_try_duration 10s
+			lb_try_interval 500ms
+			transport http {
+				dial_timeout 5s
+			}
 		}
 	}
 }
