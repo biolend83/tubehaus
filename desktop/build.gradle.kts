@@ -47,6 +47,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+// QuickJsRuntimeTest reads how much native memory the JVM holds (#651)
+tasks.test { jvmArgs("-XX:NativeMemoryTracking=summary") }
+
 compose.desktop {
     application {
         mainClass = "app.tubehaus.desktop.MainKt"
