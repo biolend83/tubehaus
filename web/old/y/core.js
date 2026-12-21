@@ -51,7 +51,11 @@ function postHidden(body, changed = []) {
   });
   return hideQueue;
 }
-const hiddenSettled = () => hideQueue;
+let early = Promise.resolve();
+async function hiddenSettled() {
+  for (let e; e !== early; ) await (e = early);
+  return hideQueue;
+}
 function trimRecent() {
   const oldest = Math.min(...loading);
   while (recent.length && recent[0].n <= hideDone && recent[0].n <= oldest) recent.shift();
@@ -64,12 +68,14 @@ function putBack(w) {
 async function hideVideos(ids, on = true) {
   ids = ids.filter(Boolean);
   if (!ids.length) return hideDone < hideN ? hideQueue : true;
-  let changed = keepChange(ids, on);
-  if (!state.lib.hidden && state.libReady) {
-    await state.libReady;
-    if (state.lib.hidden) changed = keepChange(ids, on);
-  }
-  if (!state.lib.hidden) return true;
+  const changed = keepChange(ids, on);
+  if (state.lib.hidden) return sendHidden(ids, on, changed);
+  if (!state.libReady) return true;
+  const sent = state.libReady.then(() => state.lib.hidden ? sendHidden(ids, on, keepChange(ids, on)) : true);
+  early = Promise.all([early, sent]);
+  return sent;
+}
+async function sendHidden(ids, on, changed) {
   const sent = [];
   for (let i = 0; i < ids.length; i += 5e3) {
     const part = ids.slice(i, i + 5e3);
@@ -102,8 +108,13 @@ function syncHidden(server, from) {
   else local.set("hiddenUp", true);
   const now = /* @__PURE__ */ new Set([...server, ...up]);
   for (const w of recent) if (w.n > from) {
-    if (!w.on) for (const id of w.ids) now.delete(id);
-    else if (!now.has(w.ids[w.ids.length - 1])) for (const id of w.ids) now.add(id);
+    if (!w.on) {
+      for (const id of w.ids) now.delete(id);
+      continue;
+    }
+    const miss = w.ids.filter((id) => !now.has(id));
+    const has = now.has(w.ids[w.ids.length - 1]) && (!miss.length || have.size >= 5e3 && miss.every((id, i) => id === w.ids[i]));
+    if (!has) for (const id of miss) now.add(id);
   }
   keepHidden(now);
 }

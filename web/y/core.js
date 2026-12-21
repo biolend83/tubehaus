@@ -61,8 +61,13 @@ function postHidden(body, changed = []) {
   return hideQueue;
 }
 // once the writes made so far are through: an import waits for them, or its reload could take one the server had
-// before the import for one that came after it (an Undo would take out a video the backup hides again)
-export const hiddenSettled = () => hideQueue;
+// before the import for one that came after it (an Undo would take out a video the backup hides again). Those made
+// before the library arrived join hideQueue only then, so it waits for them first (more may come while it waits)
+let early = Promise.resolve();
+export async function hiddenSettled() {
+  for (let e; e !== early; ) await (e = early);
+  return hideQueue;
+}
 // the writes through that every library load on its way already has
 function trimRecent() {
   const oldest = Math.min(...loading);
@@ -81,13 +86,15 @@ function putBack(w) {
 export async function hideVideos(ids, on = true) {
   ids = ids.filter(Boolean);
   if (!ids.length) return hideDone < hideN ? hideQueue : true;     // asked again while the last one is on its way: its answer
-  let changed = keepChange(ids, on);
+  const changed = keepChange(ids, on);
+  if (state.lib.hidden) return sendHidden(ids, on, changed);
+  if (!state.libReady) return true;
   // made before the library arrived: it takes the server's list, so the change waits for it, then goes on top and up
-  if (!state.lib.hidden && state.libReady) {
-    await state.libReady;
-    if (state.lib.hidden) changed = keepChange(ids, on);
-  }
-  if (!state.lib.hidden) return true;
+  const sent = state.libReady.then(() => (state.lib.hidden ? sendHidden(ids, on, keepChange(ids, on)) : true));
+  early = Promise.all([early, sent]);
+  return sent;
+}
+async function sendHidden(ids, on, changed) {
   const sent = [];
   for (let i = 0; i < ids.length; i += 5000) {
     const part = ids.slice(i, i + 5000);
@@ -122,13 +129,17 @@ function syncHidden(server, from) {
   else local.set("hiddenUp", true);
   // writes not through when the server was asked may be missing from this list (startup, an import's reload): they
   // go on top, in order, also those whose answer came back before this one. One the list has already isn't added
-  // again: past 5,000 that would bring back what later ones pushed out. A hide puts its last id at the end (or finds
-  // it there already), where only 5,000 newer ones push it out, so a list with that id has it; else only the ids
-  // missing go on. Videos given back are taken out either way
+  // again: past 5,000 that would bring back what later ones pushed out. The server puts a hide's new ids at the end in
+  // order and drops the oldest past 5,000, so a list that has it has its last id and lacks none of the new ones, or,
+  // when the server's list is full (only there is anything dropped), only its first ones. A list with the last id but
+  // other gaps (an import's reload with only part of a batch) gets the ids missing, as does one without it. Videos
+  // given back are taken out either way
   const now = new Set([...server, ...up]);
   for (const w of recent) if (w.n > from) {
-    if (!w.on) for (const id of w.ids) now.delete(id);
-    else if (!now.has(w.ids[w.ids.length - 1])) for (const id of w.ids) now.add(id);
+    if (!w.on) { for (const id of w.ids) now.delete(id); continue; }
+    const miss = w.ids.filter((id) => !now.has(id));
+    const has = now.has(w.ids[w.ids.length - 1]) && (!miss.length || have.size >= 5000 && miss.every((id, i) => id === w.ids[i]));
+    if (!has) for (const id of miss) now.add(id);
   }
   keepHidden(now);
 }
