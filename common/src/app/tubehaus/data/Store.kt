@@ -422,6 +422,9 @@ class Store(dir: Path) {
         private val CHANNEL = Regex("^UC[\\w-]{22}$")
         /** a channel id the server's list takes */
         fun blockable(cid: String) = CHANNEL.matches(cid)
+
+        /** as many videos marked "Not interested" as the server keeps for an account (its /yt/hide) */
+        const val MAX_HIDDEN = 5000
     }
 
     /** with a server connected: the same change for it (the endpoints the web version uses) */
@@ -527,6 +530,22 @@ class Store(dir: Path) {
     fun pushBlock(cid: String, name: String, on: Boolean) {
         if (!blockable(cid)) return
         push("/yt/block", "block:$cid") { put("id", cid); put("name", name.take(200)); put("on", on) }
+    }
+
+    /**
+     * A video marked "Not interested" or brought back, for the server's list, which hides it on every device (#622),
+     * whatever the profile, as a hidden channel. Only once a sync read that list (data/ServerSync): a server before it
+     * gets nothing, and what was hidden meanwhile goes up with that first sync
+     */
+    fun pushHide(id: String, on: Boolean) {
+        if (!Watched.isValidVideoId(id) || settings.value.hiddenSentTo.isEmpty()) return
+        push("/yt/hide", "hide:$id") { put("id", id); put("on", on) }
+    }
+
+    /** the videos hidden here that the server's list hasn't got, in one go (oldest first, as it keeps them) */
+    fun pushHidden(ids: List<String>) {
+        if (ids.isEmpty()) return
+        push("/yt/hide") { put("ids", kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })); put("on", true) }
     }
 
     /** fills in a channel's name and picture (imports often come without them); keeps the subscription date */

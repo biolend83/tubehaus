@@ -274,6 +274,8 @@ data class Settings(
     val recAccount: String? = null,
     /** the server that has the channels hidden here (data/ServerSync): they went up once, from then on its list wins (#622) */
     val blockedSentTo: String = "",
+    /** the server whose list of videos marked "Not interested" was read, the ones here went up to it (data/ServerSync, #622) */
+    val hiddenSentTo: String = "",
     /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */

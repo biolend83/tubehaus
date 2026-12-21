@@ -48,7 +48,9 @@ import app.tubehaus.rec.Learn
  */
 @Composable
 fun AppState.dismissed(v: Video): Boolean {
-    val hidden = store.taste.state.collectAsState().value.hiddenVideos
+    // up to 5000 ids, synced from the server (#622): a set, not a list walked for every card
+    val list = store.taste.state.collectAsState().value.hiddenVideos
+    val hidden = remember(list) { list.toSet() }
     val hideWatched = store.settings.state.collectAsState().value.hideWatched
     val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
     val words = store.settings.state.collectAsState().value.blockWords

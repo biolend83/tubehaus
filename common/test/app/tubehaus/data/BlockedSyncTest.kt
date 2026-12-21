@@ -220,7 +220,7 @@ class BlockedSyncTest {
         assertEquals("block:$ca", blockOps(store).single().key)
         Learn.undoNotInterested(store, v, channel = true, before)
         assertEquals(listOf(Triple(ca, "Ay Channel", false)), bodies(store))
-        // a hidden video stays on this device
+        // (a hidden video goes only to a server whose list of them was read: HiddenSyncTest)
         Learn.notInterested(store, v, channel = false)
         assertEquals(1, store.queue.value.size)
     }
