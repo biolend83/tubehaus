@@ -1076,6 +1076,7 @@ export async function shorts(page, m, alive) {
     io.observe(s);
   };
   let loadingMore = false, active = null;
+  let fallbackPage = 1;   // hidden channels and duplicates don't count towards slides.size
   const moreShorts = async () => {
     if (loadingMore) return;
     loadingMore = true;
@@ -1087,9 +1088,14 @@ export async function shorts(page, m, alive) {
       if (slides.size === before) throw 0;
     } catch {
       try {
-        const pg = 1 + Math.floor(slides.size / 15);
-        const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${pg}`, { ttl: 600000 }));
-        r.forEach((v) => addSlide(v.id));
+        // Look past fully filtered pages, but bound the work if search repeats its results.
+        const before = slides.size;
+        for (let tries = 0; tries < 3 && alive() && slides.size === before; tries++) {
+          const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${fallbackPage}`, { ttl: 600000 }));
+          if (!r.length) break;
+          fallbackPage++;
+          r.forEach((v) => addSlide(v.id));
+        }
       } catch { }
     }
     loadingMore = false;

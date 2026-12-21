@@ -11,7 +11,7 @@ const hidden = { id: "hidden", authorId: "UC1" };
 const visible = { id: "visible", authorId: "UC2" };
 const noop = () => {};
 
-async function feed({ cached = [], next = [], fallback = [], blocked = true } = {}) {
+async function feed({ ids = ["hidden", "visible"], cached = [], next = [], fallback = [], blocked = true } = {}) {
   const known = new Map(), slides = new Map(), played = [];
   const state = { blockedCh: blocked ? { UC1: "Hidden channel" } : {} };
   const remember = (items) => { for (const v of items) known.set(v.id, v); return items; };
@@ -39,9 +39,9 @@ async function feed({ cached = [], next = [], fallback = [], blocked = true } = 
   const shorts = runInNewContext(view + "\nshorts", {
     state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
     $: () => el(), esc: String, icon: noop, thumb: noop, $t: String, REGION: "US",
-    sessionStorage: { getItem: () => JSON.stringify(["hidden", "visible"]) },
+    sessionStorage: { getItem: () => JSON.stringify(ids) },
     history: { replaceState: noop }, IntersectionObserver: Observer, addEventListener: noop,
-    lib: async () => ({ items: next }), api: async () => fallback, norm: remember, normVideo: (v) => v,
+    lib: async () => ({ items: next }), api: typeof fallback === "function" ? fallback : async () => fallback, norm: remember, normVideo: (v) => v,
     videoInfoFast: async (id) => ({ id, partial: true }),
     videoInfo: async (id) => { await tick(); return id === hidden.id ? hidden : visible; },
     prefetch: noop, flushRecSig: noop, stopPlayer: noop, hasPos: () => true,
@@ -72,6 +72,22 @@ for (const options of [{ cached: [hidden] }, { next: [another] }, { fallback: [a
   const { slides } = await feed(options);
   assert(!slides.has(options.cached ? hidden.id : another.id));
 }
+
+// Filtering a page down to a single slide must not send us back to page one.
+const pages = [];
+const paged = await feed({ ids: ["hidden"], cached: [hidden], fallback: (url) => {
+  const page = Number(new URL(url, "https://example.org").searchParams.get("page"));
+  pages.push(page);
+  return page === 1 ? [another, visible] : [another, visible, { ...visible, id: "later" }];
+} });
+await paged.enter(visible.id);
+assert.deepEqual(pages, [1, 2]);
+assert.deepEqual([...paged.slides.keys()], [visible.id, "later"]);
+
+// A page without any usable slides cannot trigger a scroll to request the next one.
+const filtered = await feed({ ids: ["hidden"], cached: [hidden], fallback: (url) =>
+  url.endsWith("page=1") ? [another] : [visible] });
+assert.deepEqual([...filtered.slides.keys()], [visible.id]);
 
 const open = await feed({ blocked: false, next: [another] });
 await open.enter(hidden.id);

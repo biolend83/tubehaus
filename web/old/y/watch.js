@@ -1270,6 +1270,7 @@ async function shorts(page, m, alive) {
     io.observe(s);
   };
   let loadingMore = false, active = null;
+  let fallbackPage = 1;
   const moreShorts = async () => {
     if (loadingMore) return;
     loadingMore = true;
@@ -1280,9 +1281,13 @@ async function shorts(page, m, alive) {
       if (slides.size === before) throw 0;
     } catch (e) {
       try {
-        const pg = 1 + Math.floor(slides.size / 15);
-        const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${pg}`, { ttl: 6e5 }));
-        r.forEach((v) => addSlide(v.id));
+        const before = slides.size;
+        for (let tries = 0; tries < 3 && alive() && slides.size === before; tries++) {
+          const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${fallbackPage}`, { ttl: 6e5 }));
+          if (!r.length) break;
+          fallbackPage++;
+          r.forEach((v) => addSlide(v.id));
+        }
       } catch (e2) {
       }
     }
