@@ -325,7 +325,7 @@ class Playback(private val app: AppState) {
 
     init {
         app.scope.launch {
-            store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
+            store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound, it.skipSilence) }
                 .distinctUntilChanged().drop(1).collect { soundChanged() }
         }
         // follow the player: save the resume point every few seconds, react to the end
@@ -598,10 +598,16 @@ class Playback(private val app: AppState) {
             ),
         )
         player.setSound(soundFor(set, s, music))
+        // each load, so a video after a song plays whole: its quiet parts are part of it (#491)
+        player.setSkipSilence(music && set.skipSilence)
     }
 
     /** the sound settings changed: the video playing now hears them at once */
-    fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
+    fun soundChanged() {
+        val set = store.settings.value
+        player.setSound(soundFor(set, stream, music))
+        player.setSkipSilence(music && set.skipSilence)
+    }
 
     // YouTube names Traditional Chinese captions and their translation zh-Hant (#360)
     private fun lang() = store.settings.value.lang.ifEmpty { "en" }.let { if (it == "zh-TW") "zh-Hant" else it }
@@ -703,6 +709,8 @@ class Playback(private val app: AppState) {
         finishCurrent()
         job?.cancel()
         player.stop()
+        // a Short loads straight on the player: it plays whole (#491)
+        player.setSkipSilence(false)
         video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null

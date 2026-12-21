@@ -426,6 +426,8 @@ data class Settings(
     val soundWidth: Int = 100,
     val soundBalance: Int = 0,
     val nightSound: Boolean = false,
+    /** Settings → Music → Skip silence (#491): songs leave out their quiet parts, where the player can (Android) */
+    val skipSilence: Boolean = false,
 )
 
 /** One day of watching, kept on this device only: seconds of video and music, per channel and artist. */
