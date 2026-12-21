@@ -2,7 +2,7 @@ import { $, $$, esc, icon, api, lib, local, toast, thumb, fmtTime, el, IPHONE, s
 import { player, navigate, popup, mi, videoInfoFast, state } from "./core.js";
 import { sound } from "./sound.js";
 import { loadShaka } from "./player.js";
-import { $t, LANG, REGION } from "./i18n.js";
+import { $t, LANG, REGION, ready } from "./i18n.js";
 import { topicShelves } from "./pages.js";
 const M = "/api/p/yt/music/";
 const get = (what, p = {}, ttl = 6e5) => api(`${M}${what}?${new URLSearchParams({ ...p, hl: LANG, region: REGION })}`, { ttl });
@@ -262,6 +262,7 @@ async function start(i, { at = 0 } = {}) {
   let s = MP.queue[i];
   if (!s) return;
   MP.i = i;
+  MP.held = null;
   MP.direct = "";
   MP.loaded = "";
   const my = ++seq;
@@ -273,6 +274,7 @@ async function start(i, { at = 0 } = {}) {
   show();
   paint();
   take(true);
+  keep();
   const r = await within(songOf(s), 4e3);
   if (my !== seq) return;
   if (swapTo(s, r)) {
@@ -355,16 +357,20 @@ function next(auto = false) {
   if (auto) paint();
 }
 function prev() {
-  const back = audio.currentTime > 3 || MP.i <= 0;
+  const back = pos() > 3 || MP.i <= 0;
   if (!back || !audio.paused) chose();
   if (back) {
-    audio.currentTime = 0;
+    seekTo(0);
     return;
   }
   start(MP.i - 1);
 }
 const toggle = () => {
   if (!cur()) return;
+  if (MP.held) {
+    chose();
+    return start(MP.i, { at: MP.held.at });
+  }
   if (audio.paused) {
     chose();
     if (player.video && !player.video.paused) player.video.pause();
@@ -506,6 +512,12 @@ function stop() {
   MP.i = -1;
   MP.orig = null;
   MP.shuffle = false;
+  MP.held = null;
+  keptSig = "";
+  if (!incognito.on) {
+    local.set("music.queue", null);
+    local.set("music.at", null);
+  }
   picked++;
   closeFull();
   (_a = $("#mbar")) == null ? void 0 : _a.setAttribute("hidden", "");
@@ -514,6 +526,69 @@ function stop() {
   if (navigator.mediaSession) navigator.mediaSession.metadata = null;
   take(false);
 }
+const pos = () => MP.held ? MP.held.at : audio.currentTime;
+function seekTo(t) {
+  if (!MP.held) {
+    audio.currentTime = t;
+    return;
+  }
+  MP.held.at = t;
+  paintPos(t);
+  if (MP.open && MP.tab === "lyrics") followLyrics(t, true);
+  keepAt();
+}
+const KEEP = 500;
+let keptSig = "", keptAt = -99;
+const keepSong = (s) => ({ ...slim(s), ...s.mv ? { mv: s.mv } : {}, ...s.auto ? { auto: true } : {} });
+function keep() {
+  if (!MP.queue.length || incognito.on) return;
+  const sig = `${MP.i}|${MP.shuffle}|${MP.from}|${MP.queue.map((x) => x.id + (x.auto ? "+" : "")).join(",")}`;
+  if (sig === keptSig) return;
+  keptSig = sig;
+  const a = Math.max(0, Math.min(MP.i - 100, MP.queue.length - KEEP));
+  const q = MP.queue.slice(a, a + KEEP);
+  const ids = new Set(q.map((x) => x.id));
+  local.set("music.queue", {
+    songs: q.map(keepSong),
+    i: MP.i - a,
+    from: MP.from,
+    shuffle: MP.shuffle,
+    orig: MP.orig ? MP.orig.map((x) => x.id).filter((id) => ids.has(id)) : null
+  });
+}
+function keepAt() {
+  const s = cur();
+  if (!s || incognito.on) return;
+  keptAt = pos();
+  local.set("music.at", [s.id, Math.floor(keptAt)]);
+}
+audio.addEventListener("pause", keepAt);
+addEventListener("pagehide", keepAt);
+function restore() {
+  if (incognito.on || settings.hideMusic) return;
+  const k = local.get("music.queue", null);
+  const q = (Array.isArray(k == null ? void 0 : k.songs) ? k.songs : []).filter((s) => s && typeof s.id === "string" && s.id).map(keepSong);
+  if (!q.length || cur()) return;
+  MP.queue = q;
+  MP.i = Math.max(0, Math.min(+k.i || 0, q.length - 1));
+  MP.from = typeof k.from === "string" ? k.from : "";
+  if (k.shuffle && Array.isArray(k.orig)) {
+    const left = q.slice();
+    MP.orig = k.orig.map((id) => {
+      const j = left.findIndex((x) => (x == null ? void 0 : x.id) === id);
+      return j < 0 ? null : left.splice(j, 1, null)[0];
+    }).filter(Boolean);
+    MP.orig.push(...left.filter(Boolean));
+    MP.shuffle = true;
+  }
+  const at = local.get("music.at", null);
+  MP.held = { at: Array.isArray(at) && at[0] === cur().id ? Math.max(0, +at[1] || 0) : 0 };
+  keptSig = "";
+  show();
+  paint();
+  paintPos(MP.held.at);
+}
+ready.then(restore, restore);
 let mine = false;
 function take(on) {
   mine = player.musicOn = on;
@@ -613,7 +688,7 @@ function build() {
   const pr = $(".mb-prog", bar);
   pr.addEventListener("click", (e) => {
     const r = pr.getBoundingClientRect();
-    if (dur()) audio.currentTime = (e.clientX - r.left) / r.width * dur();
+    if (dur()) seekTo((e.clientX - r.left) / r.width * dur());
   });
   const full = el(`<div id="mfull" hidden role="dialog" aria-label="${$t("재생 중")}">
     <div class="mf-bg"></div>
@@ -664,11 +739,11 @@ function build() {
     }
     const ly = e.target.closest(".ly-line[data-ms]");
     if (ly && ((_a = MP.lyrics) == null ? void 0 : _a.synced) && MP.lySync) {
-      setLyOff(Math.round(audio.currentTime * 1e3) - +ly.dataset.ms, true);
+      if (!MP.held) setLyOff(Math.round(audio.currentTime * 1e3) - +ly.dataset.ms, true);
       return;
     }
     if (ly && ((_b = MP.lyrics) == null ? void 0 : _b.synced)) {
-      audio.currentTime = Math.max(0, (+ly.dataset.ms + lyOff()) / 1e3 + 0.01);
+      seekTo(Math.max(0, (+ly.dataset.ms + lyOff()) / 1e3 + 0.01));
       if (audio.paused) toggle();
       return;
     }
@@ -709,7 +784,7 @@ function build() {
     paintRange();
   });
   range.addEventListener("change", () => {
-    if (dur()) audio.currentTime = range.value / 1e3 * dur();
+    if (dur()) seekTo(range.value / 1e3 * dur());
     MP.seeking = false;
   });
   const lyr = $(".mf-lyrics", full);
@@ -737,6 +812,7 @@ function openFull(tab) {
   f.classList.toggle("panel", !!tab);
   setTab(tab || MP.tab);
   paint();
+  if (MP.held) paintPos(MP.held.at);
   if (!((_a = history.state) == null ? void 0 : _a.mfull)) history.pushState({ ...history.state || {}, mfull: 1 }, "", location.href);
 }
 function hideFull() {
@@ -782,10 +858,10 @@ addEventListener("keydown", (e) => {
     toggle();
   } else if (e.key === "ArrowRight" && !e.target.closest("input")) {
     e.stopPropagation();
-    audio.currentTime = Math.min(dur(), audio.currentTime + 5);
+    seekTo(Math.min(dur(), pos() + 5));
   } else if (e.key === "ArrowLeft" && !e.target.closest("input")) {
     e.stopPropagation();
-    audio.currentTime = Math.max(0, audio.currentTime - 5);
+    seekTo(Math.max(0, pos() - 5));
   }
 }, true);
 function setTab(t, tapped = false) {
@@ -851,6 +927,7 @@ function paint() {
 }
 let queueSig = "";
 function paintQueue(force = false) {
+  keep();
   const f = $("#mfull");
   if (!f || !MP.open || MP.tab !== "queue") return;
   const box = $(".mf-queue", f);
@@ -871,6 +948,20 @@ audio.addEventListener("timeupdate", () => {
     next(true);
     return;
   }
+  paintPos(t);
+  if (Math.abs(t - keptAt) >= 10) keepAt();
+  if (MP.open && MP.tab === "lyrics") followLyrics(t);
+  const ms = navigator.mediaSession;
+  if ((ms == null ? void 0 : ms.setPositionState) && d && Math.abs(t - lastPos) > 4) {
+    lastPos = t;
+    try {
+      ms.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: audio.playbackRate || 1 });
+    } catch (e) {
+    }
+  }
+});
+function paintPos(t) {
+  const d = dur();
   const bar = $("#mbar");
   if (bar) {
     $(".mb-prog i", bar).style.width = d ? t / d * 100 + "%" : "0";
@@ -884,16 +975,7 @@ audio.addEventListener("timeupdate", () => {
     sp[1].textContent = fmtTime(d);
     paintRange();
   }
-  if (MP.open && MP.tab === "lyrics") followLyrics(t);
-  const ms = navigator.mediaSession;
-  if ((ms == null ? void 0 : ms.setPositionState) && d && Math.abs(t - lastPos) > 4) {
-    lastPos = t;
-    try {
-      ms.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: audio.playbackRate || 1 });
-    } catch (e) {
-    }
-  }
-});
+}
 function paintRange() {
   const r = $("#mfull .mf-seek input");
   if (r) r.style.setProperty("--p", r.value / 10 + "%");
@@ -945,7 +1027,7 @@ async function loadLyrics() {
       <div class="ly-src">${$t("가사 제공: {0}", "LRCLIB")}</div></div>`;
     MP.lyLine = -1;
     paintLySync();
-    followLyrics(audio.currentTime, true);
+    followLyrics(pos(), true);
   } catch (e) {
     if (cur() !== s) return;
     MP.lyricsFor = "";
@@ -973,7 +1055,7 @@ function setLyOff(v, done) {
   local.set("music.lyoff", o);
   if (done) MP.lySync = false;
   paintLySync();
-  followLyrics(audio.currentTime, true);
+  followLyrics(pos(), true);
 }
 function paintLySync() {
   var _a;
