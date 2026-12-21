@@ -565,7 +565,10 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
             }
             is ResumptionTarget.Videos -> {
                 shown[HISTORY] = target.list
-                Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(video(HISTORY, target.list[0])), 0, C.TIME_UNSET))
+                // asked to carry on, as Home's Continue: where it stopped, with Settings → Resume off too (#589)
+                val first = target.list[0]
+                val at = app.store.position(first.id)?.times(1000) ?: C.TIME_UNSET
+                Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(video(HISTORY, first)), 0, at))
             }
             ResumptionTarget.Empty -> Futures.immediateFailedFuture(UnsupportedOperationException("nothing watched yet"))
         }

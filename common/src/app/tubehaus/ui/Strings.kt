@@ -53,6 +53,8 @@ fun textOverride(key: String, lang: String): String = ""
 private val KO by lazy { mapOf(
     "Previous goes to the video before" to "이전 버튼으로 앞 동영상",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "동영상 처음 3초 안에 이전을 누르면 바로 전에 보던 동영상을 보던 곳부터 열어요",
+    "Resume where I left off" to "보던 곳부터 이어서 보기",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "보다 만 동영상은 멈춘 곳부터 이어서 재생해요. 끄면 처음부터 시작해요",
     "Skip by" to "건너뛸 길이",
     "You're all caught up" to "다 봤어요",
     "Waiting…" to "기다리는 중…",
@@ -1282,6 +1284,8 @@ private val KO by lazy { mapOf(
 private val ES by lazy { mapOf(
     "Previous goes to the video before" to "Anterior vuelve al vídeo anterior",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "En los primeros 3 segundos de un vídeo, Anterior abre el que veías antes, donde lo dejaste",
+    "Resume where I left off" to "Continuar donde lo dejé",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Un vídeo que dejaste a medias sigue desde ahí; desactivado, empieza desde el principio",
     "Skip by" to "Saltar",
     "You're all caught up" to "Estás al día",
     "Waiting…" to "En espera…",
@@ -2366,6 +2370,8 @@ private val ES by lazy { mapOf(
 private val JA by lazy { mapOf(
     "Previous goes to the video before" to "「前へ」で前の動画に戻る",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "動画の最初の3秒以内に「前へ」を押すと、直前に見ていた動画を続きから開きます",
+    "Resume where I left off" to "続きから再生",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "途中まで見た動画は止めたところから再生します。オフにすると最初から始まります",
     "Skip by" to "スキップする秒数",
     "You're all caught up" to "すべて見ました",
     "Waiting…" to "待機中…",
@@ -3450,6 +3456,8 @@ private val JA by lazy { mapOf(
 private val DE by lazy { mapOf(
     "Previous goes to the video before" to "Zurück öffnet das vorige Video",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "In den ersten 3 Sekunden eines Videos öffnet Zurück das Video davor, dort wo du warst",
+    "Resume where I left off" to "Dort weiterschauen, wo ich war",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Ein Video, das du mittendrin verlassen hast, geht dort weiter; aus: Es beginnt von vorn",
     "Skip by" to "Sprungweite",
     "You're all caught up" to "Du bist auf dem neuesten Stand",
     "Waiting…" to "Wartet…",
@@ -4534,6 +4542,8 @@ private val DE by lazy { mapOf(
 private val ZH by lazy { mapOf(
     "Previous goes to the video before" to "“上一个”返回之前的视频",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在视频开头 3 秒内按“上一个”，会从上次停下的位置打开之前看的视频",
+    "Resume where I left off" to "从上次停下的位置继续",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "看到一半的视频会从停下的地方继续播放；关闭后，每次都从头开始",
     "Skip by" to "跳转时长",
     "You're all caught up" to "已经全部看完",
     "Waiting…" to "等待中…",
@@ -5618,6 +5628,8 @@ private val ZH by lazy { mapOf(
 private val PT by lazy { mapOf(
     "Previous goes to the video before" to "Anterior volta ao vídeo anterior",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nos primeiros 3 segundos de um vídeo, Anterior abre o que você via antes, de onde parou",
+    "Resume where I left off" to "Continuar de onde parei",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Um vídeo que você parou no meio continua dali; desligado, começa do início",
     "Skip by" to "Avançar",
     "You're all caught up" to "Você está em dia",
     "Waiting…" to "Aguardando…",
@@ -6702,6 +6714,8 @@ private val PT by lazy { mapOf(
 private val FR by lazy { mapOf(
     "Previous goes to the video before" to "Précédent revient à la vidéo d'avant",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dans les 3 premières secondes d'une vidéo, Précédent rouvre celle d'avant, là où vous l'aviez laissée",
+    "Resume where I left off" to "Reprendre là où la lecture s'est arrêtée",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Une vidéo arrêtée en cours reprend à cet endroit ; désactivé, elle recommence depuis le début",
     "Skip by" to "Saut de",
     "You're all caught up" to "Vous êtes à jour",
     "Waiting…" to "En attente…",
@@ -7786,6 +7800,8 @@ private val FR by lazy { mapOf(
 private val RU by lazy { mapOf(
     "Previous goes to the video before" to "«Назад» открывает предыдущее видео",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "В первые 3 секунды видео «Назад» открывает то, что вы смотрели до него, с того же места",
+    "Resume where I left off" to "Продолжать с того же места",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Недосмотренное видео продолжается с того места, где вы остановились; если выключено, начинается сначала",
     "Skip by" to "Шаг перемотки",
     "You're all caught up" to "Вы всё посмотрели",
     "Waiting…" to "Ожидание…",
@@ -8870,6 +8886,8 @@ private val RU by lazy { mapOf(
 private val HI by lazy { mapOf(
     "Previous goes to the video before" to "पिछला बटन पिछले वीडियो पर ले जाए",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "वीडियो के पहले 3 सेकंड में पिछला दबाने पर पहले देखा गया वीडियो वहीं से खुलता है जहाँ छोड़ा था",
+    "Resume where I left off" to "जहाँ छोड़ा था वहीं से चलाएँ",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "अधूरा देखा गया वीडियो वहीं से चलता है जहाँ आपने रोका था; बंद होने पर शुरू से चलता है",
     "Skip by" to "कितना छोड़ें",
     "You're all caught up" to "आप सब देख चुके हैं",
     "Waiting…" to "प्रतीक्षा में…",
@@ -9954,6 +9972,8 @@ private val HI by lazy { mapOf(
 private val ID by lazy { mapOf(
     "Previous goes to the video before" to "Sebelumnya kembali ke video sebelumnya",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dalam 3 detik pertama video, Sebelumnya membuka video yang ditonton sebelumnya, dari posisi terakhir",
+    "Resume where I left off" to "Lanjutkan dari posisi terakhir",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Video yang berhenti di tengah dilanjutkan dari situ; jika mati, video dimulai dari awal",
     "Skip by" to "Lompat sejauh",
     "You're all caught up" to "Sudah semuanya",
     "Waiting…" to "Menunggu…",
@@ -11038,6 +11058,8 @@ private val ID by lazy { mapOf(
 private val TR by lazy { mapOf(
     "Previous goes to the video before" to "Önceki, bir önceki videoya döner",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Videonun ilk 3 saniyesinde Önceki, daha önce izlediğiniz videoyu kaldığınız yerden açar",
+    "Resume where I left off" to "Kaldığım yerden devam et",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Yarıda bıraktığınız bir video kaldığı yerden devam eder; kapalıyken baştan başlar",
     "Skip by" to "Atlama süresi",
     "You're all caught up" to "Hepsini gördünüz",
     "Waiting…" to "Bekliyor…",
@@ -12254,6 +12276,8 @@ private val TR by lazy { mapOf(
 private val BN by lazy { mapOf(
     "Previous goes to the video before" to "আগের বোতাম আগের ভিডিওতে যায়",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "ভিডিওর প্রথম ৩ সেকেন্ডে আগের চাপলে আগে দেখা ভিডিওটি যেখানে থেমেছিলেন সেখান থেকে খোলে",
+    "Resume where I left off" to "যেখানে থেমেছিলাম সেখান থেকে চালান",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "অর্ধেক দেখা ভিডিও যেখানে থেমেছিলেন সেখান থেকে চলে; বন্ধ থাকলে শুরু থেকে চলে",
     "Skip by" to "কতটা এগোবে",
     "You're all caught up" to "সব দেখা হয়ে গেছে",
     "Waiting…" to "অপেক্ষায়…",
@@ -13337,6 +13361,8 @@ private val BN by lazy { mapOf(
 private val UK by lazy { mapOf(
     "Previous goes to the video before" to "«Назад» відкриває попереднє відео",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "У перші 3 секунди відео «Назад» відкриває те, що ви дивилися перед ним, з того ж місця",
+    "Resume where I left off" to "Продовжувати з того ж місця",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Недодивлене відео продовжується з місця, де ви зупинилися; якщо вимкнено, починається спочатку",
     "Skip by" to "Крок перемотування",
     "You're all caught up" to "Ви все переглянули",
     "Waiting…" to "Очікування…",
@@ -14516,6 +14542,8 @@ private val UK by lazy { mapOf(
 private val VI by lazy { mapOf(
     "Previous goes to the video before" to "Nút Trước quay lại video trước",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Trong 3 giây đầu của video, Trước mở video bạn xem trước đó, tại chỗ đã dừng",
+    "Resume where I left off" to "Tiếp tục từ chỗ đã dừng",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Video bạn xem dở sẽ phát tiếp từ chỗ đó; khi tắt, video phát lại từ đầu",
     "Skip by" to "Tua",
     "You're all caught up" to "Bạn đã xem hết",
     "Waiting…" to "Đang chờ…",
@@ -15727,6 +15755,8 @@ private val VI by lazy { mapOf(
 private val PL by lazy { mapOf(
     "Previous goes to the video before" to "Wstecz otwiera poprzedni film",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "W pierwszych 3 sekundach filmu Wstecz otwiera ten oglądany wcześniej, w miejscu, gdzie skończyłeś",
+    "Resume where I left off" to "Wznawiaj od miejsca zatrzymania",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Film przerwany w połowie gra dalej od tego miejsca; po wyłączeniu zaczyna się od początku",
     "Skip by" to "Przeskok o",
     "You're all caught up" to "To już wszystko",
     "Waiting…" to "Oczekiwanie…",
@@ -16961,6 +16991,8 @@ private val PL by lazy { mapOf(
 private val AR by lazy { mapOf(
     "Previous goes to the video before" to "السابق يعود إلى الفيديو السابق",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "في أول 3 ثوانٍ من الفيديو، يفتح زر السابق الفيديو الذي شاهدته قبله من حيث توقفت",
+    "Resume where I left off" to "المتابعة من حيث توقفت",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "الفيديو الذي توقفت في منتصفه يُكمل من هناك؛ عند الإيقاف يبدأ من البداية",
     "Skip by" to "مقدار التخطي",
     "You're all caught up" to "لقد شاهدت كل شيء",
     "Waiting…" to "في الانتظار…",
@@ -18154,6 +18186,8 @@ private val AR by lazy { mapOf(
 private val ZH_TW by lazy { mapOf(
     "Previous goes to the video before" to "「上一個」返回之前的影片",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在影片開頭 3 秒內按「上一個」，會從上次停下的位置開啟之前看的影片",
+    "Resume where I left off" to "從上次停下的位置繼續",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "看到一半的影片會從停下的地方繼續播放；關閉後，每次都從頭開始",
     "Skip by" to "跳轉時長",
     "You're all caught up" to "已經全部看完",
     "Waiting…" to "等待中…",
@@ -19237,6 +19271,8 @@ private val ZH_TW by lazy { mapOf(
 private val IT by lazy { mapOf(
     "Previous goes to the video before" to "Precedente torna al video prima",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nei primi 3 secondi di un video, Precedente apre quello visto prima, da dove l'avevi lasciato",
+    "Resume where I left off" to "Riprendi da dove avevo lasciato",
+    "A video you stopped partway through goes on from there; off, it starts from the beginning" to "Un video interrotto a metà riprende da lì; se disattivato, parte dall'inizio",
     "Skip by" to "Salta di",
     "You're all caught up" to "Sei in pari",
     "Waiting…" to "In attesa…",

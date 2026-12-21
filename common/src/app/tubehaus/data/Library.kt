@@ -113,6 +113,9 @@ data class Settings(
     val chapterBackMs: Int = 4000,
     /** Previous in a video's first seconds opens the video watched before it, where it was left (#544) */
     val prevVideo: Boolean = false,
+    /** a video left partway through opens where it was left; off, from the start (#589). A start time given with it
+     *  (a cast, Nearby, Android Auto, Ask), Previous, Home's Continue and the car's "play the last thing" still say where */
+    val resume: Boolean = true,
     val captions: Boolean = false,
     val captionLang: String = "",
     /** captions: text size in % (50..200), the box behind them in % opacity (0 = no box, an outline instead),

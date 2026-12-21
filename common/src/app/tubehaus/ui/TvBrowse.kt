@@ -157,7 +157,7 @@ private val CARD = 214.dp
 @Composable
 internal fun TvShelf(
     title: String, items: List<Video>, app: AppState, modifier: Modifier = Modifier,
-    first: FocusRequester? = null, onFocus: (Video) -> Unit = {}, more: (() -> Unit)? = null,
+    first: FocusRequester? = null, onFocus: (Video) -> Unit = {}, more: (() -> Unit)? = null, open: ((Video) -> Unit)? = null,
 ) {
     val items = items.distinctBy { it.id }
     if (items.isEmpty()) return
@@ -173,7 +173,7 @@ internal fun TvShelf(
                 items(items, key = { it.id }) { v ->
                     TvCard(
                         v, app, Modifier.width(CARD).let { if (first != null && v.id == items[0].id) it.focusRequester(first) else it },
-                        queue = emptyList(), onFocus = { onFocus(v) },
+                        queue = emptyList(), onFocus = { onFocus(v) }, onClick = open?.let { o -> { o(v) } },
                     )
                 }
                 if (more != null) item { TvMoreTile(tr("See all"), CARD, more) }
@@ -358,7 +358,8 @@ fun TvHome(app: AppState) {
                 ) {
                     items(shelves.size, key = { shelves[it].first + it }) { i ->
                         val (t, l, more) = shelves[i]
-                        TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more)
+                        TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more,
+                            open = if (l === cont) ({ v: Video -> continueVideo(app, v) }) else null)
                     }
                     if (loading || more) item { Busy() }
                 }

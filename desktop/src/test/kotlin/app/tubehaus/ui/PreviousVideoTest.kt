@@ -2,7 +2,9 @@ package app.tubehaus.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import app.tubehaus.data.Settings
 import app.tubehaus.data.Store
+import app.tubehaus.data.storeJson
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Details
 import app.tubehaus.engine.InnerTube
@@ -21,7 +23,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** "Previous goes to the video before" (#544): where that video starts, and what is still to come after it */
+/** "Previous goes to the video before" (#544): where that video starts, and what is still to come after it;
+ *  and where a video starts with Settings → Resume on and off (#589) */
 class PreviousVideoTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -78,11 +81,11 @@ class PreviousVideoTest {
         suspend fun previous() { pb.previous(); settle() }
     }
 
-    private fun watching(body: suspend Watching.() -> Unit) = runBlocking(Dispatchers.Main) {
+    private fun watching(resume: Boolean = true, body: suspend Watching.() -> Unit) = runBlocking(Dispatchers.Main) {
         known(listOf("a", "b") + (1..5).map { "p$it" } + listOf("q1", "q2"))
         val dir = tmp.newFolder()
         val pc = Computer(dir)
-        val app = AppState(pc, Store(dir.toOkioPath()).also { s -> s.settings.update { it.copy(sponsor = false, prevVideo = true) } })
+        val app = AppState(pc, Store(dir.toOkioPath()).also { s -> s.settings.update { it.copy(sponsor = false, prevVideo = true, resume = resume) } })
         try { Watching(app, pc.player).body() } finally { app.scope.cancel() }
     }
 
@@ -155,5 +158,50 @@ class PreviousVideoTest {
         assertEquals("a" to 60_000L, player.loads.last())
         assertEquals(listOf("q2"), ids(pb.queue))
         assertEquals(true, pb.ownQueue)
+    }
+
+    // ------------------------------------------------------------------ Settings → Resume (#589)
+    private fun Watching.leftAt(id: String, sec: Long) = app.store.savePosition(v(id), sec, 240)
+
+    @Test fun resumeOnStartsWhereItWasLeft() = watching(resume = true) {
+        leftAt("a", 60)
+        open(v("a"))
+        assertEquals("a" to 60_000L, player.loads.last())
+    }
+
+    @Test fun resumeOffStartsFromTheBeginning() = watching(resume = false) {
+        leftAt("a", 60)
+        open(v("a"))
+        assertEquals("a" to 0L, player.loads.last())
+    }
+
+    /** a link's t= (or a cast, a shared moment) says where, whichever way the switch is */
+    @Test fun aTimeGivenStillWins() {
+        for (on in listOf(true, false)) watching(resume = on) {
+            leftAt("a", 60)
+            pb.open(v("a"), startSec = 30); settle()
+            assertEquals("resume $on", "a" to 30_000L, player.loads.last())
+        }
+    }
+
+    @Test fun withResumeOffPreviousStillGoesBackWhereItWasLeft() = watching(resume = false) {
+        open(v("a")); at(60_000)
+        open(v("b")); at(1_000)
+        previous()
+        assertEquals("a" to 60_000L, player.loads.last())
+    }
+
+    /** Home's Continue is asked for by name: it goes on where the video stopped, as on the web */
+    @Test fun withResumeOffContinueStillGoesOn() = watching(resume = false) {
+        leftAt("a", 60)
+        continueVideo(app, v("a")); settle()
+        assertEquals("a" to 60_000L, player.loads.last())
+    }
+
+    /** settings kept from before the switch read it as on; off is kept */
+    @Test fun resumeIsKept() {
+        assertEquals(true, storeJson.decodeFromString(Settings.serializer(), "{}").resume)
+        val off = storeJson.encodeToString(Settings.serializer(), Settings(resume = false))
+        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), off).resume)
     }
 }

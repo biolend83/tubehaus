@@ -446,8 +446,8 @@ class Playback(private val app: AppState) {
                     channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
-                // songs start from the top; a video where you left it
-                start(s, startSec ?: if (asSong) null else store.position(v.id), autoplay)
+                // songs start from the top; a video where you left it, unless Settings → Resume is off (#589)
+                start(s, startSec ?: if (asSong || !store.settings.value.resume) null else store.position(v.id), autoplay)
             } catch (e: YtError) {
                 Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
                 errorAge = e.kind == YtError.Kind.AGE
