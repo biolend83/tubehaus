@@ -265,10 +265,13 @@ class MpvPlayer : VideoPlayer {
     private fun target(): Pair<Int, Int>? {
         val v = view
         if (v.width < 2 || v.height < 2) return null
-        val (mw, mh) = if (light) 1280.0 to 720.0 else 1920.0 to 1080.0
-        val s = min(1.0, min(mw / v.width, mh / v.height))
+        val (mw, mh) = box()
+        val s = min(1.0, min(mw.toDouble() / v.width, mh.toDouble() / v.height))
         return (v.width * s).roundToInt().coerceAtLeast(2) to (v.height * s).roundToInt().coerceAtLeast(2)
     }
+
+    /** the most mpv draws, whatever the window or the screen (full screen on a 4K one too): see [target] */
+    private fun box() = if (light) 1280 to 720 else 1920 to 1080
 
     /** puts [img] on screen; the old frame is freed on the UI thread, after any repaint still using it */
     private fun show(img: Image?) {
@@ -581,16 +584,6 @@ class MpvPlayer : VideoPlayer {
     }
 
     // ------------------------------------------------------------------ choosing streams
-    /** Windows GPUs decode VP9 almost everywhere; AV1 only on recent ones, H.264 everywhere. */
-    private fun pickVideo(s: Stream, cap: Int): Format? {
-        val ok = s.video.filter { it.height <= cap }.ifEmpty { s.video.sortedBy { it.height }.take(1) }
-        val best = ok.maxOfOrNull { it.height } ?: return null
-        val at = ok.filter { it.height == best }
-        // the codec chosen in Settings, where this height has it
-        opts.codec.takeIf { it.isNotEmpty() }?.let { c -> at.firstOrNull { it.codecFamily == c }?.let { return it } }
-        return at.firstOrNull { it.codecFamily == "vp9" } ?: at.firstOrNull { it.codecFamily == "h264" } ?: at.first()
-    }
-
     /** the language you picked for this video, else the original track */
     private fun pickAudio(s: Stream): Format? {
         val main = audioLang?.let { l -> s.audio.filter { it.audioLang == l } }?.ifEmpty { null }
@@ -652,8 +645,10 @@ class MpvPlayer : VideoPlayer {
             st.update { it.copy(videoItag = 0, audioItag = a.itag) }
             url = source(a.url)
         } else {
-            val cap = if (pinned > 0) pinned else opts.maxHeight
-            val v = pickVideo(s, cap) ?: return
+            // a height picked in the player is that one; else Settings' highest, but no more than mpv draws here
+            val (bw, bh) = box()
+            val cap = if (pinned > 0) pinned else minOf(opts.maxHeight, drawCap(s.video, bw, bh))
+            val v = pickVideo(s.video, cap, opts.codec, exact = pinned > 0) ?: return
             // through the local proxy, which fetches in 10 MB pieces (YouTube crawls on one long request);
             // a downloaded video is opened straight from its files
             url = source(v.url)
@@ -910,4 +905,31 @@ class MpvPlayer : VideoPlayer {
         }
         lib?.mpv_terminate_destroy(p)
     }
+}
+
+/**
+ * The picture to play under [cap] (a frame height): the highest there is, in the [codec] picked in Settings, else VP9,
+ * else H.264 (Windows GPUs decode VP9 almost everywhere; AV1 only on recent ones, H.264 everywhere). A picked codec
+ * takes the highest height that has it: H.264 stops at 1080p, and with 4K allowed it was VP9 at 4K all the same (#651).
+ * A height picked in the player ([exact]) is that height, in the codec where it has it.
+ */
+internal fun pickVideo(video: List<Format>, cap: Int, codec: String, exact: Boolean = false): Format? {
+    val ok = video.filter { it.height <= cap }.ifEmpty { video.sortedBy { it.height }.take(1) }
+    if (codec.isNotEmpty() && !exact) ok.filter { it.codecFamily == codec }.maxByOrNull { it.height }?.let { return it }
+    val best = ok.maxOfOrNull { it.height } ?: return null
+    val at = ok.filter { it.height == best }
+    if (codec.isNotEmpty()) at.firstOrNull { it.codecFamily == codec }?.let { return it }
+    return at.firstOrNull { it.codecFamily == "vp9" } ?: at.firstOrNull { it.codecFamily == "h264" } ?: at.first()
+}
+
+/**
+ * The frame height worth fetching for a picture drawn at most [w]x[h]: the smallest of [video]'s that fills it at the
+ * video's shape (a Short in the 1920x1080 box is 608x1080, so its 720x1280). Above that mpv only shrinks each frame on
+ * the processor: a 4K stream for the 1080p picture took about a core more, and "Best available" picked it (#651).
+ */
+internal fun drawCap(video: List<Format>, w: Int, h: Int): Int {
+    val top = video.filter { it.width > 0 && it.height > 0 }.maxByOrNull { it.height }
+    val drawn = if (top == null) h else minOf(h.toLong(), w.toLong() * top.height / top.width).toInt()
+    // a pixel or two short of the exact shape fills it too (YouTube rounds each height its own way)
+    return video.map { it.height }.filter { it >= drawn - drawn / 32 }.minOrNull() ?: Int.MAX_VALUE
 }
