@@ -1101,7 +1101,7 @@ export async function shorts(page, m, alive) {
     loadingMore = false;
     if (!alive()) return;
     if (!slides.size) {
-      page.innerHTML = `<div class="empty"><p>${$t("Shorts 를 찾지 못했어요")}</p></div>`;
+      page.innerHTML = `<div class="empty"><p>${esc($t("Shorts 를 찾지 못했어요"))}</p></div>`;
       return;
     }
     // the first Short was the only one when it started: the next ones are prefetched now that they are here
