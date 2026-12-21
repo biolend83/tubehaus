@@ -223,6 +223,11 @@ data class People(
     /** phones and computers: ask who is watching when the app opens (a TV always asks) */
     val askOnOpen: Boolean = false,
     /**
+     * person id -> their picture (#655): "b:<n>" one of the built-in ones (ui/People.kt), "f:<time>" one from a file,
+     * kept at Store.pictureFile (the time tells a new one from the last); none: the first letter of their name
+     */
+    val pictures: Map<String, String> = emptyMap(),
+    /**
      * who is coming, while Store.switchPerson changes the files: still there at the start of the app, it ended in the
      * middle, and some files may be theirs
      */
@@ -369,12 +374,33 @@ class Store(dir: Path) {
     }
     private fun pinHash(id: String, pin: String) = app.tubehaus.engine.sha256("tubehaus-person:$id:$pin".encodeToByteArray()).hex()
 
+    /** where [id]'s picture from a file is kept: in their folder, so it goes when they do */
+    fun pictureFile(id: String) = folder(id) / "picture.jpg"
+    /** [id]'s picture: one of the built-in ones ("b:3"), or none (their letter again); a file of theirs goes */
+    fun setPicture(id: String, key: String?) {
+        people.update { p -> p.copy(pictures = if (key == null) p.pictures - id else p.pictures + (id to key)) }
+        people.flushNow()
+        if (key?.startsWith("f:") != true) runCatching { FileSystem.SYSTEM.delete(pictureFile(id)) }
+    }
+    /** [id]'s picture from a file, [jpeg] already square and small; false when it can't be kept */
+    fun setPictureFile(id: String, jpeg: ByteArray): Boolean {
+        val f = pictureFile(id)
+        val tmp = f.parent!! / "picture.tmp"
+        return runCatching {
+            FileSystem.SYSTEM.createDirectories(f.parent!!)
+            FileSystem.SYSTEM.write(tmp) { write(jpeg) }
+            FileSystem.SYSTEM.atomicMove(tmp, f)
+            setPicture(id, "f:" + Sys.nowMs().toString(36))
+        }.isSuccess
+    }
+
     /** someone else on this device leaves: their folder is deleted (never the one using it now) */
     fun removePerson(id: String) {
         // (nor the one a switch that went wrong was for, while their folder still tells whose a file is)
         if (id == people.value.current || !moving.run { settled() } && id == people.value.switching) return
         runCatching { FileSystem.SYSTEM.deleteRecursively(folder(id)) }
-        people.update { p -> p.copy(names = p.names.filter { personId(it) != id }, pins = p.pins - id) }
+        // (their picture was in the folder)
+        people.update { p -> p.copy(names = p.names.filter { personId(it) != id }, pins = p.pins - id, pictures = p.pictures - id) }
         people.flushNow()
     }
 

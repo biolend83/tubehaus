@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -337,7 +338,7 @@ private fun RailItem(icon: Symbol, label: String, selected: Boolean, open: Boole
 
 
 
-/** "Who's watching?": everyone on this TV as a big round letter, and "Add a person"; OK picks (their PIN first,
+/** "Who's watching?": everyone on this TV as their picture or a big round letter, and "Add a person"; OK picks (their PIN first,
  *  if they set one); the one who used it last has the focus */
 @Composable
 internal fun WhoIsWatching(app: AppState, people: People) {
@@ -355,10 +356,10 @@ internal fun WhoIsWatching(app: AppState, people: People) {
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 for (e in names) {
                     val id = Store.personId(e)
-                    WhoTile(personLabel(app, e).take(1).uppercase(), personLabel(app, e), people.pins[id] != null,
+                    WhoTile(app, id, personLabel(app, e).take(1).uppercase(), personLabel(app, e), people.pins[id] != null,
                         if (id == people.current) Modifier.focusRequester(first) else Modifier) { picking = id }
                 }
-                WhoTile("+", tr("Add a person"), false, Modifier) { adding = true }
+                WhoTile(app, null, "+", tr("Add a person"), false, Modifier) { adding = true }
             }
         }
         // a switch that failed says so here: the pages with the other host aren't drawn yet
@@ -370,18 +371,24 @@ internal fun WhoIsWatching(app: AppState, people: People) {
 }
 
 @Composable
-private fun WhoTile(letter: String, name: String, locked: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun WhoTile(app: AppState, id: String?, letter: String, name: String, locked: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Column(
         modifier.width(150.dp).clip(Round(20.dp)).clickable(src, indication = null, onClick = onClick).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.size(110.dp).clip(CircleShape).background(if (focused) Color.White else MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(letter, fontSize = 44.sp, fontWeight = FontWeight.Bold, color = if (focused) Color.Black else Teal)
+        val plain = @Composable {
+            Box(
+                Modifier.fillMaxSize().background(if (focused) Color.White else MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(letter, fontSize = 44.sp, fontWeight = FontWeight.Bold, color = if (focused) Color.Black else Teal)
+            }
+        }
+        // a picture doesn't turn white with the focus: a ring round it says where the focus is (#655)
+        Box(Modifier.size(110.dp).clip(CircleShape).then(if (focused) Modifier.border(4.dp, Teal, CircleShape) else Modifier)) {
+            if (id == null) plain() else PersonFace(app, id, Modifier.fillMaxSize(), plain)
         }
         Text(if (locked) "$name 🔒" else name, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 12.dp), fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal)

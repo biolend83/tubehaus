@@ -46,6 +46,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -1106,12 +1108,19 @@ private fun PeopleItems(app: AppState) {
     var pinFor by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
+    var pictureFor by remember { mutableStateOf<String?>(null) }
     Column {
         if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here, and their own TubeHaus server login."))
         for (e in p.names) {
             val id = Store.personId(e)
             val me = id == p.current
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // their picture: a click chooses another (#655)
+                val c = MaterialTheme.colorScheme
+                IconButton(onClick = { pictureFor = id }, Modifier.padding(start = 6.dp)
+                    .semantics { contentDescription = tr("Picture for {n}").replace("{n}", personLabel(app, e)) }) {
+                    PersonFace(app, id, Modifier.size(34.dp)) { LetterFace(personLabel(app, e), Modifier.size(34.dp), c.primaryContainer, c.onPrimaryContainer) }
+                }
                 Box(Modifier.weight(1f)) {
                     SItem(personLabel(app, e), if (me) tr("Using the app now") else tr("Switch to this person")) { if (!me) switching = id }
                 }
@@ -1128,6 +1137,7 @@ private fun PeopleItems(app: AppState) {
     if (adding) AddPersonDialog(app) { adding = false }
     if (pinFor) SetPinDialog(app) { pinFor = false }
     PersonSwitch(app, switching, cancel = { switching = null }) { switching = null }
+    pictureFor?.let { PictureDialog(app, it) { pictureFor = null } }
     removing?.let { id ->
         val who = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
         val locked = p.pins[id] != null

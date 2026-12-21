@@ -29,6 +29,12 @@
         <package android:name="com.deniscerri.ytdl" />
         <package android:name="com.junkfood.seal" />
         <package android:name="com.junkfood.seal.foss" />
+        <!-- a file picker for a person's picture (#655): many TVs have none -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="image/*" />
+        </intent>
     </queries>
 
     <!-- largeHeap: phones give an app 256 MB by default, and the player's read-ahead next to the screens filled it

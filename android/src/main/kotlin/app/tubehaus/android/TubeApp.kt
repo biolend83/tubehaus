@@ -210,6 +210,13 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     override val canOpenFolderFiles: Boolean get() = !isTv
+    /** phones and tablets; a TV only when something there opens files (a Fire TV often has nothing: #509, #655) */
+    override val canPickPicture: Boolean by lazy {
+        !isTv || runCatching {
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").resolveActivity(app.packageManager) != null
+        }.getOrDefault(false)
+    }
+    override fun pickPicture(size: Int, done: (Result<ByteArray>?) -> Unit) { activity?.pickPicture(size, done) ?: done(null) }
     override fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) { activity?.openFolderFiles(done) ?: done(emptyList()) }
     override fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
         activity?.openTextFiles(done) ?: done(emptyList())
