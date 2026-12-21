@@ -80,14 +80,14 @@ private const val EARLY_END_S = 5.0
  *
  * YouTube gives one URL per quality, so changing quality reloads at the same position.
  */
-class MpvPlayer internal constructor(initialLib: LibMpv?) : VideoPlayer {
-    constructor() : this(LibMpv.load())
+class MpvPlayer() : VideoPlayer {
+    internal constructor(api: LibMpv?) : this() { lib = api }
 
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
 
     /** null until there is a libmpv: on Linux without one it is downloaded once (MpvDownload) and loaded then */
-    private var lib by mutableStateOf(initialLib)
+    private var lib by mutableStateOf(LibMpv.load())
     @Volatile private var h: Pointer? = null
     private val lock = Any()
     // Commands may run concurrently. A slow subtitle or screenshot must not
@@ -1121,10 +1121,11 @@ class MpvPlayer internal constructor(initialLib: LibMpv?) : VideoPlayer {
         again = null
         pending = null
         stream = null
-        cancelCaptions()
-        cmd("stop")
+        // Closing an unused window must not create an mpv core just to stop it.
+        if (h != null) cmd("stop")
         proxied.forEach { LocalProxy.release(it) }
         proxied = emptyList()
+        cancelCaptions()
         clearPicture()
         st.value = PlayerState(volume = st.value.volume, muted = st.value.muted)
     }
