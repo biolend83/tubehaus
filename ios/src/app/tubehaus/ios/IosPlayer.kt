@@ -31,6 +31,7 @@ import app.tubehaus.ui.PlayOptions
 import app.tubehaus.ui.PlayerState
 import app.tubehaus.ui.VideoPlayer
 import kotlinx.cinterop.CValue
+import kotlinx.cinterop.readValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -71,6 +72,8 @@ import platform.AVFoundation.rate
 import platform.AVFoundation.replaceCurrentItemWithPlayerItem
 import platform.AVFoundation.mediaSelectionGroupForMediaCharacteristic
 import platform.AVFoundation.seekToTime
+import platform.AVFoundation.currentMediaSelection
+import platform.AVFoundation.externalPlaybackActive
 import platform.AVFoundation.selectMediaOption
 import platform.AVFoundation.timeControlStatus
 import platform.CoreGraphics.CGRectEqualToRect
@@ -79,6 +82,7 @@ import platform.CoreGraphics.CGSizeMake
 import platform.CoreMedia.CMTime
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMake
+import platform.CoreMedia.kCMTimeZero
 import platform.Foundation.NSURL
 import platform.QuartzCore.CATransaction
 import platform.UIKit.UIColor
@@ -114,6 +118,10 @@ class IosPlayer : VideoPlayer {
 
     /** the original audio is chosen once per video, as soon as AVPlayer has read the list */
     private var audioPicked = false
+    /** the item was made again for a higher quality ([again]): seek to the very frame, then play on if this is true */
+    private var swapped: Boolean? = null
+    /** the height [limit] last set (0: no limit) */
+    private var limited = 0
     private var heightsJob: Job? = null
     private var capsJob: Job? = null
     private var cues by mutableStateOf<List<Cue>>(emptyList())
@@ -174,7 +182,13 @@ class IosPlayer : VideoPlayer {
     private fun tick() {
         val item = av.currentItem ?: return
         if (startAt >= 0 && item.status == AVPlayerItemStatusReadyToPlay) {
-            if (startAt > 0) av.seekToTime(CMTimeMake(startAt, 1000))
+            val swap = swapped
+            swapped = null
+            if (swap != null) {
+                av.seekToTime(CMTimeMake(startAt, 1000), toleranceBefore = kCMTimeZero.readValue(), toleranceAfter = kCMTimeZero.readValue()) {
+                    if (swap) scope.launch { av.playImmediatelyAtRate(opts.speed) }
+                }
+            } else if (startAt > 0) av.seekToTime(CMTimeMake(startAt, 1000))
             startAt = -1
         }
         if (!audioPicked && item.status == AVPlayerItemStatusReadyToPlay) {
@@ -244,10 +258,11 @@ class IosPlayer : VideoPlayer {
             val (asset, loader) = HlsBridge.asset(s.id, lists)
             listsLoader = loader
             val item = AVPlayerItem(asset = asset)
-            limit(item, opts.maxHeight)
+            limit(item, st.value.height.takeIf { it > 0 } ?: opts.maxHeight)
             if (readAhead) item.preferredForwardBufferDuration = 1200.0
             av.replaceCurrentItemWithPlayerItem(item)
             audioPicked = false
+            swapped = null
             startAt = atMs
             st.update { it.copy(heights = heights(lists.getValue(HlsBridge.MASTER))) }
             noticeDue = true
@@ -287,6 +302,7 @@ class IosPlayer : VideoPlayer {
         if (s.live) { item.configuredTimeOffsetFromLive = CMTimeMake(8_000, 1000); item.automaticallyPreservesTimeOffsetFromLive = true }
         av.replaceCurrentItemWithPlayerItem(item)
         audioPicked = false
+        swapped = null
         startAt = o.startMs
         st.value = PlayerState(videoId = s.id, buffering = true, positionMs = o.startMs, durationMs = s.lengthSec * 1000L,
             speed = o.speed, captions = o.captions,
@@ -329,6 +345,7 @@ class IosPlayer : VideoPlayer {
 
     /** the highest quality AVPlayer may pick; 0 = no limit (it adapts to the connection) */
     private fun limit(item: AVPlayerItem, h: Int) {
+        limited = if (h in 1..4319) h else 0
         item.preferredMaximumResolution = if (h in 1..4319) CGSizeMake(h * 16.0 / 9.0, h.toDouble()) else CGSizeMake(0.0, 0.0)
         // only surround sound is made spatial: stereo follows the user's Spatialize Stereo choice in Control Center (#587)
         item.allowedAudioSpatializationFormats = platform.AVFoundation.AVAudioSpatializationFormatMultichannel
@@ -358,8 +375,41 @@ class IosPlayer : VideoPlayer {
     }
 
     override fun setHeight(h: Int) {
-        av.currentItem?.let { limit(it, if (h == 0) opts.maxHeight else h) }
+        av.currentItem?.let { item ->
+            val was = limited
+            limit(item, if (h == 0) opts.maxHeight else h)
+            // the most the video offers under a limit (0: none): Auto after its top quality isn't a higher one
+            val top = st.value.heights.maxOrNull() ?: 0
+            fun most(l: Int) = if (top <= 0) (if (l == 0) Int.MAX_VALUE else l) else if (l == 0) top else minOf(l, top)
+            val higher = was > 0 && most(limited) > most(was)
+            // over AirPlay the receiver loads the list itself: this device's pieces aren't what plays
+            if (higher && item.status == AVPlayerItemStatusReadyToPlay && startAt < 0 && stream?.live == false &&
+                !st.value.ended && !av.externalPlaybackActive) again(item)
+        }
         st.update { it.copy(height = h) }
+    }
+
+    /**
+     * AVPlayer plays what it already loaded at the lower quality first, a minute and more with read-ahead, so a
+     * higher quality picked in the player showed only after a seek (#646). A new item on the same list starts
+     * without those pieces: paused until it is at the very frame the video was at, then as it was, with the same
+     * audio track. A lower pick keeps the better pieces already loaded, on purpose.
+     */
+    private fun again(old: AVPlayerItem) {
+        val at = (secs(av.currentTime()) * 1000).toLong()
+        val going = av.rate > 0f
+        val item = AVPlayerItem(asset = old.asset)
+        limit(item, limited)
+        if (readAhead) item.preferredForwardBufferDuration = 1200.0
+        // the list is read already: the track playing now, given before the item plays (no default dub in between)
+        old.asset.mediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicAudible)?.let { g ->
+            old.currentMediaSelection.selectedMediaOptionInMediaSelectionGroup(g)?.let { item.selectMediaOption(it, inMediaSelectionGroup = g) }
+        }
+        av.pause()
+        av.replaceCurrentItemWithPlayerItem(item)
+        audioPicked = true
+        startAt = at
+        swapped = going
     }
 
     override fun setCaptions(c: Caption?, translateTo: String?) {
@@ -396,6 +446,7 @@ class IosPlayer : VideoPlayer {
         clearNotice()
         stream = null
         startAt = -1
+        swapped = null
         cues = emptyList()
         st.value = PlayerState()
     }
