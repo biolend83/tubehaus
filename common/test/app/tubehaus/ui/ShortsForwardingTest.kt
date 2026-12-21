@@ -52,8 +52,18 @@ class ShortsForwardingTest {
         assertEquals(7, other.seconds)
     }
 
+    // Stats for nerds reads the app's player, this one: the desktop's lines come from mpv's (#651)
+    @Test fun nerdStatsComeFromThePlayerPlaying() {
+        local.stats = listOf("Dropped frames" to "3")
+        assertEquals(listOf("Dropped frames" to "3"), player.nerdStats())
+        // casting: the TV's player has none
+        player.target.value = Recorder()
+        assertEquals(emptyList<Pair<String, String>>(), player.nerdStats())
+    }
+
     private class Recorder : VideoPlayer {
         override val state = MutableStateFlow(PlayerState())
+        var stats = emptyList<Pair<String, String>>()
         var loads = 0
         var preloads = 0
         var id = ""
@@ -75,6 +85,7 @@ class ShortsForwardingTest {
         override fun setCaptions(c: Caption?, translateTo: String?) {}
         override fun setLoop(on: Boolean) {}
         override fun stop() {}
+        override fun nerdStats() = stats
         @Composable override fun View(modifier: Modifier) {}
     }
 }
