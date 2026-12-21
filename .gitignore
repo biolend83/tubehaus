@@ -22,3 +22,4 @@ web/y/local.js
 # your own changes to docker-compose.yml (Compose reads them on its own; git pull never touches them)
 docker-compose.override.yml
 compose.override.yaml
+/node_modules/

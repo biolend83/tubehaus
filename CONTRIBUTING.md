@@ -65,5 +65,6 @@ Want to join the triage team or review an area? Say so in `#development` on
 - Send app changes to `android-app`, server and web changes to `main` (see the README)
 - Link the issue (`Fixes #123`); for a feature, an `accepted` one
 - Say how you tested it, and whether an AI tool helped (see the README)
+- Changed a script under `web/`? Run `npm i --no-save esbuild@0.25.12 && node scripts/legacy-js.mjs`: it writes the copies older TV browsers get (`web/old/`), and the check fails without them
 
 By contributing you agree that your work is released under the [AGPL-3.0](LICENSE), like the rest of the project.

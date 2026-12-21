@@ -128,18 +128,34 @@
 			TXT 200
 	}
 
+	# older TV browsers (Chromium before 85: LG webOS 5/6, #578) get the same pages and scripts written for them,
+	# from web/old/ (scripts/legacy-js.mjs); everything else there is the same files
+	@oldfile {
+		header_regexp oldua User-Agent "Chrome/([1-7]?[0-9]|8[0-4])\."
+		file {
+			root /srv/web/old
+			try_files {path}
+		}
+	}
+
 	# the sign-up and sign-in pages, whatever TUBEHAUS_AUTH says: invite links (/signup#invite=...) need them (#643)
 	@authpage path /signup /login
 	handle @authpage {
 		root * /srv/web
 		header Cache-Control "no-cache"
 		rewrite * /y/auth.html
+		route {
+			root @oldfile /srv/web/old
+		}
 		file_server
 	}
 
 	handle /y/* {
 		root * /srv/web
 		header Cache-Control "no-cache"
+		route {
+			root @oldfile /srv/web/old
+		}
 		file_server
 	}
 
@@ -154,6 +170,9 @@
 		root * /srv/web
 		header Cache-Control "no-cache"
 		rewrite * /index.html
+		route {
+			root @oldfile /srv/web/old
+		}
 		file_server
 	}
 
