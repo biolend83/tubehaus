@@ -2,7 +2,9 @@
 # TubeHaus workers, each with its own WARP address. Only the streams and the main server's requests for a video's
 # formats pass; TubeHaus itself refuses the rest. With deploy/docker-compose.worker.yml.
 {
-	admin off
+	# inside the container only: a changed Caddyfile goes live with `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`,
+	# and the videos being watched keep playing (a restart cuts them)
+	admin localhost:2019
 }
 
 {$TUBEHAUS_WORKER_SITE} {

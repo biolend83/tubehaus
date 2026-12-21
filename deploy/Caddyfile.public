@@ -2,7 +2,9 @@
 #   visitor -> :443 (this file, first block) -> anubis:8923 -> :8080 (second block) -> TubeHaus
 # Used with deploy/docker-compose.public.yml; the address comes from TUBEHAUS_SITE in .env.
 {
-	admin off
+	# inside the container only: a changed Caddyfile goes live with `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`,
+	# and the videos being watched keep playing (a restart cuts them)
+	admin localhost:2019
 	servers :8080 {
 		# Anubis and the first block are our own; keep the visitor's address they pass along
 		trusted_proxies static private_ranges
