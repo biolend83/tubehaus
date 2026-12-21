@@ -4,19 +4,27 @@ import app.tubehaus.patch.Patchable
 import app.tubehaus.data.Meta
 import app.tubehaus.data.RecSync
 import app.tubehaus.data.Store
+import app.tubehaus.data.Sub
 import app.tubehaus.data.Taste
 import app.tubehaus.data.storeJson
 import kotlinx.serialization.Serializable
 import app.tubehaus.data.meta
+import app.tubehaus.engine.ChannelPage
 import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.feedAge
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import app.tubehaus.engine.Sys
@@ -329,7 +337,16 @@ object Profiles {
 private const val LIVE_ASK_MAX = 20
 private const val LIVE_PER_CHANNEL = 3
 
-class Feed(private val store: Store) {
+/**
+ * [weak]: a device with little memory (a Fire TV stick, #626): fewer feeds at once, and the live tabs, the heaviest
+ * pages, not before a first full read is done. [readFeed] and [readLiveTab] are YouTube's, or a test's.
+ */
+class Feed(
+    private val store: Store,
+    private val weak: Boolean = false,
+    private val readFeed: suspend (String) -> List<Video> = { YouTube.feed(it) },
+    private val readLiveTab: suspend (String) -> ChannelPage = { YouTube.channel(it, YouTube.Tab.LIVE) },
+) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
     @Volatile var updated = 0L
         private set
@@ -341,23 +358,48 @@ class Feed(private val store: Store) {
     suspend fun channel(cid: String, maxAge: Long = 900): List<Video> {
         cache[cid]?.let { (t, v) -> if (now() - t < maxAge) return v }
         return try {
-            YouTube.feed(cid).also { cache[cid] = now() to it }
+            readFeed(cid).also { cache[cid] = now() to it }
         } catch (e: Exception) {
             cache[cid]?.second ?: emptyList()
         }
     }
 
-    suspend fun all(force: Boolean = false): List<Video> = withContext(Sys.IO) {
-        val mine = run
-        val subs = store.lib.value.subs
-        val gate = Semaphore(8)
+    private class Reading(val run: Int, val cids: Set<String>, val force: Boolean, val job: Deferred<List<Video>>)
+    private val lock = Mutex()
+    @Volatile private var reading: Reading? = null
+    // a read goes on when the screen that asked is left: whoever asks next takes it up
+    private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
+
+    /**
+     * Every subscription's new uploads. Callers at the same time share one read: at start Home and the TV's
+     * subscription row (or a phone's bell) each read all of them side by side, twice 500 feeds on a TV stick that ran
+     * out of memory (#626). A forced read doesn't take up one that may use older feeds.
+     */
+    suspend fun all(force: Boolean = false): List<Video> {
+        val r = lock.withLock {
+            val subs = store.lib.value.subs
+            val mine = run
+            reading?.takeIf { it.job.isActive && it.run == mine && (it.force || !force) && it.cids == subs.keys }
+                ?: Reading(mine, subs.keys, force, scope.async { read(subs, force, mine) }).also { n ->
+                    reading = n
+                    // its answer, thousands of videos, isn't kept here once everyone has it
+                    n.job.invokeOnCompletion { scope.launch { lock.withLock { if (reading === n) reading = null } } }
+                }
+        }
+        return r.job.await()
+    }
+
+    private suspend fun read(subs: Map<String, Sub>, force: Boolean, mine: Int): List<Video> {
+        val first = updated == 0L
+        val gate = Semaphore(if (weak) 3 else 8)
         val lists = coroutineScope {
             subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900) } } }.awaitAll()
         }
-        lives(subs.keys.toList(), gate)
+        // a weak device asks them from its second read on, through the same gate of 3
+        if (!weak || !first) lives(subs.keys.toList(), gate)
         if (run == mine) updated = now()
         Lengths.feedRead()
-        withLive(lists.flatten().sortedByDescending { it.publishedAt }, subs.keys).map { v ->
+        return withLive(lists.flatten().sortedByDescending { it.publishedAt }, subs.keys).map { v ->
             // the feed has no avatar; the subscription remembers one
             if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
         }
@@ -386,7 +428,7 @@ class Feed(private val store: Store) {
         val t = now()
         liveTried[cid] = t
         val lang = InnerTube.hl
-        val page = try { YouTube.channel(cid, YouTube.Tab.LIVE) } catch (e: Exception) { return }
+        val page = try { readLiveTab(cid) } catch (e: Exception) { return }
         val vs = page.items.items.filterIsInstance<Video>()
         Lengths.learn(vs)   // the streams that ended
         val old = live[cid]?.seen.orEmpty()
