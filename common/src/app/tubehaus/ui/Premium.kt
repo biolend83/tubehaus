@@ -298,7 +298,7 @@ private suspend fun smartWanted(app: AppState): List<Video> {
 /**
  * One round of smart downloads: starts what is wanted and isn't on the device yet, and takes away
  * what it brought earlier that isn't wanted any more (watched, or no longer new). Your own downloads
- * are never touched: only the ones it started itself are in [smartIds]. Mobile data is left alone.
+ * are never touched: only the ones it started itself are in [smartIds].
  */
 /** why the last round brought nothing, shown under "0 ready" (empty: nothing to say) */
 val smartStatus = mutableStateOf("")
@@ -306,8 +306,7 @@ val smartStatus = mutableStateOf("")
 suspend fun smartPass(app: AppState, force: Boolean = false) {
     val s = app.store.settings.value
     if (!s.smartDownloads || !app.platform.canDownload) return
-    // "Download now" goes ahead on any connection and without the charger
-    if (!force && app.platform.metered()) { smartStatus.value = tr("Waiting for Wi-Fi that isn't metered (this network counts as mobile data)"); return }
+    // "Download now" goes ahead without the charger
     if (!force && s.smartCharging && !app.platform.charging()) { smartStatus.value = tr("Waiting for the charger"); return }
     val person = app.store.people.value.current
     val want = smartWanted(app)
@@ -367,7 +366,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.Downloading.outline, null, Modifier.size(22.dp)) }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(tr("Smart downloads"), style = MaterialTheme.typography.titleMedium)
-                Text(tr("Keeps Watch later and new videos from your subscriptions ready to watch without internet. Not on mobile data."),
+                Text(tr("Keeps Watch later and new videos from your subscriptions ready to watch without internet."),
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
             Switch(s.smartDownloads, { on ->
@@ -424,7 +423,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (coming > 0) tr("{n} downloading").replace("{n}", "$coming") else why,
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                TextButton({ smartStatus.value = ""; app.app.launchSmart(force = true) }) { Text(tr("Download now")) }
+                TextButton({ smartStatus.value = ""; app.launchSmart(force = true) }) { Text(tr("Download now")) }
             }
             Text(tr("{n} ready").replace("{n}", "$ready") + " · " + tr("Up to {h}p").replace("{h}", "${s.smartHeight}"),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))

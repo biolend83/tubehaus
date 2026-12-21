@@ -113,8 +113,6 @@ interface Platform {
     fun setMediaVolume(v: Float) {}
     /** a mouse pointer that shows nothing, hidden while a video plays (none on touch screens) */
     val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
-    /** true on a metered connection (mobile data): the lower quality cap applies */
-    fun metered(): Boolean = false
     /** plugged in (or a device with no battery): smart downloads can wait for it */
     fun charging(): Boolean = true
     /** the device language, e.g. "ko" */

@@ -20,8 +20,8 @@ import kotlinx.coroutines.delay
 /*
  * Save new videos by themselves: on a channel's page, "Save new videos" downloads each video the
  * channel puts out from then on (not the older ones), in the download quality from Settings, so they
- * are there to watch offline. Checked when the app opens and every half hour while it is open; never
- * on mobile data, and at most three a channel at a time.
+ * are there to watch offline. Checked when the app opens and every half hour while it is open, and
+ * at most three a channel at a time.
  */
 
 /** turns it on or off for a channel; on: only videos from now on */
@@ -46,7 +46,6 @@ fun AutoSaveRunner(app: AppState) {
 }
 
 private suspend fun autoSaveOnce(app: AppState) {
-    if (app.platform.metered()) return
     val s = app.store.settings.value
     for ((cid, since) in s.autoSave) {
         val fresh = runCatching { app.feed.channel(cid, 1800) }.getOrNull() ?: continue

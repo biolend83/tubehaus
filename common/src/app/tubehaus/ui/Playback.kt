@@ -358,7 +358,7 @@ class Playback(private val app: AppState) {
                 if (s.positionMs > watchedMs) watchedMs = s.positionMs
                 if (!prefetched && s.durationMs > 0 && s.positionMs > s.durationMs - 20_000 && !store.settings.value.calm) {
                     prefetched = true
-                    next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.streamScope, n.id) }
+                    next?.let { n -> Streams.prefetch(app.streamScope, n.id) }
                 }
                 sponsorCheck(s)
                 // the audio language picked before (#355), once per video, when this one has it

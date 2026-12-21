@@ -373,8 +373,6 @@ class AndroidPlatform(private val app: Application) : Platform {
         return false
     }
 
-    override fun metered(): Boolean =
-        (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
     override fun charging(): Boolean =
         (app.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager).isCharging
 }

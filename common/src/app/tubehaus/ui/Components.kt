@@ -266,7 +266,7 @@ fun SectionLabel(t: String, modifier: Modifier = Modifier) {
 /**
  * Starts fetching a video's streams the moment a finger rests on its card,
  * so the player has them by the time the tap ends. A touch that turns into a scroll asks nothing:
- * the finger has to stay put for a moment first. Not on a metered connection.
+ * the finger has to stay put for a moment first.
  */
 @Composable
 fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
@@ -282,7 +282,7 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
                 }
                 @Suppress("UNREACHABLE_CODE") false
             } ?: true
-            if (still && !app.platform.metered()) { Streams.prefetch(app.streamScope, v.id); Infos.prefetch(app.streamScope, v.id) }
+            if (still) { Streams.prefetch(app.streamScope, v.id); Infos.prefetch(app.streamScope, v.id) }
         }
     }
 }
