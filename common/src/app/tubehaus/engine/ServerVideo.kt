@@ -220,6 +220,10 @@ object ServerVideo {
         val hls = d.at("hlsUrl").str?.let { local(b, it) }
         val formats = d.at("adaptiveFormats").arr.mapNotNull { format(b, it) }.filter { !it.drc }
         if (formats.isEmpty() && hls == null) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
+        // an ended live stream YouTube hasn't finished processing: its formats are live segments without an index,
+        // which the DASH manifest drops, and the server has no playlist for it; this device plays its HLS (#454)
+        if (d.at("isPostLiveDvr").bool && hls == null && formats.none { it.indexRange != null })
+            throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         val expire = formats.firstNotNullOfOrNull { Regex("[?&]expire=(\\d+)").find(it.url)?.groupValues?.get(1)?.toLongOrNull() }
         return Stream(
             id = id,

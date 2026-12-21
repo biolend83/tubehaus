@@ -91,13 +91,17 @@ internal object Play {
             if (e.kind != YtError.Kind.LOGIN || !ServerVideo.on) throw e
             try { liveOr(id, ServerVideo.stream(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
         }
-        return try {
-            liveOr(id, ServerVideo.stream(id))
-        } catch (e: YtError) {
-            // the server is down or YouTube refused it: this device may still get through,
-            // and when it can't either, the server's reason is the one worth showing
-            try { liveOr(id, device(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
-        }
+        return serverFirst({ liveOr(id, ServerVideo.stream(id)) }, { liveOr(id, device(id)) })
+    }
+
+    /**
+     * [server]'s streams, else [device]'s: the server is down, YouTube refused it or it has nothing that plays,
+     * and this device may still get through; when it can't either, the server's reason is the one worth showing
+     */
+    internal suspend fun serverFirst(server: suspend () -> Stream, device: suspend () -> Stream): Stream = try {
+        server()
+    } catch (e: YtError) {
+        try { device() } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
     }
 
     @Volatile private var warming = false
