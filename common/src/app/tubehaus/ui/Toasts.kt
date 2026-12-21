@@ -2,7 +2,6 @@ package app.tubehaus.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,16 +45,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.AccessibilityManager
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * The app's short messages, drawn by us rather than Material's bar: a dark pill that springs up from the
  * bottom with an icon that says what kind of message it is, and, with an Undo, a ring round the button that
- * runs down for the time left. A swipe sideways puts it away early.
+ * runs down for the time left. It goes on its own after Material's times (toastMillis), a swipe sideways
+ * puts it away early.
  */
 @Composable
 fun ToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
@@ -63,6 +67,13 @@ fun ToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     var last by remember { mutableStateOf(data) }
     if (data != null) last = data
     val shown = data != null
+    val a11y = LocalAccessibilityManager.current
+    // Material's SnackbarHost counts this down; drawing the pill ourselves, we have to (#648, #649)
+    LaunchedEffect(data) {
+        val ms = data?.let { toastMillis(it.visuals.duration, it.visuals.actionLabel != null, a11y) } ?: return@LaunchedEffect
+        delay(ms)
+        data.dismiss()
+    }
     AnimatedVisibility(shown, modifier.fillMaxWidth(),
         enter = slideInVertically(spring(0.75f, Spring.StiffnessMediumLow)) { it * 2 } + fadeIn(tween(Motion.SHORT)) +
             scaleIn(spring(0.7f, Spring.StiffnessMediumLow), initialScale = 0.9f),
@@ -74,10 +85,17 @@ fun ToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
         val c = MaterialTheme.colorScheme
         val drag = remember(d) { Animatable(0f) }
         val scope = rememberCoroutineScope()
-        // the time an Undo stays, as Material's long bar (10 s), shown as a ring running down round the button
+        // the time an Undo stays, the same the pill is put away after, shown as a ring running down round the button;
+        // counted in frame time, which the animation speed setting doesn't stretch, so it empties as the pill goes
         val left = remember(d) { Animatable(1f) }
         LaunchedEffect(d) {
-            if (action != null && d.visuals.duration == SnackbarDuration.Long) left.animateTo(0f, tween(10_000, easing = LinearEasing))
+            val ms = toastMillis(d.visuals.duration, action != null, a11y)
+            if (action == null || d.visuals.duration != SnackbarDuration.Long || ms == null) return@LaunchedEffect
+            val start = withFrameMillis { it }
+            do {
+                val p = (withFrameMillis { it } - start) / ms.toFloat()
+                left.snapTo((1f - p).coerceAtLeast(0f))
+            } while (p < 1f)
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.BottomCenter) {
             Row(
@@ -127,6 +145,19 @@ fun ToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * how long a message stays, as Material's bar: 4 s, 10 s, or till it is put away (null). With accessibility
+ * settings that ask for more time to read or act, Android stretches it, as it does for Material's bar.
+ */
+internal fun toastMillis(duration: SnackbarDuration, hasAction: Boolean, a11y: AccessibilityManager?): Long? {
+    val ms = when (duration) {
+        SnackbarDuration.Short -> 4_000L
+        SnackbarDuration.Long -> 10_000L
+        SnackbarDuration.Indefinite -> return null
+    }
+    return a11y?.calculateRecommendedTimeoutMillis(ms, containsIcons = true, containsText = true, containsControls = hasAction) ?: ms
 }
 
 /** an icon for a message, from its words (in English or the app's language) */
