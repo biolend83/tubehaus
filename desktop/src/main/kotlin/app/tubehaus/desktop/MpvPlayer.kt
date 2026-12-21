@@ -36,7 +36,6 @@ import com.sun.jna.ptr.PointerByReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -62,9 +61,6 @@ private const val MAX_UNSTICK = 3
 
 /** how far from where it was last opened again (played on, or a jump) a later stop gets its tries afresh */
 private const val UNSTICK_AFRESH_S = 60.0
-
-/** a stream cut off part-way with a playback method picked: that client's fresh addresses are refused too (#651) */
-internal const val CUT_OFF = "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on."
 
 /** how long it may play on with one of its two streams ended early (no sound, or a still picture) before it is opened again */
 private const val TRACK_GONE_MS = 5_000L
@@ -99,7 +95,27 @@ class MpvPlayer : VideoPlayer {
         stream?.let { s -> (s.video + s.audio).firstOrNull { it.url == opened }?.let { fresh.address(s.id, it, refused) } }
     }
     /** and when YouTube cut a stream of its video off part-way, where no fresh address helps (#651) */
-    private val onCut: (String) -> Unit = { opened -> cutOff(opened) }
+    private val cuts = CutOffs(this, object : CutOffs.Player {
+        override val stream get() = this@MpvPlayer.stream
+        // the app's kept answer (Streams lives on the UI thread)
+        override fun forget(id: String) = SwingUtilities.invokeLater { Streams.forget(id) }
+        override fun fail() {
+            if (st.value.error == CUT_OFF) return
+            System.err.println("mpv: ${this@MpvPlayer.stream?.id} cut off, with the method ${YouTube.force} picked")
+            again = null
+            set("pause", "yes")
+            st.update { it.copy(error = CUT_OFF, buffering = false) }
+        }
+        override fun openAnew(got: Stream) {
+            this@MpvPlayer.stream = got
+            unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
+            open(st.value.positionMs, paused = pausedNow())
+        }
+        override fun openAgain(s: Stream) {
+            if (!reopen(s, st.value.positionMs / 1000.0, "cut off")) st.update { it.copy(error = "Playback failed", buffering = false) }
+        }
+    })
+    private val onCut: (String) -> Unit = { opened -> cuts.cut(opened) }
     init { LocalProxy.addRenewer(renewer); LocalProxy.addCutOff(onCut) }
 
     private var pinned = 0
@@ -477,7 +493,8 @@ class MpvPlayer : VideoPlayer {
 
     /** opens [s] again at [pos], [why] it needs it; false when the tries are used up */
     @Synchronized private fun reopen(s: Stream, pos: Double, why: String): Boolean {
-        if (stream !== s || again != null || replacing === s) return true
+        // being asked for anew (a cut-off): that opens it, or this does once the ask fails
+        if (stream !== s || again != null || cuts.replaces(s)) return true
         if (unstuck > 0 && kotlin.math.abs(pos - unstuckAt) > UNSTICK_AFRESH_S) unstuck = 0
         if (unstuck >= MAX_UNSTICK) return false
         unstuck++
@@ -490,52 +507,6 @@ class MpvPlayer : VideoPlayer {
             synchronized(this@MpvPlayer) { if (again === a) open(a.atMs, paused = pausedNow()) }
         }
         return true
-    }
-
-    /** the video asked for anew after a cut-off (once a load: cut again, it is opened again as any stream that broke
-     *  off), and the stream that is being replaced meanwhile */
-    private var cutFor: String? = null
-    private var replacing: Stream? = null
-
-    /**
-     * YouTube cut off the stream opened at [opened] part-way (LocalProxy, Play.cut). Opened again it is refused again:
-     * it was reopened 3 times, a black picture under the sound that went on. As on Android, the video is asked for
-     * anew, now the SABR way, and opened where it is; with a method picked that is the same client, so it says so.
-     */
-    @Synchronized private fun cutOff(opened: String) {
-        val s = stream ?: return
-        if (replacing === s || (s.video + s.audio).none { it.url == opened }) return
-        when (afterCut(YouTube.force, askedAgain = cutFor == s.id)) {
-            AfterCut.NOTHING -> {}
-            AfterCut.FAIL -> if (st.value.error != CUT_OFF) {
-                System.err.println("mpv: ${s.id} cut off, with the method ${YouTube.force} picked")
-                again = null
-                set("pause", "yes")
-                st.update { it.copy(error = CUT_OFF, buffering = false) }
-            }
-            AfterCut.ASK_AGAIN -> {
-                cutFor = s.id
-                replacing = s
-                System.err.println("mpv: ${s.id} cut off, asking YouTube for it anew")
-                // the app's kept answer is the cut one (Streams lives on the UI thread)
-                SwingUtilities.invokeLater { Streams.forget(s.id) }
-                thread(isDaemon = true, name = "mpv-cut") {
-                    val got = try { runBlocking { YouTube.stream(s.id) } } catch (e: Exception) {
-                        System.err.println("mpv: ${s.id} could not be asked for anew: ${e.message}"); null
-                    }
-                    synchronized(this@MpvPlayer) {
-                        if (stream !== s) return@synchronized
-                        replacing = null
-                        // none: as any stream that broke off, it is opened again where it was
-                        if (got == null) return@synchronized
-                        stream = got
-                        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
-                        System.err.println("mpv: ${s.id} opened anew the ${got.client} way")
-                        open(st.value.positionMs, paused = pausedNow())
-                    }
-                }
-            }
-        }
     }
 
     /** mpv is paused (by the user or a load that asked for it; waiting for data isn't a pause) */
@@ -744,7 +715,7 @@ class MpvPlayer : VideoPlayer {
     @Synchronized override fun load(s: Stream, o: PlayOptions) {
         // a new video: the stuck-video watch starts over
         unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
-        cutFor = null; replacing = null; notDrawn.set(0)
+        cuts.reset(); notDrawn.set(0)
         if (stream?.id != s.id) audioLang = null
         stream = s
         opts = o
@@ -1002,15 +973,4 @@ internal fun drawCap(video: List<Format>, w: Int, h: Int): Int {
     val drawn = if (top == null) h else minOf(h.toLong(), w.toLong() * top.height / top.width).toInt()
     // a pixel or two short of the exact shape fills it too (YouTube rounds each height its own way)
     return video.map { it.height }.filter { it >= drawn - drawn / 32 }.minOrNull() ?: Int.MAX_VALUE
-}
-
-/** what the player does when YouTube cut a stream of its video off part-way (#651) */
-internal enum class AfterCut { NOTHING, ASK_AGAIN, FAIL }
-
-internal fun afterCut(force: String, askedAgain: Boolean): AfterCut = when {
-    // a picked method's client is refused again, fresh addresses or not, and SABR comes only without one (Play.stream)
-    force != "" -> AfterCut.FAIL
-    // asked anew once already for this load: opened again as any stream that broke off
-    askedAgain -> AfterCut.NOTHING
-    else -> AfterCut.ASK_AGAIN
 }
