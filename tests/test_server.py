@@ -973,6 +973,69 @@ class Library(unittest.TestCase):
         ts.ytlib_post("/api/p/yt/block", {"id": cid, "on": False})
         self.assertEqual(ts.ytlib_get()["blocked"], {})
 
+    def test_videos_not_interested_are_kept_for_every_device(self):
+        # #622: an old library without the list reads as an empty one
+        ts.jsave(ts.YTLIB, {"subs": {}})
+        self.assertEqual(ts.ytlib_get()["hidden"], [])
+        for bad in ({"id": "nope"}, {"id": "../../etc/pa"}, {"id": "ääääääääääá"}, {}):
+            self.assertEqual(ts.ytlib_post("/api/p/yt/hide", bad), (400, {"error": "bad video"}))
+        self.assertEqual(ts.ytlib_post("/api/p/yt/hide", {"id": "aaaaaaaaaaa"}), (200, {"ok": True, "hidden": 1}))
+        ts.ytlib_post("/api/p/yt/hide", {"id": "bbbbbbbbbbb", "on": True})
+        ts.ytlib_post("/api/p/yt/hide", {"id": "aaaaaaaaaaa", "on": True})          # there already: stays where it is
+        self.assertEqual(ts.ytlib_get()["hidden"], ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+        self.assertEqual(ts.ytlib_post("/api/p/yt/hide", {"id": "aaaaaaaaaaa", "on": False})[1]["hidden"], 1)
+        self.assertEqual(ts.ytlib_get()["hidden"], ["bbbbbbbbbbb"])
+        # many at once: the bad ones are left out
+        code, r = ts.ytlib_post("/api/p/yt/hide", {"ids": ["ccccccccccc", "bad", 5, "ddddddddddd", "ccccccccccc"], "on": True})
+        self.assertEqual((code, r["hidden"]), (200, 3))
+        self.assertEqual(ts.ytlib_get()["hidden"], ["bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"])
+        ts.ytlib_post("/api/p/yt/hide", {"ids": ["bbbbbbbbbbb", "ddddddddddd"], "on": False})
+        self.assertEqual(ts.ytlib_get()["hidden"], ["ccccccccccc"])
+        # full: the oldest go
+        many = ["v%010d" % i for i in range(ts.HIDDEN_MAX)]
+        self.assertEqual(ts.ytlib_post("/api/p/yt/hide", {"ids": many})[1]["hidden"], ts.HIDDEN_MAX)
+        self.assertEqual(ts.ytlib_get()["hidden"][0], "v0000000000")              # ccccccccccc went
+        ts.ytlib_post("/api/p/yt/hide", {"id": "eeeeeeeeeee"})
+        hidden = ts.ytlib_get()["hidden"]
+        self.assertEqual((len(hidden), hidden[0], hidden[-1]), (ts.HIDDEN_MAX, "v0000000001", "eeeeeeeeeee"))
+        # in the backup, and back in with an import (both lists, still at most 5,000)
+        ts.jsave(ts.YTLIB, {"hidden": ["fffffffffff"]})
+        backup = json.loads(ts.ytlib_export("tubehaus")[2])
+        self.assertEqual(backup["hidden"], ["fffffffffff"])
+        backup.update(hidden=["ggggggggggg", "fffffffffff", "bad"], likes=[{"id": "lllllllllll", "title": "L"}])
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+        self.assertEqual(ts.ytlib_get()["hidden"], ["ggggggggggg", "fffffffffff"])
+        # too many together, one in both: it is the library's, so the cap drops the backup's oldest and not it
+        mine = ["fffffffffff", "zzzzzzzzzzz"]
+        ts.jsave(ts.YTLIB, {"hidden": mine})
+        theirs = ["fffffffffff"] + ["b%010d" % i for i in range(ts.HIDDEN_MAX - 1)]
+        self.assertEqual(ts.ytlib_import({"text": json.dumps({"format": "tubehaus-backup", "hidden": theirs})})[0], 200)
+        hidden = ts.ytlib_get()["hidden"]
+        self.assertEqual((len(hidden), hidden[-2:]), (ts.HIDDEN_MAX, mine))
+        self.assertNotIn("b0000000000", hidden)
+        # a backup with nothing else is taken in too, by the server and by a browser keeping its own library
+        ts.jsave(ts.YTLIB, {"hidden": mine})
+        backup = {"format": "tubehaus-backup", "hidden": ["iiiiiiiiiii", "bad"]}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+        self.assertEqual(ts.ytlib_get()["hidden"], ["iiiiiiiiiii"] + mine)
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup), "dry": True})[1]["hidden"], ["iiiiiiiiiii"])
+        # a public visitor's backup, made from what their browser sent (only video ids)
+        backup = json.loads(ts.ytlib_export("tubehaus", {"hidden": ["hhhhhhhhhhh", "../x", 5]})[2])
+        self.assertEqual(backup["hidden"], ["hhhhhhhhhhh"])
+        self.assertEqual(json.loads(ts.ytlib_export("tubehaus", {"hidden": "hhhhhhhhhhh"})[2])["hidden"], [])
+
+    def test_hide_is_closed_where_block_is(self):
+        saved = (ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, getattr(ts._req, "user", None))
+        try:
+            for mode in ((True, False, False, None), (False, True, True, None)):        # public visitor, guest
+                ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, ts._req.user = mode
+                self.assertTrue(ts.public_blocked("POST", "/api/p/yt/block"))
+                self.assertTrue(ts.public_blocked("POST", "/api/p/yt/hide"))
+            ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, ts._req.user = False, False, False, None
+            self.assertFalse(ts.public_blocked("POST", "/api/p/yt/hide"))
+        finally:
+            ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, ts._req.user = saved
+
     def test_app_playlists_keep_their_id_and_reorder(self):
         pid = "HP" + "1" * 16
         code, r = ts.ytlib_post("/api/p/yt/pl/new", {"title": "Mix", "id": pid, "video": {"id": "aaaaaaaaaaa"}})
@@ -1738,13 +1801,14 @@ class ShortsLibrary(unittest.TestCase):
     """Shorts come from the library of whoever asks: guests and public visitors never get the shared one
     (the first account took it over, the file stays), blocked channels and disliked Shorts never come."""
     SUB, BAD = "UC" + "s" * 22, "UC" + "x" * 22
-    LIB = {"subs": {SUB: {"name": "Sub"}}, "dislikes": ["dislikedxx1"], "blocked": {BAD: "Bad"}}
+    LIB = {"subs": {SUB: {"name": "Sub"}}, "dislikes": ["dislikedxx1"], "blocked": {BAD: "Bad"}, "hidden": ["notinterest"]}
 
     def setUp(self):
         self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts._sh_search, ts._sh_after)
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
         pop = [{"videoId": v, "authorId": c, "lengthSeconds": 20, "title": ""} for v, c in
-               (("badchan0001", self.BAD), ("dislikedxx1", "UC" + "p" * 22), ("popular0001", "UC" + "q" * 22))]
+               (("badchan0001", self.BAD), ("dislikedxx1", "UC" + "p" * 22), ("popular0001", "UC" + "q" * 22),
+                ("notinterest", "UC" + "r" * 22))]
         ts._sh_search = lambda q, region, src, tag=None: [ts._sh_item(v, src) for v in pop]   # no network here
         ts._sh_after = lambda seed: []
         ts.sh_cand.clear()
@@ -1767,9 +1831,9 @@ class ShortsLibrary(unittest.TestCase):
 
     def test_guests_and_public_visitors_never_get_the_shared_library(self):
         ts.ACCOUNTS, ts.GUESTS = True, True
-        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001"})
+        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001", "notinterest"})
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE = False, False, True
-        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001"})
+        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001", "notinterest"})
 
     def test_blocked_channels_and_disliked_shorts_are_left_out(self):
         self.assertEqual(self.ids(), {"subshort001", "popular0001"})
@@ -1807,13 +1871,13 @@ class HomeRank(unittest.TestCase):
     def test_what_never_comes(self):
         hist = [{"id": "hist%07d" % i} for i in range(7)]
         lib = {"subs": {self.SUB: {}}, "blocked": {self.BLOCK: "Blocked"}, "dislikes": ["disliked001"],
-               "pos": {"watched0001": [570, 600, 0], "halfway0001": [300, 600, 0], "bad": "x", "zero0000001": [5, 0, 0]},
+               "hidden": ["notinterest"], "pos": {"watched0001": [570, 600, 0], "halfway0001": [300, 600, 0], "bad": "x", "zero0000001": [5, 0, 0]},
                "hist": hist}
         libv = ts._home_view(lib)
         self.assertEqual(libv["recent"], ["hist0000000", "hist0000001"])
         self.assertEqual(libv["started"], {"halfway0001"})
         pool = [self.item(v, self.LIKED, "rel") for v in
-                ("disliked001", "watched0001", "halfway0001") + tuple(h["id"] for h in hist)]
+                ("disliked001", "notinterest", "watched0001", "halfway0001") + tuple(h["id"] for h in hist)]
         pool.append(self.item("blocked0001", self.BLOCK, "rel"))
         self.assertEqual(set(self.ids(self.rank([pool], libv=libv))), {"halfway0001", "hist0000006"})
         # Shorts never; streams and premieres only from subscriptions
@@ -2297,6 +2361,23 @@ class RecHttp(unittest.TestCase):
         self.assertEqual(self.http("POST", "/api/p/yt/rec/merge", {"ch": {"nope": 1}}), (400, {"error": "bad ch"}))
         self.assertEqual(self.http("GET", "/api/p/yt/rec")[1]["learned"], {"channels": 1, "keywords": 1})
         self.assertEqual(self.posted, [])
+
+    def test_hide(self):
+        # #622: "Not interested" reaches the library (no route before it ends in /hide), "on" left out adds
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"id": "aaaaaaaaaaa"}), (200, {"ok": True, "hidden": 1}))
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"ids": "aaaaaaaaaaa", "on": False}), (200, {"ok": True, "hidden": 1}))
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"id": "nope"}), (400, {"error": "bad video"}))
+        self.assertEqual(self.http("GET", "/api/p/yt/lib")[1]["hidden"], ["aaaaaaaaaaa"])
+        self.assertEqual(self.posted, ["/api/p/yt/hide"] * 3)
+        # a batch longer than the list keeps its first 5,000
+        many = ["v%010d" % i for i in range(ts.HIDDEN_MAX + 10)]
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"ids": many})[1]["hidden"], ts.HIDDEN_MAX)
+        self.assertNotIn("v0000005000", self.http("GET", "/api/p/yt/lib")[1]["hidden"])
+        # a guest is asked to sign in, as for /block
+        ts.ACCOUNTS, ts.GUESTS = True, True
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"id": "bbbbbbbbbbb"})[0], 401)
+        self.assertEqual(self.http("POST", "/api/p/yt/block", {"id": self.CAT})[0], 401)
+        self.assertEqual(len(self.posted), 4)
 
 
 class RecMerge(unittest.TestCase):

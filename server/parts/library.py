@@ -64,7 +64,7 @@ def _lib_owners():
 
 def _yt_load(u=_ME):
     d = jload(_ytlib_file(u), {})
-    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", []), ("blocked", {})):
+    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", []), ("blocked", {}), ("hidden", [])):
         d.setdefault(k, v)
     return d
 
@@ -189,12 +189,30 @@ def music_state_post(d, b):
     return True
 
 
+HIDDEN_MAX = 5000      # videos marked "Not interested" a library keeps; past it the oldest go (#622)
+HIDE_ID = re.compile(r"[A-Za-z0-9_-]{11}")      # a YouTube video id, ASCII only
+
+
+def _hide(have, ids, on=True):
+    """The hidden videos, oldest first, with [ids] added at the end (those there already stay where they are) or taken out"""
+    have = [x for x in have if isinstance(x, str)] if isinstance(have, list) else []
+    if not on:
+        drop = set(ids)
+        return [x for x in have if x not in drop]
+    return list(dict.fromkeys(have + ids))[-HIDDEN_MAX:]
+
+
+def _hidden_ids(v):
+    """The video ids of a hidden list from outside (a backup, a public visitor's browser), anything else left out"""
+    return [x for x in v if isinstance(x, str) and HIDE_ID.fullmatch(x)] if isinstance(v, list) else []
+
+
 def ytlib_get():
     with yt_lock:
         d = _yt_load()
     out = {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"],
-           "blocked": d["blocked"]}
+           "blocked": d["blocked"], "hidden": d["hidden"]}
     if own_lib():          # the recommendation switches of this library (shorts_rec)
         with sh_lock:
             s = _sh_load()
@@ -327,6 +345,16 @@ def ytlib_post(path, b):
             else:
                 d["blocked"].pop(cid, None)
             res["blocked"] = d["blocked"]
+        elif path.endswith("/yt/hide"):             # videos marked "Not interested", hidden on every device (#622)
+            if "ids" in b:
+                ids = b["ids"] if isinstance(b["ids"], list) else []
+                ids = [x for x in ids[:HIDDEN_MAX] if isinstance(x, str) and HIDE_ID.fullmatch(x)]
+            else:
+                ids = [str(b.get("id") or "")]
+                if not HIDE_ID.fullmatch(ids[0]):
+                    return 400, {"error": "bad video"}
+            d["hidden"] = _hide(d["hidden"], ids, b.get("on", True))
+            res["hidden"] = len(d["hidden"])      # only the count: the list can be 5,000 long
         elif path.endswith("/yt/pos/del"):          # resume points only (Home's "Resume playback"): the history stays
             if b.get("all"):
                 d["pos"] = {}

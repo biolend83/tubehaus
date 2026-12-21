@@ -30,10 +30,48 @@ function syncBlocked(server) {
   local.set("blockedCh", state.blockedCh);
   local.set("blockedUp", true);
 }
+function keepHidden(ids) {
+  state.hidden = new Set([...ids].slice(-5e3));
+  local.set("hidden", [...state.hidden]);
+}
+let hideQueue = Promise.resolve();
+function postHidden(body) {
+  hideQueue = hideQueue.then(() => lib("hide", { method: "POST", body, quiet: true })).then(() => {
+    if (body.on === false) dropCache("/yt/home");
+    return true;
+  }, () => false);
+  return hideQueue;
+}
+async function hideVideos(ids, on = true) {
+  ids = ids.filter(Boolean);
+  if (!ids.length) return true;
+  const now = new Set(state.hidden);
+  for (const id of ids) if (on) now.add(id);
+  else now.delete(id);
+  keepHidden(now);
+  if (!state.lib.hidden) return true;
+  const sent = [];
+  if (ids.length === 1) sent.push(postHidden({ id: ids[0], on }));
+  else for (let i = 0; i < ids.length; i += 5e3) sent.push(postHidden({ ids: ids.slice(i, i + 5e3), on }));
+  return (await Promise.all(sent)).every(Boolean);
+}
+function hideImported(ids) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  keepHidden([...ids.filter((id) => typeof id === "string" && !state.hidden.has(id)), ...state.hidden]);
+}
+function syncHidden(server) {
+  if (!Array.isArray(server)) return;
+  const have = new Set(server);
+  const up = local.get("hiddenUp", false) ? [] : [...state.hidden].filter((id) => !have.has(id)).slice(-5e3);
+  if (up.length) postHidden({ ids: up, on: true }).then((ok) => ok && local.set("hiddenUp", true));
+  else local.set("hiddenUp", true);
+  keepHidden([...server, ...up]);
+}
 function loadLib() {
   state.libReady = lib("lib").then((d) => {
     if (d) state.lib = { groups: [], ...d };
     syncBlocked(d && d.blocked);
+    syncHidden(d && d.hidden);
     renderGuideSubs();
     return state.lib;
   }).catch(() => state.lib);
@@ -522,12 +560,10 @@ function videoMenu(anchor, v, ctx = {}) {
     if (a === "cast") import("./cast.js").then((m) => m.castTo(v, anchor));
     if (a === "chan") navigate(`/channel/${v.authorId}`);
     if (a === "hide") {
-      state.hidden.add(v.id);
-      local.set("hidden", [...state.hidden].slice(-2e3));
+      hideVideos([v.id]);
       (_a2 = anchor.closest(".card")) == null ? void 0 : _a2.remove();
       toast($t("동영상이 삭제됨"), $t("실행취소"), () => {
-        state.hidden.delete(v.id);
-        local.set("hidden", [...state.hidden]);
+        hideVideos([v.id], false);
         render();
       });
     }
@@ -1116,6 +1152,8 @@ export {
   fillProgress,
   getPos,
   hasPos,
+  hideImported,
+  hideVideos,
   inList,
   infinite,
   initCardHover,

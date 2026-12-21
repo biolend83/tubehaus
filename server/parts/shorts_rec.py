@@ -437,7 +437,7 @@ def shorts_next(qs):
             lib = _yt_load()
     else:   # guests and public visitors: nothing of the server's library, theirs is in the browser
         d, lib = {"ch": {}, "kw": {}, "seen": {}, "names": {}}, {}
-    subs, skip = list(lib.get("subs", ())), skip + lib.get("dislikes", [])
+    subs, skip = list(lib.get("subs", ())), skip + lib.get("dislikes", []) + lib.get("hidden", [])   # "Not interested": #622
     # seq=1: the Shorts player, which only needs ids (YouTube's next Shorts come without titles, so not
     # on Home's shelf); seed: the Short it was opened on
     seeds = [qs.get("seed", "")] if qs.get("seq") == "1" else []
