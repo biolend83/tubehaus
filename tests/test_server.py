@@ -1003,21 +1003,26 @@ class Library(unittest.TestCase):
         backup = json.loads(ts.ytlib_export("tubehaus")[2])
         self.assertEqual(backup["hidden"], ["fffffffffff"])
         backup.update(hidden=["ggggggggggg", "fffffffffff", "bad"], likes=[{"id": "lllllllllll", "title": "L"}])
-        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+        code, r = ts.ytlib_import({"text": json.dumps(backup)})
+        self.assertEqual((code, r["hidden"], r["likes"]), (200, 1, 1))         # the import says how many it added
         self.assertEqual(ts.ytlib_get()["hidden"], ["ggggggggggg", "fffffffffff"])
         # too many together, one in both: it is the library's, so the cap drops the backup's oldest and not it
         mine = ["fffffffffff", "zzzzzzzzzzz"]
         ts.jsave(ts.YTLIB, {"hidden": mine})
         theirs = ["fffffffffff"] + ["b%010d" % i for i in range(ts.HIDDEN_MAX - 1)]
-        self.assertEqual(ts.ytlib_import({"text": json.dumps({"format": "tubehaus-backup", "hidden": theirs})})[0], 200)
+        code, r = ts.ytlib_import({"text": json.dumps({"format": "tubehaus-backup", "hidden": theirs})})
+        self.assertEqual((code, r["hidden"]), (200, ts.HIDDEN_MAX - 2))       # only the new ones that fit count
         hidden = ts.ytlib_get()["hidden"]
         self.assertEqual((len(hidden), hidden[-2:]), (ts.HIDDEN_MAX, mine))
         self.assertNotIn("b0000000000", hidden)
         # a backup with nothing else is taken in too, by the server and by a browser keeping its own library
         ts.jsave(ts.YTLIB, {"hidden": mine})
         backup = {"format": "tubehaus-backup", "hidden": ["iiiiiiiiiii", "bad"]}
-        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[:2],
+                         (200, {"format": "tubehaus", "subs": 0, "hist": 0, "playlists": 0, "wl": 0, "likes": 0,
+                                "hidden": 1, "videos": 0}))       # not "0 everything"
         self.assertEqual(ts.ytlib_get()["hidden"], ["iiiiiiiiiii"] + mine)
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1]["hidden"], 0)      # there already
         self.assertEqual(ts.ytlib_import({"text": json.dumps(backup), "dry": True})[1]["hidden"], ["iiiiiiiiiii"])
         # a public visitor's backup, made from what their browser sent (only video ids)
         backup = json.loads(ts.ytlib_export("tubehaus", {"hidden": ["hhhhhhhhhhh", "../x", 5]})[2])

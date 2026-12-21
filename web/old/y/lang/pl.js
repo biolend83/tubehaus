@@ -597,6 +597,7 @@ var stdin_default = {
   "구독 목록 (RSS 리더용)": "Subskrypcje (dla czytników RSS)",
   "가져오는 중...": "Importowanie...",
   "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개": "Zaimportowano: subskrypcje: {0}, playlisty: {1}, wpisy historii: {2}, polubione filmy: {3}, „Do obejrzenia”: {4}",
+  "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개, '관심 없음' {5}개": "Zaimportowano: subskrypcje: {0}, playlisty: {1}, wpisy historii: {2}, polubione filmy: {3}, „Do obejrzenia”: {4}, „Nie interesuje mnie”: {5}",
   "구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일과 영상 링크를 한 줄에 하나씩 적은 .txt 파일을 가져올 수 있어요": "Możesz importować pliki z Google Takeout (CSV subskrypcji, historia oglądania), Invidious, NewPipe, FreeTube, OPML, kopie zapasowe TubeHaus oraz pliki .txt z jednym linkiem do filmu w każdym wierszu",
   "이 파일에서 가져올 것을 찾지 못했어요": "W tym pliku nie znaleziono niczego do zaimportowania",
   "파일이 너무 커요": "Ten plik jest za duży",

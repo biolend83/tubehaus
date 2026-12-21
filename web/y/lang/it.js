@@ -598,6 +598,7 @@ export default {
  "구독 목록 (RSS 리더용)": "Iscrizioni (per i lettori RSS)",
  "가져오는 중...": "Importazione...",
  "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개": "Importati: {0} iscrizioni, {1} playlist, {2} voci di cronologia, {3} video piaciuti, {4} in Guarda più tardi",
+ "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개, '관심 없음' {5}개": "Importati: {0} iscrizioni, {1} playlist, {2} voci di cronologia, {3} video piaciuti, {4} in Guarda più tardi, {5} 'Non mi interessa'",
  "구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일과 영상 링크를 한 줄에 하나씩 적은 .txt 파일을 가져올 수 있어요": "Puoi importare Google Takeout (CSV delle iscrizioni, cronologia visualizzazioni), Invidious, NewPipe, FreeTube, OPML, i backup di TubeHaus e file .txt con un link a un video per riga",
  "이 파일에서 가져올 것을 찾지 못했어요": "Non ho trovato niente da importare in questo file",
  "파일이 너무 커요": "Questo file è troppo grande",

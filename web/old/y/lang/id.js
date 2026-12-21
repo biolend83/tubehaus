@@ -597,6 +597,7 @@ var stdin_default = {
   "구독 목록 (RSS 리더용)": "Langganan (untuk pembaca RSS)",
   "가져오는 중...": "Mengimpor...",
   "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개": "Diimpor: {0} langganan, {1} playlist, {2} riwayat, {3} video yang disukai, {4} di Tonton nanti",
+  "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개, '관심 없음' {5}개": "Diimpor: {0} langganan, {1} playlist, {2} riwayat, {3} video yang disukai, {4} di Tonton nanti, {5} 'Tidak tertarik'",
   "구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일과 영상 링크를 한 줄에 하나씩 적은 .txt 파일을 가져올 수 있어요": "Anda bisa mengimpor file Google Takeout (CSV langganan, riwayat), Invidious, NewPipe, FreeTube, OPML, cadangan TubeHaus, dan file .txt berisi satu tautan video per baris",
   "이 파일에서 가져올 것을 찾지 못했어요": "Tidak ada yang bisa diimpor dari file ini",
   "파일이 너무 커요": "File ini terlalu besar",

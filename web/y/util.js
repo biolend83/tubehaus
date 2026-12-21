@@ -135,7 +135,7 @@ export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
 });
 export const local = {
   get(k, d) { try { const v = localStorage.getItem("yt." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); } catch { } },
+  set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); return true; } catch { return false; } },   // false: not stored (full)
 };
 
 // ---------------------------------------------------------------- server
@@ -154,6 +154,7 @@ export function toGate(back = location.href) {
 }
 const inflight = new Map();
 const cache = new Map();
+let dropped = 0;      // dropCache calls so far: an answer asked for before one isn't kept (#622)
 export async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false } = {}) {
   // YouTube answers in the interface language: asked in English (the server's default), it translates titles and
   // texts written in other languages into English. First in the query, so a trailing "?fast=1" stays the last part
@@ -167,6 +168,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
     if (c && Date.now() - c.t < ttl) return c.v;
     if (inflight.has(key)) return inflight.get(key);
   }
+  const asked = dropped;
   const p = (async () => {
     const r = await fetch(path, {
       method, signal, credentials: "same-origin",
@@ -177,7 +179,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
     let d = null;
     try { d = await r.json(); } catch { }
     if (!r.ok) throw new HttpError(r.status, d && d.error ? $tMsg(d.error) : $t("서버 오류 ") + r.status);
-    if (method === "GET" && ttl) {
+    if (method === "GET" && ttl && asked === dropped) {
       // kept answers expire, and at most 200 stay: every video the mouse rests on is fetched early
       // (a full video answer is large), so an open tab used to grow until the computer ran out of memory
       const now = Date.now();
@@ -192,7 +194,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
   })();
   if (method === "GET" && ttl) {
     inflight.set(key, p);
-    const done = () => inflight.delete(key);
+    const done = () => inflight.get(key) === p && inflight.delete(key);     // not a newer one asked after a dropCache
     p.then(done, done);   // (p.finally() would make a second promise nobody catches: an "Uncaught" error per failed request)
   }
   return p;
@@ -347,7 +349,12 @@ async function fillTitles(p) {
   } finally { titling = false; }
 }
 export const localLibrary = () => L.libAll();
-export const dropCache = (prefix) => { for (const k of cache.keys()) if (k.includes(prefix)) cache.delete(k); };
+// what changed on the server: kept answers go, and one still on its way neither goes in nor serves the next ask
+// (a Home asked while videos given back reached the server would leave them out for two more minutes, #622)
+export const dropCache = (prefix) => {
+  dropped++;
+  for (const m of [cache, inflight]) for (const k of m.keys()) if (k.includes(prefix)) m.delete(k);
+};
 
 // ---------------------------------------------------------------- video objects
 export function thumb(id, q = "hqdefault") {

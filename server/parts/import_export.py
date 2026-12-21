@@ -381,7 +381,7 @@ def ytlib_import(b):
     if not own_lib() or b.get("dry"):
         return 200, dict(p, dry=True)       # the browser merges it into its own library
     now = int(time.time())
-    n = {"format": p["format"], "subs": 0, "hist": 0, "playlists": 0, "wl": 0, "likes": 0, "videos": 0}
+    n = {"format": p["format"], "subs": 0, "hist": 0, "playlists": 0, "wl": 0, "likes": 0, "hidden": 0, "videos": 0}
     with yt_lock:
         d = _yt_load()
         for cid, s in p["subs"].items():
@@ -418,6 +418,7 @@ def ytlib_import(b):
         # library's, or the cap could drop it from where the backup had it
         mine = set(d["hidden"])
         d["hidden"] = _hide([x for x in p["hidden"] if x not in mine], d["hidden"])
+        n["hidden"] = sum(x not in mine for x in d["hidden"])      # the new ones that fit: a backup of only these says so
         for k, v in p["pos"].items():
             if k not in d["pos"] or d["pos"][k][2] < v[2]:
                 d["pos"][k] = v
