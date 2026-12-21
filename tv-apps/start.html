@@ -14,6 +14,7 @@
   input { width: 1000px; font: inherit; padding: 18px 24px; border-radius: 14px; border: 3px solid #3b4170; background: #151830; color: inherit; }
   button { font: inherit; padding: 16px 48px; border-radius: 40px; border: 3px solid transparent; background: #8c9eff; color: #0b0d16; }
   input:focus, button:focus { outline: none; border-color: #fff; }
+  button.alt { background: transparent; color: #c5cae9; border-color: #3b4170; font-size: 28px; }
   .err { color: #ff8a80; min-height: 1.4em; }
 </style>
 </head>
@@ -23,16 +24,20 @@
   <p id="msg">The address of your TubeHaus, as you open it in a browser</p>
   <input id="addr" type="url" placeholder="http://192.168.1.10:8796" autocomplete="off" spellcheck="false">
   <button id="go">Open</button>
+  <!-- no server of your own: the public one (#656) -->
+  <button id="pub" class="alt">No server? Use tube.haus</button>
   <p class="err" id="err"></p>
 </main>
 <script>
 (function () {
   var KEY = "tubehaus.server";
+  var PUBLIC = "https://tube.haus";
+  var pub = document.getElementById("pub");
   var addr = document.getElementById("addr"), go = document.getElementById("go"), msg = document.getElementById("msg"), err = document.getElementById("err");
   var saved = null, timer = null;
   try { saved = localStorage.getItem(KEY); } catch (e) { }
   var ko = /^ko/i.test(navigator.language || "");
-  if (ko) { msg.textContent = "브라우저에서 여는 TubeHaus 주소를 넣어 주세요"; go.textContent = "열기"; }
+  if (ko) { msg.textContent = "브라우저에서 여는 TubeHaus 주소를 넣어 주세요"; go.textContent = "열기"; pub.textContent = "서버가 없나요? tube.haus 쓰기"; }
 
   function clean(v) {
     v = (v || "").trim().replace(/\/+$/, "");
@@ -54,12 +59,15 @@
     open(v);
   }
   go.addEventListener("click", submit);
+  pub.addEventListener("click", function () { addr.value = PUBLIC; err.textContent = ko ? "여는 중…" : "Opening…"; open(PUBLIC); });
   addr.addEventListener("keydown", function (e) { if (e.keyCode === 13) { e.preventDefault(); submit(); } });
   // remote arrows: between the box and the button
   document.addEventListener("keydown", function (e) {
     if (timer) { clearTimeout(timer); timer = null; msg.textContent = ko ? "주소를 바꾸고 열기를 누르세요" : "Change the address, then press Open"; }
     if (e.keyCode === 40 && document.activeElement === addr) { e.preventDefault(); go.focus(); }
+    else if (e.keyCode === 40 && document.activeElement === go) { e.preventDefault(); pub.focus(); }
     else if (e.keyCode === 38 && document.activeElement === go) { e.preventDefault(); addr.focus(); }
+    else if (e.keyCode === 38 && document.activeElement === pub) { e.preventDefault(); go.focus(); }
     else if (e.keyCode === 10009 || e.keyCode === 461) {
       // Back on this screen closes the app
       try { window.tizen.application.getCurrentApplication().exit(); } catch (x) { try { window.close(); } catch (y) { } }
