@@ -18,7 +18,7 @@ No Google account. No ads. No tracking. Your subscriptions, history, playlists, 
 
 **[▶ Open tube.haus](https://tube.haus)** &nbsp;·&nbsp; free &nbsp;·&nbsp; up to 4K &nbsp;·&nbsp; no ads &nbsp;·&nbsp; sign up, or just go in as a guest
 
-Your account keeps your subscriptions, history and playlists on tube.haus, and the TubeHaus apps can sign in to it too.
+Your account keeps your subscriptions, history and playlists on tube.haus.
 
 </div>
 
