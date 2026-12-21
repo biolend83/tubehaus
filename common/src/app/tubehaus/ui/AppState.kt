@@ -21,6 +21,7 @@ import app.tubehaus.rec.Recommender
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -84,9 +85,15 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the other windows open now (kept by the first one) */
     private val others: MutableList<AppState> = parent?.others ?: ArrayList()
     init { if (parent != null) others += this }
-    /** this other window closed */
-    fun gone() { others -= this }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet)
+    /** Final window close, after playback saved its position. The store has its own scope. */
+    fun gone() {
+        others.remove(this)
+        scope.cancel()
+    }
+
+    /** One request can have waiters in several windows. Only the fetch belongs to the first window. */
+    internal val streamScope get() = first.scope
     /** F5: bumped to build the page again, which loads it afresh */
     val reload = androidx.compose.runtime.mutableIntStateOf(0)
     val stack = mutableStateListOf<Screen>(if (store.settings.value.homeOff) Screen.Subs else Screen.Home)
