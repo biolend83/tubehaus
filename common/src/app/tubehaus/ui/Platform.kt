@@ -106,6 +106,8 @@ interface Platform {
     val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
     /** true on a metered connection (mobile data): the lower quality cap applies */
     fun metered(): Boolean = false
+    /** can be on mobile data at all (Android phones, iPhone and iPad; not a computer or a TV): Settings has "Quality on mobile data" */
+    val canBeMetered: Boolean get() = touch && !tv
     /** plugged in (or a device with no battery): smart downloads can wait for it */
     fun charging(): Boolean = true
     /** the device language, e.g. "ko" */
