@@ -8,6 +8,7 @@ import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick, readPick } from "./speed.js";
+import { fitBufferRange, createSeekCoalescer } from "./buffer.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SB_CATS = {
@@ -431,14 +432,23 @@ export class Player {
     if (this.video.volume < 0.05) this.video.volume = 1;
     this.bezel("vol");
   }
-  replay() { this.hideEnd(); this.video.currentTime = 0; this.play(); }
+  replay() { this._seek?.cancel(); this.hideEnd(); this.video.currentTime = 0; this.play(); }
+  _commitSeek(x) {
+    const [, hi] = this.range();
+    this.video.currentTime = x;
+    if (this.ended && x < hi - 1) { this.hideEnd(); this.ended = false; this.root.classList.remove("ended"); this.setIcons(); }
+  }
   seek(t, rel = false) {
     const v = this.video;
     const [lo, hi] = this.range();
-    let x = rel ? v.currentTime + t : t;
-    x = Math.max(lo, Math.min(hi - (this.live ? 0 : 0.2), x));
-    v.currentTime = x;
-    if (this.ended && x < hi - 1) { this.hideEnd(); this.ended = false; this.root.classList.remove("ended"); this.setIcons(); }
+    const maxHi = hi - (this.live ? 0 : 0.2);
+    this._seek ||= createSeekCoalescer((x) => this._commitSeek(x));
+    if (rel) {
+      this._seek.schedule(v.currentTime, t, lo, maxHi);
+    } else {
+      this._seek.cancel();
+      this._commitSeek(Math.max(lo, Math.min(maxHi, t)));
+    }
     this.showCtl();
   }
   range() {
@@ -448,6 +458,7 @@ export class Player {
     return [0, this.video.duration || this.info?.lengthSeconds || 0];
   }
   stop() {
+    this._seek?.cancel();
     this.video.pause();
     if (this.sp) this.sp.unload().catch(() => { });
     this.releaseNative();
@@ -521,11 +532,11 @@ export class Player {
     // The browser's media buffer (MSE) is capped at about 150 MB. Buffering 120 s of 8K (~58 Mbps) overflows it
     // and it stutters, appending and evicting over and over. So size the buffer from the chosen track's bitrate.
     if (this.live || !t) return;
-    const secs = (120e6 * 8) / (t.bandwidth || 5e6);
-    // TVs only: 20 s ahead, 10 s behind (YouTube buffers about 15-20 s too; weak devices get busy appending)
-    // the time chosen in Settings (Buffer ahead) wins over the automatic one, still within the memory limit
-    const goal = Math.max(8, Math.min(+settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120), Math.floor(secs * 0.8)));
-    const behind = Math.max(3, Math.min(TV_DEVICE ? 10 : 30, Math.floor(secs * 0.2)));
+    const { goal, behind } = fitBufferRange(t.bandwidth, {
+      bufferSetting: settings.buffer,
+      dataSaver: settings.dataSaver,
+      tvDevice: TV_DEVICE,
+    });
     this.sp.configure({ streaming: { bufferingGoal: goal, bufferBehind: behind } });
   }
   // The next Short, as YouTube's own Shorts do: its list and the first pieces of sound and picture fetched while
