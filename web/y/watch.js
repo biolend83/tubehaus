@@ -1124,6 +1124,14 @@ export async function shorts(page, m, alive) {
       active = null;
       cur = null;
       stopPlayer();
+    } else if (W.id === id) {
+      // The next slide owns the DOM while the previous Short still owns playback.
+      // Keep the player mounted so the next load can use it.
+      player.stop();
+      W.id = W.info = W.v = null;
+    } else if (player.info?.videoId === id) {
+      // The next load has started. Silence the old media without cancelling its replacement.
+      player.video.pause();
     }
     s.remove();
     if (slides.size < 4) moreShorts();
@@ -1164,7 +1172,11 @@ export async function shorts(page, m, alive) {
       if (info.partial && !info.authorId && Object.keys(state.blockedCh).length) info = await full;
     } catch (e) { if (alive() && active === s) player.showErr(e.message); return; }
     if (!alive() || active !== s) return;
-    if (blocked(info) || blocked(known.get(id))) return skipBlocked(s);
+    const queued = known.get(id);
+    if (blocked(info) || blocked(queued)) return skipBlocked(s);
+    // Even the full response can lack a channel. Keep a known ID from the queue.
+    if (!info.authorId && queued?.authorId) info = { ...info, authorId: queued.authorId };
+    if (!info.authorId && Object.keys(state.blockedCh).length) return skipBlocked(s);
     // prefetch the next 2 Shorts
     prefetchNext(id);
     flushRecSig();   // a regular video that played until now
@@ -1190,6 +1202,7 @@ export async function shorts(page, m, alive) {
     if (info.partial) full.then((f) => {
       if (active !== s || W.id !== id || !f || f.error) return;
       if (blocked(f)) return skipBlocked(s);
+      if (!f.authorId && info.authorId) f = { ...f, authorId: info.authorId };
       // The menu needs the channel ID even when the fast response didn't include it.
       if (f.authorId) W.v.authorId = f.authorId;
       if (f.author) W.v.author = f.author;
@@ -1210,7 +1223,8 @@ export async function shorts(page, m, alive) {
     s.querySelector(".like").onclick = (e) => { const on = !e.currentTarget.classList.contains("on"); e.currentTarget.classList.toggle("on", on); setList("likes", W.v, on); };
     s.querySelector(".dis").onclick = (e) => { const on = !e.currentTarget.classList.contains("on"); e.currentTarget.classList.toggle("on", on); setList("dislikes", W.v, on, true); };
     s.querySelector(".shr").onclick = () => shareDialog(W.v);
-    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, W.v, { onBlock });
+    const menuVideo = W.v;
+    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, menuVideo, { onBlock });
     s.querySelector(".cmt").onclick = () => {
       const sheet = el(`<div class="sheet"><div class="sheet-in"><div class="sheet-h"><b>${$t("댓글")}</b><button>${icon("close")}</button></div><div class="sheet-body"></div></div></div>`);
       document.body.append(sheet);

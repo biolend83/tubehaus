@@ -1307,6 +1307,7 @@ async function shorts(page, m, alive) {
     for (const e of es) if (e.isIntersecting && e.intersectionRatio > 0.6) activate(e.target);
   }, { root: sc, threshold: [0.6] });
   function skipBlocked(s) {
+    var _a2;
     const id = s.dataset.id;
     skipped.add(id);
     slides.delete(id);
@@ -1315,6 +1316,11 @@ async function shorts(page, m, alive) {
       active = null;
       cur = null;
       stopPlayer();
+    } else if (W.id === id) {
+      player.stop();
+      W.id = W.info = W.v = null;
+    } else if (((_a2 = player.info) == null ? void 0 : _a2.videoId) === id) {
+      player.video.pause();
     }
     s.remove();
     if (slides.size < 4) moreShorts();
@@ -1356,7 +1362,10 @@ async function shorts(page, m, alive) {
       return;
     }
     if (!alive() || active !== s) return;
-    if (blocked(info) || blocked(known.get(id))) return skipBlocked(s);
+    const queued = known.get(id);
+    if (blocked(info) || blocked(queued)) return skipBlocked(s);
+    if (!info.authorId && (queued == null ? void 0 : queued.authorId)) info = { ...info, authorId: queued.authorId };
+    if (!info.authorId && Object.keys(state.blockedCh).length) return skipBlocked(s);
     prefetchNext(id);
     flushRecSig();
     W.id = id;
@@ -1396,6 +1405,7 @@ async function shorts(page, m, alive) {
       var _a2;
       if (active !== s || W.id !== id || !f || f.error) return;
       if (blocked(f)) return skipBlocked(s);
+      if (!f.authorId && info.authorId) f = { ...f, authorId: info.authorId };
       if (f.authorId) W.v.authorId = f.authorId;
       if (f.author) W.v.author = f.author;
       info = W.info = f;
@@ -1423,7 +1433,8 @@ async function shorts(page, m, alive) {
       setList("dislikes", W.v, on, true);
     };
     s.querySelector(".shr").onclick = () => shareDialog(W.v);
-    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, W.v, { onBlock });
+    const menuVideo = W.v;
+    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, menuVideo, { onBlock });
     s.querySelector(".cmt").onclick = () => {
       const sheet = el(`<div class="sheet"><div class="sheet-in"><div class="sheet-h"><b>${$t("댓글")}</b><button>${icon("close")}</button></div><div class="sheet-body"></div></div></div>`);
       document.body.append(sheet);
