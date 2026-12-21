@@ -10,6 +10,19 @@ YouTube as you know it, without Google looking over your shoulder.
 
 No Google account. No ads. No tracking. Your subscriptions, history, playlists, and people stay on your device or on a server you control.
 
+<div align="center">
+
+# 👉 [tube.haus](https://tube.haus) 👈
+
+### Try it right now in your browser: nothing to install, no server of your own
+
+**[▶ Open tube.haus](https://tube.haus)** &nbsp;·&nbsp; free &nbsp;·&nbsp; up to 4K &nbsp;·&nbsp; no ads &nbsp;·&nbsp; sign up, or just go in as a guest
+
+Your account keeps your subscriptions, history and playlists on tube.haus, and the TubeHaus apps can sign in to it too.
+
+</div>
+
+
 **[⬇ Get the app](#get-the-app)** · **[🖥️ Run the server](#run-the-server)** · **[📖 Documentation](#documentation)** · **[❓ FAQ](#faq)** · **[💬 Discord](https://discord.gg/GX88xUZMgm)** · **English** · [한국어](README.ko.md) · [Tiếng Việt](README.vi.md)
 
 [![GitHub stars](https://img.shields.io/github/stars/biolend83/tubehaus?style=flat-square)](https://github.com/biolend83/tubehaus/stargazers)

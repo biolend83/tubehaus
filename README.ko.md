@@ -29,6 +29,14 @@ TubeHaus는 모두에게 무료이고 잠긴 기능이 없어요. 후원자 분�
 
 TV, 폰, PC, 아이패드에서. 내 서버에 돌리거나, 그냥 앱을 깔거나. 한국인이 만들었어요!
 
+# 👉 [tube.haus](https://tube.haus) 👈
+
+### 지금 바로 브라우저에서: 설치도, 내 서버도 필요 없어요
+
+**[▶ tube.haus 열기](https://tube.haus)** &nbsp;·&nbsp; 무료 &nbsp;·&nbsp; 4K까지 &nbsp;·&nbsp; 광고 없음 &nbsp;·&nbsp; 가입하거나 게스트로 바로
+
+계정을 만들면 구독·기록·재생목록이 tube.haus에 남고, TubeHaus 앱에서도 그 계정으로 로그인할 수 있어요.
+
 [![Release](https://img.shields.io/github/v/release/biolend83/tubehaus)](https://github.com/biolend83/tubehaus/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Check](https://github.com/biolend83/tubehaus/actions/workflows/check.yml/badge.svg)](https://github.com/biolend83/tubehaus/actions/workflows/check.yml)
