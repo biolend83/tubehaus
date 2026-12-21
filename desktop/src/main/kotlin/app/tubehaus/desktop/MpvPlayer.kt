@@ -684,10 +684,7 @@ class MpvPlayer : VideoPlayer {
             st.update { it.copy(videoItag = 0, audioItag = a.itag) }
             url = source(a.url)
         } else {
-            // a height picked in the player is that one; else Settings' highest, but no more than mpv draws here
-            val (bw, bh) = box()
-            val cap = if (pinned > 0) pinned else minOf(opts.maxHeight, drawCap(s.video, bw, bh))
-            val v = pickVideo(s.video, cap, opts.codec, exact = pinned > 0) ?: return
+            val v = pickVideo(s.video, videoCap(s.video), opts.codec, exact = pinned > 0) ?: return
             // through the local proxy, which fetches in 10 MB pieces (YouTube crawls on one long request);
             // a downloaded video is opened straight from its files
             url = source(v.url)
@@ -795,9 +792,26 @@ class MpvPlayer : VideoPlayer {
     }
 
     /** fill the window, the edges cut off: mpv's pan-and-scan */
-    override fun setZoom(on: Boolean) { set("panscan", if (on) "1.0" else "0.0") }
-    override fun setStretch(on: Boolean) { set("keepaspect", if (on) "no" else "yes") }
-    override fun setAspect(ratio: Float) { set("video-aspect-override", if (ratio > 0f) ratio.toString() else "-1") }
+    override fun setZoom(on: Boolean) { set("panscan", if (on) "1.0" else "0.0"); zoomed = on; refit() }
+    override fun setStretch(on: Boolean) { set("keepaspect", if (on) "no" else "yes"); stretched = on; refit() }
+    override fun setAspect(ratio: Float) { set("video-aspect-override", if (ratio > 0f) ratio.toString() else "-1"); aspect = ratio > 0f; refit() }
+
+    /** the picture zoomed, stretched or at another shape: drawn larger than fitted into the box ([videoCap]) */
+    @Volatile private var zoomed = false
+    @Volatile private var stretched = false
+    @Volatile private var aspect = false
+
+    private fun videoCap(video: List<Format>) = videoCap(video, pinned, opts.maxHeight, box(), fill = zoomed || stretched || aspect)
+
+    /** the picture zoomed (full screen's Fill, say) after it opened: a film or a Short then needs more lines than it has */
+    @Synchronized private fun refit() {
+        val s = stream ?: return
+        if (s.live || opts.audioOnly || pinned > 0 || again != null || st.value.ended) return
+        val now = s.video.firstOrNull { it.itag == st.value.videoItag } ?: return
+        val v = pickVideo(s.video, videoCap(s.video), opts.codec) ?: return
+        if (v.height > now.height && !cuts.replaces(s)) open(st.value.positionMs, paused = pausedNow())
+    }
+
     override fun setTitle(title: String) {
         if (title.isEmpty() || title == opts.title) return
         opts = opts.copy(title = title)
@@ -963,14 +977,21 @@ internal fun pickVideo(video: List<Format>, cap: Int, codec: String, exact: Bool
     return at.firstOrNull { it.codecFamily == "vp9" } ?: at.firstOrNull { it.codecFamily == "h264" } ?: at.first()
 }
 
+/** the highest frame height to play: a height picked in the player ([pinned]) is that one; else Settings' [maxHeight], but no more than mpv draws in [box] */
+internal fun videoCap(video: List<Format>, pinned: Int, maxHeight: Int, box: Pair<Int, Int>, fill: Boolean): Int =
+    if (pinned > 0) pinned else minOf(maxHeight, drawCap(video, box.first, box.second, fill))
+
 /**
  * The frame height worth fetching for a picture drawn at most [w]x[h]: the smallest of [video]'s that fills it at the
  * video's shape (a Short in the 1920x1080 box is 608x1080, so its 720x1280). Above that mpv only shrinks each frame on
  * the processor: a 4K stream for the 1080p picture took about a core more, and "Best available" picked it (#651).
  */
-internal fun drawCap(video: List<Format>, w: Int, h: Int): Int {
+internal fun drawCap(video: List<Format>, w: Int, h: Int, fill: Boolean = false): Int {
     val top = video.filter { it.width > 0 && it.height > 0 }.maxByOrNull { it.height }
-    val drawn = if (top == null) h else minOf(h.toLong(), w.toLong() * top.height / top.width).toInt()
+    // zoomed or stretched it covers the box instead (and another shape is drawn no larger than that): a film's full height
+    val atShape = top?.let { w.toLong() * it.height / it.width }
+    val drawn = if (atShape == null) h else if (fill) maxOf(h.toLong(), atShape).toInt() else minOf(h.toLong(), atShape).toInt()
     // a pixel or two short of the exact shape fills it too (YouTube rounds each height its own way)
     return video.map { it.height }.filter { it >= drawn - drawn / 32 }.minOrNull() ?: Int.MAX_VALUE
 }
+

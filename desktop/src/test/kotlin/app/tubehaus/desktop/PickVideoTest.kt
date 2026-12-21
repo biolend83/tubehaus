@@ -25,15 +25,32 @@ class PickVideoTest {
         f(244, 480, 854, "vp9"),
     )
 
+    private val box = 1920 to 1080
+
     @Test
     fun bestAvailableIsNoMoreThanWhatIsDrawn() {
         // "Best available" (no cap) and 2160p in Settings: a 1080p picture is all mpv draws
-        assertEquals(248, pickVideo(wide, minOf(Int.MAX_VALUE, drawCap(wide, 1920, 1080)), "")!!.itag)
-        assertEquals(248, pickVideo(wide, minOf(2160, drawCap(wide, 1920, 1080)), "")!!.itag)
+        assertEquals(1080, videoCap(wide, pinned = 0, maxHeight = Int.MAX_VALUE, box, fill = false))
+        assertEquals(248, pickVideo(wide, videoCap(wide, 0, Int.MAX_VALUE, box, fill = false), "")!!.itag)
+        assertEquals(248, pickVideo(wide, videoCap(wide, 0, 2160, box, fill = false), "")!!.itag)
         // Lower processor use draws 720p
-        assertEquals(247, pickVideo(wide, minOf(Int.MAX_VALUE, drawCap(wide, 1280, 720)), "")!!.itag)
+        assertEquals(247, pickVideo(wide, videoCap(wide, 0, Int.MAX_VALUE, 1280 to 720, fill = false), "")!!.itag)
         // a lower cap in Settings stays
-        assertEquals(244, pickVideo(wide, minOf(480, drawCap(wide, 1920, 1080)), "")!!.itag)
+        assertEquals(244, pickVideo(wide, videoCap(wide, 0, 480, box, fill = false), "")!!.itag)
+        // a height picked in the player is that one, the box or not
+        assertEquals(1440, videoCap(wide, pinned = 1440, maxHeight = 720, box, fill = false))
+    }
+
+    @Test
+    fun aZoomedOrStretchedPictureGetsTheLinesItDraws() {
+        // full screen's Fill crops a 2.4:1 film at the sides: its full height is drawn 1080 high, so 2560x1066, not 800p
+        val film = listOf(f(313, 3840, 1600, "vp9"), f(271, 2560, 1066, "vp9"), f(248, 1920, 800, "vp9"))
+        assertEquals(800, videoCap(film, 0, Int.MAX_VALUE, box, fill = false))
+        assertEquals(1066, videoCap(film, 0, Int.MAX_VALUE, box, fill = true))
+        // a Short filling the width: all of its 1080x1920
+        assertEquals(248, pickVideo(tall, videoCap(tall, 0, Int.MAX_VALUE, box, fill = true), "")!!.itag)
+        // a 16:9 video fills the box either way
+        assertEquals(1080, videoCap(wide, 0, Int.MAX_VALUE, box, fill = true))
     }
 
     @Test
