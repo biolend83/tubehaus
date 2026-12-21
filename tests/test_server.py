@@ -8417,7 +8417,7 @@ class StreamWorkers(unittest.TestCase):
     """a public instance over several servers: the main one picks a worker by the viewer's country, passes the
     request for a video's formats on to it, and sends the apps' stream addresses over to it"""
     NAMES = ("WORKER_KEY", "WORKER_ID", "WORKER_URL", "WORKERS", "WORKER_ROUTES", "SELF_MAX_HEIGHT",
-             "EGRESS_SOFT", "EGRESS_HARD", "vid_fetch", "LOCAL_WORKERS")
+             "EGRESS_SOFT", "EGRESS_HARD", "vid_fetch", "LOCAL_WORKERS", "WORKERS_FILE", "ROUTES_SRC", "_workers_seen")
 
     def setUp(self):
         self.saved = {n: getattr(ts, n) for n in self.NAMES}
@@ -8457,6 +8457,28 @@ class StreamWorkers(unittest.TestCase):
         self.assertEqual(ts.country_of("192.168.1.2"), "")
         self.assertEqual([ts.region_of_country(c) for c in ("US", "BR", "DE", "SA", "ZA", "KR", "AU", "")],
                          ["na", "na", "eu", "eu", "eu", "as", "as", "as"])
+
+    def test_worker_list_file_is_read_again_when_it_changes(self):
+        self.main({"kr1": "https://m.example/w1"})
+        path = os.path.join(STATE, "workers-test.txt")
+        ts.WORKERS_FILE, ts.ROUTES_SRC, ts._workers_seen = path, "as=kb*,kr*,self", None
+        with open(path, "w") as fh:
+            fh.write("# this box\nkr1=https://m.example/w1, kr2=https://m.example/w2\nkb1=https://kb.example/w1\n")
+        ts.workers_reload()
+        self.assertEqual(sorted(ts.WORKERS), ["kb1", "kr1", "kr2"])
+        self.assertEqual(ts.WORKER_ROUTES["as"], [["kb1"], ["kr1", "kr2"], ["self"]])
+        ts.worker_up["kr2"] = False
+        with open(path, "w") as fh:
+            fh.write("kr1=https://m.example/w1\n")
+        os.utime(path, (1, 1))
+        ts.workers_reload()
+        self.assertEqual(ts.WORKERS, {"kr1": "https://m.example/w1"})
+        self.assertEqual(ts.WORKER_ROUTES["as"], [["kr1"], ["self"]])
+        self.assertNotIn("kr2", ts.worker_up)
+        os.remove(path)
+        ts._workers_seen = None
+        ts.workers_reload()                       # gone: the list stays as it was
+        self.assertEqual(ts.WORKERS, {"kr1": "https://m.example/w1"})
 
     def test_routes_leave_out_unknown_workers(self):
         self.main({"ca": "https://ca.example"})

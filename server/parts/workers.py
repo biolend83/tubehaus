@@ -11,6 +11,8 @@
 # operator pays for, or has a monthly allowance of: HT_EGRESS_*).
 #
 # Main:   HT_WORKERS="ca1=https://ca.example.org/w1,ca2=https://ca.example.org/w2,de1=..."  HT_WORKER_KEY=<long random>
+#         HT_WORKERS_FILE=/data/workers.txt  (optional: the same list in a file, commas or one per line, # for notes;
+#         read again within 30 s of a change, so workers come and go without a restart. It wins over HT_WORKERS)
 #         HT_WORKER_ROUTES="na=ca*,de*;eu=de*,ca*;as=self"  (region=groups to try in order; ca* = ca1, ca2...; "self" = this server)
 #         HT_SELF_MAX_HEIGHT=720  (the highest quality this server streams itself)
 #         HT_LOCAL_WORKERS=kr  (workers on this same box, kr1, kr2...: their traffic is this server's, so past
@@ -68,7 +70,35 @@ def _routes_parse(s):
 
 
 # (empty, as docker compose passes an unset one, means the default)
-WORKER_ROUTES = _routes_parse(env("HT_WORKER_ROUTES", "").strip() or "na=ca*,de*;eu=de*,ca*;as=self")
+ROUTES_SRC = env("HT_WORKER_ROUTES", "").strip() or "na=ca*,de*;eu=de*,ca*;as=self"
+WORKER_ROUTES = _routes_parse(ROUTES_SRC)
+WORKERS_FILE = env("HT_WORKERS_FILE", "").strip() if WORKER_KEY and not WORKER_ID else ""
+_workers_seen = None
+
+
+def workers_reload():
+    """HT_WORKERS_FILE changed: the new list, and the routes built again from it (new dicts, not changed in place,
+    so a request that is using the old ones finishes with them)"""
+    global WORKERS, WORKER_ROUTES, _workers_seen
+    if not WORKERS_FILE:
+        return
+    try:
+        st = os.stat(WORKERS_FILE)
+        if (st.st_mtime, st.st_size) == _workers_seen:
+            return
+        _workers_seen = (st.st_mtime, st.st_size)
+        with open(WORKERS_FILE, encoding="utf-8") as f:
+            new = _workers_parse(",".join(l.split("#", 1)[0] for l in f.read().splitlines()))
+    except (OSError, ValueError):
+        return                                     # no file (yet): HT_WORKERS stays
+    if new != WORKERS:
+        log("workers", "list now %s" % (",".join(sorted(new)) or "empty"), every=0)
+    WORKERS = new
+    WORKER_ROUTES = _routes_parse(ROUTES_SRC)
+    for w in [w for w in worker_up if w not in new]:
+        worker_up.pop(w, None)
+
+
 SELF_MAX_HEIGHT = env_int("HT_SELF_MAX_HEIGHT", 720 if WORKERS else 0)
 LOCAL_WORKERS = tuple(x for x in (re.sub(r"[^a-z0-9]", "", x.lower()) for x in env("HT_LOCAL_WORKERS", "").split(",")) if x)
 
@@ -221,11 +251,12 @@ def egress_state():
 
 # ---- which workers answer ----
 worker_up = {}                                    # id -> True/False (unknown counts as up)
+workers_reload()
 
 
 def _worker_ping(wid):
     try:
-        req = urllib.request.Request(WORKERS[wid] + "/api/p/health", headers={"X-TH-Key": WORKER_KEY})
+        req = urllib.request.Request(WORKERS.get(wid, "") + "/api/p/health", headers={"X-TH-Key": WORKER_KEY})
         with urllib.request.urlopen(req, timeout=8) as r:
             d = json.loads(r.read(65536))
             ok = r.status == 200 and d.get("worker") == wid and d.get("egress") != "hard"   # its box's month is used up
@@ -238,19 +269,20 @@ def _worker_ping(wid):
 
 def workers_loop():
     """main server: the country list, the traffic counter and the workers' health, every 30 s"""
-    if not WORKERS and not EGRESS_TX:
+    if not WORKERS and not EGRESS_TX and not WORKERS_FILE:
         return
     saved = jload(EGRESS_FILE, {})
     if isinstance(saved, dict) and saved.get("month") == time.strftime("%Y-%m", time.gmtime()):
         egress.update(month=saved["month"], bytes=int(saved.get("bytes") or 0))
     n = 0
     while True:
+        workers_reload()
         if WORKERS:
             try:
                 geo_refresh()
             except Exception as ex:
                 log("workers", "country list FAIL %s" % repr(ex)[:80], every=3600)
-            for wid in WORKERS:
+            for wid in list(WORKERS):
                 _worker_ping(wid)
         if EGRESS_TX:
             egress_tick()
@@ -312,8 +344,11 @@ def worker_forward(h, p):
             h.send(503, {"error": "This server is busy right now. Please try again in a few minutes"})
             return True
         t0 = time.time()
+        base = WORKERS.get(w)
+        if not base:                                # just taken off the list
+            continue
         try:
-            req = urllib.request.Request(WORKERS[w] + h.path, headers=hdr)
+            req = urllib.request.Request(base + h.path, headers=hdr)
             try:
                 with urllib.request.urlopen(req, timeout=40) as r:
                     code, ctype, body = r.status, r.headers.get("Content-Type") or "application/json", r.read(32 << 20)
@@ -356,11 +391,12 @@ def worker_redirect(h):
     wid = _qarg(h.path, "thw")
     if not wid:
         return False
-    if wid not in WORKERS:
+    base = WORKERS.get(wid)
+    if not base:
         h.send(404, {"error": "No such stream server"})
         return True
     h.send_response(307)
-    h.send_header("Location", WORKERS[wid] + h.path)
+    h.send_header("Location", base + h.path)
     h.send_header("Access-Control-Allow-Origin", "*")
     h.send_header("Cache-Control", "no-store")
     h.send_header("Content-Length", "0")

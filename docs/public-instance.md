@@ -76,6 +76,8 @@ To keep the sign-up page but let people in without an account too, change the si
 
 A worker box with a monthly allowance of its own sets `TUBEHAUS_EGRESS_TX` and `TUBEHAUS_EGRESS_HARD_GB` in its .env: past that, its workers say so and the main server sends nobody there until the next month.
 
+To add or take away workers without restarting the main server, keep the list in a file instead: mount a folder into the `tubehaus` service, set `TUBEHAUS_WORKERS_FILE` to the file's path inside it (the same list, commas or one per line, `#` for notes), and edit the file; it is read again within 30 seconds. On a worker box, `/w5`, `/w6` ... reach the containers `w5`, `w6` ... with no change to its Caddyfile.
+
 A worker that stops answering is skipped until it does again. A worker answers only stream requests and the main server's (by its key); everything else gets 404. Live streams stay on the main server.
 
 **Public instances**
