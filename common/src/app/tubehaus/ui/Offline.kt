@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
@@ -178,6 +179,13 @@ internal fun AppState.keepOnServer(v: Video, height: Int): Job {
     }
 }
 
+/** "1:23", "1:02:03" or "83" as seconds; null when it isn't a time */
+internal fun clockSecs(t: String): Int? {
+    val parts = t.trim().split(':')
+    if (parts.isEmpty() || parts.size > 3 || parts.any { it.isEmpty() || !it.all(Char::isDigit) || it.length > 5 }) return null
+    return parts.fold(0) { acc, p -> acc * 60 + p.toInt() }
+}
+
 @Composable
 fun OfflineDialog(app: AppState, v: Video) {
     val all = listOf(4320, 2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -209,6 +217,13 @@ fun OfflineDialog(app: AppState, v: Video) {
     var h264 by remember { mutableStateOf(app.store.settings.value.offlineH264) }
     // the sound's quality on its own (Discord: "different qualities for the audio"), remembered
     var kbps by remember { mutableStateOf(app.store.settings.value.offlineAudioKbps) }
+    // only a part of it (#650): from and to as 1:23 or 1:02:03, saved as its own MP4 file
+    var part by remember { mutableStateOf(false) }
+    var partFrom by remember { mutableStateOf("0:00") }
+    var partTo by remember { mutableStateOf("1:00") }
+    val fromSec = clockSecs(partFrom)
+    val toSec = clockSecs(partTo)
+    val partOk = fromSec != null && toSec != null && toSec > fromSec && (v.lengthSec <= 0 || fromSec < v.lengthSec)
     AlertDialog(
         onDismissRequest = { app.offline.asking = null },
         title = { Text(tr("Download")) },
@@ -243,7 +258,24 @@ fun OfflineDialog(app: AppState, v: Video) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (ServerVideo.on && !app.store.settings.value.serverPublic) Row(
+                if (pick > 0 && !v.live) Row(
+                    Modifier.fillMaxWidth().clickable { part = !part; if (part) onServer = false }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(part, onCheckedChange = { part = it; if (it) onServer = false })
+                    Column {
+                        Text(tr("Only a part"))
+                        Text(tr("A clip from one time to another, as its own MP4 file"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (part && pick > 0) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(partFrom, { partFrom = it.take(9) }, Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("From")) }, isError = fromSec == null)
+                    androidx.compose.material3.OutlinedTextField(partTo, { partTo = it.take(9) }, Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("To")) }, isError = !partOk)
+                }
+                if (ServerVideo.on && !app.store.settings.value.serverPublic && !part) Row(
                     Modifier.fillMaxWidth().clickable { onServer = !onServer }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -273,7 +305,12 @@ fun OfflineDialog(app: AppState, v: Video) {
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = !part || pick == 0 || partOk, onClick = {
+                if (part && pick > 0 && partOk) {
+                    app.offline.asking = null
+                    app.offline.clip(v, pick, fromSec!!.toDouble(), toSec!!.toDouble()) { at -> if (at != null) app.toast(tr("Saved: ") + at) }
+                    return@TextButton
+                }
                 if (picked && pick > 0) app.store.settings.update { it.copy(offlineHeight = pick) }
                 if (h264 != app.store.settings.value.offlineH264) app.store.settings.update { it.copy(offlineH264 = h264) }
                 if (kbps != app.store.settings.value.offlineAudioKbps) app.store.settings.update { it.copy(offlineAudioKbps = kbps) }

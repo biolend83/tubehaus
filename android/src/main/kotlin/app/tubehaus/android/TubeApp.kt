@@ -231,6 +231,24 @@ class AndroidPlatform(private val app: Application) : Platform {
             app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
     override fun startPip() { activity?.startPip() }
 
+    /** a saved part of a video (#650): into Movies/TubeHaus with MediaStore, where the gallery and other apps see it */
+    override fun keepClip(path: String): String? {
+        if (Build.VERSION.SDK_INT < 29) { mediaChanged(path); return path }
+        val src = java.io.File(path)
+        return runCatching {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, src.name)
+                put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_MOVIES + "/TubeHaus")
+            }
+            val r = app.contentResolver
+            val uri = r.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching null
+            r.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out) } } ?: return@runCatching null
+            src.delete()
+            android.os.Environment.DIRECTORY_MOVIES + "/TubeHaus/" + src.name
+        }.getOrNull() ?: path.also { mediaChanged(it) }
+    }
+
     /** the Screenshot button: into Pictures/TubeHaus with MediaStore (no permission needed on Android 10+), and the clipboard */
     override fun saveScreenshot(png: String, name: String): String? = runCatching {
         if (Build.VERSION.SDK_INT < 29) return null

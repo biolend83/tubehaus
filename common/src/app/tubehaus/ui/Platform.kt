@@ -144,6 +144,8 @@ interface Platform {
     fun openFolder(path: String) {}
     /** Android: a file saved or removed in a folder of the user's, told to the gallery and music apps (they see it at once) */
     fun mediaChanged(path: String) {}
+    /** a saved part of a video (#650): somewhere the user finds it (Android: Movies/TubeHaus); returns where, or null */
+    fun keepClip(path: String): String? { mediaChanged(path); return path }
 
     /** Android: the system's VPN settings, where a VPN app can leave TubeHaus out (split tunnelling) */
     val canVpnSettings: Boolean get() = false

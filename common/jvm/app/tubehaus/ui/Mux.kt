@@ -22,6 +22,69 @@ object Mux {
         if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
     }
 
+    /**
+     * A part of a video (#650): fragmented MP4 picture and sound (whole, or only the pieces around the part) into one
+     * ordinary MP4 from [from] to [to] seconds. The picture starts on the key frame at or before [from] (nothing is
+     * re-encoded), and the sound is cut to start with it.
+     */
+    fun clip(video: File, audio: File, out: File, from: Double, to: Double) {
+        val tmp = File(out.path + ".part")
+        try {
+            RandomAccessFile(video, "r").use { vf -> RandomAccessFile(audio, "r").use { af ->
+                val (vt, vm) = track(vf)
+                val (at, am) = track(af)
+                // the last key frame at or before the start
+                var start = vt.runs.firstOrNull()?.time ?: error("no samples")
+                for (r in vt.runs) { var t = r.time; for (s in r.samples) { if (t > from + 1e-6) break; if (s.sync) start = t; t += s.dur.toDouble() / vt.scale } }
+                fun cut(t: Track): Track {
+                    val runs = ArrayList<Run>()
+                    val nt = Track(t.f, t.trak, t.scale, t.video, runs)
+                    for (r in t.runs) {
+                        var time = r.time
+                        var first = -1.0
+                        val keep = ArrayList<Sample>()
+                        for (s in r.samples) {
+                            if (time >= start - 1e-6 && time < to) { if (keep.isEmpty()) first = time; keep += s }
+                            else if (keep.isNotEmpty()) break
+                            time += s.dur.toDouble() / t.scale
+                        }
+                        if (keep.isNotEmpty()) runs += Run(nt, keep, first)
+                    }
+                    return nt
+                }
+                tmp.outputStream().buffered(1 shl 20).use { o -> mp4(listOf(cut(vt) to vm, cut(at) to am), o) }
+            } }
+            if (out.exists()) out.delete()
+            if (!tmp.renameTo(out)) error("rename")
+        } finally { tmp.delete() }
+        MuxIndex.ensure(out)
+    }
+
+    /** where each piece of a fragmented MP4 is, from its sidx box: (time in seconds, byte offset, size) */
+    fun pieces(head: ByteArray, sidxAt: Int): List<Triple<Double, Long, Long>> {
+        val b = head
+        var p = sidxAt
+        val size = u32(b, p).toInt()
+        require(String(b, p + 4, 4, Charsets.ISO_8859_1) == "sidx")
+        val end = sidxAt + size
+        val v1 = b[p + 8].toInt() == 1
+        p += 16 // header, version/flags, reference_ID
+        val scale = u32(b, p).coerceAtLeast(1); p += 4
+        var time = if (v1) u64(b, p).also { p += 8 } else u32(b, p).also { p += 4 }
+        val firstOff = if (v1) u64(b, p).also { p += 8 } else u32(b, p).also { p += 4 }
+        p += 2
+        val n = ((b[p].toInt() and 0xff) shl 8) or (b[p + 1].toInt() and 0xff); p += 2
+        var off = end + firstOff
+        val out = ArrayList<Triple<Double, Long, Long>>(n)
+        repeat(n) {
+            val ref = u32(b, p) and 0x7fffffffL
+            val dur = u32(b, p + 4)
+            out += Triple(time.toDouble() / scale, off, ref)
+            off += ref; time += dur; p += 12
+        }
+        return out
+    }
+
     /** a song's name, artist and cover, written into the file so music apps show them (#506) */
     class Tags(val title: String, val artist: String, val cover: ByteArray? = null)
 
