@@ -319,7 +319,10 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
                 store.lib.update { cur -> (if (cur === was && before != null) made else fromServer(lib, cur, ownNow, before)).let { (l, k) -> kept = k; l } }
                 withContext(Sys.IO) { store.lib.flushNow() }
                 if (kept) try { pushAll(base, store.settings.value) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-                takeBlocked(base, text, lib)
+                // (read away from the main thread too, as the library is: it is the same megabytes, #626)
+                val lists = withContext(work) { runCatching { storeJson.decodeFromString(Hidden.serializer(), text) }.getOrNull() }
+                takeBlocked(base, lists?.blocked as? JsonObject, lib)
+                takeHidden(base, lists?.hidden as? JsonArray, lib)
             }
         }
         // this device's taste just went to the account: read it again at once, to take what the server made of it
@@ -382,18 +385,23 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
         }
     }
 
-    /** an export's channels hidden on every device (id -> name), which the Library leaves out; null from a server before 2.6 */
+    /**
+     * What an export hides on every device, which the Library leaves out: channels (id -> name; none from a server before 2.6)
+     * and videos marked "Not interested" (ids, oldest first; none from a server before its /yt/hide)
+     */
     @Serializable
-    private class Blocked(val blocked: JsonObject? = null)
+    private class Hidden(val blocked: JsonElement? = null, val hidden: JsonElement? = null)
+
+    /** nothing at all in the account's library: with an empty list too, a server set up again (#311) */
+    private fun bare(lib: Library) = lib.subs.isEmpty() && lib.playlists.isEmpty() && lib.wl.isEmpty() && lib.likes.isEmpty() && lib.hist.isEmpty()
 
     /**
      * The channels hidden on every device (#622), as the web takes them: the server's list wins, and what was hidden here
      * goes up once to each server (again to one set up again, with nothing at all, as with the library, #311). A server
      * without the list leaves this device's alone.
      */
-    private suspend fun takeBlocked(base: String, text: String, lib: Library) {
-        // (read away from the main thread too, as the library is: it is the same megabytes, #626)
-        val theirs = withContext(work) { runCatching { storeJson.decodeFromString(Blocked.serializer(), text).blocked }.getOrNull() } ?: return
+    private fun takeBlocked(base: String, theirs: JsonObject?, lib: Library) {
+        if (theirs == null) return
         // one hidden or shown again here while the library went up goes first; the next sync brings the list
         if (store.queue.value.any { it.path == "/yt/block" }) return
         val server = LinkedHashMap<String, String>()
@@ -401,7 +409,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
             server[cid] = ((name as? JsonPrimitive)?.takeIf { it.isString }?.content ?: cid).take(100)
         val mine = store.taste.value
         // an empty list alone is the last ones shown again elsewhere; with the whole library empty too, the server was set up again
-        val fresh = server.isEmpty() && lib.subs.isEmpty() && lib.playlists.isEmpty() && lib.wl.isEmpty() && lib.likes.isEmpty() && lib.hist.isEmpty()
+        val fresh = server.isEmpty() && bare(lib)
         val up = if (store.settings.value.blockedSentTo == base && !fresh) emptyList()
             else mine.hiddenChannels.filter { it !in server && Store.blockable(it) }.takeLast((Store.MAX_BLOCKED - server.size).coerceAtLeast(0))
         for (cid in up) store.pushBlock(cid, mine.names[cid] ?: cid, true)
@@ -417,6 +425,33 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
         // (nothing here nor there: nothing to note yet)
         if (store.settings.value.blockedSentTo != base && (server.isNotEmpty() || mine.hiddenChannels.isNotEmpty()))
             store.settings.update { it.copy(blockedSentTo = base) }
+    }
+
+    /**
+     * The videos marked "Not interested" on every device (#622), as the hidden channels: the server's list wins, and what
+     * was hidden here goes up once to each server, in one go. A server without the list leaves this device's alone.
+     */
+    private fun takeHidden(base: String, theirs: JsonArray?, lib: Library) {
+        if (theirs == null) return
+        // one hidden or brought back here while the library went up goes first; the next sync brings the list
+        if (store.queue.value.any { it.path == "/yt/hide" }) return
+        val server = LinkedHashSet<String>()
+        for (x in theirs) (x as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { if (Watched.isValidVideoId(it)) server += it }
+        val sent = store.settings.value.hiddenSentTo
+        // noted first: one hidden here from now on goes up by itself (Store.pushHide), and isn't missed by what is read below
+        if (sent != base) store.settings.update { it.copy(hiddenSentTo = base) }
+        val mine = store.taste.value.hiddenVideos
+        val up = if (sent == base && !(server.isEmpty() && bare(lib))) emptyList()
+            else mine.filter { it !in server && Watched.isValidVideoId(it) }.takeLast((Store.MAX_HIDDEN - server.size).coerceAtLeast(0))
+        store.pushHidden(up)
+        val keep = server + up
+        // brought back on another device: as an Undo here; one hidden here just now (not in what was read above) stays
+        val gone = mine.filter { it !in keep && Watched.isValidVideoId(it) }.toSet()
+        store.taste.update { t ->
+            val here = t.hiddenVideos.toSet()
+            val hidden = t.hiddenVideos.filter { it !in gone } + server.filter { it !in here }
+            if (hidden == t.hiddenVideos) t else t.copy(hiddenVideos = hidden.takeLast(Store.MAX_HIDDEN))
+        }
     }
 
     /** the whole library to the server, which merges it with its own (adds, never removes) */
@@ -523,14 +558,14 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
             try {
                 val who = account(base, s)
                 // the same account again (its sign-in ran out, a new password): what waits for it (a "Start over",
-                // viewings, songs liked, channels hidden meanwhile) still goes, and its recommendation state stays; nothing of another server's or account's
+                // viewings, songs liked, channels and videos hidden meanwhile) still goes, and its recommendation state stays; nothing of another server's or account's
                 val same = who != null && who == store.settings.value.recAccount && normalize(store.settings.value.server) == base
                 pushAll(base, s)
                 // (account() and an empty library can get here without a request that says the person changed)
                 currentCoroutineContext().ensureActive()
                 if (!same) store.music.update { it.copy(sentTo = "") }
-                store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") || it.path == "/yt/mstate" || it.path == "/yt/block" } else emptyList() }
-                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who, blockedSentTo = "") }
+                store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") || it.path == "/yt/mstate" || it.path == "/yt/block" || it.path == "/yt/hide" } else emptyList() }
+                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who, blockedSentTo = "", hiddenSentTo = "") }
                 if (!same) RecSync.restore(store)
                 // (one the server can't take now waits, and the account's taste with it: RecSync.pulled)
                 runCatching { flush(base) }
@@ -559,7 +594,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
 
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
-        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null, blockedSentTo = "") }
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null, blockedSentTo = "", hiddenSentTo = "") }
         RecSync.restore(store)
         store.queue.update { emptyList() }
         problem.value = null

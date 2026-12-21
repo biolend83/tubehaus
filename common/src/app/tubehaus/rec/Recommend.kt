@@ -214,14 +214,14 @@ object Learn {
 
     fun notInterested(store: Store, v: Video, channel: Boolean) {
         store.taste.update { t ->
-            // (as many channels as the server keeps: a list that came from it isn't cut down by the next one hidden here)
+            // (as many channels and videos as the server keeps: a list that came from it isn't cut down by the next one hidden here)
             if (channel) t.copy(hiddenChannels = (t.hiddenChannels + v.channelId).distinct().takeLast(Store.MAX_BLOCKED),
                 ch = t.ch + (v.channelId to -CAP))
-            else t.copy(hiddenVideos = (t.hiddenVideos + v.id).distinct().takeLast(2000),
+            else t.copy(hiddenVideos = (t.hiddenVideos + v.id).distinct().takeLast(Store.MAX_HIDDEN),
                 ch = if (v.channelId.isEmpty()) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
         }
-        // a connected server hides the channel on every device (#622); hidden videos stay on this one
-        if (channel) store.pushBlock(v.channelId, v.author, true)
+        // a connected server hides the channel, or the video, on every device (#622)
+        if (channel) store.pushBlock(v.channelId, v.author, true) else store.pushHide(v.id, true)
     }
 
     /** Undo of [notInterested]: the video (or channel) as [before] had it; what was learned since stays */
@@ -231,7 +231,7 @@ object Learn {
             if (channel) t.copy(hiddenChannels = t.hiddenChannels - v.channelId, ch = ch)
             else t.copy(hiddenVideos = t.hiddenVideos - v.id, ch = ch)
         }
-        if (channel) store.pushBlock(v.channelId, v.author, false)
+        if (channel) store.pushBlock(v.channelId, v.author, false) else store.pushHide(v.id, false)
     }
 
     fun reset(store: Store) = store.taste.update { Taste() }
