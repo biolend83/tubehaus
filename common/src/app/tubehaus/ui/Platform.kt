@@ -273,6 +273,8 @@ interface VideoPlayer {
     /** the desktop draws each frame on the processor: [setLightPicture] makes that cheaper */
     val canLightPicture: Boolean get() = false
     fun setLightPicture(on: Boolean) {}
+    /** the desktop: the decoder and the frames dropped, for Stats for nerds (English, as tr's keys); kept by the player, so cheap to read */
+    fun nerdStats(): List<Pair<String, String>> = emptyList()
     /**
      * A small, already softened picture of the frame showing now, for the glow around the video
      * in the dark theme (Ambient mode); null where the platform can't take one

@@ -51,6 +51,10 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Hardware decoding" to "하드웨어 디코딩",
+    "Dropped frames" to "버린 프레임",
+    "Dropped by the decoder" to "디코더가 버린 프레임",
+    "Frames not drawn" to "그리지 못한 프레임",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "선택한 재생 방식으로는 YouTube가 이 동영상을 중간에 끊었어요. 계속 보려면 재생 방식에서 자동을 고르세요.",
     "Previous goes to the video before" to "이전 버튼으로 앞 동영상",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "동영상 처음 3초 안에 이전을 누르면 바로 전에 보던 동영상을 보던 곳부터 열어요",
@@ -1283,6 +1287,10 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Hardware decoding" to "Decodificación por hardware",
+    "Dropped frames" to "Fotogramas perdidos",
+    "Dropped by the decoder" to "Perdidos por el decodificador",
+    "Frames not drawn" to "Fotogramas sin dibujar",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube cortó este vídeo a mitad con el método de reproducción que elegiste. Elige Automático en Método de reproducción para seguir.",
     "Previous goes to the video before" to "Anterior vuelve al vídeo anterior",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "En los primeros 3 segundos de un vídeo, Anterior abre el que veías antes, donde lo dejaste",
@@ -2370,6 +2378,10 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Hardware decoding" to "ハードウェアデコード",
+    "Dropped frames" to "ドロップしたフレーム",
+    "Dropped by the decoder" to "デコーダーでドロップ",
+    "Frames not drawn" to "描画しなかったフレーム",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "選んだ再生方法では、YouTube がこの動画を途中で止めました。続けるには「再生方法」で「自動」を選んでください。",
     "Previous goes to the video before" to "「前へ」で前の動画に戻る",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "動画の最初の3秒以内に「前へ」を押すと、直前に見ていた動画を続きから開きます",
@@ -3457,6 +3469,10 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Hardware decoding" to "Hardware-Dekodierung",
+    "Dropped frames" to "Verworfene Bilder",
+    "Dropped by the decoder" to "Vom Decoder verworfen",
+    "Frames not drawn" to "Nicht gezeichnete Bilder",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube hat dieses Video mit der gewählten Wiedergabemethode mittendrin abgebrochen. Wähle unter Wiedergabemethode Automatisch, um weiterzuschauen.",
     "Previous goes to the video before" to "Zurück öffnet das vorige Video",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "In den ersten 3 Sekunden eines Videos öffnet Zurück das Video davor, dort wo du warst",
@@ -4544,6 +4560,10 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Hardware decoding" to "硬件解码",
+    "Dropped frames" to "丢弃的帧",
+    "Dropped by the decoder" to "解码器丢弃的帧",
+    "Frames not drawn" to "未绘制的帧",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "使用你选择的播放方式时，YouTube 中途停止了这个视频。在“播放方式”中选择“自动”即可继续。",
     "Previous goes to the video before" to "“上一个”返回之前的视频",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在视频开头 3 秒内按“上一个”，会从上次停下的位置打开之前看的视频",
@@ -5631,6 +5651,10 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Hardware decoding" to "Decodificação por hardware",
+    "Dropped frames" to "Quadros descartados",
+    "Dropped by the decoder" to "Descartados pelo decodificador",
+    "Frames not drawn" to "Quadros não desenhados",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "O YouTube interrompeu este vídeo no meio com o método de reprodução que você escolheu. Escolha Auto em Método de reprodução para continuar.",
     "Previous goes to the video before" to "Anterior volta ao vídeo anterior",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nos primeiros 3 segundos de um vídeo, Anterior abre o que você via antes, de onde parou",
@@ -6718,6 +6742,10 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Hardware decoding" to "Décodage matériel",
+    "Dropped frames" to "Images perdues",
+    "Dropped by the decoder" to "Perdues par le décodeur",
+    "Frames not drawn" to "Images non dessinées",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube a interrompu cette vidéo en cours de route avec la méthode de lecture choisie. Choisissez Auto dans Méthode de lecture pour continuer.",
     "Previous goes to the video before" to "Précédent revient à la vidéo d'avant",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dans les 3 premières secondes d'une vidéo, Précédent rouvre celle d'avant, là où vous l'aviez laissée",
@@ -7805,6 +7833,10 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Hardware decoding" to "Аппаратное декодирование",
+    "Dropped frames" to "Пропущенные кадры",
+    "Dropped by the decoder" to "Пропущено декодером",
+    "Frames not drawn" to "Неотрисованные кадры",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube прервал это видео на середине при выбранном способе воспроизведения. Чтобы продолжить, выберите «Авто» в пункте «Способ воспроизведения».",
     "Previous goes to the video before" to "«Назад» открывает предыдущее видео",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "В первые 3 секунды видео «Назад» открывает то, что вы смотрели до него, с того же места",
@@ -8892,6 +8924,10 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Hardware decoding" to "हार्डवेयर डिकोडिंग",
+    "Dropped frames" to "छोड़े गए फ़्रेम",
+    "Dropped by the decoder" to "डिकोडर ने छोड़े",
+    "Frames not drawn" to "न बनाए गए फ़्रेम",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "आपके चुने प्लेबैक के तरीके से YouTube ने यह वीडियो बीच में रोक दिया. आगे देखने के लिए प्लेबैक का तरीका में अपने-आप चुनें.",
     "Previous goes to the video before" to "पिछला बटन पिछले वीडियो पर ले जाए",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "वीडियो के पहले 3 सेकंड में पिछला दबाने पर पहले देखा गया वीडियो वहीं से खुलता है जहाँ छोड़ा था",
@@ -9979,6 +10015,10 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Hardware decoding" to "Dekode perangkat keras",
+    "Dropped frames" to "Bingkai terlewat",
+    "Dropped by the decoder" to "Dilewati dekoder",
+    "Frames not drawn" to "Bingkai tidak digambar",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube menghentikan video ini di tengah jalan dengan metode pemutaran yang Anda pilih. Pilih Otomatis di Metode pemutaran untuk melanjutkan.",
     "Previous goes to the video before" to "Sebelumnya kembali ke video sebelumnya",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dalam 3 detik pertama video, Sebelumnya membuka video yang ditonton sebelumnya, dari posisi terakhir",
@@ -11066,6 +11106,10 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Hardware decoding" to "Donanımla kod çözme",
+    "Dropped frames" to "Atlanan kareler",
+    "Dropped by the decoder" to "Kod çözücünün attığı",
+    "Frames not drawn" to "Çizilmeyen kareler",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube, seçtiğiniz oynatma yöntemiyle bu videoyu yarıda kesti. Devam etmek için Oynatma yöntemi'nde Otomatik'i seçin.",
     "Previous goes to the video before" to "Önceki, bir önceki videoya döner",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Videonun ilk 3 saniyesinde Önceki, daha önce izlediğiniz videoyu kaldığınız yerden açar",
@@ -12285,6 +12329,10 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Hardware decoding" to "হার্ডওয়্যার ডিকোডিং",
+    "Dropped frames" to "বাদ পড়া ফ্রেম",
+    "Dropped by the decoder" to "ডিকোডার বাদ দিয়েছে",
+    "Frames not drawn" to "না-আঁকা ফ্রেম",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "আপনার বেছে নেওয়া প্লেব্যাকের পদ্ধতিতে YouTube এই ভিডিওটি মাঝপথে থামিয়ে দিয়েছে। চালিয়ে যেতে প্লেব্যাকের পদ্ধতি থেকে অটো বেছে নিন।",
     "Previous goes to the video before" to "আগের বোতাম আগের ভিডিওতে যায়",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "ভিডিওর প্রথম ৩ সেকেন্ডে আগের চাপলে আগে দেখা ভিডিওটি যেখানে থেমেছিলেন সেখান থেকে খোলে",
@@ -13371,6 +13419,10 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Hardware decoding" to "Апаратне декодування",
+    "Dropped frames" to "Пропущені кадри",
+    "Dropped by the decoder" to "Пропущено декодером",
+    "Frames not drawn" to "Невідмальовані кадри",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube перервав це відео посередині з вибраним способом відтворення. Щоб продовжити, виберіть «Авто» в пункті «Спосіб відтворення».",
     "Previous goes to the video before" to "«Назад» відкриває попереднє відео",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "У перші 3 секунди відео «Назад» відкриває те, що ви дивилися перед ним, з того ж місця",
@@ -14553,6 +14605,10 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Hardware decoding" to "Giải mã phần cứng",
+    "Dropped frames" to "Khung hình bị bỏ",
+    "Dropped by the decoder" to "Bộ giải mã bỏ",
+    "Frames not drawn" to "Khung hình không vẽ",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube đã dừng video này giữa chừng với phương thức phát bạn chọn. Hãy chọn Tự động trong Phương thức phát để xem tiếp.",
     "Previous goes to the video before" to "Nút Trước quay lại video trước",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Trong 3 giây đầu của video, Trước mở video bạn xem trước đó, tại chỗ đã dừng",
@@ -15767,6 +15823,10 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Hardware decoding" to "Dekodowanie sprzętowe",
+    "Dropped frames" to "Pominięte klatki",
+    "Dropped by the decoder" to "Pominięte przez dekoder",
+    "Frames not drawn" to "Nienarysowane klatki",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube przerwał ten film w połowie przy wybranej metodzie odtwarzania. Aby oglądać dalej, wybierz Auto w Metodzie odtwarzania.",
     "Previous goes to the video before" to "Wstecz otwiera poprzedni film",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "W pierwszych 3 sekundach filmu Wstecz otwiera ten oglądany wcześniej, w miejscu, gdzie skończyłeś",
@@ -17004,6 +17064,10 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Hardware decoding" to "فك الترميز بالعتاد",
+    "Dropped frames" to "الإطارات المُسقطة",
+    "Dropped by the decoder" to "أسقطها مفكك الترميز",
+    "Frames not drawn" to "إطارات لم تُرسم",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "أوقف YouTube هذا الفيديو في منتصفه مع طريقة التشغيل التي اخترتها. للمتابعة، اختر تلقائي في طريقة التشغيل.",
     "Previous goes to the video before" to "السابق يعود إلى الفيديو السابق",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "في أول 3 ثوانٍ من الفيديو، يفتح زر السابق الفيديو الذي شاهدته قبله من حيث توقفت",
@@ -18200,6 +18264,10 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Hardware decoding" to "硬體解碼",
+    "Dropped frames" to "丟棄的影格",
+    "Dropped by the decoder" to "解碼器丟棄的影格",
+    "Frames not drawn" to "未繪製的影格",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "使用你選擇的播放方式時，YouTube 中途停止了這部影片。在「播放方式」中選擇「自動」即可繼續。",
     "Previous goes to the video before" to "「上一個」返回之前的影片",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在影片開頭 3 秒內按「上一個」，會從上次停下的位置開啟之前看的影片",
@@ -19286,6 +19354,10 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Hardware decoding" to "Decodifica hardware",
+    "Dropped frames" to "Fotogrammi persi",
+    "Dropped by the decoder" to "Persi dal decoder",
+    "Frames not drawn" to "Fotogrammi non disegnati",
     "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube ha interrotto questo video a metà con il metodo di riproduzione scelto. Per continuare, scegli Auto in Metodo di riproduzione.",
     "Previous goes to the video before" to "Precedente torna al video prima",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nei primi 3 secondi di un video, Precedente apre quello visto prima, da dove l'avevi lasciato",

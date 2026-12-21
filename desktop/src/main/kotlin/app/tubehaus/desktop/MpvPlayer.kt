@@ -150,6 +150,8 @@ class MpvPlayer : VideoPlayer {
      * each a few MB: they piled up until the computer ran out of memory. Past a few, frames are dropped.
      */
     private val unfreed = java.util.concurrent.atomic.AtomicInteger(0)
+    /** this video's frames left out so, as the picture stood while the sound went on (#651): Stats for nerds counts them */
+    private val notDrawn = java.util.concurrent.atomic.AtomicInteger(0)
     private val sampling = FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
     /** bumped for every new frame: the Canvas reads it, so Compose repaints (only repaints) */
     private val frames = mutableIntStateOf(0)
@@ -239,7 +241,8 @@ class MpvPlayer : VideoPlayer {
                 val fresh = l.mpv_render_context_update(ctx) and LibMpv.RENDER_UPDATE_FRAME != 0L
                 if (!fresh && !redraw) return@synchronized
                 // nothing on screen (another page is open, the window minimized), or the old frames not freed yet: mpv drops the frame and plays on
-                if (views == 0 || hidden || unfreed.get() > 2) return@synchronized
+                if (views == 0 || hidden) return@synchronized
+                if (unfreed.get() > 2) { if (fresh) notDrawn.incrementAndGet(); return@synchronized }
                 // the next video not started yet: whatever mpv draws now is still the last one's. It is drawn all the same,
                 // only not shown: mpv waits for each picture it hands over to be drawn, up to 200 ms, and left undrawn
                 // that held every start by some 0.6 s (three such waits, measured with mpv's log)
@@ -576,11 +579,23 @@ class MpvPlayer : VideoPlayer {
         return !s.live && dur > 0 && pos < dur - EARLY_END_S && reopen(s, pos, "ended early")
     }
 
+    /** Stats for nerds' lines, read once a second by [poll] */
+    @Volatile private var nerds: List<Pair<String, String>> = emptyList()
+    override fun nerdStats() = nerds
+
     private fun poll(l: LibMpv, p: Pointer) {
+        var round = 0
         while (!closing) {
             Thread.sleep(200)
             val s = stream
             if (s == null) { StayAwake.set(this, false); continue }
+            // where a picture stops while the sound goes on: GPU decoding or not, and who dropped frames (#651)
+            if (round++ % 5 == 0) nerds = listOf(
+                "Hardware decoding" to (str(l, p, "hwdec-current")?.takeIf { it.isNotEmpty() && it != "no" } ?: "Off"),
+                "Dropped frames" to (num(l, p, "frame-drop-count")?.toLong() ?: 0L).toString(),
+                "Dropped by the decoder" to (num(l, p, "decoder-frame-drop-count")?.toLong() ?: 0L).toString(),
+                "Frames not drawn" to notDrawn.get().toString(),
+            )
             val pos = num(l, p, "time-pos")
             val dur = num(l, p, "duration")
             val paused = str(l, p, "pause") == "yes"
@@ -729,7 +744,7 @@ class MpvPlayer : VideoPlayer {
     @Synchronized override fun load(s: Stream, o: PlayOptions) {
         // a new video: the stuck-video watch starts over
         unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
-        cutFor = null; replacing = null
+        cutFor = null; replacing = null; notDrawn.set(0)
         if (stream?.id != s.id) audioLang = null
         stream = s
         opts = o

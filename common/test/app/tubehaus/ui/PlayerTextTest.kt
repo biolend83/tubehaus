@@ -7,7 +7,9 @@ import org.junit.Test
 class PlayerTextTest {
     @Test
     fun speedPageAndGearMenuAreTranslated() {
-        val keys = listOf("Pitch", "Lower", "Higher", "Playback method", "Sleep timer", "End of video", "{n} min left", "up to {q}")
+        val keys = listOf("Pitch", "Lower", "Higher", "Playback method", "Sleep timer", "End of video", "{n} min left", "up to {q}",
+            // Stats for nerds on the desktop (#651)
+            "Hardware decoding", "Dropped frames", "Dropped by the decoder", "Frames not drawn")
         val prev = L.lang
         try {
             for (lang in LANGS.map { it.first } - "en") {
