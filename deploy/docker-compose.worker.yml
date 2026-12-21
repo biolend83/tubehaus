@@ -4,7 +4,7 @@
 # or 1-2-3-4.sslip.io), a short name (TUBEHAUS_WORKER_ID=ca: the workers are ca1 ... ca4), the main server's address
 # (TUBEHAUS_URL) and the key the servers share (TUBEHAUS_WORKER_KEY). From the repo root:
 #   docker compose --env-file .env -f deploy/docker-compose.worker.yml up -d
-# Fewer workers (a small box): name them, e.g. `up -d caddy w1 w2`.
+# Fewer workers (a small box): name them, e.g. `up -d caddy w1 w2`. More (w5 ... w8): `up -d w5`.
 # On the main server: TUBEHAUS_WORKERS=ca1=https://<this address>/w1,ca2=https://<this address>/w2,... (docs/public-instance.md)
 name: tubehaus-worker
 
@@ -94,6 +94,39 @@ services:
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}4
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w4
       HT_EGRESS_FILE: /egress/w4.json
+  # more workers on a box with room: only when named, e.g. `up -d w5` (Caddy reaches /w5 with no change)
+  w5:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}5
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w5
+      HT_EGRESS_FILE: /egress/w5.json
+  w6:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}6
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w6
+      HT_EGRESS_FILE: /egress/w6.json
+  w7:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}7
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w7
+      HT_EGRESS_FILE: /egress/w7.json
+  w8:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}8
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w8
+      HT_EGRESS_FILE: /egress/w8.json
 
 networks:
   pub:
