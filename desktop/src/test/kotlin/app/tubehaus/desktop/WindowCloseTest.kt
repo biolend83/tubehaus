@@ -57,8 +57,8 @@ class WindowCloseTest {
         var callbacks = 0
         try {
             val worker = withContext(Dispatchers.Main) {
-                assertNotNull(child.desktop.previewPlayer)
-                assertEquals(baseline + 3, renewers())
+                assertEquals(!child.desktop.tv, child.desktop.previewPlayer != null)
+                assertEquals(baseline + if (child.desktop.tv) 2 else 3, renewers())
                 child.close {
                     assertTrue(SwingUtilities.isEventDispatchThread())
                     callbacks++
@@ -76,7 +76,7 @@ class WindowCloseTest {
                 assertFalse(child.state.scope.isActive)
                 assertTrue(root.state.scope.isActive)
                 assertEquals(baseline + 1, renewers())
-                assertNotNull(root.desktop.previewPlayer)
+                assertEquals(!root.desktop.tv, root.desktop.previewPlayer != null)
             }
         } finally {
             await(withContext(Dispatchers.Main) { child.close() })

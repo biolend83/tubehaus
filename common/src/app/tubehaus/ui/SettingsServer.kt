@@ -82,7 +82,16 @@ private fun RecItems(app: AppState, s: Settings) {
     Toggle(tr("Personal recommendations"),
         if (main) tr("Learned on your server from what you watch on all your devices, and used here too. Off: this device learns on its own")
         else tr("Only with the main profile"), s.recHome, enabled = main) { b ->
-        app.scope.launch { if (!RecSync.set(app.store, app.sync, home = b)) app.toast(tr("Couldn't change it on the server")) }
+        app.updateRecommendations(home = b)
+    }
+}
+
+internal fun AppState.updateRecommendations(home: Boolean? = null, learn: Boolean? = null) {
+    val owner = first
+    val person = owner.store.people.value.current
+    owner.scope.launch {
+        if (owner.store.people.value.current != person) return@launch
+        if (!RecSync.set(owner.store, owner.sync, learn = learn, home = home)) owner.toast(tr("Couldn't change it on the server"))
     }
 }
 

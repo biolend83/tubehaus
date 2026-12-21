@@ -178,12 +178,12 @@ class ServerCast(private val app: AppState) {
     /** one command to the screen [to], in the background; [extra] adds its fields */
     fun command(to: String, type: String, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) {
         val (base, headers) = app.sync.endpoint() ?: return
-        app.scope.launch {
-            val body = buildJsonObject {
-                put("to", to)
-                put("from", app.near.myName())
-                put("cmd", buildJsonObject { put("type", type); extra() })
-            }
+        val body = buildJsonObject {
+            put("to", to)
+            put("from", app.near.myName())
+            put("cmd", buildJsonObject { put("type", type); extra() })
+        }
+        suspend fun post() {
             try {
                 Net.post("$base/api/p/yt/cast/send", body.toString(), headers + ("Content-Type" to "application/json"))
             } catch (e: CancellationException) {
@@ -191,6 +191,11 @@ class ServerCast(private val app: AppState) {
             } catch (_: Exception) {
             }
         }
+        // Quit can cancel all window scopes in this very event. Dispatch the
+        // final pause to the network before returning, without blocking the UI.
+        if (type == "pause") app.first.scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { post() }
+        } else app.scope.launch { post() }
     }
 }
 

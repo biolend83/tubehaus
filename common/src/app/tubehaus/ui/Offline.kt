@@ -161,6 +161,23 @@ private fun audioLabel(k: Int, rates: List<Int>): String =
     if (k == 0) tr("Best") + (rates.firstOrNull()?.let { " · $it kbps" } ?: "")
     else "~$k kbps" + when (k) { 48 -> " · " + tr("smallest"); else -> "" }
 
+internal fun AppState.keepOnServer(v: Video, height: Int): Job {
+    toast(tr("Keeping it on the server..."))
+    val owner = first
+    val person = store.people.value.current
+    return owner.scope.launch {
+        if (owner.store.people.value.current != person) return@launch
+        try {
+            owner.sync.forThisPerson { ServerVideo.keep(v, height) }
+            owner.toast(tr("Kept on the server"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            owner.toast(tr(e.message ?: "The server couldn't save it"))
+        }
+    }
+}
+
 @Composable
 fun OfflineDialog(app: AppState, v: Video) {
     val all = listOf(4320, 2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -262,17 +279,8 @@ fun OfflineDialog(app: AppState, v: Video) {
                 if (kbps != app.store.settings.value.offlineAudioKbps) app.store.settings.update { it.copy(offlineAudioKbps = kbps) }
                 app.offline.asking = null
                 if (pick == 0 && !onServer) app.offline.start(v, 0, audioOnly = true, audioKbps = kbps)
-                else if (onServer) app.scope.launch {
-                    app.toast(tr("Keeping it on the server..."))
-                    try {
-                        ServerVideo.keep(v, pick.takeIf { it > 0 } ?: 360)
-                        app.toast(tr("Kept on the server"))
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        app.toast(tr(e.message ?: "The server couldn't save it"))
-                    }
-                } else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap, h264 = h264, audioKbps = kbps)
+                else if (onServer) app.keepOnServer(v, pick.takeIf { it > 0 } ?: 360)
+                else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap, h264 = h264, audioKbps = kbps)
             }) { Text(tr("Download")) }
         },
         dismissButton = { TextButton(onClick = { app.offline.asking = null }) { Text(tr("Cancel")) } },
