@@ -52,6 +52,7 @@ import androidx.compose.runtime.collectAsState
 import okio.Path
 import okio.Path.Companion.toOkioPath
 import java.net.URI
+import kotlin.concurrent.thread
 
 private val home = System.getProperty("user.home")
 val isMac = System.getProperty("os.name").startsWith("Mac")
@@ -171,6 +172,17 @@ class DesktopPlatform : Platform {
         val d = FileDialog(frame, "Open", FileDialog.LOAD).apply { isVisible = true }
         val f = d.file ?: return done(null)
         done(runCatching { File(d.directory, f).readText() }.getOrNull())
+    }
+
+    override val canPickPicture get() = true
+    override fun pickPicture(size: Int, done: (Result<ByteArray>?) -> Unit) {
+        val d = FileDialog(frame, "Open", FileDialog.LOAD).apply { isVisible = true }
+        val f = File(d.directory ?: return done(null), d.file ?: return done(null))
+        // a big camera photo takes a moment to read: off the UI thread, as on Android, and the answer back on it
+        thread(isDaemon = true, name = "person-picture") {
+            val r = runCatching { squareJpeg(f, size) }
+            java.awt.EventQueue.invokeLater { done(r) }
+        }
     }
 
     // a whole Google Takeout: its folder, or the .zip Google hands out as it is

@@ -78,6 +78,13 @@ interface Platform {
     /** a folder picked (a Google Takeout): its .csv, .json and .html files, in its folders too, as (path under it, text) */
     val canOpenFolderFiles: Boolean get() = false
     fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) { done(emptyList()) }
+    /** a person's picture can come from a file (#655): phones, tablets and computers; many TVs have no picker (#509) */
+    val canPickPicture: Boolean get() = false
+    /**
+     * lets the user pick a picture; calls [done] with its middle square ([squareCrop]), at most [size] pixels a side,
+     * as a JPEG; null when cancelled, a failure when it couldn't be opened
+     */
+    fun pickPicture(size: Int, done: (Result<ByteArray>?) -> Unit) { done(null) }
     fun setFullscreen(on: Boolean)
     /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
     fun fullscreenPortrait(portrait: Boolean) {}

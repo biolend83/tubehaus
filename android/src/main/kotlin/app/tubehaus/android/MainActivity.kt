@@ -274,6 +274,47 @@ class MainActivity : ComponentActivity() {
         runCatching { openerMany.launch(arrayOf("*/*")) }.onFailure { pendingOpenMany = null; noPicker(); done(emptyList()) }
     }
 
+    /** a person's picture (#655): its size, and what to tell once it is picked and made small */
+    private var pendingPicture: Pair<Int, (Result<ByteArray>?) -> Unit>? = null
+    private val pictureOpener = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val (size, done) = pendingPicture ?: return@registerForActivityResult
+        pendingPicture = null
+        if (uri == null) return@registerForActivityResult done(null)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val r = runCatching { squareJpeg(uri, size) }.onFailure { android.util.Log.w("TubeHaus", "picture", it) }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(r) }
+        }
+    }
+
+    fun pickPicture(size: Int, done: (Result<ByteArray>?) -> Unit) {
+        pendingPicture = size to done
+        // no picker after all (#509): a failure, which the dialog says, instead of a crash
+        runCatching { pictureOpener.launch(arrayOf("image/*")) }.onFailure { pendingPicture = null; done(Result.failure(it)) }
+    }
+
+    /** the picture at [uri] as its middle square, at most [size] pixels a side, as a JPEG */
+    private fun squareJpeg(uri: android.net.Uri, size: Int): ByteArray {
+        val bmp = if (Build.VERSION.SDK_INT >= 28) {
+            // (ImageDecoder turns a phone photo the way its camera was held; BitmapFactory leaves it on its side)
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                d.setTargetSampleSize(app.tubehaus.ui.pictureSample(info.size.width, info.size.height, size))
+            }
+        } else {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+            val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = app.tubehaus.ui.pictureSample(bounds.outWidth, bounds.outHeight, size) }
+            contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, o) } ?: error("not a picture")
+        }
+        val (x, y, side) = app.tubehaus.ui.squareCrop(bmp.width, bmp.height)
+        val n = minOf(size, side)
+        val square = android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap.createBitmap(bmp, x, y, side, side), n, n, true)
+        // JPEG has no transparency: a PNG's see-through parts become white, not black
+        val out = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(out).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(square, 0f, 0f, null) }
+        return java.io.ByteArrayOutputStream().also { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    }
+
     /** a Fire TV and some other TVs have no file picker: opening one crashed the app (#509) */
     private fun noPicker() = state.toast(app.tubehaus.ui.tr("This device has no file picker. Import on a phone or computer connected to the same TubeHaus server, or install a file manager."))
 
