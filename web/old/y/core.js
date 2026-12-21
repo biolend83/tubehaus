@@ -30,10 +30,33 @@ function syncBlocked(server) {
   local.set("blockedCh", state.blockedCh);
   local.set("blockedUp", true);
 }
+function hideVideos(ids, on = true) {
+  ids = ids.filter(Boolean);
+  if (!ids.length) return;
+  for (const id of ids) if (on) state.hidden.add(id);
+  else state.hidden.delete(id);
+  local.set("hidden", [...state.hidden].slice(-5e3));
+  if (!state.lib.hidden) return;
+  if (ids.length === 1) lib("hide", { method: "POST", body: { id: ids[0], on }, quiet: true }).catch(() => {
+  });
+  else for (let i = 0; i < ids.length; i += 5e3) lib("hide", { method: "POST", body: { ids: ids.slice(i, i + 5e3), on }, quiet: true }).catch(() => {
+  });
+}
+function syncHidden(server) {
+  if (!Array.isArray(server)) return;
+  const have = new Set(server);
+  const up = local.get("hiddenUp", false) ? [] : [...state.hidden].filter((id) => !have.has(id)).slice(-5e3);
+  if (up.length) lib("hide", { method: "POST", body: { ids: up, on: true }, quiet: true }).then(() => local.set("hiddenUp", true)).catch(() => {
+  });
+  else local.set("hiddenUp", true);
+  state.hidden = /* @__PURE__ */ new Set([...server, ...up]);
+  local.set("hidden", [...state.hidden].slice(-5e3));
+}
 function loadLib() {
   state.libReady = lib("lib").then((d) => {
     if (d) state.lib = { groups: [], ...d };
     syncBlocked(d && d.blocked);
+    syncHidden(d && d.hidden);
     renderGuideSubs();
     return state.lib;
   }).catch(() => state.lib);
@@ -522,12 +545,10 @@ function videoMenu(anchor, v, ctx = {}) {
     if (a === "cast") import("./cast.js").then((m) => m.castTo(v, anchor));
     if (a === "chan") navigate(`/channel/${v.authorId}`);
     if (a === "hide") {
-      state.hidden.add(v.id);
-      local.set("hidden", [...state.hidden].slice(-2e3));
+      hideVideos([v.id]);
       (_a2 = anchor.closest(".card")) == null ? void 0 : _a2.remove();
       toast($t("동영상이 삭제됨"), $t("실행취소"), () => {
-        state.hidden.delete(v.id);
-        local.set("hidden", [...state.hidden]);
+        hideVideos([v.id], false);
         render();
       });
     }
@@ -1116,6 +1137,7 @@ export {
   fillProgress,
   getPos,
   hasPos,
+  hideVideos,
   inList,
   infinite,
   initCardHover,

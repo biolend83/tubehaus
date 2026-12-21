@@ -33,12 +33,35 @@ function syncBlocked(server) {
   local.set("blockedCh", state.blockedCh);
   local.set("blockedUp", true);
 }
+// videos marked "Not interested": on a server that keeps the library they are hidden on every device too (#622)
+export function hideVideos(ids, on = true) {
+  ids = ids.filter(Boolean);
+  if (!ids.length) return;
+  for (const id of ids) if (on) state.hidden.add(id); else state.hidden.delete(id);
+  local.set("hidden", [...state.hidden].slice(-5000));      // as many as the server keeps
+  if (!state.lib.hidden) return;
+  if (ids.length === 1) lib("hide", { method: "POST", body: { id: ids[0], on }, quiet: true }).catch(() => {});
+  else for (let i = 0; i < ids.length; i += 5000) lib("hide", { method: "POST", body: { ids: ids.slice(i, i + 5000), on }, quiet: true }).catch(() => {});
+}
+// as with the channels: the server's list wins; what this browser had hidden before it kept one goes up once, in one call.
+// Marked as sent only once that call went through: a failed one (offline, busy server) would otherwise lose the whole
+// list at the next load, so until then each load joins the two again and sends it again
+function syncHidden(server) {
+  if (!Array.isArray(server)) return;      // an older server that doesn't keep them: only this browser's list
+  const have = new Set(server);
+  const up = local.get("hiddenUp", false) ? [] : [...state.hidden].filter((id) => !have.has(id)).slice(-5000);
+  if (up.length) lib("hide", { method: "POST", body: { ids: up, on: true }, quiet: true }).then(() => local.set("hiddenUp", true)).catch(() => {});
+  else local.set("hiddenUp", true);
+  state.hidden = new Set([...server, ...up]);
+  local.set("hidden", [...state.hidden].slice(-5000));
+}
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
 export function loadLib() {
   state.libReady = lib("lib").then((d) => {
     if (d) state.lib = { groups: [], ...d };
     syncBlocked(d && d.blocked);
+    syncHidden(d && d.hidden);
     renderGuideSubs();
     return state.lib;
   }).catch(() => state.lib);
@@ -476,10 +499,9 @@ export function videoMenu(anchor, v, ctx = {}) {
     if (a === "cast") import("./cast.js").then((m) => m.castTo(v, anchor));
     if (a === "chan") navigate(`/channel/${v.authorId}`);
     if (a === "hide") {
-      state.hidden.add(v.id);
-      local.set("hidden", [...state.hidden].slice(-2000));
+      hideVideos([v.id]);
       anchor.closest(".card")?.remove();
-      toast($t("동영상이 삭제됨"), $t("실행취소"), () => { state.hidden.delete(v.id); local.set("hidden", [...state.hidden]); render(); });
+      toast($t("동영상이 삭제됨"), $t("실행취소"), () => { hideVideos([v.id], false); render(); });
     }
     if (a === "block") {
       blockChannel(v.authorId, v.author);

@@ -83,14 +83,16 @@ def _home_trend(hl, region):
 
 
 def _home_view(lib):
-    """What Home needs of the library: what's never shown, what's half watched, what was watched last."""
+    """What Home needs of the library: what's never shown (disliked, "Not interested" #622, watched), what's half
+    watched, what was watched last."""
     def num(x):
         return isinstance(x, (int, float)) and not isinstance(x, bool)
     pos = {k: v for k, v in (lib.get("pos") or {}).items()
            if isinstance(v, list) and len(v) >= 2 and num(v[0]) and num(v[1]) and v[1] > 0}
     hist = [h.get("id") for h in lib.get("hist") or [] if isinstance(h, dict)]       # newest first
     return {"subs": set(lib.get("subs") or ()), "blocked": set(lib.get("blocked") or ()),
-            "skip": set(lib.get("dislikes") or ()) | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | set(hist[:6]),
+            "skip": (set(lib.get("dislikes") or ()) | set(lib.get("hidden") or ())
+                     | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | set(hist[:6])),
             "started": {k for k, v in pos.items() if 0.15 <= v[0] / v[1] <= 0.8}, "recent": hist[:2]}
 
 

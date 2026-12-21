@@ -15,7 +15,7 @@ def ytlib_export(fmt, d=None):
             d = _yt_load()
     else:   # public mode: the visitor's own library, sent from their browser
         d = {k: d.get(k) or ({} if k in ("subs", "pos", "playlists") else []) for k in
-             ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists", "groups")}
+             ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists", "groups", "hidden")}
         d["groups"] = _yt_groups(d["groups"])
     day = time.strftime("%Y-%m-%d")
     if fmt == "invidious":
@@ -201,7 +201,7 @@ def ytlib_parse_import(text, name=""):
     OPML or a plain list of video links into one shape. [name], the file's name, only names a
     Takeout playlist or a list of links. Pure, so it can be tested."""
     out = {"format": None, "subs": {}, "hist": [], "playlists": [], "wl": [], "likes": [], "dislikes": [],
-           "pos": {}, "shorts": None, "groups": []}
+           "pos": {}, "shorts": None, "groups": [], "hidden": []}
     text = text.lstrip("﻿").strip()
 
     def sub(cid, name="", thumb=""):
@@ -264,6 +264,8 @@ def ytlib_parse_import(text, name=""):
         out["wl"] = [m for m in (meta(x) for x in data.get("wl") or []) if m]
         out["likes"] = [m for m in (meta(x) for x in data.get("likes") or []) if m]
         out["dislikes"] = [x for x in data.get("dislikes") or [] if isinstance(x, str) and VID.fullmatch(x)]
+        out["hidden"] = _hide([], [x for x in data["hidden"] if isinstance(x, str) and HIDE_ID.fullmatch(x)]
+                              if isinstance(data.get("hidden"), list) else [])
         for pid, p in (data.get("playlists") or {}).items():
             out["playlists"].append({"id": pid, "title": str(p.get("title", ""))[:150], "music": p.get("music") is True,
                                      "items": [m for m in (meta(x) for x in p.get("items") or []) if m]})
@@ -410,6 +412,9 @@ def ytlib_import(b):
             d[lst] = (d[lst] + added)[:5000]
             n[lst] = max(0, len(d[lst]) - before)      # the new ones that fit
         d["dislikes"] = list(dict.fromkeys(d["dislikes"] + p["dislikes"]))
+        # "Not interested" (#622): both lists, at most 5,000; the library's own count as the newest, so when both
+        # are too many the backup's oldest are left out, not what was hidden here
+        d["hidden"] = _hide(p["hidden"], d["hidden"])
         for k, v in p["pos"].items():
             if k not in d["pos"] or d["pos"][k][2] < v[2]:
                 d["pos"][k] = v
