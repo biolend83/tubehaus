@@ -1,5 +1,5 @@
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, INSTANCE_PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, hideImported, confirmDialog, refresh } from "./core.js";
+import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, hideImported, hiddenSettled, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -882,12 +882,14 @@ async function importFiles(files) {
   if (!files.length) return false;
   toast($t("가져오는 중..."));
   const sum = { subs: 0, playlists: 0, hist: 0, likes: 0, wl: 0, hidden: 0 };
-  let ok = 0, err = null;
+  let ok = 0, err = null, lost = "";
   for (const file of files) {
     try {
-      const res = await lib("import", { method: "POST", body: { name: file.name, text: slimTakeout(await file.text()) } });
+      const text = slimTakeout(await file.text());
+      await hiddenSettled();
+      const res = await lib("import", { method: "POST", body: { name: file.name, text } });
       if (Array.isArray(res.hidden)) res.hidden = hideImported(res.hidden);
-      if (res.hidden < 0) throw new Error($t("저장 실패: ") + $t("다시 시도"));
+      if (res.hidden < 0) throw new Error(lost = $t("저장 실패: ") + $t("다시 시도"));
       for (const k in sum) sum[k] += res[k] || 0;
       ok++;
     } catch (e) {
@@ -901,7 +903,7 @@ async function importFiles(files) {
   await loadLib();
   dropCache("/yt/");
   const n = [sum.subs, sum.playlists, sum.hist, sum.likes, sum.wl];
-  toast(sum.hidden ? $t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개, '관심 없음' {5}개", ...n, sum.hidden) : $t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개", ...n));
+  toast((sum.hidden ? $t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개, '관심 없음' {5}개", ...n, sum.hidden) : $t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개", ...n)) + (lost && " · " + lost));
   return true;
 }
 async function history(page, m, alive) {

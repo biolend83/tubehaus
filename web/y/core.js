@@ -60,6 +60,9 @@ function postHidden(body, changed = []) {
     });
   return hideQueue;
 }
+// once the writes made so far are through: an import waits for them, or its reload could take one the server had
+// before the import for one that came after it (an Undo would take out a video the backup hides again)
+export const hiddenSettled = () => hideQueue;
 // the writes through that every library load on its way already has
 function trimRecent() {
   const oldest = Math.min(...loading);
@@ -118,9 +121,15 @@ function syncHidden(server, from) {
   if (up.length) postHidden({ ids: up, on: true }).then((ok) => ok && local.set("hiddenUp", true));
   else local.set("hiddenUp", true);
   // writes not through when the server was asked may be missing from this list (startup, an import's reload): they
-  // go on top, in order, also those whose answer came back before this one
+  // go on top, in order, also those whose answer came back before this one. One the list has already isn't added
+  // again: past 5,000 that would bring back what later ones pushed out. A hide puts its last id at the end (or finds
+  // it there already), where only 5,000 newer ones push it out, so a list with that id has it; else only the ids
+  // missing go on. Videos given back are taken out either way
   const now = new Set([...server, ...up]);
-  for (const w of recent) if (w.n > from) for (const id of w.ids) if (w.on) now.add(id); else now.delete(id);
+  for (const w of recent) if (w.n > from) {
+    if (!w.on) for (const id of w.ids) now.delete(id);
+    else if (!now.has(w.ids[w.ids.length - 1])) for (const id of w.ids) now.add(id);
+  }
   keepHidden(now);
 }
 

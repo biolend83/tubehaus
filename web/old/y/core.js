@@ -51,6 +51,7 @@ function postHidden(body, changed = []) {
   });
   return hideQueue;
 }
+const hiddenSettled = () => hideQueue;
 function trimRecent() {
   const oldest = Math.min(...loading);
   while (recent.length && recent[0].n <= hideDone && recent[0].n <= oldest) recent.shift();
@@ -100,8 +101,10 @@ function syncHidden(server, from) {
   if (up.length) postHidden({ ids: up, on: true }).then((ok) => ok && local.set("hiddenUp", true));
   else local.set("hiddenUp", true);
   const now = /* @__PURE__ */ new Set([...server, ...up]);
-  for (const w of recent) if (w.n > from) for (const id of w.ids) if (w.on) now.add(id);
-  else now.delete(id);
+  for (const w of recent) if (w.n > from) {
+    if (!w.on) for (const id of w.ids) now.delete(id);
+    else if (!now.has(w.ids[w.ids.length - 1])) for (const id of w.ids) now.add(id);
+  }
   keepHidden(now);
 }
 function loadLib() {
@@ -1194,6 +1197,7 @@ export {
   fillProgress,
   getPos,
   hasPos,
+  hiddenSettled,
   hideImported,
   hideVideos,
   inList,
