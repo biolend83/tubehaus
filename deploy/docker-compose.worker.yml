@@ -28,7 +28,7 @@ x-worker: &worker
   volumes:
     - egress:/egress
     - ${TUBEHAUS_EGRESS_TX:-/dev/null}:/host/tx_bytes:ro
-  mem_limit: 900m
+  mem_limit: ${TUBEHAUS_WORKER_MEM:-900m}   # more on a box with room (the old music server: 1200m)
   pids_limit: 512
 
 x-env: &env
