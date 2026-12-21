@@ -17,6 +17,8 @@ interface Platform {
     val name: String               // "android" / "desktop" / "ios"
     val dataDir: Path
     val cacheDir: Path
+    /** Available on desktops where the window can share GPU textures with the player. */
+    val offersGpuVideo: Boolean get() = false
     /** phones get the bottom bar and portrait layouts; desktops a wider grid */
     val touch: Boolean
     /** a TV (Android TV, Google TV): the remote moves a visible focus, and videos fill the screen */

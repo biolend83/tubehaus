@@ -47,7 +47,10 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Rect
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
@@ -69,10 +72,9 @@ private const val EARLY_END_S = 5.0
 
 /**
  * mpv (libmpv) as the desktop player. mpv plays YouTube's separate video and audio streams
- * together (the audio as an external track) and decodes on the GPU; through its render API it
- * draws each frame, subtitles included, into memory, and Compose paints that frame like any
- * image. So there is no native window inside the app: the controls (PlayerControls.kt), menus
- * and the mini player sit on top of the video exactly as on Android.
+ * together (the audio as an external track). Its render API draws the picture and subtitles
+ * to a bitmap or a shared GL texture. Compose paints the result like any other image.
+ * The controls, menus and mini player sit on top of the video exactly as on Android.
  *
  * YouTube gives one URL per quality, so changing quality reloads at the same position.
  */
@@ -82,7 +84,7 @@ class MpvPlayer : VideoPlayer {
 
     /** null until there is a libmpv: on Linux without one it is downloaded once (MpvDownload) and loaded then */
     private var lib by mutableStateOf(LibMpv.load())
-    private var h: Pointer? = null
+    @Volatile private var h: Pointer? = null
     private val lock = Any()
 
     @Volatile private var stream: Stream? = null
@@ -120,8 +122,9 @@ class MpvPlayer : VideoPlayer {
         val addr = Pointer(bitmap.peekPixels()!!.addr)
     }
 
-    private var render: Pointer? = null
-    private val renderLock = Any()
+    // A render context, including its creation and destruction, belongs to one worker.
+    @Volatile private var renderer: Renderer? = null
+    private val generation = AtomicLong()
     private val wake = Semaphore(0)
     // kept in a field: JNA must not lose the callback while mpv holds it
     private val onUpdate = LibMpv.UpdateCallback { if (wake.availablePermits() == 0) wake.release() }
@@ -208,66 +211,153 @@ class MpvPlayer : VideoPlayer {
             if (light) { o("sws-scaler", "fast-bilinear"); o("sws-allow-zimg", "no") }
             o("terminal", "no"); o("msg-level", "all=warn")
             if (l.mpv_initialize(p) < 0) { l.mpv_terminate_destroy(p); return null }
-            val res = PointerByReference()
-            if (l.mpv_render_context_create(res, p, LibMpv.params(LibMpv.RENDER_PARAM_API_TYPE to apiType)) >= 0) {
-                render = res.value
-                l.mpv_render_context_set_update_callback(res.value, onUpdate, null)
-                thread(isDaemon = true, name = "mpv-render") { renderLoop(l) }
-            }
             h = p
             askers = listOf(thread(isDaemon = true, name = "mpv-events") { events(l, p) }, thread(isDaemon = true, name = "mpv-state") { poll(l, p) })
             return p
         }
     }
 
-    private fun renderLoop(l: LibMpv) {
-        while (!closing) {
-            wake.tryAcquire(250, TimeUnit.MILLISECONDS)
-            // at most one picture per frameGap (see screenHz): at 3x a video brings ~150 frames a second. A frame
-            // that comes sooner waits for the slot and the newest one is drawn; mpv drops the ones in between
-            val wait = frameGap - (System.nanoTime() - lastDrawn) / 1_000_000
-            if (wait > 0) Thread.sleep(wait)
-            synchronized(renderLock) {
-                val ctx = render ?: return
-                val fresh = l.mpv_render_context_update(ctx) and LibMpv.RENDER_UPDATE_FRAME != 0L
-                if (!fresh && !redraw) return@synchronized
-                // nothing on screen (another page is open, the window minimized), or the old frames not freed yet: mpv drops the frame and plays on
-                if (views == 0 || hidden || unfreed.get() > 2) return@synchronized
-                // the next video not started yet: whatever mpv draws now is still the last one's. It is drawn all the same,
-                // only not shown: mpv waits for each picture it hands over to be drawn, up to 200 ms, and left undrawn
-                // that held every start by some 0.6 s (three such waits, measured with mpv's log)
-                val hold = holdFrames && System.currentTimeMillis() - holdSince < 3_000
-                if (!hold) holdFrames = false
-                val (w, h) = target() ?: return@synchronized
-                redraw = false
-                val t = target?.takeIf { it.w == w && it.h == h } ?: Target(w, h).also { target?.bitmap?.close(); target = it }
-                swSize.setInt(0, w); swSize.setInt(4, h)
-                stride.setLong(0, t.bitmap.rowBytes.toLong())
-                val p = LibMpv.params(
-                    LibMpv.RENDER_PARAM_SW_SIZE to swSize,
-                    LibMpv.RENDER_PARAM_SW_FORMAT to pixelFormat,
-                    LibMpv.RENDER_PARAM_SW_STRIDE to stride,
-                    LibMpv.RENDER_PARAM_SW_POINTER to t.addr,
-                )
-                lastDrawn = System.nanoTime()
-                if (l.mpv_render_context_render(ctx, p) >= 0 && !hold) {
-                    t.bitmap.notifyPixelsChanged()
-                    show(Image.makeFromBitmap(t.bitmap))      // a copy: mpv can draw the next one meanwhile
+    /** Skiko creates its context at the first paint. Never wait for that paint on the UI thread. */
+    internal suspend fun prepareGpu(window: java.awt.Window) {
+        repeat(40) {
+            kotlinx.coroutines.delay(50)
+            if (closing || renderer != null) return
+            try {
+                if (connectGpu(window)) return
+            } catch (e: Exception) {
+                System.err.println("[mpv] GPU video unavailable, using software: " + e.message)
+                return
+            } catch (e: LinkageError) {
+                System.err.println("[mpv] OpenGL unavailable, using software: " + e.message)
+                return
+            }
+            if (window.isShowing) window.repaint()
+        }
+        System.err.println("[mpv] No compatible OpenGL window, using software")
+    }
+
+    private fun connectGpu(window: java.awt.Window): Boolean {
+        val owner = GpuWindow.capture(window) ?: return false
+        val p = mpv() ?: return false
+        synchronized(lock) {
+            if (closing || h != p || renderer != null) return true
+            renderer = Renderer(lib!!, p, owner.open())
+        }
+        return true
+    }
+
+    private inner class Renderer(val api: LibMpv, val handle: Pointer, output: GpuVideo?) {
+        val ready = CompletableFuture<Boolean>()
+        val failed = AtomicBoolean()
+        @Volatile var stopping = false
+        private val worker = thread(isDaemon = true, name = "mpv-render") {
+            var gpu = output
+            var ctx: Pointer? = null
+            try {
+                if (gpu != null) {
+                    try {
+                        ctx = gpu.create(api, handle)
+                    } catch (e: Throwable) {
+                        System.err.println("[mpv] GPU initialization failed, using software: " + e.message)
+                        gpu.close()
+                        gpu = null
+                    }
+                }
+                if (ctx == null) {
+                    val result = PointerByReference()
+                    check(api.mpv_render_context_create(result, handle, LibMpv.params(LibMpv.RENDER_PARAM_API_TYPE to apiType)) >= 0)
+                    ctx = checkNotNull(result.value)
+                }
+                api.mpv_render_context_set_update_callback(ctx, onUpdate, null)
+                ready.complete(gpu != null)
+                if (gpu != null) System.err.println("[mpv] GPU video renderer ready (OpenGL)")
+                renderLoop(this, ctx, gpu)
+            } catch (e: Throwable) {
+                if (!ready.completeExceptionally(e) && gpu != null) recover(e)
+                else System.err.println("[mpv] Renderer failed: " + e.message)
+            } finally {
+                try {
+                    ctx?.let { api.mpv_render_context_free(it) }
+                } finally {
+                    gpu?.close()
                 }
             }
         }
+
+        // Never run player commands from the render worker. Serialize the restart with
+        // load/stop, including a video change while a GPU frame was waiting for the UI.
+        fun recover(error: Throwable) {
+            if (closing || stopping || !failed.compareAndSet(false, true)) return
+            System.err.println("[mpv] GPU presentation failed, switching to software: " + error.message)
+            thread(isDaemon = true, name = "mpv-fallback") {
+                synchronized(this@MpvPlayer) {
+                    synchronized(lock) {
+                        if (renderer !== this@Renderer || closing || h != handle) return@thread
+                        val pos = st.value.positionMs
+                        val paused = str(api, handle, "pause") == "yes"
+                        api.mpv_command(handle, arrayOf("stop", null))
+                        finish()
+                        renderer = null
+                        clearPicture()
+                        if (stream != null) open(pos, paused)
+                    }
+                }
+            }
+        }
+
+        fun finish() {
+            stopping = true
+            wake.release()
+            worker.join()
+        }
     }
 
-    /**
-     * The size mpv draws at: the view's, but at most 1920x1080 (mpv scales on the CPU here,
-     * and Compose stretches the last bit smoothly). mpv keeps the video's shape itself.
-     */
-    private fun target(): Pair<Int, Int>? {
-        val v = view
-        if (v.width < 2 || v.height < 2) return null
-        val (mw, mh) = if (light) 1280.0 to 720.0 else 1920.0 to 1080.0
-        val s = min(1.0, min(mw / v.width, mh / v.height))
-        return (v.width * s).roundToInt().coerceAtLeast(2) to (v.height * s).roundToInt().coerceAtLeast(2)
+    private fun renderLoop(owner: Renderer, ctx: Pointer, gpu: GpuVideo?) {
+        val l = owner.api
+        while (!closing && !owner.stopping) {
+            wake.tryAcquire(250, TimeUnit.MILLISECONDS)
+            // Normal speed GL frames are already paced by mpv. Waiting a second time
+            // loses pictures. Keep the cap for fast playback and slow displays.
+            if (limitVideoRate(gpu != null, st.value.speed, screenHz)) {
+                val wait = frameGap - (System.nanoTime() - lastDrawn) / 1_000_000
+                if (wait > 0) Thread.sleep(wait)
+            }
+            if (closing || owner.stopping) break
+            val epoch = generation.get()
+            val fresh = l.mpv_render_context_update(ctx) and LibMpv.RENDER_UPDATE_FRAME != 0L
+            if (!fresh && !redraw) continue
+            if (owner.failed.get()) continue
+            if (views == 0 || hidden || unfreed.get() > 2) {
+                if (fresh) gpu?.skip(l, ctx)
+                continue
+            }
+            // Consume even the outgoing video's last frame so mpv needn't wait for it.
+            val hold = holdFrames && System.currentTimeMillis() - holdSince < 3_000
+            if (!hold) holdFrames = false
+            val (w, h) = videoTarget(view, gpu != null, light) ?: continue
+            redraw = false
+            lastDrawn = System.nanoTime()
+            if (gpu != null) {
+                gpu.draw(l, ctx, w, h, hold, { img ->
+                    if (closing || owner.stopping || owner.failed.get() || generation.get() != epoch) img.close()
+                    else show(img)
+                }, owner::recover)
+                continue
+            }
+            val t = target?.takeIf { it.w == w && it.h == h } ?: Target(w, h).also { target?.bitmap?.close(); target = it }
+            swSize.setInt(0, w); swSize.setInt(4, h)
+            stride.setLong(0, t.bitmap.rowBytes.toLong())
+            val p = LibMpv.params(
+                LibMpv.RENDER_PARAM_SW_SIZE to swSize,
+                LibMpv.RENDER_PARAM_SW_FORMAT to pixelFormat,
+                LibMpv.RENDER_PARAM_SW_STRIDE to stride,
+                LibMpv.RENDER_PARAM_SW_POINTER to t.addr,
+            )
+            if (l.mpv_render_context_render(ctx, p) >= 0 && !hold && generation.get() == epoch) {
+                t.bitmap.notifyPixelsChanged()
+                show(Image.makeFromBitmap(t.bitmap))
+            }
+        }
     }
 
     /** puts [img] on screen; the old frame is freed on the UI thread, after any repaint still using it */
@@ -281,7 +371,10 @@ class MpvPlayer : VideoPlayer {
         }
     }
 
-    private fun clearPicture() = show(null)
+    private fun clearPicture() {
+        generation.incrementAndGet()
+        show(null)
+    }
 
     /**
      * A new video is loading: no frame is put on screen until it starts playing. Until mpv has let go of the
@@ -400,6 +493,24 @@ class MpvPlayer : VideoPlayer {
             val n = num(l, p, "track-list/count")?.toInt() ?: 0
             (0 until n).firstOrNull { str(l, p, "track-list/$it/type") == "audio" }
                 ?.let { str(l, p, "track-list/$it/id") }?.let { set("aid", it) }
+        }
+    }
+
+    // The core starts in copy mode. Only change the decoder when the rendering path
+    // or an active CPU filter requires it, including a mid-stream software fallback.
+    private var directDecode = false
+    private fun decodeForVideo() {
+        synchronized(lock) {
+            val video = renderer ?: return
+            if (closing || video.stopping || !video.ready.isDone || video.ready.isCompletedExceptionally) return
+            val direct = video.ready.getNow(false) && vfNow.isEmpty()
+            if (direct == directDecode) return
+            if (direct) {
+                directDecode = video.api.mpv_set_property_string(video.handle, "hwdec", "auto-safe") >= 0
+            } else {
+                if (video.api.mpv_set_property_string(video.handle, "hwdec", "auto-copy-safe") < 0) set("hwdec", "auto-copy")
+                directDecode = false
+            }
         }
     }
 
@@ -635,6 +746,17 @@ class MpvPlayer : VideoPlayer {
             st.update { it.copy(error = LibMpv.MISSING, buffering = false) }
             return
         }
+        val video = synchronized(lock) {
+            if (closing) return
+            renderer ?: Renderer(lib!!, h ?: return, null).also { renderer = it }
+        }
+        try {
+            video.ready.get()
+        } catch (_: java.util.concurrent.ExecutionException) {
+            st.update { it.copy(error = "Playback failed", buffering = false) }
+            return
+        }
+        decodeForVideo()
         val heights = s.video.map { it.height }.distinct().sorted()
         val languages = s.audio.mapNotNull { f -> f.audioLang?.let { it to (f.audioTrackName ?: it) } }.distinctBy { it.first }
         val audioNow = if (s.live || s.video.isEmpty()) null else pickAudio(s)?.audioLang
@@ -819,8 +941,8 @@ class MpvPlayer : VideoPlayer {
         set("volume", (st.value.volume * 100 * boost).roundToInt().toString())
     }
 
-    /** the Picture button: FFmpeg's eq (brightness, contrast, saturation, gamma) and unsharp, as a video filter
-     *  (this mpv draws in software for the app, where its own brightness/contrast properties don't apply) */
+    /** The Picture button uses FFmpeg filters. They need system-memory frames even
+     * when GL draws the result. Restore direct decoding when the filters are cleared. */
     private var vfNow = ""
     override fun setPicture(fx: app.tubehaus.data.PictureFx) {
         val f = mutableListOf<String>()
@@ -832,8 +954,11 @@ class MpvPlayer : VideoPlayer {
         if (fx.sharpness > 0) f += "unsharp=5:5:%.2f".format(java.util.Locale.ROOT, fx.sharpness / 100.0 * 1.5)
         val vf = if (f.isEmpty()) "" else "lavfi=[" + f.joinToString(",") + "]"
         if (vf == vfNow) return
+        val changedPath = vfNow.isEmpty() != vf.isEmpty()
         vfNow = vf
+        if (changedPath && vf.isNotEmpty()) decodeForVideo()
         set("vf", vf)
+        if (changedPath && vf.isEmpty()) decodeForVideo()
     }
 
     /** mpv's screenshot of the video alone (no captions), at its own size */
@@ -904,10 +1029,25 @@ class MpvPlayer : VideoPlayer {
         // mpv_wait_event, or glibc's "corrupted size vs. prev_size"), mostly when closed soon after a video started
         lib?.mpv_wakeup(p)
         for (t in askers) if (t !== Thread.currentThread()) t.join(2_000)
-        synchronized(renderLock) {
-            render?.let { lib?.mpv_render_context_free(it) }   // before the core goes away
-            render = null
-        }
+        renderer?.finish()
+        renderer = null
+        clearPicture()
+        target?.bitmap?.close()
+        target = null
         lib?.mpv_terminate_destroy(p)
     }
+}
+
+internal fun limitVideoRate(gpu: Boolean, speed: Float, hz: Int) = !gpu || speed > 1f || hz < 60
+
+/** Cap the size of the intermediate picture, keeping the view's aspect ratio. */
+internal fun videoTarget(view: IntSize, gpu: Boolean, light: Boolean): Pair<Int, Int>? {
+    if (view.width < 2 || view.height < 2) return null
+    val (mw, mh) = when {
+        light -> 1280.0 to 720.0
+        gpu -> 3840.0 to 2160.0
+        else -> 1920.0 to 1080.0
+    }
+    val scale = min(1.0, min(mw / view.width, mh / view.height))
+    return (view.width * scale).roundToInt().coerceAtLeast(2) to (view.height * scale).roundToInt().coerceAtLeast(2)
 }
