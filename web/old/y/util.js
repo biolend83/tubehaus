@@ -174,9 +174,12 @@ const local = {
   set(k, v) {
     try {
       localStorage.setItem("yt." + k, JSON.stringify(v));
+      return true;
     } catch (e) {
+      return false;
     }
   }
+  // false: not stored (full)
 };
 class HttpError extends Error {
   constructor(status, msg) {
@@ -192,6 +195,7 @@ function toGate(back = location.href) {
 }
 const inflight = /* @__PURE__ */ new Map();
 const cache = /* @__PURE__ */ new Map();
+let dropped = 0;
 async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false } = {}) {
   if (path.startsWith("/api/v1/") && !/[?&]hl=/.test(path)) {
     const i = path.indexOf("?");
@@ -203,6 +207,7 @@ async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false 
     if (c && Date.now() - c.t < ttl) return c.v;
     if (inflight.has(key)) return inflight.get(key);
   }
+  const asked = dropped;
   const p = (async () => {
     const r = await fetch(path, {
       method,
@@ -221,7 +226,7 @@ async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false 
     } catch (e) {
     }
     if (!r.ok) throw new HttpError(r.status, d && d.error ? $tMsg(d.error) : $t("서버 오류 ") + r.status);
-    if (method === "GET" && ttl) {
+    if (method === "GET" && ttl && asked === dropped) {
       const now = Date.now();
       cache.delete(key);
       cache.set(key, { t: now, ttl, v: d });
@@ -236,7 +241,7 @@ async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false 
   })();
   if (method === "GET" && ttl) {
     inflight.set(key, p);
-    const done = () => inflight.delete(key);
+    const done = () => inflight.get(key) === p && inflight.delete(key);
     p.then(done, done);
   }
   return p;
@@ -401,7 +406,8 @@ async function fillTitles(p) {
 }
 const localLibrary = () => L.libAll();
 const dropCache = (prefix) => {
-  for (const k of cache.keys()) if (k.includes(prefix)) cache.delete(k);
+  dropped++;
+  for (const m of [cache, inflight]) for (const k of m.keys()) if (k.includes(prefix)) m.delete(k);
 };
 function thumb(id, q = "hqdefault") {
   return `/vi/${id}/${q}.jpg`;

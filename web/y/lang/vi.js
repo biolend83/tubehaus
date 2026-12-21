@@ -598,6 +598,7 @@ export default {
  "구독 목록 (RSS 리더용)": "Danh sách kênh đăng ký (cho trình đọc RSS)",
  "가져오는 중...": "Đang nhập...",
  "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개": "Đã nhập: {0} kênh đăng ký, {1} danh sách phát, {2} mục lịch sử xem, {3} video đã thích, {4} video vào Xem sau",
+ "가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개, '관심 없음' {5}개": "Đã nhập: {0} kênh đăng ký, {1} danh sách phát, {2} mục lịch sử xem, {3} video đã thích, {4} video vào Xem sau, {5} mục 'Không quan tâm'",
  "구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일과 영상 링크를 한 줄에 하나씩 적은 .txt 파일을 가져올 수 있어요": "Bạn có thể nhập tệp Google Takeout (CSV kênh đăng ký, lịch sử xem), Invidious, NewPipe, FreeTube, OPML, bản sao lưu TubeHaus và tệp .txt có mỗi dòng một liên kết video",
  "이 파일에서 가져올 것을 찾지 못했어요": "Không tìm thấy nội dung để nhập trong tệp này",
  "파일이 너무 커요": "Tệp quá lớn",

@@ -36,59 +36,105 @@ function syncBlocked(server) {
 // videos marked "Not interested": on a server that keeps the library they are hidden on every device too (#622)
 function keepHidden(ids) {
   state.hidden = new Set([...ids].slice(-5000));      // as many as the server keeps, oldest first
-  local.set("hidden", [...state.hidden]);
+  return local.set("hidden", [...state.hidden]);      // false: this browser couldn't store it (an import says so)
 }
 // the writes reach the server one after the other, in the order they were made: an Undo sent next to its
 // "Not interested" could otherwise land first and leave the video hidden. Home from the server leaves hidden videos
 // out, so once videos given back reached it, its kept answer goes (they can come again); a hide needs no new Home,
 // the cards already leave it out
 let hideQueue = Promise.resolve();
-function postHidden(body) {
-  hideQueue = hideQueue.then(() => lib("hide", { method: "POST", body, quiet: true }))
-    .then(() => { if (body.on === false) dropCache("/yt/home"); return true; }, () => false);
+let hideN = 0, hideDone = 0;      // writes made, and the number of the last one through (they finish in order)
+const recent = [];      // the writes on their way, and those through since the oldest library load still on its way asked
+const loading = [];     // hideDone when each library load on its way asked: what came through after may be missing from it
+function postHidden(body, changed = []) {
+  const w = { n: ++hideN, ids: body.ids || [body.id], on: body.on !== false, changed };
+  recent.push(w);
+  hideQueue = hideQueue.then(() => lib("hide", { method: "POST", body, quiet: true })).then(() => true, () => false)
+    .then((ok) => {
+      hideDone = w.n;
+      if (!w.on && ok) dropCache("/yt/home");
+      else if (!w.on) putBack(w);
+      if (!ok) recent.splice(recent.indexOf(w), 1);     // not on the server: no library gets it on top
+      trimRecent();
+      return ok;
+    });
   return hideQueue;
+}
+// the writes through that every library load on its way already has
+function trimRecent() {
+  const oldest = Math.min(...loading);
+  while (recent.length && recent[0].n <= hideDone && recent[0].n <= oldest) recent.shift();
+}
+// videos given back that didn't reach the server are hidden there still: back in here, where Settings counts them
+// and a retry sends them again (those a later write changed stay as it left them). A failed hide stays, or its card
+// would come back; the next load takes the server's list anyway
+function putBack(w) {
+  const later = new Set(recent.filter((x) => x.n > w.n).flatMap((x) => x.ids));
+  const back = w.changed.filter((id) => !later.has(id));
+  if (back.length) keepHidden([...state.hidden, ...back]);
 }
 // done once the server has it (or the write failed): true unless a write failed, so Settings says "restored" only
 // when it will last (the next load takes the server's list again)
 export async function hideVideos(ids, on = true) {
   ids = ids.filter(Boolean);
-  if (!ids.length) return true;
+  if (!ids.length) return hideDone < hideN ? hideQueue : true;     // asked again while the last one is on its way: its answer
+  let changed = keepChange(ids, on);
+  // made before the library arrived: it takes the server's list, so the change waits for it, then goes on top and up
+  if (!state.lib.hidden && state.libReady) {
+    await state.libReady;
+    if (state.lib.hidden) changed = keepChange(ids, on);
+  }
+  if (!state.lib.hidden) return true;
+  const sent = [];
+  for (let i = 0; i < ids.length; i += 5000) {
+    const part = ids.slice(i, i + 5000);
+    sent.push(postHidden(ids.length === 1 ? { id: ids[0], on } : { ids: part, on }, part.filter((id) => changed.has(id))));
+  }
+  return (await Promise.all(sent)).every(Boolean);
+}
+// the ids whose state it changes
+function keepChange(ids, on) {
+  const changed = new Set(ids.filter((id) => state.hidden.has(id) !== on));
   const now = new Set(state.hidden);
   for (const id of ids) if (on) now.add(id); else now.delete(id);
   keepHidden(now);
-  if (!state.lib.hidden) return true;
-  const sent = [];
-  if (ids.length === 1) sent.push(postHidden({ id: ids[0], on }));
-  else for (let i = 0; i < ids.length; i += 5000) sent.push(postHidden({ ids: ids.slice(i, i + 5000), on }));
-  return (await Promise.all(sent)).every(Boolean);
+  return changed;
 }
 // a backup imported into this browser's own library (public visitors, guests): its hidden videos join this browser's,
-// whose own count as the newest, as in the server's import
+// whose own count as the newest, as in the server's import. How many new ones fit, -1 when they couldn't be stored
 export function hideImported(ids) {
-  if (!Array.isArray(ids) || !ids.length) return;
-  keepHidden([...ids.filter((id) => typeof id === "string" && !state.hidden.has(id)), ...state.hidden]);
+  if (!Array.isArray(ids) || !ids.length) return 0;
+  const add = [...new Set(ids.filter((id) => typeof id === "string" && !state.hidden.has(id)))], was = state.hidden;
+  if (!keepHidden([...add, ...state.hidden])) { state.hidden = was; return -1; }     // failed: not hidden here either
+  return add.filter((id) => state.hidden.has(id)).length;
 }
 // as with the channels: the server's list wins; what this browser had hidden before it kept one goes up once, in one call.
 // Marked as sent only once that call went through: a failed one (offline, busy server) would otherwise lose the whole
 // list at the next load, so until then each load joins the two again and sends it again
-function syncHidden(server) {
+function syncHidden(server, from) {
   if (!Array.isArray(server)) return;      // an older server that doesn't keep them: only this browser's list
   const have = new Set(server);
   const up = local.get("hiddenUp", false) ? [] : [...state.hidden].filter((id) => !have.has(id)).slice(-5000);
   if (up.length) postHidden({ ids: up, on: true }).then((ok) => ok && local.set("hiddenUp", true));
   else local.set("hiddenUp", true);
-  keepHidden([...server, ...up]);
+  // writes not through when the server was asked may be missing from this list (startup, an import's reload): they
+  // go on top, in order, also those whose answer came back before this one
+  const now = new Set([...server, ...up]);
+  for (const w of recent) if (w.n > from) for (const id of w.ids) if (w.on) now.add(id); else now.delete(id);
+  keepHidden(now);
 }
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
 export function loadLib() {
+  const from = hideDone;
+  loading.push(from);
   state.libReady = lib("lib").then((d) => {
     if (d) state.lib = { groups: [], ...d };
     syncBlocked(d && d.blocked);
-    syncHidden(d && d.hidden);
+    syncHidden(d && d.hidden, from);
     renderGuideSubs();
     return state.lib;
-  }).catch(() => state.lib);
+  }).catch(() => state.lib).finally(() => { loading.splice(loading.indexOf(from), 1); trimRecent(); });
   return state.libReady;
 }
 // titles looked up after an import kept in this browser (util.js fillTitles): into Watch later and liked videos

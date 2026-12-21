@@ -32,49 +32,91 @@ function syncBlocked(server) {
 }
 function keepHidden(ids) {
   state.hidden = new Set([...ids].slice(-5e3));
-  local.set("hidden", [...state.hidden]);
+  return local.set("hidden", [...state.hidden]);
 }
 let hideQueue = Promise.resolve();
-function postHidden(body) {
-  hideQueue = hideQueue.then(() => lib("hide", { method: "POST", body, quiet: true })).then(() => {
-    if (body.on === false) dropCache("/yt/home");
-    return true;
-  }, () => false);
+let hideN = 0, hideDone = 0;
+const recent = [];
+const loading = [];
+function postHidden(body, changed = []) {
+  const w = { n: ++hideN, ids: body.ids || [body.id], on: body.on !== false, changed };
+  recent.push(w);
+  hideQueue = hideQueue.then(() => lib("hide", { method: "POST", body, quiet: true })).then(() => true, () => false).then((ok) => {
+    hideDone = w.n;
+    if (!w.on && ok) dropCache("/yt/home");
+    else if (!w.on) putBack(w);
+    if (!ok) recent.splice(recent.indexOf(w), 1);
+    trimRecent();
+    return ok;
+  });
   return hideQueue;
+}
+function trimRecent() {
+  const oldest = Math.min(...loading);
+  while (recent.length && recent[0].n <= hideDone && recent[0].n <= oldest) recent.shift();
+}
+function putBack(w) {
+  const later = new Set(recent.filter((x) => x.n > w.n).flatMap((x) => x.ids));
+  const back = w.changed.filter((id) => !later.has(id));
+  if (back.length) keepHidden([...state.hidden, ...back]);
 }
 async function hideVideos(ids, on = true) {
   ids = ids.filter(Boolean);
-  if (!ids.length) return true;
+  if (!ids.length) return hideDone < hideN ? hideQueue : true;
+  let changed = keepChange(ids, on);
+  if (!state.lib.hidden && state.libReady) {
+    await state.libReady;
+    if (state.lib.hidden) changed = keepChange(ids, on);
+  }
+  if (!state.lib.hidden) return true;
+  const sent = [];
+  for (let i = 0; i < ids.length; i += 5e3) {
+    const part = ids.slice(i, i + 5e3);
+    sent.push(postHidden(ids.length === 1 ? { id: ids[0], on } : { ids: part, on }, part.filter((id) => changed.has(id))));
+  }
+  return (await Promise.all(sent)).every(Boolean);
+}
+function keepChange(ids, on) {
+  const changed = new Set(ids.filter((id) => state.hidden.has(id) !== on));
   const now = new Set(state.hidden);
   for (const id of ids) if (on) now.add(id);
   else now.delete(id);
   keepHidden(now);
-  if (!state.lib.hidden) return true;
-  const sent = [];
-  if (ids.length === 1) sent.push(postHidden({ id: ids[0], on }));
-  else for (let i = 0; i < ids.length; i += 5e3) sent.push(postHidden({ ids: ids.slice(i, i + 5e3), on }));
-  return (await Promise.all(sent)).every(Boolean);
+  return changed;
 }
 function hideImported(ids) {
-  if (!Array.isArray(ids) || !ids.length) return;
-  keepHidden([...ids.filter((id) => typeof id === "string" && !state.hidden.has(id)), ...state.hidden]);
+  if (!Array.isArray(ids) || !ids.length) return 0;
+  const add = [...new Set(ids.filter((id) => typeof id === "string" && !state.hidden.has(id)))], was = state.hidden;
+  if (!keepHidden([...add, ...state.hidden])) {
+    state.hidden = was;
+    return -1;
+  }
+  return add.filter((id) => state.hidden.has(id)).length;
 }
-function syncHidden(server) {
+function syncHidden(server, from) {
   if (!Array.isArray(server)) return;
   const have = new Set(server);
   const up = local.get("hiddenUp", false) ? [] : [...state.hidden].filter((id) => !have.has(id)).slice(-5e3);
   if (up.length) postHidden({ ids: up, on: true }).then((ok) => ok && local.set("hiddenUp", true));
   else local.set("hiddenUp", true);
-  keepHidden([...server, ...up]);
+  const now = /* @__PURE__ */ new Set([...server, ...up]);
+  for (const w of recent) if (w.n > from) for (const id of w.ids) if (w.on) now.add(id);
+  else now.delete(id);
+  keepHidden(now);
 }
 function loadLib() {
+  const from = hideDone;
+  loading.push(from);
   state.libReady = lib("lib").then((d) => {
     if (d) state.lib = { groups: [], ...d };
     syncBlocked(d && d.blocked);
-    syncHidden(d && d.hidden);
+    syncHidden(d && d.hidden, from);
     renderGuideSubs();
     return state.lib;
-  }).catch(() => state.lib);
+  }).catch(() => state.lib).finally(() => {
+    loading.splice(loading.indexOf(from), 1);
+    trimRecent();
+  });
   return state.libReady;
 }
 addEventListener("libtitles", (e) => {
