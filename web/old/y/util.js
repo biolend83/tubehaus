@@ -342,7 +342,7 @@ async function lib(path, opts = {}) {
       const r = await api("/api/p/yt/import", opts), n = L.libMerge(r);
       fillNames();
       fillTitles(r);
-      return n;
+      return { ...n, hidden: r.hidden || [] };
     }
     if (LOCAL.test(p)) {
       try {

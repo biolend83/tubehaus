@@ -1,6 +1,6 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, INSTANCE_PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, confirmDialog, refresh } from "./core.js";
+import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, hideImported, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -796,7 +796,8 @@ export function exportDialog() {
     </div>`);
   box.querySelectorAll("button.exp-row").forEach((b) => (b.onclick = async () => {
     const r = await fetch("/api/p/yt/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ format: b.dataset.fmt, lib: localLibrary() }) });
+      // with its "Not interested" videos, kept apart from the library in this browser (#622)
+      body: JSON.stringify({ format: b.dataset.fmt, lib: { ...localLibrary(), hidden: [...state.hidden] } }) });
     const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "tubehaus-export";
     const a = el(`<a href="${URL.createObjectURL(await r.blob())}" download="${esc(name)}" hidden></a>`);
     document.body.append(a); a.click(); a.remove();
@@ -837,6 +838,7 @@ export async function importFiles(files) {
     try {
       const res = await lib("import", { method: "POST", body: { name: file.name, text: slimTakeout(await file.text()) } });
       for (const k in sum) sum[k] += res[k] || 0;
+      hideImported(res.hidden);       // a backup merged in this browser: its "Not interested" videos too (#622)
       ok++;
     } catch (e) { err = e; }
   }
@@ -1214,10 +1216,10 @@ export function settingsPage(page) {
     if (k === "lang" || k === "calm") return location.reload();     // the whole interface changes
     toast($t("저장됨"));
   });
-  $(".unhide", page).onclick = () => {
-    hideVideos([...state.hidden], false);      // on every device (#622)
+  $(".unhide", page).onclick = async () => {
+    const ok = await hideVideos([...state.hidden], false);      // on every device (#622), said once the server has it
     $(".unhide b", page).textContent = $t("'관심 없음' {0}개 되돌리기", 0);
-    toast($t("되돌렸어요"));
+    toast(ok ? $t("되돌렸어요") : $t("저장 실패: ") + $t("다시 시도"));
   };
   $(".unblock", page).onclick = () => {
     const names = Object.values(state.blockedCh);

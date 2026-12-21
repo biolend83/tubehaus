@@ -17,6 +17,7 @@ def ytlib_export(fmt, d=None):
         d = {k: d.get(k) or ({} if k in ("subs", "pos", "playlists") else []) for k in
              ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists", "groups", "hidden")}
         d["groups"] = _yt_groups(d["groups"])
+        d["hidden"] = _hide([], _hidden_ids(d["hidden"]))     # only video ids, at most 5,000, into the file (#622)
     day = time.strftime("%Y-%m-%d")
     if fmt == "invidious":
         body = {"subscriptions": list(d["subs"]), "watch_history": [h["id"] for h in d["hist"]], "preferences": {},
@@ -264,8 +265,7 @@ def ytlib_parse_import(text, name=""):
         out["wl"] = [m for m in (meta(x) for x in data.get("wl") or []) if m]
         out["likes"] = [m for m in (meta(x) for x in data.get("likes") or []) if m]
         out["dislikes"] = [x for x in data.get("dislikes") or [] if isinstance(x, str) and VID.fullmatch(x)]
-        out["hidden"] = _hide([], [x for x in data["hidden"] if isinstance(x, str) and HIDE_ID.fullmatch(x)]
-                              if isinstance(data.get("hidden"), list) else [])
+        out["hidden"] = _hide([], _hidden_ids(data.get("hidden")))
         for pid, p in (data.get("playlists") or {}).items():
             out["playlists"].append({"id": pid, "title": str(p.get("title", ""))[:150], "music": p.get("music") is True,
                                      "items": [m for m in (meta(x) for x in p.get("items") or []) if m]})
@@ -375,7 +375,8 @@ def ytlib_import(b):
     if len(text) > env_int("HT_MAX_IMPORT_CHARS", 40_000_000):
         return 413, {"error": "This file is too big"}
     p = ytlib_parse_import(text, str(b.get("name") or ""))
-    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"])):
+    # "Not interested" (#622) counts: the server and a browser keeping its own library both take it in
+    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"], p["hidden"])):
         return 400, {"error": "Couldn't find anything to import in this file"}
     if not own_lib() or b.get("dry"):
         return 200, dict(p, dry=True)       # the browser merges it into its own library
@@ -413,8 +414,10 @@ def ytlib_import(b):
             n[lst] = max(0, len(d[lst]) - before)      # the new ones that fit
         d["dislikes"] = list(dict.fromkeys(d["dislikes"] + p["dislikes"]))
         # "Not interested" (#622): both lists, at most 5,000; the library's own count as the newest, so when both
-        # are too many the backup's oldest are left out, not what was hidden here
-        d["hidden"] = _hide(p["hidden"], d["hidden"])
+        # are too many the backup's oldest are left out, not what was hidden here. One in both lists goes in as the
+        # library's, or the cap could drop it from where the backup had it
+        mine = set(d["hidden"])
+        d["hidden"] = _hide([x for x in p["hidden"] if x not in mine], d["hidden"])
         for k, v in p["pos"].items():
             if k not in d["pos"] or d["pos"][k][2] < v[2]:
                 d["pos"][k] = v

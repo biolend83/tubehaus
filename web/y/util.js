@@ -293,7 +293,8 @@ export async function lib(path, opts = {}) {
   if (await modeReady) {
     const [p, q] = path.split("?");
     if (p === "feed") return api("/api/p/yt/feed?ch=" + L.subIds().join(","), opts);
-    if (p === "import") { const r = await api("/api/p/yt/import", opts), n = L.libMerge(r); fillNames(); fillTitles(r); return n; }
+    // the hidden videos ("Not interested", #622) are kept apart from this library: the caller takes them (core.js hideImported)
+    if (p === "import") { const r = await api("/api/p/yt/import", opts), n = L.libMerge(r); fillNames(); fillTitles(r); return { ...n, hidden: r.hidden || [] }; }
     if (LOCAL.test(p)) {
       try { return (opts.method || "GET") === "GET" ? (p === "lib" ? L.libGet() : L.libQuery(p, new URLSearchParams(q || ""))) : L.libPost(p, opts.body || {}); }
       catch (e) { throw new HttpError(e.status || 400, $tMsg(e.message)); }

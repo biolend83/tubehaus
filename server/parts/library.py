@@ -202,6 +202,11 @@ def _hide(have, ids, on=True):
     return list(dict.fromkeys(have + ids))[-HIDDEN_MAX:]
 
 
+def _hidden_ids(v):
+    """The video ids of a hidden list from outside (a backup, a public visitor's browser), anything else left out"""
+    return [x for x in v if isinstance(x, str) and HIDE_ID.fullmatch(x)] if isinstance(v, list) else []
+
+
 def ytlib_get():
     with yt_lock:
         d = _yt_load()

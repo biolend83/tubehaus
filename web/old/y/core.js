@@ -30,27 +30,42 @@ function syncBlocked(server) {
   local.set("blockedCh", state.blockedCh);
   local.set("blockedUp", true);
 }
-function hideVideos(ids, on = true) {
+function keepHidden(ids) {
+  state.hidden = new Set([...ids].slice(-5e3));
+  local.set("hidden", [...state.hidden]);
+}
+let hideQueue = Promise.resolve();
+function postHidden(body) {
+  hideQueue = hideQueue.then(() => lib("hide", { method: "POST", body, quiet: true })).then(() => {
+    if (body.on === false) dropCache("/yt/home");
+    return true;
+  }, () => false);
+  return hideQueue;
+}
+async function hideVideos(ids, on = true) {
   ids = ids.filter(Boolean);
-  if (!ids.length) return;
-  for (const id of ids) if (on) state.hidden.add(id);
-  else state.hidden.delete(id);
-  local.set("hidden", [...state.hidden].slice(-5e3));
-  if (!state.lib.hidden) return;
-  if (ids.length === 1) lib("hide", { method: "POST", body: { id: ids[0], on }, quiet: true }).catch(() => {
-  });
-  else for (let i = 0; i < ids.length; i += 5e3) lib("hide", { method: "POST", body: { ids: ids.slice(i, i + 5e3), on }, quiet: true }).catch(() => {
-  });
+  if (!ids.length) return true;
+  const now = new Set(state.hidden);
+  for (const id of ids) if (on) now.add(id);
+  else now.delete(id);
+  keepHidden(now);
+  if (!state.lib.hidden) return true;
+  const sent = [];
+  if (ids.length === 1) sent.push(postHidden({ id: ids[0], on }));
+  else for (let i = 0; i < ids.length; i += 5e3) sent.push(postHidden({ ids: ids.slice(i, i + 5e3), on }));
+  return (await Promise.all(sent)).every(Boolean);
+}
+function hideImported(ids) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  keepHidden([...ids.filter((id) => typeof id === "string" && !state.hidden.has(id)), ...state.hidden]);
 }
 function syncHidden(server) {
   if (!Array.isArray(server)) return;
   const have = new Set(server);
   const up = local.get("hiddenUp", false) ? [] : [...state.hidden].filter((id) => !have.has(id)).slice(-5e3);
-  if (up.length) lib("hide", { method: "POST", body: { ids: up, on: true }, quiet: true }).then(() => local.set("hiddenUp", true)).catch(() => {
-  });
+  if (up.length) postHidden({ ids: up, on: true }).then((ok) => ok && local.set("hiddenUp", true));
   else local.set("hiddenUp", true);
-  state.hidden = /* @__PURE__ */ new Set([...server, ...up]);
-  local.set("hidden", [...state.hidden].slice(-5e3));
+  keepHidden([...server, ...up]);
 }
 function loadLib() {
   state.libReady = lib("lib").then((d) => {
@@ -1137,6 +1152,7 @@ export {
   fillProgress,
   getPos,
   hasPos,
+  hideImported,
   hideVideos,
   inList,
   infinite,

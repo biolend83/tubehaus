@@ -34,14 +34,39 @@ function syncBlocked(server) {
   local.set("blockedUp", true);
 }
 // videos marked "Not interested": on a server that keeps the library they are hidden on every device too (#622)
-export function hideVideos(ids, on = true) {
+function keepHidden(ids) {
+  state.hidden = new Set([...ids].slice(-5000));      // as many as the server keeps, oldest first
+  local.set("hidden", [...state.hidden]);
+}
+// the writes reach the server one after the other, in the order they were made: an Undo sent next to its
+// "Not interested" could otherwise land first and leave the video hidden. Home from the server leaves hidden videos
+// out, so once videos given back reached it, its kept answer goes (they can come again); a hide needs no new Home,
+// the cards already leave it out
+let hideQueue = Promise.resolve();
+function postHidden(body) {
+  hideQueue = hideQueue.then(() => lib("hide", { method: "POST", body, quiet: true }))
+    .then(() => { if (body.on === false) dropCache("/yt/home"); return true; }, () => false);
+  return hideQueue;
+}
+// done once the server has it (or the write failed): true unless a write failed, so Settings says "restored" only
+// when it will last (the next load takes the server's list again)
+export async function hideVideos(ids, on = true) {
   ids = ids.filter(Boolean);
-  if (!ids.length) return;
-  for (const id of ids) if (on) state.hidden.add(id); else state.hidden.delete(id);
-  local.set("hidden", [...state.hidden].slice(-5000));      // as many as the server keeps
-  if (!state.lib.hidden) return;
-  if (ids.length === 1) lib("hide", { method: "POST", body: { id: ids[0], on }, quiet: true }).catch(() => {});
-  else for (let i = 0; i < ids.length; i += 5000) lib("hide", { method: "POST", body: { ids: ids.slice(i, i + 5000), on }, quiet: true }).catch(() => {});
+  if (!ids.length) return true;
+  const now = new Set(state.hidden);
+  for (const id of ids) if (on) now.add(id); else now.delete(id);
+  keepHidden(now);
+  if (!state.lib.hidden) return true;
+  const sent = [];
+  if (ids.length === 1) sent.push(postHidden({ id: ids[0], on }));
+  else for (let i = 0; i < ids.length; i += 5000) sent.push(postHidden({ ids: ids.slice(i, i + 5000), on }));
+  return (await Promise.all(sent)).every(Boolean);
+}
+// a backup imported into this browser's own library (public visitors, guests): its hidden videos join this browser's,
+// whose own count as the newest, as in the server's import
+export function hideImported(ids) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  keepHidden([...ids.filter((id) => typeof id === "string" && !state.hidden.has(id)), ...state.hidden]);
 }
 // as with the channels: the server's list wins; what this browser had hidden before it kept one goes up once, in one call.
 // Marked as sent only once that call went through: a failed one (offline, busy server) would otherwise lose the whole
@@ -50,10 +75,9 @@ function syncHidden(server) {
   if (!Array.isArray(server)) return;      // an older server that doesn't keep them: only this browser's list
   const have = new Set(server);
   const up = local.get("hiddenUp", false) ? [] : [...state.hidden].filter((id) => !have.has(id)).slice(-5000);
-  if (up.length) lib("hide", { method: "POST", body: { ids: up, on: true }, quiet: true }).then(() => local.set("hiddenUp", true)).catch(() => {});
+  if (up.length) postHidden({ ids: up, on: true }).then((ok) => ok && local.set("hiddenUp", true));
   else local.set("hiddenUp", true);
-  state.hidden = new Set([...server, ...up]);
-  local.set("hidden", [...state.hidden].slice(-5000));
+  keepHidden([...server, ...up]);
 }
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
