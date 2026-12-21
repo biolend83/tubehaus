@@ -60,7 +60,7 @@ class JsSabr(
     private val replies = ConcurrentHashMap<Int, CompletableDeferred<String?>>()
     private val ids = AtomicInteger(0)
     private val fetchIds = AtomicInteger(0)
-    private val fetches = ConcurrentHashMap<Int, Response>()
+    private val fetches = ConcurrentHashMap<Int, JsBody>()
     // the video servers keep a SABR answer open while they wait: no read timeout of our own
     private val http = Net.client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
     @Volatile private var usedAt = 0L
@@ -153,7 +153,7 @@ class JsSabr(
         }
         q.asyncFunction("__fetch") { a -> fetch(a[0] as String, bytes(a.getOrNull(1))) }
         q.asyncFunction("__read") { a -> read((a[0] as Number).toInt()) }
-        q.function("__fetchAbort") { a -> fetches.remove((a[0] as Number).toInt())?.let { r -> scope.launch(Dispatchers.IO) { runCatching { r.close() } } }; Unit }
+        q.function("__fetchAbort") { a -> fetches.remove((a[0] as Number).toInt())?.let { b -> scope.launch(Dispatchers.IO) { b.close() } }; Unit }
     }
 
     @OptIn(ExperimentalUnsignedTypes::class)
@@ -173,20 +173,16 @@ class JsSabr(
         b.method(method, if (method == "GET" || method == "HEAD") null else (body ?: ByteArray(0)).toRequestBody(type?.toMediaTypeOrNull()))
         val r = http.newCall(b.build()).execute()
         val id = fetchIds.incrementAndGet()
-        fetches[id] = r
+        fetches[id] = JsBody(r, scope)
         buildJsonObject {
             put("id", id); put("status", r.code)
             put("headers", buildJsonObject { for (name in r.headers.names()) put(name.lowercase(), r.headers.values(name).joinToString(", ")) })
         }.toString()
     }
 
-    @OptIn(ExperimentalUnsignedTypes::class)
-    private suspend fun read(id: Int): ByteArray? = withContext(Dispatchers.IO) {
-        val r = fetches[id] ?: return@withContext null
-        val src = r.body?.source() ?: run { fetches.remove(id); r.close(); return@withContext null }
-        val buf = ByteArray(64 shl 10)
-        val n = runCatching { src.read(buf) }.getOrDefault(-1)
-        if (n <= 0) { fetches.remove(id); r.close(); null } else buf.copyOf(n)
+    private suspend fun read(id: Int): ByteArray? {
+        val b = fetches[id] ?: return null
+        return b.take() ?: run { fetches.remove(id); withContext(Dispatchers.IO) { b.close() }; null }
     }
 
     /** a call into the page; its answer (a string), or null */
@@ -225,7 +221,7 @@ class JsSabr(
         cmds.close()
         loop?.cancel(); loop = null
         engine = null
-        fetches.values.forEach { runCatching { it.close() } }; fetches.clear()
+        fetches.values.forEach { it.close() }; fetches.clear()
     }
 
     override suspend fun warm() { ready() }
@@ -245,6 +241,44 @@ class JsSabr(
         /** yt-dlp's solver in QuickJS: astring writing into a list, not one string grown a piece at a time (minutes → seconds) */
         const val SOLVER_GLUE = "\n;var meriyah=lib.meriyah,astring={generate:function(a,o){var w={p:[],write:function(s){this.p.push(s)}};" +
             "lib.astring.generate(a,Object.assign({},o,{output:w}));return w.p.join(\"\")}};\n"
+    }
+}
+
+/**
+ * A response's body for the page: an IO thread reads it off the network as it comes, and [take] gives what came, after
+ * a moment for more, in one piece. Each call into quickjs-kt 1.0.5's async functions keeps some 600 bytes until the
+ * engine closes (#651): with a call per network read (8 KB) that was 7 % of a video.
+ */
+internal class JsBody(private val r: Response, scope: CoroutineScope) {
+    // up to 2 MB ahead of the page: a body it stopped reading without a word holds no more
+    private val pieces = Channel<ByteArray>(256)
+    private val pump = scope.launch(Dispatchers.IO) {
+        try {
+            val src = r.body?.source() ?: return@launch
+            while (src.request(1)) pieces.send(src.readByteArray(minOf(src.buffer.size, 64L shl 10)))
+        } catch (_: Exception) {
+            // cut off or closed: its end, as before
+        } finally { pieces.close() }
+    }
+
+    /** what came since the last take, waiting up to [GATHER_MS] for [GATHER] bytes; null at the end */
+    suspend fun take(): ByteArray? {
+        val all = okio.Buffer().write(pieces.receiveCatching().getOrNull() ?: return null)
+        val until = System.nanoTime() + GATHER_MS * 1_000_000
+        while (all.size < GATHER) {
+            val p = pieces.tryReceive()
+            if (p.isSuccess) { all.write(p.getOrThrow()); continue }
+            if (p.isClosed || System.nanoTime() >= until) break
+            delay(5)
+        }
+        return all.readByteArray()
+    }
+
+    fun close() { pump.cancel(); runCatching { r.close() } }
+
+    companion object {
+        const val GATHER = 256L shl 10
+        const val GATHER_MS = 50L
     }
 }
 
