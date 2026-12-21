@@ -327,10 +327,13 @@ fun resumeVideo(app: AppState): Video? {
     return m.video().takeIf { app.kidsAllow(it.channelId) }
 }
 
+/** Continue opens the video where it stopped, with Settings → Resume off too (#589), as the web's Continue does */
+fun continueVideo(app: AppState, v: Video) = app.watch(v, startSec = app.store.lib.value.pos[v.id]?.getOrNull(0))
+
 /**
  * Home's first card when the last video you opened was left in the middle, after the app was closed too:
- * its picture with how far you got, and Continue, which opens it where you stopped (Playback resumes from the
- * saved point). Settings → Continue watching on Home turns it off; its × leaves this video out.
+ * its picture with how far you got, and Continue, which opens it where you stopped ([continueVideo]).
+ * Settings → Continue watching on Home turns it off; its × leaves this video out.
  */
 @Composable
 fun ResumeCard(app: AppState) {
@@ -342,7 +345,7 @@ fun ResumeCard(app: AppState) {
         if (app.store.music.value.recent.firstOrNull()?.id == v.id) {
             app.playback.playSongs(listOf(v.song()), 0, radio = true, startSec = p[0])
             app.go(Screen.NowPlaying)
-        } else app.watch(v)
+        } else continueVideo(app, v)
     }
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()

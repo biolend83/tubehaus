@@ -494,6 +494,9 @@ private fun SettingsRows(
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
         }
+        r.row("player", tr("Resume where I left off") + " resume continue start beginning position") {
+            Toggle(tr("Resume where I left off"), tr("A video you stopped partway through goes on from there; off, it starts from the beginning"), s.resume) { b -> set { it.copy(resume = b) } }
+        }
         r.row("player", tr("Autoplay") + tr("Play the next video when one ends; off, a Short you open plays alone")) {
             // Calm mode stops it: the switch says so instead of looking on (#186)
             Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends; off, a Short you open plays alone"), s.autoplay && !s.calm) { b ->
