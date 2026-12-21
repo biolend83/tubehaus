@@ -468,6 +468,17 @@ data class SongMeta(
 @Serializable
 data class CardMeta(val id: String, val title: String = "", val subtitle: String = "", val art: String = "", val kind: String = "")
 
+/** the music queue kept across restarts (#491): its songs, the one playing ([at]), where in it (s), shuffle, repeat and radio */
+@Serializable
+data class KeptQueue(
+    val songs: List<SongMeta> = emptyList(),
+    val at: Int = 0,
+    val pos: Long = 0,
+    val shuffle: Boolean = false,
+    val repeat: Int = 0,
+    val radio: Boolean = false,
+)
+
 /** The music tab's memory, on this device: songs played, searches, albums and artists opened, newest first. */
 @Serializable
 data class MusicData(
@@ -482,6 +493,8 @@ data class MusicData(
     val savedSorted: Boolean = false,
     /** true when the last playback session was Music (for Android Auto playback resumption) */
     val lastWasMusic: Boolean = false,
+    /** the music queue as it was left, for the next start (#491); null: none (stopped, or a video played since) */
+    val queue: KeptQueue? = null,
     /** the server that has these lists (data/ServerSync): they went up once, and from then on only what changes does */
     val sentTo: String = "",
 )

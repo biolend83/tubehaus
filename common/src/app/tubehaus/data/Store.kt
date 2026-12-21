@@ -465,6 +465,13 @@ class Store(dir: Path) {
         if (music.value.lastWasMusic != on) music.update { it.copy(lastWasMusic = on) }
     }
 
+    /** the music queue for the next start (#491), null when there is none. While history is off (or in incognito) the
+     *  one kept before stays as it was: nothing is kept, nothing dropped */
+    fun keepMusicQueue(q: KeptQueue?) {
+        if (noHistory) return
+        if (music.value.queue != q) music.update { it.copy(queue = q) }
+    }
+
     // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
     private fun songJson(m: SongMeta) = storeJson.encodeToJsonElement(SongMeta.serializer(), m)
     private fun cardJson(c: CardMeta) = buildJsonObject { put("id", c.id); put("title", c.title); put("sub", c.subtitle); put("art", c.art); put("kind", c.kind) }
@@ -662,12 +669,17 @@ class Store(dir: Path) {
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("id", id) }
     }
 
+    /** how often the history was cleared since the start: the music queue playing then isn't kept again (#491) */
+    var historyCleared = 0
+        private set
+
     fun clearHistory() {
+        historyCleared++
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("all", true) }
-        // what was watched when goes too, and the music tab's recent songs
+        // what was watched when goes too, and the music tab's recent songs and its kept queue (#491)
         stats.update { WatchStats() }
-        music.update { it.copy(recent = emptyList(), searches = emptyList()) }
+        music.update { it.copy(recent = emptyList(), searches = emptyList(), queue = null) }
     }
 
     /**
