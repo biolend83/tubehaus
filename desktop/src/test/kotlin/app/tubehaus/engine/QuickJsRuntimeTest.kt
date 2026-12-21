@@ -36,7 +36,8 @@ class QuickJsRuntimeTest {
 
     @Test
     fun bytesReachThePageWhole() = runBlocking {
-        val all = ByteArray(256) { it.toByte() } + Random(1).nextBytes(70_000)
+        // an odd length: most network pieces are not a whole number of ints
+        val all = ByteArray(256) { it.toByte() } + Random(1).nextBytes(69_745)
         val got = ArrayList<Any?>()
         js.function("bytes") { all }
         js.asyncFunction("later") { all }
@@ -56,6 +57,29 @@ class QuickJsRuntimeTest {
         assertEquals("plain, ä", got[3])
         assertEquals(5, (got[4] as Number).toInt())
         assertEquals(null, got[5])
+    }
+
+    @Test
+    fun bytesOfEveryLengthKeepTheirLength() = runBlocking {
+        val sizes = listOf(1, 2, 3, 4, 5, 6, 7, 9, 4097, 65_537)
+        val pieces = sizes.map { Random(it).nextBytes(it) }
+        val got = ArrayList<ByteArray>()
+        js.function("piece") { a -> pieces[(a[0] as Number).toInt()] }
+        js.asyncFunction("later") { a -> pieces[(a[0] as Number).toInt()] }
+        js.function("back") { a -> got.add(a[0] as ByteArray); Unit }
+        js.await("""(async () => {
+            for (let i = 0; i < ${sizes.size}; i++) {
+                const a = piece(i), b = await later(i)
+                if (a.length !== b.length || a.byteLength !== a.buffer.byteLength || b.byteLength !== b.buffer.byteLength) throw new Error("view at " + i)
+                back(a); back(b)
+            }
+            for (const c of await Promise.all(${sizes.indices.toList()}.map(i => later(i)))) back(c)
+        })()""", "lengths.js")
+        sizes.indices.forEach { i ->
+            assertArrayEquals("sync, ${sizes[i]} bytes", pieces[i], got[2 * i])
+            assertArrayEquals("async, ${sizes[i]} bytes", pieces[i], got[2 * i + 1])
+            assertArrayEquals("together, ${sizes[i]} bytes", pieces[i], got[2 * sizes.size + i])
+        }
     }
 
     @Test
