@@ -34,20 +34,27 @@ object MpvDownload {
 
     /** what the download is doing ("Downloading mpv… 42%"), null when it isn't running; an error stays until the next try */
     val status = MutableStateFlow<String?>(null)
-    @Volatile var running = false
-        private set
+    @Volatile private var download: java.util.concurrent.CompletableFuture<Boolean>? = null
+    val running get() = download?.isDone == false
 
     /** downloads and unpacks it in the background (once at a time); [done] gets true when the library is in place */
     @Synchronized
     fun start(done: (Boolean) -> Unit) {
-        if (running || !possible) return
-        running = true
+        if (!possible) return
+        // A preview or another window may already be fetching the library.
+        // Every player waiting for it needs the result, even if the first closes.
+        download?.let { it.thenAccept(done); return }
+        val result = java.util.concurrent.CompletableFuture<Boolean>()
+        download = result
+        result.thenAccept(done)
         status.value = "Downloading mpv…"
         thread(isDaemon = true, name = "mpv-download") {
             val ok = runCatching { fetch() }.onFailure { status.value = "mpv couldn't be downloaded (${it.message}). Check the connection and open the video again, or install libmpv (Debian/Ubuntu: sudo apt install libmpv2, Fedora: sudo dnf install mpv-libs, Arch: mpv)." }.isSuccess
             if (ok) status.value = null
-            running = false
-            done(ok)
+            // Keep the result available to another hover while the players
+            // ahead of it load the library, including an immediate stop/reload.
+            result.complete(ok)
+            download = null
         }
     }
 

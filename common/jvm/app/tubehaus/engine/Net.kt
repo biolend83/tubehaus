@@ -150,9 +150,9 @@ object Net {
         .build()
 
     /** a subtitle track, cleaned, as a file the desktop player can open; null when it can't be fetched */
-    fun captionFile(url: String): String? = runCatching {
+    fun captionFile(url: String, onCall: (okhttp3.Call) -> Unit = {}): String? = runCatching {
         if (url.startsWith("file:")) return java.io.File(java.net.URI(url)).takeIf { it.isFile }?.absolutePath
-        client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+        client.newCall(Request.Builder().url(url).build()).also(onCall).execute().use { r ->
             if (!r.isSuccessful) return null
             val f = java.io.File.createTempFile("tubehaus-subs", ".vtt")
             f.deleteOnExit()

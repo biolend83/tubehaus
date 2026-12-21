@@ -2,9 +2,12 @@ package app.tubehaus.desktop
 
 import com.sun.jna.Callback
 import com.sun.jna.CallbackReference
+import com.sun.jna.Function
+import com.sun.jna.JNIEnv
 import com.sun.jna.Library
 import com.sun.jna.Memory
 import com.sun.jna.Native
+import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.PointerByReference
 import org.jetbrains.skia.BackendRenderTarget
@@ -78,6 +81,43 @@ private interface X11 : Library {
 private val gl by lazy { Native.load("GL", GL::class.java) }
 private val x11 by lazy { Native.load("X11", X11::class.java) }
 
+// libmpv 1 also reads extra_exts after get_proc_address and its context. libmpv 2
+// uses just the first two fields. Keep both optional pointers null.
+internal fun glInitParams(lookup: Pointer) = Memory(3L * Native.POINTER_SIZE).apply {
+    clear()
+    setPointer(0, lookup)
+}
+
+// AWT owns the X Display. JAWT's public Lock/Unlock serialize our GLX requests with
+// its event thread, including on Xlib versions without automatic thread support.
+// Never hold this lock while calling mpv, painting, or waiting for the render thread.
+private object AwtDisplay {
+    private val options = mapOf(Library.OPTION_ALLOW_OBJECTS to true) // JNA converts JNIEnv.CURRENT on each calling thread
+    private val jawt = NativeLibrary.getInstance(System.getProperty("java.home") + "/lib/libjawt.so")
+    private val lock: Function
+    private val unlock: Function
+
+    init {
+        // Linux LP64 jawt.h: version (padded), Get/FreeDrawingSurface, Lock, Unlock,
+        // GetComponent and the three embedded frame functions (JDK 9+).
+        val word = Native.POINTER_SIZE.toLong()
+        Memory(9 * word).use { table ->
+            table.clear()
+            table.setInt(0, 0x00010004) // JAWT_VERSION_1_4 introduced Lock and Unlock
+            val ok = jawt.getFunction("JAWT_GetAWT").invoke(Byte::class.javaPrimitiveType, arrayOf(JNIEnv.CURRENT, table), options)
+            check(ok == 1.toByte()) { "JAWT lock unavailable" }
+            lock = Function.getFunction(checkNotNull(table.getPointer(3 * word)))
+            unlock = Function.getFunction(checkNotNull(table.getPointer(4 * word)))
+        }
+    }
+
+    inline fun <T> locked(action: () -> T): T {
+        val env = arrayOf(JNIEnv.CURRENT)
+        lock.invoke(Void.TYPE, env, options)
+        return try { action() } finally { unlock.invoke(Void.TYPE, env, options) }
+    }
+}
+
 private fun framebuffer(texture: Int): Int {
     val name = IntArray(1)
     gl.glGenFramebuffers(1, name)
@@ -121,7 +161,7 @@ internal class GpuWindow private constructor(
             val current = gl.glXGetCurrentContext() ?: return null
             val display = gl.glXGetCurrentDisplay() ?: return null
             val drawable = gl.glXGetCurrentDrawable()
-            if (drawable == 0L || l.contentHandle != drawable || gl.glXIsDirect(display, current) == 0) return null
+            if (drawable == 0L || l.contentHandle != drawable || AwtDisplay.locked { gl.glXIsDirect(display, current) } == 0) return null
             val handler = redrawer.javaClass.getDeclaredField("contextHandler").apply { isAccessible = true }.get(redrawer)
             val context = Class.forName("org.jetbrains.skiko.context.ContextHandler")
                 .getDeclaredField("context").apply { isAccessible = true }.get(handler) as? DirectContext ?: return null
@@ -131,7 +171,7 @@ internal class GpuWindow private constructor(
         }
     }
 
-    fun open(): GpuVideo {
+    fun open(): GpuVideo = AwtDisplay.locked {
         check(SwingUtilities.isEventDispatchThread())
         check(!dc.isClosed)
         val attr = IntArray(1)
@@ -148,7 +188,7 @@ internal class GpuWindow private constructor(
         try {
             pbuffer = gl.glXCreatePbuffer(display, config, intArrayOf(0x8041, 1, 0x8040, 1, 0))
             check(pbuffer != 0L)
-            return GpuVideo(this, ctx, pbuffer)
+            GpuVideo(this, ctx, pbuffer)
         } catch (e: Throwable) {
             if (pbuffer != 0L) gl.glXDestroyPbuffer(display, pbuffer)
             gl.glXDestroyContext(display, ctx)
@@ -162,15 +202,22 @@ internal class GpuWindow private constructor(
             layer.renderApi == GraphicsApi.OPENGL && layer.contentHandle == drawable) {
             "The original OpenGL window is no longer available"
         }
-        val previous = gl.glXGetCurrentContext()
-        val oldWindow = gl.glXGetCurrentDrawable()
-        val previousDisplay = gl.glXGetCurrentDisplay() ?: display
-        val switch = previous != parent || oldWindow != drawable
-        if (switch) check(gl.glXMakeCurrent(display, drawable, parent) != 0)
+        // Like Skiko's redrawer, bind our window for each draw. Do not restore
+        // another window's handle: it can be pending destruction, and switching
+        // away would then destroy it. Skiko binds its own context before drawing.
+        if (gl.glXGetCurrentContext() != parent || gl.glXGetCurrentDrawable() != drawable) {
+            AwtDisplay.locked { check(gl.glXMakeCurrent(display, drawable, parent) != 0) { "Cannot bind video window" } }
+        }
+        block()
+    }
+
+    // A different window may be current by the time the EDT releases the previous
+    // image. Bind the owning context for texture deletion while it is still live.
+    fun release(image: Image) {
         try {
-            block()
-        } finally {
-            if (switch) gl.glXMakeCurrent(previousDisplay, oldWindow, previous)
+            withCurrent { image.close() }
+        } catch (_: IllegalStateException) {
+            if (!image.isClosed) image.close() // the original surface has already gone
         }
     }
 
@@ -204,12 +251,12 @@ internal class GpuWindow private constructor(
 }
 
 /** mpv owns an independent GL context on the render thread. A frame never travels via a CPU bitmap. */
-internal class GpuVideo(private val window: GpuWindow, private val ctx: Pointer, private val pbuffer: Long) : AutoCloseable {
+internal class GpuVideo(val window: GpuWindow, private val ctx: Pointer, private val pbuffer: Long) : AutoCloseable {
     private fun interface Proc : Callback { fun lookup(data: Pointer?, name: String): Pointer? }
     // The JNA callback must stay reachable for the whole lifetime of the mpv context.
     private val lookup = Proc { _, name -> gl.glXGetProcAddress(name) }
     private val api = LibMpv.cString("opengl")
-    private val init = Memory(16).apply { clear(); setPointer(0, CallbackReference.getFunctionPointer(lookup)) }
+    private val init = glInitParams(CallbackReference.getFunctionPointer(lookup))
     private val yes = Memory(4).apply { setInt(0, 1) }
     private val fbo = Memory(16)
     private val args = LibMpv.params(LibMpv.RENDER_PARAM_OPENGL_FBO to fbo, LibMpv.RENDER_PARAM_FLIP_Y to yes)
@@ -217,9 +264,10 @@ internal class GpuVideo(private val window: GpuWindow, private val ctx: Pointer,
     private val slots = List(3) { Slot() }
     private val free = ArrayBlockingQueue(slots.size, false, slots)
     private var closed = false
+    private val retry = java.util.concurrent.atomic.AtomicBoolean()
 
     fun create(lib: LibMpv, handle: Pointer): Pointer {
-        check(gl.glXMakeCurrent(window.display, pbuffer, ctx) != 0)
+        AwtDisplay.locked { check(gl.glXMakeCurrent(window.display, pbuffer, ctx) != 0) }
         val result = PointerByReference()
         val params = LibMpv.params(LibMpv.RENDER_PARAM_API_TYPE to api, LibMpv.RENDER_PARAM_OPENGL_INIT_PARAMS to init)
         check(lib.mpv_render_context_create(result, handle, params) >= 0) { "libmpv rejected the OpenGL context" }
@@ -274,12 +322,22 @@ internal class GpuVideo(private val window: GpuWindow, private val ctx: Pointer,
     /** Acknowledge a hidden or late frame without allocating or painting it. Otherwise
      * mpv can wait for the UI while the window is minimized or busy. */
     fun skip(lib: LibMpv, render: Pointer) {
-        check(lib.mpv_render_context_render(render, skip) >= 0)
+        check(lib.mpv_render_context_render(render, skip) >= 0) { "mpv rejected skipped frame" }
     }
 
     fun draw(lib: LibMpv, render: Pointer, w: Int, h: Int, hold: Boolean,
-             show: (Image) -> Unit, failure: (Throwable) -> Unit) {
-        val slot = free.poll() ?: return skip(lib, render)
+             show: (Image) -> Unit, failure: (Throwable) -> Unit, redraw: () -> Unit) {
+        val slot = free.poll()
+        if (slot == null) {
+            skip(lib, render)
+            // This may be the last frame of a paused seek. One request behind
+            // the queued snapshots is enough, however long the EDT stays busy.
+            if (retry.compareAndSet(false, true)) SwingUtilities.invokeLater {
+                retry.set(false)
+                redraw()
+            }
+            return
+        }
         var queued = false
         try {
             slot.allocate(w, h)
@@ -287,7 +345,7 @@ internal class GpuVideo(private val window: GpuWindow, private val ctx: Pointer,
             fbo.setInt(4, w)
             fbo.setInt(8, h)
             fbo.setInt(12, RGBA8)
-            check(lib.mpv_render_context_render(render, args) >= 0)
+            check(lib.mpv_render_context_render(render, args) >= 0) { "mpv rejected GPU frame" }
             if (hold) return
             slot.publish()
             SwingUtilities.invokeLater {
@@ -320,8 +378,10 @@ internal class GpuVideo(private val window: GpuWindow, private val ctx: Pointer,
         if (closed) return
         closed = true
         slots.forEach { it.release() }
-        gl.glXMakeCurrent(window.display, 0, null)
-        gl.glXDestroyPbuffer(window.display, pbuffer)
-        gl.glXDestroyContext(window.display, ctx)
+        AwtDisplay.locked {
+            gl.glXMakeCurrent(window.display, 0, null)
+            gl.glXDestroyPbuffer(window.display, pbuffer)
+            gl.glXDestroyContext(window.display, ctx)
+        }
     }
 }

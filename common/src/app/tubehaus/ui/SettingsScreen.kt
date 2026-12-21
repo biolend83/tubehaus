@@ -626,7 +626,7 @@ private fun SettingsRows(
             }
         }
         if (app.platform.offersGpuVideo) r.row("player", tr("GPU video rendering") + " gpu hardware decoding opengl video") {
-            Toggle(tr("GPU video rendering"), tr("Experimental. Decode and draw video on the GPU when supported. Restart TubeHaus after changing this setting."), s.gpuVideo) { b ->
+            Toggle(tr("GPU video rendering"), tr("Experimental. Use the GPU for scaling and color conversion. Decoding may still copy frames through memory, depending on the driver. Restart TubeHaus after changing this setting."), s.gpuVideo) { b ->
                 set { it.copy(gpuVideo = b) }
             }
         }

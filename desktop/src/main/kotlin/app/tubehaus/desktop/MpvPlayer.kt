@@ -53,7 +53,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
+import kotlin.concurrent.read
 import kotlin.concurrent.thread
+import kotlin.concurrent.write
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -78,14 +80,19 @@ private const val EARLY_END_S = 5.0
  *
  * YouTube gives one URL per quality, so changing quality reloads at the same position.
  */
-class MpvPlayer : VideoPlayer {
+class MpvPlayer internal constructor(initialLib: LibMpv?) : VideoPlayer {
+    constructor() : this(LibMpv.load())
+
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
 
     /** null until there is a libmpv: on Linux without one it is downloaded once (MpvDownload) and loaded then */
-    private var lib by mutableStateOf(LibMpv.load())
+    private var lib by mutableStateOf(initialLib)
     @Volatile private var h: Pointer? = null
     private val lock = Any()
+    // Commands may run concurrently. A slow subtitle or screenshot must not
+    // prevent the UI from sending stop. Only final destruction needs exclusivity.
+    private val calls = java.util.concurrent.locks.ReentrantReadWriteLock()
 
     @Volatile private var stream: Stream? = null
     private var opts = PlayOptions()
@@ -124,6 +131,7 @@ class MpvPlayer : VideoPlayer {
 
     // A render context, including its creation and destruction, belongs to one worker.
     @Volatile private var renderer: Renderer? = null
+    private var gpuAttempted = false // EDT only. Do not retry a real GPU failure on every tray restore.
     private val generation = AtomicLong()
     private val wake = Semaphore(0)
     // kept in a field: JNA must not lose the callback while mpv holds it
@@ -221,7 +229,7 @@ class MpvPlayer : VideoPlayer {
     internal suspend fun prepareGpu(window: java.awt.Window) {
         repeat(40) {
             kotlinx.coroutines.delay(50)
-            if (closing || renderer != null) return
+            if (closing || gpuAttempted) return
             try {
                 if (connectGpu(window)) return
             } catch (e: Exception) {
@@ -236,24 +244,52 @@ class MpvPlayer : VideoPlayer {
         System.err.println("[mpv] No compatible OpenGL window, using software")
     }
 
-    private fun connectGpu(window: java.awt.Window): Boolean {
+    @Synchronized private fun connectGpu(window: java.awt.Window): Boolean {
         val owner = GpuWindow.capture(window) ?: return false
         val p = mpv() ?: return false
         synchronized(lock) {
-            if (closing || h != p || renderer != null) return true
-            renderer = Renderer(lib!!, p, owner.open())
+            if (closing || h != p || gpuAttempted) return true
+            // A cached stream or a window hidden in the tray can start before the first
+            // paint. Acquire the GL resources before disturbing working software playback.
+            val old = renderer
+            val output = owner.open()
+            gpuAttempted = true
+            if (old == null) renderer = Renderer(lib!!, p, output)
+            else replaceRenderer(old, output)
         }
         return true
     }
 
-    private inner class Renderer(val api: LibMpv, val handle: Pointer, output: GpuVideo?) {
+    // Called with the player and core locks, in that order. Never restart a stopped
+    // or completed video. Before the first frame mpv may not have a time-pos yet.
+    private fun replaceRenderer(old: Renderer, output: GpuVideo?) {
+        val state = st.value
+        val request = pending
+        val audio = stream?.let(::soundOnly) == true
+        val resume = !audio && stream != null && !state.ended && (state.error == null || old.broken)
+        val pos = request?.start ?: if (!begun) lastStart else
+            num(old.api, old.handle, "time-pos")?.let { (it * 1000).toLong() } ?: state.positionMs.takeIf { it > 0 } ?: lastStart
+        val paused = request?.paused ?: pausedNow()
+        if (!audio) old.api.mpv_command(old.handle, arrayOf("stop", null))
+        old.retire()
+        renderer = Renderer(old.api, old.handle, output, old)
+        clearPicture()
+        if (resume) open(pos, paused)
+    }
+
+    private inner class Renderer(val api: LibMpv, val handle: Pointer, output: GpuVideo?, previous: Renderer? = null) {
+        @Volatile var broken = false
         val ready = CompletableFuture<Boolean>()
         val failed = AtomicBoolean()
         @Volatile var stopping = false
-        private val worker = thread(isDaemon = true, name = "mpv-render") {
+        private val worker: Thread = thread(isDaemon = true, name = "mpv-render") {
             var gpu = output
             var ctx: Pointer? = null
             try {
+                // A core can have only one render context. Wait on this worker, never
+                // on the EDT or with either of the player's locks held.
+                previous?.worker?.join()
+                if (closing || stopping) return@thread
                 if (gpu != null) {
                     try {
                         ctx = gpu.create(api, handle)
@@ -273,8 +309,16 @@ class MpvPlayer : VideoPlayer {
                 if (gpu != null) System.err.println("[mpv] GPU video renderer ready (OpenGL)")
                 renderLoop(this, ctx, gpu)
             } catch (e: Throwable) {
-                if (!ready.completeExceptionally(e) && gpu != null) recover(e)
-                else System.err.println("[mpv] Renderer failed: " + e.message)
+                if (ready.isDone && gpu != null) {
+                    recover(e)
+                    // Stop the file before freeing its video output. Otherwise mpv
+                    // can report a spurious end/error for a video without audio.
+                    while (!closing && !stopping) wake.tryAcquire(250, TimeUnit.MILLISECONDS)
+                } else {
+                    broken = true
+                    ready.completeExceptionally(e)
+                    System.err.println("[mpv] Renderer failed: " + e.message)
+                }
             } finally {
                 try {
                     ctx?.let { api.mpv_render_context_free(it) }
@@ -293,21 +337,19 @@ class MpvPlayer : VideoPlayer {
                 synchronized(this@MpvPlayer) {
                     synchronized(lock) {
                         if (renderer !== this@Renderer || closing || h != handle) return@thread
-                        val pos = st.value.positionMs
-                        val paused = str(api, handle, "pause") == "yes"
-                        api.mpv_command(handle, arrayOf("stop", null))
-                        finish()
-                        renderer = null
-                        clearPicture()
-                        if (stream != null) open(pos, paused)
+                        replaceRenderer(this@Renderer, null)
                     }
                 }
             }
         }
 
-        fun finish() {
+        fun retire() {
             stopping = true
             wake.release()
+        }
+
+        fun finish() {
+            retire()
             worker.join()
         }
     }
@@ -327,7 +369,7 @@ class MpvPlayer : VideoPlayer {
             val fresh = l.mpv_render_context_update(ctx) and LibMpv.RENDER_UPDATE_FRAME != 0L
             if (!fresh && !redraw) continue
             if (owner.failed.get()) continue
-            if (views == 0 || hidden || unfreed.get() > 2) {
+            if (stream == null || views == 0 || hidden || unfreed.get() > 2) {
                 if (fresh) gpu?.skip(l, ctx)
                 continue
             }
@@ -340,8 +382,10 @@ class MpvPlayer : VideoPlayer {
             if (gpu != null) {
                 gpu.draw(l, ctx, w, h, hold, { img ->
                     if (closing || owner.stopping || owner.failed.get() || generation.get() != epoch) img.close()
-                    else show(img)
-                }, owner::recover)
+                    else show(img, gpu.window, epoch)
+                }, owner::recover) {
+                    if (!closing && !owner.stopping && !owner.failed.get()) { redraw = true; wake.release() }
+                }
                 continue
             }
             val t = target?.takeIf { it.w == w && it.h == h } ?: Target(w, h).also { target?.bitmap?.close(); target = it }
@@ -355,19 +399,32 @@ class MpvPlayer : VideoPlayer {
             )
             if (l.mpv_render_context_render(ctx, p) >= 0 && !hold && generation.get() == epoch) {
                 t.bitmap.notifyPixelsChanged()
-                show(Image.makeFromBitmap(t.bitmap))
+                show(Image.makeFromBitmap(t.bitmap), epoch = epoch)
             }
         }
     }
 
     /** puts [img] on screen; the old frame is freed on the UI thread, after any repaint still using it */
-    private fun show(img: Image?) {
+    private var frontWindow: GpuWindow? = null
+    private val pictureLock = Any()
+    private fun show(img: Image?, window: GpuWindow? = null, epoch: Long = generation.get()) = synchronized(pictureLock) {
+        // A final mpv update can arrive even after stop() cleared the last frame.
+        if (img != null && (closing || stream == null || generation.get() != epoch)) {
+            img.close()
+            return@synchronized
+        }
         val old = front
+        val owner = frontWindow
         front = img
+        frontWindow = window
         frames.intValue++
         if (old != null) {
             unfreed.incrementAndGet()
-            SwingUtilities.invokeLater { old.close(); unfreed.decrementAndGet() }
+            SwingUtilities.invokeLater {
+                try {
+                    if (owner == null) old.close() else owner.release(old)
+                } finally { unfreed.decrementAndGet() }
+            }
         }
     }
 
@@ -386,8 +443,10 @@ class MpvPlayer : VideoPlayer {
 
     // ------------------------------------------------------------------ mpv's side
     private fun cmd(vararg a: String) {
-        val p = mpv() ?: return
-        lib!!.mpv_command(p, arrayOf(*a, null))
+        calls.read {
+            val p = mpv() ?: return
+            lib!!.mpv_command(p, arrayOf(*a, null))
+        }
     }
 
     /** Settings → caption size, background and position (#54): (size %, box opacity %, 0 bottom / 1 higher / 2 top) */
@@ -470,7 +529,7 @@ class MpvPlayer : VideoPlayer {
     /** Settings → Sound output (#46): for example ALSA when PipeWire's default doesn't play */
     @Volatile private var audioDevice = ""
 
-    override fun audioDevices(): List<Pair<String, String>> {
+    @Synchronized override fun audioDevices(): List<Pair<String, String>> {
         val p = mpv() ?: return emptyList()
         val text = str(lib!!, p, "audio-device-list") ?: return emptyList()
         return runCatching {
@@ -482,7 +541,7 @@ class MpvPlayer : VideoPlayer {
         }.getOrDefault(emptyList())
     }
 
-    override fun setAudioDevice(name: String) {
+    @Synchronized override fun setAudioDevice(name: String) {
         if (name == audioDevice) return
         audioDevice = name
         val p = h ?: return
@@ -515,8 +574,10 @@ class MpvPlayer : VideoPlayer {
     }
 
     private fun set(k: String, v: String) {
-        val p = mpv() ?: return
-        lib!!.mpv_set_property_string(p, k, v)
+        calls.read {
+            val p = mpv() ?: return
+            lib!!.mpv_set_property_string(p, k, v)
+        }
     }
 
     private fun events(l: LibMpv, p: Pointer) {
@@ -634,7 +695,7 @@ class MpvPlayer : VideoPlayer {
     private fun poll(l: LibMpv, p: Pointer) {
         while (!closing) {
             Thread.sleep(200)
-            val s = stream
+            val s = synchronized(this) { if (pending == null) stream else null }
             if (s == null) { StayAwake.set(this, false); continue }
             val pos = num(l, p, "time-pos")
             val dur = num(l, p, "duration")
@@ -719,12 +780,46 @@ class MpvPlayer : VideoPlayer {
     /** LocalProxy's addresses of what is open: let go of once something else is, or nothing */
     private var proxied = emptyList<String>()
 
+    private var lastStart = 0L
+    private class Pending(var start: Long, var paused: Boolean)
+    private var pending: Pending? = null
+
+    private fun soundOnly(s: Stream, options: PlayOptions = opts) = options.audioOnly && !s.live && s.video.isNotEmpty() && s.audio.isNotEmpty()
+
+    // A cached stream can arrive while a render context is still being created.
+    // Keep only the latest request and its controls. A stop invalidates it too.
+    private fun awaitVideo(start: Long, paused: Boolean): Boolean {
+        val video = synchronized(lock) {
+            if (closing) return false
+            val old = renderer
+            if (old != null && !old.broken) old else {
+                Renderer(lib!!, h ?: return false, null, old).also { renderer = it }
+            }
+        }
+        if (video.ready.isDone && !video.ready.isCompletedExceptionally && !video.broken) return true
+        val request = Pending(start, paused)
+        pending = request
+        video.ready.whenComplete { _, error ->
+            SwingUtilities.invokeLater {
+                synchronized(this) {
+                    if (closing || pending !== request || renderer !== video) return@synchronized
+                    pending = null
+                    if (error == null && !video.broken) open(request.start, request.paused)
+                    else st.update { it.copy(error = "Playback failed", buffering = false) }
+                }
+            }
+        }
+        return false
+    }
+
     /** opens the video at [startMs], [paused] or not (as its load asked, unless told) */
     @Synchronized private fun open(startMs: Long, paused: Boolean = !opts.autoplay) {
         again = null
+        pending = null
         begun = false
         val before = proxied
         proxied = emptyList()
+        lastStart = startMs
         loadFile(startMs, paused)
         // only now that mpv has been told to drop them: their end is no "ended early"
         before.forEach { LocalProxy.release(it) }
@@ -736,27 +831,43 @@ class MpvPlayer : VideoPlayer {
             if (lib == null && MpvDownload.possible) {
                 // no libmpv on this Linux: fetch it, then open this video again
                 st.update { it.copy(error = null, buffering = true) }
+                val request = Pending(startMs, paused)
+                pending = request
                 MpvDownload.start { ok ->
-                    if (ok) lib = LibMpv.load()
-                    if (lib != null && stream === s) open(startMs, paused)
-                    else st.update { it.copy(error = LibMpv.MISSING, buffering = false) }
+                    val loaded = if (ok) LibMpv.load() else null
+                    synchronized(this) {
+                        if (closing || lib != null) return@synchronized
+                        // A stopped preview can use the library on its next hover,
+                        // but no completion may consume a newer player's request.
+                        if (pending == null) {
+                            lib = loaded
+                            return@synchronized
+                        }
+                        if (pending !== request) return@synchronized
+                        pending = null
+                        if (loaded == null) {
+                            st.update { it.copy(error = LibMpv.MISSING, buffering = false) }
+                            return@synchronized
+                        }
+                        lib = loaded
+                        // These commands had no core to reach in load(). Apply the
+                        // latest controls before opening even a silent hover preview.
+                        val state = st.value
+                        set("volume", (state.volume * 100 * boost).roundToInt().toString())
+                        set("mute", if (state.muted) "yes" else "no")
+                        set("sub-visibility", if (caption != null) "yes" else "no")
+                        open(request.start, request.paused)
+                    }
                 }
                 return
             }
             st.update { it.copy(error = LibMpv.MISSING, buffering = false) }
             return
         }
-        val video = synchronized(lock) {
-            if (closing) return
-            renderer ?: Renderer(lib!!, h ?: return, null).also { renderer = it }
+        if (!soundOnly(s)) {
+            if (!awaitVideo(startMs, paused)) return
+            decodeForVideo()
         }
-        try {
-            video.ready.get()
-        } catch (_: java.util.concurrent.ExecutionException) {
-            st.update { it.copy(error = "Playback failed", buffering = false) }
-            return
-        }
-        decodeForVideo()
         val heights = s.video.map { it.height }.distinct().sorted()
         val languages = s.audio.mapNotNull { f -> f.audioLang?.let { it to (f.audioTrackName ?: it) } }.distinctBy { it.first }
         val audioNow = if (s.live || s.video.isEmpty()) null else pickAudio(s)?.audioLang
@@ -768,7 +879,7 @@ class MpvPlayer : VideoPlayer {
         soundBad = 0
         if (s.live || s.video.isEmpty()) {
             url = s.hls?.let { if (it.startsWith("file:")) source(it) else it } ?: return
-        } else if (opts.audioOnly && s.audio.isNotEmpty()) {
+        } else if (soundOnly(s)) {
             // music: the sound alone (the app shows the cover)
             val a = pickAudio(s) ?: return
             st.update { it.copy(videoItag = 0, audioItag = a.itag) }
@@ -804,6 +915,10 @@ class MpvPlayer : VideoPlayer {
         // a new video: the stuck-video watch starts over
         unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
         if (stream?.id != s.id) audioLang = null
+        // The first video after a song may have to wait for a renderer. Do not
+        // attribute the old song's audio or position to the incoming video.
+        if (stream?.let { soundOnly(it) } == true && !soundOnly(s, o)) cmd("stop")
+        cancelCaptions()
         stream = s
         opts = o
         pinned = 0
@@ -813,7 +928,11 @@ class MpvPlayer : VideoPlayer {
         loadedTranslate = if (caption != null) translateTo else o.standbyTranslate
         set("sub-visibility", if (caption != null) "yes" else "no")
         val muted = st.value.muted
-        st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo, volume = o.volume, muted = muted)
+        // Closing before the first poll must never save a resume point with zero
+        // duration. Keep an unknown-length start private until mpv reports it.
+        st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed,
+            positionMs = if (s.lengthSec > 0) o.startMs else 0, durationMs = s.lengthSec.coerceAtLeast(0) * 1000L,
+            captions = caption, captionsTranslated = translateTo, volume = o.volume, muted = muted)
         holdSince = System.currentTimeMillis()
         holdFrames = true
         clearPicture()
@@ -823,13 +942,19 @@ class MpvPlayer : VideoPlayer {
 
     @Synchronized override fun play() {
         if (st.value.ended) { st.update { it.copy(ended = false) }; open(0, paused = false); return }
+        pending?.paused = false
         set("pause", "no")
     }
 
-    @Synchronized override fun pause() = set("pause", "yes")
+    @Synchronized override fun pause() {
+        pending?.paused = true
+        set("pause", "yes")
+    }
     @Synchronized override fun seekTo(ms: Long) {
         // an opening again on its way goes there, and the watches start over from there
         again?.atMs = ms
+        pending?.start = ms
+        lastStart = ms
         lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
         if (st.value.ended) { st.update { it.copy(ended = false) }; open(ms); return }
         st.update { it.copy(positionMs = ms) }
@@ -841,14 +966,14 @@ class MpvPlayer : VideoPlayer {
     override val canPitch get() = true
     override fun setPitch(semitones: Float) { set("pitch", Math.pow(2.0, semitones / 12.0).toString()) }
 
-    override fun setHeight(h: Int) {
+    @Synchronized override fun setHeight(h: Int) {
         pinned = h
-        open(st.value.positionMs)
+        open(pending?.start ?: st.value.positionMs, pending?.paused ?: pausedNow())
     }
 
-    override fun setAudioTrack(lang: String) {
+    @Synchronized override fun setAudioTrack(lang: String) {
         audioLang = lang
-        open(st.value.positionMs)
+        open(pending?.start ?: st.value.positionMs, pending?.paused ?: pausedNow())
     }
 
     override fun setCaptions(c: Caption?, translateTo: String?) {
@@ -869,10 +994,25 @@ class MpvPlayer : VideoPlayer {
         }
     }
 
+    // The event thread may be reading a caption when a window closes. mpv_wakeup
+    // only interrupts mpv_wait_event, so cancel the HTTP request before joining.
+    private val captionCalls = java.util.concurrent.ConcurrentHashMap.newKeySet<okhttp3.Call>()
+    private fun cancelCaptions() { for (call in captionCalls) call.cancel() }
+
     /** a caption track into mpv; YouTube often turns down its machine translations (HTTP 429), then the track as it is */
     private fun addSubs(c: Caption, to: String?) {
         val u = YouTube.captionUrl(c, to)
-        val f = Net.captionFile(u)
+        val epoch = generation.get()
+        var request: okhttp3.Call? = null
+        fun obsolete() = closing || stream == null || generation.get() != epoch || loadedCaption != c
+        val f = try {
+            Net.captionFile(u) { call ->
+                request = call
+                captionCalls.add(call)
+                if (obsolete()) call.cancel()
+            }
+        } finally { request?.let { captionCalls.remove(it) } }
+        if (obsolete() || request?.isCanceled() == true) return
         if (f == null && to != null) {
             loadedTranslate = null
             if (caption == c) { translateTo = null; st.update { it.copy(captionsTranslated = null) } }
@@ -925,7 +1065,7 @@ class MpvPlayer : VideoPlayer {
     }
 
     override val hasVolume get() = true
-    override fun setVolume(v: Float) {
+    @Synchronized override fun setVolume(v: Float) {
         val x = v.coerceIn(0f, 1f)
         set("volume", (x * 100 * boost).roundToInt().toString())
         st.update { it.copy(volume = x) }
@@ -936,7 +1076,7 @@ class MpvPlayer : VideoPlayer {
     override val canPicture get() = true
     /** the Boost button: the slider's volume times this (mpv goes up to 200 %, volume-max) */
     @Volatile private var boost = 1f
-    override fun setBoost(x: Float) {
+    @Synchronized override fun setBoost(x: Float) {
         boost = x.coerceIn(1f, 2f)
         set("volume", (st.value.volume * 100 * boost).roundToInt().toString())
     }
@@ -963,20 +1103,25 @@ class MpvPlayer : VideoPlayer {
 
     /** mpv's screenshot of the video alone (no captions), at its own size */
     override suspend fun screenshot(path: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val p = mpv() ?: return@withContext false
         if (stream == null) return@withContext false
         java.io.File(path).parentFile?.mkdirs()
-        lib!!.mpv_command(p, arrayOf("screenshot-to-file", path, "video", null)) >= 0 && java.io.File(path).length() > 0
+        calls.read {
+            val p = h ?: return@withContext false
+            if (closing || stream == null) return@withContext false
+            lib!!.mpv_command(p, arrayOf("screenshot-to-file", path, "video", null)) >= 0
+        } && java.io.File(path).length() > 0
     }
 
-    override fun setMuted(on: Boolean) {
+    @Synchronized override fun setMuted(on: Boolean) {
         set("mute", if (on) "yes" else "no")
         st.update { it.copy(muted = on) }
     }
 
     @Synchronized override fun stop() {
         again = null
+        pending = null
         stream = null
+        cancelCaptions()
         cmd("stop")
         proxied.forEach { LocalProxy.release(it) }
         proxied = emptyList()
@@ -1022,19 +1167,23 @@ class MpvPlayer : VideoPlayer {
 
     fun shutdown() {
         LocalProxy.removeRenewer(renewer)
-        closing = true
-        val p = synchronized(lock) { h.also { h = null } } ?: return
+        val p = synchronized(this) {
+            closing = true
+            pending = null
+            synchronized(lock) { h.also { h = null } }
+        } ?: return
         // mpv goes only once nothing is asking it anything: the event thread is woken out of its wait and, with the
         // state thread, let finish. Destroyed under them, the app crashed on its way out now and then (SIGSEGV in
         // mpv_wait_event, or glibc's "corrupted size vs. prev_size"), mostly when closed soon after a video started
+        cancelCaptions()
         lib?.mpv_wakeup(p)
-        for (t in askers) if (t !== Thread.currentThread()) t.join(2_000)
+        for (t in askers) if (t !== Thread.currentThread()) t.join()
         renderer?.finish()
         renderer = null
         clearPicture()
         target?.bitmap?.close()
         target = null
-        lib?.mpv_terminate_destroy(p)
+        calls.write { lib?.mpv_terminate_destroy(p) }
     }
 }
 

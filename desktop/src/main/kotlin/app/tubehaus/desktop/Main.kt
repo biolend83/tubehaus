@@ -750,8 +750,11 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
             val gpuVideo = androidx.compose.runtime.remember(window) {
                 platform.offersGpuVideo && state.store.settings.value.gpuVideo
             }
-            androidx.compose.runtime.LaunchedEffect(window, visible) {
-                if (gpuVideo && visible) platform.mpv.prepareGpu(window)
+            if (gpuVideo && visible && platform.mpv.available) {
+                // Also retry after a first-run library download or a slow first paint.
+                androidx.compose.runtime.LaunchedEffect(window, state.playback.video?.id) {
+                    platform.mpv.prepareGpu(window)
+                }
             }
             // the first opening too (a second start already does this): the keyboard to the page inside, not to the frame,
             // where every key did nothing until a click
