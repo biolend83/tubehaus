@@ -595,6 +595,7 @@ export function videoMenu(anchor, v, ctx = {}) {
     }
     if (a === "block") {
       blockChannel(v.authorId, v.author);
+      ctx.onBlock?.(v.authorId);
       document.querySelectorAll(".card[data-vid]").forEach((c) => { if (c.querySelector(`a.by[href="/channel/${CSS.escape(v.authorId)}"]`)) c.remove(); });
       toast($t("이 채널 영상은 이제 보이지 않아요"), $t("실행취소"), () => { blockChannel(v.authorId, v.author, false); render(); });
     }

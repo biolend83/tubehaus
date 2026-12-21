@@ -1148,6 +1148,8 @@ function commentHtml(c, reply = false) {
 }
 async function shorts(page, m, alive) {
   var _a, _b;
+  await state.libReady;
+  if (!alive()) return;
   const first = m[1];
   if (player.mode === "mini" || player.info && state.route !== "watch") stopPlayer();
   page.innerHTML = `<div class="shorts-view"><div class="sv-scroll"></div>
@@ -1220,8 +1222,14 @@ async function shorts(page, m, alive) {
     } }).catch(() => {
     });
   };
+  const blocked = (v) => (v == null ? void 0 : v.authorId) && state.blockedCh[v.authorId];
+  const skipped = /* @__PURE__ */ new Set();
   const addSlide = (id) => {
-    if (slides.has(id)) return;
+    if (!alive() || skipped.has(id) || slides.has(id)) return;
+    if (blocked(known.get(id))) {
+      skipped.add(id);
+      return;
+    }
     const s = el(`<section class="short-slide" data-id="${esc(id)}"><div class="ss-media" style="background-image:url('${thumb(id)}')">
         <div class="ss-volume"><button class="ss-mute" title="${$t("음소거 (m)")}">${icon("vol")}</button><div class="ss-volbar"><input class="ss-volrange" type="range" min="0" max="1" step="0.01" aria-label="${$t("볼륨")}"></div></div>
         <button class="ss-audio" hidden aria-haspopup="menu" aria-label="${$t("오디오 트랙")}">${icon("audio")}<span></span></button>
@@ -1266,9 +1274,10 @@ async function shorts(page, m, alive) {
     if (loadingMore) return;
     loadingMore = true;
     try {
-      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys()].slice(-200).join(",")}`, { quiet: true });
-      r.items.forEach((v) => addSlide(v.id));
-      if (!r.items.length) throw 0;
+      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys(), ...skipped].slice(-200).join(",")}`, { quiet: true });
+      const before = slides.size;
+      remember(r.items).forEach((v) => addSlide(v.id));
+      if (slides.size === before) throw 0;
     } catch (e) {
       try {
         const pg = 1 + Math.floor(slides.size / 15);
@@ -1278,6 +1287,11 @@ async function shorts(page, m, alive) {
       }
     }
     loadingMore = false;
+    if (!alive()) return;
+    if (!slides.size) {
+      page.innerHTML = `<div class="empty"><p>${$t("Shorts 를 찾지 못했어요")}</p></div>`;
+      return;
+    }
     if (active && W.id === active.dataset.id) prefetchNext(W.id);
   };
   const prefetchNext = (id) => {
@@ -1287,8 +1301,28 @@ async function shorts(page, m, alive) {
   const io = new IntersectionObserver((es) => {
     for (const e of es) if (e.isIntersecting && e.intersectionRatio > 0.6) activate(e.target);
   }, { root: sc, threshold: [0.6] });
+  function skipBlocked(s) {
+    const id = s.dataset.id;
+    skipped.add(id);
+    slides.delete(id);
+    io.unobserve(s);
+    if (s === active) {
+      active = null;
+      cur = null;
+      stopPlayer();
+    }
+    s.remove();
+    if (slides.size < 4) moreShorts();
+  }
+  const onBlock = (authorId) => {
+    var _a2;
+    for (const [id, slide] of slides) {
+      if (((_a2 = known.get(id)) == null ? void 0 : _a2.authorId) === authorId) skipBlocked(slide);
+    }
+  };
   async function activate(s) {
-    if (active === s) return;
+    if (!alive() || active === s || !slides.has(s.dataset.id)) return;
+    if (blocked(known.get(s.dataset.id))) return skipBlocked(s);
     report();
     if (active) {
       $(".ss-audio", active).hidden = true;
@@ -1311,12 +1345,14 @@ async function shorts(page, m, alive) {
     try {
       full = videoInfo(id);
       info = await Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]);
+      if (info.partial && !info.authorId && Object.keys(state.blockedCh).length) info = await full;
     } catch (e) {
-      player.showErr(e.message);
+      if (alive() && active === s) player.showErr(e.message);
       return;
     }
+    if (!alive() || active !== s) return;
+    if (blocked(info) || blocked(known.get(id))) return skipBlocked(s);
     prefetchNext(id);
-    if (active !== s) return;
     flushRecSig();
     W.id = id;
     W.info = info;
@@ -1332,6 +1368,7 @@ async function shorts(page, m, alive) {
     player.next = null;
     player.hasPrev = false;
     await player.load(info, { start: 0 });
+    if (!alive() || active !== s) return;
     if (!hasPos(id)) ensurePos(id);
     player.video.loop = true;
     loaded = id;
@@ -1353,6 +1390,9 @@ async function shorts(page, m, alive) {
     if (info.partial) full.then((f) => {
       var _a2;
       if (active !== s || W.id !== id || !f || f.error) return;
+      if (blocked(f)) return skipBlocked(s);
+      if (f.authorId) W.v.authorId = f.authorId;
+      if (f.author) W.v.author = f.author;
       info = W.info = f;
       if ((cur == null ? void 0 : cur.id) === id) cur.info = f;
       if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
@@ -1378,7 +1418,7 @@ async function shorts(page, m, alive) {
       setList("dislikes", W.v, on, true);
     };
     s.querySelector(".shr").onclick = () => shareDialog(W.v);
-    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, W.v);
+    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, W.v, { onBlock });
     s.querySelector(".cmt").onclick = () => {
       const sheet = el(`<div class="sheet"><div class="sheet-in"><div class="sheet-h"><b>${$t("댓글")}</b><button>${icon("close")}</button></div><div class="sheet-body"></div></div></div>`);
       document.body.append(sheet);
@@ -1390,7 +1430,7 @@ async function shorts(page, m, alive) {
     };
   }
   ids.forEach(addSlide);
-  if (ids.length < 5) moreShorts();
+  if (slides.size < 5) moreShorts();
   const go = (d) => {
     const all = [...sc.children];
     const i = all.indexOf(active);
