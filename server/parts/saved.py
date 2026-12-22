@@ -7,6 +7,9 @@ def _saved_dir():
     return os.path.join(STATE, "saved")
 
 
+saved_new = threading.Event()        # a video was kept: its details and pictures are wanted (saved_info_loop)
+
+
 def _saved_index():
     d = jload(os.path.join(_saved_dir(), "index.json"), {})
     return d if isinstance(d, dict) else {}
@@ -40,6 +43,100 @@ def saved_add(vid, path, ext, meta):
         idx[vid] = dict(meta, id=vid, file=os.path.basename(dst), size=os.path.getsize(dst), at=int(time.time()))
         jsave(os.path.join(d, "index.json"), idx)
     log("saved", f"{vid} kept {idx[vid]['size']}B", every=0)
+    saved_new.set()
+
+
+# What the watch page shows of a kept video, and its pictures, are kept beside the file: when YouTube no longer has
+# the video (or can't be reached) it still opens, from these (#555)
+_SAVED_DROP = ("adaptiveFormats", "formatStreams", "captions", "hlsUrl", "dashUrl", "recommendedVideos", "recommendedLists",
+               "relatedContinuation", "storyboards", "chatToken", "videoThumbnails", "authorThumbnails", "partial")
+
+
+def _saved_side(vid, what):
+    """the file beside a kept video: its details (json), its picture (jpg), its channel's picture (ch.jpg)"""
+    return os.path.join(_saved_dir(), f"{vid}.{what}")
+
+
+def saved_keep_info(vid):
+    """a kept video's details and pictures, from YouTube, while it has them; True when the details are here"""
+    code, d = eng_api("/api/v1/videos/" + vid, {})
+    if code != 200 or not isinstance(d, dict) or not d.get("title"):
+        return False
+    pics = [("jpg", "/vi/%s/%s.jpg" % (vid, n)) for n in ("maxresdefault", "hqdefault")]
+    av = max(d.get("authorThumbnails") or [{}], key=lambda t: int(t.get("width") or 0)).get("url") or ""
+    m = re.fullmatch(r"(?:https:)?(?://[^/]+)?/(?:ggpht/)?(.+)", av)
+    if m:
+        pics.append(("ch.jpg", "/ggpht/" + m.group(1)))
+    for what, path in pics:
+        f = _saved_side(vid, what)
+        if os.path.isfile(f):
+            continue
+        st, _, body = eng_img(path)
+        if st == 200 and body:
+            with open(f + ".part", "wb") as fh:
+                fh.write(body)
+            os.replace(f + ".part", f)
+    with saved_lock:
+        if vid not in _saved_index():          # deleted meanwhile
+            _saved_side_del(vid)
+            return True
+        jsave(_saved_side(vid, "json"), {k: v for k, v in d.items() if k not in _SAVED_DROP})
+    return True
+
+
+def _saved_side_del(vid):
+    for what in ("json", "jpg", "ch.jpg"):
+        try:
+            os.remove(_saved_side(vid, what))
+        except OSError:
+            pass
+
+
+def saved_answer(vid):
+    """/api/v1/videos/<id> of a kept video YouTube doesn't answer for, or None: its details as they were kept, without
+    streams (the player plays the kept file)"""
+    if PUBLIC_MODE or not saved_file(vid):
+        return None
+    v = _saved_index().get(vid) or {}
+    d = jload(_saved_side(vid, "json"), {})
+    d = d if isinstance(d, dict) else {}
+    out = {"type": "video", "videoId": vid, "title": v.get("title") or vid, "author": v.get("author") or "",
+           "authorId": v.get("authorId") or "", "lengthSeconds": int(v.get("len") or 0), "description": "", "descriptionHtml": "",
+           "viewCount": 0, "likeCount": 0, "published": 0, "keywords": [], "liveNow": False, "isUpcoming": False}
+    out.update(d)
+    out.update(adaptiveFormats=[], formatStreams=[], captions=[], recommendedVideos=[], storyboards=[], videoThumbnails=[],
+               authorThumbnails=[{"url": "/api/p/yt/saved/avatar?id=" + vid, "width": 176, "height": 176}]
+               if os.path.isfile(_saved_side(vid, "ch.jpg")) else [], keptOnly=True)
+    return out
+
+
+def saved_pic(vid, what="jpg"):
+    """a kept video's picture, or its channel's (ch.jpg): the bytes, or None"""
+    if PUBLIC_MODE or not re.fullmatch(r"[\w-]{11}", vid or ""):
+        return None
+    try:
+        with open(_saved_side(vid, what), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def saved_info_loop():
+    """the details of each video kept without them (the ones from before too), one every few seconds"""
+    tried = {}                  # id -> when: one YouTube doesn't answer for is asked again after a day
+    time.sleep(60)
+    while True:
+        saved_new.clear()
+        for vid in list(_saved_index()):
+            if not os.path.isfile(_saved_side(vid, "json")) and time.time() - tried.get(vid, 0) > 86400:
+                tried[vid] = time.time()
+                try:
+                    if not saved_keep_info(vid):
+                        log("saved", f"{vid}: YouTube has no details for it", every=0)
+                except Exception as e:
+                    log("saved", f"{vid} details FAIL {repr(e)[:120]}", every=0)
+                time.sleep(10)
+        saved_new.wait(3600)
 
 
 def saved_list():
@@ -60,6 +157,7 @@ def saved_del(b):
         f = os.path.join(_saved_dir(), os.path.basename(v.get("file") or ""))
         if os.path.isfile(f):
             os.remove(f)
+        _saved_side_del(vid)
         jsave(os.path.join(_saved_dir(), "index.json"), idx)
     return 200, {"ok": True}
 

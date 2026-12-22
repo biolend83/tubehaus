@@ -22,7 +22,7 @@ import os as _os
 # test replacing ts.something replaces it for every part.
 PARTS = (
     "base", "video_cache", "hls", "logs_caches", "translate", "captions_ytdlp",
-    "live_pull", "warp", "library", "import_export", "rec_words", "shorts_rec", "home_rec", "topics",
+    "live_pull", "warp", "library", "shared_lists", "import_export", "rec_words", "shorts_rec", "home_rec", "topics",
     "engine", "engine_text", "engine_video", "engine_tv", "engine_search_channels", "engine_playlists_comments",
     "engine_trending_cache", "googlevideo", "images", "music", "lyrics", "replayed_dearrow",
     "feed", "offline_save", "saved", "autosave", "tv_party", "live_captions", "doctor",
@@ -46,6 +46,7 @@ if __name__ == "__main__":
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
     threading.Thread(target=autosave_loop, name="autosave", daemon=True).start()
+    threading.Thread(target=saved_info_loop, name="saved-info", daemon=True).start()
     threading.Thread(target=mem_gc_loop, name="mem-gc", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     threading.Thread(target=workers_loop, name="workers", daemon=True).start()

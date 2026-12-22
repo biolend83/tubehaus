@@ -1,5 +1,6 @@
 var _a;
 import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, INSTANCE_PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+const screenCap = (w = screen.width, h = screen.height, dpr = devicePixelRatio || 1) => [360, 480, 720, 1080, 1440, 2160, 4320].find((q) => q >= Math.round(Math.min(w, h) * dpr) - 8) || 4320;
 const Q = (t) => t.width && t.height ? Math.min(t.width, t.height) : t.height || 0;
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { sound } from "./sound.js";
@@ -592,8 +593,8 @@ class Player {
   }
   userCap() {
     if (settings.dataSaver) return 480;
-    if (settings.quality !== "auto" && settings.quality !== "max") return +settings.quality;
-    return Infinity;
+    const cap = settings.quality !== "auto" && settings.quality !== "max" ? +settings.quality : Infinity;
+    return settings.fitScreen ? Math.min(cap, screenCap()) : cap;
   }
   applyDefaultQuality() {
     let cap = this.capHeight();
@@ -2135,5 +2136,6 @@ export {
   capText,
   captionSources,
   loadShaka,
-  parseChapters
+  parseChapters,
+  screenCap
 };

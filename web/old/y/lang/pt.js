@@ -902,7 +902,24 @@ var stdin_default = {
   "원래 크기": "Tamanho original",
   "계정 삭제": "Excluir conta",
   "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Sua conta e as inscrições, o histórico e as playlists guardados neste servidor serão todos excluídos. Não dá para desfazer.",
-  "계정을 지웠어요": "Conta excluída"
+  "계정을 지웠어요": "Conta excluída",
+  "{0} 님이 추가함": "Adicionado por {0}",
+  "함께 쓰는 사람: {0}": "Compartilhada entre: {0}",
+  "함께 쓰기": "Compartilhar com pessoas",
+  '"{0}" 재생목록에서 나갈까요?': 'Sair da playlist "{0}"?',
+  "이 서버의 다른 계정을 초대하면 함께 동영상을 넣고 뺄 수 있어요": "Convide outras contas deste servidor para adicionar e remover vídeos com você",
+  "초대하기": "Convidar",
+  "초대를 보냈어요": "Convite enviado",
+  "빼기": "Remover",
+  "{0} 님의 공유 재생목록": "Compartilhada por {0}",
+  '{0} 님이 "{1}" 재생목록에 초대했어요': '{0} convidou você para a playlist "{1}"',
+  "수락": "Aceitar",
+  "거절": "Recusar",
+  "화면에 맞는 화질까지만": "Só até o que a tela mostra",
+  "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "Não carrega uma qualidade maior do que esta tela pode mostrar (a partir do próximo vídeo)",
+  "미니 플레이어에서 계속 보기": "Continuar no miniplayer",
+  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Com o miniplayer aberto, os vídeos em que você clicar também tocam nele",
+  "이 서버에 그런 이름의 계정이 없어요": "Nenhuma conta com esse nome neste servidor"
 };
 export {
   stdin_default as default

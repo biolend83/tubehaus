@@ -902,7 +902,24 @@ var stdin_default = {
   "원래 크기": "Oryginalny rozmiar",
   "계정 삭제": "Usuń konto",
   "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Twoje konto oraz subskrypcje, historia i playlisty zapisane na tym serwerze zostaną usunięte. Tego nie da się cofnąć.",
-  "계정을 지웠어요": "Konto usunięte"
+  "계정을 지웠어요": "Konto usunięte",
+  "{0} 님이 추가함": "Dodane przez: {0}",
+  "함께 쓰는 사람: {0}": "Udostępniona dla: {0}",
+  "함께 쓰기": "Udostępnij innym",
+  '"{0}" 재생목록에서 나갈까요?': "Opuścić playlistę „{0}”?",
+  "이 서버의 다른 계정을 초대하면 함께 동영상을 넣고 뺄 수 있어요": "Zaproś inne konta z tego serwera, aby razem dodawać i usuwać filmy",
+  "초대하기": "Zaproś",
+  "초대를 보냈어요": "Wysłano zaproszenie",
+  "빼기": "Usuń",
+  "{0} 님의 공유 재생목록": "Udostępnia: {0}",
+  '{0} 님이 "{1}" 재생목록에 초대했어요': "{0} zaprasza Cię do playlisty „{1}”",
+  "수락": "Przyjmij",
+  "거절": "Odrzuć",
+  "화면에 맞는 화질까지만": "Nie więcej, niż pokazuje ekran",
+  "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "Nie pobiera jakości wyższej, niż ten ekran może pokazać (od następnego filmu)",
+  "미니 플레이어에서 계속 보기": "Oglądaj dalej w miniodtwarzaczu",
+  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Gdy miniodtwarzacz jest otwarty, kliknięte filmy też odtwarzają się w nim",
+  "이 서버에 그런 이름의 계정이 없어요": "Na tym serwerze nie ma konta o tej nazwie"
 };
 export {
   stdin_default as default

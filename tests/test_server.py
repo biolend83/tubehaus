@@ -4530,6 +4530,171 @@ class KeptOnServer(unittest.TestCase):
             ts.PUBLIC_MODE = False
 
 
+class KeptWithoutYouTube(unittest.TestCase):
+    """#555: a kept video opens with its details and pictures when YouTube no longer has it."""
+    VID = "eeeeeeeeeee"
+
+    def setUp(self):
+        import shutil
+        shutil.rmtree(ts._saved_dir(), ignore_errors=True)
+        self.saved = (ts.eng_api, ts.eng_img, dict(ts.vid_cache))
+        ts.vid_cache.clear()
+        fd, f = tempfile.mkstemp()
+        os.write(fd, b"0123456789")
+        os.close(fd)
+        ts.saved_add(self.VID, f, "mp4", {"title": "Concert", "author": "Band", "authorId": "UC" + "b" * 22, "len": 300})
+        self.gone = False
+        ts.eng_api = lambda path, qs, *a, **k: (404, {"error": "Video unavailable"}) if self.gone else (200, {
+            "videoId": self.VID, "title": "Concert (live)", "author": "Band", "description": "The set list", "lengthSeconds": 300,
+            "adaptiveFormats": [{"url": "https://x"}], "recommendedVideos": [{"videoId": "a"}],
+            "authorThumbnails": [{"url": "https://yt3.ggpht.com/pic=s48", "width": 48}, {"url": "https://yt3.ggpht.com/pic=s176", "width": 176}]})
+        self.asked = []
+
+        def img(path):
+            self.asked.append(path)
+            return (404, "text/plain", b"") if "maxres" in path or self.gone else (200, "image/jpeg", path.encode())
+        ts.eng_img = img
+
+    def tearDown(self):
+        import shutil
+        ts.eng_api, ts.eng_img, cache = self.saved
+        ts.vid_cache.clear()
+        ts.vid_cache.update(cache)
+        shutil.rmtree(ts._saved_dir(), ignore_errors=True)
+
+    def test_it_opens_from_the_kept_copy(self):
+        self.assertTrue(ts.saved_keep_info(self.VID))
+        self.gone = True
+        code, body = ts.vid_fetch("/api/v1/videos/" + self.VID + "?hl=de")
+        d = json.loads(body)
+        self.assertEqual((code, d["title"], d["description"], d["adaptiveFormats"], d["recommendedVideos"]),
+                         (200, "Concert (live)", "The set list", [], []))
+        self.assertEqual(ts.saved_pic(self.VID), ("/vi/%s/hqdefault.jpg" % self.VID).encode())
+        self.assertEqual(ts.saved_pic(self.VID, "ch.jpg"), b"/ggpht/pic=s176")
+        self.assertIn(self.VID, d["authorThumbnails"][0]["url"])
+        self.assertFalse(ts.vid_cache)                    # YouTube is asked again the next time
+        ts.saved_del({"id": self.VID})
+        self.assertEqual(os.listdir(ts._saved_dir()), ["index.json"])
+        self.assertEqual(ts.vid_fetch("/api/v1/videos/" + self.VID)[0], 404)
+
+    def test_one_kept_before_has_its_title_at_least(self):
+        self.gone = True
+        self.assertFalse(ts.saved_keep_info(self.VID))
+        d = json.loads(ts.vid_fetch("/api/v1/videos/" + self.VID)[1])
+        self.assertEqual((d["title"], d["author"], d["lengthSeconds"], d["authorThumbnails"]), ("Concert", "Band", 300, []))
+        self.assertEqual(ts.vid_fetch("/api/v1/videos/fffffffffff")[0], 404)      # not kept: the error, as before
+
+    def test_nothing_on_a_public_instance(self):
+        self.gone, ts.PUBLIC_MODE = True, True
+        try:
+            self.assertEqual(ts.vid_fetch("/api/v1/videos/" + self.VID)[0], 404)
+        finally:
+            ts.PUBLIC_MODE = False
+
+
+class SharedPlaylists(unittest.TestCase):
+    """#668: a playlist other accounts of the server add to; it stays in its owner's library."""
+    V = {"id": "jNQXAC9IVRw", "title": "Me at the zoo"}
+    W = {"id": "dQw4w9WgXcQ", "title": "Song"}
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts.jload(ts.USERS, {}))
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE = True, False, False
+        ts.jsave(ts.USERS, {"sh_anna": {}, "sh_ben": {}, "sh_eve": {}})
+        self.clean()
+        self.hp = self.post("sh_anna", "pl/new", title="Family", video=self.V)[1]["id"]
+        self.sh = "SH%s-sh_anna" % self.hp[2:]
+
+    def tearDown(self):
+        self.clean()
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, users = self.saved
+        ts.jsave(ts.USERS, users)
+
+    def clean(self):
+        import shutil
+        for u in ("sh_anna", "sh_ben", "sh_eve"):
+            shutil.rmtree(ts._udir(u), ignore_errors=True)
+            os.makedirs(ts._udir(u))
+        if os.path.exists(ts.SHARED):
+            os.remove(ts.SHARED)
+
+    def post(self, me, path, /, **b):
+        ts._req.user = me
+        return ts.ytlib_post("/api/p/yt/" + path, b)
+
+    def lib(self, user):
+        ts._req.user = user
+        return ts.ytlib_get()
+
+    def pl(self, user, pid):
+        ts._req.user = user
+        return ts.ytlib_query("/api/p/yt/pl", {"id": pid})
+
+    def join(self):
+        self.assertEqual(self.post("sh_anna", "pl/invite", id=self.hp, user=" SH_Ben ")[1]["invited"], ["sh_ben"])
+        self.assertEqual(self.post("sh_ben", "pl/join", id=self.sh, on=True)[0], 200)
+
+    def test_only_after_saying_yes(self):
+        self.post("sh_anna", "pl/invite", id=self.hp, user="sh_ben")
+        self.assertEqual(self.lib("sh_ben")["playlistInvites"], [{"id": self.sh, "title": "Family", "owner": "sh_anna"}])
+        self.assertNotIn(self.sh, self.lib("sh_ben")["playlists"])
+        self.assertIn("error", self.pl("sh_ben", self.sh))
+        self.assertEqual(self.post("sh_ben", "list", list=self.sh, video=self.W, on=True)[0], 404)
+        self.post("sh_ben", "pl/join", id=self.sh, on=False)
+        self.assertEqual(self.lib("sh_ben")["playlistInvites"], [])
+        self.assertEqual(self.post("sh_ben", "pl/join", id=self.sh, on=True)[0], 404)     # no invitation any more
+
+    def test_both_add_and_remove(self):
+        self.join()
+        self.assertEqual(self.lib("sh_ben")["playlists"][self.sh]["shared"], {"owner": "sh_anna", "people": 1})
+        code, r = self.post("sh_ben", "list", list=self.sh, video=self.W, on=True)
+        self.assertEqual((code, r["playlist"]["count"]), (200, 2))
+        items = self.pl("sh_anna", self.hp)["items"]
+        self.assertEqual([(x["id"], x.get("by")) for x in items], [(self.V["id"], None), (self.W["id"], "sh_ben")])
+        self.assertEqual(self.pl("sh_ben", self.sh)["members"], ["sh_ben"])
+        self.assertEqual(self.post("sh_ben", "pl/move", id=self.sh, **{"from": 1, "to": 0})[0], 200)
+        self.assertEqual(self.pl("sh_anna", self.hp)["items"][0]["id"], self.W["id"])
+        self.assertEqual(self.post("sh_ben", "list", list=self.sh, video=self.V, on=False)[1]["playlist"]["count"], 1)
+        self.assertEqual(self.lib("sh_anna")["playlists"][self.hp]["count"], 1)
+        self.assertEqual(ts._yt_load("sh_ben")["playlists"], {})              # nothing of it in the other library
+
+    def test_the_owner_decides(self):
+        self.join()
+        for path, b in (("pl/rename", {"title": "Mine"}), ("pl/del", {})):
+            self.assertEqual(self.post("sh_ben", path, id=self.sh, **b)[0], 403)
+        self.assertEqual(self.post("sh_ben", "pl/invite", id=self.sh, user="sh_eve")[0], 404)
+        self.assertEqual(self.post("sh_anna", "pl/invite", id=self.hp, user="nobody_here")[0], 404)
+        self.post("sh_anna", "pl/uninvite", id=self.hp, user="sh_ben")
+        self.assertNotIn(self.sh, self.lib("sh_ben")["playlists"])
+        self.assertEqual(self.post("sh_ben", "list", list=self.sh, video=self.W, on=True)[0], 404)
+
+    def test_others_see_nothing(self):
+        self.join()
+        self.assertEqual((self.lib("sh_eve")["playlists"], self.lib("sh_eve")["playlistInvites"]), ({}, []))
+        self.assertIn("error", self.pl("sh_eve", self.sh))
+        for path, b in (("list", {"list": self.sh, "video": self.W, "on": True}), ("pl/move", {"id": self.sh, "from": 0, "to": 0}),
+                        ("pl/join", {"id": self.sh, "on": True})):
+            self.assertEqual(self.post("sh_eve", path, **b)[0], 404, path)
+        self.assertIn("error", self.pl("sh_eve", self.hp))
+
+    def test_deleted_playlist_and_account(self):
+        self.join()
+        self.post("sh_anna", "pl/del", id=self.hp)
+        self.assertEqual(ts._shared_load(), {})
+        self.assertEqual(self.lib("sh_ben")["playlists"], {})
+        self.hp = self.post("sh_anna", "pl/new", title="Two")[1]["id"]
+        self.sh = "SH%s-sh_anna" % self.hp[2:]
+        self.join()
+        ts.shared_forget("sh_anna")
+        self.assertEqual(ts._shared_load(), {})
+
+    def test_not_without_accounts_or_on_a_public_instance(self):
+        ts.PUBLIC_MODE = True
+        self.assertEqual(self.post("sh_anna", "pl/invite", id=self.hp, user="sh_ben")[0], 403)
+        ts.PUBLIC_MODE, ts.ACCOUNTS = False, False
+        self.assertEqual(self.post(None, "pl/invite", id=self.hp, user="sh_ben")[0], 403)
+
+
 class PublicAccounts(unittest.TestCase):
     """A public instance's accounts keep their library on it; visitors without one keep theirs in the browser."""
     CID = "UC" + "p" * 22

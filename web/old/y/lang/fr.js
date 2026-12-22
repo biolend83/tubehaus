@@ -902,7 +902,24 @@ var stdin_default = {
   "원래 크기": "Taille d’origine",
   "계정 삭제": "Supprimer le compte",
   "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Votre compte ainsi que les abonnements, l’historique et les playlists conservés sur ce serveur seront supprimés. C’est irréversible.",
-  "계정을 지웠어요": "Compte supprimé"
+  "계정을 지웠어요": "Compte supprimé",
+  "{0} 님이 추가함": "Ajoutée par {0}",
+  "함께 쓰는 사람: {0}": "Partagée entre : {0}",
+  "함께 쓰기": "Partager avec d’autres",
+  '"{0}" 재생목록에서 나갈까요?': "Quitter la playlist « {0} » ?",
+  "이 서버의 다른 계정을 초대하면 함께 동영상을 넣고 뺄 수 있어요": "Invitez d’autres comptes de ce serveur à ajouter et retirer des vidéos avec vous",
+  "초대하기": "Inviter",
+  "초대를 보냈어요": "Invitation envoyée",
+  "빼기": "Retirer",
+  "{0} 님의 공유 재생목록": "Partagée par {0}",
+  '{0} 님이 "{1}" 재생목록에 초대했어요': "{0} vous invite à la playlist « {1} »",
+  "수락": "Accepter",
+  "거절": "Refuser",
+  "화면에 맞는 화질까지만": "Pas plus que l’écran n’affiche",
+  "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "Ne charge jamais une qualité supérieure à ce que cet écran peut afficher (dès la prochaine vidéo)",
+  "미니 플레이어에서 계속 보기": "Continuer dans le mini-lecteur",
+  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Quand le mini-lecteur est ouvert, les vidéos choisies s’y lisent aussi",
+  "이 서버에 그런 이름의 계정이 없어요": "Aucun compte de ce nom sur ce serveur"
 };
 export {
   stdin_default as default

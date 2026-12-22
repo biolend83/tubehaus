@@ -1,6 +1,10 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
 import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, INSTANCE_PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+// Settings → No more than the screen shows (#561): the smallest quality that fills this whole screen (not the window,
+// so full screen stays sharp), by its shorter side in real pixels
+export const screenCap = (w = screen.width, h = screen.height, dpr = devicePixelRatio || 1) =>
+  [360, 480, 720, 1080, 1440, 2160, 4320].find((q) => q >= Math.round(Math.min(w, h) * dpr) - 8) || 4320;
 // a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
@@ -572,8 +576,8 @@ export class Player {
   userCap() {
     // Default: always the best quality, on TVs too. A cap chosen in settings limits it; data saver means 480p or less.
     if (settings.dataSaver) return 480;
-    if (settings.quality !== "auto" && settings.quality !== "max") return +settings.quality;
-    return Infinity;
+    const cap = settings.quality !== "auto" && settings.quality !== "max" ? +settings.quality : Infinity;
+    return settings.fitScreen ? Math.min(cap, screenCap()) : cap;
   }
   applyDefaultQuality() {
     // if the video has 60 fps, 60 fps comes first

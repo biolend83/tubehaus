@@ -433,6 +433,10 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .plrow { display: flex; align-items: center; gap: 8px; }
 .plrow .idx { width: 24px; text-align: center; color: var(--fg2); flex: none; }
 .plrow .card { flex: 1; margin: 0; padding: 8px 0; }
+.plrow .pl-who { flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg2); font-size: 12px; }
+.pl-person { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.pl-person span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pl-person small { color: var(--fg2); }
 
 /* ------------------------------------------------ feeds, history, you */
 .feedhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }

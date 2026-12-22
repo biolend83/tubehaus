@@ -237,14 +237,29 @@ player.on.vote = (list) => {
   if (W.v && player.mode !== "shorts") vote(W.v, list);
 };
 function goWatch(href) {
-  if (state.route === "watch") navigate(href, { replace: false });
-  else if (player.mode === "mini") {
-    navigate(href);
-  } else navigate(href);
+  if (state.route !== "watch" && playMini(href)) return;
+  navigate(href);
+}
+let miniSeq = 0;
+function playMini(href) {
+  const id = new URL(href, location.origin).searchParams.get("v");
+  if (player.mode !== "mini" || !W.id || !id || id === W.id) return false;
+  const n = ++miniSeq;
+  const m = mini(), v = known.get(id);
+  m.querySelector(".mp-t").textContent = (v == null ? void 0 : v.title) || "";
+  m.querySelector(".mp-a").textContent = (v == null ? void 0 : v.author) || "";
+  watch(el("<div></div>"), null, () => n === miniSeq && player.mode === "mini" && W.id === id, href).catch((e) => console.error(e));
+  return true;
+}
+function miniText() {
+  var _a, _b;
+  const m = mini();
+  m.querySelector(".mp-t").textContent = ((_a = W.info) == null ? void 0 : _a.title) || "";
+  m.querySelector(".mp-a").textContent = W.pl ? plLine(W.pl) : ((_b = W.info) == null ? void 0 : _b.author) || "";
+  syncMiniBtns();
 }
 const mini = () => $("#mini");
 function dockMini() {
-  var _a, _b;
   if (!player.info || !W.id || !settings.miniplayer) {
     stopPlayer();
     return;
@@ -254,11 +269,9 @@ function dockMini() {
   player.root.classList.add("mini");
   player.root.classList.remove("theater");
   m.querySelector(".mp-video").append(player.root);
-  m.querySelector(".mp-t").textContent = ((_a = W.info) == null ? void 0 : _a.title) || "";
-  m.querySelector(".mp-a").textContent = W.pl ? plLine(W.pl) : ((_b = W.info) == null ? void 0 : _b.author) || "";
+  miniText();
   m.classList.add("show");
   player.setIcons();
-  syncMiniBtns();
 }
 function syncMiniBtns() {
   const m = mini();
@@ -292,7 +305,9 @@ function initMini() {
   m.querySelector(".mp-exp").onclick = () => expandMini();
   m.querySelector(".mp-info").onclick = () => expandMini();
   m.querySelector(".mp-video").addEventListener("click", (e) => {
-    if (!e.target.closest(".ytp-bottom,.ytp-unmute")) expandMini();
+    if (e.target.closest(".ytp-bottom,.ytp-unmute")) return;
+    e.stopPropagation();
+    expandMini();
   }, true);
 }
 function layoutWatch() {
@@ -310,17 +325,19 @@ function layoutWatch() {
 addEventListener("resize", () => {
   if (state.route === "watch") layoutWatch();
 });
-async function watch(page, m, alive) {
+async function watch(page, m, alive, inMini) {
   var _a, _b, _c, _d;
-  const sp = new URLSearchParams(location.search);
+  const sp = new URLSearchParams(typeof inMini === "string" ? new URL(inMini, location.origin).search : location.search);
   const id = sp.get("v");
   if (!id || !/^[\w-]{11}$/.test(id)) return navigate("/", { replace: true });
   const listId = sp.get("list");
   const index = Math.max(1, +sp.get("index") || 1) - 1;
   const seed = sp.has("index") ? "" : id;
   const tParam = sp.get("t") ? parseT(sp.get("t").replace(/s$/, "")) : null;
-  mini().classList.remove("show");
-  player.root.classList.remove("mini", "shorts");
+  if (!inMini) {
+    mini().classList.remove("show");
+    player.root.classList.remove("mini", "shorts");
+  }
   player.video.loop = false;
   page.innerHTML = `<div class="watch">
     <div class="w-full" hidden></div>
@@ -332,8 +349,10 @@ async function watch(page, m, alive) {
       </div>
       <div class="w-secondary"><div class="w-chat"></div><div class="w-panel"></div><div class="w-plpanel"></div><div class="w-related"></div></div>
     </div></div>`;
-  layoutWatch();
-  player.ambientTo($("#ambient", page));
+  if (!inMini) {
+    layoutWatch();
+    player.ambientTo($("#ambient", page));
+  }
   const same = W.id === id && ((_a = player.info) == null ? void 0 : _a.videoId) === id;
   let info, full = null;
   if (same) info = W.info;
@@ -365,7 +384,7 @@ async function watch(page, m, alive) {
       info = await Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]);
     } catch (e) {
       if (!alive()) return;
-      W.id = null;
+      if (!inMini) W.id = null;
       player.stop();
       const up = /(?:begin|premieres?) in (\d+) (minute|hour|day)/i.exec(e.message || "");
       const soon = /begin in a few moments/i.test(e.message || "");
@@ -384,7 +403,7 @@ async function watch(page, m, alive) {
         if (pl && i < pl.videos.length) {
           const href = `/watch?v=${pl.videos[i].id}&list=${encodeURIComponent(pl.id)}&index=${i + 1}`;
           const timer = setTimeout(() => {
-            if (alive() && location.search.includes(`v=${id}`)) goWatch(href);
+            if (alive() && (inMini || location.search.includes(`v=${id}`))) goWatch(href);
           }, 4e3);
           player.showErr(`${msg} · ${$t("다음 영상으로 넘어가요")}`, $t("다음 영상"), () => {
             clearTimeout(timer);
@@ -397,7 +416,7 @@ async function watch(page, m, alive) {
         player.showErr(msg, $t("YouTube에서 보기"), () => window.open(`https://www.youtube.com/watch?v=${id}`, "_blank", "noopener"));
         return;
       }
-      player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
+      player.showErr(msg, $t("다시 시도"), () => inMini ? navigate(inMini) : navigate(location.pathname + location.search, { replace: true }));
       return;
     }
     if (!alive()) return;
@@ -413,7 +432,7 @@ async function watch(page, m, alive) {
   W.related = norm(info.recommendedVideos || []);
   W.lists = info.recommendedLists || [];
   W.relMore = info.relatedContinuation;
-  document.title = info.title + " - " + siteName();
+  if (!inMini) document.title = info.title + " - " + siteName();
   W.pl = null;
   W.plWait = false;
   W.plSeq++;
@@ -456,8 +475,8 @@ async function watch(page, m, alive) {
         const nx2 = player.next;
         if (waited && nx2) setTimeout(() => prefetch(nx2.id), 5e3);
         if (((_b2 = player.info) == null ? void 0 : _b2.videoId) === id) player.mediaSession();
-        if (alive() && !document.documentElement.classList.contains("tv")) renderPlaylistPanel(page);
-        else if (!alive() && player.mode === "mini") {
+        if (alive() && !inMini && !document.documentElement.classList.contains("tv")) renderPlaylistPanel(page);
+        else if ((inMini || !alive()) && player.mode === "mini") {
           mini().querySelector(".mp-a").textContent = plLine(pl);
           syncMiniBtns();
         }
@@ -493,29 +512,34 @@ async function watch(page, m, alive) {
   player.setIcons();
   if (!info.liveNow && !hasPos(id)) ensurePos(id);
   if (info.partial && full) full.then((f) => {
-    var _a2, _b2, _c2;
+    var _a2, _b2, _c2, _d2;
     if (W.id !== id || !f || f.error) return;
     W.info = f;
     W.related = norm(f.recommendedVideos || []);
     W.lists = f.recommendedLists || [];
     W.relMore = f.relatedContinuation;
-    if (!alive()) return;
+    if (inMini && player.mode === "mini") {
+      player.next = ((_a2 = nextItem()) == null ? void 0 : _a2.v) || null;
+      player.setIcons();
+      miniText();
+    }
+    if (!alive() || inMini) return;
     if (f.title && f.title !== info.title) {
       W.v.title = f.title;
       document.title = f.title + " - " + siteName();
-      if (((_a2 = player.info) == null ? void 0 : _a2.videoId) === id) {
+      if (((_b2 = player.info) == null ? void 0 : _b2.videoId) === id) {
         player.info.title = f.title;
         player.mediaSession();
       }
     }
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
-    player.next = ((_b2 = nextItem()) == null ? void 0 : _b2.v) || null;
+    player.next = ((_c2 = nextItem()) == null ? void 0 : _c2.v) || null;
     player.setIcons();
     if (document.documentElement.classList.contains("tv")) return;
     renderInfo(page, f);
     renderRelated(page);
     if (f.chatToken) {
-      if (!((_c2 = $(".w-chat", page)) == null ? void 0 : _c2.firstChild)) renderChat(page, f);
+      if (!((_d2 = $(".w-chat", page)) == null ? void 0 : _d2.firstChild)) renderChat(page, f);
       if (f.liveNow) renderComments(page, f);
     }
     const nx2 = nextItem();
@@ -527,6 +551,12 @@ async function watch(page, m, alive) {
   info = W.info || info;
   W.vote = libVote(id);
   player.setVote(W.vote);
+  if (inMini) {
+    miniText();
+    const nx2 = nextItem();
+    if (nx2) setTimeout(() => prefetch(nx2.v.id), 5e3);
+    return;
+  }
   if (document.documentElement.classList.contains("tv")) {
     const nx2 = nextItem();
     if (nx2) setTimeout(() => prefetch(nx2.v.id), 5e3);
@@ -1488,6 +1518,7 @@ export {
   dockMini,
   expandMini,
   initMini,
+  playMini,
   shorts,
   stopPlayer,
   transcriptCues,

@@ -72,6 +72,7 @@ const DEFAULTS = {
   quality: "auto",        // auto | 4320 | 2160 | 1440 | 1080 | 720 | 480 | 360 | 240 | 144
   fpsPref: "",            // #411: "" 60 fps first (as before) | "res" resolution first, 60 fps at that size
   dataSaver: false,
+  fitScreen: false,       // nothing above what this screen can show (#561)
   audioLang: "",           // the dubbed language picked last (e.g. "ko"); "" = the original
   shortsAudioLang: "",     // the same for Shorts, picked there (#465)
   buffer: 0,              // seconds to buffer ahead; 0 = automatic
@@ -98,6 +99,7 @@ const DEFAULTS = {
   dearrow: true,          // DeArrow titles
   dearrowThumbs: true,    // and thumbnails
   miniplayer: true,
+  miniStay: false,        // while the mini player shows, a video clicked elsewhere plays in it (#688)
   annotations: true,
   trTitles: false,        // video titles written in another script, shown in the interface language (asked through the server)
   hideMusic: false,       // no Music tab

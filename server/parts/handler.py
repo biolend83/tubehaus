@@ -418,6 +418,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400 if d.get("error") else 200, d)
         if p.endswith("/yt/saved"):
             return self.send(200, saved_list())
+        if p.endswith("/yt/saved/avatar"):
+            pic = saved_pic(self.qs().get("id", ""), "ch.jpg")
+            return self.picture(200 if pic else 404, "image/jpeg", pic or b"")
         if p.endswith("/yt/saved/file"):
             got = saved_file(self.qs().get("id", ""))
             if not got:
@@ -920,6 +923,13 @@ class H(BaseHTTPRequestHandler):
     def image(self):
         # /vi/<id>/<name>.jpg, /ggpht/..., /sb/i/...: pictures from YouTube's servers, so the viewer's browser talks only to this one
         code, ctype, body = eng_img(self.path)
+        m = re.match(r"/(?:vi|vi_webp)/([\w-]{11})/", self.path) if code != 200 else None
+        own = saved_pic(m.group(1)) if m else None         # a video kept on this server that YouTube deleted (#555)
+        if own:
+            code, ctype, body = 200, "image/jpeg", own
+        self.picture(code, ctype, body)
+
+    def picture(self, code, ctype, body):
         ctype = _IMG_TYPES.get((ctype or "").split(";")[0].strip().lower(), "application/octet-stream")   # a known picture type, never YouTube's header text
         self.send_response(code)
         self.send_header("Content-Type", ctype)

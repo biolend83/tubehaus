@@ -397,6 +397,7 @@ def auth_delete(b, user, ip):
     if d and os.path.isdir(d):
         import shutil
         shutil.rmtree(d, ignore_errors=True)
+    shared_forget(user)
     with auth_lk:
         s = jload(SIGNINS, {})
         if isinstance(s, dict) and s.pop(user, None) is not None:

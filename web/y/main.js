@@ -4,7 +4,7 @@ import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
-import { watch, shorts, initMini, dockMini, stopPlayer } from "./watch.js";
+import { watch, shorts, initMini, dockMini, stopPlayer, playMini } from "./watch.js";
 import { initTV } from "./tv.js";
 import { initDeArrow } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
@@ -151,6 +151,8 @@ document.addEventListener("click", (e) => {
     if (a.classList.contains("logo") && state.route === "home") P.refreshHome();   // the logo on Home loads it again
     return;
   }
+  // the mini player stays while browsing, when that's switched on (#688); its own video opens the watch page
+  if (u.pathname === "/watch" && settings.miniStay && playMini(u.pathname + u.search)) return;
   navigate(u.pathname + u.search + u.hash);
 });
 addEventListener("popstate", () => { markRestore(); render(); });

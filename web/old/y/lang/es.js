@@ -902,7 +902,24 @@ var stdin_default = {
   "원래 크기": "Tamaño original",
   "계정 삭제": "Eliminar cuenta",
   "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Se eliminarán tu cuenta y las suscripciones, el historial y las listas guardados en este servidor. No se puede deshacer.",
-  "계정을 지웠어요": "Cuenta eliminada"
+  "계정을 지웠어요": "Cuenta eliminada",
+  "{0} 님이 추가함": "Añadido por {0}",
+  "함께 쓰는 사람: {0}": "Compartida entre: {0}",
+  "함께 쓰기": "Compartir con otros",
+  '"{0}" 재생목록에서 나갈까요?': "¿Salir de la lista «{0}»?",
+  "이 서버의 다른 계정을 초대하면 함께 동영상을 넣고 뺄 수 있어요": "Invita a otras cuentas de este servidor para añadir y quitar vídeos juntos",
+  "초대하기": "Invitar",
+  "초대를 보냈어요": "Invitación enviada",
+  "빼기": "Quitar",
+  "{0} 님의 공유 재생목록": "Compartida por {0}",
+  '{0} 님이 "{1}" 재생목록에 초대했어요': "{0} te ha invitado a la lista «{1}»",
+  "수락": "Aceptar",
+  "거절": "Rechazar",
+  "화면에 맞는 화질까지만": "Solo la calidad que muestra la pantalla",
+  "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "No carga una calidad mayor que la que puede mostrar esta pantalla (desde el próximo vídeo)",
+  "미니 플레이어에서 계속 보기": "Seguir viendo en el minirreproductor",
+  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Con el minirreproductor abierto, los vídeos que pulses también se reproducen en él",
+  "이 서버에 그런 이름의 계정이 없어요": "No hay ninguna cuenta con ese nombre en este servidor"
 };
 export {
   stdin_default as default

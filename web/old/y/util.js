@@ -65,6 +65,8 @@ const DEFAULTS = {
   fpsPref: "",
   // #411: "" 60 fps first (as before) | "res" resolution first, 60 fps at that size
   dataSaver: false,
+  fitScreen: false,
+  // nothing above what this screen can show (#561)
   audioLang: "",
   // the dubbed language picked last (e.g. "ko"); "" = the original
   shortsAudioLang: "",
@@ -105,6 +107,8 @@ const DEFAULTS = {
   dearrowThumbs: true,
   // and thumbnails
   miniplayer: true,
+  miniStay: false,
+  // while the mini player shows, a video clicked elsewhere plays in it (#688)
   annotations: true,
   trTitles: false,
   // video titles written in another script, shown in the interface language (asked through the server)

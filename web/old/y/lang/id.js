@@ -902,7 +902,24 @@ var stdin_default = {
   "원래 크기": "Ukuran asli",
   "계정 삭제": "Hapus akun",
   "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Akun Anda serta langganan, riwayat, dan playlist yang disimpan di server ini akan dihapus. Tidak bisa dibatalkan.",
-  "계정을 지웠어요": "Akun dihapus"
+  "계정을 지웠어요": "Akun dihapus",
+  "{0} 님이 추가함": "Ditambahkan oleh {0}",
+  "함께 쓰는 사람: {0}": "Dibagikan dengan: {0}",
+  "함께 쓰기": "Berbagi dengan orang lain",
+  '"{0}" 재생목록에서 나갈까요?': 'Keluar dari playlist "{0}"?',
+  "이 서버의 다른 계정을 초대하면 함께 동영상을 넣고 뺄 수 있어요": "Undang akun lain di server ini untuk menambah dan menghapus video bersama",
+  "초대하기": "Undang",
+  "초대를 보냈어요": "Undangan terkirim",
+  "빼기": "Keluarkan",
+  "{0} 님의 공유 재생목록": "Dibagikan oleh {0}",
+  '{0} 님이 "{1}" 재생목록에 초대했어요': '{0} mengundang Anda ke playlist "{1}"',
+  "수락": "Terima",
+  "거절": "Tolak",
+  "화면에 맞는 화질까지만": "Tidak melebihi kemampuan layar",
+  "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "Tidak memuat kualitas yang lebih tinggi dari yang bisa ditampilkan layar ini (mulai video berikutnya)",
+  "미니 플레이어에서 계속 보기": "Tetap menonton di pemutar mini",
+  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Saat pemutar mini terbuka, video yang Anda klik juga diputar di sana",
+  "이 서버에 그런 이름의 계정이 없어요": "Tidak ada akun dengan nama itu di server ini"
 };
 export {
   stdin_default as default

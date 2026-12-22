@@ -902,7 +902,24 @@ var stdin_default = {
   "원래 크기": "Kích thước gốc",
   "계정 삭제": "Xóa tài khoản",
   "계정과 이 서버에 저장된 구독, 기록, 재생목록이 모두 지워져요. 되돌릴 수 없어요.": "Tài khoản của bạn cùng các kênh đăng ký, lịch sử và danh sách phát lưu trên máy chủ này sẽ bị xóa. Không thể hoàn tác.",
-  "계정을 지웠어요": "Đã xóa tài khoản"
+  "계정을 지웠어요": "Đã xóa tài khoản",
+  "{0} 님이 추가함": "{0} đã thêm",
+  "함께 쓰는 사람: {0}": "Dùng chung với: {0}",
+  "함께 쓰기": "Chia sẻ với người khác",
+  '"{0}" 재생목록에서 나갈까요?': 'Rời danh sách phát "{0}"?',
+  "이 서버의 다른 계정을 초대하면 함께 동영상을 넣고 뺄 수 있어요": "Mời các tài khoản khác trên máy chủ này cùng thêm và xóa video",
+  "초대하기": "Mời",
+  "초대를 보냈어요": "Đã gửi lời mời",
+  "빼기": "Xóa khỏi danh sách",
+  "{0} 님의 공유 재생목록": "{0} chia sẻ",
+  '{0} 님이 "{1}" 재생목록에 초대했어요': '{0} đã mời bạn vào danh sách phát "{1}"',
+  "수락": "Chấp nhận",
+  "거절": "Từ chối",
+  "화면에 맞는 화질까지만": "Không vượt quá màn hình",
+  "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "Không tải chất lượng cao hơn mức màn hình này hiển thị được (từ video tiếp theo)",
+  "미니 플레이어에서 계속 보기": "Tiếp tục xem trong trình phát thu nhỏ",
+  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Khi trình phát thu nhỏ đang mở, video bạn nhấn cũng phát trong đó",
+  "이 서버에 그런 이름의 계정이 없어요": "Không có tài khoản nào tên như vậy trên máy chủ này"
 };
 export {
   stdin_default as default

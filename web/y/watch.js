@@ -192,9 +192,29 @@ function vote(v, list) {
 // the bar's buttons show W.vote, so they vote for W.v (the player may still be loading it)
 player.on.vote = (list) => { if (W.v && player.mode !== "shorts") vote(W.v, list); };
 function goWatch(href) {
-  if (state.route === "watch") navigate(href, { replace: false });
-  else if (player.mode === "mini") { navigate(href); }
-  else navigate(href);
+  if (state.route !== "watch" && playMini(href)) return;   // next, previous and the end stay in the mini player (#688)
+  navigate(href);
+}
+
+// a video started in the mini player, the page under it left as it is: the watch page's own loading, drawn on a page
+// nobody sees. False when there is no mini player, or it has that video already (then it opens as usual)
+let miniSeq = 0;
+export function playMini(href) {
+  const id = new URL(href, location.origin).searchParams.get("v");
+  if (player.mode !== "mini" || !W.id || !id || id === W.id) return false;
+  const n = ++miniSeq;
+  const m = mini(), v = known.get(id);
+  m.querySelector(".mp-t").textContent = v?.title || "";
+  m.querySelector(".mp-a").textContent = v?.author || "";
+  watch(el("<div></div>"), null, () => n === miniSeq && player.mode === "mini" && W.id === id, href)
+    .catch((e) => console.error(e));
+  return true;
+}
+function miniText() {
+  const m = mini();
+  m.querySelector(".mp-t").textContent = W.info?.title || "";
+  m.querySelector(".mp-a").textContent = W.pl ? plLine(W.pl) : W.info?.author || "";
+  syncMiniBtns();
 }
 
 // ---------------------------------------------------------------- mini player
@@ -206,11 +226,9 @@ export function dockMini() {
   player.root.classList.add("mini");
   player.root.classList.remove("theater");
   m.querySelector(".mp-video").append(player.root);
-  m.querySelector(".mp-t").textContent = W.info?.title || "";
-  m.querySelector(".mp-a").textContent = W.pl ? plLine(W.pl) : W.info?.author || "";
+  miniText();
   m.classList.add("show");
   player.setIcons();
-  syncMiniBtns();
 }
 function syncMiniBtns() {
   const m = mini();
@@ -243,7 +261,10 @@ export function initMini() {
   m.querySelector(".mp-close").onclick = () => stopPlayer();
   m.querySelector(".mp-exp").onclick = () => expandMini();
   m.querySelector(".mp-info").onclick = () => expandMini();
-  m.querySelector(".mp-video").addEventListener("click", (e) => { if (!e.target.closest(".ytp-bottom,.ytp-unmute")) expandMini(); }, true);
+  m.querySelector(".mp-video").addEventListener("click", (e) => { if (e.target.closest(".ytp-bottom,.ytp-unmute")) return;
+    e.stopPropagation();   // only this: the click went on to the player, by then the watch page's, and paused it (#688)
+    expandMini();
+  }, true);
 }
 
 // ---------------------------------------------------------------- watch page
@@ -262,16 +283,19 @@ function layoutWatch() {
 }
 addEventListener("resize", () => { if (state.route === "watch") layoutWatch(); });
 
-export async function watch(page, m, alive) {
-  const sp = new URLSearchParams(location.search);
+// inMini: the address of a video to start in the mini player instead (playMini)
+export async function watch(page, m, alive, inMini) {
+  const sp = new URLSearchParams(typeof inMini === "string" ? new URL(inMini, location.origin).search : location.search);
   const id = sp.get("v");
   if (!id || !/^[\w-]{11}$/.test(id)) return navigate("/", { replace: true });
   const listId = sp.get("list");
   const index = Math.max(1, +sp.get("index") || 1) - 1;
   const seed = sp.has("index") ? "" : id;     // a mix opened from its first video (the related list's links)
   const tParam = sp.get("t") ? parseT(sp.get("t").replace(/s$/, "")) : null;
-  mini().classList.remove("show");
-  player.root.classList.remove("mini", "shorts");
+  if (!inMini) {
+    mini().classList.remove("show");
+    player.root.classList.remove("mini", "shorts");
+  }
   player.video.loop = false;
 
   page.innerHTML = `<div class="watch">
@@ -284,8 +308,10 @@ export async function watch(page, m, alive) {
       </div>
       <div class="w-secondary"><div class="w-chat"></div><div class="w-panel"></div><div class="w-plpanel"></div><div class="w-related"></div></div>
     </div></div>`;
-  layoutWatch();
-  player.ambientTo($("#ambient", page));
+  if (!inMini) {
+    layoutWatch();
+    player.ambientTo($("#ambient", page));
+  }
 
   // the same video is already playing (back from the mini player): do not reload it
   const same = W.id === id && player.info?.videoId === id;
@@ -309,7 +335,7 @@ export async function watch(page, m, alive) {
     }
     catch (e) {
       if (!alive()) return;
-      W.id = null;
+      if (!inMini) W.id = null;   // (the mini player keeps it: a click opens the page, which says why)
       player.stop();
       // not started yet (upcoming live / premiere): Invidious says "This live event will begin in 7 hours."
       const up = /(?:begin|premieres?) in (\d+) (minute|hour|day)/i.exec(e.message || "");
@@ -329,7 +355,7 @@ export async function watch(page, m, alive) {
         const i = (at >= 0 ? at : index) + 1;
         if (pl && i < pl.videos.length) {
           const href = `/watch?v=${pl.videos[i].id}&list=${encodeURIComponent(pl.id)}&index=${i + 1}`;
-          const timer = setTimeout(() => { if (alive() && location.search.includes(`v=${id}`)) goWatch(href); }, 4000);
+          const timer = setTimeout(() => { if (alive() && (inMini || location.search.includes(`v=${id}`))) goWatch(href); }, 4000);
           player.showErr(`${msg} · ${$t("다음 영상으로 넘어가요")}`, $t("다음 영상"), () => { clearTimeout(timer); goWatch(href); });
           return;
         }
@@ -339,7 +365,7 @@ export async function watch(page, m, alive) {
         player.showErr(msg, $t("YouTube에서 보기"), () => window.open(`https://www.youtube.com/watch?v=${id}`, "_blank", "noopener"));
         return;
       }
-      player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
+      player.showErr(msg, $t("다시 시도"), () => (inMini ? navigate(inMini) : navigate(location.pathname + location.search, { replace: true })));
       return;
     }
     if (!alive()) return;
@@ -351,7 +377,7 @@ export async function watch(page, m, alive) {
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
   W.related = norm(info.recommendedVideos || []);
   W.lists = info.recommendedLists || []; W.relMore = info.relatedContinuation;
-  document.title = info.title + " - " + siteName();
+  if (!inMini) document.title = info.title + " - " + siteName();
 
   // playlist context
   W.pl = null; W.plWait = false; W.plSeq++;
@@ -389,8 +415,8 @@ export async function watch(page, m, alive) {
         const nx = player.next;
         if (waited && nx) setTimeout(() => prefetch(nx.id), 5000);
         if (player.info?.videoId === id) player.mediaSession();
-        if (alive() && !document.documentElement.classList.contains("tv")) renderPlaylistPanel(page);   // none on a TV (below)
-        else if (!alive() && player.mode === "mini") { mini().querySelector(".mp-a").textContent = plLine(pl); syncMiniBtns(); }
+        if (alive() && !inMini && !document.documentElement.classList.contains("tv")) renderPlaylistPanel(page);   // none on a TV (below)
+        else if ((inMini || !alive()) && player.mode === "mini") { mini().querySelector(".mp-a").textContent = plLine(pl); syncMiniBtns(); }
       });
     }
   }
@@ -428,7 +454,8 @@ export async function watch(page, m, alive) {
     W.info = f;
     W.related = norm(f.recommendedVideos || []);
     W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
-    if (!alive()) return;
+    if (inMini && player.mode === "mini") { player.next = nextItem()?.v || null; player.setIcons(); miniText(); }
+    if (!alive() || inMini) return;
     // the quick answer can come before the watch page, with the title the video was uploaded with; the full one has
     // it in the app's language (#384)
     if (f.title && f.title !== info.title) {
@@ -456,6 +483,12 @@ export async function watch(page, m, alive) {
   info = W.info || info;   // the full answer, when it came during the waits above
   W.vote = libVote(id);
   player.setVote(W.vote);
+  if (inMini) {
+    miniText();
+    const nx = nextItem();
+    if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
+    return;
+  }
   // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
   if (document.documentElement.classList.contains("tv")) {
     const nx = nextItem();

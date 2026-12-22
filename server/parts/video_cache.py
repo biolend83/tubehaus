@@ -115,6 +115,12 @@ def vid_fetch(key):
     t0 = time.time()
     u = urllib.parse.urlsplit(key)
     code, d = eng_api(u.path, dict(urllib.parse.parse_qsl(u.query)))
+    if code >= 400:
+        m = re.match(r"/api/v1/videos/([\w-]{11})$", u.path)
+        own = saved_answer(m.group(1)) if m else None      # kept on this server (#555); asked anew each time, not cached
+        if own:
+            log("videos", "%d, from the kept copy %s" % (code, m.group(1)), t0, every=0)
+            return 200, json.dumps(own, ensure_ascii=False).encode()
     body = json.dumps(d, ensure_ascii=False).encode()
     if code >= 400:
         log("videos", "%d %s" % (code, key.split("?")[0][:60]), t0)

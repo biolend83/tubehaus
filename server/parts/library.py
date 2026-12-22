@@ -217,13 +217,33 @@ def ytlib_get():
         with sh_lock:
             s = _sh_load()
         out["rec"] = {"learn": bool(s["learn"]), "home": bool(s["home"])}
+    if shared_on():
+        with yt_lock:
+            shared_lib(out)
     return out
 
 
 def ytlib_post(path, b):
     now = int(time.time())
+    people = shared_post(path, b)
+    if people:
+        return people
     with yt_lock:
-        d = _yt_load()
+        # a playlist someone shared with this account (#668): the change is made in its owner's library
+        owner, by = _ME, None
+        what = "list" if path.endswith("/yt/list") else "id" if path.endswith(("/yt/pl/move", "/yt/pl/rename", "/yt/pl/del")) else ""
+        if what and shared_on():
+            pid = str(b.get(what) or "")
+            if SHARED_ID.fullmatch(pid):
+                own, hp, _ = _shared_find(pid, _req.user)
+                if not own:
+                    return 404, {"error": "Playlist not found"}
+                if path.endswith(("/yt/pl/rename", "/yt/pl/del")):
+                    return 403, {"error": "Only the playlist's owner can do that"}
+                owner, by, b = own, _req.user, dict(b, **{what: hp})
+            elif _shared_find(pid, _req.user)[2]:
+                by = _req.user
+        d = _yt_load(owner)
         res = {"ok": True}
         if path.endswith("/yt/mstate"):
             if not music_state_post(d, b):
@@ -287,6 +307,8 @@ def ytlib_post(path, b):
                 pl = d["playlists"][lst]
                 pl["items"] = [x for x in pl["items"] if x["id"] != meta["id"]]
                 if on:
+                    if by:
+                        meta["by"] = by           # who added it, in a shared playlist
                     pl["items"].append(meta)
                 pl["updated"] = now
                 res["playlist"] = _pl_summary(pl)
@@ -307,6 +329,8 @@ def ytlib_post(path, b):
             res.update(id=pid, playlist=_pl_summary(d["playlists"][pid]))
         elif path.endswith("/yt/pl/del"):
             d["playlists"].pop(str(b.get("id")), None)
+            if by:
+                _shared_put(f"{by}/{b.get('id')}", None)
         elif path.endswith("/yt/pl/move"):          # the apps reorder a playlist one video at a time
             # Watch later is put in order the same way
             pl = {"items": d["wl"]} if b.get("id") == "wl" else d["playlists"].get(str(b.get("id")))
@@ -395,13 +419,17 @@ def ytlib_post(path, b):
                 res.update(watched=False, pos=None)
         else:
             return 404, {"error": "not found"}
-        jsave(_ytlib_file(), d)
+        jsave(_ytlib_file(owner), d)
     return 200, res
 
 
 def ytlib_query(path, qs):
     with yt_lock:
         d = _yt_load()
+        if path.endswith("/yt/pl") and shared_on():
+            pl = shared_get(qs.get("id", ""))
+            if pl:
+                return pl
     if path.endswith("/yt/mstate"):
         m = d.get("music") or {}
         return {k: m.get(k, []) for k in MUSIC_LISTS}
