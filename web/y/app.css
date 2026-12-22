@@ -873,8 +873,9 @@ body[data-route="shorts"] { overflow: hidden; }
   /* a long server name (HT_NAME) pushed the account button past the right edge: the name gives way instead */
   .m-start { flex: 0 1 auto; min-width: 0; }
   .m-start > .ib, .logo-ic, .logo sup { flex: none; }
-  .logo { min-width: 0; }
-  .logo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .logo { min-width: 0; overflow: hidden; }
+  .logo span { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .logo-ic.logo-own { flex: 0 1 auto; min-width: 0; }   /* a wide HT_LOGO shrinks too, once the name is gone */
   #msearch { display: inline-flex; }
   body.msearch .m-start, body.msearch .m-end { display: none; }
   body.msearch .m-center { display: flex; flex: 1; }
