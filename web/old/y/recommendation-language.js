@@ -54,12 +54,12 @@ function estimate(text) {
   const [best, second] = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   return best && best[1] >= 1 && best[1] > ((second == null ? void 0 : second[1]) || 0) ? best[0] : "";
 }
-function matchesLanguage(v, settings) {
+function matchesLanguage(v, settings, { pendingDetails = false } = {}) {
   const selected = settings.recLanguages;
   if (!Array.isArray(selected) || !selected.length) return true;
   const audio = String(v.defaultAudioLanguage || "").toLowerCase().split(/[-_]/)[0];
   const lang = audio && audio !== "und" ? audio : estimate(v.title || "") || estimate((v.description || v.desc || "").slice(0, 300));
-  return lang ? selected.includes(lang) : !settings.hideUnknownLanguage;
+  return lang ? selected.includes(lang) : pendingDetails || !settings.hideUnknownLanguage;
 }
 function recommendationPager(fetchPage, settings, target) {
   let page = 0, done = false;

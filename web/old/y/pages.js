@@ -88,7 +88,7 @@ async function home(page, m, alive) {
   box.innerHTML = "";
   if (!pool.length) {
     if (chip === "all" && settings.recLanguages.length && !settings.hideShorts && settings.homeShorts !== false) {
-      await shortsShelf($(".shorts-shelf", page));
+      await shortsShelf($(".shorts-shelf", page), alive);
       if (!alive() || !$(".shorts-shelf", page).hidden) return;
     }
     box.outerHTML = chip === "recent" || chip === "all" && !settings.recLanguages.length ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`) : empty("info", $t("영상이 없어요"));
@@ -108,7 +108,7 @@ async function home(page, m, alive) {
   };
   step();
   infinite(box, async () => i < pool.length ? step() : more ? more() : false);
-  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page)));
+  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page), alive));
   return { settled: Promise.allSettled(later) };
 }
 function refreshHome() {
@@ -246,21 +246,24 @@ async function popularShorts() {
   const next = recommendationPager(async (page) => norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${page}`, { ttl: 6e5 })), settings, 6);
   return (await next()).map((v) => ({ ...v, short: true }));
 }
-async function shortsShelf(box) {
+async function shortsShelf(box, alive) {
   try {
     const f = await lib("feed", { ttl: 12e4 });
+    if (!alive()) return;
     let list = [];
     try {
       const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 12}&region=${REGION}`, { quiet: true });
       list = norm(r.items).filter((v) => matchesLanguage(v, settings)).slice(0, 12).map((v) => ({ ...v, short: true }));
     } catch (e) {
     }
+    if (!alive()) return;
     if (list.length < 6) {
       const subs = feedNorm(f.items.filter((x) => x.short && matchesLanguage(x, settings)));
       list = [...new Map(list.concat(subs).map((v) => [v.id, v])).values()].slice(0, 12);
     }
     if (list.length < 6) {
       const s = await popularShorts().catch(() => []);
+      if (!alive()) return;
       list = [...new Map(list.concat(s).map((v) => [v.id, v])).values()].slice(0, 12);
       remember(list);
     }
@@ -551,6 +554,7 @@ async function channel(page, m, alive) {
   let cont = "";
   const load = async () => {
     const r = await api(`/api/v1/channels/${ucid}/${tab}?sort_by=${sort}${cont ? "&continuation=" + encodeURIComponent(cont) : ""}`, { ttl: 3e5 });
+    if (!alive()) return false;
     let list = norm(r.videos || []);
     if (tab === "shorts") list = list.map((v) => ({ ...v, short: true }));
     remember(list);

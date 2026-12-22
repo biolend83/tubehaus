@@ -118,6 +118,28 @@ assert.deepEqual(await none(), []);
 assert.equal(pages, 3);
 const plain = recommendationPager(async () => [es], {}, 10);
 assert.deepEqual(await plain(), [es]);
+// A slow Home shelf must not replace the subscription queue after navigation.
+const pageSource = readFileSync(new URL("../web/y/pages.js", import.meta.url), "utf8");
+const shelf = pageSource.slice(pageSource.indexOf("async function shortsShelf("), pageSource.indexOf("const FILTERS ="));
+for (const current of [true, false]) {
+  const started = Promise.withResolvers(), delayed = Promise.withResolvers();
+  let active = true, source = "subscriptions";
+  const render = runInNewContext(shelf + "\nshortsShelf", {
+    settings: prefs, matchesLanguage, REGION: "US", lib: async () => ({ items: [] }),
+    norm: (x) => x, feedNorm: (x) => x, remember() {}, icon() {}, card() {}, fillProgress() {},
+    popularShorts: () => { started.resolve(); return delayed.promise; },
+    shortsQueue: (_, name) => { source = name; },
+  });
+  const box = { hidden: true };
+  const done = render(box, () => active);
+  await started.promise;
+  active = current;
+  delayed.resolve([en]);
+  await done;
+  assert.equal(box.hidden, !current);
+  assert.equal(source, current ? "recommended" : "subscriptions");
+}
+
 // The mini player stays mounted across settings changes. Exercise its real Next selection
 // and settings listener, including the fallback used when all candidates were watched.
 const watch = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8");
@@ -130,7 +152,7 @@ const core = readFileSync(new URL("../web/y/core.js", import.meta.url), "utf8");
 const visibility = core.slice(core.indexOf("function videoVisible("), core.indexOf("export function card("));
 const videoVisible = runInNewContext(visibility + "\nvideoVisible", { state, settings });
 const queued = [];
-let change, refreshed = 0;
+let change, queueChange, refreshed = 0;
 const player = {
   mode: "mini", next: en,
   setIcons() { this.nextButton = this.next; },
@@ -140,7 +162,10 @@ const player = {
 const controls = {
   W, settings, matchesLanguage, videoVisible, player, queue: { get: () => queued }, normVideo: (v) => v,
   sessionStorage: { getItem: () => null }, syncMiniBtns: () => refreshed++,
-  addEventListener: (name, fn) => { if (name === "settings") change = fn; },
+  addEventListener: (name, fn) => {
+    if (name === "settings") change = fn;
+    if (name === "queuechange") queueChange = fn;
+  },
 };
 const nextItem = runInNewContext(selection + "\nnextItem", controls);
 assert.equal(nextItem().v, en);
@@ -208,6 +233,17 @@ await renderPages([], { recommendedVideos: [live], recommendedLists: [] }, [
   { recommendedVideos: [second] },
 ]);
 assert.equal(player.next, second);
+assert.equal(player.preview, second);
+// "Play next" during the countdown changes both the card and the playback target.
+runInNewContext(watch.slice(watch.indexOf('addEventListener("queuechange"'), watch.indexOf('addEventListener("plmore"')), controls);
+player.info = { videoId: W.id };
+queued.push(ru);
+queueChange();
+assert.equal(player.preview, ru);
+assert.equal(nextItem().v, ru);
+assert.equal(player.nextTrack, ru);
+queued.length = 0;
+queueChange();
 assert.equal(player.preview, second);
 assert.deepEqual(await renderPages([], { recommendedVideos: [en], recommendedLists: [] }, [
   { recommendedVideos: [en, second, second, ru], recommendedLists: [mix("P", 1)] },

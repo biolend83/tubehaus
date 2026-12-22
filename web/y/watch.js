@@ -135,6 +135,10 @@ function refreshRecommendationNext() {
   if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
   const next = nextItem()?.v || null;
   if (player.next?.id === next?.id) return;
+  setNext(next);
+}
+
+function setNext(next) {
   player.updateEndCard(settings.autoplay ? next : null);
   player.next = next;
   player.setIcons();
@@ -743,9 +747,7 @@ function listCard(p) {
 // the queue changed (Play next, Add to queue): the next-video button, and the queue's panel when it's showing, follow it
 addEventListener("queuechange", () => {
   if (!W.id || player.info?.videoId !== W.id || player.mode === "shorts") return;
-  player.next = nextItem()?.v || null;
-  player.setIcons();
-  if (player.mode === "mini") syncMiniBtns();
+  setNext(nextItem()?.v || null);
   if (W.pl?.id === "QUEUE" && $(".w-plpanel")) renderPlaylistPanel(document);
 });
 
@@ -1130,7 +1132,8 @@ export async function shorts(page, first, alive, automatic = false) {
   if (!automatic) recommended.delete(first);
   const addRecommendation = (v) => {
     if (slides.has(v.id)) return;
-    if (!matchesLanguage(v, settings)) { skipped.add(v.id); return; }
+    // Sequence neighbors can be ID-only. Decide unknown languages on activation.
+    if (!matchesLanguage(v, settings, { pendingDetails: true })) { skipped.add(v.id); return; }
     recommended.add(v.id);
     addSlide(v.id);
   };
@@ -1251,7 +1254,6 @@ export async function shorts(page, first, alive, automatic = false) {
     loaded = null;
     active = s;
     const id = s.dataset.id;
-    history.replaceState(history.state, "", `/shorts/${id}`);
     const media = s.querySelector(".ss-media");
     player.mode = "shorts";
     player.yielded = false;
@@ -1261,19 +1263,20 @@ export async function shorts(page, first, alive, automatic = false) {
     player.video.loop = true;
     const all = [...slides.keys()];
     if (all.indexOf(id) > all.length - 4) moreShorts();
+    const filterLanguage = () => recommended.has(id) && settings.recLanguages.length;
     let info, full;
     try {
-      // as on the watch page: the full answer when it is here already (prefetched), else the quick one, so the
-      // Short starts about half a second sooner; the channel's picture and the title in the app's language follow
+      // Only the full response has the watch-page title. Keep the fast start for unfiltered Shorts.
       full = videoInfo(id);
-      // (the server's list of hidden channels is waited for beside it, not before it)
-      [info] = await Promise.all([Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]), state.libReady]);
-      // Cached queues can contain just IDs. Resolve the channel before starting playback.
-      if (info.partial && !info.authorId && Object.keys(state.blockedCh).length) info = await full;
+      const details = filterLanguage() ? full :
+        Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]);
+      [info] = await Promise.all([details, state.libReady]);
+      // Settings may have changed while loading. Cached queues can also lack channel IDs.
+      if (info.partial && (filterLanguage() || (!info.authorId && Object.keys(state.blockedCh).length))) info = await full;
     } catch (e) { if (alive() && active === s) player.showErr(e.message); return; }
     if (!alive() || active !== s) return;
     const queued = known.get(id);
-    if (recommended.has(id) && settings.recLanguages.length) {
+    if (filterLanguage()) {
       const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang);
       const video = { ...queued, ...info, title: info.title || queued?.title,
         defaultAudioLanguage: original?.lang || info.defaultAudioLanguage || queued?.defaultAudioLanguage };
@@ -1283,6 +1286,8 @@ export async function shorts(page, first, alive, automatic = false) {
     // Even the full response can lack a channel. Keep a known ID from the queue.
     if (!info.authorId && queued?.authorId) info = { ...info, authorId: queued.authorId };
     if (!info.authorId && id !== openedId && !allowCh && Object.keys(state.blockedCh).length) return skipBlocked(s);
+    // A reload treats the URL as an explicit choice. Publish only accepted slides.
+    history.replaceState(history.state, "", `/shorts/${id}`);
     // prefetch the next 2 Shorts
     prefetchNext(id);
     flushRecSig();   // a regular video that played until now

@@ -55,12 +55,12 @@ routes.push(
     let ids = [];
     try {
       const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 10}&region=${REGION}`, { quiet: true });
-      ids = r.items.filter((x) => matchesLanguage(x, settings)).map((x) => x.id);
+      ids = r.items.filter((x) => matchesLanguage(x, settings, { pendingDetails: true })).map((x) => x.id);
     } catch (e) {
     }
     if (!ids.length) try {
       const f = await lib("feed", { ttl: 12e4 });
-      ids = f.items.filter((x) => x.short && matchesLanguage(x, settings)).map((x) => x.id);
+      ids = f.items.filter((x) => x.short && matchesLanguage(x, settings, { pendingDetails: true })).map((x) => x.id);
     } catch (e) {
     }
     if (!ids.length) ids = (await P.popularShorts()).map((x) => x.id);

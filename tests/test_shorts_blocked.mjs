@@ -12,8 +12,8 @@ const hidden = { id: "hidden", authorId: "UC1" };
 const visible = { id: "visible", authorId: "UC2" };
 const noop = () => {};
 
-async function feed({ settings = { recLanguages: [] }, source = "", first = hidden.id, automatic = false, ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true, channel = null } = {}) {
-  const known = new Map(), slides = new Map(), played = [], stopped = [], errors = [];
+async function feed({ settings = { recLanguages: [] }, source = "", first = hidden.id, automatic = false, ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, fast, loading, blocked = true, channel = null } = {}) {
+  const known = new Map(), slides = new Map(), played = [], stopped = [], errors = [], urls = [];
   const state = { blockedCh: blocked ? { UC1: "Hidden channel" } : {} };
   const remember = (items) => { for (const v of items) known.set(v.id, v); return items; };
   remember(cached);
@@ -49,9 +49,9 @@ async function feed({ settings = { recLanguages: [] }, source = "", first = hidd
     settings, matchesLanguage, atrack: (f) => f, state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
     $: (selector) => selector === "#popup.show" ? null : el(), esc: String, icon: noop, thumb: noop, $t: String, REGION: "US",
     sessionStorage: { getItem: (k) => (k === "yt.shortsCh" ? channel : k === "yt.shortsSource" ? source : JSON.stringify(ids)) },
-    history: { replaceState: noop }, IntersectionObserver: Observer, addEventListener: noop,
+    history: { replaceState: (_, __, url) => urls.push(url) }, IntersectionObserver: Observer, addEventListener: noop,
     lib: async () => ({ items: next }), api: typeof fallback === "function" ? fallback : async () => fallback, norm: remember, normVideo: (v) => v,
-    videoInfoFast: async (id) => id === visible.id && pending ? pending.promise : { id, partial: true },
+    videoInfoFast: async (id) => fast ? { id, partial: true, ...fast } : id === visible.id && pending ? pending.promise : { id, partial: true },
     videoInfo: async (id) => { await tick(); return id === hidden.id ? hidden : pending ? pending.promise : visible; },
     prefetch: noop, flushRecSig: noop, stopPlayer: () => player.stop(), hasPos: () => true,
     pickThumb: noop, avatar: noop, subBtn: noop, inList: noop,
@@ -64,7 +64,7 @@ async function feed({ settings = { recLanguages: [] }, source = "", first = hidd
     await tick();
     await tick();
   };
-  return { slides, played, enter, stopped, errors, known };
+  return { slides, played, enter, stopped, errors, known, urls };
 }
 
 // The saved queue has IDs only. The fast response lacks a channel ID.
@@ -72,6 +72,7 @@ const queue = await feed();
 await queue.enter(hidden.id);
 assert.deepEqual(queue.played, []);
 assert(!queue.slides.has(hidden.id));
+assert.deepEqual(queue.urls, []);
 await queue.enter(visible.id);
 assert.deepEqual(queue.played, [visible.id]);
 
@@ -171,6 +172,27 @@ const pending = {
 const dubbed = await feed({ settings, ids: [], next: [english], pending });
 await dubbed.enter(english.id);
 assert.deepEqual(dubbed.played, []);
+// ID-only sequence neighbors wait for details. An upload title must not beat
+// the full title, and an unapproved ID must never become a reloadable link.
+for (const [fastTitle, details, accepted] of [
+  [english.title, { title: french.title }, false],
+  [french.title, { title: english.title }, true],
+  ["", { adaptiveFormats: [{ type: "audio/mp4", orig: true, lang: "en" }] }, true],
+  ["", {}, false],
+]) {
+  const full = Promise.withResolvers();
+  const sequence = await feed({ settings, ids: [], next: [{ id: visible.id }], pending: full,
+    fast: { title: fastTitle, authorId: visible.authorId } });
+  assert(sequence.slides.has(visible.id));
+  await sequence.enter(visible.id);
+  assert.deepEqual(sequence.played, []);
+  assert.deepEqual(sequence.urls, []);
+  full.resolve({ ...visible, ...details });
+  await tick();
+  assert.deepEqual(sequence.played, accepted ? [visible.id] : []);
+  assert.deepEqual(sequence.urls, accepted ? ["/shorts/visible"] : []);
+  assert.equal(sequence.slides.has(visible.id), accepted);
+}
 // The same ID is filtered on automatic tab entry but plays when explicitly opened.
 for (const automatic of [true, false]) {
   const tab = await feed({ settings, first: english.id, automatic, source: "recommended",

@@ -162,6 +162,9 @@ function refreshRecommendationNext() {
   if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
   const next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
   if (((_b = player.next) == null ? void 0 : _b.id) === (next == null ? void 0 : next.id)) return;
+  setNext(next);
+}
+function setNext(next) {
   player.updateEndCard(settings.autoplay ? next : null);
   player.next = next;
   player.setIcons();
@@ -838,9 +841,7 @@ function listCard(p) {
 addEventListener("queuechange", () => {
   var _a, _b, _c;
   if (!W.id || ((_a = player.info) == null ? void 0 : _a.videoId) !== W.id || player.mode === "shorts") return;
-  player.next = ((_b = nextItem()) == null ? void 0 : _b.v) || null;
-  player.setIcons();
-  if (player.mode === "mini") syncMiniBtns();
+  setNext(((_b = nextItem()) == null ? void 0 : _b.v) || null);
   if (((_c = W.pl) == null ? void 0 : _c.id) === "QUEUE" && $(".w-plpanel")) renderPlaylistPanel(document);
 });
 addEventListener("plmore", (e) => {
@@ -1303,7 +1304,7 @@ async function shorts(page, first, alive, automatic = false) {
   if (!automatic) recommended.delete(first);
   const addRecommendation = (v) => {
     if (slides.has(v.id)) return;
-    if (!matchesLanguage(v, settings)) {
+    if (!matchesLanguage(v, settings, { pendingDetails: true })) {
       skipped.add(v.id);
       return;
     }
@@ -1429,7 +1430,6 @@ async function shorts(page, first, alive, automatic = false) {
     loaded = null;
     active = s;
     const id = s.dataset.id;
-    history.replaceState(history.state, "", `/shorts/${id}`);
     const media = s.querySelector(".ss-media");
     player.mode = "shorts";
     player.yielded = false;
@@ -1439,18 +1439,20 @@ async function shorts(page, first, alive, automatic = false) {
     player.video.loop = true;
     const all = [...slides.keys()];
     if (all.indexOf(id) > all.length - 4) moreShorts();
+    const filterLanguage = () => recommended.has(id) && settings.recLanguages.length;
     let info, full;
     try {
       full = videoInfo(id);
-      [info] = await Promise.all([Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]), state.libReady]);
-      if (info.partial && !info.authorId && Object.keys(state.blockedCh).length) info = await full;
+      const details = filterLanguage() ? full : Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]);
+      [info] = await Promise.all([details, state.libReady]);
+      if (info.partial && (filterLanguage() || !info.authorId && Object.keys(state.blockedCh).length)) info = await full;
     } catch (e) {
       if (alive() && active === s) player.showErr(e.message);
       return;
     }
     if (!alive() || active !== s) return;
     const queued = known.get(id);
-    if (recommended.has(id) && settings.recLanguages.length) {
+    if (filterLanguage()) {
       const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang);
       const video = {
         ...queued,
@@ -1463,6 +1465,7 @@ async function shorts(page, first, alive, automatic = false) {
     if (blocked(info, id) || blocked(queued, id)) return skipBlocked(s);
     if (!info.authorId && (queued == null ? void 0 : queued.authorId)) info = { ...info, authorId: queued.authorId };
     if (!info.authorId && id !== openedId && !allowCh && Object.keys(state.blockedCh).length) return skipBlocked(s);
+    history.replaceState(history.state, "", `/shorts/${id}`);
     prefetchNext(id);
     flushRecSig();
     W.id = id;

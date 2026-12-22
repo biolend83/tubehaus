@@ -85,7 +85,7 @@ export async function home(page, m, alive) {
   box.innerHTML = "";
   if (!pool.length) {
     if (chip === "all" && settings.recLanguages.length && !settings.hideShorts && settings.homeShorts !== false) {
-      await shortsShelf($(".shorts-shelf", page));
+      await shortsShelf($(".shorts-shelf", page), alive);
       if (!alive() || !$(".shorts-shelf", page).hidden) return;
     }
     box.outerHTML = chip === "recent" || (chip === "all" && !settings.recLanguages.length)
@@ -104,7 +104,7 @@ export async function home(page, m, alive) {
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
-  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page)));
+  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page), alive));
   return { settled: Promise.allSettled(later) };   // for refresh(): the parts that fill in after this
 }
 
@@ -241,20 +241,23 @@ export async function popularShorts() {
   return (await next()).map((v) => ({ ...v, short: true }));
 }
 
-async function shortsShelf(box) {
+async function shortsShelf(box, alive) {
   try {
     const f = await lib("feed", { ttl: 120000 });
+    if (!alive()) return;
     let list = [];
     try {
       const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 12}&region=${REGION}`, { quiet: true });
       list = norm(r.items).filter((v) => matchesLanguage(v, settings)).slice(0, 12).map((v) => ({ ...v, short: true }));
     } catch { }
+    if (!alive()) return;
     if (list.length < 6) {
       const subs = feedNorm(f.items.filter((x) => x.short && matchesLanguage(x, settings)));
       list = [...new Map(list.concat(subs).map((v) => [v.id, v])).values()].slice(0, 12);
     }
     if (list.length < 6) {
       const s = await popularShorts().catch(() => []);
+      if (!alive()) return;
       list = [...new Map(list.concat(s).map((v) => [v.id, v])).values()].slice(0, 12);
       remember(list);
     }
@@ -517,6 +520,7 @@ export async function channel(page, m, alive) {
   let cont = "";
   const load = async () => {
     const r = await api(`/api/v1/channels/${ucid}/${tab}?sort_by=${sort}${cont ? "&continuation=" + encodeURIComponent(cont) : ""}`, { ttl: 300000 });
+    if (!alive()) return false;
     let list = norm(r.videos || []);
     if (tab === "shorts") list = list.map((v) => ({ ...v, short: true }));
     remember(list);
