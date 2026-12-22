@@ -51,6 +51,10 @@ interface LibMpv : Library {
         // render.h
         const val RENDER_PARAM_INVALID = 0
         const val RENDER_PARAM_API_TYPE = 1
+        const val RENDER_PARAM_OPENGL_INIT_PARAMS = 2
+        const val RENDER_PARAM_OPENGL_FBO = 3
+        const val RENDER_PARAM_FLIP_Y = 4
+        const val RENDER_PARAM_SKIP_RENDERING = 13
         const val RENDER_PARAM_SW_SIZE = 17
         const val RENDER_PARAM_SW_FORMAT = 18
         const val RENDER_PARAM_SW_STRIDE = 19

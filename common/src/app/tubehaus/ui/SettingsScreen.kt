@@ -625,6 +625,11 @@ private fun SettingsRows(
                 }, Modifier.width(140.dp).padding(top = 8.dp).tvField(), singleLine = true, suffix = { Text("MB") })
             }
         }
+        if (app.platform.offersGpuVideo) r.row("player", tr("GPU video rendering") + " gpu hardware decoding opengl video") {
+            Toggle(tr("GPU video rendering"), tr("Experimental. Use the GPU for scaling and color conversion. Decoding may still copy frames through memory, depending on the driver. Restart TubeHaus after changing this setting."), s.gpuVideo) { b ->
+                set { it.copy(gpuVideo = b) }
+            }
+        }
         if (app.platform.player.canLightPicture) r.row("player", tr("Lower processor use") + " cpu gpu lag slow old") {
             Toggle(tr("Lower processor use"), tr("The picture is drawn at most 720p with a quicker scaler: less work for an older processor, a little less sharp"), s.lightPicture) { b -> set { it.copy(lightPicture = b) } }
         }

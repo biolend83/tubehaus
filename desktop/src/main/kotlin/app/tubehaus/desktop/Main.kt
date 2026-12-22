@@ -102,6 +102,7 @@ class DesktopPlatform : Platform {
     // TUBEHAUS_TV=1: the TV layout on a computer, driven with the arrow keys, Enter and Escape (to try it without a TV)
     // Settings → TV mode (#422): a mini PC under the TV with a remote; the screen is drawn again when it changes
     override val tv: Boolean get() = System.getenv("TUBEHAUS_TV") == "1" || appState?.store?.settings?.value?.tvMode == 1
+    override val offersGpuVideo get() = GpuWindow.supported
     val mpv = MpvPlayer()
     override val player get() = mpv
     private var preview: MpvPlayer? = null
@@ -774,6 +775,17 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 if (s0.winMax && !platform.tv) WinFrame.normalBounds(window, maxOf(s0.winW, MIN_W).takeIf { s0.winW >= 400 } ?: firstSize.width,
                     maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
                 WinFrame.darkTitleBar(window)
+            }
+            // Skiko needs to draw once before its GL context exists. Pin the setting
+            // to this window's lifetime so an edit never interrupts a playing video.
+            val gpuVideo = androidx.compose.runtime.remember(window) {
+                platform.offersGpuVideo && state.store.settings.value.gpuVideo
+            }
+            if (gpuVideo && visible && platform.mpv.available) {
+                // Also retry after a first-run library download or a slow first paint.
+                androidx.compose.runtime.LaunchedEffect(window, state.playback.video?.id) {
+                    platform.mpv.prepareGpu(window)
+                }
             }
             // the first opening too (a second start already does this): the keyboard to the page inside, not to the frame,
             // where every key did nothing until a click
