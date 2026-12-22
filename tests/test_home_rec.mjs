@@ -125,11 +125,15 @@ const selection = watch.slice(watch.indexOf("function nextItem()"), watch.indexO
 const unknown = { id: "unknown", title: "AI" };
 const W = { info: {}, id: "current", watchedSession: new Set(), related: [en, unknown, es] };
 const settings = { ...prefs };
+const state = { hidden: new Set(), blockedCh: {}, route: "watch" };
+const core = readFileSync(new URL("../web/y/core.js", import.meta.url), "utf8");
+const visibility = core.slice(core.indexOf("function videoVisible("), core.indexOf("export function card("));
+const videoVisible = runInNewContext(visibility + "\nvideoVisible", { state, settings });
 const queued = [];
 let change, cancelled = 0, refreshed = 0;
 const player = { mode: "mini", next: en, setIcons() {}, hideEnd() { cancelled++; } };
 const nextItem = runInNewContext(selection + "\nnextItem", {
-  W, settings, matchesLanguage, player, queue: { get: () => queued }, normVideo: (v) => v,
+  W, settings, matchesLanguage, videoVisible, player, queue: { get: () => queued }, normVideo: (v) => v,
   sessionStorage: { getItem: () => null }, syncMiniBtns: () => refreshed++,
   addEventListener: (name, fn) => { if (name === "settings") change = fn; },
 });
@@ -203,4 +207,38 @@ for (const lang of ["fr", "ru"]) {
   assert.equal(player.next.id, lang);
   assert.equal(nextItem().v.id, lang);
 }
-console.log("Recommendation languages: ok");
+
+// A watched first page should fall through to a visible recommendation on a later page.
+// The mini player may be over a channel page, where blocked channels' cards are allowed.
+const blocked = { ...en, id: "blocked", authorId: "UC1" };
+const hidden = { ...en, id: "hidden" };
+const short = { ...en, id: "short", short: true };
+state.route = "channel";
+state.hidden.add(hidden.id);
+state.blockedCh.UC1 = "Blocked";
+assert(videoVisible(blocked, true));
+assert(!videoVisible(hidden, true));
+settings.hideShorts = true;
+await renderPages([], { recommendedVideos: [en], recommendedLists: [] }, [
+  { recommendedVideos: [blocked, hidden, short, second] },
+]);
+W.watchedSession.add(en.id);
+assert.equal(nextItem().v, second);
+state.hidden.add(second.id);
+assert.equal(nextItem().v, en);   // watched fallback
+state.hidden.add(en.id);
+assert.equal(nextItem(), null);
+delete state.blockedCh.UC1;
+assert.equal(nextItem().v, blocked);
+state.blockedCh.UC1 = "Blocked";
+state.hidden.delete(hidden.id);
+assert.equal(nextItem().v, hidden);
+state.hidden.add(hidden.id);
+settings.hideShorts = false;
+assert.equal(nextItem().v, short);
+queued.push(blocked);
+assert.equal(nextItem().v, blocked);
+W.pl = { id: "manual", videos: [en, hidden] };
+W.plIndex = 0;
+assert.equal(nextItem().v, hidden);
+console.log("Recommendation languages and visibility: ok");

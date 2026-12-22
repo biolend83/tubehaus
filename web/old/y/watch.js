@@ -1,6 +1,6 @@
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
 import { matchesLanguage } from "./recommendation-language.js";
-import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
+import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, videoVisible, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -148,7 +148,7 @@ function nextItem() {
   if (settings.calm) return null;
   let v = null;
   for (const candidate of W.related) {
-    if (!matchesLanguage(candidate, settings)) continue;
+    if (!videoVisible(candidate) || !matchesLanguage(candidate, settings)) continue;
     if (!v) v = candidate;
     if (!candidate.live && !W.watchedSession.has(candidate.id) && candidate.id !== W.id) {
       v = candidate;
@@ -199,7 +199,7 @@ player.on.ended = () => {
   const inList2 = !!W.pl || queue.get().length && queue.get().some((x) => x.id === W.id);
   if (inList2) return goWatch(n.href);
   if (!settings.autoplay) return;
-  player.showEnd(n.v, 8, () => goWatch(n.href));
+  player.showEnd(n.v, 8, player.on.next);
 };
 player.on.reload = async (id, t) => {
   if (!id) return;
