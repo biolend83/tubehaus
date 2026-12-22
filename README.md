@@ -86,7 +86,7 @@ App and server release separately, so the app version may not match the server v
 | iPhone / iPad | [.ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-3.0.1-ipad.ipa) | iOS 16+, beta, sideload with Sideloadly or BeamIPA and your Apple ID; free Apple ID re-signs every 7 days |
 | Apple TV | [Apple TV beta .ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-AppleTV-beta.ipa) | Beta sideload |
 
-All files, Windows portable, and ARM builds: [latest app release](https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.0).
+All files, Windows portable, and ARM builds: on the [releases page](https://github.com/biolend83/tubehaus/releases), in the newest release whose tag starts with `app-v` (tags starting with `v` are the server).
 
 First run: open the app, pick your interests or import Google Takeout, then play one normal video. If playback fails, check **Settings > Playback method** is set to **Auto** before changing anything else.
 
