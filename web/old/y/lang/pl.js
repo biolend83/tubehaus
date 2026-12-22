@@ -2,7 +2,7 @@ var stdin_default = {
   "추천 영상 언어": "Języki rekomendacji",
   "모든 언어": "Wszystkie języki",
   "언어를 알 수 없는 영상 숨기기": "Ukryj filmy o nieznanym języku",
-  "홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.": "Dotyczy strony głównej, podobnych filmów i Shorts. Język jest szacowany na podstawie tytułu i opisu.",
+  "홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.": "Dotyczy strony głównej, podobnych filmów i Shorts. Jeśli nie podano języka ścieżki dźwiękowej, określamy go na podstawie tytułu i opisu.",
   "평탄": "Płaski",
   "저음 강화": "Wzmocnienie basu",
   "고음 강화": "Wzmocnienie sopranów",

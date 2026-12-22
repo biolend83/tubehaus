@@ -1175,7 +1175,7 @@ export function settingsPage(page) {
       ${tog("hideLogo", $t("로고 숨기기"))}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
     ["home", "home", $t("홈 화면"), `
-      ${row($t("추천 영상 언어"), '<button class="pill ghost rec-languages" aria-haspopup="dialog"></button>', $t("홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요."), "rec-prefs")}
+      ${row(esc($t("추천 영상 언어")), '<button class="pill ghost rec-languages" aria-haspopup="dialog"></button>', esc($t("홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.")), "rec-prefs")}
       ${tog("homeShorts", $t("쇼츠 줄"), $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
       ${tog("homeContinue", $t("이어서 보기"), $t("인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)"))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
@@ -1267,11 +1267,11 @@ export function settingsPage(page) {
   };
   showLanguages();
   langButton.onclick = () => {
-    const { box } = dialog(`<div class="dh"><b>${$t("추천 영상 언어")}</b><button data-close>${icon("close")}</button></div>
-      <label class="chk"><input type="checkbox" class="all"> ${$t("모든 언어")}</label>
-      <div class="savelist">${LANGS.map(([code, name]) => `<label class="chk"><input type="checkbox" value="${code}" ${S.recLanguages.includes(code) ? "checked" : ""}> ${name}</label>`).join("")}</div>
-      <label class="chk"><input type="checkbox" class="unknown" ${S.hideUnknownLanguage ? "checked" : ""}> ${$t("언어를 알 수 없는 영상 숨기기")}</label>
-      <div class="newpl"><button class="pill" data-close>${$t("완료")}</button></div>`);
+    const { box } = dialog(`<div class="dh"><b>${esc($t("추천 영상 언어"))}</b><button data-close>${icon("close")}</button></div>
+      <label class="chk"><input type="checkbox" class="all"> ${esc($t("모든 언어"))}</label>
+      <div class="savelist">${LANGS.map(([code, name]) => `<label class="chk"><input type="checkbox" value="${esc(code)}" ${S.recLanguages.includes(code) ? "checked" : ""}> ${esc(name)}</label>`).join("")}</div>
+      <label class="chk"><input type="checkbox" class="unknown" ${S.hideUnknownLanguage ? "checked" : ""}> ${esc($t("언어를 알 수 없는 영상 숨기기"))}</label>
+      <div class="newpl"><button class="pill" data-close>${esc($t("완료"))}</button></div>`);
     const all = $(".all", box), unknown = $(".unknown", box), choices = $$(".savelist input", box);
     all.checked = unknown.disabled = !S.recLanguages.length;
     box.onchange = (e) => {

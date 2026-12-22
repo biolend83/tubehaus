@@ -1,5 +1,7 @@
 // node tests/test_home_rec.mjs
 import { matchesLanguage, recommendationPager } from "../web/y/recommendation-language.js";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { isMusic, musicChannels, musicFilter, homeMusicFilter, withTimeout, serverHomeUsable, recOn, recTick, recRestart, recDoneOnHide } from "../web/y/homerec.js";
 
@@ -116,4 +118,40 @@ assert.deepEqual(await none(), []);
 assert.equal(pages, 3);
 const plain = recommendationPager(async () => [es], {}, 10);
 assert.deepEqual(await plain(), [es]);
+// The mini player stays mounted across settings changes. Exercise its real Next selection
+// and settings listener, including the fallback used when all candidates were watched.
+const watch = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8");
+const selection = watch.slice(watch.indexOf("function nextItem()"), watch.indexOf("function prevItem()"));
+const unknown = { id: "unknown", title: "AI" };
+const W = { info: {}, id: "current", watchedSession: new Set(), related: [en, unknown, es] };
+const settings = { ...prefs };
+const queued = [];
+let change, cancelled = 0, refreshed = 0;
+const player = { mode: "mini", next: en, setIcons() {}, hideEnd() { cancelled++; } };
+const nextItem = runInNewContext(selection + "\nnextItem", {
+  W, settings, matchesLanguage, player, queue: { get: () => queued }, normVideo: (v) => v,
+  sessionStorage: { getItem: () => null }, syncMiniBtns: () => refreshed++,
+  addEventListener: (name, fn) => { if (name === "settings") change = fn; },
+});
+assert.equal(nextItem().v, en);
+settings.recLanguages = ["es"];
+change({ detail: "recLanguages" });
+assert.equal(player.next, es);
+assert.equal(cancelled, 1);
+assert.equal(refreshed, 1);
+W.watchedSession.add(es.id);
+assert.equal(nextItem().v, es);
+settings.hideUnknownLanguage = false;
+change({ detail: "hideUnknownLanguage" });
+assert.equal(player.next, unknown);
+settings.recLanguages = ["de"];
+settings.hideUnknownLanguage = true;
+change({ detail: "hideUnknownLanguage" });
+assert.equal(player.next, null);
+assert.equal(nextItem(), null);
+queued.push(en);
+assert.equal(nextItem().v, en);
+W.pl = { id: "manual", videos: [ru, es] };
+W.plIndex = 0;
+assert.equal(nextItem().v, es);
 console.log("Recommendation languages: ok");

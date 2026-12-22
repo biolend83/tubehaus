@@ -146,9 +146,20 @@ function nextItem() {
     if (i + 1 < q.length) return { v: normVideo(q[i + 1]), href: `/watch?v=${q[i + 1].id}&list=QUEUE&index=${i + 2}` };
   }
   if (settings.calm) return null;
-  const v = W.related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || W.related[0];
+  const related = W.related.filter((v2) => matchesLanguage(v2, settings));
+  const v = related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || related[0];
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
+addEventListener("settings", ({ detail }) => {
+  var _a, _b;
+  if (detail !== "recLanguages" && detail !== "hideUnknownLanguage") return;
+  if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
+  const next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
+  if (((_b = player.next) == null ? void 0 : _b.id) !== (next == null ? void 0 : next.id)) player.hideEnd();
+  player.next = next;
+  player.setIcons();
+  if (player.mode === "mini") syncMiniBtns();
+});
 function prevItem() {
   if (W.pl && W.plIndex > 0 && !W.plWait) {
     const i = W.plIndex - 1;
@@ -430,7 +441,7 @@ async function watch(page, m, alive, inMini) {
   $(".watch", page).style.setProperty("--ar", videoAspect(info));
   W.v = remember([normVideo(info)])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
-  W.related = recommendations(info);
+  W.related = norm(info.recommendedVideos || []);
   W.lists = info.recommendedLists || [];
   W.relMore = info.relatedContinuation;
   if (!inMini) document.title = info.title + " - " + siteName();
@@ -516,7 +527,7 @@ async function watch(page, m, alive, inMini) {
     var _a2, _b2, _c2, _d2;
     if (W.id !== id || !f || f.error) return;
     W.info = f;
-    W.related = recommendations(f);
+    W.related = norm(f.recommendedVideos || []);
     W.lists = f.recommendedLists || [];
     W.relMore = f.relatedContinuation;
     if (inMini && player.mode === "mini") {
@@ -741,17 +752,15 @@ function renderInfo(page, info) {
     });
   }
 }
-function recommendations(info) {
-  return norm(info.recommendedVideos || []).filter((v) => matchesLanguage(v, settings));
-}
 function renderRelated(page) {
   const box = $(".w-related", page);
   if (settings.calm) {
     box.innerHTML = "";
     return;
   }
-  const chips = [.../* @__PURE__ */ new Set([$t("전체"), W.info.author, $t("관련 콘텐츠")])];
-  box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` + relatedCards(W.related, W.lists);
+  const allowed = (v) => matchesLanguage(v, settings);
+  const related = W.related.filter(allowed);
+  box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` + relatedCards(related, W.lists);
   box.querySelector(".autosw input").onchange = (e) => {
     settings.autoplay = e.target.checked;
     player.setIcons();
@@ -768,13 +777,15 @@ function renderRelated(page) {
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 6e5 });
     if (!current()) return false;
     const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
-    const videos = recommendations(r).filter((v) => !seen.has(v.id));
+    const candidates = norm(r.recommendedVideos || []).filter((v) => !seen.has(v.id));
+    const videos = candidates.filter(allowed);
     box.insertAdjacentHTML("beforeend", relatedCards(videos, r.recommendedLists || [], seen));
     fillProgress(box);
     if (settings.recLanguages.length) {
       sparse = videos.length ? 0 : sparse + 1;
-      if (!W.related.length && videos.length) {
-        W.related = videos;
+      if (!related.length) W.related.push(...candidates);
+      if (!related.length && videos.length) {
+        related.push(...videos);
         player.next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
         player.setIcons();
       }
@@ -782,7 +793,7 @@ function renderRelated(page) {
     tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;
   };
-  if (settings.recLanguages.length && W.related.length < 6) {
+  if (settings.recLanguages.length && related.length < 6) {
     (async () => {
       for (let i = 0; i < 3 && $$("[data-vid]", box).length < 6; i++) if (!await load()) return;
       if (current()) infinite(box, load);
@@ -1198,9 +1209,8 @@ function commentHtml(c, reply = false) {
       ${((_c = c.replies) == null ? void 0 : _c.replyCount) ? `<button class="rep-btn" data-cont="${esc(c.replies.continuation)}">${$t("{0} 답글 {1}개", icon("expand"), c.replies.replyCount)}</button><div class="replies" hidden></div>` : ""}
     </div></div>`;
 }
-async function shorts(page, m, alive) {
+async function shorts(page, first, alive, automatic = false) {
   var _a, _b;
-  const first = m[1];
   if (player.mode === "mini" || player.info && state.route !== "watch") stopPlayer();
   page.innerHTML = `<div class="shorts-view"><div class="sv-scroll"></div>
     <div class="sv-nav"><button class="up">${icon("left")}</button><button class="down">${icon("right")}</button></div></div>`;
@@ -1276,7 +1286,9 @@ async function shorts(page, m, alive) {
   };
   const blocked = (v, id) => (v == null ? void 0 : v.authorId) && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];
   const skipped = /* @__PURE__ */ new Set();
-  const recommended = new Set(sessionStorage.getItem("yt.shortsSource") === "recommended" ? ids.slice(1) : []);
+  const fromFeed = automatic || sessionStorage.getItem("yt.shortsSource") === "recommended";
+  const recommended = new Set(fromFeed ? ids : []);
+  if (!automatic) recommended.delete(first);
   const addRecommendation = (v) => {
     if (slides.has(v.id)) return;
     if (!matchesLanguage(v, settings)) {

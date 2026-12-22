@@ -57,8 +57,8 @@ modeReady.then(() => {
 routes.push(
   [/^\/$/, P.home, { name: "home" }],
   [/^\/watch$/, watch, { name: "watch" }],
-  [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => (settings.calm || settings.hideShorts ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m, alive)), { name: "shorts" }],
-  [/^\/shorts\/?$/, async (page) => {
+  [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => (settings.calm || settings.hideShorts ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m[1], alive)), { name: "shorts" }],
+  [/^\/shorts\/?$/, async (page, m, alive) => {
     if (settings.calm || settings.hideShorts) return navigate("/", { replace: true });
     // Shorts tab: recommendations learned on this server -> Shorts from the subscription feed -> popular Shorts
     let ids = [];
@@ -71,9 +71,11 @@ routes.push(
       ids = f.items.filter((x) => x.short && matchesLanguage(x, settings)).map((x) => x.id);
     } catch { }
     if (!ids.length) ids = (await P.popularShorts()).map((x) => x.id);
+    if (!alive()) return;
     P.shortsQueue(ids, "recommended");
-    if (ids.length) navigate(`/shorts/${ids[0]}`, { replace: true });
-    else page.innerHTML = `<div class="empty"><p>${$t("Shorts 를 찾지 못했어요")}</p></div>`;
+    // The tab picked the first ID. shorts() updates the URL when the slide becomes active.
+    if (ids.length) return shorts(page, ids[0], alive, true);
+    page.innerHTML = `<div class="empty"><p>${esc($t("Shorts 를 찾지 못했어요"))}</p></div>`;
   }, { name: "shorts" }],
   [/^\/results$/, P.search, { name: "search" }],
   [/^\/(channel\/UC[\w-]{22}|@[^/]+|c\/[^/]+|user\/[^/]+)(\/(videos|shorts|streams|playlists|community|search|featured))?\/?$/, P.channel, { name: "channel" }],

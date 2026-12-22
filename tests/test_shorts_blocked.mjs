@@ -12,7 +12,7 @@ const hidden = { id: "hidden", authorId: "UC1" };
 const visible = { id: "visible", authorId: "UC2" };
 const noop = () => {};
 
-async function feed({ settings = { recLanguages: [] }, source = "", ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true, channel = null } = {}) {
+async function feed({ settings = { recLanguages: [] }, source = "", first = hidden.id, automatic = false, ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true, channel = null } = {}) {
   const known = new Map(), slides = new Map(), played = [], stopped = [], errors = [];
   const state = { blockedCh: blocked ? { UC1: "Hidden channel" } : {} };
   const remember = (items) => { for (const v of items) known.set(v.id, v); return items; };
@@ -57,7 +57,7 @@ async function feed({ settings = { recLanguages: [] }, source = "", ids = ["hidd
     pickThumb: noop, avatar: noop, subBtn: noop, inList: noop,
     videoMenu: (_, v, ctx) => { state.blockedCh[v.authorId] = "Blocked"; ctx.onBlock(v.authorId); },
   });
-  await shorts(el(), [null, hidden.id], () => true);
+  await shorts(el(), first, () => true, automatic);
   await tick();
   const enter = async (id) => {
     observe([{ target: slides.get(id), isIntersecting: true, intersectionRatio: 1 }]);
@@ -165,9 +165,17 @@ assert.deepEqual(sub.played, ["fr"]);
 const stale = await feed({ settings, source: "recommended", cached: [french], ids: ["hidden", "fr"], blocked: false });
 await stale.enter("fr");
 assert.deepEqual(stale.played, []);
-const dubbed = await feed({ settings, ids: [], next: [english], pending: {
+const pending = {
   promise: Promise.resolve({ ...english, adaptiveFormats: [{ type: "audio/mp4", orig: false, lang: "en" }, { type: "audio/mp4", orig: true, lang: "fr" }] }),
-} });
+};
+const dubbed = await feed({ settings, ids: [], next: [english], pending });
 await dubbed.enter(english.id);
 assert.deepEqual(dubbed.played, []);
+// The same ID is filtered on automatic tab entry but plays when explicitly opened.
+for (const automatic of [true, false]) {
+  const tab = await feed({ settings, first: english.id, automatic, source: "recommended",
+    cached: [english], ids: [english.id], pending });
+  await tab.enter(english.id);
+  assert.deepEqual(tab.played, automatic ? [] : [english.id]);
+}
 console.log("Shorts hidden channels and languages: ok");

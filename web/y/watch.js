@@ -118,9 +118,21 @@ function nextItem() {
     if (i + 1 < q.length) return { v: normVideo(q[i + 1]), href: `/watch?v=${q[i + 1].id}&list=QUEUE&index=${i + 2}` };
   }
   if (settings.calm) return null;   // calm mode: nothing queues itself up after a video
-  const v = W.related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || W.related[0];
+  // Settings can change while this video is in the mini player.
+  const related = W.related.filter((v) => matchesLanguage(v, settings));
+  const v = related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || related[0];
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
+addEventListener("settings", ({ detail }) => {
+  if (detail !== "recLanguages" && detail !== "hideUnknownLanguage") return;
+  if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
+  const next = nextItem()?.v || null;
+  if (player.next?.id !== next?.id) player.hideEnd();   // cancel a countdown for the old choice
+  player.next = next;
+  player.setIcons();
+  if (player.mode === "mini") syncMiniBtns();
+});
+
 function prevItem() {
   if (W.pl && W.plIndex > 0 && !W.plWait) { const i = W.plIndex - 1; return `/watch?v=${W.pl.videos[i].id}&list=${encodeURIComponent(W.pl.id)}&index=${i + 1}`; }
   return null;
@@ -376,7 +388,7 @@ export async function watch(page, m, alive, inMini) {
   $(".watch", page).style.setProperty("--ar", videoAspect(info));   // a wide film: no black bars (#327)
   W.v = remember([normVideo(info)])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
-  W.related = recommendations(info);
+  W.related = norm(info.recommendedVideos || []);
   W.lists = info.recommendedLists || []; W.relMore = info.relatedContinuation;
   if (!inMini) document.title = info.title + " - " + siteName();
 
@@ -453,7 +465,7 @@ export async function watch(page, m, alive, inMini) {
     if (W.id !== id || !f || f.error) return;
     // kept also when the page was left for the mini player: coming back to it uses these, and the live chat with them
     W.info = f;
-    W.related = recommendations(f);
+    W.related = norm(f.recommendedVideos || []);
     W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
     if (inMini && player.mode === "mini") { player.next = nextItem()?.v || null; player.setIcons(); miniText(); }
     if (!alive() || inMini) return;
@@ -640,16 +652,13 @@ function renderInfo(page, info) {
   }
 }
 
-function recommendations(info) {
-  return norm(info.recommendedVideos || []).filter((v) => matchesLanguage(v, settings));
-}
-
 function renderRelated(page) {
   const box = $(".w-related", page);
   if (settings.calm) { box.innerHTML = ""; return; }
-  const chips = [...new Set([$t("전체"), W.info.author, $t("관련 콘텐츠")])];
+  const allowed = (v) => matchesLanguage(v, settings);
+  const related = W.related.filter(allowed);
   box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` +
-    relatedCards(W.related, W.lists);
+    relatedCards(related, W.lists);
   box.querySelector(".autosw input").onchange = (e) => { settings.autoplay = e.target.checked; player.setIcons(); };
   fillProgress(box);
   // Fill a sparse first page even when playlists keep the sentinel below the fold.
@@ -663,13 +672,16 @@ function renderRelated(page) {
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 600000 });
     if (!current()) return false;
     const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
-    const videos = recommendations(r).filter((v) => !seen.has(v.id));
+    const candidates = norm(r.recommendedVideos || []).filter((v) => !seen.has(v.id));
+    const videos = candidates.filter(allowed);
     box.insertAdjacentHTML("beforeend", relatedCards(videos, r.recommendedLists || [], seen));
     fillProgress(box);
     if (settings.recLanguages.length) {
       sparse = videos.length ? 0 : sparse + 1;
-      if (!W.related.length && videos.length) {
-        W.related = videos;
+      // Keep the unfiltered candidates up to the first page with a playable choice.
+      if (!related.length) W.related.push(...candidates);
+      if (!related.length && videos.length) {
+        related.push(...videos);
         player.next = nextItem()?.v || null;
         player.setIcons();
       }
@@ -677,7 +689,7 @@ function renderRelated(page) {
     tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;
   };
-  if (settings.recLanguages.length && W.related.length < 6) {
+  if (settings.recLanguages.length && related.length < 6) {
     (async () => {
       for (let i = 0; i < 3 && $$("[data-vid]", box).length < 6; i++) if (!await load()) return;
       if (current()) infinite(box, load);
@@ -1024,8 +1036,7 @@ function commentHtml(c, reply = false) {
 }
 
 // ---------------------------------------------------------------- Shorts
-export async function shorts(page, m, alive) {
-  const first = m[1];
+export async function shorts(page, first, alive, automatic = false) {
   if (player.mode === "mini" || (player.info && state.route !== "watch")) stopPlayer();
   page.innerHTML = `<div class="shorts-view"><div class="sv-scroll"></div>
     <div class="sv-nav"><button class="up">${icon("left")}</button><button class="down">${icon("right")}</button></div></div>`;
@@ -1094,7 +1105,9 @@ export async function shorts(page, m, alive) {
   const skipped = new Set();
   // Explicit choices (including subscription and channel queues) keep playing.
   // A direct link always opens the requested ID, even if it is in an old queue.
-  const recommended = new Set(sessionStorage.getItem("yt.shortsSource") === "recommended" ? ids.slice(1) : []);
+  const fromFeed = automatic || sessionStorage.getItem("yt.shortsSource") === "recommended";
+  const recommended = new Set(fromFeed ? ids : []);
+  if (!automatic) recommended.delete(first);
   const addRecommendation = (v) => {
     if (slides.has(v.id)) return;
     if (!matchesLanguage(v, settings)) { skipped.add(v.id); return; }
