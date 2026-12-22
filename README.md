@@ -23,7 +23,7 @@ Your account keeps your subscriptions, history and playlists on tube.haus.
 </div>
 
 
-**[⬇ Get the app](#get-the-app)** · **[🖥️ Run the server](#run-the-server)** · **[📖 Documentation](#documentation)** · **[❓ FAQ](#faq)** · **[💬 Discord](https://discord.gg/GX88xUZMgm)** · **English** · [한국어](README.ko.md) · [Tiếng Việt](README.vi.md)
+**[⬇ Get the app](#get-the-app)** · **[🖥️ Run the server](#run-the-server)** · **[📖 Documentation](#documentation)** · **[❓ FAQ](#faq)** · **[💬 Discord](https://discord.gg/GX88xUZMgm)** · **English** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Tiếng Việt](README.vi.md)
 
 [![GitHub stars](https://img.shields.io/github/stars/biolend83/tubehaus?style=flat-square)](https://github.com/biolend83/tubehaus/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/biolend83/tubehaus?style=flat-square)](https://github.com/biolend83/tubehaus/forks)
