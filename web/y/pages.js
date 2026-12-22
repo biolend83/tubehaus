@@ -1,5 +1,5 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, INSTANCE_PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, INSTANCE_PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, STREAM_SERVERS, releaseUrl } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, hideImported, hiddenSettled, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
@@ -1147,6 +1147,7 @@ export function settingsPage(page) {
       ${row($t("프레임 속도"), sel("fpsPref", [["", $t("60프레임 먼저, 그 안에서 최고 해상도 (기본)")], ["res", $t("해상도 먼저, 같은 해상도면 60프레임")]]), $t("1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요"))}
       ${row($t("선호 화질"), sel("quality", [["auto", $t("최고 화질 (기본)")], ["4320", "8K (4320p)"], ["2160", "4K (2160p)"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["360", "360p"], ["240", "240p"], ["144", "144p"]]), $t("화질을 알아서 낮추지 않고 이 화질로 고정해요 (영상에 없으면 그 아래 최고)"))}
       ${tog("fitScreen", $t("화면에 맞는 화질까지만"), $t("이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)"))}
+      <div class="sx-row sx-stream" hidden></div>
       ${tog("dataSaver", $t("데이터 절약"), $t("480p 이하, 미리 받는 양을 줄여요"))}
       ${row($t("미리 받아 둘 시간"), `<span class="sx-range"><input type="range" min="0" max="${BUF_STOPS.length - 1}" step="1" data-buf value="${Math.max(0, BUF_STOPS.indexOf(+S.buffer || 0))}" aria-label="${$t("미리 받아 둘 시간")}"><output>${bufLabel(+S.buffer || 0)}</output></span>`, $t("끌어서 정해요. 길게 받아 두면 인터넷이 잠깐 끊겨도 멈추지 않아요. 화질이 높으면 브라우저 메모리가 허락하는 만큼만 받아요 (다음 영상부터)"))}
       ${IPHONE || IPAD ? tog("nativeIphone", $t("기기 기본 플레이어"), $t("iPhone·iPad 자체 플레이어로 재생해요. 다른 앱 위 PIP 와 AirPlay 가 되고, 화질은 선호 화질 하나로 정해져요 (다음 영상부터 적용)")) : ""}
@@ -1199,12 +1200,16 @@ export function settingsPage(page) {
   // the server's settings page, for its owner (known once the server has answered)
   modeReady.then(() => {
     const t = $(".sx-server", page); if (t) t.hidden = !SERVER_SETTINGS;
+    // which server the videos come from, on an instance with several to pick from
+    const srv = $(".sx-stream", page);
+    if (srv && STREAM_SERVERS.length > 1) srv.outerHTML = row($t("영상 서버"), sel("streamServer", [["", $t("자동 (가까운 곳)")], ...STREAM_SERVERS.map((r) => [r, { as: $t("아시아"), eu: $t("유럽"), na: $t("아메리카") }[r] || r])]), $t("영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)"));
+    else srv?.remove();
     // the owner: these settings are what a browser opening this server for the first time starts with (#245)
     const dft = $(".sx-defaults", page);
     if (dft && SERVER_SETTINGS && !PUBLIC) {
       dft.hidden = false;
       dft.onclick = async () => {
-        const own = ["tv", "nativeIphone", "fx"];
+        const own = ["tv", "nativeIphone", "fx", "streamServer"];
         const vals = Object.fromEntries(Object.entries({ ...settings }).filter(([k, v]) => !own.includes(k) && (v === null || typeof v !== "object")));
         try {
           await api("/api/p/server/settings", { method: "POST", body: { values: { HT_CLIENT_DEFAULTS: vals } } });

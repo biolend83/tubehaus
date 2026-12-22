@@ -921,4 +921,10 @@ export default {
  "미니 플레이어에서 계속 보기": "Seguir viendo en el minirreproductor",
  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Con el minirreproductor abierto, los vídeos que pulses también se reproducen en él",
  "이 서버에 그런 이름의 계정이 없어요": "No hay ninguna cuenta con ese nombre en este servidor",
+ "영상 서버": "Servidor de vídeo",
+ "자동 (가까운 곳)": "Automático (el más cercano)",
+ "아시아": "Asia",
+ "유럽": "Europa",
+ "아메리카": "América",
+ "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Cámbialo si los vídeos se cortan a menudo. Si el elegido está lleno, se usa otro (desde el próximo vídeo)",
 };

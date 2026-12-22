@@ -350,10 +350,25 @@ def workers_loop():
         time.sleep(30)
 
 
-def worker_for(ip):
+SERVER_COOKIE = "th_server"
+
+
+def stream_choices():
+    """the regions a viewer may pick in the settings ("Video server"): those whose first servers differ. Empty: no choice"""
+    out, seen = [], set()
+    for r in ("as", "eu", "na") if WORKERS and not WORKER_ID else ():
+        g = (WORKER_ROUTES.get(r) or [["self"]])[0]
+        if g[0] not in seen:
+            seen.add(g[0])
+            out.append(r)
+    return out if len(out) > 1 else []
+
+
+def worker_for(ip, choice=""):
     """the worker this viewer's videos come from: an id, or "self" (this server), or None (nobody can: too much
-    traffic out this month and no worker answering)"""
-    region = region_of_country(country_of(ip)) if WORKERS else "as"
+    traffic out this month and no worker answering). choice: the region picked in the settings, whose route is then
+    used, with the same next ones when it is full or down"""
+    region = choice if choice and choice in stream_choices() else region_of_country(country_of(ip)) if WORKERS else "as"
     order = [list(g) for g in (WORKER_ROUTES.get(region) or [["self"]])]
     state = egress_state()
     if state != "ok":
@@ -395,7 +410,7 @@ def worker_forward(h, p):
     if h.headers.get("Accept-Language"):
         hdr["Accept-Language"] = h.headers["Accept-Language"]
     for _ in range(len(WORKERS) + 1):            # a worker that doesn't answer: the next one, as worker_for orders them
-        w = worker_for(ip)
+        w = worker_for(ip, h.cookie_value(SERVER_COOKIE))
         if w == "self":
             _req.cap = SELF_MAX_HEIGHT
             return False

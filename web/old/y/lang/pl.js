@@ -919,7 +919,13 @@ var stdin_default = {
   "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "Nie pobiera jakości wyższej, niż ten ekran może pokazać (od następnego filmu)",
   "미니 플레이어에서 계속 보기": "Oglądaj dalej w miniodtwarzaczu",
   "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Gdy miniodtwarzacz jest otwarty, kliknięte filmy też odtwarzają się w nim",
-  "이 서버에 그런 이름의 계정이 없어요": "Na tym serwerze nie ma konta o tej nazwie"
+  "이 서버에 그런 이름의 계정이 없어요": "Na tym serwerze nie ma konta o tej nazwie",
+  "영상 서버": "Serwer wideo",
+  "자동 (가까운 곳)": "Automatycznie (najbliższy)",
+  "아시아": "Azja",
+  "유럽": "Europa",
+  "아메리카": "Ameryki",
+  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Zmień go, jeśli filmy często się zacinają. Gdy wybrany jest pełny, używany jest inny (od następnego filmu)"
 };
 export {
   stdin_default as default

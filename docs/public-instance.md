@@ -84,6 +84,8 @@ The same file can hold the routes, in a line of its own: `routes na=ca*,de*;eu=d
 
 When a box's processor is 70% busy, new viewers go to the next group on their route until it has room again (`HT_WORKER_BUSY`, `0` turns it off). So put a big, distant box after a small, near one.
 
+With servers in more than one place, viewers can also pick one themselves: Settings > Playback > Video server (automatic, Asia, Europe, Americas; only the regions whose route starts at a different server are offered).
+
 A worker that stops answering is skipped until it does again. A worker answers only stream requests and the main server's (by its key); everything else gets 404. Live streams stay on the main server.
 
 **Public instances**

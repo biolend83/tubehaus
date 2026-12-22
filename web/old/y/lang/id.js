@@ -919,7 +919,13 @@ var stdin_default = {
   "이 화면이 보여 줄 수 있는 것보다 높은 화질은 받지 않아요 (다음 영상부터)": "Tidak memuat kualitas yang lebih tinggi dari yang bisa ditampilkan layar ini (mulai video berikutnya)",
   "미니 플레이어에서 계속 보기": "Tetap menonton di pemutar mini",
   "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Saat pemutar mini terbuka, video yang Anda klik juga diputar di sana",
-  "이 서버에 그런 이름의 계정이 없어요": "Tidak ada akun dengan nama itu di server ini"
+  "이 서버에 그런 이름의 계정이 없어요": "Tidak ada akun dengan nama itu di server ini",
+  "영상 서버": "Server video",
+  "자동 (가까운 곳)": "Otomatis (terdekat)",
+  "아시아": "Asia",
+  "유럽": "Eropa",
+  "아메리카": "Amerika",
+  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Ganti jika video sering tersendat. Jika yang dipilih penuh, server lain dipakai (mulai video berikutnya)"
 };
 export {
   stdin_default as default

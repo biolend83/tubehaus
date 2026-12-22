@@ -921,4 +921,10 @@ export default {
  "미니 플레이어에서 계속 보기": "Mini oynatıcıda izlemeye devam et",
  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Mini oynatıcı açıkken tıkladığınız videolar da orada oynatılır",
  "이 서버에 그런 이름의 계정이 없어요": "Bu sunucuda bu adda bir hesap yok",
+ "영상 서버": "Video sunucusu",
+ "자동 (가까운 곳)": "Otomatik (en yakın)",
+ "아시아": "Asya",
+ "유럽": "Avrupa",
+ "아메리카": "Amerika",
+ "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Videolar sık sık takılıyorsa değiştirin. Seçtiğiniz doluysa başka biri kullanılır (sonraki videodan itibaren)",
 };

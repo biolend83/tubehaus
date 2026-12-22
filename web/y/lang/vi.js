@@ -921,4 +921,10 @@ export default {
  "미니 플레이어에서 계속 보기": "Tiếp tục xem trong trình phát thu nhỏ",
  "미니 플레이어가 떠 있을 때 누른 동영상도 그 안에서 재생해요": "Khi trình phát thu nhỏ đang mở, video bạn nhấn cũng phát trong đó",
  "이 서버에 그런 이름의 계정이 없어요": "Không có tài khoản nào tên như vậy trên máy chủ này",
+ "영상 서버": "Máy chủ video",
+ "자동 (가까운 곳)": "Tự động (gần nhất)",
+ "아시아": "Châu Á",
+ "유럽": "Châu Âu",
+ "아메리카": "Châu Mỹ",
+ "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Hãy đổi nếu video hay bị giật. Khi máy chủ đã chọn bị đầy, máy chủ khác sẽ được dùng (từ video tiếp theo)",
 };

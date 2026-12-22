@@ -73,6 +73,7 @@ const DEFAULTS = {
   fpsPref: "",            // #411: "" 60 fps first (as before) | "res" resolution first, 60 fps at that size
   dataSaver: false,
   fitScreen: false,       // nothing above what this screen can show (#561)
+  streamServer: "",       // where the videos come from, on an instance with servers in several places: "" near | as | eu | na
   audioLang: "",           // the dubbed language picked last (e.g. "ko"); "" = the original
   shortsAudioLang: "",     // the same for Shorts, picked there (#465)
   buffer: 0,              // seconds to buffer ahead; 0 = automatic
@@ -135,6 +136,14 @@ export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
     return true;
   },
 });
+// the server reads this choice from a cookie: every request for a video carries it, the player's own too
+function serverCookie() {
+  const v = /^(as|eu|na)$/.test(settings.streamServer) ? settings.streamServer : "";
+  if (!v && !document.cookie.includes("th_server=")) return;
+  document.cookie = `th_server=${v}; Path=/; Max-Age=${v ? 31536000 : 0}; SameSite=Lax`;
+}
+serverCookie();
+addEventListener("settings", (e) => { if (e.detail === "streamServer") { serverCookie(); dropCache("/api/v1/videos/"); } });
 export const local = {
   get(k, d) { try { const v = localStorage.getItem("yt." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); return true; } catch { return false; } },   // false: not stored (full)
@@ -208,6 +217,7 @@ export let PUBLIC = false;
 export let GUEST = false;
 // the server is a public instance (its accounts may still keep their library on it: PUBLIC is then false for them)
 export let INSTANCE_PUBLIC = false;
+export let STREAM_SERVERS = [];         // the places its videos can come from (health), when there is a choice
 export let SERVER_MAX_H = Infinity;     // the operator's quality cap (HT_MAX_HEIGHT), to save bandwidth
 // the instance's own name (HT_NAME) and extra menu links (HT_LINKS)
 let NAME = "";
@@ -231,6 +241,7 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
   .then((r) => (r.ok ? r.json() : {})).then((h) => {
     PUBLIC = INSTANCE_PUBLIC = !!h.public;
     SERVER_MAX_H = +h.max_height || Infinity;
+    STREAM_SERVERS = Array.isArray(h.stream_servers) ? h.stream_servers : [];
     NAME = typeof h.name === "string" || (h.name && typeof h.name === "object") ? h.name : "";
     LINKS = Array.isArray(h.links) ? h.links : [];
     LOGO = typeof h.logo === "string" ? h.logo : "";

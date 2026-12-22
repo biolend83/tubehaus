@@ -67,6 +67,8 @@ const DEFAULTS = {
   dataSaver: false,
   fitScreen: false,
   // nothing above what this screen can show (#561)
+  streamServer: "",
+  // where the videos come from, on an instance with servers in several places: "" near | as | eu | na
   audioLang: "",
   // the dubbed language picked last (e.g. "ko"); "" = the original
   shortsAudioLang: "",
@@ -166,6 +168,18 @@ const settings = new Proxy({ ...DEFAULTS, ...SET }, {
     return true;
   }
 });
+function serverCookie() {
+  const v = /^(as|eu|na)$/.test(settings.streamServer) ? settings.streamServer : "";
+  if (!v && !document.cookie.includes("th_server=")) return;
+  document.cookie = `th_server=${v}; Path=/; Max-Age=${v ? 31536e3 : 0}; SameSite=Lax`;
+}
+serverCookie();
+addEventListener("settings", (e) => {
+  if (e.detail === "streamServer") {
+    serverCookie();
+    dropCache("/api/v1/videos/");
+  }
+});
 const local = {
   get(k, d) {
     try {
@@ -253,6 +267,7 @@ async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false 
 let PUBLIC = false;
 let GUEST = false;
 let INSTANCE_PUBLIC = false;
+let STREAM_SERVERS = [];
 let SERVER_MAX_H = Infinity;
 let NAME = "";
 let LINKS = [];
@@ -271,6 +286,7 @@ const siteName = () => pickName(NAME) || $t("튜브하우스");
 const modeReady = fetch("/api/p/health", { credentials: "same-origin" }).then((r) => r.ok ? r.json() : {}).then((h) => {
   PUBLIC = INSTANCE_PUBLIC = !!h.public;
   SERVER_MAX_H = +h.max_height || Infinity;
+  STREAM_SERVERS = Array.isArray(h.stream_servers) ? h.stream_servers : [];
   NAME = typeof h.name === "string" || h.name && typeof h.name === "object" ? h.name : "";
   LINKS = Array.isArray(h.links) ? h.links : [];
   LOGO = typeof h.logo === "string" ? h.logo : "";
@@ -732,6 +748,7 @@ export {
   SERVER_MAX_H,
   SERVER_SETTINGS,
   SERVER_VERSION,
+  STREAM_SERVERS,
   ago,
   api,
   copy,

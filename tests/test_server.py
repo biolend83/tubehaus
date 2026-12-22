@@ -8665,6 +8665,21 @@ class StreamWorkers(unittest.TestCase):
         ts.worker_up["de1"] = False
         self.assertEqual(who(), "kb")                         # the one with room is down: a full one, not nobody
 
+    def test_viewer_picks_a_place(self):
+        self.main({"kb1": "https://b/w1", "de1": "https://d/w1"})
+        self.assertEqual(ts.stream_choices(), ["as", "eu"])           # the Americas' first is Europe's: no third choice
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca*,de*;eu=de*,kb*;as=kb*,de*,self")
+        self.assertEqual(ts.stream_choices(), ["as", "eu"])
+        self.assertEqual(ts.worker_for("1.2.3.4"), "kb1")
+        self.assertEqual(ts.worker_for("1.2.3.4", "eu"), "de1")
+        self.assertEqual(ts.worker_for("85.1.2.3", "as"), "kb1")
+        self.assertEqual(ts.worker_for("1.2.3.4", "xx"), "kb1")       # anything else: as if nothing was picked
+        ts.worker_up["de1"] = False
+        self.assertEqual(ts.worker_for("1.2.3.4", "eu"), "kb1")       # down: the next, not nobody
+        self.assertEqual(ts.health()["stream_servers"], ["as", "eu"])
+        ts.WORKER_ROUTES = ts._routes_parse("na=de*;eu=de*;as=de*")
+        self.assertEqual(ts.stream_choices(), [])                     # one place only: nothing to pick
+
     def test_loop_asks_every_worker(self):
         self.main({"kb1": "https://b/w1", "kb2": "https://b/w2", "de1": "https://d/w1"})
         saved = ts._worker_ping, ts.geo_refresh, ts.time.sleep

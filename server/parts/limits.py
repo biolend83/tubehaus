@@ -80,7 +80,7 @@ def health():
             "sso": OIDC_NAME if OIDC else None, "app_sign_in": ACCOUNTS, "guests": GUESTS, "invite_only": INVITE_ONLY,
             "keep_on_server": not PUBLIC_MODE, "library_on_server": PUBLIC_MODE and ACCOUNTS, "version": VERSION, "music_likes_max": MUSIC_LISTS["likes"],
             "setup": setup["needed"], "egress": egress_state() if WORKER_ID and EGRESS_HARD else None,
-            "load": cpu_load() if WORKER_ID else None}
+            "load": cpu_load() if WORKER_ID else None, "stream_servers": stream_choices()}
 
 
 viewers, rate, load_lk = {}, {}, threading.Lock()   # ip -> last seen / (tokens, time)
