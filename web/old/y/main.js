@@ -1,6 +1,7 @@
 import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
+import { matchesLanguage } from "./recommendation-language.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
 import { watch, shorts, initMini, dockMini, stopPlayer, playMini } from "./watch.js";
@@ -51,35 +52,20 @@ routes.push(
   [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => settings.calm || settings.hideShorts ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m, alive), { name: "shorts" }],
   [/^\/shorts\/?$/, async (page) => {
     if (settings.calm || settings.hideShorts) return navigate("/", { replace: true });
-    let id = null;
+    let ids = [];
     try {
-      const r = await lib(`shorts/next?n=10&region=${REGION}`, { quiet: true });
-      const s = r.items.map((x) => x.id);
-      if (s.length) {
-        sessionStorage.setItem("yt.shortsCh", "");
-        sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
-        id = s[0];
-      }
+      const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 10}&region=${REGION}`, { quiet: true });
+      ids = r.items.filter((x) => matchesLanguage(x, settings)).map((x) => x.id);
     } catch (e) {
     }
-    if (!id) try {
+    if (!ids.length) try {
       const f = await lib("feed", { ttl: 12e4 });
-      const s = f.items.filter((x) => x.short).map((x) => x.id);
-      if (s.length) {
-        sessionStorage.setItem("yt.shortsCh", "");
-        sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
-        id = s[0];
-      }
+      ids = f.items.filter((x) => x.short && matchesLanguage(x, settings)).map((x) => x.id);
     } catch (e) {
     }
-    if (!id) {
-      const r = await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 6e5 });
-      const s = r.filter((x) => x.videoId).map((x) => x.videoId);
-      sessionStorage.setItem("yt.shortsCh", "");
-      sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
-      id = s[0];
-    }
-    if (id) navigate(`/shorts/${id}`, { replace: true });
+    if (!ids.length) ids = (await P.popularShorts()).map((x) => x.id);
+    P.shortsQueue(ids, "recommended");
+    if (ids.length) navigate(`/shorts/${ids[0]}`, { replace: true });
     else page.innerHTML = `<div class="empty"><p>${$t("Shorts 를 찾지 못했어요")}</p></div>`;
   }, { name: "shorts" }],
   [/^\/results$/, P.search, { name: "search" }],

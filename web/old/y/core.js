@@ -1194,6 +1194,7 @@ function initCardHover() {
 }
 export {
   applyPosFetched,
+  atrack,
   avatar,
   blockChannel,
   card,

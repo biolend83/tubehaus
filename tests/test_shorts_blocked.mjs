@@ -1,5 +1,6 @@
 // node tests/test_shorts_blocked.mjs
 // Run the Shorts view with a simulated viewport and player. Only observed slides can start.
+import { matchesLanguage } from "../web/y/recommendation-language.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -11,7 +12,7 @@ const hidden = { id: "hidden", authorId: "UC1" };
 const visible = { id: "visible", authorId: "UC2" };
 const noop = () => {};
 
-async function feed({ ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true, channel = null } = {}) {
+async function feed({ settings = { recLanguages: [] }, source = "", ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true, channel = null } = {}) {
   const known = new Map(), slides = new Map(), played = [], stopped = [], errors = [];
   const state = { blockedCh: blocked ? { UC1: "Hidden channel" } : {} };
   const remember = (items) => { for (const v of items) known.set(v.id, v); return items; };
@@ -45,9 +46,9 @@ async function feed({ ids = ["hidden", "visible"], cached = [], next = [], fallb
     audioOpts: () => [], preloadShort: noop, showErr: (message) => errors.push(message) };
   player.video.pause = () => stopped.push("pause:" + player.info.videoId);
   const shorts = runInNewContext(view + "\nshorts", {
-    state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
+    settings, matchesLanguage, atrack: (f) => f, state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
     $: (selector) => selector === "#popup.show" ? null : el(), esc: String, icon: noop, thumb: noop, $t: String, REGION: "US",
-    sessionStorage: { getItem: (k) => (k === "yt.shortsCh" ? channel : JSON.stringify(ids)) },
+    sessionStorage: { getItem: (k) => (k === "yt.shortsCh" ? channel : k === "yt.shortsSource" ? source : JSON.stringify(ids)) },
     history: { replaceState: noop }, IntersectionObserver: Observer, addEventListener: noop,
     lib: async () => ({ items: next }), api: typeof fallback === "function" ? fallback : async () => fallback, norm: remember, normVideo: (v) => v,
     videoInfoFast: async (id) => id === visible.id && pending ? pending.promise : { id, partial: true },
@@ -148,4 +149,25 @@ const link = await feed({ ids: ["visible"], cached: [hidden], next: [another] })
 await link.enter(hidden.id);
 assert.deepEqual(link.played, [hidden.id]);
 assert(!link.slides.has("another"));
-console.log("Shorts hidden channels: ok");
+// Language filters apply to recommended slides, never the explicit link or subscription queue.
+const settings = { recLanguages: ["en"], hideUnknownLanguage: true };
+const french = { id: "fr", title: "Comment faire une vidéo" };
+const english = { ...visible, title: "How to make a video" };
+const languages = await feed({ settings, ids: [], blocked: false, next: [french], fallback: [english] });
+assert(!languages.slides.has(french.id));
+assert(languages.slides.has(english.id));
+await languages.enter(hidden.id);
+await languages.enter(english.id);
+assert.deepEqual(languages.played, [hidden.id, english.id]);
+const sub = await feed({ settings, cached: [french], ids: ["hidden", "fr"], blocked: false });
+await sub.enter("fr");
+assert.deepEqual(sub.played, ["fr"]);
+const stale = await feed({ settings, source: "recommended", cached: [french], ids: ["hidden", "fr"], blocked: false });
+await stale.enter("fr");
+assert.deepEqual(stale.played, []);
+const dubbed = await feed({ settings, ids: [], next: [english], pending: {
+  promise: Promise.resolve({ ...english, adaptiveFormats: [{ type: "audio/mp4", orig: false, lang: "en" }, { type: "audio/mp4", orig: true, lang: "fr" }] }),
+} });
+await dubbed.enter(english.id);
+assert.deepEqual(dubbed.played, []);
+console.log("Shorts hidden channels and languages: ok");

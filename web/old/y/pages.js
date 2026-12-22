@@ -6,6 +6,7 @@ import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js"
 import { bgFallback } from "./avatars.js";
 import { LOCAL_SORTS, viewLimit, refineSearch, searchSourceSort } from "./search-filters.js";
 import { musicFilter, homeMusicFilter, withTimeout, serverHomeUsable, recRestart } from "./homerec.js";
+import { matchesLanguage, recommendationPager } from "./recommendation-language.js";
 import { watchState } from "./watch.js";
 const grid = (cls = "") => `<div class="vgrid ${cls}"></div>`;
 const spinner = `<div class="loading"><div class="spinner"></div></div>`;
@@ -45,6 +46,16 @@ const CHIP_SEARCH = {
   learn: { q: $t("강의"), date: "month", sort: "relevance" },
   fashion: { q: $t("패션·뷰티"), date: "week", sort: "relevance" }
 };
+function topicFallback(chip) {
+  if (chip === "game") return async () => {
+    const items = await api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 6e5 });
+    return norm(items).filter((v) => matchesLanguage(v, settings));
+  };
+  return recommendationPager(async (page) => {
+    const query = new URLSearchParams({ ...CHIP_SEARCH[chip], type: "video", region: REGION, page });
+    return norm(await api(`/api/v1/search?${query}`, { ttl: 3e5 }));
+  }, settings, 12);
+}
 async function home(page, m, alive) {
   const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
   page.innerHTML = `<div class="chips">${CHIPS.map(([k, l]) => `<a class="chip ${k === chip ? "on" : ""}" href="/?chip=${k}" data-nav>${l}</a>`).join("")}</div>
@@ -55,24 +66,20 @@ async function home(page, m, alive) {
   const later = [];
   let pool = [];
   let more = null;
-  if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive)) return;
+  if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
   if (chip === "all") {
-    pool = await homeMix();
+    pool = (await homeMix()).filter((v) => matchesLanguage(v, settings));
   } else if (chip === "recent") {
     const f = await lib("feed", { ttl: 6e4 });
     pool = feedNorm(f.items.filter((x) => !x.short));
   } else if (chip === "watched") {
     const h = await lib("hist?n=200", { ttl: 3e4 });
     pool = remember(h.items.map(normVideo));
-  } else if (chip === "game") {
-    pool = norm(await api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 6e5 }));
   } else {
-    const p = CHIP_SEARCH[chip];
-    let pg = 1;
-    const q = (n) => `/api/v1/search?${new URLSearchParams({ q: p.q, type: "video", region: REGION, page: n, sort: p.sort, ...p.date ? { date: p.date } : {}, ...p.features ? { features: p.features } : {} })}`;
-    pool = norm(await api(q(1), { ttl: 3e5 }));
-    more = async () => {
-      const r = norm(await api(q(++pg), { ttl: 3e5 }));
+    const next = topicFallback(chip);
+    pool = await next();
+    if (chip !== "game") more = async () => {
+      const r = await next();
       append(box, r, "grid", "");
       return r.length > 0;
     };
@@ -80,7 +87,11 @@ async function home(page, m, alive) {
   if (!alive()) return;
   box.innerHTML = "";
   if (!pool.length) {
-    box.outerHTML = chip === "recent" || chip === "all" ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`) : empty("info", $t("영상이 없어요"));
+    if (chip === "all" && settings.recLanguages.length && !settings.hideShorts && settings.homeShorts !== false) {
+      await shortsShelf($(".shorts-shelf", page));
+      if (!alive() || !$(".shorts-shelf", page).hidden) return;
+    }
+    box.outerHTML = chip === "recent" || chip === "all" && !settings.recLanguages.length ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`) : empty("info", $t("영상이 없어요"));
     return;
   }
   if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
@@ -104,7 +115,7 @@ function refreshHome() {
   for (const k of ["/yt/feed", "/yt/hist", "/yt/topic", "/yt/home", "/trending", "/api/v1/search?"]) dropCache(k);
   return refresh();
 }
-async function topicShelves(box, key, alive) {
+async function topicShelves(box, key, alive, chip = "") {
   let d;
   try {
     d = await lib(`topic?key=${key}&region=${REGION}&hl=${LANG}`, { ttl: 9e5, quiet: true });
@@ -112,14 +123,26 @@ async function topicShelves(box, key, alive) {
     return false;
   }
   if (!alive()) return true;
+  let hidden = 0;
   const shelves = (d.shelves || []).map((s) => {
     const items = s.items || [];
-    const vids = norm(items.filter((x) => x.type === "video"));
+    const raw = norm(items.filter((x) => x.type === "video"));
+    const vids = chip ? raw.filter((v) => matchesLanguage(v, settings)) : raw;
+    hidden += raw.length - vids.length;
     const byId = new Map(vids.map((v) => [v.id, v]));
     return { title: s.title, list: items.map((x) => x.type === "playlist" ? { pl: x } : byId.get(x.videoId)).filter(Boolean) };
   }).filter((s) => s.list.length);
   if (!shelves.length) return false;
   const SHOW = 8;
+  if (hidden) {
+    const ids = new Set(shelves.flatMap((s) => s.list.map((x) => x.id)).filter(Boolean));
+    if (ids.size < SHOW && hidden >= ids.size) {
+      const extra = await topicFallback(chip)().catch(() => []);
+      if (!alive()) return true;
+      const list = extra.filter((v) => !ids.has(v.id));
+      if (list.length) shelves.push({ title: "", list });
+    }
+  }
   const cardOf = (x) => x.pl ? playlistCard(x.pl) : card(x, x.short ? "short" : "grid");
   const wrap = el(`<div class="topic"></div>`);
   wrap.innerHTML = shelves.map((s, i) => {
@@ -154,7 +177,7 @@ async function homeMix() {
   const S = settings, wantRel = S.homeRelated !== false, wantTrend = S.homeTrending !== false;
   if (!PUBLIC && ((_a = state.lib.rec) == null ? void 0 : _a.learn) && ((_b = state.lib.rec) == null ? void 0 : _b.home)) {
     const r = await withTimeout(lib(
-      `home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
+      `home?n=${S.recLanguages.length ? 200 : 120}&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
       { quiet: true, ttl: 12e4 }
     ), 2500);
     if (serverHomeUsable(r)) {
@@ -214,26 +237,38 @@ async function homeMix() {
   }
   return out;
 }
+function shortsQueue(ids, source, channel2 = "") {
+  sessionStorage.setItem("yt.shortsCh", channel2);
+  sessionStorage.setItem("yt.shortsCtx", JSON.stringify(ids));
+  sessionStorage.setItem("yt.shortsSource", source);
+}
+async function popularShorts() {
+  const next = recommendationPager(async (page) => norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${page}`, { ttl: 6e5 })), settings, 6);
+  return (await next()).map((v) => ({ ...v, short: true }));
+}
 async function shortsShelf(box) {
   try {
     const f = await lib("feed", { ttl: 12e4 });
     let list = [];
     try {
-      list = norm((await lib(`shorts/next?n=12&region=${REGION}`, { quiet: true })).items).map((v) => ({ ...v, short: true }));
+      const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 12}&region=${REGION}`, { quiet: true });
+      list = norm(r.items).filter((v) => matchesLanguage(v, settings)).slice(0, 12).map((v) => ({ ...v, short: true }));
     } catch (e) {
     }
-    if (list.length < 6) list = [...new Map(list.concat(feedNorm(f.items.filter((x) => x.short))).map((v) => [v.id, v])).values()].slice(0, 12);
     if (list.length < 6) {
-      const s = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 6e5 }));
-      list = list.concat(s.map((v) => ({ ...v, short: true }))).slice(0, 12);
+      const subs = feedNorm(f.items.filter((x) => x.short && matchesLanguage(x, settings)));
+      list = [...new Map(list.concat(subs).map((v) => [v.id, v])).values()].slice(0, 12);
+    }
+    if (list.length < 6) {
+      const s = await popularShorts().catch(() => []);
+      list = [...new Map(list.concat(s).map((v) => [v.id, v])).values()].slice(0, 12);
       remember(list);
     }
     if (!list.length) return;
     box.hidden = false;
     box.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${list.map((v) => card(v, "short")).join("")}</div>`;
     fillProgress(box);
-    sessionStorage.setItem("yt.shortsCh", "");
-    sessionStorage.setItem("yt.shortsCtx", JSON.stringify(list.map((v) => v.id)));
+    shortsQueue(list.map((v) => v.id), "recommended");
   } catch (e) {
   }
 }
@@ -521,8 +556,7 @@ async function channel(page, m, alive) {
     remember(list);
     append(g, list, tab === "shorts" ? "short" : "grid");
     if (tab === "shorts") {
-      sessionStorage.setItem("yt.shortsCtx", JSON.stringify($$("[data-vid]", g).map((x) => x.dataset.vid)));
-      sessionStorage.setItem("yt.shortsCh", ucid);
+      shortsQueue($$("[data-vid]", g).map((x) => x.dataset.vid), "channel", ucid);
     }
     cont = r.continuation;
     return !!cont && list.length > 0;
@@ -801,8 +835,7 @@ async function subscriptions(page, m, alive) {
     sh.hidden = false;
     sh.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${shorts.map((v) => card(v, "short")).join("")}</div>`;
     fillProgress(sh);
-    sessionStorage.setItem("yt.shortsCh", "");
-    sessionStorage.setItem("yt.shortsCtx", JSON.stringify(shorts.map((v) => v.id)));
+    shortsQueue(shorts.map((v) => v.id), "subscriptions");
   }
   let i = 0;
   const step = () => {
@@ -1226,6 +1259,7 @@ function settingsPage(page) {
       ${tog("hideLogo", $t("로고 숨기기"))}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
     ["home", "home", $t("홈 화면"), `
+      ${row($t("추천 영상 언어"), '<button class="pill ghost rec-languages" aria-haspopup="dialog"></button>', $t("홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요."), "rec-prefs")}
       ${tog("homeShorts", $t("쇼츠 줄"), $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
       ${tog("homeContinue", $t("이어서 보기"), $t("인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)"))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
@@ -1310,6 +1344,33 @@ function settingsPage(page) {
     (_a = $(".sx-main", page)) == null ? void 0 : _a.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="${releaseUrl(SERVER_VERSION)}" target="_blank" rel="noopener">${esc($t("튜브하우스"))} v${esc(SERVER_VERSION)}</a>`);
   });
   recSettings(page);
+  const langButton = $(".rec-languages", page);
+  const showLanguages = () => {
+    const names = LANGS.filter(([code]) => S.recLanguages.includes(code)).map(([, name]) => name);
+    langButton.textContent = names.length ? names.join(", ") : $t("모든 언어");
+  };
+  showLanguages();
+  langButton.onclick = () => {
+    const { box } = dialog(`<div class="dh"><b>${$t("추천 영상 언어")}</b><button data-close>${icon("close")}</button></div>
+      <label class="chk"><input type="checkbox" class="all"> ${$t("모든 언어")}</label>
+      <div class="savelist">${LANGS.map(([code, name]) => `<label class="chk"><input type="checkbox" value="${code}" ${S.recLanguages.includes(code) ? "checked" : ""}> ${name}</label>`).join("")}</div>
+      <label class="chk"><input type="checkbox" class="unknown" ${S.hideUnknownLanguage ? "checked" : ""}> ${$t("언어를 알 수 없는 영상 숨기기")}</label>
+      <div class="newpl"><button class="pill" data-close>${$t("완료")}</button></div>`);
+    const all = $(".all", box), unknown = $(".unknown", box), choices = $$(".savelist input", box);
+    all.checked = unknown.disabled = !S.recLanguages.length;
+    box.onchange = (e) => {
+      if (e.target === unknown) {
+        S.hideUnknownLanguage = unknown.checked;
+        return;
+      }
+      if (e.target === all) choices.forEach((c) => {
+        c.checked = false;
+      });
+      S.recLanguages = choices.filter((c) => c.checked).map((c) => c.value);
+      all.checked = unknown.disabled = !S.recLanguages.length;
+      showLanguages();
+    };
+  };
   let cur = "", raf = 0, held = 0;
   const nav = $(".sx-nav nav", page);
   const mark = (id) => {
@@ -1518,10 +1579,12 @@ export {
   plTotal,
   playlist,
   playlists,
+  popularShorts,
   refreshHome,
   saved,
   search,
   settingsPage,
+  shortsQueue,
   subscriptions,
   topicShelves,
   trending,

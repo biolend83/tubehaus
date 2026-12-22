@@ -1,4 +1,5 @@
 // node tests/test_home_rec.mjs
+import { matchesLanguage, recommendationPager } from "../web/y/recommendation-language.js";
 import assert from "node:assert/strict";
 import { isMusic, musicChannels, musicFilter, homeMusicFilter, withTimeout, serverHomeUsable, recOn, recTick, recRestart, recDoneOnHide } from "../web/y/homerec.js";
 
@@ -76,3 +77,43 @@ assert.equal(recDoneOnHide({ paused: true, ended: true }), true);
 assert.equal(recDoneOnHide(null), false);
 
 console.log("home recommendations: ok");
+
+// Recommendation languages are independent of the UI. No selection disables both filters.
+const prefs = { lang: "fr", recLanguages: ["en", "ru"], hideUnknownLanguage: true };
+const en = { id: "en", title: "How to build a PC" };
+const ru = { id: "ru", title: "Как собрать компьютер" };
+const es = { id: "es", title: "Cómo hacer un vídeo" };
+for (const item of [en, ru, es, {}]) assert(matchesLanguage(item, { recLanguages: [], hideUnknownLanguage: true }));
+for (const item of [en, ru, { ...es, defaultAudioLanguage: "EN-us" }, { title: "42", desc: ru.title }]) {
+  assert(matchesLanguage(item, prefs));
+}
+for (const item of [es, { ...en, defaultAudioLanguage: "de-DE" }, { title: "Як зробити відео" }]) {
+  assert(!matchesLanguage(item, { ...prefs, hideUnknownLanguage: false }));
+}
+for (const title of ["", "AI", "2026 🔥 #shorts", "Minecraft", "Hello Привет", "https://example.com/how-to"]) {
+  assert(matchesLanguage({ title }, { ...prefs, hideUnknownLanguage: false }));
+  assert(!matchesLanguage({ title }, prefs));
+}
+for (const [lang, title] of Object.entries({
+  en: en.title, ru: ru.title, es: es.title, uk: "Як зробити відео", ja: "日本の旅と料理", zh: "中国美食教程",
+  ko: "오늘의 새로운 영상", hi: "आज का वीडियो", bn: "আজকের খবর", ar: "طريقة عمل القهوة",
+  fr: "Comment faire du pain", de: "Wie funktioniert das", id: "Cara membuat video", pt: "Como fazer um vídeo",
+  vi: "Hướng dẫn làm bánh", tr: "Bu nasıl yapılır", pl: "Jak zrobić zdjęcie", it: "Come fare la pizza",
+})) assert(matchesLanguage({ title }, { recLanguages: [lang], hideUnknownLanguage: true }), title);
+
+const calls = [];
+const nextPage = recommendationPager(async (n) => {
+  calls.push(n);
+  return [[es], [es, en], [ru], [ru]][n - 1];
+}, prefs, 2);
+assert.deepEqual(await nextPage(), [en, ru]);
+assert.deepEqual(await nextPage(), []);
+assert.deepEqual(await nextPage(), []);
+assert.deepEqual(calls, [1, 2, 3, 4]);
+let pages = 0;
+const none = recommendationPager(async () => [{ ...es, id: ++pages }], prefs, 1);
+assert.deepEqual(await none(), []);
+assert.equal(pages, 3);
+const plain = recommendationPager(async () => [es], {}, 10);
+assert.deepEqual(await plain(), [es]);
+console.log("Recommendation languages: ok");

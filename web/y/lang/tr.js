@@ -1,5 +1,9 @@
 // TubeHaus interface text: tr. Key = the Korean original.
 export default {
+ "추천 영상 언어": "Öneri dilleri",
+ "모든 언어": "Tüm diller",
+ "언어를 알 수 없는 영상 숨기기": "Dili bilinmeyen videoları gizle",
+ "홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.": "Ana sayfa, ilgili videolar ve Shorts için geçerlidir. Dil, başlık ve açıklamadan tahmin edilir.",
  "평탄": "Düz",
  "저음 강화": "Bas artırma",
  "고음 강화": "Tiz artırma",

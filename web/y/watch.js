@@ -1,6 +1,7 @@
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
-import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
+import { matchesLanguage } from "./recommendation-language.js";
+import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -375,7 +376,7 @@ export async function watch(page, m, alive, inMini) {
   $(".watch", page).style.setProperty("--ar", videoAspect(info));   // a wide film: no black bars (#327)
   W.v = remember([normVideo(info)])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
-  W.related = norm(info.recommendedVideos || []);
+  W.related = recommendations(info);
   W.lists = info.recommendedLists || []; W.relMore = info.relatedContinuation;
   if (!inMini) document.title = info.title + " - " + siteName();
 
@@ -452,7 +453,7 @@ export async function watch(page, m, alive, inMini) {
     if (W.id !== id || !f || f.error) return;
     // kept also when the page was left for the mini player: coming back to it uses these, and the live chat with them
     W.info = f;
-    W.related = norm(f.recommendedVideos || []);
+    W.related = recommendations(f);
     W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
     if (inMini && player.mode === "mini") { player.next = nextItem()?.v || null; player.setIcons(); miniText(); }
     if (!alive() || inMini) return;
@@ -639,6 +640,10 @@ function renderInfo(page, info) {
   }
 }
 
+function recommendations(info) {
+  return norm(info.recommendedVideos || []).filter((v) => matchesLanguage(v, settings));
+}
+
 function renderRelated(page) {
   const box = $(".w-related", page);
   if (settings.calm) { box.innerHTML = ""; return; }
@@ -647,20 +652,37 @@ function renderRelated(page) {
     relatedCards(W.related, W.lists);
   box.querySelector(".autosw input").onchange = (e) => { settings.autoplay = e.target.checked; player.setIcons(); };
   fillProgress(box);
-  // the next pages as the list scrolls into view (most mixes and playlists come there); autoplay keeps to the first
+  // Fill a sparse first page even when playlists keep the sentinel below the fold.
   const seq = ++W.relSeq, id = W.id;
-  let tok = W.relMore;
+  let tok = W.relMore, sparse = 0;
   box.parentElement.querySelectorAll(":scope > .sentinel").forEach((s) => s.remove());
-  if (tok) infinite(box, async () => {
-    if (seq !== W.relSeq) return false;
+  if (!tok) return;
+  const current = () => seq === W.relSeq && id === W.id && box.isConnected;
+  const load = async () => {
+    if (!current()) return false;
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 600000 });
-    if (seq !== W.relSeq) return false;
+    if (!current()) return false;
     const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
-    box.insertAdjacentHTML("beforeend", relatedCards(norm(r.recommendedVideos || []), r.recommendedLists || [], seen));
+    const videos = recommendations(r).filter((v) => !seen.has(v.id));
+    box.insertAdjacentHTML("beforeend", relatedCards(videos, r.recommendedLists || [], seen));
     fillProgress(box);
-    tok = r.continuation;
+    if (settings.recLanguages.length) {
+      sparse = videos.length ? 0 : sparse + 1;
+      if (!W.related.length && videos.length) {
+        W.related = videos;
+        player.next = nextItem()?.v || null;
+        player.setIcons();
+      }
+    }
+    tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;
-  });
+  };
+  if (settings.recLanguages.length && W.related.length < 6) {
+    (async () => {
+      for (let i = 0; i < 3 && $$("[data-vid]", box).length < 6; i++) if (!await load()) return;
+      if (current()) infinite(box, load);
+    })().catch(console.warn);
+  } else infinite(box, load);
 }
 
 // the related videos with the mixes, albums and playlists where YouTube puts them (index: after that many videos)
@@ -1070,6 +1092,15 @@ export async function shorts(page, m, alive) {
   };
   const blocked = (v, id) => v?.authorId && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];
   const skipped = new Set();
+  // Explicit choices (including subscription and channel queues) keep playing.
+  // A direct link always opens the requested ID, even if it is in an old queue.
+  const recommended = new Set(sessionStorage.getItem("yt.shortsSource") === "recommended" ? ids.slice(1) : []);
+  const addRecommendation = (v) => {
+    if (slides.has(v.id)) return;
+    if (!matchesLanguage(v, settings)) { skipped.add(v.id); return; }
+    recommended.add(v.id);
+    addSlide(v.id);
+  };
   const addSlide = (id) => {
     if (!alive() || skipped.has(id) || slides.has(id)) return;
     if (blocked(known.get(id), id)) { skipped.add(id); return; }
@@ -1116,9 +1147,9 @@ export async function shorts(page, m, alive) {
     loadingMore = true;
     try {
       // learned on this server from what you watch; popular Shorts if it has nothing yet
-      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys(), ...skipped].slice(-200).join(",")}`, { quiet: true });
+      const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 10}&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys(), ...skipped].slice(-200).join(",")}`, { quiet: true });
       const before = slides.size;
-      remember(r.items).forEach((v) => addSlide(v.id));
+      remember(r.items).forEach(addRecommendation);
       if (slides.size === before) throw 0;
     } catch {
       try {
@@ -1128,7 +1159,7 @@ export async function shorts(page, m, alive) {
           const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${fallbackPage}`, { ttl: 600000 }));
           if (!r.length) break;
           fallbackPage++;
-          r.forEach((v) => addSlide(v.id));
+          r.forEach(addRecommendation);
         }
       } catch { }
     }
@@ -1209,6 +1240,12 @@ export async function shorts(page, m, alive) {
     } catch (e) { if (alive() && active === s) player.showErr(e.message); return; }
     if (!alive() || active !== s) return;
     const queued = known.get(id);
+    if (recommended.has(id) && settings.recLanguages.length) {
+      const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang);
+      const video = { ...queued, ...info, title: info.title || queued?.title,
+        defaultAudioLanguage: original?.lang || info.defaultAudioLanguage || queued?.defaultAudioLanguage };
+      if (!matchesLanguage(video, settings)) return skipBlocked(s);
+    }
     if (blocked(info, id) || blocked(queued, id)) return skipBlocked(s);
     // Even the full response can lack a channel. Keep a known ID from the queue.
     if (!info.authorId && queued?.authorId) info = { ...info, authorId: queued.authorId };

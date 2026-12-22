@@ -1750,6 +1750,9 @@ label.sx-row { cursor: pointer; }
 .sx-acct > .sx-tx { flex: 1 0 auto; }
 /* a wide choice (five themes) goes under its title instead of squeezing it */
 .sx-row.wide { flex-wrap: wrap; }
+.sx-row.rec-prefs { flex-wrap: wrap; }
+.rec-prefs .sx-tx { flex: 1 1 280px; }
+.rec-prefs .rec-languages { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .sx-row.wide > .sx-tx { flex: 1 0 auto; }
 .sx-row.wide .sx-seg { flex-wrap: wrap; max-width: 100%; }
 @media (max-width: 640px) { .sx-row.wide .sx-seg label { flex: 1 1 30%; } }

@@ -1,5 +1,6 @@
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
-import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
+import { matchesLanguage } from "./recommendation-language.js";
+import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -429,7 +430,7 @@ async function watch(page, m, alive, inMini) {
   $(".watch", page).style.setProperty("--ar", videoAspect(info));
   W.v = remember([normVideo(info)])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
-  W.related = norm(info.recommendedVideos || []);
+  W.related = recommendations(info);
   W.lists = info.recommendedLists || [];
   W.relMore = info.relatedContinuation;
   if (!inMini) document.title = info.title + " - " + siteName();
@@ -515,7 +516,7 @@ async function watch(page, m, alive, inMini) {
     var _a2, _b2, _c2, _d2;
     if (W.id !== id || !f || f.error) return;
     W.info = f;
-    W.related = norm(f.recommendedVideos || []);
+    W.related = recommendations(f);
     W.lists = f.recommendedLists || [];
     W.relMore = f.relatedContinuation;
     if (inMini && player.mode === "mini") {
@@ -740,6 +741,9 @@ function renderInfo(page, info) {
     });
   }
 }
+function recommendations(info) {
+  return norm(info.recommendedVideos || []).filter((v) => matchesLanguage(v, settings));
+}
 function renderRelated(page) {
   const box = $(".w-related", page);
   if (settings.calm) {
@@ -754,18 +758,36 @@ function renderRelated(page) {
   };
   fillProgress(box);
   const seq = ++W.relSeq, id = W.id;
-  let tok = W.relMore;
+  let tok = W.relMore, sparse = 0;
   box.parentElement.querySelectorAll(":scope > .sentinel").forEach((s) => s.remove());
-  if (tok) infinite(box, async () => {
-    if (seq !== W.relSeq) return false;
+  if (!tok) return;
+  const current = () => seq === W.relSeq && id === W.id && box.isConnected;
+  const load = async () => {
+    var _a;
+    if (!current()) return false;
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 6e5 });
-    if (seq !== W.relSeq) return false;
+    if (!current()) return false;
     const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
-    box.insertAdjacentHTML("beforeend", relatedCards(norm(r.recommendedVideos || []), r.recommendedLists || [], seen));
+    const videos = recommendations(r).filter((v) => !seen.has(v.id));
+    box.insertAdjacentHTML("beforeend", relatedCards(videos, r.recommendedLists || [], seen));
     fillProgress(box);
-    tok = r.continuation;
+    if (settings.recLanguages.length) {
+      sparse = videos.length ? 0 : sparse + 1;
+      if (!W.related.length && videos.length) {
+        W.related = videos;
+        player.next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
+        player.setIcons();
+      }
+    }
+    tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;
-  });
+  };
+  if (settings.recLanguages.length && W.related.length < 6) {
+    (async () => {
+      for (let i = 0; i < 3 && $$("[data-vid]", box).length < 6; i++) if (!await load()) return;
+      if (current()) infinite(box, load);
+    })().catch(console.warn);
+  } else infinite(box, load);
 }
 function relatedCards(videos, lists, seen = /* @__PURE__ */ new Set()) {
   let out = "", i = 0;
@@ -1254,6 +1276,16 @@ async function shorts(page, m, alive) {
   };
   const blocked = (v, id) => (v == null ? void 0 : v.authorId) && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];
   const skipped = /* @__PURE__ */ new Set();
+  const recommended = new Set(sessionStorage.getItem("yt.shortsSource") === "recommended" ? ids.slice(1) : []);
+  const addRecommendation = (v) => {
+    if (slides.has(v.id)) return;
+    if (!matchesLanguage(v, settings)) {
+      skipped.add(v.id);
+      return;
+    }
+    recommended.add(v.id);
+    addSlide(v.id);
+  };
   const addSlide = (id) => {
     if (!alive() || skipped.has(id) || slides.has(id)) return;
     if (blocked(known.get(id), id)) {
@@ -1305,9 +1337,9 @@ async function shorts(page, m, alive) {
     if (loadingMore) return;
     loadingMore = true;
     try {
-      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys(), ...skipped].slice(-200).join(",")}`, { quiet: true });
+      const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 10}&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys(), ...skipped].slice(-200).join(",")}`, { quiet: true });
       const before = slides.size;
-      remember(r.items).forEach((v) => addSlide(v.id));
+      remember(r.items).forEach(addRecommendation);
       if (slides.size === before) throw 0;
     } catch (e) {
       try {
@@ -1316,7 +1348,7 @@ async function shorts(page, m, alive) {
           const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${fallbackPage}`, { ttl: 6e5 }));
           if (!r.length) break;
           fallbackPage++;
-          r.forEach((v) => addSlide(v.id));
+          r.forEach(addRecommendation);
         }
       } catch (e2) {
       }
@@ -1394,6 +1426,16 @@ async function shorts(page, m, alive) {
     }
     if (!alive() || active !== s) return;
     const queued = known.get(id);
+    if (recommended.has(id) && settings.recLanguages.length) {
+      const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang);
+      const video = {
+        ...queued,
+        ...info,
+        title: info.title || (queued == null ? void 0 : queued.title),
+        defaultAudioLanguage: (original == null ? void 0 : original.lang) || info.defaultAudioLanguage || (queued == null ? void 0 : queued.defaultAudioLanguage)
+      };
+      if (!matchesLanguage(video, settings)) return skipBlocked(s);
+    }
     if (blocked(info, id) || blocked(queued, id)) return skipBlocked(s);
     if (!info.authorId && (queued == null ? void 0 : queued.authorId)) info = { ...info, authorId: queued.authorId };
     if (!info.authorId && id !== openedId && !allowCh && Object.keys(state.blockedCh).length) return skipBlocked(s);

@@ -795,7 +795,7 @@ export async function downloadDialog(v) {
 }
 // an audio stream's track, as the server reads it (_atrack): from audioTrack, else from the address's xtags
 // (acont=dubbed:lang=ko, drc=1 = stable volume)
-function atrack(f) {
+export function atrack(f) {
   const x = {};
   try { for (const p of (new URL(f.url, location.href).searchParams.get("xtags") || "").split(":")) { const i = p.indexOf("="); if (i > 0) x[p.slice(0, i)] = p.slice(i + 1); } } catch { }
   const t = f.audioTrack || {};
