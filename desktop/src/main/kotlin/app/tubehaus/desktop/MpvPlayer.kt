@@ -474,11 +474,9 @@ class MpvPlayer() : VideoPlayer {
     @Volatile private var holdSince = 0L
 
     // ------------------------------------------------------------------ mpv's side
-    private fun cmd(vararg a: String) {
-        calls.read {
-            val p = mpv() ?: return
-            lib!!.mpv_command(p, arrayOf(*a, null))
-        }
+    private fun cmd(vararg a: String): Int = calls.read {
+        val p = mpv() ?: return -1
+        lib!!.mpv_command(p, arrayOf(*a, null))
     }
 
     /** Settings → caption size, background and position (#54): (size %, box opacity %, 0 bottom / 1 higher / 2 top) */
@@ -618,21 +616,37 @@ class MpvPlayer() : VideoPlayer {
             val e = l.mpv_wait_event(p, 1.0)
             when (e.getInt(0)) {
                 LibMpv.EVENT_SHUTDOWN -> return
-                LibMpv.EVENT_START_FILE -> synchronized(this) { begun = true }
+                LibMpv.EVENT_START_FILE -> synchronized(this) {
+                    // A previous file's START and END can both be queued behind a
+                    // replacement. Match the playlist entry before retiring URLs.
+                    val expected = proxyEntry
+                    val actual = if (expected != null) e.getPointer(16)?.getLong(0) else null
+                    if (actual == null) proxyEntry = null // no start-file data before libmpv 1.108
+                    begun = stream != null && pending == null && (actual == null || actual == expected)
+                }
                 LibMpv.EVENT_END_FILE -> synchronized(this) {
                     val data = e.getPointer(16)
                     val reason = if (begun) data?.getInt(0) ?: -1 else -1
                     if (reason == LibMpv.END_FILE_REASON_EOF && st.value.videoId != null && !endedEarly()) st.update { it.copy(ended = true, playing = false) }
-                    if (reason == LibMpv.END_FILE_REASON_ERROR) st.update { it.copy(error = "Playback failed", buffering = false) }
+                    if (reason == LibMpv.END_FILE_REASON_ERROR) {
+                        // A failed file can leave its companion track waiting on
+                        // the network. Without a confirmed ID, wait for idle.
+                        if (proxyEntry != null) releaseSources()
+                        st.update { it.copy(error = "Playback failed", buffering = false) }
+                    }
                 }
                 // the new video plays: its frames may show (and the first one at once)
                 LibMpv.EVENT_PLAYBACK_RESTART -> if (holdFrames) { holdFrames = false; redraw = true; wake.release() }
                 LibMpv.EVENT_FILE_LOADED -> {
-                    st.update { it.copy(ended = false, error = null) }
-                    // the video's streams are open, with their own (loadFile); what mpv opens by itself has its default
-                    synchronized(this) { if (begun) set("network-timeout", "60") }
+                    val track = synchronized(this) {
+                        // An old event can outlive a stop or a rejected replacement.
+                        if (stream == null || pending != null || (proxyEntry != null && !begun)) return@synchronized null
+                        st.update { it.copy(ended = false, error = null) }
+                        if (begun) set("network-timeout", "60")
+                        loadedCaption
+                    }
                     // mpv downloads the track here, on this thread, never on the UI's
-                    loadedCaption?.let { c -> addSubs(c, loadedTranslate) }
+                    track?.let { c -> addSubs(c, loadedTranslate) }
                 }
             }
         }
@@ -733,7 +747,15 @@ class MpvPlayer() : VideoPlayer {
         var round = 0
         while (!closing) {
             Thread.sleep(200)
-            val s = synchronized(this) { if (pending == null) stream else null }
+            val sampled: Long
+            val s = synchronized(this) {
+                sampled = positionVersion
+                // Older mpv versions can lack entry IDs. Only retire an unidentified
+                // failure while the same file is still current and mpv has gone idle.
+                if (proxyEntry == null && begun && st.value.error != null && proxied.isNotEmpty() &&
+                    str(l, p, "idle-active") == "yes") releaseSources()
+                if (pending == null) stream else null
+            }
             if (s == null) { StayAwake.set(this, false); continue }
             // where a picture stops while the sound goes on: GPU decoding or not, and who dropped frames (#651)
             if (round++ % 5 == 0) nerds = listOf(
@@ -749,11 +771,12 @@ class MpvPlayer() : VideoPlayer {
             val waiting = str(l, p, "paused-for-cache") == "yes" || str(l, p, "seeking") == "yes"
             val speed = num(l, p, "speed")
             val cached = num(l, p, "demuxer-cache-time")
+            if (synchronized(this) { stream !== s || sampled != positionVersion }) continue
             val sound = soundProblem(l, p, playing = pos != null && !paused && !idle)
             watchStuck(s, pos, paused || idle)
             watchTracks(l, p, s, pos, dur, cached, playing = !paused && !idle && !waiting)
-            // (not once another video was opened meanwhile, or this one stopped: these are the last one's)
-            synchronized(this) { if (stream === s) st.update {
+            // A seek or replay can keep the same Stream while replacing its position.
+            synchronized(this) { if (stream === s && sampled == positionVersion) st.update {
                 it.copy(
                     videoId = s.id,
                     playing = !paused && !idle && !it.ended,
@@ -814,7 +837,9 @@ class MpvPlayer() : VideoPlayer {
 
     /** LocalProxy's addresses of what is open: let go of once something else is, or nothing */
     private var proxied = emptyList<String>()
+    private var proxyEntry: Long? = null
 
+    private var positionVersion = 0L
     private var lastStart = 0L
     private class Pending(var start: Long, var paused: Boolean)
     private var pending: Pending? = null
@@ -849,15 +874,26 @@ class MpvPlayer() : VideoPlayer {
 
     /** opens the video at [startMs], [paused] or not (as its load asked, unless told) */
     @Synchronized private fun open(startMs: Long, paused: Boolean = !opts.autoplay) {
+        positionVersion++
         again = null
         pending = null
         begun = false
         val before = proxied
         proxied = emptyList()
+        proxyEntry = null
         lastStart = startMs
-        loadFile(startMs, paused)
-        // only now that mpv has been told to drop them: their end is no "ended early"
-        before.forEach { LocalProxy.release(it) }
+        try {
+            loadFile(startMs, paused)
+        } catch (failure: Throwable) {
+            // A partial handoff can leave the old file playing and one or both
+            // new addresses registered. Retire both sets and preserve the error.
+            try { failOpen() } catch (e: Throwable) { if (e !== failure) failure.addSuppressed(e) }
+            throw failure
+        } finally {
+            // Only after mpv has been told to drop them, so an old file's end
+            // cannot be treated as an early end of its replacement.
+            before.forEach { LocalProxy.release(it) }
+        }
     }
 
     private fun loadFile(startMs: Long, paused: Boolean) {
@@ -941,7 +977,14 @@ class MpvPlayer() : VideoPlayer {
         set("http-header-fields", fields.filter { ',' !in it }.joinToString(","))
         // live: two segments behind the edge (FFmpeg starts three back)
         cmd("set", "demuxer-lavf-o", if (s.live) "live_start_index=-2" else "")
-        cmd("loadfile", url, "replace")
+        if (cmd("loadfile", url, "replace") < 0) {
+            // mpv rejected the command before taking ownership of the new file.
+            failOpen()
+        } else if (proxied.isNotEmpty()) {
+            // "replace" leaves exactly one entry. The event thread uses the
+            // same monitor, so it cannot consume START until this is recorded.
+            proxyEntry = h?.let { str(lib!!, it, "playlist/0/id") }?.toLongOrNull()
+        }
     }
 
     // ------------------------------------------------------------------ VideoPlayer
@@ -952,7 +995,7 @@ class MpvPlayer() : VideoPlayer {
         if (stream?.id != s.id) audioLang = null
         // The first video after a song may have to wait for a renderer. Do not
         // attribute the old song's audio or position to the incoming video.
-        if (stream?.let { soundOnly(it) } == true && !soundOnly(s, o)) cmd("stop")
+        if (stream?.let { soundOnly(it) } == true && !soundOnly(s, o)) stop()
         cancelCaptions()
         stream = s
         opts = o
@@ -976,7 +1019,7 @@ class MpvPlayer() : VideoPlayer {
     }
 
     @Synchronized override fun play() {
-        if (st.value.ended) { st.update { it.copy(ended = false) }; open(0, paused = false); return }
+        if (st.value.ended) { st.update { it.copy(ended = false, positionMs = 0) }; open(0, paused = false); return }
         pending?.paused = false
         set("pause", "no")
     }
@@ -986,12 +1029,13 @@ class MpvPlayer() : VideoPlayer {
         set("pause", "yes")
     }
     @Synchronized override fun seekTo(ms: Long) {
+        positionVersion++
         // an opening again on its way goes there, and the watches start over from there
         again?.atMs = ms
         pending?.start = ms
         lastStart = ms
         lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
-        if (st.value.ended) { st.update { it.copy(ended = false) }; open(ms); return }
+        if (st.value.ended) { st.update { it.copy(ended = false, positionMs = ms) }; open(ms); return }
         st.update { it.copy(positionMs = ms) }
         cmd("seek", "%.1f".format(java.util.Locale.ROOT, ms / 1000.0), "absolute")
     }
@@ -1170,16 +1214,30 @@ class MpvPlayer() : VideoPlayer {
     }
 
     @Synchronized override fun stop() {
+        stopFile(PlayerState(volume = st.value.volume, muted = st.value.muted))
+    }
+
+    private fun failOpen() {
+        // Preserve the intended position and duration for Retry and Previous.
+        val state = st.value
+        stopFile(state.copy(playing = false, buffering = false, error = "Playback failed",
+            positionMs = if (state.durationMs > 0) lastStart else 0L))
+    }
+
+    private fun stopFile(next: PlayerState) {
+        begun = false
         again = null
         pending = null
         stream = null
-        // Closing an unused window must not create an mpv core just to stop it.
-        if (h != null) cmd("stop")
-        proxied.forEach { LocalProxy.release(it) }
-        proxied = emptyList()
-        cancelCaptions()
-        clearPicture()
-        st.value = PlayerState(volume = st.value.volume, muted = st.value.muted)
+        try {
+            cancelCaptions()
+            // Closing an unused window must not create an mpv core just to stop it.
+            if (h != null) cmd("stop")
+        } finally {
+            releaseSources()
+            clearPicture()
+            st.value = next
+        }
     }
 
     @Composable
@@ -1218,12 +1276,19 @@ class MpvPlayer() : VideoPlayer {
         }
     }
 
+    private fun releaseSources() {
+        proxyEntry = null
+        proxied.forEach { LocalProxy.release(it) }
+        proxied = emptyList()
+    }
+
     fun shutdown() {
         LocalProxy.removeRenewer(renewer)
         LocalProxy.removeCutOff(onCut)
         val p = synchronized(this) {
             closing = true
             pending = null
+            releaseSources()
             synchronized(lock) { h.also { h = null } }
         } ?: return
         // mpv goes only once nothing is asking it anything: the event thread is woken out of its wait and, with the

@@ -9,6 +9,7 @@ import app.tubehaus.ui.PlayOptions
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.DoubleByReference
 import com.sun.jna.ptr.PointerByReference
 import com.sun.net.httpserver.HttpServer
 import java.lang.reflect.Proxy
@@ -50,10 +51,29 @@ class GpuVideoTest {
         val commands = LinkedBlockingQueue<String>()
         val stops = AtomicInteger()
         val event = AtomicInteger()
+        private val delivered = LinkedBlockingQueue<Int>()
+        private val reason = Memory(32).apply { clear() }
+        private val start = Memory(8).apply { clear() }
+        val entry = AtomicInteger()
+        var endReason = LibMpv.END_FILE_REASON_ERROR
+        var identifyEntry = true
+        var startData = true
+        @Volatile var idleAfterError = false
+        private val yes = LibMpv.cString("yes")
+
+        fun deliver(code: Int, id: Int = entry.get()) {
+            start.setLong(0, id.toLong())
+            reason.setInt(0, endReason)
+            reason.setLong(8, id.toLong())
+            event.set(code)
+            assertEquals(code, delivered.poll(5, TimeUnit.SECONDS))
+        }
         val settings = ConcurrentHashMap<String, String>()
         val freed = CountDownLatch(1)
         val destroyed = CountDownLatch(1)
         var screenshot: () -> Unit = {}
+        var commandResult: (String) -> Int = { 0 }
+        var time: () -> Double? = { null }
         val idle = Memory(32).apply { clear() }
         var create: (Int) -> Boolean = { true }
         var update: () -> Long = { 0L }
@@ -61,10 +81,23 @@ class GpuVideoTest {
             when (method.name) {
                 "mpv_create" -> Pointer(1)
                 "mpv_terminate_destroy" -> destroyed.countDown()
-                "mpv_wait_event" -> { Thread.sleep(5); idle.setInt(0, event.getAndSet(0)); idle }
+                "mpv_wait_event" -> {
+                    idle.getInt(0).takeIf { it != 0 }?.let { delivered.add(it) }
+                    Thread.sleep(5)
+                    idle.setInt(0, event.getAndSet(0))
+                    idle.setPointer(16, if (idle.getInt(0) == LibMpv.EVENT_START_FILE) start.takeIf { startData } else reason)
+                    idle
+                }
                 "mpv_set_property_string" -> { settings[args[1] as String] = args[2] as String; 0 }
-                "mpv_get_property_string" -> null
-                "mpv_get_property" -> -1
+                "mpv_get_property_string" -> when (args[1]) {
+                    "playlist/0/id" -> if (identifyEntry) LibMpv.cString(entry.get().toString()) else null
+                    "idle-active" -> if (idleAfterError) yes else null
+                    else -> null
+                }
+                "mpv_get_property" -> {
+                    val value = if (args[1] == "time-pos") time() else null
+                    if (value == null) -1 else { (args[3] as DoubleByReference).value = value; 0 }
+                }
                 "mpv_render_context_update" -> update()
                 "mpv_render_context_free" -> freed.countDown()
                 "mpv_render_context_create" -> if (!create(attempts.incrementAndGet())) -1 else {
@@ -75,8 +108,11 @@ class GpuVideoTest {
                     val command = args[1] as Array<*>
                     if (command.first() == "screenshot-to-file") screenshot()
                     if (command.first() == "stop") stops.incrementAndGet()
-                    if (command.first() == "loadfile") commands.add(command[1] as String)
-                    0
+                    if (command.first() == "loadfile") {
+                        entry.incrementAndGet()
+                        commands.add(command[1] as String)
+                    }
+                    commandResult(command.first() as String)
                 }
                 else -> 0
             }
@@ -148,6 +184,173 @@ class GpuVideoTest {
     private fun song() = video("music").copy(hls = null,
             video = listOf(Format(18, "file:///picture.mp4", "video/mp4", "avc1")),
             audio = listOf(Format(140, "file:///song.m4a", "audio/mp4", "mp4a")))
+
+    // The fake core records the proxy address but does not make a network request.
+    private fun remoteSong() = song().let { it.copy(audio = listOf(it.audio.single().copy(url = "http://localhost/song"))) }
+
+    private fun openings() = (LocalProxy::class.java.getDeclaredField("openings")
+        .apply { isAccessible = true }.get(null) as Map<*, *>).keys.toSet()
+
+    @Test fun failedStopStillRetiresThePlayerOpening() {
+        val core = Core()
+        val player = MpvPlayer(core.mpv)
+        val before = openings()
+        try {
+            player.load(remoteSong(), PlayOptions(audioOnly = true))
+            assertEquals(1, (openings() - before).size)
+            core.commandResult = { if (it == "stop") error("failed stop") else 0 }
+            assertTrue(runCatching { player.stop() }.isFailure)
+            assertEquals(before, openings())
+        } finally {
+            player.shutdown()
+        }
+    }
+
+    @Test fun aRejectedReplacementReleasesBothAddressesAndAllowsRetry() {
+        val core = Core()
+        val player = MpvPlayer(core.mpv)
+        val before = openings()
+        try {
+            player.load(remoteSong(), PlayOptions(audioOnly = true))
+            assertEquals(1, (openings() - before).size)
+            core.commandResult = { if (it == "loadfile") -1 else 0 }
+            player.load(remoteSong().copy(id = "failed", lengthSec = 300), PlayOptions(startMs = 42_000, audioOnly = true))
+            assertEquals(before, openings())
+            assertEquals(1, core.stops.get())
+            assertEquals("Playback failed", player.state.value.error)
+            core.deliver(LibMpv.EVENT_FILE_LOADED) // delayed event from the previous file
+            assertEquals("Playback failed", player.state.value.error)
+            assertEquals(42_000L, player.state.value.positionMs)
+            assertEquals(300_000L, player.state.value.durationMs)
+            core.commandResult = { 0 }
+            player.load(remoteSong().copy(id = "retry"), PlayOptions(audioOnly = true))
+            assertEquals(1, (openings() - before).size)
+            assertNull(player.state.value.error)
+        } finally {
+            player.shutdown()
+        }
+        assertEquals(before, openings())
+    }
+
+    @Test fun failedSongStopDuringVideoSwitchReleasesTheOldOpening() {
+        val core = Core()
+        val player = MpvPlayer(core.mpv)
+        val before = openings()
+        try {
+            player.load(remoteSong(), PlayOptions(audioOnly = true))
+            core.commandResult = { if (it == "stop") error("failed stop") else 0 }
+            assertTrue(runCatching { player.load(video("next"), PlayOptions()) }.isFailure)
+            assertEquals(before, openings())
+        } finally {
+            player.shutdown()
+        }
+    }
+
+    @Test fun aTerminalPlaybackErrorRetiresOnlyTheFailedOpening() {
+        val core = Core()
+        val player = MpvPlayer(core.mpv)
+        val before = openings()
+        try {
+            player.load(remoteSong(), PlayOptions(audioOnly = true))
+            core.deliver(LibMpv.EVENT_START_FILE)
+            assertEquals(1, (openings() - before).size)
+            core.deliver(LibMpv.EVENT_END_FILE)
+            assertEquals("Playback failed", player.state.value.error)
+            assertEquals(before, openings())
+            player.load(remoteSong().copy(id = "next"), PlayOptions(audioOnly = true))
+            // The old start and error were both queued behind the replacement.
+            core.deliver(LibMpv.EVENT_START_FILE, 1)
+            core.deliver(LibMpv.EVENT_END_FILE, 1)
+            assertNull(player.state.value.error)
+            assertEquals(1, (openings() - before).size)
+        } finally {
+            player.shutdown()
+        }
+    }
+
+    @Test fun aFailedReplayKeepsTheRequestedStartInsteadOfTheOldEnd() {
+        for (start in listOf(0L, 23_000L)) for (immediate in listOf(true, false)) {
+            val core = Core().apply { endReason = LibMpv.END_FILE_REASON_EOF }
+            val sampled = CountDownLatch(1)
+            val publish = CountDownLatch(1)
+            val nextPoll = CountDownLatch(1)
+            // Hold the old file's position until the same Stream has been reopened.
+            if (!immediate) core.time = {
+                if (sampled.count > 0) {
+                    sampled.countDown()
+                    publish.await(5, TimeUnit.SECONDS)
+                    299.0
+                } else {
+                    nextPoll.countDown()
+                    null
+                }
+            }
+            val player = MpvPlayer(core.mpv)
+            val before = openings()
+            try {
+                player.load(remoteSong().copy(lengthSec = 300), PlayOptions(startMs = 299_000, audioOnly = true))
+                core.deliver(LibMpv.EVENT_START_FILE)
+                if (!immediate) assertTrue(sampled.await(5, TimeUnit.SECONDS))
+                core.deliver(LibMpv.EVENT_END_FILE)
+                assertTrue(player.state.value.ended)
+                if (immediate) core.commandResult = { if (it == "loadfile") -1 else 0 }
+                if (start == 0L) player.play() else player.seekTo(start)
+                if (!immediate) {
+                    core.endReason = LibMpv.END_FILE_REASON_ERROR
+                    core.deliver(LibMpv.EVENT_START_FILE)
+                    core.deliver(LibMpv.EVENT_END_FILE)
+                    publish.countDown()
+                    assertTrue(nextPoll.await(5, TimeUnit.SECONDS))
+                }
+                assertEquals(start, player.state.value.positionMs)
+                assertEquals(300_000L, player.state.value.durationMs)
+                assertEquals("Playback failed", player.state.value.error)
+                assertEquals(before, openings())
+            } finally {
+                publish.countDown()
+                player.shutdown()
+            }
+        }
+    }
+
+    @Test fun unidentifiedFailureWaitsForIdleAndDoesNotAffectTheReplacement() {
+        for (missingId in listOf(true, false)) {
+            val core = Core().apply { identifyEntry = !missingId; startData = missingId }
+            val player = MpvPlayer(core.mpv)
+            val before = openings()
+            try {
+                player.load(remoteSong(), PlayOptions(audioOnly = true))
+                core.deliver(LibMpv.EVENT_START_FILE)
+                core.deliver(LibMpv.EVENT_END_FILE)
+                assertEquals(1, (openings() - before).size)
+                core.idleAfterError = true
+                val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                while (openings() != before && System.nanoTime() < limit) Thread.sleep(10)
+                assertEquals(before, openings())
+                player.load(remoteSong().copy(id = "next"), PlayOptions(audioOnly = true))
+                core.deliver(LibMpv.EVENT_END_FILE)
+                assertEquals(1, (openings() - before).size)
+                assertNull(player.state.value.error)
+            } finally {
+                player.shutdown()
+            }
+        }
+    }
+
+    @Test fun aLoadExceptionDoesNotLeavePartialProxyAddresses() {
+        val core = Core()
+        val player = MpvPlayer(core.mpv)
+        val before = openings()
+        try {
+            player.load(remoteSong(), PlayOptions(audioOnly = true))
+            core.commandResult = { if (it == "loadfile") error("native exception") else 0 }
+            assertTrue(runCatching { player.load(remoteSong().copy(id = "failed"), PlayOptions(audioOnly = true)) }.isFailure)
+            assertEquals(before, openings())
+            assertEquals(1, core.stops.get())
+        } finally {
+            player.shutdown()
+        }
+    }
 
     @Test fun delayedVideoInitializationStopsThePreviousSongAndKeepsTheResumePoint() {
         val gate = CountDownLatch(1)
