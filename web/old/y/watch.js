@@ -157,19 +157,19 @@ function nextItem() {
   }
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
-function refreshRecommendationNext({ cancelCountdown = false } = {}) {
+function refreshRecommendationNext() {
   var _a, _b;
   if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
   const next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
   if (((_b = player.next) == null ? void 0 : _b.id) === (next == null ? void 0 : next.id)) return;
-  if (cancelCountdown) player.hideEnd();
+  player.updateEndCard(settings.autoplay ? next : null);
   player.next = next;
   player.setIcons();
   player.mediaSession();
   if (player.mode === "mini") syncMiniBtns();
 }
 addEventListener("settings", ({ detail }) => {
-  if (detail === "recLanguages" || detail === "hideUnknownLanguage") refreshRecommendationNext({ cancelCountdown: true });
+  if (detail === "recLanguages" || detail === "hideUnknownLanguage") refreshRecommendationNext();
 });
 function prevItem() {
   if (W.pl && W.plIndex > 0 && !W.plWait) {

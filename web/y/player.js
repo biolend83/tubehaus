@@ -1508,16 +1508,26 @@ export class Player {
   closeCtx() { this.ctxOpen = false; this.q(".ytp-ctx").classList.remove("show"); }
 
   // ------------------------------------------------------------ end screen / errors
+  // Update only the preview so a late recommendation keeps the timer and button handlers.
+  updateEndCard(next) {
+    const card = this.q(".ytp-end.show .nx-card");
+    if (!card) return;
+    if (!next) return this.hideEnd();
+    card.querySelector("img").src = `/vi/${next.id}/mqdefault.jpg`;
+    card.querySelector(".nx-t").textContent = next.title || "";
+    card.querySelector(".nx-a").textContent = next.author || "";
+  }
   showEnd(next, seconds, onGo, onCancel) {
     const e = this.q(".ytp-end");
-    if (!next) { e.innerHTML = ""; return; }
+    if (!next) return this.hideEnd();
     e.innerHTML = `
       <div class="nx">
         <div class="nx-h">${$t("다음 동영상")} <b class="cnt">${seconds}</b></div>
-        <div class="nx-card"><img src="/vi/${esc(next.id)}/mqdefault.jpg" alt=""><div><div class="nx-t">${esc(next.title)}</div><div class="nx-a">${esc(next.author)}</div></div></div>
+        <div class="nx-card"><img alt=""><div><div class="nx-t"></div><div class="nx-a"></div></div></div>
         <div class="nx-b"><button class="cancel">${$t("취소")}</button><button class="go">${$t("지금 재생")}</button></div>
       </div>`;
     e.classList.add("show");
+    this.updateEndCard(next);
     this.showCtl(true);
     let n = seconds;
     clearInterval(this.endT);

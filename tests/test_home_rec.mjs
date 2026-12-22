@@ -124,18 +124,18 @@ const watch = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8"
 const selection = watch.slice(watch.indexOf("function nextItem()"), watch.indexOf("function prevItem()"));
 const unknown = { id: "unknown", title: "AI" };
 const W = { info: {}, id: "current", watchedSession: new Set(), related: [en, unknown, es] };
-const settings = { ...prefs };
+const settings = { ...prefs, autoplay: true };
 const state = { hidden: new Set(), blockedCh: {}, route: "watch" };
 const core = readFileSync(new URL("../web/y/core.js", import.meta.url), "utf8");
 const visibility = core.slice(core.indexOf("function videoVisible("), core.indexOf("export function card("));
 const videoVisible = runInNewContext(visibility + "\nvideoVisible", { state, settings });
 const queued = [];
-let change, cancelled = 0, refreshed = 0;
+let change, refreshed = 0;
 const player = {
   mode: "mini", next: en,
   setIcons() { this.nextButton = this.next; },
   mediaSession() { this.nextTrack = this.next; },
-  hideEnd() { cancelled++; },
+  updateEndCard(next) { this.preview = next; },
 };
 const controls = {
   W, settings, matchesLanguage, videoVisible, player, queue: { get: () => queued }, normVideo: (v) => v,
@@ -147,7 +147,7 @@ assert.equal(nextItem().v, en);
 settings.recLanguages = ["es"];
 change({ detail: "recLanguages" });
 assert.equal(player.next, es);
-assert.equal(cancelled, 1);
+assert.equal(player.preview, es);
 assert.equal(refreshed, 1);
 W.watchedSession.add(es.id);
 assert.equal(nextItem().v, es);
@@ -158,6 +158,7 @@ settings.recLanguages = ["de"];
 settings.hideUnknownLanguage = true;
 change({ detail: "hideUnknownLanguage" });
 assert.equal(player.next, null);
+assert.equal(player.preview, null);
 assert.equal(nextItem(), null);
 assert.equal(player.nextTrack, null);
 settings.hideUnknownLanguage = false;
@@ -200,6 +201,14 @@ async function renderPages(langs, first, pages) {
 }
 queued.length = 0;
 const second = { ...en, id: "second" };
+// An unwatched continuation replaces the live fallback during the countdown.
+const live = { ...en, live: true };
+player.next = player.preview = live;
+await renderPages([], { recommendedVideos: [live], recommendedLists: [] }, [
+  { recommendedVideos: [second] },
+]);
+assert.equal(player.next, second);
+assert.equal(player.preview, second);
 assert.deepEqual(await renderPages([], { recommendedVideos: [en], recommendedLists: [] }, [
   { recommendedVideos: [en, second, second, ru], recommendedLists: [mix("P", 1)] },
 ]), ["en", "P", "second", "ru"]);

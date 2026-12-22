@@ -131,18 +131,18 @@ function nextItem() {
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
 
-function refreshRecommendationNext({ cancelCountdown = false } = {}) {
+function refreshRecommendationNext() {
   if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
   const next = nextItem()?.v || null;
   if (player.next?.id === next?.id) return;
-  if (cancelCountdown) player.hideEnd();
+  player.updateEndCard(settings.autoplay ? next : null);
   player.next = next;
   player.setIcons();
   player.mediaSession();
   if (player.mode === "mini") syncMiniBtns();
 }
 addEventListener("settings", ({ detail }) => {
-  if (detail === "recLanguages" || detail === "hideUnknownLanguage") refreshRecommendationNext({ cancelCountdown: true });
+  if (detail === "recLanguages" || detail === "hideUnknownLanguage") refreshRecommendationNext();
 });
 
 function prevItem() {
