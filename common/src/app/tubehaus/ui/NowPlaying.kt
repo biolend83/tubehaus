@@ -692,7 +692,9 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
                     ?: t.removePrefix("VL").takeIf { Regex("(PL|OLAK5uy_|RD|LL|FL|UU)[\\w-]{8,}").matches(it) }
                 if (id == null) { note = tr("That doesn't look like a playlist link"); return@TextButton }
                 busy = true
-                app.scope.launch {
+                val owner = app.first
+                val person = owner.store.people.value.current
+                owner.scope.launch {
                     try {
                         // a Mix's link (watch?v=…&list=RD…) carries the video YouTube makes it from
                         val page = YouTube.playlist(id, Regex("[?&]v=([\\w-]{11})").find(t)?.groupValues?.get(1) ?: "")
@@ -707,8 +709,9 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
                         val vids = all.filter { !it.live }.distinctBy { it.id }
                         if (vids.isEmpty()) error(tr("This playlist is empty or private"))
                         val title = page.title.ifEmpty { tr("Imported playlist") }
-                        val pl = app.store.newPlaylist(title, vids.first(), music)
-                        vids.drop(1).forEach { app.store.setInList(pl, it, true) }
+                        if (owner.store.people.value.current != person) return@launch
+                        val pl = owner.store.newPlaylist(title, vids.first(), music)
+                        vids.drop(1).forEach { owner.store.setInList(pl, it, true) }
                         app.toast(tr("Imported: {t}").replace("{t}", "$title · ${vids.size}"))
                         done()
                     } catch (e: kotlinx.coroutines.CancellationException) {

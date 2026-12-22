@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** A TV or speaker on the local network that videos can be sent to (Google Cast). */
@@ -181,6 +182,10 @@ class Casting(private val app: AppState) {
                 app.toast(tr("Couldn't connect to {d}").replace("{d}", d.name))
                 return@launch
             }
+            if (!isActive) {
+                l.disconnect()
+                return@launch
+            }
             connecting = null
             val pos = app.player.state.value.positionMs
             link?.let { leave(it, resume = false) }
@@ -202,6 +207,13 @@ class Casting(private val app: AppState) {
 
     /** back to this device, paused where the TV was */
     fun stop() { link?.let { leave(it, resume = true) } }
+
+    /** The window is leaving too. Do not start local playback again. */
+    internal fun close() {
+        job?.cancel()
+        connecting = null
+        link?.let { leave(it, resume = false) }
+    }
 
     private fun leave(l: CastLink, resume: Boolean) {
         if (link !== l) return

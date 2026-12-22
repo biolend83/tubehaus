@@ -1099,19 +1099,23 @@ private fun importRead(app: AppState, files: List<Pair<String, String>>, takeout
         app.importAsk = ImportAsk(from, lines) { yes ->
             app.importAsk = null
             if (!yes) return@ImportAsk done(profile)
-            app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            // Once accepted, merging and its server push are a single library operation.
+            val owner = app.first
+            val person = owner.store.people.value.current
+            owner.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
                 var total: ImportResult? = null
                 val formats = LinkedHashSet<String>()
-                for ((_, p) in found) {
-                    val r = Transfer.merge(app.store, p)
+                val results = owner.store.importFor(person, found.map { it.second }) ?: return@launch
+                for (r in results) {
                     formats += r.format
                     total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
                 }
                 val t = total
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     if (t == null) return@withContext done(profile)
-                    app.fillSubInfo()
-                    app.sync.importedLocally()
+                    if (owner.store.people.value.current != person) return@withContext
+                    owner.fillSubInfo()
+                    owner.sync.importedLocally()
                     app.toast(
                         tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
                             .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +

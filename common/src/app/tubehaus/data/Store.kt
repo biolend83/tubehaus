@@ -320,6 +320,13 @@ class Store(dir: Path) {
 
     /** one at a time: a switch, and what is left of one */
     private val moving = SysLock()
+
+    /** A confirmed import runs in the background. Keep its library and song
+     * updates together with respect to a profile switch. */
+    internal fun importFor(person: String, files: List<Imported>): List<ImportResult>? = moving.run {
+        if (people.value.current == person) files.map { Transfer.merge(this, it) } else null
+    }
+
     /** files that may be the other person's, after the app ended in the middle of a switch */
     private val waiting = ArrayList<Pair<JsonFile<*>, String>>()
     private var settling = false

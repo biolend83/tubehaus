@@ -83,7 +83,7 @@ class MpvPlayer : VideoPlayer {
 
     /** null until there is a libmpv: on Linux without one it is downloaded once (MpvDownload) and loaded then */
     private var lib by mutableStateOf(LibMpv.load())
-    private var h: Pointer? = null
+    @Volatile private var h: Pointer? = null
     private val lock = Any()
 
     @Volatile private var stream: Stream? = null
@@ -901,7 +901,8 @@ class MpvPlayer : VideoPlayer {
     @Synchronized override fun stop() {
         again = null
         stream = null
-        cmd("stop")
+        // Closing an unused window must not create an mpv core just to stop it.
+        if (h != null) cmd("stop")
         proxied.forEach { LocalProxy.release(it) }
         proxied = emptyList()
         clearPicture()

@@ -21,6 +21,8 @@ import app.tubehaus.rec.Recommender
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -84,9 +86,18 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the other windows open now (kept by the first one) */
     private val others: MutableList<AppState> = parent?.others ?: ArrayList()
     init { if (parent != null) others += this }
-    /** this other window closed */
-    fun gone() { others -= this }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet)
+    /** Final window close, after playback saved its position. The store has its own scope. */
+    fun gone() {
+        others.remove(this)
+        // These connections own sockets and workers outside the window's scope.
+        runCatching { casting.close() }
+        runCatching { near.sync(false) }
+        scope.cancel()
+    }
+
+    /** One request can have waiters in several windows. Only the fetch belongs to the first window. */
+    internal val streamScope get() = first.scope
     /** F5: bumped to build the page again, which loads it afresh */
     val reload = androidx.compose.runtime.mutableIntStateOf(0)
     val stack = mutableStateListOf<Screen>(if (store.settings.value.homeOff) Screen.Subs else Screen.Home)
@@ -160,11 +171,23 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             ?: (if (playback.video?.id == v.id) (player.state.value.durationMs / 1000).toInt().takeIf { it > 0 } else null)
             ?: 0
         val target = if (v.lengthSec > 0 || knownLen <= 0) v else v.copy(lengthSec = knownLen)
+        // The library change outlives this window. Only its feedback belongs to the caller.
+        val owner = first
+        val person = store.people.value.current
+        val change = owner.scope.async {
+            if (owner.store.people.value.current != person) throw kotlinx.coroutines.CancellationException()
+            val err = owner.sync.setWatched(target, watched)
+            if (err == null) {
+                owner.playback.onWatchedChanged(target.id, watched)
+                for (other in owner.others) other.playback.onWatchedChanged(target.id, watched)
+            }
+            err
+        }
         scope.launch {
             try {
-                val err = sync.setWatched(target, watched)
+                val err = change.await()
+                if (store.people.value.current != person) return@launch
                 if (err == null) {
-                    playback.onWatchedChanged(v.id, watched)
                     toast(tr(if (watched) "Marked as watched" else "Marked as not watched"))
                 } else {
                     toast(serverProblem(err))

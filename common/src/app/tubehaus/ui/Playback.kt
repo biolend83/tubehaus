@@ -358,7 +358,7 @@ class Playback(private val app: AppState) {
                 if (s.positionMs > watchedMs) watchedMs = s.positionMs
                 if (!prefetched && s.durationMs > 0 && s.positionMs > s.durationMs - 20_000 && !store.settings.value.calm) {
                     prefetched = true
-                    next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.scope, n.id) }
+                    next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.streamScope, n.id) }
                 }
                 sponsorCheck(s)
                 // the audio language picked before (#355), once per video, when this one has it
@@ -454,7 +454,7 @@ class Playback(private val app: AppState) {
             launch { loadDetails(v) }
             try {
                 // a saved copy plays from the device, also without internet
-                val s = app.offline.stream(v.id) ?: Streams.get(app.scope, v.id)
+                val s = app.offline.stream(v.id) ?: Streams.get(app.streamScope, v.id)
                 if (video?.id != v.id) return@launch
                 // kids mode: only the picked channels, and nothing once today's time is used up
                 val up = app.kidsTimeUp()
@@ -515,7 +515,7 @@ class Playback(private val app: AppState) {
      */
     private suspend fun loadDetails(v: Video) = kotlinx.coroutines.coroutineScope {
         val d = try {
-            Infos.get(app.scope, v.id)
+            Infos.get(app.streamScope, v.id)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -704,7 +704,7 @@ class Playback(private val app: AppState) {
         upNextJob?.cancel()
         upNextJob = app.scope.launch {
             if (wait > 800L) upNext = n
-            Streams.prefetch(app.scope, n.id)
+            Streams.prefetch(app.streamScope, n.id)
             delay(wait)
             upNext = null; upNextJob = null
             if (video?.id == v.id) goNext(n)
@@ -1089,7 +1089,7 @@ class Playback(private val app: AppState) {
         mvJob?.cancel()
         mvJob = app.scope.launch {
             val mv = try { musicVideoOf(v.id) } catch (_: Exception) { null }
-            val s = mv?.let { try { Streams.get(app.scope, it) } catch (_: Exception) { null } }
+            val s = mv?.let { try { Streams.get(app.streamScope, it) } catch (_: Exception) { null } }
             first?.join()
             if (video?.id != v.id || !withVideo) return@launch
             if (first != null) {

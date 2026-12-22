@@ -55,7 +55,9 @@ class HoverPreviewTest {
         override val cacheDir = dataDir
         override val touch = false
         override val player = Silent()
-        override val previewPlayer = Silent()
+        private val preview = lazy { Silent() }
+        override val previewPlayer get() = preview.value
+        val previewCreated get() = preview.isInitialized()
         override fun share(title: String, url: String) = false
         override fun openExternal(url: String) {}
         override fun saveFile(name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit) {}
@@ -81,6 +83,28 @@ class HoverPreviewTest {
         var r: Result<T>? = null
         SwingUtilities.invokeAndWait { r = runCatching(f) }
         return r!!.getOrThrow()
+    }
+
+    @Test fun drawingCardsAndPassingOverThemDoNotCreateAPlayer() {
+        val computer = Computer(tmp.newFolder())
+        val app = ui { AppState(computer, Store(computer.dataDir)) }
+        try {
+            ui {
+                for ((hovered, live, hidden) in listOf(
+                    Triple(false, false, false), Triple(true, true, false),
+                    Triple(true, false, true), Triple(true, false, false)
+                )) {
+                    app.store.settings.update { it.copy(hideThumbs = hidden) }
+                    val scene = ImageComposeScene(200, 120, Density(1f), Dispatchers.Main) {
+                        Box { HoverPreview(Video("hoverCold01", "t", live = live), app, hovered) }
+                    }
+                    try {
+                        scene.render().close()
+                    } finally { scene.close() }
+                    assertTrue("Unexpected player for hovered=$hovered live=$live hidden=$hidden", !computer.previewCreated)
+                }
+            }
+        } finally { app.scope.cancel() }
     }
 
     private fun staysAlive(id: String, status: String, reason: String) {

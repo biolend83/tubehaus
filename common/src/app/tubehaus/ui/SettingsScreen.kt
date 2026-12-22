@@ -906,7 +906,7 @@ private fun SettingsRows(
                 if (synced && !s.recLearn) tr("History stays, and your server stops learning too") else tr("History stays, but nothing goes into what TubeHaus learned about you"),
                 s.learnOff || synced && !s.recLearn) { b ->
                 set { it.copy(learnOff = b) }
-                if (synced) app.scope.launch { if (!RecSync.set(app.store, app.sync, learn = !b)) app.toast(tr("Couldn't change it on the server")) }
+                if (synced) app.updateRecommendations(learn = !b)
             }
         }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }

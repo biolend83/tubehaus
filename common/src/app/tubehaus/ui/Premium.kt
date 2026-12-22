@@ -61,6 +61,7 @@ import app.tubehaus.engine.Heat
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -304,8 +305,13 @@ suspend fun smartPass(app: AppState) {
     if (s.smartCharging && !app.platform.charging()) return
     val person = app.store.people.value.current
     val want = smartWanted(app)
+    // A cancelled feed read can return an empty cache. It must not delete saved videos.
+    kotlin.coroutines.coroutineContext.ensureActive()
     // someone else was picked while the feeds were read: their smart downloads are their own
     if (app.store.people.value.current != person) return
+    val now = app.store.settings.value
+    if (!now.smartDownloads || now.smartList != s.smartList || now.smartCount != s.smartCount ||
+        now.smartChannels != s.smartChannels || now.smartIds != s.smartIds) return
     val wantIds = want.mapTo(HashSet()) { it.id }
     val mine = s.smartIds.toMutableList()
     // the ones no longer wanted go, unless they are still coming down
@@ -314,7 +320,7 @@ suspend fun smartPass(app: AppState) {
         if (app.offline.has(id)) app.offline.remove(id)
         mine.remove(id)
     }
-    val height = s.smartHeight
+    val height = now.smartHeight
     for (v in want) {
         if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
         app.offline.start(v, height)
@@ -360,7 +366,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
             Switch(s.smartDownloads, { on ->
                 if (on) {
                     app.store.settings.update { it.copy(smartDownloads = true) }
-                    app.scope.launchSmart(app)
+                    app.launchSmart()
                 } else smartOff(app)
             })
         }
@@ -374,7 +380,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((k, title) in lists) Chip(cur == k, {
                         app.store.settings.update { it.copy(smartList = k) }
-                        app.scope.launchSmart(app)
+                        app.launchSmart()
                     }, title)
                 }
             }
@@ -382,7 +388,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (n in SMART_COUNTS) Chip(s.smartCount == n, {
                     app.store.settings.update { it.copy(smartCount = n) }
-                    app.scope.launchSmart(app)
+                    app.launchSmart()
                 }, "$n")
             }
             Text(tr("Quality"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
@@ -395,7 +401,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
                 var picking by remember { mutableStateOf(false) }
                 Text(tr("New videos from"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(s.smartChannels.isEmpty(), { app.store.settings.update { it.copy(smartChannels = emptyList()) }; app.scope.launchSmart(app) }, tr("All channels"))
+                    Chip(s.smartChannels.isEmpty(), { app.store.settings.update { it.copy(smartChannels = emptyList()) }; app.launchSmart() }, tr("All channels"))
                     Chip(s.smartChannels.isNotEmpty(), { picking = true },
                         if (s.smartChannels.isEmpty()) tr("Pick channels") else tr("{n} channels").replace("{n}", "${s.smartChannels.size}"))
                 }
@@ -412,8 +418,9 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
     }
 }
 
-private fun kotlinx.coroutines.CoroutineScope.launchSmart(app: AppState) {
-    launch { runCatching { smartPass(app) } }
+private fun AppState.launchSmart() {
+    val owner = first
+    owner.scope.launch { runCatching { smartPass(owner) } }
 }
 
 // ------------------------------------------------------------------ Your benefits
@@ -637,7 +644,7 @@ private fun SmartChannelsDialog(app: AppState, close: () -> Unit) {
             }
         },
         confirmButton = { androidx.compose.material3.TextButton({
-            app.store.settings.update { it.copy(smartChannels = chosen.toList()) }; app.scope.launchSmart(app); close()
+            app.store.settings.update { it.copy(smartChannels = chosen.toList()) }; app.launchSmart(); close()
         }) { Text(tr("Save")) } },
         dismissButton = { androidx.compose.material3.TextButton(close) { Text(tr("Cancel")) } },
     )
