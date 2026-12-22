@@ -79,13 +79,10 @@ fun SubsScreen(app: AppState) {
     LaunchedEffect(lib.subs.size) { if (!app.store.settings.value.subsFeedOff) load(false) }
     // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
-    val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
-    // "Ungrouped" (#468): the channels in no group, kept by the app itself
-    val ungrouped = set.subsGroup == UNGROUPED && lib.groups.isNotEmpty()
-    val group = if (ungrouped) null else lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
-    val shown: Set<String> = if (ungrouped) lib.groups.flatMapTo(HashSet()) { it.channels }.let { inSome -> lib.subs.keys.filterTo(HashSet()) { it !in inSome } }
-        else group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
-    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, if (ungrouped) UNGROUPED else group?.name, hideAll) }
+    val picked = pickedSubs(lib, set)
+    val group = picked.group?.takeIf { it != UNGROUPED }
+    val shown = picked.channels
+    val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, picked.group, picked.hideAll) }
     // typed words narrow the feed as you type (title or channel)
     var query by remember { mutableStateOf("") }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
@@ -247,6 +244,20 @@ private fun groupFeed(items: List<Video>, watched: Set<String>, days: Int): List
         .sortedByDescending { it.publishedAt }
 }
 
+/** the group picked in Subscriptions (null: all of them, [UNGROUPED]: the channels in none), and its channels; the TV's page uses it too */
+internal class PickedSubs(val group: String?, val hideAll: Boolean, val channels: Set<String>)
+
+internal fun pickedSubs(lib: app.tubehaus.data.Library, set: app.tubehaus.data.Settings): PickedSubs {
+    val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
+    // "Ungrouped" (#468): the channels in no group, kept by the app itself
+    if (set.subsGroup == UNGROUPED && lib.groups.isNotEmpty()) {
+        val inSome = lib.groups.flatMapTo(HashSet()) { it.channels }
+        return PickedSubs(UNGROUPED, hideAll, lib.subs.keys.filterTo(HashSet()) { it !in inSome })
+    }
+    val group = lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
+    return PickedSubs(group?.name, hideAll, group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys)
+}
+
 /** The groups as tabs above the subscriptions: All (unless switched off), then each group. */
 @Composable
 private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, hideAll: Boolean) {
@@ -261,7 +272,7 @@ private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, 
 }
 
 /** the "Ungrouped" tab's value in Settings.subsGroup: a group's name is trimmed, so it can never be this (#468) */
-private const val UNGROUPED = "\u0000ungrouped"
+internal const val UNGROUPED = "\u0000ungrouped"
 
 /** Every subscribed channel, to remove one or all of them, and the groups they are sorted into. */
 @Composable

@@ -500,6 +500,8 @@ private fun startApp() {
     System.setProperty("sun.awt.noerasebackground", "true")
     // Linux: the desktop's scale (200% on a HiDPI screen), before the window system starts (#195)
     LinuxScale.apply()
+    // Linux: the window is known by the installed app's name, so the dock shows its icon (#694)
+    LinuxIcon.apply()
     // Windows: drawn with Direct3D, Skia's own choice there. OpenGL (used before, against a white flash while the
     // window grew, which the line above already stops) went black in full screen on some laptops' graphics
     // (Intel, Galaxy Book): the whole screen stayed dark until full screen was left. -Dskiko.renderApi=OPENGL still picks it

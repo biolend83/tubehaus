@@ -811,8 +811,18 @@ class Playback(private val app: AppState) {
         if (radio && l.size < 3) moreRadio()
     }
 
-    /** one song, then songs like it */
-    fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
+    /** one song, then songs like it. The song that is on goes on from where it is: only what follows it changes (#687) */
+    fun playRadio(s: Song) {
+        val on = songs.getOrNull(songAt)
+        if (!music || on?.id != s.id || unloaded() || player.state.value.ended) { playSongs(listOf(s), 0, radio = true); return }
+        // the radio of the song that was last in the queue isn't wanted any more
+        radioJob?.cancel(); radioJob = null
+        songs = listOf(on); songAt = 0; radio = true; shuffle = false; queueMade++; keptSince = store.historyCleared
+        emitControls()
+        keepQueue()
+        if (!loading && !player.state.value.playing) player.play()
+        moreRadio()
+    }
 
     fun playSongAt(i: Int, startSec: Long? = null, autoplay: Boolean = true) {
         val s = songs.getOrNull(i) ?: return

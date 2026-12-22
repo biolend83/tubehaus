@@ -148,6 +148,20 @@ class MusicQueueKeptTest {
         }
     }
 
+    /** "Start radio" on the song that is on doesn't start it over (#687); on another song it plays that one */
+    @Test fun theRadioOfTheSongPlayingGoesOnWithIt() = started(tmp.newFolder()) {
+        pb.playSongs(listOf(song("s1"), song("s2"), song("s3")), 1); settle()
+        now { it.copy(positionMs = 42_000) }
+        assertEquals(1, player.loads.size)
+        pb.playRadio(song("s2")); settle()
+        assertEquals("the song was loaded again", 1, player.loads.size)
+        assertEquals(42_000L, player.state.value.positionMs)
+        assertEquals(0, pb.songAt); assertEquals("s2", pb.songs.first().id); assertFalse(pb.shuffle)
+        assertFalse("the old queue stayed", pb.songs.getOrNull(1)?.id == "s3" && pb.songs.size == 2)
+        pb.playRadio(song("s3")); settle()
+        assertEquals(listOf("s2", "s3"), player.loads.map { it.id })
+    }
+
     @Test fun shuffleAndAnotherSongAreKept() {
         val dir = tmp.newFolder()
         started(dir) {

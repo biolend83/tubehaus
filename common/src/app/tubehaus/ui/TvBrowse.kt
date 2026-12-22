@@ -422,13 +422,24 @@ fun TvSubs(app: AppState) {
     }
     // the channels that posted last first, as YouTube's row
     val last = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
-    val chans = remember(lib.subs, last) { lib.subs.entries.sortedByDescending { last[it.key] ?: it.value.at }.toList() }
-    val feed = items.filter { (!it.short || !app.noShorts) && it.channelId in lib.subs }
+    // the groups made on another device, as the phone's tabs (#696)
+    val set by app.store.settings.state.collectAsState()
+    val picked = remember(lib.subs, lib.groups, set.subsGroup, set.subsHideAll) { pickedSubs(lib, set) }
+    val chans = remember(lib.subs, last, picked) { lib.subs.entries.filter { it.key in picked.channels }.sortedByDescending { last[it.key] ?: it.value.at } }
+    val feed = items.filter { (!it.short || !app.noShorts) && it.channelId in picked.channels }
     ItemGrid(
         feed, app, loading = loading,
         header = {
             Column {
                 Text(tr("Subscriptions"), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
+                if (lib.groups.isNotEmpty()) TvPinned {
+                    fun pick(name: String) = app.store.settings.update { it.copy(subsGroup = name) }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                        if (!picked.hideAll) item { TvWordPill(tr("All"), strong = picked.group == null) { pick("") } }
+                        items(lib.groups, key = { "g" + it.name }) { g -> TvWordPill(g.name, strong = picked.group == g.name) { pick(g.name) } }
+                        item { TvWordPill(tr("Ungrouped"), strong = picked.group == UNGROUPED) { pick(UNGROUPED) } }
+                    }
+                }
                 TvPinned {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 10.dp, horizontal = 4.dp)) {
                         items(chans, key = { it.key }) { (cid, s) -> TvChannelBubble(s.name, s.thumb) { app.go(Screen.Channel(cid, s.name)) } }
