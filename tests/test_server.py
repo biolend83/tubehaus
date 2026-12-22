@@ -8887,6 +8887,45 @@ class StreamWorkers(unittest.TestCase):
         self.assertEqual(get("/api/v1/videos/abcdefghijk", ip="1.2.3.4")[0], 503)
 
 
+class RefusedAddress(unittest.TestCase):
+    """YouTube answering 403 to every client is about the address: a new one, then the video again"""
+
+    def setUp(self):
+        self.saved = ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_PROXY
+        self.rotated, self.rerolled = [], []
+        ts.warp_rotate = lambda why, t, gap=0: (self.rotated.append(why), True)[1]
+        ts.eng_reroll = lambda: (self.rerolled.append(1), True)[1]
+        ts.WARP_ROTATE, ts.YT_PROXY = True, "127.0.0.1:1"
+
+    def tearDown(self):
+        ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_PROXY = self.saved
+
+    def answer(self, *a, **k):
+        if not self.rotated:
+            raise ts.EngError("YouTube answered 403", 502, refused=True)
+        return {"playabilityStatus": {"status": "OK"}, "streamingData": {"adaptiveFormats": [{"url": "https://x/"}]}}
+
+    def test_every_client_refused_gets_a_new_address(self):
+        ts.it_call = self.answer
+        d, client = ts._eng_player("dQw4w9WgXcQ", 3)
+        self.assertTrue(client)
+        self.assertEqual((self.rotated, self.rerolled), (["player refused"], []))
+
+    def test_other_errors_keep_the_address(self):
+        def fail(*a, **k):
+            raise ts.EngError("YouTube is busy", 502)
+        ts.it_call = fail
+        self.assertIsNone(ts._eng_player("dQw4w9WgXcQ", 3)[1])
+        self.assertEqual(self.rotated, [])
+
+    def test_checked_at_the_start(self):
+        ts.it_call = self.answer
+        ts.warp_settle()
+        self.assertEqual(self.rotated, ["refused at the start"])
+        ts.warp_settle()
+        self.assertEqual(len(self.rotated), 1)
+
+
 class MoreWorkers(unittest.TestCase):
     """deploy/more-workers.py: many workers on one box, two of them making the tokens"""
 

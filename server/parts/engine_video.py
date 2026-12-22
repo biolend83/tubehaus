@@ -46,7 +46,7 @@ def video_gone(d):
 def _eng_player(vid, tries):
     t0, first = time.time(), None
     for attempt in range(tries):
-        walled = True
+        walled, refused = True, 0
         for client, cid, ua in ENG_PLAYERS:
             try:
                 d = it_call("player", {"videoId": vid, "contentCheckOk": True, "racyCheckOk": True}, client, cid, ua, timeout=20)
@@ -54,7 +54,10 @@ def _eng_player(vid, tries):
                 if e.code == 404:
                     raise
                 first = first or {"playabilityStatus": {"status": "ERROR", "reason": str(e)}}
-                walled = False
+                if e.refused:
+                    refused += 1
+                else:
+                    walled = False
                 continue
             ps, sd = d.get("playabilityStatus") or {}, d.get("streamingData") or {}
             # now and then the answer is for another video (yt-dlp checks this too): the next client is asked
@@ -74,12 +77,37 @@ def _eng_player(vid, tries):
                 first = d
         if not walled:
             break
+        # a 403 or 429 for every client: YouTube refuses the address itself (whole WARP ranges, 2026-12-22), which no
+        # new identity changes
+        if refused == len(ENG_PLAYERS):
+            if attempt < 2 and warp_rotate("player refused", t0):
+                continue
+            break
         if attempt == 0 and eng_reroll():
             continue
         if attempt < 2 and warp_rotate("player LOGIN_REQUIRED", t0):
             continue
         break
     return first or {}, None
+
+
+def warp_settle(tries=6):
+    """at the start: an address YouTube refuses (some WARP ranges get 403 for every video) is changed before a viewer
+    meets it"""
+    if not (WARP_ROTATE and YT_PROXY):
+        return
+    client, cid, ua = ENG_PLAYERS[0]
+    for _ in range(tries):
+        try:
+            bad = yt_blocked(it_call("player", {"videoId": "jNQXAC9IVRw", "contentCheckOk": True, "racyCheckOk": True},
+                                     client, cid, ua, timeout=20))
+        except EngError as e:
+            bad = e.refused
+        if not bad:
+            break
+        if not warp_rotate("refused at the start", time.time(), gap=0):
+            break
+    del rot_hist[:]                  # these don't count against the ones a viewer's video may need
 
 
 # ---- SABR: what YouTube's own web player gets ----
@@ -110,10 +138,12 @@ def sabr_loop():
     if YT_PROXY:
         px = YT_PROXY if "://" in YT_PROXY else "http://" + YT_PROXY
         e.update(HTTPS_PROXY=px, HTTP_PROXY=px, NO_PROXY=",".join(["127.0.0.1", "localhost"] + re.findall(r"//([^:/,]+)", env("HT_SABR_MINTER", ""))))
+    # one that borrows its tokens has no heavy JavaScript: 70 MB instead of 220
+    small = ["--v8-flags=--optimize-for-size,--max-semi-space-size=2"] if env("HT_SABR_MINTER", "") else []
     while True:
         t0 = time.time()
         try:
-            proc = subprocess.Popen([rt, "run", "--allow-all", "--quiet", "--no-lock", os.path.join(SABR_DIR, "sabr.mjs")], env=e,
+            proc = subprocess.Popen([rt, "run", "--allow-all", "--quiet", "--no-lock", *small, os.path.join(SABR_DIR, "sabr.mjs")], env=e,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
             _sabr["proc"] = proc
             for line in proc.stdout:

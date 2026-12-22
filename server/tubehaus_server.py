@@ -44,6 +44,7 @@ if __name__ == "__main__":
     feed_load()
     threading.Thread(target=yt_feed_loop, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
+    threading.Thread(target=warp_settle, name="warp-settle", daemon=True).start()
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
     threading.Thread(target=autosave_loop, name="autosave", daemon=True).start()
     threading.Thread(target=saved_info_loop, name="saved-info", daemon=True).start()

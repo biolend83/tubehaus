@@ -113,9 +113,10 @@ UC_RE = re.compile(r"UC[\w-]{22}")
 
 class EngError(Exception):
     """YouTube refused or failed: code is the HTTP status to answer with"""
-    def __init__(self, msg, code=500):
+    def __init__(self, msg, code=500, refused=False):
         super().__init__(msg)
         self.code = code
+        self.refused = refused      # a bare 403 or 429: this address, not the video
 
 
 def _eng_page_visitor():
@@ -297,7 +298,7 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
         if status in (400, 404):
             raise EngError("YouTube didn't find that", 404)
         if status >= 300:
-            raise EngError("YouTube answered %d" % status, 502)
+            raise EngError("YouTube answered %d" % status, 502, refused=status in (403, 429))
         try:
             return json.loads(raw)
         except ValueError:
