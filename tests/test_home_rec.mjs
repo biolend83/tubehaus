@@ -118,6 +118,34 @@ assert.deepEqual(await none(), []);
 assert.equal(pages, 3);
 const plain = recommendationPager(async () => [es], {}, 10);
 assert.deepEqual(await plain(), [es]);
+// Retry the failed page, both with and without a filter. A partial batch
+// is still usable and must not permanently stop the pager.
+for (const options of [{}, prefs]) {
+  const attempts = [];
+  const retry = recommendationPager(async (page) => {
+    attempts.push(page);
+    if (attempts.length === 1) throw new Error("offline");
+    return [en];
+  }, options, 1);
+  await assert.rejects(retry(), /offline/);
+  assert.deepEqual(await retry(), [en]);
+  assert.deepEqual(attempts, [1, 1]);
+}
+const attempts = [];
+const partial = recommendationPager(async (page) => {
+  attempts.push(page);
+  if (attempts.length === 2) throw new Error("offline");
+  return page === 1 ? [en] : page === 2 ? [ru] : [];
+}, prefs, 2);
+assert.deepEqual(await partial(), [en]);
+assert.deepEqual(await partial(), [ru]);
+assert.deepEqual(attempts, [1, 2, 2, 3]);
+
+// The Shorts tab can check audio on activation. A Home shelf only has the list metadata.
+const popular = recommendationPager(async () => [es, { ...en, defaultAudioLanguage: "fr" }], prefs, 1, { pendingDetails: true });
+assert.deepEqual(await popular(), [es]);
+assert(!matchesLanguage(es, prefs));
+
 // A slow Home shelf must not replace the subscription queue after navigation.
 const pageSource = readFileSync(new URL("../web/y/pages.js", import.meta.url), "utf8");
 const shelf = pageSource.slice(pageSource.indexOf("async function shortsShelf("), pageSource.indexOf("const FILTERS ="));

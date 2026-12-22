@@ -1453,7 +1453,7 @@ async function shorts(page, first, alive, automatic = false) {
     if (!alive() || active !== s) return;
     const queued = known.get(id);
     if (filterLanguage()) {
-      const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang);
+      const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang && !/^und(?:[-_]|$)/i.test(t.lang));
       const video = {
         ...queued,
         ...info,

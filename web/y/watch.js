@@ -1132,7 +1132,7 @@ export async function shorts(page, first, alive, automatic = false) {
   if (!automatic) recommended.delete(first);
   const addRecommendation = (v) => {
     if (slides.has(v.id)) return;
-    // Sequence neighbors can be ID-only. Decide unknown languages on activation.
+    // The full response can supply original audio even for a titled Short.
     if (!matchesLanguage(v, settings, { pendingDetails: true })) { skipped.add(v.id); return; }
     recommended.add(v.id);
     addSlide(v.id);
@@ -1277,7 +1277,7 @@ export async function shorts(page, first, alive, automatic = false) {
     if (!alive() || active !== s) return;
     const queued = known.get(id);
     if (filterLanguage()) {
-      const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang);
+      const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang && !/^und(?:[-_]|$)/i.test(t.lang));
       const video = { ...queued, ...info, title: info.title || queued?.title,
         defaultAudioLanguage: original?.lang || info.defaultAudioLanguage || queued?.defaultAudioLanguage };
       if (!matchesLanguage(video, settings)) return skipBlocked(s);

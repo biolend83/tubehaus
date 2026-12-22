@@ -56,29 +56,37 @@ export function matchesLanguage(v, settings, { pendingDetails = false } = {}) {
   const selected = settings.recLanguages;
   if (!Array.isArray(selected) || !selected.length) return true;
   const audio = String(v.defaultAudioLanguage || "").toLowerCase().split(/[-_]/)[0];
-  const lang = audio && audio !== "und" ? audio :
-    estimate(v.title || "") || estimate((v.description || v.desc || "").slice(0, 300));
-  return lang ? selected.includes(lang) : pendingDetails || !settings.hideUnknownLanguage;
+  if (audio && audio !== "und") return selected.includes(audio);
+  // A queued Short can still provide original audio that contradicts its title.
+  if (pendingDetails) return true;
+  const lang = estimate(v.title || "") || estimate((v.description || v.desc || "").slice(0, 300));
+  return lang ? selected.includes(lang) : !settings.hideUnknownLanguage;
 }
 
 // Search-backed recommendations. Advance by raw pages even when every item is hidden.
 // Stop on empty/repeated results or three sparse pages, including on infinite scroll.
-export function recommendationPager(fetchPage, settings, target) {
+export function recommendationPager(fetchPage, settings, target, options) {
   let page = 0, done = false;
   const seen = new Set();
+  const nextBatch = async () => {
+    const next = page + 1;
+    const batch = await fetchPage(next);
+    page = next;
+    return batch;
+  };
   return async () => {
     const items = [];
-    if (!settings.recLanguages?.length) return fetchPage(++page);
+    if (!settings.recLanguages?.length) return nextBatch();
     for (let i = 0; !done && i < 3 && items.length < target; i++) {
       let batch;
-      try { batch = await fetchPage(++page); }
-      catch (e) { if (!items.length) throw e; done = true; break; }
+      try { batch = await nextBatch(); }
+      catch (e) { if (!items.length) throw e; break; }
       const before = seen.size;
       for (const v of batch) {
         const id = v.videoId || v.id;
         if (!id || seen.has(id)) continue;
         seen.add(id);
-        if (matchesLanguage(v, settings)) items.push(v);
+        if (matchesLanguage(v, settings, options)) items.push(v);
       }
       done = seen.size === before;
     }

@@ -58,23 +58,30 @@ function matchesLanguage(v, settings, { pendingDetails = false } = {}) {
   const selected = settings.recLanguages;
   if (!Array.isArray(selected) || !selected.length) return true;
   const audio = String(v.defaultAudioLanguage || "").toLowerCase().split(/[-_]/)[0];
-  const lang = audio && audio !== "und" ? audio : estimate(v.title || "") || estimate((v.description || v.desc || "").slice(0, 300));
-  return lang ? selected.includes(lang) : pendingDetails || !settings.hideUnknownLanguage;
+  if (audio && audio !== "und") return selected.includes(audio);
+  if (pendingDetails) return true;
+  const lang = estimate(v.title || "") || estimate((v.description || v.desc || "").slice(0, 300));
+  return lang ? selected.includes(lang) : !settings.hideUnknownLanguage;
 }
-function recommendationPager(fetchPage, settings, target) {
+function recommendationPager(fetchPage, settings, target, options) {
   let page = 0, done = false;
   const seen = /* @__PURE__ */ new Set();
+  const nextBatch = async () => {
+    const next = page + 1;
+    const batch = await fetchPage(next);
+    page = next;
+    return batch;
+  };
   return async () => {
     var _a;
     const items = [];
-    if (!((_a = settings.recLanguages) == null ? void 0 : _a.length)) return fetchPage(++page);
+    if (!((_a = settings.recLanguages) == null ? void 0 : _a.length)) return nextBatch();
     for (let i = 0; !done && i < 3 && items.length < target; i++) {
       let batch;
       try {
-        batch = await fetchPage(++page);
+        batch = await nextBatch();
       } catch (e) {
         if (!items.length) throw e;
-        done = true;
         break;
       }
       const before = seen.size;
@@ -82,7 +89,7 @@ function recommendationPager(fetchPage, settings, target) {
         const id = v.videoId || v.id;
         if (!id || seen.has(id)) continue;
         seen.add(id);
-        if (matchesLanguage(v, settings)) items.push(v);
+        if (matchesLanguage(v, settings, options)) items.push(v);
       }
       done = seen.size === before;
     }

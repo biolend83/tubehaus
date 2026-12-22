@@ -8,6 +8,14 @@ import { setImmediate as tick } from "node:timers/promises";
 
 const source = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8");
 const view = source.slice(source.indexOf("export async function shorts(")).replace("export ", "");
+const core = readFileSync(new URL("../web/y/core.js", import.meta.url), "utf8");
+const start = core.indexOf("function atrack(");
+const atrack = runInNewContext("(" + core.slice(start, core.indexOf("\n}", start) + 2) + ")", {
+  URL, location: { href: "https://example.org/" },
+});
+const audio = (lang, original) => ({
+  type: "audio/mp4", url: "/stream", audioTrack: { id: lang + ".0", isDefault: original },
+});
 const hidden = { id: "hidden", authorId: "UC1" };
 const visible = { id: "visible", authorId: "UC2" };
 const noop = () => {};
@@ -36,7 +44,7 @@ async function feed({ settings = { recLanguages: [] }, source = "", first = hidd
     };
   }
   const player = {
-    root: el(), video: el(), on: {},
+    root: el(), video: el(), on: {}, q: () => el(), mediaSession: noop,
     load: async (v) => {
       if (loading && v.id === visible.id) await loading.promise;
       player.info = { videoId: v.id };
@@ -46,13 +54,18 @@ async function feed({ settings = { recLanguages: [] }, source = "", first = hidd
     audioOpts: () => [], preloadShort: noop, showErr: (message) => errors.push(message) };
   player.video.pause = () => stopped.push("pause:" + player.info.videoId);
   const shorts = runInNewContext(view + "\nshorts", {
-    settings, matchesLanguage, atrack: (f) => f, state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
+    settings, matchesLanguage, atrack, state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
     $: (selector) => selector === "#popup.show" ? null : el(), esc: String, icon: noop, thumb: noop, $t: String, REGION: "US",
     sessionStorage: { getItem: (k) => (k === "yt.shortsCh" ? channel : k === "yt.shortsSource" ? source : JSON.stringify(ids)) },
     history: { replaceState: (_, __, url) => urls.push(url) }, IntersectionObserver: Observer, addEventListener: noop,
     lib: async () => ({ items: next }), api: typeof fallback === "function" ? fallback : async () => fallback, norm: remember, normVideo: (v) => v,
     videoInfoFast: async (id) => fast ? { id, partial: true, ...fast } : id === visible.id && pending ? pending.promise : { id, partial: true },
-    videoInfo: async (id) => { await tick(); return id === hidden.id ? hidden : pending ? pending.promise : visible; },
+    videoInfo: async (id) => {
+      const item = cached.find((v) => v.id === id);
+      await tick();
+      if (id === visible.id) return pending?.promise || visible;
+      return item || hidden;
+    },
     prefetch: noop, flushRecSig: noop, stopPlayer: () => player.stop(), hasPos: () => true,
     pickThumb: noop, avatar: noop, subBtn: noop, inList: noop,
     videoMenu: (_, v, ctx) => { state.blockedCh[v.authorId] = "Blocked"; ctx.onBlock(v.authorId); },
@@ -154,7 +167,7 @@ assert(!link.slides.has("another"));
 const settings = { recLanguages: ["en"], hideUnknownLanguage: true };
 const french = { id: "fr", title: "Comment faire une vidéo" };
 const english = { ...visible, title: "How to make a video" };
-const languages = await feed({ settings, ids: [], blocked: false, next: [french], fallback: [english] });
+const languages = await feed({ settings, ids: [], blocked: false, next: [{ ...french, defaultAudioLanguage: "fr" }], fallback: [english] });
 assert(!languages.slides.has(french.id));
 assert(languages.slides.has(english.id));
 await languages.enter(hidden.id);
@@ -167,17 +180,27 @@ const stale = await feed({ settings, source: "recommended", cached: [french], id
 await stale.enter("fr");
 assert.deepEqual(stale.played, []);
 const pending = {
-  promise: Promise.resolve({ ...english, adaptiveFormats: [{ type: "audio/mp4", orig: false, lang: "en" }, { type: "audio/mp4", orig: true, lang: "fr" }] }),
+  promise: Promise.resolve({ ...english, adaptiveFormats: [audio("en", false), audio("fr", true)] }),
 };
 const dubbed = await feed({ settings, ids: [], next: [english], pending });
 await dubbed.enter(english.id);
 assert.deepEqual(dubbed.played, []);
+// A foreign title cannot veto matching original audio in either recommendation pool.
+const titled = { ...visible, title: french.title };
+for (const pool of [{ next: [titled] }, { fallback: [titled] }]) {
+  const original = { type: "audio/mp4", url: "/stream?xtags=acont%3Doriginal%3Alang%3Den" };
+  const full = { ...titled, adaptiveFormats: [audio("fr", false), original] };
+  const result = await feed({ settings, ids: [], ...pool, pending: { promise: Promise.resolve(full) } });
+  assert(result.slides.has(titled.id));
+  await result.enter(titled.id);
+  assert.deepEqual(result.played, [titled.id]);
+}
 // ID-only sequence neighbors wait for details. An upload title must not beat
 // the full title, and an unapproved ID must never become a reloadable link.
 for (const [fastTitle, details, accepted] of [
   [english.title, { title: french.title }, false],
   [french.title, { title: english.title }, true],
-  ["", { adaptiveFormats: [{ type: "audio/mp4", orig: true, lang: "en" }] }, true],
+  ["", { adaptiveFormats: [audio("en", true)] }, true],
   ["", {}, false],
 ]) {
   const full = Promise.withResolvers();
@@ -199,5 +222,27 @@ for (const automatic of [true, false]) {
     cached: [english], ids: [english.id], pending });
   await tab.enter(english.id);
   assert.deepEqual(tab.played, automatic ? [] : [english.id]);
+}
+// Run the actual tab route. Its fallback subscription queue is exempt, while
+// recommendations appended to that queue are still checked against original audio.
+const main = readFileSync(new URL("../web/y/main.js", import.meta.url), "utf8");
+const tabStart = main.indexOf("async (page, m, alive) =>", main.indexOf('name: "shorts"'));
+const route = main.slice(tabStart, main.indexOf(', { name: "shorts" }', tabStart));
+for (const subscriptions of [false, true]) {
+  const queue = {};
+  const tab = runInNewContext("(" + route + ")", {
+    settings, matchesLanguage, REGION: "US",
+    lib: async (path) => ({ items: path === "feed" ? [{ ...french, short: true }, english] : subscriptions ? [] : [titled] }),
+    remember: (items) => (queue.cached = items),
+    P: { shortsQueue: (ids, source) => Object.assign(queue, { ids, source }) },
+    shorts: (_, first, alive, automatic) => feed({ settings, ...queue, first, automatic, blocked: false,
+      next: subscriptions ? [english] : [], pending }),
+  });
+  const result = await tab({}, [], () => true);
+  assert.equal(queue.source, subscriptions ? "subscriptions" : "recommended");
+  assert.deepEqual(Array.from(queue.ids), [subscriptions ? french.id : titled.id]);
+  if (subscriptions) await result.enter(french.id);
+  await result.enter(english.id);
+  assert.deepEqual(result.played, subscriptions ? [french.id] : []);
 }
 console.log("Shorts hidden channels and languages: ok");

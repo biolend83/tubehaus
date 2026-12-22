@@ -1,7 +1,7 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { dialog } from "./core.js";
-import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
+import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, remember, videoMenu, pageCleanup } from "./core.js";
 import { matchesLanguage } from "./recommendation-language.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
@@ -61,20 +61,22 @@ routes.push(
   [/^\/shorts\/?$/, async (page, m, alive) => {
     if (settings.calm || settings.hideShorts) return navigate("/", { replace: true });
     // Shorts tab: recommendations learned on this server -> Shorts from the subscription feed -> popular Shorts
-    let ids = [];
+    let items = [], source = "recommended";
     try {
       const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 10}&region=${REGION}`, { quiet: true });
-      ids = r.items.filter((x) => matchesLanguage(x, settings, { pendingDetails: true })).map((x) => x.id);
+      items = r.items.filter((x) => matchesLanguage(x, settings, { pendingDetails: true }));
     } catch { }
-    if (!ids.length) try {
+    if (!items.length) try {
       const f = await lib("feed", { ttl: 120000 });
-      ids = f.items.filter((x) => x.short && matchesLanguage(x, settings, { pendingDetails: true })).map((x) => x.id);
+      items = f.items.filter((x) => x.short);
+      if (items.length) source = "subscriptions";
     } catch { }
-    if (!ids.length) ids = (await P.popularShorts()).map((x) => x.id);
+    if (!items.length) items = await P.popularShorts({ pendingDetails: true });
     if (!alive()) return;
-    P.shortsQueue(ids, "recommended");
-    // The tab picked the first ID. shorts() updates the URL when the slide becomes active.
-    if (ids.length) return shorts(page, ids[0], alive, true);
+    const ids = remember(items).map((x) => x.id);
+    P.shortsQueue(ids, source);
+    // Keep subscription fallback items exempt. Later recommendations are filtered in shorts().
+    if (ids.length) return shorts(page, ids[0], alive, source === "recommended");
     page.innerHTML = `<div class="empty"><p>${esc($t("Shorts 를 찾지 못했어요"))}</p></div>`;
   }, { name: "shorts" }],
   [/^\/results$/, P.search, { name: "search" }],

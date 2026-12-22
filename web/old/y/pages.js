@@ -242,8 +242,8 @@ function shortsQueue(ids, source, channel2 = "") {
   sessionStorage.setItem("yt.shortsCtx", JSON.stringify(ids));
   sessionStorage.setItem("yt.shortsSource", source);
 }
-async function popularShorts() {
-  const next = recommendationPager(async (page) => norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${page}`, { ttl: 6e5 })), settings, 6);
+async function popularShorts(options) {
+  const next = recommendationPager(async (page) => norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${page}`, { ttl: 6e5 })), settings, 6, options);
   return (await next()).map((v) => ({ ...v, short: true }));
 }
 async function shortsShelf(box, alive) {
