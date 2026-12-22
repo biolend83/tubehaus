@@ -135,6 +135,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     @Volatile private var boostDb = 0f
     private fun boosted(fx: app.tubehaus.ui.SoundFx) = if (boostDb == 0f) fx else fx.copy(gainDb = fx.gainDb + boostDb)
 
+    // Skip silence (#491): ExoPlayer's own, in the audio sink after SoundProcessor (setAudioProcessors keeps it)
+    override val canSkipSilence get() = true
+    override fun setSkipSilence(on: Boolean) { exo.skipSilenceEnabled = on }
+
     // the extra buttons on the video (PlayerExtras.kt): Screenshot (Android 10+, saved with MediaStore) and Volume boost
     override val canScreenshot get() = !tv && Build.VERSION.SDK_INT >= 29
     override val canBoost get() = !tv

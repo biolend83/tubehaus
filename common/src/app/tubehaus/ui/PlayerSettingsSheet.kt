@@ -162,7 +162,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
                 tr("Buffer health") to "${(st.bufferedMs - st.positionMs).coerceAtLeast(0) / 100 / 10.0} s",
                 tr("Speed") to "${st.speed}x",
                 s?.live?.takeIf { it }?.let { tr("LIVE") to (s.hls?.let { "HLS" } ?: "") },
-            ).filter { it.second.isNotEmpty() }
+            ).plus(player.nerdStats().map { (k, x) -> tr(k) to tr(x) }).filter { it.second.isNotEmpty() }
             SelectableInSheet(app) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                     for ((k, x) in lines) Row(Modifier.padding(vertical = 3.dp)) {

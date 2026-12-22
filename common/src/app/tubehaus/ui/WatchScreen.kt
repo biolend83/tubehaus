@@ -412,7 +412,7 @@ internal fun PlayerBox(
 @Composable
 internal fun PlayerNotes(app: AppState) {
     val st by app.player.state.collectAsState()
-    st.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+    st.error?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
     st.soundIssue?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
 }
 

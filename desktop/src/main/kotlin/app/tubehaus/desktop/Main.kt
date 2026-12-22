@@ -569,6 +569,8 @@ private fun startApp() {
             val max = ws.placement == WindowPlacement.Maximized
             val sz = ws.size
             state.store.settings.update { it.copy(winMax = max, winW = if (max || ws.placement == WindowPlacement.Fullscreen) it.winW else sz.width.value.toInt(), winH = if (max || ws.placement == WindowPlacement.Fullscreen) it.winH else sz.height.value.toInt()) }
+            // the music queue stays for the next start (#491); closing the window finds nothing playing then
+            state.playback.close(keep = true)
             val workers = extras.map { it.platform.closeWindow(it.state) } + platform.closeWindow(state)
             state.store.flush()
             // nothing more is written from here: a TubeHaus opened again right away starts as usual, instead of

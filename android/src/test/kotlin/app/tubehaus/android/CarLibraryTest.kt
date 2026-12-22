@@ -1,10 +1,12 @@
 package app.tubehaus.android
 
 import androidx.media3.common.Player
+import app.tubehaus.data.KeptQueue
 import app.tubehaus.data.Meta
 import app.tubehaus.data.PlaylistData
 import app.tubehaus.data.ServerSync
 import app.tubehaus.data.SongMeta
+import app.tubehaus.ui.song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -255,6 +257,23 @@ class CarLibraryTest {
         assertEquals(0, CarPlayer.fromMedia3RepeatMode(99))
     }
 
+    /** Play on an ended player goes on to the next one (#565), but not while the app opens one: a headset's Play with
+     *  nothing loaded resumes the kept queue (#491) on a player still empty, and so ended, and played the song after it */
+    @Test
+    fun playOnAnEndedPlayerGoesOnUnlessOneOpens() {
+        // the kept queue's 4th song of 6 opens (or waits unloaded): Play doesn't skip it
+        assertFalse(CarPlayer.endedWithNext(ended = true, opening = true, music = true, repeat = 0, songAt = 3, songs = 6, hasNext = true))
+        assertFalse(CarPlayer.endedWithNext(ended = true, opening = true, music = false, repeat = 0, songAt = 0, songs = 0, hasNext = true))
+        // a song that ended, the next not opened yet: on to it (#565)
+        assertTrue(CarPlayer.endedWithNext(ended = true, opening = false, music = true, repeat = 0, songAt = 3, songs = 6, hasNext = true))
+        assertTrue(CarPlayer.endedWithNext(ended = true, opening = false, music = true, repeat = 1, songAt = 5, songs = 6, hasNext = false))
+        assertTrue(CarPlayer.endedWithNext(ended = true, opening = false, music = false, repeat = 0, songAt = 0, songs = 0, hasNext = true))
+        // the last song, repeat one, or not ended: the player's own Play
+        assertFalse(CarPlayer.endedWithNext(ended = true, opening = false, music = true, repeat = 0, songAt = 5, songs = 6, hasNext = false))
+        assertFalse(CarPlayer.endedWithNext(ended = true, opening = false, music = true, repeat = 2, songAt = 3, songs = 6, hasNext = true))
+        assertFalse(CarPlayer.endedWithNext(ended = false, opening = false, music = true, repeat = 0, songAt = 3, songs = 6, hasNext = true))
+    }
+
     @Test
     fun selectsResumptionTargetBasedOnLastPlayedMode() {
         val songs = listOf(SongMeta(id = "song1234567", title = "Song", artist = "Artist"))
@@ -275,6 +294,20 @@ class CarLibraryTest {
         assertTrue(fallbackMusic is ResumptionTarget.Songs)
 
         assertEquals(ResumptionTarget.Empty, CarLibrary.selectResumption(lastWasMusic = true, recentSongs = emptyList(), hist = emptyList()))
+    }
+
+    /** the music queue as it was left comes first, at its song and place (#491); after a video, the video */
+    @Test
+    fun resumesTheKeptMusicQueue() {
+        val songs = listOf(SongMeta(id = "song1234567", title = "Song"))
+        val hist = listOf(Meta(id = "vid12345678", title = "Video"))
+        val kept = KeptQueue(listOf(SongMeta(id = "keptA123456"), SongMeta(id = "keptB123456", title = "B")), at = 1, pos = 42)
+
+        val target = CarLibrary.selectResumption(lastWasMusic = true, recentSongs = songs, hist = hist, kept = kept)
+        assertEquals(ResumptionTarget.Kept(SongMeta(id = "keptB123456", title = "B").song(), 42_000L), target)
+
+        assertTrue(CarLibrary.selectResumption(lastWasMusic = false, recentSongs = songs, hist = hist, kept = kept) is ResumptionTarget.Videos)
+        assertTrue(CarLibrary.selectResumption(lastWasMusic = true, recentSongs = songs, hist = hist, kept = KeptQueue()) is ResumptionTarget.Songs)
     }
 
     @Test

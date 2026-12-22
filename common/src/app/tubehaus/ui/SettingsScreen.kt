@@ -690,6 +690,10 @@ private fun SettingsRows(
         r.row("music", tr("Sound only for music") + " audio data") {
             Toggle(tr("Sound only for music"), tr("Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back."), s.musicAudioOnly) { b -> set { it.copy(musicAudioOnly = b) } }
         }
+        // only where the player can (Android, #491): elsewhere the switch would do nothing
+        if (app.platform.player.canSkipSilence) r.row("music", tr("Skip silence") + " silence quiet gaps pause") {
+            Toggle(tr("Skip silence"), tr("Quiet parts of songs are skipped, such as silence at the start or end"), s.skipSilence) { b -> set { it.copy(skipSilence = b) } }
+        }
         r.row("music", tr("Lyrics position") + " lyrics position") {
             val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
             Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }

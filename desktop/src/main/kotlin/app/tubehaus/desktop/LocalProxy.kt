@@ -39,7 +39,14 @@ object LocalProxy {
     private const val FORGET_MS = 6 * 3_600_000L
 
     /** an answer asking again won't change (an expired address, a file that's gone), or one that isn't the bytes asked for */
-    private class Refused(val code: Int, why: String = "HTTP $code") : IOException(why)
+    private open class Refused(val code: Int, why: String = "HTTP $code") : IOException(why)
+
+    /** refused past the start: YouTube cut the stream off (see Play.cut), and a fresh address of the same file is too */
+    private class CutOff : Refused(403, "cut off")
+
+    /** whether a 403 at a byte was a cut-off (YouTube.streamCut), and whether a playback method is picked; a test has its own */
+    @Volatile internal var isCut: (String, Long) -> Boolean = { url, from -> app.tubehaus.engine.YouTube.streamCut(url, from) }
+    @Volatile internal var methodPicked: () -> Boolean = { app.tubehaus.engine.YouTube.force != "" }
 
     /** writing to mpv failed: mpv went away (a seek, another quality, the next video) */
     private class MpvGone(cause: IOException) : IOException(cause)
@@ -84,6 +91,18 @@ object LocalProxy {
 
     fun addRenewer(f: (String, String) -> String?) { renewers += f }
     fun removeRenewer(f: (String, String) -> String?) { renewers -= f }
+
+    /** who is told that YouTube cut off the stream opened at an address: no fresh one helps, the player asks anew (#651) */
+    private val cutOffs = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
+
+    fun addCutOff(f: (String) -> Unit) { cutOffs += f }
+    fun removeCutOff(f: (String) -> Unit) { cutOffs -= f }
+
+    /** tells the players that [source] was cut off: they ask for the video anew, or say why it stops */
+    private fun cutOff(source: Source, e: CutOff): Nothing {
+        cutOffs.forEach { it(source.url) }
+        throw e
+    }
 
     /** a fresh address for [source]'s file, YouTube having refused [dead]: one another request got meanwhile, or a player's */
     private fun renewed(source: Source, dead: String): String? {
@@ -139,8 +158,8 @@ object LocalProxy {
             } catch (e: IOException) { last = e; return@repeat }
             if (r.code == 206 && startOf(r) == from || r.code == 200 && from == 0L) return r
             r.close()
-            // refused past the start: cut off (the player's "Try again" then gets the video the SABR way)
-            if (r.code == 403) app.tubehaus.engine.YouTube.streamCut(url, from)
+            // refused past the start: cut off (the player then gets the video the SABR way)
+            if (r.code == 403 && isCut(url, from)) throw CutOff()
             if (refuses(r.code)) throw Refused(r.code)
             if (r.isSuccessful) throw Refused(r.code, "HTTP ${r.code}, not from byte $from")
             last = IOException("HTTP ${r.code}")
@@ -213,11 +232,16 @@ object LocalProxy {
             var unproven = false
             fun get(a: Long, b: Long): Response {
                 val r = try { checked(fetch(url, a, b, wanted)) } catch (e: Refused) {
+                    // cut off (#651): with no method picked the next ask brings SABR, which has no fresh address of
+                    // this file, so the player is told at once and asks for the video anew. With one picked, a fresh
+                    // address is tried first (after a new public address YouTube refuses part-way too, and the fresh
+                    // one plays on); a cut-off refuses that one in turn
+                    if (e is CutOff && (swapped || !methodPicked())) cutOff(source, e)
                     if (swapped || e.code != 403 && e.code != 410) throw e
-                    url = renewed(source, url) ?: throw e
+                    url = renewed(source, url) ?: if (e is CutOff) cutOff(source, e) else throw e
                     swapped = true; unproven = true
                     if (!wanted()) throw Dropped()
-                    checked(fetch(url, a, b, wanted))
+                    try { checked(fetch(url, a, b, wanted)) } catch (x: CutOff) { cutOff(source, x) }
                 }
                 if (unproven) {
                     unproven = false

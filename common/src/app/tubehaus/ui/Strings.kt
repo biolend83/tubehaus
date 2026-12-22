@@ -51,6 +51,11 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Hardware decoding" to "하드웨어 디코딩",
+    "Dropped frames" to "버린 프레임",
+    "Dropped by the decoder" to "디코더가 버린 프레임",
+    "Frames not drawn" to "그리지 못한 프레임",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "선택한 재생 방식으로는 YouTube가 이 동영상을 중간에 끊었어요. 계속 보려면 재생 방식에서 자동을 고르세요.",
     "Previous goes to the video before" to "이전 버튼으로 앞 동영상",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "동영상 처음 3초 안에 이전을 누르면 바로 전에 보던 동영상을 보던 곳부터 열어요",
     "Resume where I left off" to "보던 곳부터 이어서 보기",
@@ -1197,6 +1202,8 @@ private val KO by lazy { mapOf(
     "{n} channels have a speed of their own" to "채널 {n}개에 따로 정한 속도가 있어요",
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "자동은 이 기기가 가장 잘 푸는 코덱을 골라요. H.264는 호환성이 가장 좋고, VP9와 AV1은 같은 데이터로 더 선명하지만 최신 기기가 필요해요. 그 코덱이 없는 동영상은 다른 코덱으로 재생돼요.",
     "Sound only for music" to "음악은 소리만",
+    "Skip silence" to "무음 건너뛰기",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "시작이나 끝의 무음처럼 곡의 조용한 부분을 건너뛰어요",
     "Lyrics position" to "가사 위치",
     "Lyrics timing" to "가사 타이밍",
     "Default" to "기본",
@@ -1282,6 +1289,11 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Hardware decoding" to "Decodificación por hardware",
+    "Dropped frames" to "Fotogramas perdidos",
+    "Dropped by the decoder" to "Perdidos por el decodificador",
+    "Frames not drawn" to "Fotogramas sin dibujar",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube cortó este vídeo a mitad con el método de reproducción que elegiste. Elige Automático en Método de reproducción para seguir.",
     "Previous goes to the video before" to "Anterior vuelve al vídeo anterior",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "En los primeros 3 segundos de un vídeo, Anterior abre el que veías antes, donde lo dejaste",
     "Resume where I left off" to "Continuar donde lo dejé",
@@ -2287,6 +2299,8 @@ private val ES by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Automático elige lo que este dispositivo decodifica mejor. H.264 es el más compatible; VP9 y AV1 se ven mejor con los mismos datos pero necesitan un dispositivo más nuevo. Un vídeo sin ese códec se reproduce con otro.",
     "Sound only for music" to "Solo sonido para la música",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Las canciones de la pestaña Música cargan solo el sonido, lo que ahorra datos. \"Ver vídeo\" recupera la imagen.",
+    "Skip silence" to "Saltar silencios",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Se saltan las partes en silencio de las canciones, como al principio o al final",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "La letra viene de LRCLIB (lrclib.net), una base de datos gratuita de letras. Al abrir la letra se le envían el título y el artista.",
     "Clear music history" to "Borrar el historial de música",
     "Recently played songs, searches and opened albums" to "Canciones recientes, búsquedas y álbumes abiertos",
@@ -2368,6 +2382,11 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Hardware decoding" to "ハードウェアデコード",
+    "Dropped frames" to "ドロップしたフレーム",
+    "Dropped by the decoder" to "デコーダーでドロップ",
+    "Frames not drawn" to "描画しなかったフレーム",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "選んだ再生方法では、YouTube がこの動画を途中で止めました。続けるには「再生方法」で「自動」を選んでください。",
     "Previous goes to the video before" to "「前へ」で前の動画に戻る",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "動画の最初の3秒以内に「前へ」を押すと、直前に見ていた動画を続きから開きます",
     "Resume where I left off" to "続きから再生",
@@ -3373,6 +3392,8 @@ private val JA by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "自動では、この端末が最も得意なコーデックを選びます。H.264 は最も互換性が高く、VP9 と AV1 は同じデータ量でよりきれいですが新しい端末が必要です。そのコーデックがない動画は別のもので再生します。",
     "Sound only for music" to "音楽は音声のみ",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "音楽タブの曲は音声だけを読み込み、データを節約します。「動画を見る」で映像が戻ります。",
+    "Skip silence" to "無音をスキップ",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "曲の始まりや終わりの無音など、静かな部分を飛ばします",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "歌詞は無料の歌詞データベース LRCLIB（lrclib.net）から取得します。歌詞を開くと曲名とアーティスト名が送信されます。",
     "Clear music history" to "音楽の履歴を消去",
     "Recently played songs, searches and opened albums" to "最近再生した曲、検索、開いたアルバム",
@@ -3454,6 +3475,11 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Hardware decoding" to "Hardware-Dekodierung",
+    "Dropped frames" to "Verworfene Bilder",
+    "Dropped by the decoder" to "Vom Decoder verworfen",
+    "Frames not drawn" to "Nicht gezeichnete Bilder",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube hat dieses Video mit der gewählten Wiedergabemethode mittendrin abgebrochen. Wähle unter Wiedergabemethode Automatisch, um weiterzuschauen.",
     "Previous goes to the video before" to "Zurück öffnet das vorige Video",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "In den ersten 3 Sekunden eines Videos öffnet Zurück das Video davor, dort wo du warst",
     "Resume where I left off" to "Dort weiterschauen, wo ich war",
@@ -4459,6 +4485,8 @@ private val DE by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Automatisch wählt, was dieses Gerät am besten dekodiert. H.264 ist am kompatibelsten, VP9 und AV1 sehen bei gleicher Datenmenge besser aus, brauchen aber ein neueres Gerät. Ein Video ohne den Codec läuft mit einem anderen.",
     "Sound only for music" to "Bei Musik nur Ton",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Songs aus dem Musik-Tab laden nur den Ton, das spart Daten. „Video ansehen“ bringt das Bild zurück.",
+    "Skip silence" to "Stille überspringen",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Stille Stellen in Songs werden übersprungen, etwa am Anfang oder Ende",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "Songtexte kommen von LRCLIB (lrclib.net), einer freien Songtext-Datenbank. Beim Öffnen werden Titel und Künstler dorthin gesendet.",
     "Clear music history" to "Musikverlauf löschen",
     "Recently played songs, searches and opened albums" to "Zuletzt gespielte Songs, Suchen und geöffnete Alben",
@@ -4540,6 +4568,11 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Hardware decoding" to "硬件解码",
+    "Dropped frames" to "丢弃的帧",
+    "Dropped by the decoder" to "解码器丢弃的帧",
+    "Frames not drawn" to "未绘制的帧",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "使用你选择的播放方式时，YouTube 中途停止了这个视频。在“播放方式”中选择“自动”即可继续。",
     "Previous goes to the video before" to "“上一个”返回之前的视频",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在视频开头 3 秒内按“上一个”，会从上次停下的位置打开之前看的视频",
     "Resume where I left off" to "从上次停下的位置继续",
@@ -5545,6 +5578,8 @@ private val ZH by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "自动会选择此设备解码最好的格式。H.264 兼容性最好，VP9 和 AV1 在相同流量下画质更好，但需要较新的设备。没有该编码的视频会用其他编码播放。",
     "Sound only for music" to "音乐仅播放声音",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "音乐标签中的歌曲只加载声音，以节省流量。“观看视频”可恢复画面。",
+    "Skip silence" to "跳过静音",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "跳过歌曲中的静音部分，例如开头或结尾的静音",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "歌词来自免费的歌词数据库 LRCLIB (lrclib.net)。打开歌词时会向其发送歌名和艺人。",
     "Clear music history" to "清除音乐记录",
     "Recently played songs, searches and opened albums" to "最近播放的歌曲、搜索和打开过的专辑",
@@ -5626,6 +5661,11 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Hardware decoding" to "Decodificação por hardware",
+    "Dropped frames" to "Quadros descartados",
+    "Dropped by the decoder" to "Descartados pelo decodificador",
+    "Frames not drawn" to "Quadros não desenhados",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "O YouTube interrompeu este vídeo no meio com o método de reprodução que você escolheu. Escolha Auto em Método de reprodução para continuar.",
     "Previous goes to the video before" to "Anterior volta ao vídeo anterior",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nos primeiros 3 segundos de um vídeo, Anterior abre o que você via antes, de onde parou",
     "Resume where I left off" to "Continuar de onde parei",
@@ -6631,6 +6671,8 @@ private val PT by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Automático escolhe o que este aparelho decodifica melhor. H.264 é o mais compatível; VP9 e AV1 ficam melhores com os mesmos dados, mas exigem um aparelho mais novo. Um vídeo sem o codec toca em outro.",
     "Sound only for music" to "Só o som para música",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Músicas da aba Música carregam só o som, o que economiza dados. \"Ver vídeo\" traz a imagem de volta.",
+    "Skip silence" to "Pular silêncio",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "As partes em silêncio das músicas são puladas, como no início ou no fim",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "As letras vêm do LRCLIB (lrclib.net), um banco de letras gratuito. O título e o artista são enviados a ele quando você abre a letra.",
     "Clear music history" to "Limpar histórico de música",
     "Recently played songs, searches and opened albums" to "Músicas recentes, pesquisas e álbuns abertos",
@@ -6712,6 +6754,11 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Hardware decoding" to "Décodage matériel",
+    "Dropped frames" to "Images perdues",
+    "Dropped by the decoder" to "Perdues par le décodeur",
+    "Frames not drawn" to "Images non dessinées",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube a interrompu cette vidéo en cours de route avec la méthode de lecture choisie. Choisissez Auto dans Méthode de lecture pour continuer.",
     "Previous goes to the video before" to "Précédent revient à la vidéo d'avant",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dans les 3 premières secondes d'une vidéo, Précédent rouvre celle d'avant, là où vous l'aviez laissée",
     "Resume where I left off" to "Reprendre là où la lecture s'est arrêtée",
@@ -7717,6 +7764,8 @@ private val FR by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Automatique choisit ce que cet appareil décode le mieux. H.264 est le plus compatible ; VP9 et AV1 sont plus beaux pour les mêmes données mais demandent un appareil récent. Une vidéo sans ce codec est lue dans un autre.",
     "Sound only for music" to "Son uniquement pour la musique",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Les titres de l'onglet Musique ne chargent que le son, ce qui économise les données. « Voir la vidéo » rétablit l'image.",
+    "Skip silence" to "Sauter les silences",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Les passages silencieux des morceaux sont sautés, par exemple au début ou à la fin",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "Les paroles viennent de LRCLIB (lrclib.net), une base gratuite de paroles. Le titre et l'artiste lui sont envoyés quand vous ouvrez les paroles.",
     "Clear music history" to "Effacer l'historique musical",
     "Recently played songs, searches and opened albums" to "Titres récents, recherches et albums ouverts",
@@ -7798,6 +7847,11 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Hardware decoding" to "Аппаратное декодирование",
+    "Dropped frames" to "Пропущенные кадры",
+    "Dropped by the decoder" to "Пропущено декодером",
+    "Frames not drawn" to "Неотрисованные кадры",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube прервал это видео на середине при выбранном способе воспроизведения. Чтобы продолжить, выберите «Авто» в пункте «Способ воспроизведения».",
     "Previous goes to the video before" to "«Назад» открывает предыдущее видео",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "В первые 3 секунды видео «Назад» открывает то, что вы смотрели до него, с того же места",
     "Resume where I left off" to "Продолжать с того же места",
@@ -8803,6 +8857,8 @@ private val RU by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Автоматически выбирается то, что устройство декодирует лучше всего. H.264 самый совместимый, VP9 и AV1 выглядят лучше при том же трафике, но нужны новые устройства. Видео без этого кодека воспроизводится в другом.",
     "Sound only for music" to "Для музыки только звук",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Песни из вкладки «Музыка» загружают только звук — это экономит трафик. «Смотреть видео» возвращает картинку.",
+    "Skip silence" to "Пропускать тишину",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Тихие места в песнях пропускаются, например тишина в начале или в конце",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "Тексты берутся из LRCLIB (lrclib.net), бесплатной базы текстов песен. Когда вы открываете текст, туда отправляются название и исполнитель.",
     "Clear music history" to "Очистить историю музыки",
     "Recently played songs, searches and opened albums" to "Недавние песни, поиски и открытые альбомы",
@@ -8884,6 +8940,11 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Hardware decoding" to "हार्डवेयर डिकोडिंग",
+    "Dropped frames" to "छोड़े गए फ़्रेम",
+    "Dropped by the decoder" to "डिकोडर ने छोड़े",
+    "Frames not drawn" to "न बनाए गए फ़्रेम",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "आपके चुने प्लेबैक के तरीके से YouTube ने यह वीडियो बीच में रोक दिया. आगे देखने के लिए प्लेबैक का तरीका में अपने-आप चुनें.",
     "Previous goes to the video before" to "पिछला बटन पिछले वीडियो पर ले जाए",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "वीडियो के पहले 3 सेकंड में पिछला दबाने पर पहले देखा गया वीडियो वहीं से खुलता है जहाँ छोड़ा था",
     "Resume where I left off" to "जहाँ छोड़ा था वहीं से चलाएँ",
@@ -9889,6 +9950,8 @@ private val HI by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "स्वचालित वह चुनता है जिसे यह डिवाइस सबसे अच्छी तरह डिकोड करता है। H.264 सबसे संगत है, VP9 और AV1 उतने ही डेटा में बेहतर दिखते हैं पर नया डिवाइस चाहिए। जिस वीडियो में वह कोडेक न हो, वह दूसरे में चलता है।",
     "Sound only for music" to "संगीत के लिए सिर्फ़ आवाज़",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "म्यूज़िक टैब के गाने सिर्फ़ आवाज़ लोड करते हैं, जिससे डेटा बचता है। \"वीडियो देखें\" से तस्वीर वापस आती है।",
+    "Skip silence" to "खामोशी छोड़ें",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "गानों के शांत हिस्से छोड़ दिए जाते हैं, जैसे शुरुआत या अंत की खामोशी",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "बोल LRCLIB (lrclib.net) से आते हैं, जो बोलों का मुफ़्त डेटाबेस है। बोल खोलने पर गाने का नाम और कलाकार वहां भेजे जाते हैं।",
     "Clear music history" to "संगीत इतिहास मिटाएं",
     "Recently played songs, searches and opened albums" to "हाल के गाने, खोजें और खोले गए एल्बम",
@@ -9970,6 +10033,11 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Hardware decoding" to "Dekode perangkat keras",
+    "Dropped frames" to "Bingkai terlewat",
+    "Dropped by the decoder" to "Dilewati dekoder",
+    "Frames not drawn" to "Bingkai tidak digambar",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube menghentikan video ini di tengah jalan dengan metode pemutaran yang Anda pilih. Pilih Otomatis di Metode pemutaran untuk melanjutkan.",
     "Previous goes to the video before" to "Sebelumnya kembali ke video sebelumnya",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dalam 3 detik pertama video, Sebelumnya membuka video yang ditonton sebelumnya, dari posisi terakhir",
     "Resume where I left off" to "Lanjutkan dari posisi terakhir",
@@ -10975,6 +11043,8 @@ private val ID by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Otomatis memilih yang paling baik didekode perangkat ini. H.264 paling kompatibel; VP9 dan AV1 lebih bagus dengan data yang sama tapi butuh perangkat lebih baru. Video tanpa codec itu diputar dengan codec lain.",
     "Sound only for music" to "Hanya suara untuk musik",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Lagu dari tab Musik hanya memuat suaranya, jadi hemat data. \"Tonton video\" mengembalikan gambarnya.",
+    "Skip silence" to "Lewati hening",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Bagian lagu yang hening dilewati, misalnya di awal atau akhir",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "Lirik berasal dari LRCLIB (lrclib.net), basis data lirik gratis. Judul dan artis lagu dikirim ke sana saat Anda membuka lirik.",
     "Clear music history" to "Hapus riwayat musik",
     "Recently played songs, searches and opened albums" to "Lagu terbaru, pencarian, dan album yang dibuka",
@@ -11056,6 +11126,11 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Hardware decoding" to "Donanımla kod çözme",
+    "Dropped frames" to "Atlanan kareler",
+    "Dropped by the decoder" to "Kod çözücünün attığı",
+    "Frames not drawn" to "Çizilmeyen kareler",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube, seçtiğiniz oynatma yöntemiyle bu videoyu yarıda kesti. Devam etmek için Oynatma yöntemi'nde Otomatik'i seçin.",
     "Previous goes to the video before" to "Önceki, bir önceki videoya döner",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Videonun ilk 3 saniyesinde Önceki, daha önce izlediğiniz videoyu kaldığınız yerden açar",
     "Resume where I left off" to "Kaldığım yerden devam et",
@@ -12037,6 +12112,8 @@ private val TR by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Otomatik, bu cihazın en iyi çözdüğünü seçer. H.264 en uyumlusudur; VP9 ve AV1 aynı veriyle daha iyi görünür ama daha yeni cihaz ister. O codec'i olmayan video başka biriyle oynatılır.",
     "Sound only for music" to "Müzikte yalnızca ses",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Müzik sekmesindeki şarkılar yalnızca sesi yükler, bu da veri tasarrufu sağlar. \"Videoyu izle\" görüntüyü geri getirir.",
+    "Skip silence" to "Sessizliği atla",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Şarkıların sessiz kısımları atlanır, örneğin baştaki veya sondaki sessizlik",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "Şarkı sözleri ücretsiz bir söz veritabanı olan LRCLIB'den (lrclib.net) gelir. Sözleri açtığınızda şarkı adı ve sanatçı oraya gönderilir.",
     "Clear music history" to "Müzik geçmişini temizle",
     "Recently played songs, searches and opened albums" to "Son şarkılar, aramalar ve açılan albümler",
@@ -12274,6 +12351,11 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Hardware decoding" to "হার্ডওয়্যার ডিকোডিং",
+    "Dropped frames" to "বাদ পড়া ফ্রেম",
+    "Dropped by the decoder" to "ডিকোডার বাদ দিয়েছে",
+    "Frames not drawn" to "না-আঁকা ফ্রেম",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "আপনার বেছে নেওয়া প্লেব্যাকের পদ্ধতিতে YouTube এই ভিডিওটি মাঝপথে থামিয়ে দিয়েছে। চালিয়ে যেতে প্লেব্যাকের পদ্ধতি থেকে অটো বেছে নিন।",
     "Previous goes to the video before" to "আগের বোতাম আগের ভিডিওতে যায়",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "ভিডিওর প্রথম ৩ সেকেন্ডে আগের চাপলে আগে দেখা ভিডিওটি যেখানে থেমেছিলেন সেখান থেকে খোলে",
     "Resume where I left off" to "যেখানে থেমেছিলাম সেখান থেকে চালান",
@@ -13279,6 +13361,8 @@ private val BN by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "স্বয়ংক্রিয় সেটাই বাছে যা এই ডিভাইস সবচেয়ে ভালো ডিকোড করে। H.264 সবচেয়ে সামঞ্জস্যপূর্ণ; VP9 ও AV1 একই ডেটায় ভালো দেখায় কিন্তু নতুন ডিভাইস লাগে। যে ভিডিওতে কোডেকটি নেই সেটি অন্যটিতে চলে।",
     "Sound only for music" to "সংগীতে শুধু শব্দ",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "মিউজিক ট্যাবের গান শুধু শব্দ লোড করে, তাতে ডেটা বাঁচে। \"ভিডিও দেখুন\" ছবি ফিরিয়ে আনে।",
+    "Skip silence" to "নীরবতা বাদ দিন",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "গানের নীরব অংশ বাদ দেওয়া হয়, যেমন শুরু বা শেষের নীরবতা",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "লিরিক্স আসে LRCLIB (lrclib.net) থেকে, যা বিনামূল্যের লিরিক্স ডেটাবেস। লিরিক্স খুললে গানের নাম ও শিল্পী সেখানে পাঠানো হয়।",
     "Clear music history" to "সংগীতের ইতিহাস মুছুন",
     "Recently played songs, searches and opened albums" to "সাম্প্রতিক গান, খোঁজ ও খোলা অ্যালবাম",
@@ -13359,6 +13443,11 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Hardware decoding" to "Апаратне декодування",
+    "Dropped frames" to "Пропущені кадри",
+    "Dropped by the decoder" to "Пропущено декодером",
+    "Frames not drawn" to "Невідмальовані кадри",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube перервав це відео посередині з вибраним способом відтворення. Щоб продовжити, виберіть «Авто» в пункті «Спосіб відтворення».",
     "Previous goes to the video before" to "«Назад» відкриває попереднє відео",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "У перші 3 секунди відео «Назад» відкриває те, що ви дивилися перед ним, з того ж місця",
     "Resume where I left off" to "Продовжувати з того ж місця",
@@ -14301,6 +14390,8 @@ private val UK by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "«Автоматично» вибирає те, що цей пристрій декодує найкраще. H.264 — найсумісніший, VP9 і AV1 дають кращу картинку за того самого обсягу даних, але потребують новішого пристрою. Відео без цього кодека відтворюється в іншому.",
     "Sound only for music" to "Лише звук для музики",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Пісні з вкладки «Музика» завантажують лише звук, що заощаджує трафік. «Переглянути відео» повертає зображення.",
+    "Skip silence" to "Пропускати тишу",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Тихі місця в піснях пропускаються, наприклад тиша на початку чи в кінці",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "Тексти пісень беруться з LRCLIB (lrclib.net) — безкоштовної бази текстів пісень. Коли ви відкриваєте текст, туди надсилаються назва пісні й виконавець.",
     "Clear music history" to "Очистити історію музики",
     "Recently played songs, searches and opened albums" to "Нещодавно відтворені пісні, пошукові запити й відкриті альбоми",
@@ -14540,6 +14631,11 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Hardware decoding" to "Giải mã phần cứng",
+    "Dropped frames" to "Khung hình bị bỏ",
+    "Dropped by the decoder" to "Bộ giải mã bỏ",
+    "Frames not drawn" to "Khung hình không vẽ",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube đã dừng video này giữa chừng với phương thức phát bạn chọn. Hãy chọn Tự động trong Phương thức phát để xem tiếp.",
     "Previous goes to the video before" to "Nút Trước quay lại video trước",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Trong 3 giây đầu của video, Trước mở video bạn xem trước đó, tại chỗ đã dừng",
     "Resume where I left off" to "Tiếp tục từ chỗ đã dừng",
@@ -15520,6 +15616,8 @@ private val VI by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Tự động chọn codec thiết bị này giải mã tốt nhất. H.264 tương thích nhất, VP9 và AV1 đẹp hơn với cùng dữ liệu nhưng cần thiết bị mới hơn. Video không có codec đó sẽ phát bằng codec khác.",
     "Sound only for music" to "Chỉ âm thanh cho nhạc",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "Bài hát từ tab Nhạc chỉ tải âm thanh của chúng, giúp tiết kiệm dữ liệu. \"Xem video\" mang hình ảnh trở lại.",
+    "Skip silence" to "Bỏ qua khoảng lặng",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Bỏ qua những đoạn im lặng trong bài hát, như ở đầu hoặc cuối bài",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "Lời bài hát đến từ LRCLIB (lrclib.net), một cơ sở dữ liệu lời bài hát miễn phí. Tiêu đề và nghệ sĩ của bài hát được gửi tới đó khi bạn mở lời bài hát.",
     "Clear music history" to "Xóa lịch sử nhạc",
     "Recently played songs, searches and opened albums" to "Bài hát đã phát gần đây, tìm kiếm và album đã mở",
@@ -15753,6 +15851,11 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Hardware decoding" to "Dekodowanie sprzętowe",
+    "Dropped frames" to "Pominięte klatki",
+    "Dropped by the decoder" to "Pominięte przez dekoder",
+    "Frames not drawn" to "Nienarysowane klatki",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube przerwał ten film w połowie przy wybranej metodzie odtwarzania. Aby oglądać dalej, wybierz Auto w Metodzie odtwarzania.",
     "Previous goes to the video before" to "Wstecz otwiera poprzedni film",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "W pierwszych 3 sekundach filmu Wstecz otwiera ten oglądany wcześniej, w miejscu, gdzie skończyłeś",
     "Resume where I left off" to "Wznawiaj od miejsca zatrzymania",
@@ -16900,6 +17003,8 @@ private val PL by lazy { mapOf(
     "{n} channels have a speed of their own" to "Kanały z własną prędkością: {n}",
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "Automatycznie wybiera to, co urządzenie dekoduje najlepiej. H.264 jest najbardziej zgodny, VP9 i AV1 dają lepszy obraz przy tej samej ilości danych, ale wymagają nowszego urządzenia. Film bez danego kodeka odtworzy się w innym.",
     "Sound only for music" to "Sam dźwięk dla muzyki",
+    "Skip silence" to "Pomijaj ciszę",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Ciche fragmenty utworów są pomijane, np. cisza na początku lub na końcu",
     "Lyrics position" to "Położenie tekstu",
     "Lyrics timing" to "Synchronizacja tekstu",
     "Default" to "Domyślne",
@@ -16989,6 +17094,11 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Hardware decoding" to "فك الترميز بالعتاد",
+    "Dropped frames" to "الإطارات المُسقطة",
+    "Dropped by the decoder" to "أسقطها مفكك الترميز",
+    "Frames not drawn" to "إطارات لم تُرسم",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "أوقف YouTube هذا الفيديو في منتصفه مع طريقة التشغيل التي اخترتها. للمتابعة، اختر تلقائي في طريقة التشغيل.",
     "Previous goes to the video before" to "السابق يعود إلى الفيديو السابق",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "في أول 3 ثوانٍ من الفيديو، يفتح زر السابق الفيديو الذي شاهدته قبله من حيث توقفت",
     "Resume where I left off" to "المتابعة من حيث توقفت",
@@ -18102,6 +18212,8 @@ private val AR by lazy { mapOf(
     "{n} channels have a speed of their own" to "{n} قناة لها سرعة خاصة",
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "يختار «تلقائي» ما يفك هذا الجهاز ترميزه بأفضل شكل. H.264 هو الأكثر توافقًا، وVP9 وAV1 أفضل مظهرًا بالبيانات نفسها لكنهما يحتاجان جهازًا أحدث. الفيديو الذي لا يتوفر بهذا الترميز يُشغَّل بترميز آخر.",
     "Sound only for music" to "صوت فقط للموسيقى",
+    "Skip silence" to "تخطي الصمت",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "تُتخطّى الأجزاء الصامتة من الأغاني، مثل الصمت في البداية أو النهاية",
     "Lyrics position" to "موضع الكلمات",
     "Lyrics timing" to "توقيت الكلمات",
     "Default" to "افتراضي",
@@ -18184,6 +18296,11 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Hardware decoding" to "硬體解碼",
+    "Dropped frames" to "丟棄的影格",
+    "Dropped by the decoder" to "解碼器丟棄的影格",
+    "Frames not drawn" to "未繪製的影格",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "使用你選擇的播放方式時，YouTube 中途停止了這部影片。在「播放方式」中選擇「自動」即可繼續。",
     "Previous goes to the video before" to "「上一個」返回之前的影片",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在影片開頭 3 秒內按「上一個」，會從上次停下的位置開啟之前看的影片",
     "Resume where I left off" to "從上次停下的位置繼續",
@@ -19189,6 +19306,8 @@ private val ZH_TW by lazy { mapOf(
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "自動會選擇此裝置解碼最好的格式。H.264 相容性最好，VP9 和 AV1 在相同流量下畫質更好，但需要較新的裝置。沒有該編碼的影片會用其他編碼播放。",
     "Sound only for music" to "音樂僅播放聲音",
     "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back." to "音樂標籤中的歌曲只載入聲音，以節省流量。“觀看影片”可恢復畫面。",
+    "Skip silence" to "略過靜音",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "略過歌曲中的靜音部分，例如開頭或結尾的靜音",
     "Lyrics come from LRCLIB (lrclib.net), a free database of lyrics. The song's title and artist are sent to it when you open the lyrics." to "歌詞來自免費的歌詞資料庫 LRCLIB (lrclib.net)。開啟歌詞時會向其傳送歌名和藝人。",
     "Clear music history" to "清除音樂記錄",
     "Recently played songs, searches and opened albums" to "最近播放的歌曲、搜尋和開啟過的專輯",
@@ -19269,6 +19388,11 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Hardware decoding" to "Decodifica hardware",
+    "Dropped frames" to "Fotogrammi persi",
+    "Dropped by the decoder" to "Persi dal decoder",
+    "Frames not drawn" to "Fotogrammi non disegnati",
+    "YouTube stopped this video partway with the playback method you picked. Choose Auto under Playback method to go on." to "YouTube ha interrotto questo video a metà con il metodo di riproduzione scelto. Per continuare, scegli Auto in Metodo di riproduzione.",
     "Previous goes to the video before" to "Precedente torna al video prima",
     "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nei primi 3 secondi di un video, Precedente apre quello visto prima, da dove l'avevi lasciato",
     "Resume where I left off" to "Riprendi da dove avevo lasciato",
@@ -20396,6 +20520,8 @@ private val IT by lazy { mapOf(
     "{n} channels have a speed of their own" to "Canali con velocità personalizzata: {n}",
     "Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another." to "In modalità automatica il dispositivo sceglie il codec che decodifica meglio. H.264 è il più compatibile. A parità di dati, VP9 e AV1 offrono una qualità migliore ma richiedono un dispositivo più recente. Se il codec scelto non è disponibile per un video, ne viene usato un altro.",
     "Sound only for music" to "Solo audio per la musica",
+    "Skip silence" to "Salta i silenzi",
+    "Quiet parts of songs are skipped, such as silence at the start or end" to "Le parti silenziose dei brani vengono saltate, come all'inizio o alla fine",
     "Lyrics position" to "Posizione del testo",
     "Lyrics timing" to "Sincronizzazione del testo",
     "Default" to "Predefinita",

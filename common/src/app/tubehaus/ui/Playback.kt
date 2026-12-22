@@ -21,6 +21,7 @@ import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
 import app.tubehaus.rec.Learn
+import app.tubehaus.data.KeptQueue
 import app.tubehaus.data.SongMeta
 import app.tubehaus.data.Settings
 import app.tubehaus.engine.Music
@@ -127,6 +128,7 @@ class Playback(private val app: AppState) {
             if (repeatState != clamped) {
                 repeatState = clamped
                 emitControls()
+                keepQueue()
             }
         }
 
@@ -142,6 +144,8 @@ class Playback(private val app: AppState) {
     /** with [withVideo]: the song's own music video, when YouTube Music pairs one with it */
     private var mvStream: Stream? = null
     private var mvJob: kotlinx.coroutines.Job? = null
+    /** the music video YouTube Music pairs with a song (the tests give their own) */
+    internal var musicVideoOf: suspend (String) -> String? = { MusicVideo.videoOf(it) }
     /** a video's sound alone (the player's menu: Audio only): only the sound is loaded, for listening with the screen off or to save data */
     var soundOnly by mutableStateOf(false)
         private set
@@ -307,6 +311,16 @@ class Playback(private val app: AppState) {
     private var endHandled = false
     private var watchedLocked = false
     private var unwatchedAtSec: Long? = null
+    // a song the kept queue brought back (#491): shown, but nothing loaded (nor asked of YouTube) until Play
+    private var restoredIdle = false
+    // where the song opened last was to start (s): Play loads it from there when it waits unloaded or couldn't load
+    // (state: Now playing shows it while the song waits)
+    private var startedAt by mutableStateOf<Long?>(null)
+    // Clear history's count when the music queue was made: one made before isn't kept again (#491)
+    private var keptSince = 0
+    // the song was playing (or buffering after playing): when it stops, its place is kept (#491). Each load starts
+    // it over, so a pause after a load (casting stopped, another way to play) isn't taken for a stop
+    private var wasPlaying = false
     private val player get() = app.player
     private val store get() = app.store
 
@@ -325,7 +339,7 @@ class Playback(private val app: AppState) {
 
     init {
         app.scope.launch {
-            store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
+            store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound, it.skipSilence) }
                 .distinctUntilChanged().drop(1).collect { soundChanged() }
         }
         // follow the player: save the resume point every few seconds, react to the end
@@ -333,6 +347,13 @@ class Playback(private val app: AppState) {
             var lastSave = 0L
             player.state.collectLatest { s ->
                 val v = video ?: return@collectLatest
+                // the music queue's place is kept when it stops playing, not every few seconds (#491), also while
+                // the song's music video plays in its place ("Watch video")
+                // (a song loaded paused reports no place until the player has opened it: that isn't a stop)
+                if (music && songsOwn(s.videoId)) {
+                    if (wasPlaying && !s.playing && !s.buffering && !s.ended) keepQueue()
+                    wasPlaying = s.playing || (wasPlaying && s.buffering)
+                }
                 if (s.videoId != v.id) return@collectLatest
                 if (s.positionMs > watchedMs) watchedMs = s.positionMs
                 if (!prefetched && s.durationMs > 0 && s.positionMs > s.durationMs - 20_000 && !store.settings.value.calm) {
@@ -371,7 +392,8 @@ class Playback(private val app: AppState) {
         openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList(), autoplay: Boolean = true) {
+    /** [load] false: shown only, nothing asked of YouTube nor put in the player until Play (a song the kept queue brought back) */
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList(), autoplay: Boolean = true, load: Boolean = true) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         // the one playing is remembered for Previous (#544): not on the way back, not songs, not the same video again
@@ -381,7 +403,7 @@ class Playback(private val app: AppState) {
             while (earlier.size > 30) earlier.removeFirst()
         }
         finishCurrent()
-        if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false; queueMade++ }
+        if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false; queueMade++; dropQueue() }
         store.setLastWasMusic(asSong)
         emitControls()
         withVideo = false
@@ -417,9 +439,12 @@ class Playback(private val app: AppState) {
         endHandled = false
         watchedLocked = false
         unwatchedAtSec = null
+        restoredIdle = false
+        startedAt = startSec
         loop = false
         segments = emptyList(); skippable = null; justSkipped = null; skipped.clear(); lastSponsorPos = -1L
         job?.cancel()
+        if (!load) { loading = false; restoredIdle = true; return }
         job = app.scope.launch {
             if (store.settings.value.sponsor) launch {
                 val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
@@ -570,6 +595,7 @@ class Playback(private val app: AppState) {
     }
 
     private fun start(s: Stream, startSec: Long?, autoplay: Boolean = true) {
+        wasPlaying = false
         val set = store.settings.value
         val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
         val choice = captionChoice(s)
@@ -598,10 +624,16 @@ class Playback(private val app: AppState) {
             ),
         )
         player.setSound(soundFor(set, s, music))
+        // each load, so a video after a song plays whole: its quiet parts are part of it (#491)
+        player.setSkipSilence(music && set.skipSilence)
     }
 
     /** the sound settings changed: the video playing now hears them at once */
-    fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
+    fun soundChanged() {
+        val set = store.settings.value
+        player.setSound(soundFor(set, stream, music))
+        player.setSkipSilence(music && set.skipSilence)
+    }
 
     // YouTube names Traditional Chinese captions and their translation zh-Hant (#360)
     private fun lang() = store.settings.value.lang.ifEmpty { "en" }.let { if (it == "zh-TW") "zh-Hant" else it }
@@ -628,11 +660,15 @@ class Playback(private val app: AppState) {
         YouTube.force = method
         Streams.clear()
         val v = video ?: return
+        // a song brought back waits unloaded: it plays the new way when Play loads it
+        if (restoredIdle) return
         // the player's place only when it is this video's: one that failed to load leaves the last video's in the
         // player, and it starts where it was left instead (#563). Paused stays paused: Settings → Quality can
         // change the method while the video waits in the mini player
-        val st = player.state.value.takeIf { it.videoId == v.id }
-        val at = st?.let { it.positionMs / 1000 }
+        // (a song's music video with "Watch video" is the song's place too)
+        val st = player.state.value.takeIf { it.videoId == v.id || (music && songsOwn(it.videoId)) }
+        // a song that couldn't load (#491: one brought back, after Play) keeps the place it was to start from
+        val at = st?.let { it.positionMs / 1000 } ?: startedAt.takeIf { music && stream == null }
         val go = st == null || st.playing || st.buffering
         // a song stays a song, with its list or radio
         if (music && songs.getOrNull(songAt)?.id == v.id) playSongAt(songAt, at, autoplay = go)
@@ -697,12 +733,16 @@ class Playback(private val app: AppState) {
         if (watchedMs >= 60_000) app.starNote()
     }
 
-    /** close the video entirely */
-    fun close() {
+    /** close the video entirely; [keep]: the music queue stays for the next start (the app quits, another person
+     *  comes), else stopping the music ends it (#491) */
+    fun close(keep: Boolean = false) {
+        if (keep) keepQueue() else if (music) dropQueue()
         cancelUpNext()
         finishCurrent()
         job?.cancel()
         player.stop()
+        // a Short loads straight on the player: it plays whole (#491)
+        player.setSkipSilence(false)
         video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
@@ -764,7 +804,7 @@ class Playback(private val app: AppState) {
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
-        music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled; queueMade++
+        music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled; queueMade++; keptSince = store.historyCleared
         emitControls()
         playSongAt(i, startSec)
         // a single song: its radio follows it
@@ -781,8 +821,87 @@ class Playback(private val app: AppState) {
         emitControls()
         store.rememberSong(s.meta())
         openVideo(s.video(), emptyList(), startSec, asSong = true, autoplay = autoplay)
+        keepQueue()
         if (radio && songs.size - i <= 3) moreRadio()
     }
+
+    /**
+     * The music queue as it was left (#491): its songs, the one playing at its place, shuffle and repeat. At the start of
+     * the app the mini player and Now playing show it, and nothing more happens until Play: nothing is asked of YouTube,
+     * nothing buffered, nothing learned (each start, also on mobile data). [autoplay]: it plays now (the car's or a
+     * headset's Play). A saved song plays from its file, as always. False when there is none
+     */
+    fun resumeQueue(autoplay: Boolean = false): Boolean {
+        if (app.extra) return false
+        // shown only where the music shows: simple mode keeps it out of the way, the TV has no mini player; while
+        // history is off it stays as it was, for when it is on again
+        if (!autoplay && (app.platform.tv || store.settings.value.simple || store.noHistory)) return false
+        val k = store.music.value.queue ?: return false
+        val l = k.songs.map { it.song() }
+        if (l.isEmpty()) return false
+        val i = k.at.coerceIn(l.indices)
+        music = true; songs = l; songAt = i; radio = k.radio; shuffle = k.shuffle; repeatState = k.repeat.coerceIn(0, 2); queueMade++
+        keptSince = store.historyCleared
+        // (a radio kept near its end fetches more once it plays, as it does while playing)
+        if (autoplay) { playSongAt(i, k.pos); return true }
+        emitControls()
+        openVideo(l[i].video(), emptyList(), k.pos, asSong = true, load = false)
+        return true
+    }
+
+    /**
+     * Play with nothing of this song in the player: one brought back (above) loads now, from its place; one that couldn't
+     * load (no internet at the start, a bot check) is tried again, instead of Play doing nothing. True when it did
+     */
+    fun playUnloaded(): Boolean {
+        if (!unloaded()) return false
+        playSongAt(songAt, startedAt)
+        return true
+    }
+
+    /** the song shown has nothing in the player yet: it loads, waits for Play, or couldn't load (#491) */
+    private fun notInPlayer(): Boolean {
+        val s = song ?: return false
+        return stream == null && player.state.value.videoId != s.id
+    }
+
+    /** the song shown has nothing in the player: brought back and waiting for Play, or it couldn't load (#491) */
+    private fun unloaded(): Boolean = !loading && notInPlayer()
+
+    /** what is shown isn't in the player yet: it loads, or a song waits unloaded for Play (#491) */
+    fun opening(): Boolean = loading || unloaded()
+
+    /** a song not in the player yet (#491: waiting for Play, loading, or it couldn't load): where it starts when it
+     *  plays (ms), for Now playing's time and seek bar, which would show the empty player's 0:00 (or the song before's
+     *  place) until it is in; null else */
+    fun waitingAtMs(): Long? = if (notInPlayer()) (startedAt ?: 0) * 1000 else null
+
+    /** a song waits for Play after it couldn't load (no internet, a bot check): why, for Now playing and the mini player */
+    fun songFailed(): String? = error?.takeIf { unloaded() }
+
+    /** [id] (the player's) is the song playing: itself, or its music video with "Watch video" */
+    private fun songsOwn(id: String?): Boolean = id != null && (id == song?.id || (withVideo && id == mvStream?.id))
+
+    /**
+     * The music queue kept for the next start, as it is now (nothing while no music plays): when it changes, and its place
+     * when the music pauses or stops and when the app goes away. The first window's only; a long radio keeps the songs
+     * around the one playing. A queue playing when the history was cleared isn't kept again (a new one is)
+     */
+    fun keepQueue() {
+        if (app.extra || keptSince != store.historyCleared) return
+        val s = song ?: return
+        val st = player.state.value
+        // before the song has loaded the player still has the one before: the place kept for this one stays
+        // one played to its end (or nearly) comes back from its start, as a video does (leftAt)
+        // (with "Watch video" its music video's place, which follows the song's)
+        val pos = if (songsOwn(st.videoId)) { if (st.ended || (st.durationMs > 0 && st.positionMs > st.durationMs - 15_000)) 0 else st.positionMs / 1000 }
+            else startedAt ?: store.music.value.queue?.takeIf { it.songs.getOrNull(it.at)?.id == s.id }?.pos ?: 0
+        val from = (songAt - 100).coerceAtLeast(0)
+        store.keepMusicQueue(KeptQueue(songs.drop(from).take(300).map { it.meta() }, songAt - from, pos, shuffle, repeat, radio))
+    }
+
+    /** no music queue for the next start: a video took its place, or the music was stopped (#491) */
+    private fun dropQueue() { if (!app.extra) store.keepMusicQueue(null) }
 
     /** a video watched before this one, as it was left: where in it, and its list with what was still to come */
     private class Earlier(val video: Video, val atMs: Long, val queue: List<Video>, val round: List<Video>, val title: String, val loop: Boolean, val own: Boolean)
@@ -834,8 +953,11 @@ class Playback(private val app: AppState) {
             if (backToEarlier(player.state.value.positionMs)) return
             player.seekTo(0); return
         }
-        // as music players do: a song more than a few seconds in starts over, else the one before
-        if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)
+        // as music players do: a song more than a few seconds in starts over, else the one before. One waiting
+        // unloaded (#491) is at its kept place, though the empty player says 0: it starts over when Play loads it
+        val idle = unloaded()
+        val pos = if (idle) (startedAt ?: 0) * 1000 else player.state.value.positionMs
+        if (pos > 4000 || songAt == 0) { if (idle) { startedAt = 0; keepQueue() } else player.seekTo(0) } else playSongAt(songAt - 1)
     }
 
     fun toggleShuffle() {
@@ -847,6 +969,7 @@ class Playback(private val app: AppState) {
             queueMade++
         }
         emitControls()
+        keepQueue()
     }
 
     /** the queue's songs after this one, to reorder or remove (the Up next list) */
@@ -854,6 +977,7 @@ class Playback(private val app: AppState) {
         if (i == songAt || i !in songs.indices) return
         songs = songs.toMutableList().also { it.removeAt(i) }
         if (i < songAt) songAt--
+        keepQueue()
     }
 
     /**
@@ -868,6 +992,7 @@ class Playback(private val app: AppState) {
         val i = if (after == null) 0 else songs.indexOfFirst { it.id == after }.let { if (it >= 0) it + 1 else songAt + 1 }
         songs = songs.subList(0, i) + s + songs.subList(i, songs.size)
         if (i <= songAt) songAt++
+        keepQueue()
         return true
     }
 
@@ -876,6 +1001,7 @@ class Playback(private val app: AppState) {
         if (!music || songs.isEmpty()) { playSongs(listOf(s)); return }
         val rest = songs.filterIndexed { j, x -> j <= songAt || x.id != s.id }
         songs = rest.take(songAt + 1) + s + rest.drop(songAt + 1)
+        keepQueue()
     }
 
     /** the queue was made by hand with Play next / Add to queue (#59): it stays until it has played or playback stops */
@@ -928,7 +1054,7 @@ class Playback(private val app: AppState) {
 
     fun addToQueue(s: Song) {
         if (!music || songs.isEmpty()) { playSongs(listOf(s)); return }
-        if (songs.drop(songAt + 1).none { it.id == s.id }) songs = songs + s
+        if (songs.drop(songAt + 1).none { it.id == s.id }) { songs = songs + s; keepQueue() }
     }
 
     private var radioJob: Job? = null
@@ -939,7 +1065,7 @@ class Playback(private val app: AppState) {
             val more = runCatching { Music.radio(seed.id) }.getOrDefault(emptyList())
             val have = songs.map { it.id }.toHashSet()
             val add = more.filter { it.id !in have }
-            if (add.isNotEmpty() && music) songs = songs + add
+            if (add.isNotEmpty() && music) { songs = songs + add; keepQueue() }
         }
     }
 
@@ -953,17 +1079,28 @@ class Playback(private val app: AppState) {
     /** music: the same song with its picture ("Watch video"), from where it is */
     fun showVideo() {
         if (!music || withVideo) return
-        withVideo = true
         val v = video ?: return
-        val pos = player.state.value.positionMs
+        // a song waiting unloaded (#491: brought back, or it couldn't load) loads first, from its place, as Play
+        // does, with its own picture; its music video follows once it is in the player
+        val first = if (unloaded()) { playSongAt(songAt, startedAt); job } else null
+        withVideo = true
+        val pos = if (first != null) (startedAt ?: 0) * 1000 else player.state.value.positionMs
         // the music video when the song has one; else the song's own picture (often just its cover)
         mvJob?.cancel()
         mvJob = app.scope.launch {
-            val mv = try { MusicVideo.videoOf(v.id) } catch (_: Exception) { null }
+            val mv = try { musicVideoOf(v.id) } catch (_: Exception) { null }
             val s = mv?.let { try { Streams.get(app.streamScope, it) } catch (_: Exception) { null } }
+            first?.join()
             if (video?.id != v.id || !withVideo) return@launch
+            if (first != null) {
+                // it didn't load: it waits as before, and Play (or Watch video) tries again
+                if (stream == null) { withVideo = false; return@launch }
+                // loaded with its own picture already
+                if (s == null) return@launch
+            }
             mvStream = s
-            replay(if (s != null) player.state.value.positionMs.coerceAtLeast(pos) else pos)
+            val now = if (first != null) player.state.value.takeIf { it.videoId == v.id }?.positionMs ?: 0 else player.state.value.positionMs
+            replay(if (s != null) now.coerceAtLeast(pos) else pos)
         }
     }
 

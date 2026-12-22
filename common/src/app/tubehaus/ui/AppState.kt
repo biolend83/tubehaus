@@ -302,8 +302,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val near by lazy { NearbyHub(this) }
     /** send to TV through the connected TubeHaus server */
     val serverCast by lazy { ServerCast(this) }
-    /** the player in use: this device's own, or a TV's while casting */
-    val player by lazy { SwitchPlayer(platform.player, scope) }
+    /** the player in use: this device's own, or a TV's while casting. Every Play goes through it, so a song waiting
+     *  unloaded (#491) loads then. Made on first use, never while this is made: Android's player asks for this then */
+    val player by lazy { SwitchPlayer(platform.player, scope).also { it.playUnloaded = { playback.playUnloaded() } } }
     /** the speed < and >, the wheel over the speed button and its click last asked for, while the player catches up to it */
     internal var speedAsk: SpeedAsk? = null
     val casting by lazy { Casting(this) }
@@ -434,9 +435,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
      *  when this person's things couldn't be put away (a full disk, a file held by another program): they stay then */
     fun switchPerson(id: String): Boolean {
         if (id == store.people.value.current) return true
-        // in every window: what plays on would go into the next person's history
+        // in every window: what plays on would go into the next person's history. Their music queue stays theirs (#491)
         val windows = listOf(parent ?: this) + others
-        for (w in windows) { w.playback.close(); if (w.fullscreen) w.setFull(false) }
+        for (w in windows) { w.playback.close(keep = true); if (w.fullscreen) w.setFull(false) }
         sync.personLeaves()
         try { store.switchPerson(id) } catch (e: Exception) {
             app.tubehaus.engine.Diag.note("person", e)
@@ -445,6 +446,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
                 w.stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
                 if (w.stack.isEmpty()) w.stack.add(homeRoot)
             }
+            // the music that stays is theirs: back, paused (#491)
+            (parent ?: this).playback.resumeQueue()
             sync.syncNow()
             toast(tr("Something went wrong"))
             return false
@@ -452,6 +455,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         sync.personChanged()
         forgetHome(); forgetTvHome(); forgetMusicSearch(); forgetTalks()
         for (w in windows) w.startOver()
+        // and theirs comes back, paused where they left it
+        (parent ?: this).playback.resumeQueue()
         sync.syncNow()
         return true
     }

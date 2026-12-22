@@ -760,23 +760,31 @@ private fun SeekRow(app: AppState) {
     val st by app.player.state.collectAsState()
     val c = MaterialTheme.colorScheme
     var drag by remember { mutableStateOf<Float?>(null) }
-    val dur = st.durationMs.coerceAtLeast(1)
+    // a song waiting unloaded (#491): its kept place and the length the song knows, not the empty player's 0:00
+    val waitAt = app.playback.waitingAtMs()
+    val pos = waitAt ?: st.positionMs
+    val len = if (waitAt != null) (app.playback.song?.lengthSec ?: 0) * 1000L else st.durationMs
+    val dur = len.coerceAtLeast(1)
     // a thin line with a round handle that grows while held, as YouTube Music's (Material's new
     // slider, with its tall bar of a handle and a gap in the line, looked out of place here);
     // white on the dark page (black on the light one), the rest a faint line
     Track(
-        value = (st.positionMs.toFloat() / dur).coerceIn(0f, 1f), color = c.onBackground,
+        value = if (waitAt != null && len <= 0) 0f else (pos.toFloat() / dur).coerceIn(0f, 1f), color = c.onBackground,
         onDrag = { drag = it }, onDone = { app.player.seekTo((it * dur).toLong()); drag = null },
         modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
         rail = c.onBackground.copy(alpha = 0.18f), rounded = true,
-        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
+        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(pos)).replace("{b}", durationMs(len)),
     )
     // under the bar's ends: what has played on the left, the length on the right, in every language (#390)
     TimeLtr { Row(Modifier.fillMaxWidth()) {
-        Text(durationMs(drag?.let { (it * dur).toLong() } ?: st.positionMs), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Text(durationMs(drag?.let { (it * dur).toLong() } ?: pos), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         Spacer(Modifier.weight(1f))
-        Text(if (st.durationMs > 0) durationMs(st.durationMs) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Text(if (len > 0) durationMs(len) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
     } }
+    // a song that couldn't load (no internet, a bot check): why, instead of a Play that seems to do nothing (#491)
+    app.playback.songFailed()?.let {
+        Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** the big round play button that dips when pressed */
@@ -789,7 +797,8 @@ private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
     val dip by animateFloatAsState(if (down) 0.9f else 1f, if (down) tween(90) else spring(dampingRatio = 0.5f, stiffness = 500f))
     Box(Modifier.size(size).graphicsLayer { scaleX = dip; scaleY = dip }.clip(CircleShape).background(c.onBackground)
         .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { if (st.playing) app.player.pause() else app.player.play() }, contentAlignment = Alignment.Center) {
-        if (st.buffering && !st.playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
+        // also while the song is still being asked for (before the player has it, #491)
+        if ((st.buffering || app.playback.loading) && !st.playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
         else Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(size * 0.52f), tint = c.background)
     }
 }
