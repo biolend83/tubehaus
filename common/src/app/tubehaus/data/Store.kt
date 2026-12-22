@@ -320,6 +320,13 @@ class Store(dir: Path) {
 
     /** one at a time: a switch, and what is left of one */
     private val moving = SysLock()
+
+    /** A confirmed import runs in the background. Keep its library and song
+     * updates together with respect to a profile switch. */
+    internal fun importFor(person: String, files: List<Imported>): List<ImportResult>? = moving.run {
+        if (people.value.current == person) files.map { Transfer.merge(this, it) } else null
+    }
+
     /** files that may be the other person's, after the app ended in the middle of a switch */
     private val waiting = ArrayList<Pair<JsonFile<*>, String>>()
     private var settling = false
@@ -463,6 +470,13 @@ class Store(dir: Path) {
 
     fun setLastWasMusic(on: Boolean) {
         if (music.value.lastWasMusic != on) music.update { it.copy(lastWasMusic = on) }
+    }
+
+    /** the music queue for the next start (#491), null when there is none. While history is off (or in incognito) the
+     *  one kept before stays as it was: nothing is kept, nothing dropped */
+    fun keepMusicQueue(q: KeptQueue?) {
+        if (noHistory) return
+        if (music.value.queue != q) music.update { it.copy(queue = q) }
     }
 
     // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
@@ -662,12 +676,17 @@ class Store(dir: Path) {
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("id", id) }
     }
 
+    /** how often the history was cleared since the start: the music queue playing then isn't kept again (#491) */
+    var historyCleared = 0
+        private set
+
     fun clearHistory() {
+        historyCleared++
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("all", true) }
-        // what was watched when goes too, and the music tab's recent songs
+        // what was watched when goes too, and the music tab's recent songs and its kept queue (#491)
         stats.update { WatchStats() }
-        music.update { it.copy(recent = emptyList(), searches = emptyList()) }
+        music.update { it.copy(recent = emptyList(), searches = emptyList(), queue = null) }
     }
 
     /**

@@ -38,17 +38,18 @@ internal object Play {
     // ---- streams cut off: since 2026-12-13 YouTube answers a token-free client's stream with 403 a megabyte or so
     // in (seen with VISIONOS, many videos); playing or saving one, the refusal is told here and the video goes the
     // web player's way (SABR) for a while — the same as the TubeHaus server's gv_cut_off
-    private val gvIds = object : LinkedHashMap<String, String>(64, 0.75f, true) {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>?) = size > 300
+    private val gvIds = object : LinkedHashMap<String, Pair<String, String>>(64, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<String, String>>?) = size > 300
     }
     private val cutUntil = HashMap<String, Long>()
     private const val CUT_MS = 3600_000L
 
     private fun gvId(url: String) = Regex("[?&]id=([^&]+)").find(url)?.groupValues?.get(1)
 
+    /** the video and the client of each googlevideo file id ("id=" in its address) */
     private fun remember(s: Stream) {
         if (s.client == Clients.WEB_SABR.name) return
-        synchronized(gvIds) { for (f in s.video + s.audio) gvId(f.url)?.let { gvIds[it] = s.id } }
+        synchronized(gvIds) { for (f in s.video + s.audio) gvId(f.url)?.let { gvIds[it] = s.id to s.client } }
     }
 
     private fun isCut(id: String) = synchronized(gvIds) {
@@ -56,15 +57,28 @@ internal object Play {
         if (until < System.currentTimeMillis()) { cutUntil.remove(id); false } else true
     }
 
+    /** marks [id] cut off for the next hour; true when it wasn't already (each of its requests is refused in turn) */
+    internal fun markCut(id: String, now: Long = System.currentTimeMillis()): Boolean = synchronized(gvIds) {
+        val new = (cutUntil[id] ?: 0L) < now
+        cutUntil[id] = now + CUT_MS
+        if (cutUntil.size > 500) cutUntil.clear()
+        new
+    }
+
+    /** the error log's line for a cut-off: SABR follows only when no method is picked (see [stream]) */
+    internal fun cutNote(from: Long, itag: String?, client: String, force: String) =
+        "cut off at $from (itag ${itag ?: "?"}, $client): " + if (force == "") "SABR from now on" else "the method $force is picked, no SABR"
+
     /**
      * A stream address answered 403 at byte [from]: past the start, it was cut off — its video plays the SABR way
-     * from the next ask on (true); at the very start it only expired (false, fresh links do)
+     * from the next ask on, unless a method is picked (true); at the very start it only expired (false, fresh links do)
      */
     fun cut(url: String, from: Long): Boolean {
         if (from <= 0 || !Sabr.available || !url.contains("googlevideo.com")) return false
-        val id = synchronized(gvIds) { gvId(url)?.let { gvIds[it] } } ?: return false
-        synchronized(gvIds) { cutUntil[id] = System.currentTimeMillis() + CUT_MS; if (cutUntil.size > 500) cutUntil.clear() }
-        Diag.note("stream $id", "cut off at $from: SABR from now on")
+        val (id, client) = synchronized(gvIds) { gvId(url)?.let { gvIds[it] } } ?: return false
+        // told once a video: mpv asking again, the picture and the sound each brought the same line (six of them, #651)
+        if (!markCut(id)) return true
+        Diag.note("stream $id", cutNote(from, Regex("[?&]itag=(\\d+)").find(url)?.groupValues?.get(1), client, force))
         // the cut-off came with the visitor identity (2026-12-13: an identity in one of YouTube's trials, a fresh one
         // streams whole): a new identity for the next videos (at most twice in six hours, see InnerTube.reroll)
         warmScope.launch { runCatching { InnerTube.reroll() } }

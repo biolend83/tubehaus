@@ -77,20 +77,26 @@ class GoogleCast(
         }
     }
 
-    override suspend fun connect(d: CastDevice): CastLink = withContext(Dispatchers.IO) {
+    override suspend fun connect(d: CastDevice): CastLink {
         val p = CastPlayer(d, scope)
-        try { p.open() } catch (e: Exception) { p.disconnect(); throw e }
-        p
+        // A close can also cancel the return dispatch after open() succeeded.
+        try {
+            withContext(Dispatchers.IO) { p.open() }
+            return p
+        } catch (e: Exception) {
+            p.disconnect()
+            throw e
+        }
     }
 
     override fun casting(d: CastDevice?) {
-        if (d == null) CastServer.forget()
         runCatching { awake(d) }
     }
 }
 
 /** What plays on one Cast device: the app's player controls drive it like the one on this device. */
 internal class CastPlayer(override val device: CastDevice, private val scope: CoroutineScope) : CastLink {
+    private val server = CastServer()
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
     override val lost = MutableStateFlow<String?>(null)
@@ -258,7 +264,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         loadJob = scope.launch(Dispatchers.IO) {
             try {
                 val s = forTv(s0)
-                val base = CastServer.base(device.host)
+                val base = server.base(device.host)
                 val info = mediaInfo(s, base)
                 val showCaption = caption != null && sentCaption != null
                 val r = ch!!.request(NS_MEDIA, t, json {
@@ -288,20 +294,20 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
 
     private fun mediaInfo(s: Stream, base: String): JsonObject = buildJsonObject {
         if (s.live || s.video.isEmpty()) {
-            put("contentId", CastServer.proxy(base, s.hls ?: throw IOException("no stream")))
+            put("contentId", server.proxy(base, s.hls ?: throw IOException("no stream")))
             put("contentType", "application/x-mpegURL")
             put("streamType", "LIVE")
         } else {
-            val video = castable(s.video).map { it.copy(url = CastServer.proxy(base, it.url)) }
+            val video = castable(s.video).map { it.copy(url = server.proxy(base, it.url)) }
                 .filter { height <= 0 || it.height == height }
             val aac = s.audio.filter { it.indexRange != null && it.codecFamily == "aac" && !it.drc }.ifEmpty { s.audio.filter { it.indexRange != null && it.codecFamily == "aac" } }
             val lang = audioLang
             val audio = (if (lang != null) aac.filter { it.audioLang == lang } else emptyList())
                 .ifEmpty { aac.filter { it.audioDefault } }.ifEmpty { aac }
-                .map { it.copy(url = CastServer.proxy(base, it.url)) }
+                .map { it.copy(url = server.proxy(base, it.url)) }
             val cap = if (height > 0) Int.MAX_VALUE else minOf(opts.maxHeight, 1080)
             val mpd = Dash.manifest(s.copy(video = video, audio = audio), listOf("h264", "vp9"), cap)
-            put("contentId", CastServer.text(base, mpd, "application/dash+xml", "mpd"))
+            put("contentId", server.text(base, mpd, "application/dash+xml", "mpd"))
             put("contentType", "application/dash+xml")
             put("streamType", "BUFFERED")
             put("duration", s.lengthSec.toDouble())
@@ -318,7 +324,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
                     put("trackId", 1)
                     put("type", "TEXT")
                     put("subtype", "SUBTITLES")
-                    put("trackContentId", CastServer.proxy(base, YouTube.captionUrl(c, sentTranslate)))
+                    put("trackContentId", server.proxy(base, YouTube.captionUrl(c, sentTranslate)))
                     put("trackContentType", "text/vtt")
                     put("language", sentTranslate ?: c.lang)
                     put("name", c.name)
@@ -418,6 +424,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         left = true
         poll?.cancel()
         loadJob?.cancel()
+        server.close()
         val c = ch ?: return
         // the TV leaves the video and goes back to its own screen
         session?.let { sid -> c.send(NS_RECEIVER, "receiver-0", json { put("type", "STOP"); put("sessionId", sid) }) }

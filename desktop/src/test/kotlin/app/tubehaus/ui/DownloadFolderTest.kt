@@ -8,9 +8,13 @@ import app.tubehaus.data.storeJson
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeout
 import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -213,6 +217,40 @@ class DownloadFolderTest {
         assertEquals(text, app.played())
     }
 
+    @Test fun missingCaptionsDoNotClaimAFolderInAnotherDestination() {
+        old()
+        val index = File(home, "index.json")
+        val was = storeJson.decodeFromString(OfflineIndex.serializer(), index.readText())
+        val item = was.items.getValue(a).copy(caption = SavedCaption("en", "English", "$a/captions.vtt"))
+        index.writeText(storeJson.encodeToString(OfflineIndex.serializer(), was.copy(items = was.items + (a to item))))
+        val app = start(dir)
+        try {
+            val to = tmp.newFolder()
+            val sentinel = File(File(to, a).apply { mkdir() }, "user.txt").apply { writeText("keep") }
+            assertFalse(runBlocking { app.offline.moveTo(to.absolutePath) })
+            assertEquals("keep", sentinel.readText())
+            assertEquals(text, app.played())
+        } finally {
+            ui { app.gone() }
+        }
+    }
+
+    @Test fun aMoveDoesNotMergeIntoAnUnrelatedDirectory() {
+        old()
+        val to = tmp.newFolder()
+        val folder = File(to, c).apply { mkdir() }
+        val sentinel = File(folder, "user.txt").apply { writeText("keep") }
+        val app = start(dir)
+        try {
+            assertFalse(runBlocking { app.offline.moveTo(to.absolutePath) })
+            assertEquals("keep", sentinel.readText())
+            assertEquals(text, app.played())
+            assertEquals(mine.absolutePath, app.offline.folder)
+        } finally {
+            ui { app.gone() }
+        }
+    }
+
     /** a folder that can't take one of them: all are back where they were */
     @Test fun aMoveThatFailsIsUndone() {
         old()
@@ -273,13 +311,161 @@ class DownloadFolderTest {
         assertEquals("the user's own", File(to, "Same.mp4").readText())
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> Offline.field(name: String) =
+        Offline::class.java.getDeclaredField(name).apply { isAccessible = true }.get(this) as T
+
+    @Test fun childDownloadSurvivesItsWindowAndCanBeCancelledFromTheMainWindow() = runBlocking {
+        val folder = tmp.newFolder()
+        val root = start(folder)
+        val child = start(folder, root)
+        val v = Video(a, "Synthetic")
+        val files = root.offline.field<Mutex>("files")
+        val jobs = root.offline.field<Map<String, Job>>("jobs")
+        val queue = root.offline.field<JsonFile<DownloadQueue>>("queue")
+        files.lock() // hold the download before the network lookup
+        try {
+            val job = ui {
+                child.offline.start(v, 360)
+                jobs.getValue(v.id)
+            }
+            ui {
+                child.playback.close()
+                child.gone()
+                assertFalse(child.scope.isActive)
+                assertTrue(job.isActive)
+                assertTrue(root.offline.downloading(v.id))
+                assertEquals(v, root.offline.pending[v.id])
+                assertEquals(360, queue.value.items.getValue(v.id).height)
+                root.offline.cancel(v.id)
+            }
+            withTimeout(5_000) { job.join() }
+            assertTrue(job.isCancelled)
+            assertFalse(ui { root.offline.downloading(v.id) })
+            assertFalse(v.id in queue.value.items)
+        } finally {
+            val job = ui { jobs[v.id]?.also { root.offline.cancel(v.id) } }
+            files.unlock()
+            withTimeout(5_000) { job?.join() }
+            ui { child.gone(); root.gone() }
+        }
+    }
+
+    @Test fun childCloseStopsOnlyItsOwnDiscoveryAndCastConnection() = runBlocking {
+        val folder = tmp.newFolder()
+        val root = start(folder)
+        val device = CastDevice("id", "TV", "model", "", 0)
+        var connections = 0
+        var listeners = 0
+        val link = object : CastLink, VideoPlayer by Silent {
+            override val device = device
+            override val lost = MutableStateFlow<String?>(null)
+            override fun disconnect() { connections-- }
+        }
+        val computer = object : Platform by Computer(folder) {
+            override val nearby = object : Nearby {
+                override val devices = MutableStateFlow(emptyList<NearDevice>())
+                override fun start(id: String, name: String, kind: String, message: (String, String, Map<String, String>) -> Unit) { listeners++ }
+                override fun stop() { listeners-- }
+                override fun announce(now: NearNow?) {}
+                override fun send(to: NearDevice, msg: Map<String, String>) {}
+            }
+            override val caster = object : Caster {
+                override val devices = MutableStateFlow(listOf(device))
+                override val scanning = MutableStateFlow(false)
+                override fun scan() {}
+                override suspend fun connect(d: CastDevice): CastLink { connections++; return link }
+            }
+        }
+        val child = ui { AppState(computer, root.store, root) }
+        try {
+            ui {
+                child.near.sync(true)
+                child.casting.connect(device)
+            }
+            ui {
+                assertEquals(1, listeners)
+                assertEquals(1, connections)
+                child.playback.close()
+                child.gone()
+                child.near.sync(true) // a final setting change before the window is disposed
+                child.gone()
+                assertEquals(0, listeners)
+                assertEquals(0, connections)
+                assertTrue(root.scope.isActive)
+            }
+        } finally {
+            ui { child.gone(); root.gone() }
+        }
+    }
+
+    @Test fun aRetryInACustomFolderProtectsUnrelatedFiles() {
+        val root = start(tmp.newFolder())
+        val folder = tmp.newFolder()
+        assertTrue(runBlocking { root.offline.moveTo(folder.absolutePath) })
+        val stale = File(folder, a).apply { mkdir() }
+        val sentinel = File(stale, "user.txt").apply { writeText("keep") }
+        File(stale, "video.mp4.part").writeText("partial")
+        try {
+            val create = Offline::class.java.getDeclaredMethod("workFolder", String::class.java).apply { isAccessible = true }
+            val work = create.invoke(root.offline, a) as File
+            assertTrue(work.isDirectory && work != stale)
+            assertEquals(folder, work.parentFile)
+            assertEquals("keep", sentinel.readText())
+        } finally {
+            ui { root.gone() }
+        }
+    }
+
+    @Test fun cancellingImmediatelyDoesNotLeaveAQueuedDownload() = runBlocking {
+        val root = start(tmp.newFolder())
+        val folder = tmp.newFolder()
+        assertTrue(root.offline.moveTo(folder.absolutePath))
+        val sentinel = File(File(folder, a).apply { mkdir() }, "unrelated.txt").apply { writeText("keep") }
+        val files = root.offline.field<Mutex>("files")
+        val queue = root.offline.field<JsonFile<DownloadQueue>>("queue")
+        files.lock()
+        try {
+            val job = ui {
+                root.offline.start(Video(a, "Synthetic"), 360)
+                val job = root.offline.field<Map<String, Job>>("jobs").getValue(a)
+                root.offline.cancel(a)
+                job
+            }
+            withTimeout(5_000) { job.join() }
+            assertFalse(ui { root.offline.downloading(a) })
+            assertFalse(a in queue.value.items)
+            assertTrue(sentinel.isFile)
+        } finally {
+            files.unlock()
+            ui { root.gone() }
+        }
+    }
+
+    @Test fun closingTheWindowDoesNotCancelAWatchedChange() = runBlocking {
+        val folder = tmp.newFolder()
+        val root = start(folder)
+        val child = start(folder, root)
+        val v = Video(a, "Synthetic", lengthSec = 120)
+        try {
+            ui {
+                child.setWatched(v, true)
+                child.playback.close()
+                child.gone()
+            }
+            withTimeout(5_000) { root.store.lib.state.first { root.store.isWatched(v.id) } }
+            assertTrue(root.store.isWatched(v.id))
+        } finally {
+            ui { child.gone(); root.gone() }
+        }
+    }
+
     /** a download stopped by hand doesn't start again with the next start of the app */
     @Test fun aStoppedDownloadStaysStopped() {
         old()
         val app = start(dir)
-        @Suppress("UNCHECKED_CAST") fun <T> field(name: String) = Offline::class.java.getDeclaredField(name).apply { isAccessible = true }.get(app.offline) as T
-        val files = field<Mutex>("files")
-        val queue = field<JsonFile<DownloadQueue>>("queue")
+        val files = app.offline.field<Mutex>("files")
+        val queue = app.offline.field<JsonFile<DownloadQueue>>("queue")
         runBlocking { files.lock() }       // (it waits here, before anything is asked of YouTube)
         val v = Video("ddddddddddd", "D", "", "", 0)
         ui { app.offline.start(v, 360) }

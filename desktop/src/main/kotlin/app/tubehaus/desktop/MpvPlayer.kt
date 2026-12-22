@@ -27,6 +27,7 @@ import app.tubehaus.engine.Stream
 import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.PlayOptions
 import app.tubehaus.ui.PlayerState
+import app.tubehaus.ui.Streams
 import app.tubehaus.ui.VideoPlayer
 import com.sun.jna.Memory
 import com.sun.jna.Pointer
@@ -102,7 +103,29 @@ class MpvPlayer() : VideoPlayer {
     private val renewer: (String, String) -> String? = { opened, refused ->
         stream?.let { s -> (s.video + s.audio).firstOrNull { it.url == opened }?.let { fresh.address(s.id, it, refused) } }
     }
-    init { LocalProxy.addRenewer(renewer) }
+    /** and when YouTube cut a stream of its video off part-way, where no fresh address helps (#651) */
+    private val cuts = CutOffs(this, object : CutOffs.Player {
+        override val stream get() = this@MpvPlayer.stream
+        // the app's kept answer (Streams lives on the UI thread)
+        override fun forget(id: String) = SwingUtilities.invokeLater { Streams.forget(id) }
+        override fun fail() {
+            if (st.value.error == CUT_OFF) return
+            System.err.println("mpv: ${this@MpvPlayer.stream?.id} cut off, with the method ${YouTube.force} picked")
+            again = null
+            set("pause", "yes")
+            st.update { it.copy(error = CUT_OFF, buffering = false) }
+        }
+        override fun openAnew(got: Stream) {
+            this@MpvPlayer.stream = got
+            unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
+            open(st.value.positionMs, paused = pausedNow())
+        }
+        override fun openAgain(s: Stream) {
+            if (!reopen(s, st.value.positionMs / 1000.0, "cut off")) st.update { it.copy(error = "Playback failed", buffering = false) }
+        }
+    })
+    private val onCut: (String) -> Unit = { opened -> cuts.cut(opened) }
+    init { LocalProxy.addRenewer(renewer); LocalProxy.addCutOff(onCut) }
 
     private var pinned = 0
     /** the audio language picked for this video; null = the original */
@@ -154,6 +177,8 @@ class MpvPlayer() : VideoPlayer {
      * each a few MB: they piled up until the computer ran out of memory. Past a few, frames are dropped.
      */
     private val unfreed = java.util.concurrent.atomic.AtomicInteger(0)
+    /** this video's frames left out so, as the picture stood while the sound went on (#651): Stats for nerds counts them */
+    private val notDrawn = java.util.concurrent.atomic.AtomicInteger(0)
     private val sampling = FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
     /** bumped for every new frame: the Canvas reads it, so Compose repaints (only repaints) */
     private val frames = mutableIntStateOf(0)
@@ -279,6 +304,8 @@ class MpvPlayer() : VideoPlayer {
 
     private inner class Renderer(val api: LibMpv, val handle: Pointer, output: GpuVideo?, previous: Renderer? = null) {
         @Volatile var broken = false
+        /** drawn on the GPU: up to 4K then, so a 4K stream is worth loading (see [videoCap]) */
+        @Volatile var onGpu = output != null
         val ready = CompletableFuture<Boolean>()
         val failed = AtomicBoolean()
         @Volatile var stopping = false
@@ -297,6 +324,7 @@ class MpvPlayer() : VideoPlayer {
                         System.err.println("[mpv] GPU initialization failed, using software: " + e.message)
                         gpu.close()
                         gpu = null
+                        onGpu = false
                     }
                 }
                 if (ctx == null) {
@@ -370,6 +398,7 @@ class MpvPlayer() : VideoPlayer {
             if (!fresh && !redraw) continue
             if (owner.failed.get()) continue
             if (stream == null || views == 0 || hidden || unfreed.get() > 2) {
+                if (fresh && stream != null && views > 0 && !hidden) notDrawn.incrementAndGet()
                 if (fresh) gpu?.skip(l, ctx)
                 continue
             }
@@ -403,6 +432,9 @@ class MpvPlayer() : VideoPlayer {
             }
         }
     }
+
+    /** the most mpv draws, whatever the window or the screen: see [videoBox] */
+    private fun box() = videoBox(renderer?.onGpu == true, light)
 
     /** puts [img] on screen; the old frame is freed on the UI thread, after any repaint still using it */
     private var frontWindow: GpuWindow? = null
@@ -636,7 +668,8 @@ class MpvPlayer() : VideoPlayer {
 
     /** opens [s] again at [pos], [why] it needs it; false when the tries are used up */
     @Synchronized private fun reopen(s: Stream, pos: Double, why: String): Boolean {
-        if (stream !== s || again != null) return true
+        // being asked for anew (a cut-off): that opens it, or this does once the ask fails
+        if (stream !== s || again != null || cuts.replaces(s)) return true
         if (unstuck > 0 && kotlin.math.abs(pos - unstuckAt) > UNSTICK_AFRESH_S) unstuck = 0
         if (unstuck >= MAX_UNSTICK) return false
         unstuck++
@@ -692,11 +725,23 @@ class MpvPlayer() : VideoPlayer {
         return !s.live && dur > 0 && pos < dur - EARLY_END_S && reopen(s, pos, "ended early")
     }
 
+    /** Stats for nerds' lines, read once a second by [poll] */
+    @Volatile private var nerds: List<Pair<String, String>> = emptyList()
+    override fun nerdStats() = nerds
+
     private fun poll(l: LibMpv, p: Pointer) {
+        var round = 0
         while (!closing) {
             Thread.sleep(200)
             val s = synchronized(this) { if (pending == null) stream else null }
             if (s == null) { StayAwake.set(this, false); continue }
+            // where a picture stops while the sound goes on: GPU decoding or not, and who dropped frames (#651)
+            if (round++ % 5 == 0) nerds = listOf(
+                "Hardware decoding" to (str(l, p, "hwdec-current")?.takeIf { it.isNotEmpty() && it != "no" } ?: "Off"),
+                "Dropped frames" to (num(l, p, "frame-drop-count")?.toLong() ?: 0L).toString(),
+                "Dropped by the decoder" to (num(l, p, "decoder-frame-drop-count")?.toLong() ?: 0L).toString(),
+                "Frames not drawn" to notDrawn.get().toString(),
+            )
             val pos = num(l, p, "time-pos")
             val dur = num(l, p, "duration")
             val paused = str(l, p, "pause") == "yes"
@@ -753,16 +798,6 @@ class MpvPlayer() : VideoPlayer {
     }
 
     // ------------------------------------------------------------------ choosing streams
-    /** Windows GPUs decode VP9 almost everywhere; AV1 only on recent ones, H.264 everywhere. */
-    private fun pickVideo(s: Stream, cap: Int): Format? {
-        val ok = s.video.filter { it.height <= cap }.ifEmpty { s.video.sortedBy { it.height }.take(1) }
-        val best = ok.maxOfOrNull { it.height } ?: return null
-        val at = ok.filter { it.height == best }
-        // the codec chosen in Settings, where this height has it
-        opts.codec.takeIf { it.isNotEmpty() }?.let { c -> at.firstOrNull { it.codecFamily == c }?.let { return it } }
-        return at.firstOrNull { it.codecFamily == "vp9" } ?: at.firstOrNull { it.codecFamily == "h264" } ?: at.first()
-    }
-
     /** the language you picked for this video, else the original track */
     private fun pickAudio(s: Stream): Format? {
         val main = audioLang?.let { l -> s.audio.filter { it.audioLang == l } }?.ifEmpty { null }
@@ -885,8 +920,7 @@ class MpvPlayer() : VideoPlayer {
             st.update { it.copy(videoItag = 0, audioItag = a.itag) }
             url = source(a.url)
         } else {
-            val cap = if (pinned > 0) pinned else opts.maxHeight
-            val v = pickVideo(s, cap) ?: return
+            val v = pickVideo(s.video, videoCap(s.video), opts.codec, exact = pinned > 0) ?: return
             // through the local proxy, which fetches in 10 MB pieces (YouTube crawls on one long request);
             // a downloaded video is opened straight from its files
             url = source(v.url)
@@ -914,6 +948,7 @@ class MpvPlayer() : VideoPlayer {
     @Synchronized override fun load(s: Stream, o: PlayOptions) {
         // a new video: the stuck-video watch starts over
         unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
+        cuts.reset(); notDrawn.set(0)
         if (stream?.id != s.id) audioLang = null
         // The first video after a song may have to wait for a renderer. Do not
         // attribute the old song's audio or position to the incoming video.
@@ -1022,9 +1057,26 @@ class MpvPlayer() : VideoPlayer {
     }
 
     /** fill the window, the edges cut off: mpv's pan-and-scan */
-    override fun setZoom(on: Boolean) { set("panscan", if (on) "1.0" else "0.0") }
-    override fun setStretch(on: Boolean) { set("keepaspect", if (on) "no" else "yes") }
-    override fun setAspect(ratio: Float) { set("video-aspect-override", if (ratio > 0f) ratio.toString() else "-1") }
+    override fun setZoom(on: Boolean) { set("panscan", if (on) "1.0" else "0.0"); zoomed = on; refit() }
+    override fun setStretch(on: Boolean) { set("keepaspect", if (on) "no" else "yes"); stretched = on; refit() }
+    override fun setAspect(ratio: Float) { set("video-aspect-override", if (ratio > 0f) ratio.toString() else "-1"); aspect = ratio > 0f; refit() }
+
+    /** the picture zoomed, stretched or at another shape: drawn larger than fitted into the box ([videoCap]) */
+    @Volatile private var zoomed = false
+    @Volatile private var stretched = false
+    @Volatile private var aspect = false
+
+    private fun videoCap(video: List<Format>) = videoCap(video, pinned, opts.maxHeight, box(), fill = zoomed || stretched || aspect)
+
+    /** the picture zoomed (full screen's Fill, say) after it opened: a film or a Short then needs more lines than it has */
+    @Synchronized private fun refit() {
+        val s = stream ?: return
+        if (s.live || opts.audioOnly || pinned > 0 || again != null || st.value.ended) return
+        val now = s.video.firstOrNull { it.itag == st.value.videoItag } ?: return
+        val v = pickVideo(s.video, videoCap(s.video), opts.codec) ?: return
+        if (v.height > now.height && !cuts.replaces(s)) open(st.value.positionMs, paused = pausedNow())
+    }
+
     override fun setTitle(title: String) {
         if (title.isEmpty() || title == opts.title) return
         opts = opts.copy(title = title)
@@ -1168,6 +1220,7 @@ class MpvPlayer() : VideoPlayer {
 
     fun shutdown() {
         LocalProxy.removeRenewer(renewer)
+        LocalProxy.removeCutOff(onCut)
         val p = synchronized(this) {
             closing = true
             pending = null
@@ -1188,16 +1241,52 @@ class MpvPlayer() : VideoPlayer {
     }
 }
 
+/**
+ * The picture to play under [cap] (a frame height): the highest there is, in the [codec] picked in Settings, else VP9,
+ * else H.264 (Windows GPUs decode VP9 almost everywhere; AV1 only on recent ones, H.264 everywhere). A picked codec
+ * takes the highest height that has it: H.264 stops at 1080p, and with 4K allowed it was VP9 at 4K all the same (#651).
+ * A height picked in the player ([exact]) is that height, in the codec where it has it.
+ */
+internal fun pickVideo(video: List<Format>, cap: Int, codec: String, exact: Boolean = false): Format? {
+    val ok = video.filter { it.height <= cap }.ifEmpty { video.sortedBy { it.height }.take(1) }
+    if (codec.isNotEmpty() && !exact) ok.filter { it.codecFamily == codec }.maxByOrNull { it.height }?.let { return it }
+    val best = ok.maxOfOrNull { it.height } ?: return null
+    val at = ok.filter { it.height == best }
+    if (codec.isNotEmpty()) at.firstOrNull { it.codecFamily == codec }?.let { return it }
+    return at.firstOrNull { it.codecFamily == "vp9" } ?: at.firstOrNull { it.codecFamily == "h264" } ?: at.first()
+}
+
+/** the highest frame height to play: a height picked in the player ([pinned]) is that one; else Settings' [maxHeight], but no more than mpv draws in [box] */
+internal fun videoCap(video: List<Format>, pinned: Int, maxHeight: Int, box: Pair<Int, Int>, fill: Boolean): Int =
+    if (pinned > 0) pinned else minOf(maxHeight, drawCap(video, box.first, box.second, fill))
+
+/**
+ * The frame height worth fetching for a picture drawn at most [w]x[h]: the smallest of [video]'s that fills it at the
+ * video's shape (a Short in the 1920x1080 box is 608x1080, so its 720x1280). Above that mpv only shrinks each frame on
+ * the processor: a 4K stream for the 1080p picture took about a core more, and "Best available" picked it (#651).
+ */
+internal fun drawCap(video: List<Format>, w: Int, h: Int, fill: Boolean = false): Int {
+    val top = video.filter { it.width > 0 && it.height > 0 }.maxByOrNull { it.height }
+    // zoomed or stretched it covers the box instead (and another shape is drawn no larger than that): a film's full height
+    val atShape = top?.let { w.toLong() * it.height / it.width }
+    val drawn = if (atShape == null) h else if (fill) maxOf(h.toLong(), atShape).toInt() else minOf(h.toLong(), atShape).toInt()
+    // a pixel or two short of the exact shape fills it too (YouTube rounds each height its own way)
+    return video.map { it.height }.filter { it >= drawn - drawn / 32 }.minOrNull() ?: Int.MAX_VALUE
+}
+
 internal fun limitVideoRate(gpu: Boolean, speed: Float, hz: Int) = !gpu || speed > 1f || hz < 60
+
+/** the largest picture mpv draws: on the processor 1080p (Compose stretches the last bit), with the GPU 4K */
+internal fun videoBox(gpu: Boolean, light: Boolean): Pair<Int, Int> = when {
+    light -> 1280 to 720
+    gpu -> 3840 to 2160
+    else -> 1920 to 1080
+}
 
 /** Cap the size of the intermediate picture, keeping the view's aspect ratio. */
 internal fun videoTarget(view: IntSize, gpu: Boolean, light: Boolean): Pair<Int, Int>? {
     if (view.width < 2 || view.height < 2) return null
-    val (mw, mh) = when {
-        light -> 1280.0 to 720.0
-        gpu -> 3840.0 to 2160.0
-        else -> 1920.0 to 1080.0
-    }
-    val scale = min(1.0, min(mw / view.width, mh / view.height))
+    val (mw, mh) = videoBox(gpu, light)
+    val scale = min(1.0, min(mw.toDouble() / view.width, mh.toDouble() / view.height))
     return (view.width * scale).roundToInt().coerceAtLeast(2) to (view.height * scale).roundToInt().coerceAtLeast(2)
 }
