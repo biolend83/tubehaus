@@ -851,6 +851,9 @@ body[data-route="shorts"] { overflow: hidden; }
   .w-secondary { width: auto; padding: 0 12px; }
   .w-info, .w-comments { padding: 0 12px; }
   .w-slot { max-height: none; }
+  /* the player is screen-wide here: scale(1.1) pushed the ambient glow 5% past both edges and iOS Safari let
+     the page slide sideways (overflow-x on html does not stop it there). The blur alone still spreads it sideways. */
+  #ambient { transform: scaleY(1.1); }
   body[data-route="watch"] .w-playerbox { position: sticky; top: var(--mast); z-index: 60; }
   .w-desc { padding-left: 0; }
   .filters { grid-template-columns: repeat(3, 1fr); }
@@ -867,6 +870,12 @@ body[data-route="shorts"] { overflow: hidden; }
   #mguide { display: none; }
   body #bnav { display: flex; }   /* the base #bnav rule further down hides it */
   .m-center { display: none; margin: 0; }
+  /* a long server name (HT_NAME) pushed the account button past the right edge: the name gives way instead */
+  .m-start { flex: 0 1 auto; min-width: 0; }
+  .m-start > .ib, .logo-ic, .logo sup { flex: none; }
+  .logo { min-width: 0; overflow: hidden; }
+  .logo span { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .logo-ic.logo-own { flex: 0 1 auto; min-width: 0; }   /* a wide HT_LOGO shrinks too, once the name is gone */
   #msearch { display: inline-flex; }
   body.msearch .m-start, body.msearch .m-end { display: none; }
   body.msearch .m-center { display: flex; flex: 1; }
