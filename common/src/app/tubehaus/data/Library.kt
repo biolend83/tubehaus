@@ -113,6 +113,8 @@ data class Settings(
     val chapterBackMs: Int = 4000,
     /** Previous in a video's first seconds opens the video watched before it, where it was left (#544) */
     val prevVideo: Boolean = false,
+    /** a computer: a video opened in a window of its own waits, paused, for Play (#526) */
+    val newWindowPaused: Boolean = false,
     /** a video left partway through opens where it was left; off, from the start (#589). A start time given with it
      *  (a cast, Nearby, Android Auto, Ask), Previous, Home's Continue and the car's "play the last thing" still say where */
     val resume: Boolean = true,
@@ -268,6 +270,8 @@ data class Settings(
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
     val recHome: Boolean = false,
     val recLearn: Boolean = true,
+    /** while [recHome] is on: Home's list is the one the server makes for its web page, too (#622) */
+    val serverHome: Boolean = false,
     /** this device's own taste went to the account once (or there was nothing to send) since recHome came on */
     val recMerged: Boolean = false,
     /** whose these are: the account as the server names it ("" on one without accounts); null while not known */

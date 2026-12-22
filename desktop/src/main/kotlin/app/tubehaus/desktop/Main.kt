@@ -635,7 +635,10 @@ private fun startApp() {
             AppWindow(x.state, x.platform, xs, x.video.title.ifEmpty { "TubeHaus" }, onQuit = quit) {
                 x.platform.closeWindow(x.state) { extras.remove(x) }
             }
-            androidx.compose.runtime.LaunchedEffect(x) { x.state.watch(x.video, x.queue) }
+            androidx.compose.runtime.LaunchedEffect(x) {
+                x.state.playback.holdNext = state.store.settings.value.newWindowPaused
+                x.state.watch(x.video, x.queue)
+            }
         }
     }
 }

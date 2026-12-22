@@ -51,6 +51,11 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Start new windows paused" to "새 창은 멈춘 채로 열기",
+    "A video opened in a new window waits until you press Play" to "새 창에서 연 영상은 재생을 누를 때까지 기다려요",
+    "Home from the server" to "서버의 홈 쓰기",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "서버의 웹 화면과 같은 홈 목록을 보여 줘요. 서버가 답하지 않으면 이 기기가 직접 만들어요",
+    "Everyone who uses this device sees these downloads" to "이 기기를 쓰는 모든 사람에게 이 다운로드가 보여요",
     "Hardware decoding" to "하드웨어 디코딩",
     "Dropped frames" to "버린 프레임",
     "Dropped by the decoder" to "디코더가 버린 프레임",
@@ -1289,6 +1294,11 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Start new windows paused" to "Abrir ventanas nuevas en pausa",
+    "A video opened in a new window waits until you press Play" to "Un vídeo abierto en una ventana nueva espera a que pulses Reproducir",
+    "Home from the server" to "Inicio del servidor",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Inicio muestra la lista que prepara tu servidor, como en su página web. Si no responde, este dispositivo crea la suya",
+    "Everyone who uses this device sees these downloads" to "Todas las personas que usan este dispositivo ven estas descargas",
     "Hardware decoding" to "Decodificación por hardware",
     "Dropped frames" to "Fotogramas perdidos",
     "Dropped by the decoder" to "Perdidos por el decodificador",
@@ -2382,6 +2392,11 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Start new windows paused" to "新しいウィンドウは一時停止で開く",
+    "A video opened in a new window waits until you press Play" to "新しいウィンドウで開いた動画は、再生を押すまで待ちます",
+    "Home from the server" to "サーバーのホームを使う",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "サーバーのウェブページと同じホームの一覧を表示します。応答がないときは、この端末が作ります",
+    "Everyone who uses this device sees these downloads" to "この端末を使う全員にこのダウンロードが表示されます",
     "Hardware decoding" to "ハードウェアデコード",
     "Dropped frames" to "ドロップしたフレーム",
     "Dropped by the decoder" to "デコーダーでドロップ",
@@ -3475,6 +3490,11 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Start new windows paused" to "Neue Fenster pausiert öffnen",
+    "A video opened in a new window waits until you press Play" to "Ein Video in einem neuen Fenster wartet, bis du auf Wiedergabe drückst",
+    "Home from the server" to "Startseite vom Server",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Die Startseite zeigt die Liste deines Servers, wie auf seiner Webseite. Antwortet er nicht, erstellt dieses Gerät eine eigene",
+    "Everyone who uses this device sees these downloads" to "Alle, die dieses Gerät nutzen, sehen diese Downloads",
     "Hardware decoding" to "Hardware-Dekodierung",
     "Dropped frames" to "Verworfene Bilder",
     "Dropped by the decoder" to "Vom Decoder verworfen",
@@ -4568,6 +4588,11 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Start new windows paused" to "新窗口以暂停状态打开",
+    "A video opened in a new window waits until you press Play" to "在新窗口中打开的视频会等你按下播放",
+    "Home from the server" to "使用服务器的首页",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "首页显示服务器生成的列表，与其网页相同。服务器无响应时，由此设备自行生成",
+    "Everyone who uses this device sees these downloads" to "使用此设备的所有人都能看到这些下载内容",
     "Hardware decoding" to "硬件解码",
     "Dropped frames" to "丢弃的帧",
     "Dropped by the decoder" to "解码器丢弃的帧",
@@ -5661,6 +5686,11 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Start new windows paused" to "Abrir novas janelas em pausa",
+    "A video opened in a new window waits until you press Play" to "Um vídeo aberto em uma nova janela espera até você apertar Reproduzir",
+    "Home from the server" to "Início do servidor",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "O Início mostra a lista feita pelo seu servidor, como na página web dele. Se ele não responder, este dispositivo faz a própria",
+    "Everyone who uses this device sees these downloads" to "Todos que usam este dispositivo veem estes downloads",
     "Hardware decoding" to "Decodificação por hardware",
     "Dropped frames" to "Quadros descartados",
     "Dropped by the decoder" to "Descartados pelo decodificador",
@@ -6754,6 +6784,11 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Start new windows paused" to "Ouvrir les nouvelles fenêtres en pause",
+    "A video opened in a new window waits until you press Play" to "Une vidéo ouverte dans une nouvelle fenêtre attend que vous appuyiez sur Lecture",
+    "Home from the server" to "Accueil du serveur",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "L’accueil montre la liste préparée par votre serveur, comme sur sa page web. S’il ne répond pas, cet appareil crée la sienne",
+    "Everyone who uses this device sees these downloads" to "Toutes les personnes qui utilisent cet appareil voient ces téléchargements",
     "Hardware decoding" to "Décodage matériel",
     "Dropped frames" to "Images perdues",
     "Dropped by the decoder" to "Perdues par le décodeur",
@@ -7847,6 +7882,11 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Start new windows paused" to "Открывать новые окна на паузе",
+    "A video opened in a new window waits until you press Play" to "Видео в новом окне ждёт, пока вы не нажмёте «Воспроизвести»",
+    "Home from the server" to "Главная с сервера",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Главная показывает список вашего сервера, как на его веб-странице. Если он не отвечает, устройство составляет свой",
+    "Everyone who uses this device sees these downloads" to "Эти загрузки видят все, кто пользуется этим устройством",
     "Hardware decoding" to "Аппаратное декодирование",
     "Dropped frames" to "Пропущенные кадры",
     "Dropped by the decoder" to "Пропущено декодером",
@@ -8940,6 +8980,11 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Start new windows paused" to "नई विंडो रुकी हुई खोलें",
+    "A video opened in a new window waits until you press Play" to "नई विंडो में खोला गया वीडियो चलाएं दबाने तक रुका रहता है",
+    "Home from the server" to "सर्वर का होम",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "होम में आपके सर्वर की बनाई सूची दिखती है, जैसे उसके वेब पेज पर। जवाब न मिलने पर यह डिवाइस अपनी सूची बनाता है",
+    "Everyone who uses this device sees these downloads" to "इस डिवाइस का इस्तेमाल करने वाले सभी लोग ये डाउनलोड देखते हैं",
     "Hardware decoding" to "हार्डवेयर डिकोडिंग",
     "Dropped frames" to "छोड़े गए फ़्रेम",
     "Dropped by the decoder" to "डिकोडर ने छोड़े",
@@ -10033,6 +10078,11 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Start new windows paused" to "Buka jendela baru dalam keadaan jeda",
+    "A video opened in a new window waits until you press Play" to "Video yang dibuka di jendela baru menunggu sampai Anda menekan Putar",
+    "Home from the server" to "Beranda dari server",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Beranda menampilkan daftar buatan server Anda, seperti di halaman webnya. Jika tidak menjawab, perangkat ini membuat sendiri",
+    "Everyone who uses this device sees these downloads" to "Semua orang yang memakai perangkat ini melihat unduhan ini",
     "Hardware decoding" to "Dekode perangkat keras",
     "Dropped frames" to "Bingkai terlewat",
     "Dropped by the decoder" to "Dilewati dekoder",
@@ -11126,6 +11176,11 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Start new windows paused" to "Yeni pencereleri duraklatılmış aç",
+    "A video opened in a new window waits until you press Play" to "Yeni pencerede açılan video, siz Oynat'a basana kadar bekler",
+    "Home from the server" to "Sunucunun ana sayfası",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Ana sayfa, web sayfasındaki gibi sunucunuzun hazırladığı listeyi gösterir. Yanıt vermezse bu cihaz kendisininkini hazırlar",
+    "Everyone who uses this device sees these downloads" to "Bu cihazı kullanan herkes bu indirmeleri görür",
     "Hardware decoding" to "Donanımla kod çözme",
     "Dropped frames" to "Atlanan kareler",
     "Dropped by the decoder" to "Kod çözücünün attığı",
@@ -12351,6 +12406,11 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Start new windows paused" to "নতুন উইন্ডো থামানো অবস্থায় খুলুন",
+    "A video opened in a new window waits until you press Play" to "নতুন উইন্ডোতে খোলা ভিডিও প্লে চাপা পর্যন্ত অপেক্ষা করে",
+    "Home from the server" to "সার্ভারের হোম",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "হোমে আপনার সার্ভারের তৈরি তালিকা দেখায়, যেমন তার ওয়েব পেজে। সাড়া না দিলে এই ডিভাইস নিজের তালিকা বানায়",
+    "Everyone who uses this device sees these downloads" to "এই ডিভাইস যারা ব্যবহার করেন সবাই এই ডাউনলোডগুলো দেখেন",
     "Hardware decoding" to "হার্ডওয়্যার ডিকোডিং",
     "Dropped frames" to "বাদ পড়া ফ্রেম",
     "Dropped by the decoder" to "ডিকোডার বাদ দিয়েছে",
@@ -13443,6 +13503,11 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Start new windows paused" to "Відкривати нові вікна на паузі",
+    "A video opened in a new window waits until you press Play" to "Відео в новому вікні чекає, доки ви не натиснете «Відтворити»",
+    "Home from the server" to "Головна із сервера",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Головна показує список вашого сервера, як на його вебсторінці. Якщо він не відповідає, пристрій складає свій",
+    "Everyone who uses this device sees these downloads" to "Ці завантаження бачать усі, хто користується цим пристроєм",
     "Hardware decoding" to "Апаратне декодування",
     "Dropped frames" to "Пропущені кадри",
     "Dropped by the decoder" to "Пропущено декодером",
@@ -14631,6 +14696,11 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Start new windows paused" to "Mở cửa sổ mới ở trạng thái tạm dừng",
+    "A video opened in a new window waits until you press Play" to "Video mở trong cửa sổ mới sẽ chờ đến khi bạn nhấn Phát",
+    "Home from the server" to "Trang chủ từ máy chủ",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Trang chủ hiện danh sách do máy chủ của bạn tạo, như trên trang web của nó. Nếu máy chủ không trả lời, thiết bị này tự tạo",
+    "Everyone who uses this device sees these downloads" to "Mọi người dùng thiết bị này đều thấy các mục tải xuống này",
     "Hardware decoding" to "Giải mã phần cứng",
     "Dropped frames" to "Khung hình bị bỏ",
     "Dropped by the decoder" to "Bộ giải mã bỏ",
@@ -15851,6 +15921,11 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Start new windows paused" to "Otwieraj nowe okna wstrzymane",
+    "A video opened in a new window waits until you press Play" to "Film otwarty w nowym oknie czeka, aż naciśniesz Odtwórz",
+    "Home from the server" to "Strona główna z serwera",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "Strona główna pokazuje listę przygotowaną przez Twój serwer, jak na jego stronie. Gdy nie odpowiada, urządzenie tworzy własną",
+    "Everyone who uses this device sees these downloads" to "Te pobrane pliki widzą wszyscy, którzy używają tego urządzenia",
     "Hardware decoding" to "Dekodowanie sprzętowe",
     "Dropped frames" to "Pominięte klatki",
     "Dropped by the decoder" to "Pominięte przez dekoder",
@@ -17094,6 +17169,11 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Start new windows paused" to "فتح النوافذ الجديدة متوقفة مؤقتًا",
+    "A video opened in a new window waits until you press Play" to "الفيديو المفتوح في نافذة جديدة ينتظر حتى تضغط على تشغيل",
+    "Home from the server" to "الصفحة الرئيسية من الخادم",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "تعرض الصفحة الرئيسية القائمة التي يعدّها خادمك كما في صفحته على الويب. وإذا لم يستجب، يعدّ هذا الجهاز قائمته",
+    "Everyone who uses this device sees these downloads" to "كل من يستخدم هذا الجهاز يرى هذه التنزيلات",
     "Hardware decoding" to "فك الترميز بالعتاد",
     "Dropped frames" to "الإطارات المُسقطة",
     "Dropped by the decoder" to "أسقطها مفكك الترميز",
@@ -18296,6 +18376,11 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Start new windows paused" to "新視窗以暫停狀態開啟",
+    "A video opened in a new window waits until you press Play" to "在新視窗中開啟的影片會等你按下播放",
+    "Home from the server" to "使用伺服器的首頁",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "首頁顯示伺服器產生的清單，與其網頁相同。伺服器沒有回應時，由此裝置自行產生",
+    "Everyone who uses this device sees these downloads" to "使用此裝置的所有人都能看到這些下載內容",
     "Hardware decoding" to "硬體解碼",
     "Dropped frames" to "丟棄的影格",
     "Dropped by the decoder" to "解碼器丟棄的影格",
@@ -19388,6 +19473,11 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Start new windows paused" to "Apri le nuove finestre in pausa",
+    "A video opened in a new window waits until you press Play" to "Un video aperto in una nuova finestra attende che tu prema Riproduci",
+    "Home from the server" to "Home dal server",
+    "Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own" to "La Home mostra l’elenco preparato dal tuo server, come nella sua pagina web. Se non risponde, questo dispositivo ne crea uno suo",
+    "Everyone who uses this device sees these downloads" to "Tutti quelli che usano questo dispositivo vedono questi download",
     "Hardware decoding" to "Decodifica hardware",
     "Dropped frames" to "Fotogrammi persi",
     "Dropped by the decoder" to "Persi dal decoder",

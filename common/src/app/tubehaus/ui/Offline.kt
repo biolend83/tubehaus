@@ -347,6 +347,12 @@ fun DownloadsScreen(app: AppState) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
+            // one list for the device: said where several people use it (#525)
+            if (items.isNotEmpty() && app.store.people.value.names.size > 1) Text(
+                tr("Everyone who uses this device sees these downloads"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            )
             // desktop: where the files are, and a button to keep them somewhere else
             if (app.platform.canChooseDownloads) DownloadFolder(app)
             SmartDownloadsCard(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

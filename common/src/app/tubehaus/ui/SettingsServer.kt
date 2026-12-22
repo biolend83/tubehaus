@@ -84,6 +84,11 @@ private fun RecItems(app: AppState, s: Settings) {
         else tr("Only with the main profile"), s.recHome, enabled = main) { b ->
         app.updateRecommendations(home = b)
     }
+    if (main && s.recHome) Toggle(tr("Home from the server"),
+        tr("Home shows the list your server makes, as on its web page. If it doesn't answer, this device makes its own"), s.serverHome) { b ->
+        app.store.settings.update { it.copy(serverHome = b) }
+        app.rec.clearCache(); forgetHome(); forgetTvHome()
+    }
 }
 
 internal fun AppState.updateRecommendations(home: Boolean? = null, learn: Boolean? = null) {

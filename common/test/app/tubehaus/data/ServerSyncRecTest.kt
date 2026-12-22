@@ -123,6 +123,24 @@ class ServerSyncRecTest {
         Learn.learn(store, clip, emptyList(), 3.0, 30.0, disliked = true, short = true)
     }
 
+    /** Home from the server (#622): its order, its own fields left alone, one it can't read left out; and no list, no failure */
+    @Test
+    fun homeFromTheServer() = env { srv, _, sync ->
+        assertNull("a server without it", sync.home())
+        srv.routes["GET /api/p/yt/home"] = 409 to """{"error":"off"}"""
+        assertNull(sync.home())
+        srv.routes["GET /api/p/yt/home"] = 200 to """{"items":[
+            {"id":"LLLLLLLLLLL","title":"Cooking pasta","author":"Cat Cooking","authorId":"$cc","len":600,"published":1796584516,"src":"sub","views":null,"thumb":"x"},
+            {"id":"bad","title":"no id"}, {"id":"uuuuuuuuuuu","title":"Live now","len":0,"src":"sub","views":12,"live":true,"tags":["dogs"]},
+            {"id":"LLLLLLLLLLL","title":"again"}, 5],"personal":true,"learned":3}"""
+        val got = sync.home()!!
+        assertEquals(listOf("LLLLLLLLLLL", "uuuuuuuuuuu"), got.map { it.id })
+        assertEquals(listOf(cc, 600, 0L, 1796584516L), got[0].let { listOf(it.channelId, it.lengthSec, it.views, it.publishedAt) })
+        assertTrue(got[1].live)
+        srv.routes["GET /api/p/yt/home"] = 200 to "<html>sign in</html>"
+        assertNull(sync.home())
+    }
+
     @Test
     fun oldServerChangesNothing() = env(exportText = RecFixtures.OLD_EXPORT) { srv, store, sync ->
         val mine = Taste(ch = mapOf(ca to 3.0), kw = mapOf("woodworking" to 1.0))

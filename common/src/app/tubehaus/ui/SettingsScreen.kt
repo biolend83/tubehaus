@@ -505,6 +505,9 @@ private fun SettingsRows(
                 set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
             }
         }
+        if (app.platform.canStayOnTop && !app.platform.tv) r.row("player", tr("Start new windows paused") + " new window autoplay middle click") {
+            Toggle(tr("Start new windows paused"), tr("A video opened in a new window waits until you press Play"), s.newWindowPaused) { b -> set { it.copy(newWindowPaused = b) } }
+        }
         // a long video in chapters (an album's tracks) gone through like a list
         r.row("player", tr("Next and Previous by chapters") + " chapters tracks album skip next previous double press") {
             Toggle(tr("Next and Previous by chapters"), tr("In a video split into chapters, such as an album: Next goes to the next chapter, and pressed twice quickly to the next video. Previous goes back to the start of the chapter, or near its start to the one before"),

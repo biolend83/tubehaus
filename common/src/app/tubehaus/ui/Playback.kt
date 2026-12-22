@@ -392,8 +392,13 @@ class Playback(private val app: AppState) {
         openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
+    /** the next video opened waits for Play, once (Settings → New windows start paused) */
+    var holdNext = false
+
     /** [load] false: shown only, nothing asked of YouTube nor put in the player until Play (a song the kept queue brought back) */
     private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, title: String? = null, before: List<Video> = emptyList(), autoplay: Boolean = true, load: Boolean = true) {
+        val play = autoplay && !holdNext
+        holdNext = false
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         // the one playing is remembered for Previous (#544): not on the way back, not songs, not the same video again
@@ -472,7 +477,7 @@ class Playback(private val app: AppState) {
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
                 // songs start from the top; a video where you left it, unless Settings → Resume is off (#589)
-                start(s, startSec ?: if (asSong || !store.settings.value.resume) null else store.position(v.id), autoplay)
+                start(s, startSec ?: if (asSong || !store.settings.value.resume) null else store.position(v.id), play)
             } catch (e: YtError) {
                 Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
                 errorAge = e.kind == YtError.Kind.AGE

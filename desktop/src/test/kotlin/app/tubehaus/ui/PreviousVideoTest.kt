@@ -32,7 +32,9 @@ class PreviousVideoTest {
     private class Player : VideoPlayer {
         override val state = MutableStateFlow(PlayerState())
         val loads = mutableListOf<Pair<String, Long>>()
-        override fun load(s: Stream, o: PlayOptions) { loads += s.id to o.startMs; state.value = PlayerState(videoId = s.id, playing = true, positionMs = o.startMs, durationMs = 240_000) }
+        /** whether the last one was to start by itself */
+        var started = false
+        override fun load(s: Stream, o: PlayOptions) { loads += s.id to o.startMs; started = o.autoplay; state.value = PlayerState(videoId = s.id, playing = true, positionMs = o.startMs, durationMs = 240_000) }
         override fun play() {}
         override fun pause() {}
         override fun seekTo(ms: Long) = state.update { it.copy(positionMs = ms, ended = false) }
@@ -158,6 +160,15 @@ class PreviousVideoTest {
         assertEquals("a" to 60_000L, player.loads.last())
         assertEquals(listOf("q2"), ids(pb.queue))
         assertEquals(true, pb.ownQueue)
+    }
+
+    /** Settings → Start new windows paused (#526): the window's first video waits, what is opened after it plays */
+    @Test fun onlyTheFirstVideoOfANewWindowWaits() = watching {
+        pb.holdNext = true
+        open(v("a"))
+        assertEquals("a" to false, player.loads.last().first to player.started)
+        open(v("b"))
+        assertEquals("b" to true, player.loads.last().first to player.started)
     }
 
     // ------------------------------------------------------------------ Settings → Resume (#589)

@@ -80,6 +80,19 @@
                 <data android:host="youtu.be" />
                 <data android:host="music.youtube.com" />
             </intent-filter>
+            <!-- the public instance has YouTube's own addresses: its videos, playlists and channels open here too (#682),
+                 the rest of it stays in the browser -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="tube.haus" />
+                <data android:path="/watch" />
+                <data android:path="/playlist" />
+                <data android:pathPrefix="/shorts/" />
+                <data android:pathPrefix="/channel/" />
+            </intent-filter>
             <!-- "Share" a link to TubeHaus -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

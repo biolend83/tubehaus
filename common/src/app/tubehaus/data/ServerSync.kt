@@ -1,6 +1,7 @@
 package app.tubehaus.data
 
 import app.tubehaus.engine.HttpError
+import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
 import app.tubehaus.engine.Video
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -46,6 +48,14 @@ internal object PersonNet {
     suspend fun post(url: String, body: String, headers: Map<String, String>) = still { Net.post(url, body, headers) }
     private suspend fun still(ask: suspend () -> String) = try { ask() } finally { currentCoroutineContext().ensureActive() }
 }
+
+/** the videos of the server's /yt/home; one it can't read is left out, not all of them */
+internal fun homeVideos(text: String): List<Video> =
+    ((storeJson.parseToJsonElement(text) as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { e ->
+        val o = (e as? JsonObject)?.filterValues { it != JsonNull } ?: return@mapNotNull null
+        runCatching { storeJson.decodeFromJsonElement(Meta.serializer(), JsonObject(o)).video() }.getOrNull()
+            ?.takeIf { Watched.isValidVideoId(it.id) }
+    }.distinctBy { it.id }
 
 /**
  * Optional: keeps the library in step with a TubeHaus server (the self-hosted web version), so
@@ -202,6 +212,22 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
      * resurrection. Returns null on success, or an error code on failure.
      */
     suspend fun setWatched(v: Video, watched: Boolean): String? = forThisPerson { setWatchedNow(v, watched) }
+
+    /**
+     * The account's Home, as the server puts it together for its web page (GET /yt/home, #622): its regular videos, in
+     * its order. Null when it has none: an older server, Personal recommendations off, or no answer.
+     */
+    suspend fun home(): List<Video>? = forThisPerson {
+        val (base, h) = endpoint() ?: return@forThisPerson null
+        try {
+            val text = PersonNet.get("$base/api/p/yt/home?n=200&region=${InnerTube.gl}&hl=${InnerTube.hl}", h)
+            withContext(work) { homeVideos(text) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private suspend fun setWatchedNow(v: Video, watched: Boolean): String? {
         if (!Watched.isValidVideoId(v.id)) return "badId"

@@ -197,7 +197,7 @@ fun TvRecommended(app: AppState) {
         loading = true; error = null
         try {
             val skip = items.map { it.id }.toSet()
-            val got = if (app.discover) app.rec.discover(48, skip) else app.rec.home(48, skip)
+            val got = if (app.discover) app.rec.discover(48, skip) else app.homeFeed(48, skip)
             items.addAll(got.filter { g -> !(noShorts && g.short) && g.id !in skip })
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
@@ -246,7 +246,7 @@ fun TvHome(app: AppState) {
                 val topics = listOf("Music", "Live", "Gaming").map { k ->
                     async { k to runCatching { YouTube.channel(TOPICS[k]!!, null as String?).items.items.filterIsInstance<Video>() }.getOrDefault(emptyList()) }
                 }
-                val got = if (app.discover) app.rec.discover(48) else app.rec.home(48)
+                val got = if (app.discover) app.rec.discover(48) else app.homeFeed(48)
                 if (app.store.people.value.current != person) throw kotlinx.coroutines.CancellationException("another person")
                 TvHomeCache.rec.clear(); TvHomeCache.rec.addAll(got.filter { !(noShorts && it.short) })
                 if (!app.discover) app.saveHomeSnap(got)
@@ -300,7 +300,7 @@ fun TvHome(app: AppState) {
         val person = app.store.people.value.current
         try {
             val have = TvHomeCache.rec.map { it.id }.toHashSet()
-            val got = if (app.discover) app.rec.discover(24, have) else app.rec.home(24, have)
+            val got = if (app.discover) app.rec.discover(24, have) else app.homeFeed(24, have)
             if (app.store.people.value.current == person) TvHomeCache.rec.addAll(got.filter { it.id !in have && !(noShorts && it.short) })
         } catch (_: Exception) {
         } finally { more = false }

@@ -133,7 +133,7 @@ fun HomeScreen(app: AppState) {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
             val got = if (app.discover) app.rec.discover(40, skip)
                 else if (app.newToYou) newToYou(app, skip)
-                else app.rec.home(40, skip)
+                else app.homeFeed(40, skip)
             if (app.store.people.value.current != person) return
             if (!more) HomeCache.items.clear()
             val before = HomeCache.items.size

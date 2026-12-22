@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -122,6 +123,12 @@ fun TvApp(app: AppState) {
     if (!app.whoAsked) {
         if (people.names.size > 1 || people.pins.isNotEmpty()) { WhoIsWatching(app, people); return }
         SideEffect { app.whoAsked = true }      // asked once per opening: someone added now isn't asked about until the next
+    }
+    // asked again from the menu (#671): Back, or picking oneself, goes on where they were
+    if (app.whoAgain) {
+        WhoIsWatching(app, people)
+        BackHook(app, true) { app.whoAgain = false }
+        return
     }
     val cur = app.current
     val root = app.stack.firstOrNull()
@@ -261,7 +268,7 @@ private fun TvPage(title: String?, content: @Composable () -> Unit) {
  * the names, the open page marked. OK goes there and back into the page.
  */
 @Composable
-private fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Boolean, onFocus: (Boolean) -> Unit, toContent: () -> Unit) {
+internal fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Boolean, onFocus: (Boolean) -> Unit, toContent: () -> Unit) {
     val width by animateDpAsState(if (open) 248.dp else RAIL, tween(Motion.MEDIUM, easing = Motion.standard))
     val tabs = tvTabs(app)
     val selected = tabs.indexOfFirst { t ->
@@ -301,6 +308,16 @@ private fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Bool
                     }
                 }
             }
+            // who uses the TV now, and switching to someone else (#671)
+            val people by app.store.people.state.collectAsState()
+            if (people.names.size > 1) {
+                val me = personLabel(app, people.names.firstOrNull { Store.personId(it) == people.current } ?: "")
+                RailItem(Sym.Person, me, false, open, Modifier, face = {
+                    PersonFace(app, people.current, Modifier.fillMaxSize()) {
+                        LetterFace(me, Modifier.fillMaxSize(), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, 14.sp)
+                    }
+                }) { app.whoAgain = true }
+            }
             RailItem(Sym.Settings, tr("Settings"), selected == -2, open, Modifier.focusRequester(settingsReq)) {
                 app.goRoot(Screen.Settings); toContent()
             }
@@ -309,7 +326,8 @@ private fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Bool
 }
 
 @Composable
-private fun RailItem(icon: Symbol, label: String, selected: Boolean, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun RailItem(icon: Symbol, label: String, selected: Boolean, open: Boolean, modifier: Modifier,
+                     face: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val fg = when {
@@ -326,7 +344,8 @@ private fun RailItem(icon: Symbol, label: String, selected: Boolean, open: Boole
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(if (selected || focused) icon.fill else icon.outline, label, Modifier.size(24.dp), tint = fg)
+            if (face != null) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Box(Modifier.requiredSize(28.dp)) { face() } }
+            else Icon(if (selected || focused) icon.fill else icon.outline, label, Modifier.size(24.dp), tint = fg)
         }
         if (open) Text(
             label, color = fg, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -366,8 +385,8 @@ internal fun WhoIsWatching(app: AppState, people: People) {
         SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    if (adding) AddPersonDialog(app) { adding = false; if (app.store.people.value.names.isNotEmpty()) app.whoAsked = true }
-    PersonSwitch(app, picking, cancel = { picking = null }) { picking = null; app.whoAsked = true }
+    if (adding) AddPersonDialog(app) { adding = false; if (app.store.people.value.names.isNotEmpty()) { app.whoAsked = true; app.whoAgain = false } }
+    PersonSwitch(app, picking, cancel = { picking = null }) { picking = null; app.whoAsked = true; app.whoAgain = false }
 }
 
 @Composable

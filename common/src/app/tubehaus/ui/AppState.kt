@@ -427,6 +427,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** the TV has asked "Who's watching?" since it opened (or there is only one person) */
     var whoAsked by mutableStateOf(parent != null)
+    /** the TV's menu asks it again, to switch people (#671); Back leaves everything as it was */
+    var whoAgain by mutableStateOf(false)
 
     /** the list of chapters is open (kept here, not in the player's controls: they hide while the video plays) */
     var chaptersOpen by mutableStateOf(false)
@@ -467,12 +469,32 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         toastJob?.cancel()
         tabPages.clear(); ahead.clear(); channelTabs.clear(); searchMemos.clear(); keptPages.clear()
         searchAgain = null; shortFirst = null; channelShorts = emptyList(); shortsNext = emptyList()
-        feed.startOver(); rec.startOver()
+        feed.startOver(); rec.startOver(); serverHome = emptyList()
         discover = store.settings.value.homeStart == 1
         newToYou = store.settings.value.homeStart == 2
         stack.clear(); stack.add(homeRoot)
         // the page may be the same one: built again all the same
         reload.value++
+    }
+
+    /** the server's Home as it last came: more of it shows as the page goes down */
+    private var serverHome: List<Video> = emptyList()
+
+    /**
+     * Home's next [n] videos: made on this device, or with Settings → Home from the server the list the account's web
+     * page shows (#622), without what is hidden here. Once all of that is shown, and when the server has none or doesn't
+     * answer, this device goes on with its own.
+     */
+    suspend fun homeFeed(n: Int, skip: Set<String> = emptySet()): List<Video> {
+        val s = store.settings.value
+        if (s.serverHome && app.tubehaus.data.RecSync.on(s)) {
+            if (skip.isEmpty()) serverHome = sync.home().orEmpty()
+            val t = store.taste.value
+            val not = t.hiddenVideos.toSet() + store.lib.value.dislikes + skip
+            val got = serverHome.filter { it.id !in not && it.channelId !in t.hiddenChannels }.take(n)
+            if (got.isNotEmpty()) return got
+        }
+        return rec.home(n, skip)
     }
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
