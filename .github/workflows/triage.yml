@@ -4,12 +4,12 @@ name: Triage
 #  - an issue gets its platform labels from the "Which TubeHaus?" field of the issue form
 #  - /claim in a comment assigns the issue to whoever wrote it, /unclaim gives it back
 #  - once a day: an issue whose assignee hasn't updated it for 14 days is unassigned (with a comment), never closed
-#  - a blank issue with no labels gets needs-triage, so it cannot slip past the 48 hour answer
-#  - needs-info comes off when the reporter replies; needs-triage comes off when a maintainer looks
+#  - an issue opened with no labels gets needs-triage
+#  - needs-info comes off when the reporter comments
 # Nothing from an issue or a pull request is checked out or run.
 on:
   issues:
-    types: [opened, edited, labeled]
+    types: [opened, edited]
   issue_comment:
     types: [created]
   schedule:
@@ -28,19 +28,7 @@ jobs:
         with:
           script: |
             const issue = context.payload.issue;
-            if (context.payload.action === "labeled") {
-              if (context.payload.label?.name === "needs-triage") return;
-              if (!(issue.labels || []).some((l) => (l.name || l) === "needs-triage")) return;
-              const sender = context.payload.sender?.login || "";
-              if (sender.endsWith("[bot]")) return;
-              try {
-                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username: sender });
-                if (!["admin", "write", "triage"].includes(data.permission)) return;
-              } catch { return; }
-              await github.rest.issues.removeLabel({ ...context.repo, issue_number: issue.number, name: "needs-triage" });
-              return;
-            }
-            if (context.payload.action === "opened" && !(issue.labels || []).length) {
+            if (context.payload.action === "opened" && !issue.labels?.length) {
               await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: ["needs-triage"] });
             }
             const body = issue.body || "";
@@ -55,21 +43,23 @@ jobs:
             const labels = [...new Set(map.filter(([k]) => picked.includes(k)).flatMap(([, l]) => l))];
             if (labels.length) await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels });
 
-  label-state:
-    if: github.event_name == 'issue_comment' && !github.event.issue.pull_request
+  reporter-reply:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      github.event.comment.user.login == github.event.issue.user.login &&
+      contains(github.event.issue.labels.*.name, 'needs-info') &&
+      !startsWith(github.event.comment.body, '/claim') &&
+      !startsWith(github.event.comment.body, '/unclaim')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/github-script@v7
         with:
           script: |
-            const issue = context.payload.issue;
-            const comment = context.payload.comment;
-            const labels = new Set((issue.labels || []).map((l) => l.name || l));
-            const remove = async (name) => {
-              if (labels.has(name)) await github.rest.issues.removeLabel({ ...context.repo, issue_number: issue.number, name });
-            };
-            if (comment.user.login === issue.user.login) await remove("needs-info");
-            if (["OWNER", "MEMBER", "COLLABORATOR"].includes(comment.author_association)) await remove("needs-triage");
+            try {
+              await github.rest.issues.removeLabel({ ...context.repo, issue_number: context.payload.issue.number, name: "needs-info" });
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
 
   claim:
     if: github.event_name == 'issue_comment' && !github.event.issue.pull_request
