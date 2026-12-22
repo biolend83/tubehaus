@@ -80,6 +80,10 @@ To add or take away workers without restarting the main server, keep the list in
 
 **Many workers on one box.** Most of a worker's memory goes into making YouTube's tokens. Those can be shared: `python3 deploy/more-workers.py 30 > deploy/workers.yml` writes a compose file for 30 workers in which `w1` and `w2` make the tokens (about 600 MB each) and the other 28 borrow them (about 100 to 150 MB each). Start them a few at a time, with `-f deploy/workers.yml --profile more` added to the command, then add them to the main server's list. Past some 25, raise Linux's limit first, or WARP restarts itself over and over at full CPU: `sudo sysctl fs.inotify.max_user_instances=2048` (and in `/etc/sysctl.d/`). On a setup of your own: `HT_SABR_SHARE=3034` on the server that makes them, `HT_SABR_MINTER=http://<that server>:3034` on the others (several, by commas). Keep that port inside your own network; it has no password.
 
+The same file can hold the routes, in a line of its own: `routes na=ca*,de*;eu=de*,ca*;as=kr*,de*,self`.
+
+When a box's processor is 70% busy, new viewers go to the next group on their route until it has room again (`HT_WORKER_BUSY`, `0` turns it off). So put a big, distant box after a small, near one.
+
 A worker that stops answering is skipped until it does again. A worker answers only stream requests and the main server's (by its key); everything else gets 404. Live streams stay on the main server.
 
 **Public instances**

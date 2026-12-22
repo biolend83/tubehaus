@@ -8643,6 +8643,63 @@ class StreamWorkers(unittest.TestCase):
         self.assertEqual([ts.region_of_country(c) for c in ("US", "BR", "DE", "SA", "ZA", "KR", "AU", "")],
                          ["na", "na", "eu", "eu", "eu", "as", "as", "as"])
 
+    def test_full_box_sends_new_viewers_on(self):
+        self.main({"kb1": "https://b/w1", "kb2": "https://b/w2", "kr1": "https://r/w1", "de1": "https://d/w1"})
+        ts.WORKER_ROUTES = ts._routes_parse("as=kb*,kr*,de*,self")
+        ts.LOCAL_WORKERS = ("kr",)
+        self.addCleanup(ts.worker_load.clear)
+        self.addCleanup(ts._groups_full.clear)
+        who = lambda: ts.worker_for("1.2.3.4")[:2]
+        self.assertEqual(who(), "kb")                         # nothing known: room
+        ts.worker_load.update(kb1=80, kb2=78, kr1=20)
+        self.assertEqual(who(), "kr")
+        ts.worker_load.update(kr1=90)
+        self.assertEqual(who(), "de")                         # both near ones full: the distant one
+        ts.worker_load.update(kb1=60, kb2=60)
+        self.assertEqual(who(), "de")                         # not back at once
+        ts.worker_load.update(kb1=40, kb2=40)
+        self.assertEqual(who(), "kb")
+        ts.worker_load.update(kb1=99, kb2=99, de1=99)
+        self.assertEqual(who(), "kb")                         # all full: as before
+        ts.worker_load.update(de1=5)
+        ts.worker_up["de1"] = False
+        self.assertEqual(who(), "kb")                         # the one with room is down: a full one, not nobody
+
+    def test_loop_asks_every_worker(self):
+        self.main({"kb1": "https://b/w1", "kb2": "https://b/w2", "de1": "https://d/w1"})
+        saved = ts._worker_ping, ts.geo_refresh, ts.time.sleep
+        asked = []
+
+        class Done(Exception):
+            pass
+
+        def stop(s):
+            raise Done
+        try:
+            ts._worker_ping, ts.geo_refresh, ts.time.sleep = asked.append, lambda: None, stop
+            with self.assertRaises(Done):
+                ts.workers_loop()
+        finally:
+            ts._worker_ping, ts.geo_refresh, ts.time.sleep = saved
+        self.assertEqual(sorted(asked), ["de1", "kb1", "kb2"])
+
+    def test_cpu_load(self):
+        self.addCleanup(ts._cpu_last.update, dict(ts._cpu_last))
+        ts._cpu_last.update(t=0.0, busy=0, all=0, pct=None)
+        self.assertIsNone(ts.cpu_load("cpu  100 0 100 800 0 0 0 0 0 0"))
+        self.assertEqual(ts.cpu_load("cpu  160 0 110 830 0 0 0 0 0 0"), 70)
+
+    def test_routes_in_the_list_file(self):
+        self.main({})
+        ts.WORKERS_FILE = os.path.join(STATE, "workers-routes.txt")
+        self.addCleanup(setattr, ts, "_file_routes", "")
+        with open(ts.WORKERS_FILE, "w") as fh:
+            fh.write("routes as=kb*,de*,self   # Asia\nkb1=https://b/w1\nde1=https://d/w1\n")
+        ts._workers_seen = None
+        ts.workers_reload()
+        self.assertEqual(sorted(ts.WORKERS), ["de1", "kb1"])
+        self.assertEqual(ts.WORKER_ROUTES, {"as": [["kb1"], ["de1"], ["self"]]})
+
     def test_worker_list_file_is_read_again_when_it_changes(self):
         self.main({"kr1": "https://m.example/w1"})
         path = os.path.join(STATE, "workers-test.txt")
