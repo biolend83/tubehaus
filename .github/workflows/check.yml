@@ -65,6 +65,9 @@ jobs:
       - name: Mix seed tests
         run: node tests/test_mix_seed.mjs
 
+      - name: Shorts skip hidden channels
+        run: node tests/test_shorts_blocked.mjs && node tests/test_player_stop.mjs
+
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py
 

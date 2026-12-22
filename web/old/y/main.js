@@ -56,6 +56,7 @@ routes.push(
       const r = await lib(`shorts/next?n=10&region=${REGION}`, { quiet: true });
       const s = r.items.map((x) => x.id);
       if (s.length) {
+        sessionStorage.setItem("yt.shortsCh", "");
         sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
         id = s[0];
       }
@@ -65,6 +66,7 @@ routes.push(
       const f = await lib("feed", { ttl: 12e4 });
       const s = f.items.filter((x) => x.short).map((x) => x.id);
       if (s.length) {
+        sessionStorage.setItem("yt.shortsCh", "");
         sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
         id = s[0];
       }
@@ -73,6 +75,7 @@ routes.push(
     if (!id) {
       const r = await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 6e5 });
       const s = r.filter((x) => x.videoId).map((x) => x.videoId);
+      sessionStorage.setItem("yt.shortsCh", "");
       sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
       id = s[0];
     }

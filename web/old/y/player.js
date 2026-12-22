@@ -127,6 +127,7 @@ function audioName(o) {
 }
 class Player {
   constructor() {
+    this.stopGeneration = 0;
     this.on = {};
     this.info = null;
     this.chapters = [];
@@ -253,16 +254,21 @@ class Player {
   // ------------------------------------------------------------ load
   async load(info, { start = 0, autoplay = true } = {}) {
     var _a2, _b;
+    const generation = this.stopGeneration;
+    const stopped = () => generation !== this.stopGeneration;
     (_b = this.snd) == null ? void 0 : _b.level((_a2 = info.loudnessDb) != null ? _a2 : NaN);
     this.rateLoading = true;
     this.root.classList.remove("held2x");
     await modeReady;
+    if (stopped()) return;
     const keptFile = info.liveNow ? null : (await kept())[info.videoId];
+    if (stopped()) return;
     this.keptFile = keptFile && !(/\.webm$/.test(keptFile.file || "") && (IPHONE || IPAD)) ? `/api/p/yt/saved/file?id=${encodeURIComponent(info.videoId)}` : null;
     const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
     if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
     let native = this.native = !!this.keptFile || (LG_TV || (IPHONE || IPAD) && settings.nativeIphone) && !(info.liveNow && !info.hlsUrl);
     if (!native || this.keptFile) await this.init();
+    if (stopped()) return;
     this.info = info;
     this.live = !!(info.liveNow && info.hlsUrl);
     this.lockH = null;
@@ -298,6 +304,7 @@ class Player {
       r.classList.remove("native", "buffering");
       this.hideErr();
       await this.init();
+      if (stopped()) return;
       r.classList.add("buffering");
     }
     if (!native) {
@@ -309,13 +316,17 @@ class Player {
       const pre = !this.live && !start ? this.takePreload(info.videoId) : null;
       try {
         const pm = pre && await pre.catch(() => null);
+        if (stopped()) {
+          pm == null ? void 0 : pm.destroy();
+          return;
+        }
         if (pm) await this.sp.load(pm).catch((e) => {
-          if ((e == null ? void 0 : e.code) === 7e3) throw e;
+          if (stopped() || (e == null ? void 0 : e.code) === 7e3) throw e;
           return this.sp.load(src, 0);
         });
         else await this.sp.load(src, this.live ? null : start || 0);
       } catch (e) {
-        if (e && e.code === 7e3) return;
+        if (stopped() || (e == null ? void 0 : e.code) === 7e3) return;
         if (this.live || this.info !== info) {
           this.onError(e);
           return;
@@ -323,12 +334,13 @@ class Player {
         try {
           await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0, "application/dash+xml");
         } catch (e2) {
-          if (e2 && e2.code === 7e3) return;
+          if (stopped() || (e2 == null ? void 0 : e2.code) === 7e3) return;
           this.onError(e2);
           return;
         }
       }
     }
+    if (stopped()) return;
     let pick = null;
     try {
       pick = readPick(sessionStorage.getItem("yt.speed"));
@@ -340,6 +352,7 @@ class Player {
     this.startAudio();
     if (!native) {
       await this.rateTracks();
+      if (stopped()) return;
       this.applyDefaultQuality();
     }
     this.dropWatch();
@@ -363,7 +376,7 @@ class Player {
       }).catch(() => {
       });
     }
-    if (autoplay && !this.yielded) this.play();
+    if (autoplay && !this.yielded && !stopped()) this.play();
   }
   // native path (see load): the browser's own player. VOD comes as the HLS the server builds from the MP4 streams
   // (/api/p/hls), live as the server's live HLS. Resolves false if superseded or if the stream would not start
@@ -470,6 +483,7 @@ class Player {
     return [0, this.video.duration || ((_a2 = this.info) == null ? void 0 : _a2.lengthSeconds) || 0];
   }
   stop() {
+    this.stopGeneration++;
     this.video.pause();
     if (this.sp) this.sp.unload().catch(() => {
     });
