@@ -463,6 +463,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         tube.platform.appOnScreen = false
+        // the music queue's place, should the app not come back (#491)
+        state.playback.keepQueue()
         state.store.flush()
         // background play is off: pause when the app goes away (but not into picture-in-picture)
         // (music always keeps playing, as a music app does)

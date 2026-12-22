@@ -88,7 +88,10 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
         private set
     override fun load(s: Stream, o: PlayOptions) { speedSets++; p.load(s, o) }
     override fun preload(s: Stream, o: PlayOptions, seconds: Int) = p.preload(s, o, seconds)
-    override fun play() = p.play()
+    /** Play with nothing of the song in the player (#491: brought back unloaded, or it couldn't load): true when it was
+     *  taken care of (loaded now), so every Play (the buttons, keys, the tray) loads it */
+    var playUnloaded: (() -> Boolean)? = null
+    override fun play() { if (playUnloaded?.invoke() != true) p.play() }
     override fun pause() = p.pause()
     override fun seekTo(ms: Long) = p.seekTo(ms)
     override fun setSpeed(x: Float) { speedSets++; p.setSpeed(x) }

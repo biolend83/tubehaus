@@ -213,6 +213,14 @@ fun App(app: AppState) {
                             DimVeil(app)
                         }
                     }
+                    // the music queue as it was left, paused (#491), once "Who's watching?" is answered (a pick of
+                    // someone else brings theirs); not over what already plays (the car started it)
+                    val asking = app.store.people.value.askOnOpen && app.store.people.value.names.size > 1
+                    var queueBack by remember { mutableStateOf(false) }
+                    if (!app.extra && !queueBack && (app.whoAsked || !asking)) LaunchedEffect(Unit) {
+                        queueBack = true
+                        if (app.playback.video == null) app.playback.resumeQueue()
+                    }
                     if (!app.extra) LaunchedEffect(Unit) {
                         app.fillSubInfo()
                         app.sync.refreshSoon()
