@@ -139,12 +139,23 @@ jobs:
       - name: Build .deb, .rpm and .tar.gz
         run: |
           sudo apt-get install -y rpm
-          ./gradlew --no-daemon :desktop:packageReleaseDeb :desktop:packageReleaseRpm :desktop:packageReleaseAppImage
+          ./gradlew --no-daemon :desktop:packageReleaseRpm :desktop:packageReleaseAppImage
           ver=$(sed -n 's/^app.version=//p' gradle.properties)
           out=desktop/build/compose/binaries/main-release
-          cp "$(find $out/deb -name '*.deb' | head -1)" "TubeHaus-$ver-linux-${{ matrix.deb }}.deb"
-          cp "$(find $out/rpm -name '*.rpm' | head -1)" "TubeHaus-$ver-linux-${{ matrix.rpm }}.rpm"
-          app=$(find $out/app -mindepth 1 -maxdepth 1 -type d | head -1)
+          app=$(find "$out/app" -mindepth 1 -maxdepth 1 -type d | head -1)
+
+          # AUR copies this package's desktop entry. Supply the URI handler when jpackage builds it.
+          jpackage --type deb --app-image "$app" --name TubeHaus --app-version "$ver" \
+            --linux-package-name tubehaus --linux-shortcut --linux-menu-group AudioVideo --linux-app-category Video \
+            --linux-deb-maintainer "biolend83 <258010694+biolend83@users.noreply.github.com>" \
+            --description "YouTube on your own terms" --vendor TubeHaus --copyright GPL-3.0 \
+            --resource-dir packaging/linux --dest "$out/deb"
+          deb=$(find "$out/deb" -name '*.deb' -print -quit)
+          dpkg-deb --fsys-tarfile "$deb" | tar -xOf - ./opt/tubehaus/lib/tubehaus-TubeHaus.desktop > "$RUNNER_TEMP/tubehaus.desktop"
+          grep -Fx 'MimeType=x-scheme-handler/tubehaus;' "$RUNNER_TEMP/tubehaus.desktop"
+          grep -E '^Exec=.+ %u$' "$RUNNER_TEMP/tubehaus.desktop"
+          cp "$deb" "TubeHaus-$ver-linux-${{ matrix.deb }}.deb"
+          cp "$(find "$out/rpm" -name '*.rpm' | head -1)" "TubeHaus-$ver-linux-${{ matrix.rpm }}.rpm"
           tar -C "$(dirname "$app")" -czf "TubeHaus-$ver-linux-${{ matrix.tar }}.tar.gz" "$(basename "$app")"
           ls -la TubeHaus-*
       - name: Build .AppImage
