@@ -71,6 +71,7 @@ object Sabr {
         @Volatile var want = 0L
         /** the newest request reading this format: only it moves the fetch (see [until]) */
         @Volatile var reader = 0L
+        var desktopReader: Reader? = null // under lock, only while a GET is serving
         var fails = 0
         var back = 0
         @Volatile var failed = false
@@ -98,7 +99,9 @@ object Sabr {
         }
     }
 
-    private class Session(val d: kotlinx.serialization.json.JsonElement, val at: Long)
+    private class Session(val d: kotlinx.serialization.json.JsonElement, val at: Long) {
+        @Volatile var stale = false
+    }
 
     private val sessions = ConcurrentHashMap<String, Session>()
     private val tracks = ConcurrentHashMap<String, Track>()
@@ -113,7 +116,7 @@ object Sabr {
     suspend fun prepare(id: String): kotlinx.serialization.json.JsonElement? {
         val h = host ?: return null
         if (dir == null) return null
-        sessions[id]?.takeIf { System.currentTimeMillis() - it.at < 4 * 3600_000L }?.let { return it.d }
+        sessions[id]?.takeIf { !it.stale && System.currentTimeMillis() - it.at < 4 * 3600_000L }?.let { return it.d }
         val text = h.prepare(id, InnerTube.hl, InnerTube.gl) ?: return null
         val d = parse(text)
         if (d.at("playabilityStatus.status").str == "OK") okAt = System.currentTimeMillis()
@@ -124,6 +127,37 @@ object Sabr {
 
     /** the address of format [index] of video [id] on this device */
     fun url(id: String, index: Int) = "http://127.0.0.1:${port()}/sabr?v=$id&i=$index"
+
+    // mpv can interpret a truncated response as EOF while its companion
+    // track keeps playing. Only desktop playback opts into these signals.
+    private val observers = ConcurrentHashMap<Long, Reader>()
+    internal class Reader(address: String) {
+        private val token = readerIds.incrementAndGet()
+        val url = "$address&reader=$token"
+        val active get() = observers[token] === this
+        @Volatile var preview = false
+        @Volatile var failed = false
+        init { observers[token] = this }
+        fun close() {
+            if (!observers.remove(token, this)) return
+            val q = query(url)
+            val t = tracks["${q["v"]}|${q["i"]}"] ?: return
+            synchronized(t.lock) {
+                if (t.desktopReader !== this) return
+                // No newer seek, player or download has taken over this GET.
+                // Wake a blocked reader now, before a replay joins a silent run.
+                t.reader = 0
+                t.desktopReader = null
+                t.lock.notifyAll()
+                t.run?.let { end(t, it) }
+            }
+        }
+    }
+
+    internal fun observe(address: String): Reader? {
+        val port = server?.localPort ?: return null
+        return if (address.startsWith("http://127.0.0.1:$port/sabr?")) Reader(address) else null
+    }
 
     /** a caption address of a SABR video, through this device (the page adds the token) */
     fun captionUrl(id: String, url: String) = "http://127.0.0.1:${port()}/api/timedtext?th=1&v=$id&u=" + URLEncoder.encode(url, "UTF-8")
@@ -222,7 +256,20 @@ object Sabr {
                 t.lock.wait(5_000)
                 val now = t.size()
                 if (now != seen) { seen = now; quiet = System.currentTimeMillis() }
-                else if (System.currentTimeMillis() - quiet > 90_000) throw IOException("SABR stalled")
+                else if (System.currentTimeMillis() - quiet > 90_000) {
+                    // A silent host never calls end(). An explicit retry must
+                    // start a new fetch instead of joining this dead one. Do
+                    // not retire a run now owned by a newer request.
+                    if (t.reader == me && t.desktopReader?.active == true && t.onDisk(n) == 0L) {
+                        t.failed = true
+                        // Refresh on the next lookup. Other formats in an
+                        // existing download still need this descriptor.
+                        sessions[t.video]?.stale = true
+                        t.run?.let { end(t, it) }
+                        cool()
+                    }
+                    throw IOException("SABR stalled")
+                }
             }
         }
     }
@@ -313,7 +360,13 @@ object Sabr {
 
     private fun serveFormat(out: OutputStream, head: Boolean, q: Map<String, String>, range: String?) {
         val id = q["v"] ?: ""; val index = q["i"]?.toIntOrNull() ?: -1
-        val t = track(id, index) ?: return reply(out, 404, "text/plain", "no such format".toByteArray())
+        val token = q["reader"]
+        val observer = token?.toLongOrNull()?.let { observers[it] }
+        if (token != null && observer == null) return reply(out, 410, "text/plain", ByteArray(0))
+        val t = track(id, index) ?: run {
+            if (!head) observer?.failed = true
+            return reply(out, 404, "text/plain", "no such format".toByteArray())
+        }
         val len = t.length
         val m = range?.let { Regex("bytes=(\\d*)-(\\d*)").find(it) }
         val start = m?.groupValues?.get(1)?.toLongOrNull() ?: 0
@@ -327,12 +380,65 @@ object Sabr {
             return
         }
         val me = readerIds.incrementAndGet()
-        synchronized(t.lock) { t.reader = me; want(t, start, force = true) }
-        try { until(t, start, me) } catch (e: IOException) { return reply(out, 502, "text/plain", (e.message ?: "").toByteArray()) }
+        // A separate reader can take cached bytes without claiming the
+        // live fetch. A seek on this reader must still wake its older GET.
+        val accepted = synchronized(t.lock) {
+            val other = t.desktopReader
+            val cached = end >= start && t.onDisk(start) > end
+            when {
+                observer != null && !observer.active -> false
+                cached && observer !== other -> true
+                observer != null && t.reader != 0L && other !== observer && other?.active != false &&
+                    (other?.preview != true || observer.preview) -> false
+                else -> {
+                    // A foreground request can replace a preview, and an
+                    // untagged download can replace either. Only a seek by
+                    // the very same reader is a transparent handoff.
+                    if (other != null && other !== observer && other.active) other.failed = true
+                    if (cached && observer != null && other === observer) t.run?.let { end(t, it) }
+                    t.reader = me
+                    t.desktopReader = observer
+                    t.lock.notifyAll()
+                    true
+                }
+            }
+        }
+        if (!accepted) {
+            observer?.failed = true
+            return reply(out, 409, "text/plain", ByteArray(0))
+        }
+        try {
+            synchronized(t.lock) { if (t.reader == me) want(t, start, force = true) }
+            sendRange(t, me, observer, out, start, end, len, mime, m != null)
+        } finally {
+            synchronized(t.lock) {
+                if (t.reader == me) {
+                    t.reader = 0
+                    t.desktopReader = null
+                }
+            }
+        }
+    }
+
+    private fun sendRange(t: Track, me: Long, observer: Reader?, out: OutputStream,
+                          start: Long, end: Long, len: Long, mime: String, partial: Boolean) {
+        fun awaitByte(at: Long) {
+            try {
+                until(t, at, me)
+            } catch (e: IOException) {
+                // A superseded read or a disconnected downstream socket is
+                // normal during a seek. Only an exhausted fetch counts.
+                if (observer != null) synchronized(t.lock) {
+                    if (t.reader == me) observer.failed = true
+                }
+                throw e
+            }
+        }
+        try { awaitByte(start) } catch (e: IOException) { return reply(out, 502, "text/plain", (e.message ?: "").toByteArray()) }
         val sb = StringBuilder()
-        sb.append(if (m != null) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+        sb.append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
         sb.append("Content-Type: $mime\r\nAccept-Ranges: bytes\r\nContent-Length: ${end - start + 1}\r\n")
-        if (m != null) sb.append("Content-Range: bytes $start-$end/$len\r\n")
+        if (partial) sb.append("Content-Range: bytes $start-$end/$len\r\n")
         sb.append("\r\n")
         out.write(sb.toString().toByteArray())
         var pos = start
@@ -340,7 +446,7 @@ object Sabr {
         while (pos <= end) {
             t.used = System.currentTimeMillis()
             synchronized(t.lock) { if (t.reader == me) want(t, pos) }
-            until(t, pos, me)
+            awaitByte(pos)
             val n = min(end + 1, synchronized(t.lock) { t.onDisk(pos) }) - pos
             buf.clear(); buf.limit(min(n, buf.capacity().toLong()).toInt())
             val got = t.ch.read(buf, pos)

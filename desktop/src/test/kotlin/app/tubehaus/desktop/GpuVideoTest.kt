@@ -46,7 +46,7 @@ class GpuVideoTest {
 
     // No installed mpv, internet or display required. Hold the native entry points at
     // specific transitions, including cancellation before the first frame.
-    private class Core {
+    internal class Core {
         val attempts = AtomicInteger()
         val commands = LinkedBlockingQueue<String>()
         val stops = AtomicInteger()
@@ -66,8 +66,14 @@ class GpuVideoTest {
             reason.setInt(0, endReason)
             reason.setLong(8, id.toLong())
             event.set(code)
+            awaitEvent(code)
+        }
+
+        fun awaitEvent(code: Int) {
             assertEquals(code, delivered.poll(5, TimeUnit.SECONDS))
         }
+        val properties = ConcurrentHashMap<String, String>()
+        @Volatile var trackCount: Double? = null
         val settings = ConcurrentHashMap<String, String>()
         val freed = CountDownLatch(1)
         val destroyed = CountDownLatch(1)
@@ -92,10 +98,14 @@ class GpuVideoTest {
                 "mpv_get_property_string" -> when (args[1]) {
                     "playlist/0/id" -> if (identifyEntry) LibMpv.cString(entry.get().toString()) else null
                     "idle-active" -> if (idleAfterError) yes else null
-                    else -> null
+                    else -> properties[args[1]]?.let { LibMpv.cString(it) }
                 }
                 "mpv_get_property" -> {
-                    val value = if (args[1] == "time-pos") time() else null
+                    val value = when (args[1]) {
+                        "time-pos" -> time()
+                        "track-list/count" -> trackCount
+                        else -> null
+                    }
                     if (value == null) -1 else { (args[3] as DoubleByReference).value = value; 0 }
                 }
                 "mpv_render_context_update" -> update()
@@ -241,6 +251,55 @@ class GpuVideoTest {
             core.commandResult = { if (it == "stop") error("failed stop") else 0 }
             assertTrue(runCatching { player.load(video("next"), PlayOptions()) }.isFailure)
             assertEquals(before, openings())
+        } finally {
+            player.shutdown()
+        }
+    }
+
+    @Test fun anUnrecoverableVideoRangeMustNotMarkTheLastSecondsAsWatched() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val hits = AtomicInteger()
+        server.createContext("/") { exchange ->
+            hits.incrementAndGet()
+            exchange.use { it.sendResponseHeaders(410, -1) }
+        }
+        server.start()
+        val core = Core().apply { endReason = LibMpv.END_FILE_REASON_EOF }
+        val player = MpvPlayer(core.mpv, FreshStreams { song() })
+        val picture = Format(136, "http://localhost:${server.address.port}/v", "video/mp4", "avc1", height = 720)
+        try {
+            player.load(song().copy(lengthSec = 65, video = listOf(picture)), PlayOptions(startMs = 62_000))
+            val address = core.commands.poll(5, TimeUnit.SECONDS)!!
+            core.deliver(LibMpv.EVENT_START_FILE)
+            val conn = java.net.URI(address).toURL().openConnection().apply {
+                setRequestProperty("Range", "bytes=900-")
+                readTimeout = 3_000
+            }
+            assertTrue(runCatching { conn.getInputStream().use { it.readBytes() } }.isFailure)
+            assertTrue(hits.get() > 0)
+            core.deliver(LibMpv.EVENT_END_FILE)
+            assertFalse("a failed video track looked like a natural end", player.state.value.ended)
+            assertEquals("Playback failed", player.state.value.error)
+            assertEquals(62_000L, player.state.value.positionMs)
+        } finally {
+            player.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test fun staleProxiedStartAndEndDoNotEndALoopbackReplacement() {
+        val core = Core().apply { endReason = LibMpv.END_FILE_REASON_EOF }
+        val player = MpvPlayer(core.mpv)
+        try {
+            player.load(remoteSong(), PlayOptions(audioOnly = true))
+            val local = song().let { it.copy(audio = listOf(it.audio.single().copy(url = "http://127.0.0.1:1234/sabr"))) }
+            player.load(local, PlayOptions(audioOnly = true, startMs = 29_000))
+            core.deliver(LibMpv.EVENT_START_FILE, 1)
+            core.deliver(LibMpv.EVENT_END_FILE, 1)
+            assertFalse("old finish leaked into a different playlist entry", player.state.value.ended)
+            core.deliver(LibMpv.EVENT_START_FILE, 2)
+            core.deliver(LibMpv.EVENT_END_FILE, 2)
+            assertTrue(player.state.value.ended)
         } finally {
             player.shutdown()
         }
@@ -421,7 +480,13 @@ class GpuVideoTest {
         assertTrue(core.commands.isEmpty())
     }
 
-    @Test fun shutdownCancelsAStalledCaptionBeforeJoiningTheEventThread() {
+    @Test fun shutdownCancelsAStalledCaptionBeforeJoiningTheEventThread() = stalledCaption(false)
+
+    @Test fun qualityChangeCancelsAStalledCaptionBeforeTheNextStart() = stalledCaption(true)
+
+    @Test fun changingQualityWhileEnablingCaptionsKeepsThemVisible() = stalledCaption(true, selectLater = true)
+
+    private fun stalledCaption(changeQuality: Boolean, selectLater: Boolean = false) {
         val received = CountDownLatch(1)
         val release = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -429,6 +494,9 @@ class GpuVideoTest {
             exchange.use {
                 received.countDown()
                 release.await(8, TimeUnit.SECONDS)
+                val bytes = "WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nTest\n".toByteArray()
+                it.sendResponseHeaders(200, bytes.size.toLong())
+                it.responseBody.write(bytes)
             }
         }
         server.start()
@@ -437,13 +505,29 @@ class GpuVideoTest {
         val caption = Caption("en", "Test", "http://127.0.0.1:${server.address.port}/?track=en", false)
         val quit = Thread { player.shutdown() }
         try {
-            player.load(video("subs"), PlayOptions(captions = caption))
+            player.load(video("subs"), PlayOptions(captions = caption.takeUnless { selectLater }))
             assertTrue(core.commands.poll(5, TimeUnit.SECONDS)?.endsWith("subs.mp4") == true)
-            core.event.set(LibMpv.EVENT_FILE_LOADED)
+            core.deliver(LibMpv.EVENT_START_FILE)
+            if (selectLater) {
+                core.deliver(LibMpv.EVENT_FILE_LOADED)
+                player.setCaptions(caption, null)
+            } else core.event.set(LibMpv.EVENT_FILE_LOADED)
             assertTrue(received.await(5, TimeUnit.SECONDS))
-            quit.start()
-            quit.join(2_000)
-            assertFalse("shutdown waited for the caption server", quit.isAlive)
+            if (changeQuality) {
+                player.setHeight(720)
+                assertTrue(core.commands.poll(3, TimeUnit.SECONDS) != null)
+                if (!selectLater) core.awaitEvent(LibMpv.EVENT_FILE_LOADED)
+                core.deliver(LibMpv.EVENT_START_FILE)
+                assertEquals(1L, release.count)
+                release.countDown()
+                core.deliver(LibMpv.EVENT_FILE_LOADED)
+                assertEquals(caption, player.state.value.captions)
+                assertEquals("yes", core.settings["sub-visibility"])
+            } else {
+                quit.start()
+                quit.join(2_000)
+                assertFalse("shutdown waited for the caption server", quit.isAlive)
+            }
         } finally {
             release.countDown()
             server.stop(0)

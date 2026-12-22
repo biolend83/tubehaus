@@ -23,16 +23,27 @@ import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Dash
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Net
+import app.tubehaus.engine.Sabr
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.PlayOptions
 import app.tubehaus.ui.PlayerState
 import app.tubehaus.ui.Streams
+import app.tubehaus.ui.RecoverablePlayer
 import app.tubehaus.ui.VideoPlayer
 import com.sun.jna.Memory
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.DoubleByReference
 import com.sun.jna.ptr.PointerByReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -81,14 +92,20 @@ private const val EARLY_END_S = 5.0
  *
  * YouTube gives one URL per quality, so changing quality reloads at the same position.
  */
-class MpvPlayer() : VideoPlayer {
-    internal constructor(api: LibMpv?) : this() { lib = api }
+class MpvPlayer internal constructor(
+    initialLib: LibMpv?,
+    private val fresh: FreshStreams,
+    askCut: suspend (String) -> Stream = { YouTube.stream(it) },
+    private val resolve: suspend CoroutineScope.(Stream, Stream?, Boolean) -> Stream? = CoroutineScope::replacementStream,
+) : VideoPlayer, RecoverablePlayer {
+    internal constructor(initialLib: LibMpv?) : this(initialLib, FreshStreams())
+    constructor() : this(LibMpv.load())
 
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
 
     /** null until there is a libmpv: on Linux without one it is downloaded once (MpvDownload) and loaded then */
-    private var lib by mutableStateOf(LibMpv.load())
+    private var lib by mutableStateOf(initialLib)
     @Volatile private var h: Pointer? = null
     private val lock = Any()
     // Commands may run concurrently. A slow subtitle or screenshot must not
@@ -99,35 +116,42 @@ class MpvPlayer() : VideoPlayer {
     private var opts = PlayOptions()
 
     /** this player's answer to LocalProxy when YouTube refuses an address of its video: the same file's fresh one */
-    private val fresh = FreshStreams()
     private val renewer: (String, String) -> String? = { opened, refused ->
         stream?.let { s -> (s.video + s.audio).firstOrNull { it.url == opened }?.let { fresh.address(s.id, it, refused) } }
     }
     /** and when YouTube cut a stream of its video off part-way, where no fresh address helps (#651) */
     private val cuts = CutOffs(this, object : CutOffs.Player {
         override val stream get() = this@MpvPlayer.stream
-        // the app's kept answer (Streams lives on the UI thread)
-        override fun forget(id: String) = SwingUtilities.invokeLater { Streams.forget(id) }
+        override fun forget(id: String) {
+            st.update { it.copy(error = null, buffering = true, playing = !pausedIntent) }
+            SwingUtilities.invokeLater { Streams.forget(id) }
+        }
         override fun fail() {
-            if (st.value.error == CUT_OFF) return
-            System.err.println("mpv: ${this@MpvPlayer.stream?.id} cut off, with the method ${YouTube.force} picked")
-            again = null
-            set("pause", "yes")
-            st.update { it.copy(error = CUT_OFF, buffering = false) }
+            st.update { it.copy(error = CUT_OFF, playing = false, buffering = false) }
         }
         override fun openAnew(got: Stream) {
-            this@MpvPlayer.stream = got
-            unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
-            open(st.value.positionMs, paused = pausedNow())
+            val original = stream ?: return
+            // The lookup belongs to CutOffs. Commit the answer on the same
+            // UI thread as the watch page, only while this load still owns it.
+            val sequence = loadSequence
+            SwingUtilities.invokeLater {
+                synchronized(this@MpvPlayer) {
+                    if (closing || !refused || stream !== original || loadSequence != sequence) return@synchronized
+                    applyReplacement(original, got, "", manual = false)
+                }
+            }
         }
         override fun openAgain(s: Stream) {
-            if (!reopen(s, st.value.positionMs / 1000.0, "cut off")) st.update { it.copy(error = "Playback failed", buffering = false) }
+            // The failed pair has already been stopped. Expose a manual retry
+            // instead of reopening the same refused ranges.
+            st.update { it.copy(error = "Playback failed", playing = false, buffering = false) }
         }
-    })
-    private val onCut: (String) -> Unit = { opened -> cuts.cut(opened) }
-    init { LocalProxy.addRenewer(renewer); LocalProxy.addCutOff(onCut) }
+    }, ask = askCut)
+    init { LocalProxy.addRenewer(renewer) }
 
     private var pinned = 0
+    override val requestedHeight get() = pinned
+    internal var hoverPreview = false
     /** the audio language picked for this video; null = the original */
     private var audioLang: String? = null
     private var caption: Caption? = null
@@ -140,6 +164,163 @@ class MpvPlayer() : VideoPlayer {
     @Volatile private var audioRetried = false
     /** polls in a row that found the same sound problem (it must last a second before it's shown) */
     private var soundBad = 0
+
+    // Bind only the current screen. Hover previews and speculative reads
+    // must never replace a window's main video.
+    private class Owner(val scope: CoroutineScope, val lookups: CoroutineScope, val replace: (Stream) -> Stream?)
+    private var owner: Owner? = null
+    private var recovery: Job? = null
+    private var loadSequence = 0L
+    private var triedRecovery = false
+    private var refused = false
+    private var pausedIntent = false
+    private var confirmedPosition: Long? = null
+    private var checkPair = false
+    private var missingSamples = 0
+
+    @Synchronized override fun historyPosition(videoId: String): Long? {
+        val state = st.value
+        if (state.videoId != videoId) return null
+        return if (state.ended) state.durationMs else confirmedPosition
+    }
+
+    @Synchronized override fun bindRecovery(scope: CoroutineScope, lookups: CoroutineScope, replace: (Stream) -> Stream?) {
+        if (closing || stream == null) return
+        owner = Owner(scope, lookups, replace)
+        if (refused) retry(false)
+    }
+
+    private fun cancelRecovery() {
+        recovery?.cancel()
+        recovery = null
+    }
+
+    @Synchronized override fun retryPlayback() = retry(true)
+
+    // One automatic attempt per controller load. A user action can explicitly
+    // start a new attempt. Capture neither the position nor the controls before
+    // the lookup: a seek, pause or caption change while waiting still applies.
+    private fun retry(manual: Boolean) {
+        val active = owner ?: return
+        val original = stream ?: return
+        if (closing || recovery != null || st.value.error == null) return
+        val method = YouTube.force
+        if (!manual && (triedRecovery || !refused || method.isNotEmpty() || original.live)) return
+        triedRecovery = true
+        val renewed = fresh.replacement(original.id)
+        st.update { it.copy(error = null, buffering = true, playing = !pausedIntent, ended = false) }
+        val job = active.scope.launch(start = CoroutineStart.LAZY) {
+            val next = try {
+                withTimeoutOrNull(30_000) {
+                    withContext(Dispatchers.IO) { resolve(active.lookups, original, renewed, manual) }
+                }
+            } catch (_: CancellationException) {
+                coroutineContext.ensureActive()
+                null
+            } catch (_: Exception) { null }
+            synchronized(this@MpvPlayer) {
+                if (closing || owner !== active || stream !== original || recovery !== coroutineContext[Job]) return@launch
+                recovery = null
+                applyReplacement(original, next, method, manual)
+            }
+        }
+        recovery = job
+        job.start()
+    }
+
+    private fun applyReplacement(original: Stream, next: Stream?, method: String, manual: Boolean) {
+        try {
+            if (next != null && method == YouTube.force && next.canReplace(original, manual) && SabrReaders.claim(this, next)) {
+                val active = owner
+                val accepted = if (active == null) next else active.replace(next)
+                if (accepted != null) {
+                    restore(accepted)
+                    return
+                }
+            }
+        } catch (_: Exception) {
+            // A rejected handoff must leave the retry control available.
+        }
+        SabrReaders.playing(this, null)
+        st.update { it.copy(error = "Playback failed", buffering = false, playing = false) }
+    }
+
+    private fun restore(next: Stream) {
+        val at = st.value.run {
+            if (positionMs == 0L && (durationMs <= 0L || confirmedPosition == null)) lastStart else positionMs
+        }
+        val selected = caption?.onStream(next)
+        val standby = loadedCaption?.onStream(next)
+        cancelCaptions()
+        stream = next
+        unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
+        if (audioLang == null) audioLang = st.value.audioTrack
+        // Keep the user's choice if a limited alternative lacks that track.
+        // A later manual retry can offer it again.
+        if (selected != null) caption = selected
+        loadedCaption = selected ?: standby
+        if (selected != null) loadedTranslate = translateTo
+        if (loadedCaption == null) loadedTranslate = null
+        set("sub-visibility", if (selected != null) "yes" else "no")
+        holdSince = System.currentTimeMillis()
+        holdFrames = true
+        clearPicture()
+        st.update { it.copy(captions = selected, captionsTranslated = translateTo.takeIf { selected != null },
+            bufferedMs = at, soundIssue = null, playing = !pausedIntent, buffering = true, error = null, ended = false) }
+        open(at, pausedIntent)
+    }
+
+    /** A refused companion track may otherwise play the remaining seconds
+     * alone. Stop both before reporting the failure or handing off to SABR. */
+    private fun refusedRange(): Boolean {
+        if (!proxied.any(LocalProxy::refused) && sabrReaders.none { it.failed }) return false
+        failTracks(proxied.firstNotNullOfOrNull(LocalProxy::cutAddress))
+        return true
+    }
+
+    private fun failTracks(cut: String? = null) {
+        SabrReaders.playing(this, null)
+        refused = true
+        positionVersion++
+        begun = false
+        checkPair = false
+        missingSamples = 0
+        again = null
+        releaseSources()
+        cancelCaptions()
+        runCatching { cmd("stop") }
+        st.update { it.copy(playing = false, buffering = false, ended = false, error = "Playback failed") }
+        if (cut != null && !triedRecovery && !hoverPreview) {
+            // Use the existing #651 lookup for a known cut, never a second
+            // automatic request for the same load.
+            triedRecovery = true
+            cuts.cut(cut, stopped = true)
+        } else retry(false)
+    }
+
+    // SABR is served by its own loopback server and has no LocalProxy GET.
+    // A native restart may still succeed with just the sound or just the
+    // picture. Require an actual video output and a listed audio track.
+    // Missing properties on older mpv builds are not evidence of failure.
+    private fun missingTrack(l: LibMpv, p: Pointer): Boolean {
+        if (!checkPair) return false
+        val video = str(l, p, "vo-configured")
+        val missing = when (video) {
+            "no" -> num(l, p, "audio-pts") != null
+            "yes" -> str(l, p, "current-tracks/audio/id") == null &&
+                num(l, p, "track-list/count")?.toInt()?.let { count ->
+                    count > 0 && (0 until count).none { str(l, p, "track-list/$it/type") == "audio" }
+                } == true
+            else -> false
+        }
+        if (!missing) {
+            if (video == "yes") checkPair = false
+            missingSamples = 0
+            return false
+        }
+        if (++missingSamples >= 5) failTracks()
+        return true
+    }
 
     val available get() = lib != null
 
@@ -291,7 +472,7 @@ class MpvPlayer() : VideoPlayer {
         val state = st.value
         val request = pending
         val audio = stream?.let(::soundOnly) == true
-        val resume = !audio && stream != null && !state.ended && (state.error == null || old.broken)
+        val resume = !audio && stream != null && !state.ended && !refused && recovery == null && (state.error == null || old.broken)
         val pos = request?.start ?: if (!begun) lastStart else
             num(old.api, old.handle, "time-pos")?.let { (it * 1000).toLong() } ?: state.positionMs.takeIf { it > 0 } ?: lastStart
         val paused = request?.paused ?: pausedNow()
@@ -610,6 +791,29 @@ class MpvPlayer() : VideoPlayer {
         }
     }
 
+    // Older mpv can queue an unidentified START and END before the new
+    // START. Wait for a stable idle core before publishing such an end.
+    private class UnidentifiedEnd(val reason: Int, var idle: Boolean = false)
+    private var unidentifiedEnd: UnidentifiedEnd? = null
+
+    private fun finishEntry(reason: Int) {
+        begun = false
+        SabrReaders.playing(this, null)
+        when (reason) {
+            LibMpv.END_FILE_REASON_EOF -> {
+                if (missingSamples > 0) failTracks()
+                else if (st.value.videoId != null && !endedEarly()) {
+                    releaseSources()
+                    st.update { it.copy(ended = true, playing = false, buffering = false) }
+                }
+            }
+            LibMpv.END_FILE_REASON_ERROR -> {
+                releaseSources()
+                st.update { it.copy(error = "Playback failed", buffering = false, playing = false, ended = false) }
+            }
+        }
+    }
+
     private fun events(l: LibMpv, p: Pointer) {
         // until shutdown(), which wakes the wait below at once
         while (!closing) {
@@ -617,36 +821,42 @@ class MpvPlayer() : VideoPlayer {
             when (e.getInt(0)) {
                 LibMpv.EVENT_SHUTDOWN -> return
                 LibMpv.EVENT_START_FILE -> synchronized(this) {
+                    if (closing || stream == null || pending != null || refused || recovery != null) return@synchronized
                     // A previous file's START and END can both be queued behind a
                     // replacement. Match the playlist entry before retiring URLs.
                     val expected = proxyEntry
                     val actual = if (expected != null) e.getPointer(16)?.getLong(0) else null
                     if (actual == null) proxyEntry = null // no start-file data before libmpv 1.108
-                    begun = stream != null && pending == null && (actual == null || actual == expected)
-                }
-                LibMpv.EVENT_END_FILE -> synchronized(this) {
-                    val data = e.getPointer(16)
-                    val reason = if (begun) data?.getInt(0) ?: -1 else -1
-                    if (reason == LibMpv.END_FILE_REASON_EOF && st.value.videoId != null && !endedEarly()) st.update { it.copy(ended = true, playing = false) }
-                    if (reason == LibMpv.END_FILE_REASON_ERROR) {
-                        // A failed file can leave its companion track waiting on
-                        // the network. Without a confirmed ID, wait for idle.
-                        if (proxyEntry != null) releaseSources()
-                        st.update { it.copy(error = "Playback failed", buffering = false) }
+                    begun = actual == null || actual == expected
+                    if (begun) {
+                        unidentifiedEnd = null
+                        positionVersion++
                     }
                 }
+                LibMpv.EVENT_END_FILE -> synchronized(this) {
+                    if (closing || !begun || refusedRange()) return@synchronized
+                    val reason = e.getPointer(16)?.getInt(0) ?: -1
+                    if (reason != LibMpv.END_FILE_REASON_EOF && reason != LibMpv.END_FILE_REASON_ERROR) return@synchronized
+                    if (proxyEntry == null) unidentifiedEnd = UnidentifiedEnd(reason)
+                    else finishEntry(reason)
+                }
                 // the new video plays: its frames may show (and the first one at once)
-                LibMpv.EVENT_PLAYBACK_RESTART -> if (holdFrames) { holdFrames = false; redraw = true; wake.release() }
+                LibMpv.EVENT_PLAYBACK_RESTART -> synchronized(this) {
+                    if (!begun || closing || recovery != null) return@synchronized
+                    checkPair = audioUrl != null && stream?.client == "WEB_SABR"
+                    if (checkPair) missingTrack(l, p)
+                    if (holdFrames) { holdFrames = false; redraw = true; wake.release() }
+                }
                 LibMpv.EVENT_FILE_LOADED -> {
                     val track = synchronized(this) {
                         // An old event can outlive a stop or a rejected replacement.
-                        if (stream == null || pending != null || (proxyEntry != null && !begun)) return@synchronized null
+                        if (stream == null || pending != null || !begun || refused || recovery != null) return@synchronized null
+                        checkPair = audioUrl != null && stream?.client == "WEB_SABR"
                         st.update { it.copy(ended = false, error = null) }
-                        if (begun) set("network-timeout", "60")
-                        loadedCaption
+                        set("network-timeout", readTimeout())
+                        loadedCaption?.let { Triple(it, loadedTranslate, captionVersion.get()) }
                     }
-                    // mpv downloads the track here, on this thread, never on the UI's
-                    track?.let { c -> addSubs(c, loadedTranslate) }
+                    track?.let { (c, to, epoch) -> addSubs(c, to, epoch) }
                 }
             }
         }
@@ -736,7 +946,12 @@ class MpvPlayer() : VideoPlayer {
         val cur = st.value
         val pos = cur.positionMs / 1000.0
         val dur = cur.durationMs / 1000.0
-        return !s.live && dur > 0 && pos < dur - EARLY_END_S && reopen(s, pos, "ended early")
+        if (s.live || dur <= 0 || pos >= dur - EARLY_END_S) return false
+        if (!reopen(s, pos, "ended early")) {
+            releaseSources()
+            st.update { it.copy(error = "Playback failed", playing = false, buffering = false, ended = false) }
+        }
+        return true
     }
 
     /** Stats for nerds' lines, read once a second by [poll] */
@@ -750,11 +965,14 @@ class MpvPlayer() : VideoPlayer {
             val sampled: Long
             val s = synchronized(this) {
                 sampled = positionVersion
-                // Older mpv versions can lack entry IDs. Only retire an unidentified
-                // failure while the same file is still current and mpv has gone idle.
-                if (proxyEntry == null && begun && st.value.error != null && proxied.isNotEmpty() &&
-                    str(l, p, "idle-active") == "yes") releaseSources()
-                if (pending == null) stream else null
+                if (begun && !closing && !refusedRange()) unidentifiedEnd?.let { end ->
+                    val idle = str(l, p, "idle-active") != "no"
+                    if (idle && end.idle) {
+                        unidentifiedEnd = null
+                        finishEntry(end.reason)
+                    } else end.idle = idle
+                }
+                if (pending == null && !refused && recovery == null) stream else null
             }
             if (s == null) { StayAwake.set(this, false); continue }
             // where a picture stops while the sound goes on: GPU decoding or not, and who dropped frames (#651)
@@ -768,27 +986,45 @@ class MpvPlayer() : VideoPlayer {
             val dur = num(l, p, "duration")
             val paused = str(l, p, "pause") == "yes"
             val idle = str(l, p, "idle-active") == "yes"
-            val waiting = str(l, p, "paused-for-cache") == "yes" || str(l, p, "seeking") == "yes"
+            val seeking = str(l, p, "seeking") == "yes"
+            val waiting = seeking || str(l, p, "paused-for-cache") == "yes"
             val speed = num(l, p, "speed")
             val cached = num(l, p, "demuxer-cache-time")
-            if (synchronized(this) { stream !== s || sampled != positionVersion }) continue
+            if (synchronized(this) {
+                    stream !== s || sampled != positionVersion || !begun || st.value.error != null || st.value.ended ||
+                        (pos != null && !idle && !waiting && missingTrack(l, p))
+                }) {
+                StayAwake.set(this, st.value.playing)
+                continue
+            }
+            // audio-add can block in the native client. Do not hold the player
+            // monitor while waiting for it.
             val sound = soundProblem(l, p, playing = pos != null && !paused && !idle)
-            watchStuck(s, pos, paused || idle)
-            watchTracks(l, p, s, pos, dur, cached, playing = !paused && !idle && !waiting)
             // A seek or replay can keep the same Stream while replacing its position.
-            synchronized(this) { if (stream === s && sampled == positionVersion) st.update {
-                it.copy(
-                    videoId = s.id,
-                    playing = !paused && !idle && !it.ended,
-                    // from loadfile until the first frame there is no position yet
-                    buffering = !it.ended && it.error == null && (waiting || (!paused && pos == null)),
-                    positionMs = pos?.let { x -> (x * 1000).toLong() } ?: it.positionMs,
-                    durationMs = dur?.let { x -> (x * 1000).toLong() } ?: (s.lengthSec * 1000L),
-                    speed = speed?.toFloat() ?: it.speed,
-                    bufferedMs = cached?.let { x -> (x * 1000).toLong() } ?: 0,
-                    soundIssue = sound,
-                )
-            } }
+            synchronized(this) {
+                if (closing || stream !== s || sampled != positionVersion || !begun || st.value.error != null ||
+                    st.value.ended || refusedRange()) return@synchronized
+                // A slow seek can outlive the watchdog. Never reopen at
+                // the old native time if the requested position is pending.
+                val target = if (seeking && pos != null) lastStart / 1000.0 else pos
+                watchStuck(s, target, paused || idle)
+                watchTracks(l, p, s, pos, dur, cached, playing = !paused && !idle && !waiting)
+                if (pos != null && !idle && !waiting) confirmedPosition = (pos * 1000).toLong()
+                st.update {
+                    it.copy(
+                        videoId = s.id,
+                        playing = if (pos == null && triedRecovery) !pausedIntent else !paused && !idle && pos != null,
+                        // from loadfile until the first frame there is no position yet
+                        buffering = waiting || (!paused && pos == null),
+                        // mpv can still report the old time while seeking.
+                        positionMs = if (pos == null || seeking) it.positionMs else (pos * 1000).toLong(),
+                        durationMs = dur?.let { x -> (x * 1000).toLong() } ?: (s.lengthSec * 1000L),
+                        speed = speed?.toFloat() ?: it.speed,
+                        bufferedMs = cached?.let { x -> (x * 1000).toLong() } ?: 0,
+                        soundIssue = sound,
+                    )
+                }
+            }
             StayAwake.set(this, st.value.playing)       // the screen stays on while a video plays (#137)
         }
         StayAwake.set(this, false)
@@ -829,14 +1065,24 @@ class MpvPlayer() : VideoPlayer {
             ?: main.filter { it.codecFamily == "opus" }.maxByOrNull { it.bitrate } ?: main.maxByOrNull { it.bitrate }
     }
 
-    private fun source(u: String) = if (u.startsWith("file:")) java.io.File(java.net.URI(u)).absolutePath else if (u.startsWith("http://127.0.0.1:")) u
-        else LocalProxy.wrap(u).also { proxied += it }
+    private fun source(u: String): String = when {
+        u.startsWith("file:") -> java.io.File(java.net.URI(u)).absolutePath
+        u.startsWith("http://127.0.0.1:") -> Sabr.observe(u)?.also {
+            it.preview = hoverPreview
+            sabrReaders += it
+        }?.url ?: u
+        else -> LocalProxy.wrap(u).also { proxied += it }
+    }
 
     /** mpv has begun what was opened last: an end it tells of before that is the one before's */
     private var begun = false
 
     /** LocalProxy's addresses of what is open: let go of once something else is, or nothing */
     private var proxied = emptyList<String>()
+    private var sabrReaders = emptyList<Sabr.Reader>()
+    // Let the loopback server report its 90-second stall and retire
+    // the stalled run before mpv abandons the request.
+    private fun readTimeout() = if (sabrReaders.isEmpty()) "60" else "105"
     private var proxyEntry: Long? = null
 
     private var positionVersion = 0L
@@ -865,21 +1111,36 @@ class MpvPlayer() : VideoPlayer {
                     if (closing || pending !== request || renderer !== video) return@synchronized
                     pending = null
                     if (error == null && !video.broken) open(request.start, request.paused)
-                    else st.update { it.copy(error = "Playback failed", buffering = false) }
+                    else setupFailed("Playback failed")
                 }
             }
         }
         return false
     }
 
+    private fun setupFailed(message: String) {
+        SabrReaders.playing(this, null)
+        st.update { it.copy(error = message, playing = false, buffering = false) }
+    }
+
     /** opens the video at [startMs], [paused] or not (as its load asked, unless told) */
     @Synchronized private fun open(startMs: Long, paused: Boolean = !opts.autoplay) {
+        cancelRecovery()
+        cancelCaptions()
+        SabrReaders.playing(this, stream)
+        pausedIntent = paused
+        refused = false
+        checkPair = false
+        missingSamples = 0
         positionVersion++
         again = null
         pending = null
         begun = false
+        unidentifiedEnd = null
         val before = proxied
         proxied = emptyList()
+        sabrReaders.forEach { it.close() }
+        sabrReaders = emptyList()
         proxyEntry = null
         lastStart = startMs
         try {
@@ -917,7 +1178,7 @@ class MpvPlayer() : VideoPlayer {
                         if (pending !== request) return@synchronized
                         pending = null
                         if (loaded == null) {
-                            st.update { it.copy(error = LibMpv.MISSING, buffering = false) }
+                            setupFailed(LibMpv.MISSING)
                             return@synchronized
                         }
                         lib = loaded
@@ -932,7 +1193,7 @@ class MpvPlayer() : VideoPlayer {
                 }
                 return
             }
-            st.update { it.copy(error = LibMpv.MISSING, buffering = false) }
+            setupFailed(LibMpv.MISSING)
             return
         }
         if (!soundOnly(s)) {
@@ -942,7 +1203,8 @@ class MpvPlayer() : VideoPlayer {
         val heights = s.video.map { it.height }.distinct().sorted()
         val languages = s.audio.mapNotNull { f -> f.audioLang?.let { it to (f.audioTrackName ?: it) } }.distinctBy { it.first }
         val audioNow = if (s.live || s.video.isEmpty()) null else pickAudio(s)?.audioLang
-        st.update { it.copy(heights = heights, height = pinned, buffering = true, audioTracks = languages, audioTrack = audioNow) }
+        val height = if (pinned == 0 || pinned in heights) pinned else pickVideo(s.video, pinned, opts.codec, exact = true)?.height ?: 0
+        st.update { it.copy(heights = heights, height = height, buffering = true, audioTracks = languages, audioTrack = audioNow) }
         val url: String
         cmd("change-list", "audio-files", "clr", "")
         audioUrl = null
@@ -965,7 +1227,10 @@ class MpvPlayer() : VideoPlayer {
             a?.let { audioUrl = source(it.url); cmd("change-list", "audio-files", "append", audioUrl!!) }
         }
         // through LocalProxy, mpv waits longer than it does; a live stream, or the app's own server: mpv's default
-        set("network-timeout", if (proxied.isEmpty()) "60" else LocalProxy.MPV_TIMEOUT_S.toString())
+        set("network-timeout", if (proxied.isEmpty()) readTimeout() else LocalProxy.MPV_TIMEOUT_S.toString())
+        // The previous subtitle fetch may have been cancelled before it
+        // could turn visibility on. Keep standby-only captions hidden.
+        set("sub-visibility", if (st.value.captions != null) "yes" else "no")
         set("start", if (startMs > 0) "+%.1f".format(java.util.Locale.ROOT, startMs / 1000.0) else "none")
         set("loop-file", if (opts.loop) "inf" else "no")
         set("speed", opts.speed.toString())
@@ -980,7 +1245,7 @@ class MpvPlayer() : VideoPlayer {
         if (cmd("loadfile", url, "replace") < 0) {
             // mpv rejected the command before taking ownership of the new file.
             failOpen()
-        } else if (proxied.isNotEmpty()) {
+        } else {
             // "replace" leaves exactly one entry. The event thread uses the
             // same monitor, so it cannot consume START until this is recorded.
             proxyEntry = h?.let { str(lib!!, it, "playlist/0/id") }?.toLongOrNull()
@@ -989,6 +1254,12 @@ class MpvPlayer() : VideoPlayer {
 
     // ------------------------------------------------------------------ VideoPlayer
     @Synchronized override fun load(s: Stream, o: PlayOptions) {
+        if (hoverPreview && !SabrReaders.claim(this, s)) { stop(); return }
+        cancelRecovery()
+        owner = null
+        loadSequence++
+        triedRecovery = false
+        confirmedPosition = null
         // a new video: the stuck-video watch starts over
         unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
         cuts.reset(); notDrawn.set(0)
@@ -1019,17 +1290,23 @@ class MpvPlayer() : VideoPlayer {
     }
 
     @Synchronized override fun play() {
+        pausedIntent = false
+        if (recovery != null || (refused && st.value.buffering)) { st.update { it.copy(playing = true) }; return }
+        if (st.value.error != null && owner != null) { retry(true); return }
         if (st.value.ended) { st.update { it.copy(ended = false, positionMs = 0) }; open(0, paused = false); return }
         pending?.paused = false
         set("pause", "no")
     }
 
     @Synchronized override fun pause() {
+        pausedIntent = true
+        if (recovery != null || (refused && st.value.buffering)) { st.update { it.copy(playing = false) }; return }
         pending?.paused = true
         set("pause", "yes")
     }
     @Synchronized override fun seekTo(ms: Long) {
         positionVersion++
+        missingSamples = 0
         // an opening again on its way goes there, and the watches start over from there
         again?.atMs = ms
         pending?.start = ms
@@ -1037,6 +1314,9 @@ class MpvPlayer() : VideoPlayer {
         lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
         if (st.value.ended) { st.update { it.copy(ended = false, positionMs = ms) }; open(ms); return }
         st.update { it.copy(positionMs = ms) }
+        if (recovery != null || refused || st.value.error != null) return
+        proxied.forEach(LocalProxy::seek)
+        sabrReaders.forEach { it.failed = false }
         cmd("seek", "%.1f".format(java.util.Locale.ROOT, ms / 1000.0), "absolute")
     }
     override fun setSpeed(x: Float) { opts = opts.copy(speed = x); set("speed", x.toString()); st.update { it.copy(speed = x) } }
@@ -1047,15 +1327,17 @@ class MpvPlayer() : VideoPlayer {
 
     @Synchronized override fun setHeight(h: Int) {
         pinned = h
-        open(pending?.start ?: st.value.positionMs, pending?.paused ?: pausedNow())
+        if (recovery != null || (refused && st.value.buffering)) { st.update { it.copy(height = h) }; return }
+        open(pending?.start ?: st.value.positionMs, pausedIntent)
     }
 
     @Synchronized override fun setAudioTrack(lang: String) {
         audioLang = lang
-        open(pending?.start ?: st.value.positionMs, pending?.paused ?: pausedNow())
+        if (recovery != null || (refused && st.value.buffering)) { st.update { it.copy(audioTrack = lang) }; return }
+        open(pending?.start ?: st.value.positionMs, pausedIntent)
     }
 
-    override fun setCaptions(c: Caption?, translateTo: String?) {
+    @Synchronized override fun setCaptions(c: Caption?, translateTo: String?) {
         caption = c
         this.translateTo = translateTo
         st.update { it.copy(captions = c, captionsTranslated = translateTo.takeIf { c != null }) }
@@ -1063,27 +1345,35 @@ class MpvPlayer() : VideoPlayer {
             set("sub-visibility", if (c != null) "yes" else "no")
             return
         }
+        cancelCaptions()
+        val epoch = captionVersion.get()
         loadedCaption = c
         loadedTranslate = translateTo
+        if (recovery != null || refused) return
         // another track: mpv downloads it, so not on the UI thread
         thread(isDaemon = true, name = "mpv-subs") {
+            if (captionVersion.get() != epoch) return@thread
             cmd("sub-remove")
-            addSubs(c, translateTo)
-            set("sub-visibility", "yes")
+            addSubs(c, translateTo, epoch)
+            if (captionVersion.get() == epoch && caption == c) set("sub-visibility", "yes")
         }
     }
 
     // The event thread may be reading a caption when a window closes. mpv_wakeup
     // only interrupts mpv_wait_event, so cancel the HTTP request before joining.
     private val captionCalls = java.util.concurrent.ConcurrentHashMap.newKeySet<okhttp3.Call>()
-    private fun cancelCaptions() { for (call in captionCalls) call.cancel() }
+    private val captionVersion = AtomicLong()
+    private fun cancelCaptions() {
+        captionVersion.incrementAndGet()
+        for (call in captionCalls) call.cancel()
+    }
 
     /** a caption track into mpv; YouTube often turns down its machine translations (HTTP 429), then the track as it is */
-    private fun addSubs(c: Caption, to: String?) {
+    private fun addSubs(c: Caption, to: String?, epoch: Long) {
         val u = YouTube.captionUrl(c, to)
-        val epoch = generation.get()
         var request: okhttp3.Call? = null
-        fun obsolete() = closing || stream == null || generation.get() != epoch || loadedCaption != c
+        fun obsolete() = closing || stream == null || captionVersion.get() != epoch || loadedCaption != c
+        if (obsolete()) return
         val f = try {
             Net.captionFile(u) { call ->
                 request = call
@@ -1095,7 +1385,7 @@ class MpvPlayer() : VideoPlayer {
         if (f == null && to != null) {
             loadedTranslate = null
             if (caption == c) { translateTo = null; st.update { it.copy(captionsTranslated = null) } }
-            return addSubs(c, null)
+            return addSubs(c, null, epoch)
         }
         cmd("sub-add", f ?: u, "select", c.name)
     }
@@ -1118,7 +1408,7 @@ class MpvPlayer() : VideoPlayer {
         if (s.live || opts.audioOnly || pinned > 0 || again != null || st.value.ended) return
         val now = s.video.firstOrNull { it.itag == st.value.videoItag } ?: return
         val v = pickVideo(s.video, videoCap(s.video), opts.codec) ?: return
-        if (v.height > now.height && !cuts.replaces(s)) open(st.value.positionMs, paused = pausedNow())
+        if (v.height > now.height && !refused && recovery == null && !cuts.replaces(s)) open(st.value.positionMs, paused = pausedNow())
     }
 
     override fun setTitle(title: String) {
@@ -1214,17 +1504,28 @@ class MpvPlayer() : VideoPlayer {
     }
 
     @Synchronized override fun stop() {
+        cancelRecovery()
+        cuts.reset()
+        owner = null
+        refused = false
+        confirmedPosition = null
         stopFile(PlayerState(volume = st.value.volume, muted = st.value.muted))
     }
 
     private fun failOpen() {
         // Preserve the intended position and duration for Retry and Previous.
         val state = st.value
-        stopFile(state.copy(playing = false, buffering = false, error = "Playback failed",
-            positionMs = if (state.durationMs > 0) lastStart else 0L))
+        val failed = stream
+        try {
+            stopFile(state.copy(playing = false, buffering = false, error = "Playback failed",
+                positionMs = if (state.durationMs > 0) lastStart else 0L))
+        } finally {
+            stream = failed
+        }
     }
 
     private fun stopFile(next: PlayerState) {
+        SabrReaders.playing(this, null)
         begun = false
         again = null
         pending = null
@@ -1278,15 +1579,20 @@ class MpvPlayer() : VideoPlayer {
 
     private fun releaseSources() {
         proxyEntry = null
+        sabrReaders.forEach { it.close() }
+        sabrReaders = emptyList()
         proxied.forEach { LocalProxy.release(it) }
         proxied = emptyList()
     }
 
     fun shutdown() {
         LocalProxy.removeRenewer(renewer)
-        LocalProxy.removeCutOff(onCut)
         val p = synchronized(this) {
             closing = true
+            cuts.reset()
+            SabrReaders.playing(this, null)
+            cancelRecovery()
+            owner = null
             pending = null
             releaseSources()
             synchronized(lock) { h.also { h = null } }

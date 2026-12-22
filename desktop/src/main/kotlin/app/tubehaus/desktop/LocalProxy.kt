@@ -77,6 +77,28 @@ object LocalProxy {
         @Volatile var length = -1L
         private var released = false
         private val active = mutableMapOf<Boolean, Transfer>()
+        // A refusal belongs to this player's current byte range. Keep it through
+        // mpv's retries until the missing range delivers data or the user seeks.
+        @Volatile var refusedAt: Long? = null
+            private set
+        @Volatile var cut = false
+            private set
+        @Synchronized fun refused(t: Transfer, at: Long, cutoff: Boolean = false) {
+            // mpv can probe the byte just past the known end of a file.
+            if (active[false] === t && !released && (length < 0 || at < length)) {
+                cut = cutoff
+                refusedAt = at
+            }
+        }
+
+        @Synchronized fun received(t: Transfer, start: Long, end: Long) {
+            if (active[false] === t && (refusedAt ?: return) in start until end) refusedAt = null
+        }
+
+        @Synchronized fun seek() {
+            // A buffered seek may keep the existing GET. It still owns later failures.
+            refusedAt = null
+        }
 
         // mpv replaces its GET on a seek. A HEAD probe must not replace the GET.
         fun begin(head: Boolean): Transfer? {
@@ -178,18 +200,6 @@ object LocalProxy {
     fun addRenewer(f: (String, String) -> String?) { renewers += f }
     fun removeRenewer(f: (String, String) -> String?) { renewers -= f }
 
-    /** who is told that YouTube cut off the stream opened at an address: no fresh one helps, the player asks anew (#651) */
-    private val cutOffs = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
-
-    fun addCutOff(f: (String) -> Unit) { cutOffs += f }
-    fun removeCutOff(f: (String) -> Unit) { cutOffs -= f }
-
-    /** tells the players that [source] was cut off: they ask for the video anew, or say why it stops */
-    private fun cutOff(source: Source, e: CutOff): Nothing {
-        cutOffs.forEach { it(source.url) }
-        throw e
-    }
-
     /** a fresh address for [source]'s file, YouTube having refused [dead]: one another request got meanwhile, or a player's */
     private fun renewed(source: Source, dead: String): String? {
         source.address.takeIf { it != dead }?.let { return it }
@@ -223,6 +233,11 @@ object LocalProxy {
     fun release(address: String) {
         openings.remove(address.substringAfterLast('/'))?.release()
     }
+
+    internal fun refused(address: String) = openings[address.substringAfterLast('/')]?.refusedAt != null
+    internal fun cutAddress(address: String): String? =
+        openings[address.substringAfterLast('/')]?.takeIf { it.refusedAt != null && it.cut }?.source?.url
+    internal fun seek(address: String) { openings[address.substringAfterLast('/')]?.seek() }
 
     /** forgets the streams last opened before [time]; one a player still has open (paused overnight) goes on as it was */
     internal fun forget(time: Long) { sources.values.removeIf { it.openedAt < time } }
@@ -293,12 +308,18 @@ object LocalProxy {
             // while mpv plays on from what it holds. The patience is the stream's, not the request's: mpv asking
             // again doesn't start it over. A stream that never answered has nothing to wait for: its error is shown
             var tries = 0                              // failures since YouTube last sent something
+            var renewing = false
             fun again(e: IOException, at: Long, of: Long?) {
                 transfer.checkActive()
-                if (e is MpvGone || e is Refused || e is Dropped || !source.answered) throw e
+                if (e is MpvGone || e is Refused || e is Dropped) throw e
                 val now = System.currentTimeMillis()
+                if (!source.answered || (source.failing != 0L && now - source.failing > patienceMs)) {
+                    // A refresh timeout does not erase the refusal which led to
+                    // it. Report only when this reader has exhausted its retries.
+                    if (renewing) opening.refused(transfer, at)
+                    throw e
+                }
                 if (source.failing == 0L) source.failing = now
-                if (now - source.failing > patienceMs) throw e
                 System.err.println("stream-proxy: ${e.message ?: e.javaClass.simpleName} at byte $at${of?.let { " of $it" } ?: ""}, asking again (${tries + 1})")
                 if (tries > 0) transfer.interruptible { Thread.sleep(min(15_000L, 1000L shl (tries - 1))) }
                 tries++
@@ -317,18 +338,19 @@ object LocalProxy {
             var url = source.address
             var swapped = false
             var unproven = false
-            fun get(a: Long, b: Long): Response {
+            fun renewedRange(a: Long, b: Long): Response {
                 val r = try { checked(fetch(url, a, b, transfer)) } catch (e: Refused) {
                     // cut off (#651): with no method picked the next ask brings SABR, which has no fresh address of
                     // this file, so the player is told at once and asks for the video anew. With one picked, a fresh
                     // address is tried first (after a new public address YouTube refuses part-way too, and the fresh
                     // one plays on); a cut-off refuses that one in turn
-                    if (e is CutOff && (swapped || !methodPicked())) cutOff(source, e)
+                    if (e is CutOff && (swapped || !methodPicked())) throw e
                     if (swapped || e.code != 403 && e.code != 410) throw e
-                    url = transfer.interruptible { renewed(source, url) } ?: if (e is CutOff) cutOff(source, e) else throw e
+                    renewing = true
+                    url = transfer.interruptible { renewed(source, url) } ?: throw e
                     swapped = true; unproven = true
                     transfer.checkActive()
-                    try { checked(fetch(url, a, b, transfer)) } catch (x: CutOff) { cutOff(source, x) }
+                    checked(fetch(url, a, b, transfer))
                 }
                 if (unproven) {
                     unproven = false
@@ -336,6 +358,17 @@ object LocalProxy {
                     System.err.println("stream-proxy: carrying on with a fresh one, the same file")
                 }
                 return r
+            }
+
+            // Report only a definitive failure after same-file renewal, before
+            // closing the exchange can make the native player announce EOF.
+            fun get(a: Long, b: Long): Response = try {
+                renewedRange(a, b)
+            } catch (e: Refused) {
+                // A new address can reject a required byte with a different
+                // status (including 416 when a remade file is shorter).
+                if (e.code != 416 || renewing || opening.length >= 0) opening.refused(transfer, a, e is CutOff)
+                throw e
             }
 
             // the first piece, for the headers: mpv may be asking again from where it got to, or the video was opened
@@ -383,6 +416,8 @@ object LocalProxy {
                                     val n = inp.read(buf, 0, min(buf.size.toLong(), end - pos + 1).toInt())
                                     if (n < 0) break
                                     send(buf, 0, n)
+                                    renewing = false
+                                    if (opening.refusedAt != null) opening.received(transfer, pos, pos + n)
                                     pos += n
                                 }
                             }

@@ -74,6 +74,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -111,6 +112,14 @@ fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean 
     Box(modifier.background(Color.Black)) {
         app.player.View(Modifier.fillMaxSize())
         if (controls) Controls(app, fullscreen, sideGestures)
+        val state by app.player.state.collectAsState()
+        app.playback.playerError(state)?.let { message ->
+            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .8f)).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(tr(message), color = Color.White)
+                Button(onClick = { app.playback.retry() }, modifier = Modifier.padding(top = 12.dp)) { Text(tr("Try again")) }
+            }
+        }
     }
 }
 

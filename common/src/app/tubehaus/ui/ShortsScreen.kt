@@ -200,6 +200,16 @@ fun ShortsScreen(app: AppState) {
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
                 player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
+                val local = player.local as? RecoverablePlayer
+                if (local != null && player.target.value === local) {
+                    local.bindRecovery(scope, app.streamScope) { replacement ->
+                        if (current?.id != v.id || player.target.value !== local ||
+                            (replacement.client == "WEB_SABR" && app.offline.downloading(v.id)) ||
+                            app.store.people.value.current != person || app.kidsTimeUp() ||
+                            !app.kidsAllow(replacement.channelId.ifEmpty { v.channelId })) null
+                        else replacement.also { streams[v.id] = it }
+                    }
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))

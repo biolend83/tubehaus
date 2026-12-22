@@ -26,6 +26,7 @@ import app.tubehaus.data.SongMeta
 import app.tubehaus.data.Settings
 import app.tubehaus.engine.Music
 import app.tubehaus.engine.Song
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +36,16 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+/** Optional support for replacing a failed native stream without opening a new watch page.
+ * The controller accepts the full stream on its own scope and returns the tracks to play. */
+internal interface RecoverablePlayer {
+    val requestedHeight: Int
+    fun bindRecovery(scope: CoroutineScope, lookups: CoroutineScope = scope, replace: (Stream) -> Stream?)
+    fun retryPlayback()
+    /** Last confirmed playback position. A requested start alone is not progress. */
+    fun historyPosition(videoId: String): Long?
+}
 
 data class MusicControlState(val music: Boolean = false, val shuffle: Boolean = false, val repeat: Int = 0)
 
@@ -355,7 +366,9 @@ class Playback(private val app: AppState) {
                     wasPlaying = s.playing || (wasPlaying && s.buffering)
                 }
                 if (s.videoId != v.id) return@collectLatest
-                if (s.positionMs > watchedMs) watchedMs = s.positionMs
+                val local = player.target.value as? RecoverablePlayer
+                val progress = if (local == null) s.positionMs else local.historyPosition(v.id)
+                if (progress != null && progress > watchedMs) watchedMs = progress
                 if (!prefetched && s.durationMs > 0 && s.positionMs > s.durationMs - 20_000 && !store.settings.value.calm) {
                     prefetched = true
                     next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.streamScope, n.id) }
@@ -370,9 +383,9 @@ class Playback(private val app: AppState) {
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
                 countTime(v, s.playing, now)
-                if (s.playing && now - lastSave > 5000) {
+                if (s.playing && progress != null && now - lastSave > 5000) {
                     lastSave = now
-                    val posSec = s.positionMs / 1000
+                    val posSec = progress / 1000
                     if (shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
                         unwatchedAtSec = null
                         store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), posSec, s.durationMs / 1000)
@@ -605,9 +618,10 @@ class Playback(private val app: AppState) {
         val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
         val choice = captionChoice(s)
         val activeSong = song
+        fun framed(stream: Stream): Stream = if (music || set.fpsPref.isEmpty()) stream
+            else stream.copy(video = FrameRate.filter(stream.video, cap, set.fpsPref))
         player.load(
-            // Settings → Frame rate (#411): the tracks it allows under the limit
-            if (music || set.fpsPref.isEmpty()) s else s.copy(video = FrameRate.filter(s.video, cap, set.fpsPref)),
+            framed(s),
             PlayOptions(
                 startMs = (startSec ?: 0) * 1000,
                 maxHeight = cap,
@@ -628,6 +642,31 @@ class Playback(private val app: AppState) {
                 music = music,
             ),
         )
+        val local = player.local as? RecoverablePlayer
+        val paired = withVideo && mvStream === s
+        if (local != null && player.target.value === local && (stream === s || paired)) {
+            var expected: Stream? = s
+            local.bindRecovery(app.scope, app.streamScope) { replacement ->
+                // A new selection can already own this window while it awaits extraction.
+                val current = if (paired) mvStream else stream
+                if (current !== expected || (!paired && video?.id != s.id) || replacement.id != s.id ||
+                    (replacement.client == "WEB_SABR" && app.offline.downloading(s.id)) ||
+                    player.target.value !== local || app.kidsTimeUp() ||
+                    !app.kidsAllow(replacement.channelId.ifEmpty { s.channelId.ifEmpty { video?.channelId.orEmpty() } })) return@bindRecovery null
+                if (paired) mvStream = replacement else stream = replacement
+                // Compose may retain the existing instance on an equal update.
+                val retained = (if (paired) mvStream else stream) ?: return@bindRecovery null
+                Streams.replace(expected, retained)
+                expected = retained
+                // Frame-rate filtering must not remove an explicitly selected
+                // resolution just because the new client offers it only at 30 fps.
+                val pin = local.requestedHeight
+                val filtered = framed(replacement)
+                if (pin > 0 && filtered.video.none { it.height == pin } && replacement.video.any { it.height == pin }) {
+                    filtered.copy(video = filtered.video + replacement.video.filter { it.height == pin })
+                } else filtered
+            }
+        }
         player.setSound(soundFor(set, s, music))
         // each load, so a video after a song plays whole: its quiet parts are part of it (#491)
         player.setSkipSilence(music && set.skipSilence)
@@ -657,7 +696,19 @@ class Playback(private val app: AppState) {
             ?: list.firstOrNull { it.lang.substringBefore('-') == want }
             ?: list.firstOrNull { !it.auto } ?: list.firstOrNull()
 
-    fun retry() { video?.let { Streams.forget(it.id); open(it, queue) } }
+    internal fun playerError(state: PlayerState): String? = state.error?.takeIf {
+        error == null && stream != null && (if (withVideo) mvStream ?: stream else stream)?.id == state.videoId &&
+            player.target.value === player.local && player.local is RecoverablePlayer
+    }
+
+    fun retry() {
+        val local = player.local
+        if (error == null && local is RecoverablePlayer) {
+            if (playerError(player.state.value) != null) local.retryPlayback()
+            return
+        }
+        video?.let { Streams.forget(it.id); open(it, queue) }
+    }
 
     /** plays this and the next videos the [method] way ("" the usual order), from where this one is */
     fun playWith(method: String) {
@@ -730,8 +781,11 @@ class Playback(private val app: AppState) {
     private fun finishCurrent() {
         val v = video ?: return
         val s = player.state.value
-        val posSec = s.positionMs / 1000
-        if (s.videoId == v.id && s.positionMs > 0 && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
+        val local = player.target.value as? RecoverablePlayer
+        val pos = if (local != null) local.historyPosition(v.id) ?: 0L else s.positionMs
+        val posSec = pos / 1000
+        if (s.videoId == v.id && pos > 0 &&
+            shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
             store.savePosition(v, posSec, s.durationMs / 1000)
         }
         if (watchedMs > 0) learnNow()
