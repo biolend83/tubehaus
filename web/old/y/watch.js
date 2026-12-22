@@ -157,15 +157,19 @@ function nextItem() {
   }
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
-addEventListener("settings", ({ detail }) => {
+function refreshRecommendationNext({ cancelCountdown = false } = {}) {
   var _a, _b;
-  if (detail !== "recLanguages" && detail !== "hideUnknownLanguage") return;
   if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
   const next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
-  if (((_b = player.next) == null ? void 0 : _b.id) !== (next == null ? void 0 : next.id)) player.hideEnd();
+  if (((_b = player.next) == null ? void 0 : _b.id) === (next == null ? void 0 : next.id)) return;
+  if (cancelCountdown) player.hideEnd();
   player.next = next;
   player.setIcons();
+  player.mediaSession();
   if (player.mode === "mini") syncMiniBtns();
+}
+addEventListener("settings", ({ detail }) => {
+  if (detail === "recLanguages" || detail === "hideUnknownLanguage") refreshRecommendationNext({ cancelCountdown: true });
 });
 function prevItem() {
   if (W.pl && W.plIndex > 0 && !W.plWait) {
@@ -781,7 +785,6 @@ function renderRelated(page) {
   if (!tok) return;
   const current = () => seq === W.relSeq && id === W.id && box.isConnected;
   const load = async () => {
-    var _a;
     if (!current()) return false;
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 6e5 });
     if (!current()) return false;
@@ -789,13 +792,8 @@ function renderRelated(page) {
     W.related.push(...batch.candidates);
     box.insertAdjacentHTML("beforeend", batch.html);
     fillProgress(box);
-    if (settings.recLanguages.length) {
-      sparse = batch.count ? 0 : sparse + 1;
-      if (!visible && batch.count) {
-        player.next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
-        player.setIcons();
-      }
-    }
+    if (batch.candidates.length) refreshRecommendationNext();
+    if (settings.recLanguages.length) sparse = batch.count ? 0 : sparse + 1;
     visible += batch.count;
     tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;

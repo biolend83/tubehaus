@@ -131,12 +131,18 @@ const visibility = core.slice(core.indexOf("function videoVisible("), core.index
 const videoVisible = runInNewContext(visibility + "\nvideoVisible", { state, settings });
 const queued = [];
 let change, cancelled = 0, refreshed = 0;
-const player = { mode: "mini", next: en, setIcons() {}, hideEnd() { cancelled++; } };
-const nextItem = runInNewContext(selection + "\nnextItem", {
+const player = {
+  mode: "mini", next: en,
+  setIcons() { this.nextButton = this.next; },
+  mediaSession() { this.nextTrack = this.next; },
+  hideEnd() { cancelled++; },
+};
+const controls = {
   W, settings, matchesLanguage, videoVisible, player, queue: { get: () => queued }, normVideo: (v) => v,
   sessionStorage: { getItem: () => null }, syncMiniBtns: () => refreshed++,
   addEventListener: (name, fn) => { if (name === "settings") change = fn; },
-});
+};
+const nextItem = runInNewContext(selection + "\nnextItem", controls);
 assert.equal(nextItem().v, en);
 settings.recLanguages = ["es"];
 change({ detail: "recLanguages" });
@@ -153,6 +159,13 @@ settings.hideUnknownLanguage = true;
 change({ detail: "hideUnknownLanguage" });
 assert.equal(player.next, null);
 assert.equal(nextItem(), null);
+assert.equal(player.nextTrack, null);
+settings.hideUnknownLanguage = false;
+change({ detail: "hideUnknownLanguage" });
+assert.equal(player.nextTrack, unknown);
+settings.hideUnknownLanguage = true;
+change({ detail: "hideUnknownLanguage" });
+assert.equal(player.nextTrack, null);
 queued.push(en);
 assert.equal(nextItem().v, en);
 W.pl = { id: "manual", videos: [ru, es] };
@@ -174,9 +187,9 @@ async function renderPages(langs, first, pages) {
   const { promise, resolve } = Promise.withResolvers();
   let i = 0;
   const render = runInNewContext(rendering + "\nrenderRelated", {
-    W, settings, matchesLanguage, player, nextItem, norm: (vs) => vs,
+    ...controls, norm: (vs) => vs,
     $: () => box, $t: String,
-    card: (v) => "[" + v.id + "]", listCard: (p) => "[" + p.playlistId + "]",
+    card: (v) => videoVisible(v) ? "[" + v.id + "]" : "", listCard: (p) => "[" + p.playlistId + "]",
     fillProgress() {}, infinite: (_, load) => resolve(load),
     api: async () => ({ ...pages[i++], continuation: "page-" + i }),
   });
@@ -219,6 +232,15 @@ state.blockedCh.UC1 = "Blocked";
 assert(videoVisible(blocked, true));
 assert(!videoVisible(hidden, true));
 settings.hideShorts = true;
+// With all languages enabled, the first usable video can arrive on a later page.
+player.next = player.nextButton = player.nextTrack = null;
+assert.deepEqual(await renderPages([], { recommendedVideos: [blocked, hidden], recommendedLists: [] }, [
+  { recommendedVideos: [short, second] },
+]), ["second"]);
+assert.equal(player.next, second);
+assert.equal(player.nextButton, second);
+assert.equal(player.nextTrack, second);
+
 await renderPages([], { recommendedVideos: [en], recommendedLists: [] }, [
   { recommendedVideos: [blocked, hidden, short, second] },
 ]);

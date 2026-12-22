@@ -130,14 +130,19 @@ function nextItem() {
   }
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
-addEventListener("settings", ({ detail }) => {
-  if (detail !== "recLanguages" && detail !== "hideUnknownLanguage") return;
+
+function refreshRecommendationNext({ cancelCountdown = false } = {}) {
   if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
   const next = nextItem()?.v || null;
-  if (player.next?.id !== next?.id) player.hideEnd();   // cancel a countdown for the old choice
+  if (player.next?.id === next?.id) return;
+  if (cancelCountdown) player.hideEnd();
   player.next = next;
   player.setIcons();
+  player.mediaSession();
   if (player.mode === "mini") syncMiniBtns();
+}
+addEventListener("settings", ({ detail }) => {
+  if (detail === "recLanguages" || detail === "hideUnknownLanguage") refreshRecommendationNext({ cancelCountdown: true });
 });
 
 function prevItem() {
@@ -686,13 +691,8 @@ function renderRelated(page) {
     W.related.push(...batch.candidates);
     box.insertAdjacentHTML("beforeend", batch.html);
     fillProgress(box);
-    if (settings.recLanguages.length) {
-      sparse = batch.count ? 0 : sparse + 1;
-      if (!visible && batch.count) {
-        player.next = nextItem()?.v || null;
-        player.setIcons();
-      }
-    }
+    if (batch.candidates.length) refreshRecommendationNext();
+    if (settings.recLanguages.length) sparse = batch.count ? 0 : sparse + 1;
     visible += batch.count;
     tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;
