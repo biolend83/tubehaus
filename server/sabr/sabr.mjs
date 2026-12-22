@@ -20,8 +20,7 @@
 //
 // The npm libraries (jsdom, bgutils-js, googlevideo: MIT) are bundled in vendor.mjs, so nothing is
 // downloaded when this runs (see build-vendor.mjs). yt-dlp's EJS solver (server/ejs, Unlicense) solves n.
-import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor.mjs";
-import { makeJsdomMinter } from "./botguard.mjs";
+import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor-sabr.mjs";
 import vm from "node:vm";
 
 const PORT = +(Deno.env.get("HT_SABR_PORT") || 3033);
@@ -42,9 +41,32 @@ for await (const e of Deno.readDir(DIR)) await Deno.remove(DIR + "/" + e.name).c
 // turned its token down or kept it waiting. `good` once YouTube took one of its tokens.
 // Without a browser, BotGuard runs in JSDOM (botguard.mjs).
 let minter = null, minting = null;
+// HT_SABR_MINTER: other helpers' addresses (http://w1:3034, by commas) that make this one's tokens. BotGuard takes ten
+// times the memory of everything else here, so several workers on one machine share one or two (HT_SABR_SHARE, below).
+// The tokens belong to a video, not to an address. Without an answer from any of them: tried again at the next token.
+const REMOTE = (Deno.env.get("HT_SABR_MINTER") || "").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+let remoteBad = "";      // the minter turned down last, as "<address> <its number>"
+async function ask(path) {
+  let err;
+  for (const u of REMOTE) try {
+    const r = await fetch(u + path(u), { signal: AbortSignal.timeout(60e3) });
+    if (r.ok) return { u, j: await r.json() };
+    err = new Error("token helper " + r.status);
+  } catch (e) { err = e; }
+  throw err;
+}
+async function remoteMinter() {
+  const { u, j } = await ask((u) => "/minter" + (remoteBad.startsWith(u + " ") ? "?not=" + remoteBad.slice(u.length + 1) : ""));
+  const mintStr = async (id) => (await ask(() => "/mint?v=" + encodeURIComponent(id))).j.tok;
+  const m = { mintAsWebsafeString: mintStr, mint: async (id) => Uint8Array.from(atob((await mintStr(id)).replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)) };
+  return { m, at: Date.now(), ttl: j.ttl, good: j.good, remote: u + " " + j.n };
+}
+let made = 0;
 async function makeMinter() {
+  if (REMOTE.length) return remoteMinter();
+  const { makeJsdomMinter } = await import("./botguard.mjs");      // jsdom is loaded only here
   const { m, ttl, trusted } = await makeJsdomMinter(UA, log);
-  return { m, at: Date.now(), ttl: trusted ? ttl : Math.min(ttl, 150e3), good: false };   // untrusted: tried again soon
+  return { m, at: Date.now(), ttl: trusted ? ttl : Math.min(ttl, 150e3), good: false, n: ++made };   // untrusted: tried again soon
 }
 // A browser's BotGuard, when Chrome or Chromium is on the machine: the same steps in YouTube's own page.
 // Headless, with the browser's ordinary user agent ("HeadlessChrome" is refused).
@@ -126,13 +148,38 @@ async function getMinter() {
   if (!minting) {
     const t = Date.now();
     const make = CHROME ? () => browserMinter().catch((e) => { log("browser token failed, JSDOM instead:", String(e?.message || e)); return makeMinter(); }) : makeMinter;
-    minting = make().then((m) => { if (!(m.ttl <= 150e3 && minter && Date.now() - minter.at < minter.ttl * 0.8)) minter = m; log("token minter ready", m.browser ? "(browser)" : "(JSDOM)", Date.now() - t, "ms"); return m; })
+    minting = make().then((m) => { if (!(m.ttl <= 150e3 && minter && Date.now() - minter.at < minter.ttl * 0.8)) { retire(minter); minter = m; } else retire(m); if (!m.remote) log("token minter ready", m.browser ? "(browser)" : "(JSDOM)", Date.now() - t, "ms"); return m; })
       .finally(() => { minting = null; });
     minting.catch(() => {});
   }
   return age < minter?.ttl * 0.8 ? minter : minting;
 }
-function turnedDown(m) { if (minter === m) minter = null; }
+function turnedDown(m) { if (minter === m) { minter = null; if (m.remote) remoteBad = m.remote; else retire(m); } }
+// one that's been replaced: its BotGuard process (300 MB) ends once the streams that began with it are past their token,
+// not hours later with its integrity token
+function retire(m) { if (m?.m.close) setTimeout(m.m.close, 3 * 60e3); }
+
+// HT_SABR_SHARE=<port>: this helper's tokens for the others (their HT_SABR_MINTER), on the containers' own network:
+//  /minter?not=<n>  the minter in use: its number, how long it is good for, and whether YouTube has taken one of its
+//                   tokens; not: that one was turned down, so a new one, if it is older than a minute
+//  /mint?v=<id>     a token for the video
+//  /n?js=<path>&n=  an address's n solved with that player script: reading the script takes another 300 MB
+const SHARE = +(Deno.env.get("HT_SABR_SHARE") || 0);
+if (SHARE) Deno.serve({ hostname: "0.0.0.0", port: SHARE, onListen: () => log("tokens for other workers on port " + SHARE) }, async (req) => {
+  const url = new URL(req.url);
+  try {
+    if (url.pathname === "/minter") {
+      if (minter && !minter.remote && String(minter.n) === url.searchParams.get("not") && Date.now() - minter.at > 60e3) turnedDown(minter);
+      const m = await getMinter();
+      return Response.json({ n: m.n, ttl: Math.max(60e3, m.at + m.ttl - Date.now()), good: m.good });
+    }
+    if (url.pathname === "/mint" && /^[\w-]{11}$/.test(url.searchParams.get("v") || ""))
+      return Response.json({ tok: await (await getMinter()).m.mintAsWebsafeString(url.searchParams.get("v")) });
+    if (url.pathname === "/n" && /^\/s\/player\/[\w.\/-]+\.js$/.test(url.searchParams.get("js") || "") && !url.searchParams.get("js").includes("..") && url.searchParams.get("n"))
+      return Response.json({ n: await solveValue(url.searchParams.get("n"), url.searchParams.get("js")) });
+    return new Response("not found", { status: 404 });
+  } catch (e) { log("token for another worker:", String(e?.message || e).slice(0, 160)); return new Response("no token", { status: 503 }); }
+});
 
 // ---------------------------------------------------------------- n (yt-dlp's EJS solver)
 const players = new Map();   // player script path -> preprocessed script
@@ -163,6 +210,11 @@ async function solveN(url, jsUrl, turn = 0) {
 async function solveWith(url, jsUrl) {
   const u = new URL(url), n = u.searchParams.get("n");
   if (!n) return url;
+  u.searchParams.set("n", await solveValue(n, jsUrl));
+  return u.toString();
+}
+async function solveValue(n, jsUrl) {
+  if (REMOTE.length) return (await ask(() => "/n?js=" + encodeURIComponent(jsUrl) + "&n=" + encodeURIComponent(n))).j.n;
   const ctx = await solverReady();
   let pre = players.get(jsUrl);
   if (!pre) {
@@ -175,8 +227,7 @@ async function solveWith(url, jsUrl) {
   ctx.input = { type: "preprocessed", preprocessed_player: pre, requests: [{ type: "n", challenges: [n] }] };
   const ans = vm.runInContext("jsc(input)", ctx).responses?.[0]?.data?.[n];
   if (!ans) throw new Error("n not solved");
-  u.searchParams.set("n", ans);
-  return u.toString();
+  return ans;
 }
 
 // the n solver and YouTube's current player script made ready before the first video needs them (they took four of

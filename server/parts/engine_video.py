@@ -109,7 +109,7 @@ def sabr_loop():
              DENO_DIR=env("DENO_DIR", os.path.join(STATE, "deno")), DENO_NO_UPDATE_CHECK="1", NO_COLOR="1")
     if YT_PROXY:
         px = YT_PROXY if "://" in YT_PROXY else "http://" + YT_PROXY
-        e.update(HTTPS_PROXY=px, HTTP_PROXY=px, NO_PROXY="127.0.0.1,localhost")
+        e.update(HTTPS_PROXY=px, HTTP_PROXY=px, NO_PROXY=",".join(["127.0.0.1", "localhost"] + re.findall(r"//([^:/,]+)", env("HT_SABR_MINTER", ""))))
     while True:
         t0 = time.time()
         try:

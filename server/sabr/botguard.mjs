@@ -381,7 +381,7 @@ async function parallelMinter(log) {
   (async () => { try { for (;;) { const a = await win.read(); const w = waiting.get(a.id); waiting.delete(a.id); if (w) a.err ? w[1](new Error(a.err)) : w[0](a.tok); } }
     catch (e) { for (const w of waiting.values()) w[1](e); waiting.clear(); } })();
   const mintStr = (vid) => new Promise((ok, no) => { const k = ++id; waiting.set(k, [ok, no]); win.send({ id: k, vid }).catch(no); });
-  const m = { mintAsWebsafeString: mintStr, mint: async (vid) => Uint8Array.from(atob((await mintStr(vid)).replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)) };
+  const m = { close: () => { try { win.c.kill(); } catch { /* gone */ } }, mintAsWebsafeString: mintStr, mint: async (vid) => Uint8Array.from(atob((await mintStr(vid)).replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)) };
   return { m, ttl: (win.ttl || 3600) * 1000, trusted: win.size <= 65 };
 }
 

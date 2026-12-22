@@ -8887,5 +8887,23 @@ class StreamWorkers(unittest.TestCase):
         self.assertEqual(get("/api/v1/videos/abcdefghijk", ip="1.2.3.4")[0], 503)
 
 
+class MoreWorkers(unittest.TestCase):
+    """deploy/more-workers.py: many workers on one box, two of them making the tokens"""
+
+    def test_two_make_tokens_the_rest_borrow(self):
+        import importlib.util
+        f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deploy", "more-workers.py")
+        spec = importlib.util.spec_from_file_location("more_workers", f)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        y = m.compose(30)
+        self.assertEqual(y.count("HT_SABR_SHARE"), 2)
+        self.assertEqual(y.count("HT_SABR_MINTER"), 28)
+        self.assertEqual(y.count("HT_SABR_MINTER: http://w1:3034,http://w2:3034"), 14)
+        self.assertIn("HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w30\n", y)
+        self.assertNotIn("../server", y)
+        self.assertEqual(m.compose(30, True).count("../server"), 30)
+
+
 if __name__ == "__main__":
     unittest.main()
