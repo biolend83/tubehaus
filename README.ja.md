@@ -86,7 +86,7 @@ TubeHaus は誰でも無料で使え、ロックされた機能はありませ�
 | iPhone / iPad | [.ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-3.0.1-ipad.ipa) | iOS 16 以上、ベータ版。Sideloadly または BeamIPA と自分の Apple ID でサイドロードします。無料の Apple ID では 7 日ごとに再署名が必要です |
 | Apple TV | [Apple TV beta .ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-AppleTV-beta.ipa) | ベータ版のサイドロード |
 
-すべてのファイル、Windows ポータブル版、ARM ビルド: [最新のアプリリリース](https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.0)。
+すべてのファイル、Windows ポータブル版、ARM ビルド: [最新のアプリリリース](https://github.com/biolend83/tubehaus/releases/latest)。
 
 初回起動: アプリを開き、興味を選ぶか Google Takeout をインポートしてから、普通の動画を 1 本再生してください。再生に失敗する場合は、ほかの設定を変える前に **設定 > 再生方法** が **自動** になっているか確認してください。
 
@@ -100,7 +100,7 @@ TubeHaus はこのページか GitHub Releases からのみダウンロードし
 git clone https://github.com/biolend83/tubehaus.git
 cd tubehaus
 cp .env.example .env
-# edit .env: set TUBEHAUS_SITE to your domain or LAN address
+# .env を編集: TUBEHAUS_SITE に自分のドメインまたは LAN アドレスを設定
 docker compose pull
 docker compose up -d
 ```
