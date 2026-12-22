@@ -970,8 +970,6 @@ function commentHtml(c, reply = false) {
 
 // ---------------------------------------------------------------- Shorts
 export async function shorts(page, m, alive) {
-  await state.libReady;
-  if (!alive()) return;
   const first = m[1];
   if (player.mode === "mini" || (player.info && state.route !== "watch")) stopPlayer();
   page.innerHTML = `<div class="shorts-view"><div class="sv-scroll"></div>
@@ -980,6 +978,9 @@ export async function shorts(page, m, alive) {
   let ids = [];
   try { ids = JSON.parse(sessionStorage.getItem("yt.shortsCtx") || "[]"); } catch { }
   let i0 = ids.indexOf(first);
+  // a link to a hidden channel's Short plays it, and so do that channel's own page's (not the ones that come after)
+  const openedId = i0 < 0 ? first : null;
+  let allowCh = sessionStorage.getItem("yt.shortsCh");
   if (i0 < 0) { ids = [first, ...ids.filter((x) => x !== first)]; i0 = 0; }
   ids = ids.slice(i0);
   const slides = new Map();
@@ -1034,11 +1035,11 @@ export async function shorts(page, m, alive) {
       watched: Math.round(watched * 10) / 10, len: info.lengthSeconds || 0, liked: inList("likes", id), disliked: inList("dislikes", id),
     } }).catch(() => { });
   };
-  const blocked = (v) => v?.authorId && state.blockedCh[v.authorId];
+  const blocked = (v, id) => v?.authorId && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];
   const skipped = new Set();
   const addSlide = (id) => {
     if (!alive() || skipped.has(id) || slides.has(id)) return;
-    if (blocked(known.get(id))) { skipped.add(id); return; }
+    if (blocked(known.get(id), id)) { skipped.add(id); return; }
     const s = el(`<section class="short-slide" data-id="${esc(id)}"><div class="ss-media" style="background-image:url('${thumb(id)}')">
         <div class="ss-volume"><button class="ss-mute" title="${$t("음소거 (m)")}">${icon("vol")}</button><div class="ss-volbar"><input class="ss-volrange" type="range" min="0" max="1" step="0.01" aria-label="${$t("볼륨")}"></div></div>
         <button class="ss-audio" hidden aria-haspopup="menu" aria-label="${$t("오디오 트랙")}">${icon("audio")}<span></span></button>
@@ -1137,13 +1138,14 @@ export async function shorts(page, m, alive) {
     if (slides.size < 4) moreShorts();
   }
   const onBlock = (authorId) => {
+    if (allowCh === authorId) allowCh = null;
     for (const [id, slide] of slides) {
       if (known.get(id)?.authorId === authorId) skipBlocked(slide);
     }
   };
   async function activate(s) {
     if (!alive() || active === s || !slides.has(s.dataset.id)) return;
-    if (blocked(known.get(s.dataset.id))) return skipBlocked(s);
+    if (blocked(known.get(s.dataset.id), s.dataset.id)) return skipBlocked(s);
     report();
     if (active) {
       $(".ss-audio", active).hidden = true;
@@ -1167,16 +1169,17 @@ export async function shorts(page, m, alive) {
       // as on the watch page: the full answer when it is here already (prefetched), else the quick one, so the
       // Short starts about half a second sooner; the channel's picture and the title in the app's language follow
       full = videoInfo(id);
-      info = await Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]);
+      // (the server's list of hidden channels is waited for beside it, not before it)
+      [info] = await Promise.all([Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]), state.libReady]);
       // Cached queues can contain just IDs. Resolve the channel before starting playback.
       if (info.partial && !info.authorId && Object.keys(state.blockedCh).length) info = await full;
     } catch (e) { if (alive() && active === s) player.showErr(e.message); return; }
     if (!alive() || active !== s) return;
     const queued = known.get(id);
-    if (blocked(info) || blocked(queued)) return skipBlocked(s);
+    if (blocked(info, id) || blocked(queued, id)) return skipBlocked(s);
     // Even the full response can lack a channel. Keep a known ID from the queue.
     if (!info.authorId && queued?.authorId) info = { ...info, authorId: queued.authorId };
-    if (!info.authorId && Object.keys(state.blockedCh).length) return skipBlocked(s);
+    if (!info.authorId && id !== openedId && !allowCh && Object.keys(state.blockedCh).length) return skipBlocked(s);
     // prefetch the next 2 Shorts
     prefetchNext(id);
     flushRecSig();   // a regular video that played until now
@@ -1201,7 +1204,7 @@ export async function shorts(page, m, alive) {
     // started on the quick answer: the rest when the full one comes (still on this Short)
     if (info.partial) full.then((f) => {
       if (active !== s || W.id !== id || !f || f.error) return;
-      if (blocked(f)) return skipBlocked(s);
+      if (blocked(f, id)) return skipBlocked(s);
       if (!f.authorId && info.authorId) f = { ...f, authorId: info.authorId };
       // The menu needs the channel ID even when the fast response didn't include it.
       if (f.authorId) W.v.authorId = f.authorId;

@@ -6674,6 +6674,26 @@ class MemoryCaches(unittest.TestCase):
         ts.ch_unkept(lambda: ts.eng_channel_tab(self.UCID, "streams", {}, "en", "US"))()
         self.assertNotIn((self.UCID, "en", "streams"), ts.eng_ch_chips)   # the feed's reads keep nothing
 
+    def test_only_so_many_channel_pages_are_kept(self):
+        ids = ["UC%022d" % i for i in range(ts.CH_KEEP + 5)]
+        for c in ids:
+            ts._ch_browse(c, "en", "US")
+        self.assertEqual(len(ts.eng_ch_cache), ts.CH_KEEP)
+        self.assertEqual(ts._ch_browse(ids[-1], "en", "US"), {"contents": {"page": ids[-1]}})   # the newest, still kept
+        self.assertEqual(self.calls, len(ids))
+
+    def test_videos_are_kept_up_to_a_size(self):
+        keep, ts.VID_KEEP_MB = ts.VID_KEEP_MB, 1
+        try:
+            for i in range(5):
+                ts.vid_store("/api/v1/videos/x?%d" % i, 200, ts.json.dumps({"videoId": "x", "pad": "a" * 400000}).encode())
+        finally:
+            ts.VID_KEEP_MB = keep
+        self.assertEqual([k[-1] for k in ts.vid_cache], ["3", "4"])
+
+    def test_the_memory_line_names_every_store(self):
+        self.assertIn("channels 0", ts.mem_line())
+
     def test_feed_jobs_are_marked(self):
         self.assertEqual(ts.yt_feed_one.__name__, "yt_feed_one")
         for fn in (ts.yt_feed_one, ts.yt_fill_thumbs):

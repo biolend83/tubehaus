@@ -1148,8 +1148,6 @@ function commentHtml(c, reply = false) {
 }
 async function shorts(page, m, alive) {
   var _a, _b;
-  await state.libReady;
-  if (!alive()) return;
   const first = m[1];
   if (player.mode === "mini" || player.info && state.route !== "watch") stopPlayer();
   page.innerHTML = `<div class="shorts-view"><div class="sv-scroll"></div>
@@ -1161,6 +1159,8 @@ async function shorts(page, m, alive) {
   } catch (e) {
   }
   let i0 = ids.indexOf(first);
+  const openedId = i0 < 0 ? first : null;
+  let allowCh = sessionStorage.getItem("yt.shortsCh");
   if (i0 < 0) {
     ids = [first, ...ids.filter((x) => x !== first)];
     i0 = 0;
@@ -1222,11 +1222,11 @@ async function shorts(page, m, alive) {
     } }).catch(() => {
     });
   };
-  const blocked = (v) => (v == null ? void 0 : v.authorId) && state.blockedCh[v.authorId];
+  const blocked = (v, id) => (v == null ? void 0 : v.authorId) && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];
   const skipped = /* @__PURE__ */ new Set();
   const addSlide = (id) => {
     if (!alive() || skipped.has(id) || slides.has(id)) return;
-    if (blocked(known.get(id))) {
+    if (blocked(known.get(id), id)) {
       skipped.add(id);
       return;
     }
@@ -1327,13 +1327,14 @@ async function shorts(page, m, alive) {
   }
   const onBlock = (authorId) => {
     var _a2;
+    if (allowCh === authorId) allowCh = null;
     for (const [id, slide] of slides) {
       if (((_a2 = known.get(id)) == null ? void 0 : _a2.authorId) === authorId) skipBlocked(slide);
     }
   };
   async function activate(s) {
     if (!alive() || active === s || !slides.has(s.dataset.id)) return;
-    if (blocked(known.get(s.dataset.id))) return skipBlocked(s);
+    if (blocked(known.get(s.dataset.id), s.dataset.id)) return skipBlocked(s);
     report();
     if (active) {
       $(".ss-audio", active).hidden = true;
@@ -1355,7 +1356,7 @@ async function shorts(page, m, alive) {
     let info, full;
     try {
       full = videoInfo(id);
-      info = await Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]);
+      [info] = await Promise.all([Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]), state.libReady]);
       if (info.partial && !info.authorId && Object.keys(state.blockedCh).length) info = await full;
     } catch (e) {
       if (alive() && active === s) player.showErr(e.message);
@@ -1363,9 +1364,9 @@ async function shorts(page, m, alive) {
     }
     if (!alive() || active !== s) return;
     const queued = known.get(id);
-    if (blocked(info) || blocked(queued)) return skipBlocked(s);
+    if (blocked(info, id) || blocked(queued, id)) return skipBlocked(s);
     if (!info.authorId && (queued == null ? void 0 : queued.authorId)) info = { ...info, authorId: queued.authorId };
-    if (!info.authorId && Object.keys(state.blockedCh).length) return skipBlocked(s);
+    if (!info.authorId && id !== openedId && !allowCh && Object.keys(state.blockedCh).length) return skipBlocked(s);
     prefetchNext(id);
     flushRecSig();
     W.id = id;
@@ -1404,7 +1405,7 @@ async function shorts(page, m, alive) {
     if (info.partial) full.then((f) => {
       var _a2;
       if (active !== s || W.id !== id || !f || f.error) return;
-      if (blocked(f)) return skipBlocked(s);
+      if (blocked(f, id)) return skipBlocked(s);
       if (!f.authorId && info.authorId) f = { ...f, authorId: info.authorId };
       if (f.authorId) W.v.authorId = f.authorId;
       if (f.author) W.v.author = f.author;

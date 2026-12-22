@@ -5,7 +5,7 @@ import { $, $$, esc, icon, api, lib, local, toast, thumb, fmtTime, el, IPHONE, s
 import { player, navigate, popup, mi, videoInfoFast, state } from "./core.js";
 import { sound } from "./sound.js";
 import { loadShaka } from "./player.js";
-import { $t, LANG, REGION } from "./i18n.js";
+import { $t, LANG, REGION, ready } from "./i18n.js";
 import { topicShelves } from "./pages.js";
 
 // ---------------------------------------------------------------- server
@@ -201,6 +201,7 @@ async function start(i, { at = 0 } = {}) {
   let s = MP.queue[i];
   if (!s) return;
   MP.i = i;
+  MP.held = null;
   MP.direct = "";
   MP.loaded = "";
   const my = ++seq;
@@ -212,6 +213,7 @@ async function start(i, { at = 0 } = {}) {
   show();
   paint();
   take(true);
+  keep();
   const r = await within(songOf(s), 4000);
   if (my !== seq) return;
   if (swapTo(s, r)) {
@@ -272,12 +274,17 @@ function next(auto = false) {
   if (auto) paint();
 }
 function prev() {
-  const back = audio.currentTime > 3 || MP.i <= 0;
+  const back = pos() > 3 || MP.i <= 0;
   if (!back || !audio.paused) chose();
-  if (back) { audio.currentTime = 0; return; }
+  if (back) { seekTo(0); return; }
   start(MP.i - 1);
 }
-const toggle = () => { if (!cur()) return; if (audio.paused) { chose(); if (player.video && !player.video.paused) player.video.pause(); audio.play().catch(() => { }); } else audio.pause(); };
+const toggle = () => {
+  if (!cur()) return;
+  // a song kept from before a reload: loaded now, from where it was (#491)
+  if (MP.held) { chose(); return start(MP.i, { at: MP.held.at }); }
+  if (audio.paused) { chose(); if (player.video && !player.video.paused) player.video.pause(); audio.play().catch(() => { }); } else audio.pause();
+};
 function shuffleArr(a) { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; }
 function setShuffle(on) {
   const c = cur();
@@ -315,9 +322,21 @@ export function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
   if (shuffle) setShuffle(true);
   start(MP.i);
 }
-/** a song and then the songs like it */
+/** a song and then the songs like it. The song that is on goes on from where it is: only what comes after it changes (#687) */
 export async function playRadio(s, from = "") {
-  playList([s], 0, { from: from || $t("{0} 라디오", s.title) });
+  const c = cur();
+  from = from || $t("{0} 라디오", s.title);
+  if (c && mine && !MP.held && !audio.ended && (c.id === s.id || c.mv === s.id)) {
+    MP.queue = [c];
+    MP.i = 0;
+    MP.orig = null;
+    MP.shuffle = false;
+    MP.from = from;
+    if (audio.paused && audio.readyState) toggle();
+    paint();
+    paintQueue();
+    keep();
+  } else playList([s], 0, { from });
   MP.radioFor = "";
   extend();
 }
@@ -390,7 +409,9 @@ function stop() {
   seq++;
   audio.pause();
   dropEngine().then(() => { if (!cur()) { audio.removeAttribute("src"); audio.load(); } });
-  MP.queue = []; MP.i = -1; MP.orig = null; MP.shuffle = false;
+  MP.queue = []; MP.i = -1; MP.orig = null; MP.shuffle = false; MP.held = null;
+  keptSig = "";
+  if (!incognito.on) { local.set("music.queue", null); local.set("music.at", null); }   // an incognito tab leaves the kept queue alone
   picked++;   // a song still being looked up (playVideoMusic) doesn't bring it back
   closeFull();
   $("#mbar")?.setAttribute("hidden", "");
@@ -399,6 +420,66 @@ function stop() {
   if (navigator.mediaSession) navigator.mediaSession.metadata = null;
   take(false);
 }
+// where the song is: a kept song not loaded yet has its place in MP.held (#491)
+const pos = () => (MP.held ? MP.held.at : audio.currentTime);
+function seekTo(t) {
+  if (!MP.held) { audio.currentTime = t; return; }
+  MP.held.at = t;
+  paintPos(t);
+  if (MP.open && MP.tab === "lyrics") followLyrics(t, true);
+  keepAt();
+}
+
+// ---------------------------------------------------------------- the queue, kept across reloads (#491)
+// Only in this browser, like the other music.* keys. The list goes in when it changes, where the song is every 10 s,
+// on pause and when the page goes; not in an incognito tab. Closing the player forgets it. At most 500 songs around
+// the current one (liked songs can be 5,000). The radio needs nothing kept: it asks again for the last song.
+const KEEP = 500;
+let keptSig = "", keptAt = -99;
+const keepSong = (s) => ({ ...slim(s), ...(s.mv ? { mv: s.mv } : {}), ...(s.auto ? { auto: true } : {}) });
+function keep() {
+  if (!MP.queue.length || incognito.on) return;
+  const sig = `${MP.i}|${MP.shuffle}|${MP.from}|${MP.queue.map((x) => x.id + (x.auto ? "+" : "")).join(",")}`;
+  if (sig === keptSig) return;
+  keptSig = sig;
+  const a = Math.max(0, Math.min(MP.i - 100, MP.queue.length - KEEP));
+  const q = MP.queue.slice(a, a + KEEP);
+  const ids = new Set(q.map((x) => x.id));
+  local.set("music.queue", { songs: q.map(keepSong), i: MP.i - a, from: MP.from, shuffle: MP.shuffle,
+    orig: MP.orig ? MP.orig.map((x) => x.id).filter((id) => ids.has(id)) : null });
+}
+function keepAt() {
+  const s = cur();
+  if (!s || incognito.on) return;
+  keptAt = pos();
+  local.set("music.at", [s.id, Math.floor(keptAt)]);
+}
+audio.addEventListener("pause", keepAt);
+addEventListener("pagehide", keepAt);
+// the kept queue in the bar, paused: a browser doesn't play by itself after a reload, and the listener may not want it.
+// Not in an incognito tab (#416), nor with the Music tab hidden
+function restore() {
+  if (incognito.on || settings.hideMusic) return;
+  const k = local.get("music.queue", null);
+  const q = (Array.isArray(k?.songs) ? k.songs : []).filter((s) => s && typeof s.id === "string" && s.id).map(keepSong);
+  if (!q.length || cur()) return;
+  MP.queue = q;
+  MP.i = Math.max(0, Math.min(+k.i || 0, q.length - 1));
+  MP.from = typeof k.from === "string" ? k.from : "";
+  if (k.shuffle && Array.isArray(k.orig)) {
+    const left = q.slice();
+    MP.orig = k.orig.map((id) => { const j = left.findIndex((x) => x?.id === id); return j < 0 ? null : left.splice(j, 1, null)[0]; }).filter(Boolean);
+    MP.orig.push(...left.filter(Boolean));
+    MP.shuffle = true;
+  }
+  const at = local.get("music.at", null);
+  MP.held = { at: Array.isArray(at) && at[0] === cur().id ? Math.max(0, +at[1] || 0) : 0 };
+  keptSig = "";
+  show();
+  paint();
+  paintPos(MP.held.at);
+}
+ready.then(restore, restore);
 
 // a video starting stops the music, and the other way round (start() pauses the video). The one that played last has
 // the media keys, and on a video's page the bar is there only while that is the music
@@ -473,7 +554,7 @@ function build() {
   vol.addEventListener("wheel", (e) => { e.preventDefault(); settings.musicVolume = Math.max(0, Math.min(1, Math.round((+vol.value + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100)); showVol(); }, { passive: false });
   // tap / drag on the thin line seeks
   const pr = $(".mb-prog", bar);
-  pr.addEventListener("click", (e) => { const r = pr.getBoundingClientRect(); if (dur()) audio.currentTime = ((e.clientX - r.left) / r.width) * dur(); });
+  pr.addEventListener("click", (e) => { const r = pr.getBoundingClientRect(); if (dur()) seekTo(((e.clientX - r.left) / r.width) * dur()); });
 
   const full = el(`<div id="mfull" hidden role="dialog" aria-label="${$t("재생 중")}">
     <div class="mf-bg"></div>
@@ -514,8 +595,8 @@ function build() {
     const q = e.target.closest(".mf-queue .m-row");
     if (q && !e.target.closest("[data-mmore]")) { const k = +q.dataset.k; if (k === MP.i) toggle(); else { chose(); start(k); } return; }
     const ly = e.target.closest(".ly-line[data-ms]");
-    if (ly && MP.lyrics?.synced && MP.lySync) { setLyOff(Math.round(audio.currentTime * 1000) - +ly.dataset.ms, true); return; }
-    if (ly && MP.lyrics?.synced) { audio.currentTime = Math.max(0, (+ly.dataset.ms + lyOff()) / 1000 + 0.01); if (audio.paused) toggle(); return; }
+    if (ly && MP.lyrics?.synced && MP.lySync) { if (!MP.held) setLyOff(Math.round(audio.currentTime * 1000) - +ly.dataset.ms, true); return; }
+    if (ly && MP.lyrics?.synced) { seekTo(Math.max(0, (+ly.dataset.ms + lyOff()) / 1000 + 0.01)); if (audio.paused) toggle(); return; }
     const lo = e.target.closest("[data-lyoff]");
     if (lo) { const v = lo.dataset.lyoff; if (v === "sync") { MP.lySync = !MP.lySync; paintLySync(); } else setLyOff(v === "0" ? 0 : lyOff() + +v); return; }
     const al = e.target.closest(".mf-a[href]");
@@ -535,7 +616,7 @@ function build() {
   });
   const range = $(".mf-seek input", full);
   range.addEventListener("input", () => { MP.seeking = true; $(".mf-times span", full).textContent = fmtTime((range.value / 1000) * dur()); paintRange(); });
-  range.addEventListener("change", () => { if (dur()) audio.currentTime = (range.value / 1000) * dur(); MP.seeking = false; });
+  range.addEventListener("change", () => { if (dur()) seekTo((range.value / 1000) * dur()); MP.seeking = false; });
   // reading the lyrics by hand: stop following the song for a moment
   const lyr = $(".mf-lyrics", full);
   for (const ev of ["wheel", "touchmove"]) lyr.addEventListener(ev, () => { MP.handScroll = Date.now(); }, { passive: true });
@@ -556,6 +637,7 @@ function openFull(tab) {
   f.classList.toggle("panel", !!tab);
   setTab(tab || MP.tab);
   paint();
+  if (MP.held) paintPos(MP.held.at);
   if (!history.state?.mfull) history.pushState({ ...(history.state || {}), mfull: 1 }, "", location.href);
 }
 function hideFull() {
@@ -587,8 +669,8 @@ addEventListener("keydown", (e) => {
   if (!MP.open) return;
   if (e.key === "Escape") { e.preventDefault(); closeFull(); }
   else if (e.key === " " && !e.target.closest("input, textarea, button, a")) { e.preventDefault(); e.stopPropagation(); toggle(); }
-  else if (e.key === "ArrowRight" && !e.target.closest("input")) { e.stopPropagation(); audio.currentTime = Math.min(dur(), audio.currentTime + 5); }
-  else if (e.key === "ArrowLeft" && !e.target.closest("input")) { e.stopPropagation(); audio.currentTime = Math.max(0, audio.currentTime - 5); }
+  else if (e.key === "ArrowRight" && !e.target.closest("input")) { e.stopPropagation(); seekTo(Math.min(dur(), pos() + 5)); }
+  else if (e.key === "ArrowLeft" && !e.target.closest("input")) { e.stopPropagation(); seekTo(Math.max(0, pos() - 5)); }
 }, true);
 function setTab(t, tapped = false) {
   const was = MP.tab;
@@ -651,6 +733,7 @@ function paint() {
 }
 let queueSig = "";
 function paintQueue(force = false) {
+  keep();
   const f = $("#mfull");
   if (!f || !MP.open || MP.tab !== "queue") return;
   const box = $(".mf-queue", f);
@@ -671,6 +754,18 @@ audio.addEventListener("timeupdate", () => {
   // past the song's own length and still going (a stream that never says it ended): the next song, once
   const len = cur()?.len || 0;
   if (len > 0 && t > len + 8 && MP.overran !== cur()?.id + MP.i) { MP.overran = cur()?.id + MP.i; next(true); return; }
+  paintPos(t);
+  if (Math.abs(t - keptAt) >= 10) keepAt();
+  if (MP.open && MP.tab === "lyrics") followLyrics(t);
+  const ms = navigator.mediaSession;
+  if (ms?.setPositionState && d && Math.abs(t - lastPos) > 4) {
+    lastPos = t;
+    try { ms.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: audio.playbackRate || 1 }); } catch { }
+  }
+});
+// the line and the time in the bar and the full screen; also for a kept song not loaded yet (#491)
+function paintPos(t) {
+  const d = dur();
   const bar = $("#mbar");
   if (bar) {
     $(".mb-prog i", bar).style.width = d ? (t / d) * 100 + "%" : "0";
@@ -684,13 +779,7 @@ audio.addEventListener("timeupdate", () => {
     sp[1].textContent = fmtTime(d);
     paintRange();
   }
-  if (MP.open && MP.tab === "lyrics") followLyrics(t);
-  const ms = navigator.mediaSession;
-  if (ms?.setPositionState && d && Math.abs(t - lastPos) > 4) {
-    lastPos = t;
-    try { ms.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: audio.playbackRate || 1 }); } catch { }
-  }
-});
+}
 function paintRange() {
   const r = $("#mfull .mf-seek input");
   if (r) r.style.setProperty("--p", r.value / 10 + "%");
@@ -731,7 +820,7 @@ async function loadLyrics() {
       <div class="ly-src">${$t("가사 제공: {0}", "LRCLIB")}</div></div>`;
     MP.lyLine = -1;
     paintLySync();
-    followLyrics(audio.currentTime, true);
+    followLyrics(pos(), true);
   } catch {
     if (cur() !== s) return;
     MP.lyricsFor = "";
@@ -754,7 +843,7 @@ function setLyOff(v, done) {
   local.set("music.lyoff", o);
   if (done) MP.lySync = false;
   paintLySync();
-  followLyrics(audio.currentTime, true);
+  followLyrics(pos(), true);
 }
 function paintLySync() {
   const bar = $("#mfull .ly-sync");

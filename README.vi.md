@@ -45,7 +45,7 @@ Tài khoản giữ kênh đăng ký, lịch sử và danh sách phát của bạ
 [![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/GX88xUZMgm)
 [![Ko-fi](https://img.shields.io/badge/ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tubehaus_official)
 
-**[⬇ Tải ứng dụng](#tải-ứng-dụng)** &nbsp;·&nbsp; **[🖥️ Chạy máy chủ](#bắt-đầu-nhanh-docker)** &nbsp;·&nbsp; **[📖 Cách hoạt động](#cách-hoạt-động)** &nbsp;·&nbsp; **[❓ Câu hỏi thường gặp](#câu-hỏi-thường-gặp)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; [English](README.md) · [한국어](README.ko.md) · **Tiếng Việt**
+**[⬇ Tải ứng dụng](#tải-ứng-dụng)** &nbsp;·&nbsp; **[🖥️ Chạy máy chủ](#bắt-đầu-nhanh-docker)** &nbsp;·&nbsp; **[📖 Cách hoạt động](#cách-hoạt-động)** &nbsp;·&nbsp; **[❓ Câu hỏi thường gặp](#câu-hỏi-thường-gặp)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; [English](README.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Tiếng Việt**
 
 <img src="docs/devices.jpg" alt="TubeHaus trên Android TV, iPad và điện thoại Android" width="860">
 

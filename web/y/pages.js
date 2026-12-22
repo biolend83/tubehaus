@@ -219,7 +219,7 @@ async function shortsShelf(box) {
     box.hidden = false;
     box.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${list.map((v) => card(v, "short")).join("")}</div>`;
     fillProgress(box);
-    sessionStorage.setItem("yt.shortsCtx", JSON.stringify(list.map((v) => v.id)));
+    sessionStorage.setItem("yt.shortsCh", ""); sessionStorage.setItem("yt.shortsCtx", JSON.stringify(list.map((v) => v.id)));
   } catch { }
 }
 
@@ -478,7 +478,10 @@ export async function channel(page, m, alive) {
     if (tab === "shorts") list = list.map((v) => ({ ...v, short: true }));
     remember(list);
     append(g, list, tab === "shorts" ? "short" : "grid");
-    if (tab === "shorts") sessionStorage.setItem("yt.shortsCtx", JSON.stringify($$("[data-vid]", g).map((x) => x.dataset.vid)));
+    if (tab === "shorts") {
+      sessionStorage.setItem("yt.shortsCtx", JSON.stringify($$("[data-vid]", g).map((x) => x.dataset.vid)));
+      sessionStorage.setItem("yt.shortsCh", ucid);   // its own page shows a hidden channel, so its Shorts play from here
+    }
     cont = r.continuation;
     return !!cont && list.length > 0;
   };
@@ -688,7 +691,7 @@ export async function subscriptions(page, m, alive) {
     sh.hidden = false;
     sh.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${shorts.map((v) => card(v, "short")).join("")}</div>`;
     fillProgress(sh);
-    sessionStorage.setItem("yt.shortsCtx", JSON.stringify(shorts.map((v) => v.id)));
+    sessionStorage.setItem("yt.shortsCh", ""); sessionStorage.setItem("yt.shortsCtx", JSON.stringify(shorts.map((v) => v.id)));
   }
   let i = 0;
   const step = () => { append(box, vids.slice(i, i + 30), "grid"); i += 30; return i < vids.length; };

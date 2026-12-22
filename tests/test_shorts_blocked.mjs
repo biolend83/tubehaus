@@ -11,7 +11,7 @@ const hidden = { id: "hidden", authorId: "UC1" };
 const visible = { id: "visible", authorId: "UC2" };
 const noop = () => {};
 
-async function feed({ ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true } = {}) {
+async function feed({ ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true, channel = null } = {}) {
   const known = new Map(), slides = new Map(), played = [], stopped = [], errors = [];
   const state = { blockedCh: blocked ? { UC1: "Hidden channel" } : {} };
   const remember = (items) => { for (const v of items) known.set(v.id, v); return items; };
@@ -47,7 +47,7 @@ async function feed({ ids = ["hidden", "visible"], cached = [], next = [], fallb
   const shorts = runInNewContext(view + "\nshorts", {
     state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
     $: (selector) => selector === "#popup.show" ? null : el(), esc: String, icon: noop, thumb: noop, $t: String, REGION: "US",
-    sessionStorage: { getItem: () => JSON.stringify(ids) },
+    sessionStorage: { getItem: (k) => (k === "yt.shortsCh" ? channel : JSON.stringify(ids)) },
     history: { replaceState: noop }, IntersectionObserver: Observer, addEventListener: noop,
     lib: async () => ({ items: next }), api: typeof fallback === "function" ? fallback : async () => fallback, norm: remember, normVideo: (v) => v,
     videoInfoFast: async (id) => id === visible.id && pending ? pending.promise : { id, partial: true },
@@ -137,4 +137,15 @@ for (const [blocked, cached, playable] of [[true, [], false], [true, [visible], 
   assert.deepEqual(feedWithMissingId.played, playable ? [visible.id] : []);
   if (cached.length) assert.equal(feedWithMissingId.known.get(visible.id).authorId, visible.authorId);
 }
+
+// Opened on purpose: from the hidden channel's own page, or by a link. What comes after a link is still filtered.
+const own = await feed({ cached: [hidden], channel: "UC1" });
+await own.enter(hidden.id);
+assert.deepEqual(own.played, [hidden.id]);
+own.slides.get(hidden.id).querySelector(".more").onclick({});
+assert(!own.slides.has(hidden.id));
+const link = await feed({ ids: ["visible"], cached: [hidden], next: [another] });
+await link.enter(hidden.id);
+assert.deepEqual(link.played, [hidden.id]);
+assert(!link.slides.has("another"));
 console.log("Shorts hidden channels: ok");

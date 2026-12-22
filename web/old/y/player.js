@@ -106,6 +106,7 @@ function loadShaka() {
     document.head.append(s);
   }));
 }
+const LG_TV = /Web0S|webOS/i.test(navigator.userAgent);
 const TV_DEVICE = /TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(navigator.userAgent);
 setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => loadShaka().catch(() => {
 }), { timeout: 8e3 }), TV_DEVICE ? 6e3 : 0);
@@ -265,7 +266,7 @@ class Player {
     this.keptFile = keptFile && !(/\.webm$/.test(keptFile.file || "") && (IPHONE || IPAD)) ? `/api/p/yt/saved/file?id=${encodeURIComponent(info.videoId)}` : null;
     const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
     if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
-    let native = this.native = !!this.keptFile || (IPHONE || IPAD) && settings.nativeIphone && !(info.liveNow && !info.hlsUrl);
+    let native = this.native = !!this.keptFile || (LG_TV || (IPHONE || IPAD) && settings.nativeIphone) && !(info.liveNow && !info.hlsUrl);
     if (!native || this.keptFile) await this.init();
     if (stopped()) return;
     this.info = info;
@@ -400,6 +401,13 @@ class Player {
           ac.abort();
           no(v.error);
         }, { signal: ac.signal });
+        if (LG_TV) {
+          const t = setTimeout(() => {
+            ac.abort();
+            no(new Error("timeout"));
+          }, 25e3);
+          ac.signal.addEventListener("abort", () => clearTimeout(t));
+        }
       });
     } catch (e) {
       return false;
@@ -2119,6 +2127,7 @@ class Player {
   }
 }
 export {
+  LG_TV,
   Player,
   SB_CATS,
   TV_DEVICE,

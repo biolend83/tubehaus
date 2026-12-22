@@ -16,7 +16,7 @@ for (const stage of ["kept", "init", "load", "rateTracks", "uninterrupted"]) {
   };
   const Player = runInNewContext("(" + src.slice(src.indexOf("class Player {")) + ")", {
     modeReady: Promise.resolve(), kept: async () => { await wait("kept"); return {}; },
-    settings: {}, IPHONE: false, IPAD: false, TV_DEVICE: false, parseChapters: noop,
+    settings: {}, IPHONE: false, IPAD: false, LG_TV: false, TV_DEVICE: false, parseChapters: noop,
     startRate: () => 1, sponsorSegments: async () => [],
   });
   Player.prototype.build = noop;

@@ -256,7 +256,7 @@ def topic_page(qs):
     out = {"key": key, "region": region, "shelves": shelves}
     with topic_lock:
         topic_cache[ck] = (time.time(), out)
-        if len(topic_cache) > 200:            # many regions x languages: keep the newest
-            for k in sorted(topic_cache, key=lambda k: topic_cache[k][0])[:50]:
+        if len(topic_cache) > 60:            # many regions x languages: keep the newest
+            for k in sorted(topic_cache, key=lambda k: topic_cache[k][0])[:15]:
                 topic_cache.pop(k, None)
     return out

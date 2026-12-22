@@ -123,6 +123,7 @@ export function loadShaka() {
 }
 // prefetch it in idle time after the home page is up (so a click starts at once)
 // (weak devices like TVs do not prefetch right away: the page freezes while it loads)
+export const LG_TV = /Web0S|webOS/i.test(navigator.userAgent);
 export const TV_DEVICE = /TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(navigator.userAgent);
 // (TVs wait 6 s after the home page, so the first click does not wait either)
 setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => loadShaka().catch(() => { }), { timeout: 8000 }), TV_DEVICE ? 6000 : 0);
@@ -278,6 +279,7 @@ export class Player {
     // picked below; kept() waits for them too, a live stream doesn't ask it
     await modeReady;
     if (stopped()) return;
+    // LG TVs (webOS) too: Shaka stays at 0:00 there (#684); a stream their player doesn't start goes to Shaka after all.
     // iPhone and iPad: the device's own player (HLS) instead of Shaka. Shaka runs on ManagedMediaSource there, which starts
     // with a black picture (on iPadOS Chrome it stays black), has no Picture-in-Picture over other apps and no AirPlay
     // kept on the server (#126): the browser's own player plays that one file (Safari can't play a WebM one)
@@ -287,7 +289,7 @@ export class Player {
     // only a file with picture and sound together (an age-restricted video, #262): that one file, as a kept one
     const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
     if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
-    let native = this.native = !!this.keptFile || ((IPHONE || IPAD) && settings.nativeIphone && !(info.liveNow && !info.hlsUrl));
+    let native = this.native = !!this.keptFile || ((LG_TV || ((IPHONE || IPAD) && settings.nativeIphone)) && !(info.liveNow && !info.hlsUrl));
     if (!native || this.keptFile) await this.init();
     if (stopped()) return;
     this.info = info;
@@ -403,6 +405,8 @@ export class Player {
         const ac = new AbortController();
         v.addEventListener("loadedmetadata", () => { ac.abort(); ok(); }, { signal: ac.signal });
         v.addEventListener("error", () => { ac.abort(); no(v.error); }, { signal: ac.signal });
+        // an LG TV can wait on a stream without ever saying it failed
+        if (LG_TV) { const t = setTimeout(() => { ac.abort(); no(new Error("timeout")); }, 25000); ac.signal.addEventListener("abort", () => clearTimeout(t)); }
       });
     } catch {
       return false;

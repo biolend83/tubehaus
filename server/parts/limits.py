@@ -168,8 +168,8 @@ def feed_for(chs):
                 feed_busy.difference_update(stale)
     with ThreadPoolExecutor(6) as ex:     # by when each was last read, not with the RSS batch: each gets its turn
         yt_feed_lives(chs, ex, gens)
-    if len(yt_feed_at) > 5000:
-        for c in sorted(yt_feed_at, key=yt_feed_at.get)[:1000]:
+    if len(yt_feed_at) > 2000:           # ~40 KB a channel
+        for c in sorted(yt_feed_at, key=yt_feed_at.get)[:400]:
             yt_feed_at.pop(c, None)
             yt_feed["items"].pop(c, None)
             live_forget(c)

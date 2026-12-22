@@ -108,9 +108,10 @@ def eng_suggest(qs, hl, gl):
 # ---- channels ----
 CH_TABS = {"videos": "EgZ2aWRlb3PyBgQKAjoA", "shorts": "EgZzaG9ydHPyBgUKA5oBAA%3D%3D", "streams": "EgdzdHJlYW1z8gYECgJ6AA%3D%3D",
            "playlists": "EglwbGF5bGlzdHPyBgQKAkIA", "search": "EgZzZWFyY2jyBgQKAloA"}
-eng_ch_cache = {}        # (ucid, hl, None, None) -> (time, a channel page's whole browse answer: ~0.6-2 MB of JSON, ~2.5-7.5 MB here)
+eng_ch_cache = {}        # (ucid, hl, None, None) -> (time, a channel page's whole browse answer as JSON bytes: ~0.6-2 MB, ~2.5-7.5 MB as objects)
 eng_ch_chips = {}        # (ucid, hl, tab) -> (time, title, the tab's sort chip tokens): all a sort reads of a tab again
 eng_ch_lk = threading.Lock()
+CH_KEEP = 40             # pages kept: 300 of them as objects was up to 2 GB when many channels were opened at once
 CH_TTL = 600             # a channel's pages ask for the same browse answer (its page, then its posts); the answers
                          # made from it are kept in api_cache, so it is never wanted later than this
 _ch_quiet = threading.local()
@@ -140,18 +141,18 @@ def _ch_browse(ucid, hl, gl, params=None, query=None):
     with eng_ch_lk:
         hit = eng_ch_cache.get(key)
     if hit and time.time() - hit[0] < CH_TTL:
-        return hit[1]
+        return json.loads(hit[1])
     d = it_call("browse", {"browseId": ucid, "params": urllib.parse.unquote(params) if params else None, "query": query}, hl=hl, gl=gl)
     if (d.get("alerts") and not d.get("contents")) or not d.get("contents"):
         msg = _txt(_first(d.get("alerts") or {}, "text")) or "This channel does not exist"
         raise EngError(msg, 404)
     if getattr(_ch_quiet, "on", False) or params:     # a tab's answer is read once: what is made of it is in api_cache
         return d
+    blob = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode()
     with eng_ch_lk:
-        eng_ch_cache[key] = (time.time(), d)
-        if len(eng_ch_cache) > 300:
-            for k in sorted(eng_ch_cache, key=lambda k: eng_ch_cache[k][0])[:100]:
-                eng_ch_cache.pop(k, None)
+        eng_ch_cache[key] = (time.time(), blob)
+        while len(eng_ch_cache) > CH_KEEP:
+            del eng_ch_cache[min(eng_ch_cache, key=lambda k: eng_ch_cache[k][0])]
     return d
 
 

@@ -4,6 +4,8 @@ name: Triage
 #  - an issue gets its platform labels from the "Which TubeHaus?" field of the issue form
 #  - /claim in a comment assigns the issue to whoever wrote it, /unclaim gives it back
 #  - once a day: an issue whose assignee hasn't updated it for 14 days is unassigned (with a comment), never closed
+#  - an issue opened with no labels gets needs-triage
+#  - needs-info comes off when the reporter comments
 # Nothing from an issue or a pull request is checked out or run.
 on:
   issues:
@@ -25,7 +27,11 @@ jobs:
       - uses: actions/github-script@v7
         with:
           script: |
-            const body = context.payload.issue.body || "";
+            const issue = context.payload.issue;
+            if (context.payload.action === "opened" && !issue.labels?.length) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: ["needs-triage"] });
+            }
+            const body = issue.body || "";
             const m = body.match(/### Which TubeHaus\?\s*\n+([\s\S]*?)(\n### |$)/);
             if (!m) return;
             const picked = m[1];
@@ -35,7 +41,25 @@ jobs:
               ["iPhone / iPad app", ["ios"]], ["Apple TV app", ["appletv"]], ["Web app / server", ["web", "server"]],
             ];
             const labels = [...new Set(map.filter(([k]) => picked.includes(k)).flatMap(([, l]) => l))];
-            if (labels.length) await github.rest.issues.addLabels({ ...context.repo, issue_number: context.payload.issue.number, labels });
+            if (labels.length) await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels });
+
+  reporter-reply:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      github.event.comment.user.login == github.event.issue.user.login &&
+      contains(github.event.issue.labels.*.name, 'needs-info')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const text = (context.payload.comment.body || "").trim().toLowerCase();
+            if (text.startsWith("/claim") || text.startsWith("/unclaim")) return;
+            try {
+              await github.rest.issues.removeLabel({ ...context.repo, issue_number: context.payload.issue.number, name: "needs-info" });
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
 
   claim:
     if: github.event_name == 'issue_comment' && !github.event.issue.pull_request
