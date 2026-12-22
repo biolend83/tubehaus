@@ -114,6 +114,8 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setAudioDevice(name: String) = local.setAudioDevice(name)
     override val canLightPicture: Boolean get() = local.canLightPicture
     override fun setLightPicture(on: Boolean) = local.setLightPicture(on)
+    // the player playing now: a TV being cast to has none
+    override fun nerdStats() = p.nerdStats()
     override suspend fun frame() = p.frame()
     override fun stop() = p.stop()
     override val hasVolume: Boolean get() = p.hasVolume
