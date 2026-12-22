@@ -146,8 +146,15 @@ function nextItem() {
     if (i + 1 < q.length) return { v: normVideo(q[i + 1]), href: `/watch?v=${q[i + 1].id}&list=QUEUE&index=${i + 2}` };
   }
   if (settings.calm) return null;
-  const related = W.related.filter((v2) => matchesLanguage(v2, settings));
-  const v = related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || related[0];
+  let v = null;
+  for (const candidate of W.related) {
+    if (!matchesLanguage(candidate, settings)) continue;
+    if (!v) v = candidate;
+    if (!candidate.live && !W.watchedSession.has(candidate.id) && candidate.id !== W.id) {
+      v = candidate;
+      break;
+    }
+  }
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
 addEventListener("settings", ({ detail }) => {
@@ -758,9 +765,11 @@ function renderRelated(page) {
     box.innerHTML = "";
     return;
   }
-  const allowed = (v) => matchesLanguage(v, settings);
-  const related = W.related.filter(allowed);
-  box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` + relatedCards(related, W.lists);
+  const seen = /* @__PURE__ */ new Set();
+  const first = relatedCards(W.related, W.lists, seen);
+  W.related = first.candidates;
+  let visible = first.count;
+  box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` + first.html;
   box.querySelector(".autosw input").onchange = (e) => {
     settings.autoplay = e.target.checked;
     player.setIcons();
@@ -776,43 +785,48 @@ function renderRelated(page) {
     if (!current()) return false;
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 6e5 });
     if (!current()) return false;
-    const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
-    const candidates = norm(r.recommendedVideos || []).filter((v) => !seen.has(v.id));
-    const videos = candidates.filter(allowed);
-    box.insertAdjacentHTML("beforeend", relatedCards(videos, r.recommendedLists || [], seen));
+    const batch = relatedCards(norm(r.recommendedVideos || []), r.recommendedLists || [], seen);
+    W.related.push(...batch.candidates);
+    box.insertAdjacentHTML("beforeend", batch.html);
     fillProgress(box);
     if (settings.recLanguages.length) {
-      sparse = videos.length ? 0 : sparse + 1;
-      if (!related.length) W.related.push(...candidates);
-      if (!related.length && videos.length) {
-        related.push(...videos);
+      sparse = batch.count ? 0 : sparse + 1;
+      if (!visible && batch.count) {
         player.next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
         player.setIcons();
       }
     }
+    visible += batch.count;
     tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;
   };
-  if (settings.recLanguages.length && related.length < 6) {
+  if (settings.recLanguages.length && visible < 6) {
     (async () => {
-      for (let i = 0; i < 3 && $$("[data-vid]", box).length < 6; i++) if (!await load()) return;
+      for (let i = 0; i < 3 && visible < 6; i++) if (!await load()) return;
       if (current()) infinite(box, load);
     })().catch(console.warn);
   } else infinite(box, load);
 }
-function relatedCards(videos, lists, seen = /* @__PURE__ */ new Set()) {
-  let out = "", i = 0;
-  const one = (key, html) => {
-    if (seen.has(key)) return;
-    seen.add(key);
-    out += html;
+function relatedCards(videos, lists, seen) {
+  let html = "", i = 0, count = 0;
+  const candidates = [];
+  const addList = (p) => {
+    if (seen.has(p.playlistId)) return;
+    seen.add(p.playlistId);
+    html += listCard(p);
   };
   videos.forEach((v, n) => {
-    for (; i < lists.length && lists[i].index <= n; i++) one(lists[i].playlistId, listCard(lists[i]));
-    one(v.id, card(v, "compact"));
+    while (i < lists.length && lists[i].index <= n) addList(lists[i++]);
+    if (seen.has(v.id)) return;
+    seen.add(v.id);
+    candidates.push(v);
+    if (!matchesLanguage(v, settings)) return;
+    const item = card(v, "compact");
+    if (item) count++;
+    html += item;
   });
-  for (; i < lists.length; i++) one(lists[i].playlistId, listCard(lists[i]));
-  return out;
+  while (i < lists.length) addList(lists[i++]);
+  return { html, candidates, count };
 }
 function listCard(p) {
   const mix = p.kind === "mix";

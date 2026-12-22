@@ -154,4 +154,53 @@ assert.equal(nextItem().v, en);
 W.pl = { id: "manual", videos: [ru, es] };
 W.plIndex = 0;
 assert.equal(nextItem().v, es);
+
+// Playlist indices refer to raw video positions, even across filtered or repeated cards.
+const rendering = watch.slice(watch.indexOf("function renderRelated("), watch.indexOf("function listCard("));
+const mix = (playlistId, index) => ({ playlistId, index });
+async function renderPages(langs, first, pages) {
+  settings.recLanguages = langs;
+  Object.assign(W, { related: first.recommendedVideos.slice(), lists: first.recommendedLists,
+    relMore: "start", relSeq: 0, pl: null, watchedSession: new Set() });
+  const box = {
+    isConnected: true, parentElement: { querySelectorAll: () => [] }, querySelector: () => ({}),
+    insertAdjacentHTML(_, html) { this.innerHTML += html; },
+  };
+  const rendered = () => [...box.innerHTML.matchAll(/\[([\w-]+)\]/g)].map((m) => m[1]);
+  const { promise, resolve } = Promise.withResolvers();
+  let i = 0;
+  const render = runInNewContext(rendering + "\nrenderRelated", {
+    W, settings, matchesLanguage, player, nextItem, norm: (vs) => vs,
+    $: () => box, $t: String,
+    card: (v) => "[" + v.id + "]", listCard: (p) => "[" + p.playlistId + "]",
+    fillProgress() {}, infinite: (_, load) => resolve(load),
+    api: async () => ({ ...pages[i++], continuation: "page-" + i }),
+  });
+  render({});
+  const load = await promise;
+  while (i < pages.length) await load();
+  return rendered();
+}
+queued.length = 0;
+const second = { ...en, id: "second" };
+assert.deepEqual(await renderPages([], { recommendedVideos: [en], recommendedLists: [] }, [
+  { recommendedVideos: [en, second, second, ru], recommendedLists: [mix("P", 1)] },
+]), ["en", "P", "second", "ru"]);
+settings.recLanguages = ["ru"];
+change({ detail: "recLanguages" });
+assert.equal(player.next, ru);
+const fr = { id: "fr", title: "Comment faire du pain" };
+assert.deepEqual(await renderPages(["en"], { recommendedVideos: [es, en], recommendedLists: [mix("P", 1)] }, [
+  { recommendedVideos: [en, second], recommendedLists: [mix("Q", 1)] },
+  { recommendedVideos: [es, fr] },
+  { recommendedVideos: [unknown] },
+  { recommendedVideos: [ru] },
+]), ["P", "en", "Q", "second"]);
+assert.deepEqual(Array.from(W.related, (v) => v.id), ["es", "en", "second", "fr", "unknown", "ru"]);
+for (const lang of ["fr", "ru"]) {
+  settings.recLanguages = [lang];
+  change({ detail: "recLanguages" });
+  assert.equal(player.next.id, lang);
+  assert.equal(nextItem().v.id, lang);
+}
 console.log("Recommendation languages: ok");
