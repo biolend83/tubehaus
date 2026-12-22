@@ -258,8 +258,11 @@ internal class JsBody(private val r: Response, scope: CoroutineScope) {
             while (src.request(1)) pieces.send(src.readByteArray(minOf(src.buffer.size, 64L shl 10)))
         } catch (_: Exception) {
             // cut off or closed: its end, as before
-        } finally { pieces.close() }
+        }
     }
+
+    // not in the pump's own finally: closed before the pump got its turn, that never ran, and take() waited forever
+    init { pump.invokeOnCompletion { pieces.close() } }
 
     /** what came since the last take, waiting up to [GATHER_MS] for [GATHER] bytes; null at the end */
     suspend fun take(): ByteArray? {

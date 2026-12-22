@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -68,8 +69,11 @@ class JsBodyTest {
     }
 
     @Test fun aClosedBodyEnds() = runBlocking {
-        val b = body(Network())
-        b.close()
-        assertNull(b.take())
+        // many times: closed before its reader got a turn, some never ended
+        repeat(300) {
+            val b = body(Network())
+            b.close()
+            withTimeout(5_000) { assertNull(b.take()) }
+        }
     }
 }
