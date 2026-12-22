@@ -285,6 +285,9 @@ interface VideoPlayer {
     /** players that apply a [SoundFx] (loudness matching, the equalizer and effects) */
     val canSound: Boolean get() = false
     fun setSound(fx: SoundFx) {}
+    /** players that leave out the quiet parts of the sound (Android's ExoPlayer); only songs ask for it (#491) */
+    val canSkipSilence: Boolean get() = false
+    fun setSkipSilence(on: Boolean) {}
 
     /** phones use the system volume; the desktop has a slider of its own */
     val hasVolume: Boolean get() = false
