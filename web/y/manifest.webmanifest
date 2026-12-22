@@ -13,6 +13,7 @@
   ],
   "shortcuts": [
     { "name": "Subscriptions", "url": "/feed/subscriptions" },
+    { "name": "Music", "url": "/feed/music" },
     { "name": "History", "url": "/feed/history" },
     { "name": "Watch later", "url": "/playlist?list=WL" }
   ]
