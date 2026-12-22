@@ -695,6 +695,7 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp.automuted .ytp-unmute { display: flex; }
 .ytp.mini .ytp-unmute { top: 6px; left: 6px; padding: 4px 10px 4px 6px; font-size: 12px; }
 .ytp-skipbtn .ic { width: 20px; height: 20px; }
+.ytp.mini .ytp-skipbtn { bottom: 10px; padding: 4px 8px; gap: 4px; font-size: 12px; }
 .ytp-top { position: absolute; left: 0; right: 0; top: 0; padding: 14px 20px 40px; background: linear-gradient(rgba(0,0,0,.6), transparent); z-index: 9; opacity: 0; transition: opacity .2s; pointer-events: none; display: none; }
 .ytp.fs .ytp-top { display: block; padding-top: calc(14px + var(--sat)); }
 .ytp.ctl .ytp-top { opacity: 1; }
