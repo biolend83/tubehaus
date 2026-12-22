@@ -8,6 +8,7 @@
 VID_FRESH = 900        # younger than this: hand it over, do nothing else
 VID_STALE = 7200       # older than this: fetch synchronously (URLs would be near expiry)
 VID_KEEP = 400         # entries
+VID_KEEP_MB = 96       # and their size together
 # recommended videos warmed after a cold click (off on public instances); 0 = never look anything
 # up that nobody asked for, the least traffic to YouTube, at the cost of slower next clicks
 VID_PREFETCH = max(0, env_int("HT_VID_PREFETCH", 4))
@@ -32,6 +33,9 @@ def vid_store(key, code, body):
         if len(vid_cache) > VID_KEEP:
             for k, _ in sorted(vid_cache.items(), key=lambda kv: kv[1][0])[:len(vid_cache) - VID_KEEP]:
                 vid_cache.pop(k, None)
+        size = sum(len(v[2]) for v in vid_cache.values())
+        while size > VID_KEEP_MB << 20 and len(vid_cache) > 1:
+            size -= len(vid_cache.pop(min(vid_cache, key=lambda k: vid_cache[k][0]))[2])
     if dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(key).query)).get("fast") != "1":
         # a ?fast=1 for it looks here first (handler.py): YouTube's answers the two share (eng_futs) aren't needed any more
         with eng_futs_lk:

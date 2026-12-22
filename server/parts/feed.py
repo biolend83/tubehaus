@@ -259,6 +259,20 @@ def mem_gc():
             "%(misses)d misses, %(evictions)d evicted" % s, every=CACHE_STATS_EVERY)
     if _malloc_trim:
         _malloc_trim(0)
+    log("mem", mem_line(), every=CACHE_STATS_EVERY)
+
+
+def mem_line():
+    """what the process holds, and how much is in each store that isn't a Cache: to see which one grows"""
+    try:
+        with open("/proc/self/statm") as f:
+            rss = "%d MB" % (int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") >> 20)
+    except (OSError, ValueError, AttributeError):
+        rss = "?"
+    return "%s; %s" % (rss, ", ".join("%s %d" % (n, len(c)) for n, c in (
+        ("channels", eng_ch_cache), ("videos", vid_cache), ("feeds", yt_feed["items"]), ("pools", sh_cand),
+        ("topics", topic_cache), ("trending", eng_trend), ("music", music_cache), ("live pulls", LIVE_PULL),
+        ("connections", _gv_idle))))
 
 
 def mem_gc_loop():

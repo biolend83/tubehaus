@@ -421,7 +421,19 @@ function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
   start(MP.i);
 }
 async function playRadio(s, from = "") {
-  playList([s], 0, { from: from || $t("{0} 라디오", s.title) });
+  const c = cur();
+  from = from || $t("{0} 라디오", s.title);
+  if (c && mine && !MP.held && !audio.ended && (c.id === s.id || c.mv === s.id)) {
+    MP.queue = [c];
+    MP.i = 0;
+    MP.orig = null;
+    MP.shuffle = false;
+    MP.from = from;
+    if (audio.paused && audio.readyState) toggle();
+    paint();
+    paintQueue();
+    keep();
+  } else playList([s], 0, { from });
   MP.radioFor = "";
   extend();
 }
