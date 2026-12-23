@@ -84,14 +84,14 @@ write("bucket/tubehaus.json", JSON.stringify({
   version: v,
   description: DESC,
   homepage: "https://github.com/biolend83/tubehaus",
-  license: "GPL-3.0-only",
+  license: "AGPL-3.0-only",
   architecture: {
     "64bit": { url: `${base}/${f.winZip}`, hash: need(f.winZip) },
     arm64: { url: `${base}/${f.winArm}`, hash: need(f.winArm) },
   },
   extract_dir: "TubeHaus",
   shortcuts: [["TubeHaus.exe", "TubeHaus"]],
-  checkver: { url: "https://api.github.com/repos/biolend83/tubehaus/releases/latest", jsonpath: "$.tag_name", regex: "app-v([\\d.]+)" },
+  checkver: { url: "https://api.github.com/repos/biolend83/tubehaus/releases", regex: "\"tag_name\":\\s*\"app-v([\\d.]+)\"" },
   autoupdate: {
     architecture: {
       "64bit": { url: "https://github.com/biolend83/tubehaus/releases/download/app-v$version/TubeHaus-$version-win-x64-portable.zip" },
@@ -134,8 +134,8 @@ PublisherUrl: https://github.com/biolend83
 PublisherSupportUrl: https://github.com/biolend83/tubehaus/issues
 PackageName: TubeHaus
 PackageUrl: https://github.com/biolend83/tubehaus
-License: GPL-3.0
-LicenseUrl: https://github.com/biolend83/tubehaus/blob/android-app/LICENSE
+License: AGPL-3.0
+LicenseUrl: https://github.com/biolend83/tubehaus/blob/main/LICENSE
 ShortDescription: ${DESC}
 Description: |-
   TubeHaus is a free, open-source YouTube client. It needs no Google account, shows no ads and
@@ -170,7 +170,7 @@ write("packaging/chocolatey/tubehaus.nuspec", `<?xml version="1.0" encoding="utf
     <bugTrackerUrl>https://github.com/biolend83/tubehaus/issues</bugTrackerUrl>
     <releaseNotes>https://github.com/biolend83/tubehaus/releases/tag/app-v${v}</releaseNotes>
     <iconUrl>https://cdn.jsdelivr.net/gh/biolend83/tubehaus@main/web/y/icon-512.png</iconUrl>
-    <licenseUrl>https://github.com/biolend83/tubehaus/blob/android-app/LICENSE</licenseUrl>
+    <licenseUrl>https://github.com/biolend83/tubehaus/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <tags>youtube video player privacy open-source foss</tags>
     <summary>${x(DESC)}</summary>
@@ -199,7 +199,7 @@ pkgrel=1
 pkgdesc="${DESC}"
 arch=('x86_64' 'aarch64')
 url="https://github.com/biolend83/tubehaus"
-license=('GPL-3.0-only')
+license=('AGPL-3.0-only')
 depends=('mpv' 'alsa-lib' 'fontconfig' 'freetype2' 'libglvnd' 'libx11' 'libxext' 'libxi' 'libxrender' 'libxtst' 'xdg-utils')
 provides=('tubehaus')
 conflicts=('tubehaus')
@@ -229,7 +229,7 @@ write("packaging/aur/.SRCINFO", `pkgbase = tubehaus-bin
 \turl = https://github.com/biolend83/tubehaus
 \tarch = x86_64
 \tarch = aarch64
-\tlicense = GPL-3.0-only
+\tlicense = AGPL-3.0-only
 \tdepends = mpv
 \tdepends = alsa-lib
 \tdepends = fontconfig
