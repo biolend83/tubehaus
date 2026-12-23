@@ -79,6 +79,75 @@ class BotDetection(unittest.TestCase):
         self.assertFalse(ts.yt_blocked(body=b"<html>ok</html>"))
 
 
+class SorryPage(unittest.TestCase):
+    """Google's "Sorry..." page in place of an InnerTube answer (a flagged WARP address): one new address, same
+    request again (no network)"""
+    SORRY = (b'<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</title>'
+             b'</head><body>Our systems have detected unusual traffic from your computer network.</body></html>')
+
+    def setUp(self):
+        self.real = ts._it_post, ts.warp_rotate
+        self.rotations, self.gaps = [], []
+
+    def tearDown(self):
+        ts._it_post, ts.warp_rotate = self.real
+
+    def answers(self, *got):
+        got = iter(got)
+        self.asked = 0
+
+        def post(*a, **k):
+            self.asked += 1
+            return next(got)
+        ts._it_post = post
+
+    def rotate(self, ok=True):
+        def rot(why, started, gap=None):
+            self.rotations.append(why)
+            self.gaps.append(gap)
+            return ok
+        ts.warp_rotate = rot
+
+    def test_the_page_is_recognised(self):
+        self.assertTrue(ts.yt_sorry(self.SORRY))
+        self.assertTrue(ts.yt_sorry(b"<a href='https://www.google.com/sorry/index?continue=x'>"))
+        self.assertFalse(ts.yt_sorry(b'{"error": {"code": 403, "message": "The caller does not have permission"}}'))
+        self.assertFalse(ts.yt_sorry(b""))
+        self.assertFalse(ts.yt_sorry(None))
+
+    def test_new_address_then_the_same_request_again(self):
+        self.answers((403, self.SORRY), (200, b'{"ok": 1}'))
+        self.rotate()
+        self.assertEqual(ts.it_call("search", {"query": "x"}, visitor=False), {"ok": 1})
+        self.assertEqual((self.asked, self.rotations), (2, ["search sorry"]))
+
+    def test_the_new_address_can_be_flagged_too(self):
+        self.answers((403, self.SORRY), (403, self.SORRY), (200, b'{"ok": 1}'))
+        self.rotate()
+        self.assertEqual(ts.it_call("search", {"query": "x"}, visitor=False), {"ok": 1})
+        self.assertEqual((self.asked, len(self.rotations)), (3, 2))
+        self.assertEqual(self.gaps, [ts.ROTATE_GAP, 0])     # the second one right away
+
+    def test_at_most_two_new_addresses_per_request(self):
+        self.answers((403, self.SORRY), (403, self.SORRY), (403, self.SORRY))
+        self.rotate()
+        with self.assertRaises(ts.EngError) as e:
+            ts.it_call("search", {"query": "x"}, visitor=False)
+        self.assertEqual((e.exception.args[0], self.asked, len(self.rotations)), ("YouTube answered 403", 3, 2))
+
+    def test_no_rotation_allowed_answers_as_before(self):
+        self.answers((403, self.SORRY))
+        self.rotate(ok=False)       # no WARP, or rotated too recently
+        self.assertRaises(ts.EngError, ts.it_call, "browse", {"browseId": "x"}, visitor=False)
+        self.assertEqual(self.asked, 1)
+
+    def test_a_plain_403_does_not_rotate(self):
+        self.answers((403, b'{"error": {"code": 403}}'))
+        self.rotate()
+        self.assertRaises(ts.EngError, ts.it_call, "browse", {"browseId": "x"}, visitor=False)
+        self.assertEqual((self.asked, self.rotations), (1, []))
+
+
 class ClientDefaults(unittest.TestCase):
     def test_only_plain_values_under_short_names_are_kept(self):
         d = ts._client_defaults('{"theme": "dark", "autoplay": false, "speed": 1.5, "x-y": 1, "o": {"a": 1}, "s": "%s"}' % ("a" * 300))

@@ -274,7 +274,9 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
         headers["X-Goog-Visitor-Id"] = v
     data = json.dumps({"context": {"client": ctx}, **{k: x for k, x in body.items() if x is not None}}).encode()
     path = "/youtubei/v1/%s?prettyPrint=false" % endpoint
-    for attempt in range(3):
+    rotated = 0
+    for attempt in range(5):         # 3 tries, plus one after each new WARP address (at most 2)
+        sent = time.time()
         try:
             status, raw = _it_post(path, data, headers, timeout)
         except (http.client.HTTPException, OSError) as e:
@@ -297,6 +299,13 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
             continue
         if status in (400, 404):
             raise EngError("YouTube didn't find that", 404)
+        # Google's "Sorry..." page instead of JSON: the WARP address is flagged. A new address and the same request
+        # again; the new one can be flagged too, so up to twice (the second without the usual gap, still capped by
+        # warp_rotate's 6 per 30 min). A rotation by another request after this one was sent counts as ours.
+        if status == 403 and rotated < 2 and yt_sorry(raw) and \
+                warp_rotate("%s sorry" % endpoint, sent, gap=ROTATE_GAP if rotated == 0 else 0):
+            rotated += 1
+            continue
         if status >= 300:
             raise EngError("YouTube answered %d" % status, 502, refused=status in (403, 429))
         try:
