@@ -545,6 +545,8 @@ private fun startApp() {
     WindowsMediaKeys(state).start()
     // Windows: the media panel (volume flyout, lock screen): what plays and its buttons
     WindowsMediaSession(state) { platform.frame }.start()
+    // Windows: Discord Rich Presence (watching TubeHaus / listening to TubeHaus)
+    DiscordPresence(state).start()
     // more windows: a video opened with a middle click, each with its own player, the library shared
     val extras = androidx.compose.runtime.mutableStateListOf<Extra>()
     var open: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
