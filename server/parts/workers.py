@@ -11,13 +11,23 @@
 # operator pays for, or has a monthly allowance of: HT_EGRESS_*).
 #
 # Main:   HT_WORKERS="ca1=https://ca.example.org/w1,ca2=https://ca.example.org/w2,de1=..."  HT_WORKER_KEY=<long random>
+#         HT_WORKERS_FILE=/data/workers.txt  (optional: the same list in a file, commas or one per line, # for notes;
+#         read again within 30 s of a change, so workers come and go without a restart. It wins over HT_WORKERS)
 #         HT_WORKER_ROUTES="na=ca*,de*;eu=de*,ca*;as=self"  (region=groups to try in order; ca* = ca1, ca2...; "self" = this server)
+#         (a line "routes na=ca*,de*;eu=..." in HT_WORKERS_FILE wins over HT_WORKER_ROUTES, without a restart too)
+#         HT_WORKER_BUSY=70  (a box whose processor is this busy, in percent, is full: its new viewers go to the next
+#         group on their route until it is 20 points below that; 0 turns this off)
 #         HT_SELF_MAX_HEIGHT=720  (the highest quality this server streams itself)
+#         HT_LOCAL_WORKERS=kr  (workers on this same box, kr1, kr2...: their traffic is this server's, so past
+#         HT_EGRESS_SOFT_GB they are left like "self")
 #         HT_EGRESS_TX=/host/tx_bytes  HT_EGRESS_SOFT_GB=7500  HT_EGRESS_HARD_GB=8000
 # Worker: HT_WORKER_ID=ca  HT_WORKER_URL=https://ca.example.org  HT_WORKER_KEY=<the same>
+#         HT_SELF_MAX_HEIGHT=1080  (optional: the highest quality this worker streams)
+#         HT_EGRESS_TX=/host/tx_bytes  HT_EGRESS_HARD_GB=2000  (optional: past this in a month the box's workers say so
+#         in their health and the main server sends nobody to them; HT_EGRESS_FILE keeps the count per worker)
 #         HT_PUBLIC_URL=<the main server's address> (so what a worker leaves to the main one, live streams,
 #         captions and pictures, points there)
-import bisect, gzip, hmac, ipaddress, sys, zlib
+import bisect, concurrent.futures, gzip, hmac, ipaddress, sys, zlib
 
 WORKER_KEY = env("HT_WORKER_KEY", "").strip()
 WORKER_ID = re.sub(r"[^a-z0-9]", "", env("HT_WORKER_ID", "").strip().lower())[:12] if WORKER_KEY else ""
@@ -63,8 +73,46 @@ def _routes_parse(s):
 
 
 # (empty, as docker compose passes an unset one, means the default)
-WORKER_ROUTES = _routes_parse(env("HT_WORKER_ROUTES", "").strip() or "na=ca*,de*;eu=de*,ca*;as=self")
+ROUTES_SRC = env("HT_WORKER_ROUTES", "").strip() or "na=ca*,de*;eu=de*,ca*;as=self"
+WORKER_ROUTES = _routes_parse(ROUTES_SRC)
+WORKERS_FILE = env("HT_WORKERS_FILE", "").strip() if WORKER_KEY and not WORKER_ID else ""
+_workers_seen = None
+_file_routes = ""
+
+
+def workers_reload():
+    """HT_WORKERS_FILE changed: the new list, and the routes built again from it (new dicts, not changed in place,
+    so a request that is using the old ones finishes with them)"""
+    global WORKERS, WORKER_ROUTES, _workers_seen, _file_routes
+    if not WORKERS_FILE:
+        return
+    try:
+        st = os.stat(WORKERS_FILE)
+        if (st.st_mtime, st.st_size) == _workers_seen:
+            return
+        _workers_seen = (st.st_mtime, st.st_size)
+        with open(WORKERS_FILE, encoding="utf-8") as f:
+            lines = [l.split("#", 1)[0].strip() for l in f.read().splitlines()]
+        new = _workers_parse(",".join(l for l in lines if not l.startswith("routes ")))
+        _file_routes = next((l[7:].strip() for l in lines if l.startswith("routes ")), "")
+    except (OSError, ValueError):
+        return                                     # no file (yet): HT_WORKERS stays
+    if new != WORKERS:
+        log("workers", "list now %s" % (",".join(sorted(new)) or "empty"), every=0)
+    WORKERS = new
+    WORKER_ROUTES = _routes_parse(_file_routes or ROUTES_SRC)
+    for d in (worker_up, worker_load):
+        for w in [w for w in d if w not in new]:
+            d.pop(w, None)
+
+
 SELF_MAX_HEIGHT = env_int("HT_SELF_MAX_HEIGHT", 720 if WORKERS else 0)
+LOCAL_WORKERS = tuple(x for x in (re.sub(r"[^a-z0-9]", "", x.lower()) for x in env("HT_LOCAL_WORKERS", "").split(",")) if x)
+
+
+def _here(g):
+    """a group of workers that streams from this box: "self", or workers named in HT_LOCAL_WORKERS"""
+    return g == ["self"] or bool(LOCAL_WORKERS) and all(w.startswith(LOCAL_WORKERS) for w in g)
 
 
 # ---- where a viewer is: country (DB-IP's free list, CC BY 4.0) -> region ----
@@ -174,7 +222,7 @@ def geo_refresh():
 EGRESS_TX = env("HT_EGRESS_TX", "").strip()
 EGRESS_SOFT = env_int("HT_EGRESS_SOFT_GB", 0) * 10**9     # past this, viewers this server would stream to go to a worker
 EGRESS_HARD = env_int("HT_EGRESS_HARD_GB", 0) * 10**9     # past this, it streams nothing itself
-EGRESS_FILE = os.path.join(STATE, "egress.json")
+EGRESS_FILE = env("HT_EGRESS_FILE", "").strip() or os.path.join(STATE, "egress.json")
 egress = {"month": "", "bytes": 0, "last": None}
 _egress_lk = threading.Lock()
 
@@ -210,13 +258,62 @@ def egress_state():
 
 # ---- which workers answer ----
 worker_up = {}                                    # id -> True/False (unknown counts as up)
+worker_load = {}                                  # id -> its box's processor, in percent (None: it doesn't say)
+WORKER_BUSY = env_int("HT_WORKER_BUSY", 70)
+_groups_full = set()                              # the first worker of each group that is full
+_cpu_last = {"t": 0.0, "busy": 0, "all": 0, "pct": None}
+_cpu_lk = threading.Lock()
+
+
+def cpu_load(line=None):
+    """how busy this box's processor was since the last look, in percent (looked at every 10 s at most); in a
+    container /proc/stat is the whole box's. None where there is none"""
+    with _cpu_lk:
+        now = time.time()
+        if line is None:
+            if now - _cpu_last["t"] < 10:
+                return _cpu_last["pct"]
+            try:
+                with open("/proc/stat") as fh:
+                    line = fh.readline()
+            except OSError:
+                return None
+        try:
+            v = [int(x) for x in line.split()[1:9]]
+            total, busy = sum(v), sum(v) - v[3] - v[4]      # less idle and waiting for the disk
+        except (ValueError, IndexError):
+            return None
+        d = total - _cpu_last["all"]
+        if _cpu_last["t"] and d > 0:
+            _cpu_last["pct"] = max(0, min(100, round(100 * (busy - _cpu_last["busy"]) / d)))
+        _cpu_last.update(t=now, busy=busy, all=total)
+        return _cpu_last["pct"]
+
+
+def group_full(g):
+    """the box this group of workers is on has no room for more viewers: full at WORKER_BUSY percent, not again until
+    20 points below, so viewers don't go back and forth"""
+    loads = [worker_load[w] for w in g if worker_load.get(w) is not None]
+    if not WORKER_BUSY or not loads:
+        return False
+    load, was = sum(loads) / len(loads), g[0] in _groups_full
+    full = load >= (WORKER_BUSY - 20 if was else WORKER_BUSY)
+    if full != was:
+        (_groups_full.add if full else _groups_full.discard)(g[0])
+        log("workers", "%s ... %s (%d%%)" % (g[0], "full, new viewers go on to the next" if full else "has room again", load), every=0)
+    return full
+
+
+workers_reload()
 
 
 def _worker_ping(wid):
     try:
-        req = urllib.request.Request(WORKERS[wid] + "/api/p/health", headers={"X-TH-Key": WORKER_KEY})
+        req = urllib.request.Request(WORKERS.get(wid, "") + "/api/p/health", headers={"X-TH-Key": WORKER_KEY})
         with urllib.request.urlopen(req, timeout=8) as r:
-            ok = r.status == 200 and json.loads(r.read(65536)).get("worker") == wid
+            d = json.loads(r.read(65536))
+            ok = r.status == 200 and d.get("worker") == wid and d.get("egress") != "hard"   # its box's month is used up
+            worker_load[wid] = d.get("load") if isinstance(d.get("load"), (int, float)) else None
     except Exception:
         ok = False
     if worker_up.get(wid, True) != ok:
@@ -226,20 +323,22 @@ def _worker_ping(wid):
 
 def workers_loop():
     """main server: the country list, the traffic counter and the workers' health, every 30 s"""
-    if not WORKERS and not EGRESS_TX:
+    if not WORKERS and not EGRESS_TX and not WORKERS_FILE:
         return
     saved = jload(EGRESS_FILE, {})
     if isinstance(saved, dict) and saved.get("month") == time.strftime("%Y-%m", time.gmtime()):
         egress.update(month=saved["month"], bytes=int(saved.get("bytes") or 0))
     n = 0
     while True:
+        workers_reload()
         if WORKERS:
             try:
                 geo_refresh()
             except Exception as ex:
                 log("workers", "country list FAIL %s" % repr(ex)[:80], every=3600)
-            for wid in WORKERS:
-                _worker_ping(wid)
+            # several at once: one after another, dozens of them on another continent took longer than the 30 s
+            with concurrent.futures.ThreadPoolExecutor(8) as ex:
+                list(ex.map(_worker_ping, list(WORKERS)))
         if EGRESS_TX:
             egress_tick()
             if n % 10 == 0:                        # every five minutes
@@ -251,21 +350,42 @@ def workers_loop():
         time.sleep(30)
 
 
-def worker_for(ip):
+SERVER_COOKIE = "th_server"
+
+
+def stream_choices():
+    """the regions a viewer may pick in the settings ("Video server"): those whose first servers differ. Empty: no choice"""
+    out, seen = [], set()
+    for r in ("as", "eu", "na") if WORKERS and not WORKER_ID else ():
+        g = (WORKER_ROUTES.get(r) or [["self"]])[0]
+        if g[0] not in seen:
+            seen.add(g[0])
+            out.append(r)
+    return out if len(out) > 1 else []
+
+
+def worker_for(ip, choice=""):
     """the worker this viewer's videos come from: an id, or "self" (this server), or None (nobody can: too much
-    traffic out this month and no worker answering)"""
-    region = region_of_country(country_of(ip)) if WORKERS else "as"
+    traffic out this month and no worker answering). choice: the region picked in the settings, whose route is then
+    used, with the same next ones when it is full or down"""
+    region = choice if choice and choice in stream_choices() else region_of_country(country_of(ip)) if WORKERS else "as"
     order = [list(g) for g in (WORKER_ROUTES.get(region) or [["self"]])]
     state = egress_state()
     if state != "ok":
-        # past the allowance: this server's viewers go to whichever worker answers, this server last or never
-        order = [g for g in order if g != ["self"]]
+        # past the allowance: this server's viewers (and its own box's workers') go to whichever other worker
+        # answers, this box last or never
+        here = [g for g in order if _here(g)]
+        order = [g for g in order if not _here(g)]
         named = {w for g in order for w in g}
-        order += [[w] for w in WORKERS if w not in named]
+        order += [[w] for w in WORKERS if w not in named and not _here([w])]
         if state == "soft":
-            order.append(["self"])
+            order += here or [["self"]]
     pick = zlib.crc32((ip or "").encode())
-    for g in order:
+    # boxes with room first, in the route's order; when every one is full, the same as if none were
+    full = [g for g in order if group_full(g)]
+    if any(_here(g) for g in full):               # this box is full: so is this server
+        full += [g for g in order if g == ["self"]]
+    for g in [g for g in order if g not in full] + full:
         if g == ["self"]:
             return "self"
         up = [w for w in g if worker_up.get(w, True)]
@@ -282,7 +402,7 @@ VIDEO_ROUTE = re.compile(r"(/api/v1/videos/[\w-]{11}$|/api/p/dash/[\w-]{11}\.mpd
 def worker_forward(h, p):
     """True when the request has been answered: from a worker, or with a 503 when nobody can stream it.
     Otherwise this server answers, at most SELF_MAX_HEIGHT high (_req.cap)."""
-    _req.cap = 0
+    _req.cap = SELF_MAX_HEIGHT if WORKER_ID else 0   # a worker: its own limit, if it has one
     if WORKER_ID or not (WORKERS or EGRESS_HARD or SELF_MAX_HEIGHT) or not VIDEO_ROUTE.search(p):
         return False
     ip = h.client_ip()
@@ -290,7 +410,7 @@ def worker_forward(h, p):
     if h.headers.get("Accept-Language"):
         hdr["Accept-Language"] = h.headers["Accept-Language"]
     for _ in range(len(WORKERS) + 1):            # a worker that doesn't answer: the next one, as worker_for orders them
-        w = worker_for(ip)
+        w = worker_for(ip, h.cookie_value(SERVER_COOKIE))
         if w == "self":
             _req.cap = SELF_MAX_HEIGHT
             return False
@@ -298,8 +418,11 @@ def worker_forward(h, p):
             h.send(503, {"error": "This server is busy right now. Please try again in a few minutes"})
             return True
         t0 = time.time()
+        base = WORKERS.get(w)
+        if not base:                                # just taken off the list
+            continue
         try:
-            req = urllib.request.Request(WORKERS[w] + h.path, headers=hdr)
+            req = urllib.request.Request(base + h.path, headers=hdr)
             try:
                 with urllib.request.urlopen(req, timeout=40) as r:
                     code, ctype, body = r.status, r.headers.get("Content-Type") or "application/json", r.read(32 << 20)
@@ -342,11 +465,12 @@ def worker_redirect(h):
     wid = _qarg(h.path, "thw")
     if not wid:
         return False
-    if wid not in WORKERS:
+    base = WORKERS.get(wid)
+    if not base:
         h.send(404, {"error": "No such stream server"})
         return True
     h.send_response(307)
-    h.send_header("Location", WORKERS[wid] + h.path)
+    h.send_header("Location", base + h.path)
     h.send_header("Access-Control-Allow-Origin", "*")
     h.send_header("Cache-Control", "no-store")
     h.send_header("Content-Length", "0")

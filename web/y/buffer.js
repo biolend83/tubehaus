@@ -1,44 +1,31 @@
-// Pure buffer-sizing and rapid-seek coalescing helpers for player.js.
+// Pure buffer-sizing helper for player.js.
 
 // Size Shaka's bufferingGoal and bufferBehind to fit within the ~120 MB MSE budget
 // while keeping enough back-buffer (~15-30s when bitrate allows) so rapid back-seeks stay in RAM.
 export function fitBufferRange(bandwidth, { bufferSetting = 0, dataSaver = false, tvDevice = false } = {}) {
   const secs = (120e6 * 8) / (bandwidth || 5e6);
+  const budget = Math.floor(secs);
   const maxBehind = tvDevice ? 10 : 30;
-  const minBehind = Math.min(maxBehind, 15);
-  const behind = Math.max(3, Math.min(maxBehind, Math.max(minBehind, Math.floor(secs * 0.25)), Math.floor(secs * 0.4)));
+  const oldBehind = Math.max(3, Math.min(maxBehind, Math.floor(secs * 0.2)));
   const wantedGoal = +bufferSetting || (tvDevice ? 20 : dataSaver ? 30 : 120);
-  const goal = Math.max(8, Math.min(wantedGoal, Math.floor(secs) - behind));
-  return { goal, behind };
-}
+  const oldGoal = Math.max(8, Math.min(wantedGoal, Math.floor(secs * 0.8)));
 
-// Coalesce rapid relative seeks (e.g. multiple ArrowLeft / j / double-tap presses)
-// into one final jump while cancelling cleanly on absolute seeks or video unload.
-export function createSeekCoalescer(commit, { delayMs = 140, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  let timer = null;
-  let target = 0;
-
-  function clamp(x, lo, hi) {
-    return Math.max(lo, Math.min(hi, x));
-  }
-
-  function schedule(currentTime, delta, lo, hi) {
-    const base = timer !== null ? target : currentTime;
-    target = clamp(base + delta, lo, hi);
-    if (timer !== null) clearTimer(timer);
-    timer = setTimer(() => {
-      timer = null;
-      commit(target);
-    }, delayMs);
-    return target;
-  }
-
-  function cancel() {
-    if (timer !== null) {
-      clearTimer(timer);
-      timer = null;
+  let goal;
+  let behind;
+  if (+bufferSetting > 0) {
+    // Explicit user "Buffer ahead" setting wins first; extra back-buffer comes only from remaining budget.
+    goal = Math.max(8, Math.min(wantedGoal, Math.max(8, budget - oldBehind)));
+    const targetBehind = Math.min(maxBehind, Math.max(oldBehind, Math.min(15, budget - goal)));
+    behind = Math.max(3, Math.min(targetBehind, budget - 8));
+  } else {
+    const minBehind = Math.min(maxBehind, 15);
+    const desiredBehind = Math.max(oldBehind, Math.min(maxBehind, Math.max(minBehind, Math.floor(secs * 0.25))));
+    behind = Math.max(3, Math.min(desiredBehind, budget - 8));
+    goal = Math.max(8, Math.min(wantedGoal, budget - behind));
+    if (goal < oldGoal && tvDevice) {
+      goal = oldGoal;
+      behind = Math.max(3, Math.min(maxBehind, budget - goal));
     }
   }
-
-  return { schedule, cancel, pending: () => timer !== null };
+  return { goal, behind };
 }

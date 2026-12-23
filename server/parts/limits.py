@@ -78,8 +78,9 @@ def health():
             "max_height": MAX_HEIGHT or None, "viewers": len([1 for t in list(viewers.values()) if now - t < 180]),
             "max_viewers": MAX_VIEWERS or None, "accounts": ACCOUNTS, "name": NAME or None, "logo": LOGO or None, "links": LINKS, "defaults": CLIENT_DEFAULTS or None,
             "sso": OIDC_NAME if OIDC else None, "app_sign_in": ACCOUNTS, "guests": GUESTS, "invite_only": INVITE_ONLY,
-            "keep_on_server": not PUBLIC_MODE, "version": VERSION, "music_likes_max": MUSIC_LISTS["likes"],
-            "setup": setup["needed"]}
+            "keep_on_server": not PUBLIC_MODE, "library_on_server": PUBLIC_MODE and ACCOUNTS, "version": VERSION, "music_likes_max": MUSIC_LISTS["likes"],
+            "setup": setup["needed"], "egress": egress_state() if WORKER_ID and EGRESS_HARD else None,
+            "load": cpu_load() if WORKER_ID else None, "stream_servers": stream_choices()}
 
 
 viewers, rate, load_lk = {}, {}, threading.Lock()   # ip -> last seen / (tokens, time)
@@ -123,10 +124,13 @@ def rate_ok(ip):
 
 
 def public_blocked(method, path):
-    """On a public instance (and for guests) only the stateless parts of /api/p/yt/ stay open."""
+    """On a public instance (and for guests) only the stateless parts of /api/p/yt/ stay open. A public instance's
+    accounts have their library on it; what keeps files on the server (downloads, saved videos) stays closed."""
     if not (PUBLIC_MODE or guest()):
         return False
     path = path.split("?")[0]
+    if PUBLIC_MODE and own_lib() and not (path.endswith("/latest_version") or "/yt/dl" in path or "/yt/saved" in path):
+        return False
     if "/yt/" not in path and not path.endswith("/latest_version"):
         return False
     # the handlers go by how a path ends (or what it holds), so only /api/p/yt/<part> itself, with nothing routed in
@@ -165,8 +169,8 @@ def feed_for(chs):
                 feed_busy.difference_update(stale)
     with ThreadPoolExecutor(6) as ex:     # by when each was last read, not with the RSS batch: each gets its turn
         yt_feed_lives(chs, ex, gens)
-    if len(yt_feed_at) > 5000:
-        for c in sorted(yt_feed_at, key=yt_feed_at.get)[:1000]:
+    if len(yt_feed_at) > 2000:           # ~40 KB a channel
+        for c in sorted(yt_feed_at, key=yt_feed_at.get)[:400]:
             yt_feed_at.pop(c, None)
             yt_feed["items"].pop(c, None)
             live_forget(c)

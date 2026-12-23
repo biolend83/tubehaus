@@ -73,9 +73,11 @@ services:
       HT_SUB_LANG: ${TUBEHAUS_SUB_LANG:-en}
       # stream workers near the viewers (docs/deployment.md, "Stream workers"); empty = this server streams everything
       HT_WORKERS: ${TUBEHAUS_WORKERS:-}             # ca1=https://ca.example.org/w1,ca2=https://ca.example.org/w2,...
+      HT_WORKERS_FILE: ${TUBEHAUS_WORKERS_FILE:-}   # or the list in a file (mounted in), read again when it changes: no restart
       HT_WORKER_KEY: ${TUBEHAUS_WORKER_KEY:-}
       HT_WORKER_ROUTES: ${TUBEHAUS_WORKER_ROUTES:-}  # default na=ca*,de*;eu=de*,ca*;as=self
       HT_SELF_MAX_HEIGHT: ${TUBEHAUS_SELF_MAX_HEIGHT:-}
+      HT_LOCAL_WORKERS: ${TUBEHAUS_LOCAL_WORKERS:-}  # workers on this same box (kr: kr1, kr2...)
       # this server's own monthly traffic out (the host's counter, e.g. /sys/class/net/enp0s6/statistics/tx_bytes)
       HT_EGRESS_TX: ${TUBEHAUS_EGRESS_TX:+/host/tx_bytes}
       HT_EGRESS_SOFT_GB: ${TUBEHAUS_EGRESS_SOFT_GB:-}

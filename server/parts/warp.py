@@ -27,7 +27,7 @@ def yt_blocked(d=None, body=b""):
     return b"protect our community" in body or b"confirm you\xe2\x80\x99re not a bot" in body or b"not a bot" in body
 
 
-def warp_rotate(why, started):
+def warp_rotate(why, started, gap=ROTATE_GAP):
     """Get a new WARP exit address. Requests that were already waiting when another
     thread rotated just retry instead of rotating again. Returns True if the caller
     should retry."""
@@ -37,7 +37,7 @@ def warp_rotate(why, started):
         now = time.time()
         if rot_hist and rot_hist[-1] > started:
             return True                              # someone rotated while we waited
-        if rot_hist and now - rot_hist[-1] < ROTATE_GAP:
+        if rot_hist and now - rot_hist[-1] < gap:
             return False
         recent = [t for t in rot_hist if now - t < ROTATE_BURST[1]]
         if len(recent) >= ROTATE_BURST[0]:

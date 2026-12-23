@@ -368,26 +368,57 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
         if v["id"] not in best or best[v["id"]][0] < s:
             best[v["id"]] = (s, v)
     ranked = sorted(best.values(), key=lambda sv: -sv[0])
-    out, per_ch = [], {}
-    explore = [v for s, v in ranked if v.get("src") == "pop"]
+
+    # what was learned holds for every source (#576): YouTube's next Shorts and the popular ones in the "new" slots
+    # too. A channel swiped away again and again, or a Short whose tags you keep skipping, doesn't come back that way
+    def unwanted(v):
+        if d["ch"].get(v.get("authorId") or "", 0) <= -3:
+            return True
+        toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
+        return bool(toks) and sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) <= -1.0
+
+    out, per_ch, per_kw, held = [], {}, {}, []
+    reel_max = max(2, n // 2)        # YouTube's next Shorts (no channel, no tags to judge them by): half the batch
+    explore = [v for s, v in ranked if v.get("src") == "pop" and not unwanted(v)]
     rnd.shuffle(explore)
+
+    def topics(v):
+        return [t for t in _sh_tokens(v.get("title", ""), v.get("tags") or ()) if not t.startswith("genre:")]
+
+    def add(v, why):
+        ch = v.get("authorId") or v["id"]
+        out.append(dict(v, why=why))
+        per_ch[ch] = per_ch.get(ch, 0) + 1
+        for t in topics(v):
+            per_kw[t] = per_kw.get(t, 0) + 1
+
+    def fits(v, loose=False):
+        ch = v.get("authorId") or v["id"]                 # YouTube's next Shorts come without their channel
+        if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2 or unwanted(v):
+            return False
+        if v.get("src") == "reel" and not v.get("authorId") and sum(x.get("src") == "reel" for x in out) >= reel_max:
+            return False
+        # variety: not more than 3 on one topic in a batch, as long as there is something else to show
+        return loose or all(per_kw.get(t, 0) < 3 for t in topics(v))
+
     for s, v in ranked:
         if len(out) >= n:
             break
         if len(out) % 4 == 3 and explore:          # every 4th slot: something new
             e = explore.pop()
-            if e["id"] not in {x["id"] for x in out} and per_ch.get(e["authorId"] or e["id"], 0) < 2:
-                out.append(dict(e, why="new"))
-                per_ch[e["authorId"] or e["id"]] = per_ch.get(e["authorId"] or e["id"], 0) + 1
+            if fits(e):
+                add(e, "new")
                 if len(out) >= n:
                     break
-        ch = v["authorId"] or v["id"]                 # YouTube's next Shorts come without their channel
-        if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2:
-            continue
-        if d["ch"].get(v["authorId"], 0) <= -3:      # channels you keep swiping away
-            continue
-        out.append(dict(v, why=v.get("src")))
-        per_ch[ch] = per_ch.get(ch, 0) + 1
+        if fits(v):
+            add(v, v.get("src"))
+        elif fits(v, loose=True):
+            held.append(v)
+    for v in held:                                  # too few without them: the same topic again rather than nothing
+        if len(out) >= n:
+            break
+        if fits(v, loose=True):
+            add(v, v.get("src"))
     return out
 
 
@@ -406,7 +437,7 @@ def shorts_next(qs):
             lib = _yt_load()
     else:   # guests and public visitors: nothing of the server's library, theirs is in the browser
         d, lib = {"ch": {}, "kw": {}, "seen": {}, "names": {}}, {}
-    subs, skip = list(lib.get("subs", ())), skip + lib.get("dislikes", [])
+    subs, skip = list(lib.get("subs", ())), skip + lib.get("dislikes", []) + lib.get("hidden", [])   # "Not interested": #622
     # seq=1: the Shorts player, which only needs ids (YouTube's next Shorts come without titles, so not
     # on Home's shelf); seed: the Short it was opened on
     seeds = [qs.get("seed", "")] if qs.get("seq") == "1" else []

@@ -226,6 +226,70 @@ class GooglevideoPool(unittest.TestCase):
         c.close()
 
 
+class WhisperCpu(unittest.TestCase):
+    """#479: a processor without AVX2 is told from /proc/cpuinfo"""
+    def check(self, flags):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("processor\t: 0\nflags\t\t: %s\n" % flags)
+        self.addCleanup(os.unlink, f.name)
+        return ts.cpu_lacks_avx2(f.name)
+
+    def test_flags(self):
+        self.assertFalse(self.check("fpu sse4_2 avx avx2 fma f16c bmi2"))
+        self.assertTrue(self.check("fpu sse4_2 aes"))              # a Celeron J4125
+        self.assertTrue(self.check("fpu sse4_2 avx"))              # Sandy Bridge: AVX, no AVX2
+        self.assertFalse(ts.cpu_lacks_avx2("/no/such/file"))
+
+
+class GooglevideoMirrors(unittest.TestCase):
+    """#642: a googlevideo server that can't be reached is given up on in seconds, and the stream comes from another
+    of the servers its address names (mn=)"""
+    def test_mirrors_from_the_address(self):
+        u = "https://rr3---sn-aaa1.googlevideo.com/videoplayback?mn=sn-aaa1%2Csn-bbb2,sn-ccc3&itag=18"
+        self.assertEqual(ts.gv_mirrors(u), ["rr3---sn-bbb2.googlevideo.com", "rr3---sn-ccc3.googlevideo.com"])
+        self.assertEqual(ts.gv_mirrors("https://redirector.googlevideo.com/videoplayback?mn=sn-x"), [])
+        self.assertEqual(ts.gv_mirrors("https://rr3---sn-aaa1.googlevideo.com/videoplayback?itag=18"), [])
+
+    def test_unreachable_server_goes_to_a_mirror(self):
+        import http.client
+        import http.server
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                self.send_response(206)
+                self.send_header("Content-Length", "3")
+                self.end_headers()
+                self.wfile.write(b"abc")
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
+        tried = []
+
+        class Dead(http.client.HTTPConnection):
+            def connect(self):
+                raise TimeoutError("no SYN-ACK")
+        real = ts._gv_conn
+
+        def conn(host, timeout):
+            tried.append(host)
+            if "sn-dead" in host:
+                return Dead("127.0.0.1", 9, timeout=timeout), False
+            return http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=timeout), False
+        ts._gv_conn = conn
+        self.addCleanup(setattr, ts, "_gv_conn", real)
+        r = ts.gv_fetch("https://rr1---sn-dead.googlevideo.com/videoplayback?mn=sn-dead,sn-live&itag=18", {}, 30)
+        self.assertEqual(r.read(), b"abc")
+        self.assertEqual(tried, ["rr1---sn-dead.googlevideo.com", "rr1---sn-live.googlevideo.com"])
+        with self.assertRaises(OSError):                 # none left: the error, as before
+            ts.gv_fetch("https://rr1---sn-dead.googlevideo.com/videoplayback?itag=18", {}, 30)
+
+
 class SlowConnection(unittest.TestCase):
     """a connection is slow relative to its stream: under GV_SLOW_X times the stream's bitrate, never under
     GV_SLOW_BPS and never over GV_SLOW_MAX (#286)"""
@@ -909,6 +973,74 @@ class Library(unittest.TestCase):
         ts.ytlib_post("/api/p/yt/block", {"id": cid, "on": False})
         self.assertEqual(ts.ytlib_get()["blocked"], {})
 
+    def test_videos_not_interested_are_kept_for_every_device(self):
+        # #622: an old library without the list reads as an empty one
+        ts.jsave(ts.YTLIB, {"subs": {}})
+        self.assertEqual(ts.ytlib_get()["hidden"], [])
+        for bad in ({"id": "nope"}, {"id": "../../etc/pa"}, {"id": "ääääääääääá"}, {}):
+            self.assertEqual(ts.ytlib_post("/api/p/yt/hide", bad), (400, {"error": "bad video"}))
+        self.assertEqual(ts.ytlib_post("/api/p/yt/hide", {"id": "aaaaaaaaaaa"}), (200, {"ok": True, "hidden": 1}))
+        ts.ytlib_post("/api/p/yt/hide", {"id": "bbbbbbbbbbb", "on": True})
+        ts.ytlib_post("/api/p/yt/hide", {"id": "aaaaaaaaaaa", "on": True})          # there already: stays where it is
+        self.assertEqual(ts.ytlib_get()["hidden"], ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+        self.assertEqual(ts.ytlib_post("/api/p/yt/hide", {"id": "aaaaaaaaaaa", "on": False})[1]["hidden"], 1)
+        self.assertEqual(ts.ytlib_get()["hidden"], ["bbbbbbbbbbb"])
+        # many at once: the bad ones are left out
+        code, r = ts.ytlib_post("/api/p/yt/hide", {"ids": ["ccccccccccc", "bad", 5, "ddddddddddd", "ccccccccccc"], "on": True})
+        self.assertEqual((code, r["hidden"]), (200, 3))
+        self.assertEqual(ts.ytlib_get()["hidden"], ["bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"])
+        ts.ytlib_post("/api/p/yt/hide", {"ids": ["bbbbbbbbbbb", "ddddddddddd"], "on": False})
+        self.assertEqual(ts.ytlib_get()["hidden"], ["ccccccccccc"])
+        # full: the oldest go
+        many = ["v%010d" % i for i in range(ts.HIDDEN_MAX)]
+        self.assertEqual(ts.ytlib_post("/api/p/yt/hide", {"ids": many})[1]["hidden"], ts.HIDDEN_MAX)
+        self.assertEqual(ts.ytlib_get()["hidden"][0], "v0000000000")              # ccccccccccc went
+        ts.ytlib_post("/api/p/yt/hide", {"id": "eeeeeeeeeee"})
+        hidden = ts.ytlib_get()["hidden"]
+        self.assertEqual((len(hidden), hidden[0], hidden[-1]), (ts.HIDDEN_MAX, "v0000000001", "eeeeeeeeeee"))
+        # in the backup, and back in with an import (both lists, still at most 5,000)
+        ts.jsave(ts.YTLIB, {"hidden": ["fffffffffff"]})
+        backup = json.loads(ts.ytlib_export("tubehaus")[2])
+        self.assertEqual(backup["hidden"], ["fffffffffff"])
+        backup.update(hidden=["ggggggggggg", "fffffffffff", "bad"], likes=[{"id": "lllllllllll", "title": "L"}])
+        code, r = ts.ytlib_import({"text": json.dumps(backup)})
+        self.assertEqual((code, r["hidden"], r["likes"]), (200, 1, 1))         # the import says how many it added
+        self.assertEqual(ts.ytlib_get()["hidden"], ["ggggggggggg", "fffffffffff"])
+        # too many together, one in both: it is the library's, so the cap drops the backup's oldest and not it
+        mine = ["fffffffffff", "zzzzzzzzzzz"]
+        ts.jsave(ts.YTLIB, {"hidden": mine})
+        theirs = ["fffffffffff"] + ["b%010d" % i for i in range(ts.HIDDEN_MAX - 1)]
+        code, r = ts.ytlib_import({"text": json.dumps({"format": "tubehaus-backup", "hidden": theirs})})
+        self.assertEqual((code, r["hidden"]), (200, ts.HIDDEN_MAX - 2))       # only the new ones that fit count
+        hidden = ts.ytlib_get()["hidden"]
+        self.assertEqual((len(hidden), hidden[-2:]), (ts.HIDDEN_MAX, mine))
+        self.assertNotIn("b0000000000", hidden)
+        # a backup with nothing else is taken in too, by the server and by a browser keeping its own library
+        ts.jsave(ts.YTLIB, {"hidden": mine})
+        backup = {"format": "tubehaus-backup", "hidden": ["iiiiiiiiiii", "bad"]}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[:2],
+                         (200, {"format": "tubehaus", "subs": 0, "hist": 0, "playlists": 0, "wl": 0, "likes": 0,
+                                "hidden": 1, "videos": 0}))       # not "0 everything"
+        self.assertEqual(ts.ytlib_get()["hidden"], ["iiiiiiiiiii"] + mine)
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1]["hidden"], 0)      # there already
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup), "dry": True})[1]["hidden"], ["iiiiiiiiiii"])
+        # a public visitor's backup, made from what their browser sent (only video ids)
+        backup = json.loads(ts.ytlib_export("tubehaus", {"hidden": ["hhhhhhhhhhh", "../x", 5]})[2])
+        self.assertEqual(backup["hidden"], ["hhhhhhhhhhh"])
+        self.assertEqual(json.loads(ts.ytlib_export("tubehaus", {"hidden": "hhhhhhhhhhh"})[2])["hidden"], [])
+
+    def test_hide_is_closed_where_block_is(self):
+        saved = (ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, getattr(ts._req, "user", None))
+        try:
+            for mode in ((True, False, False, None), (False, True, True, None)):        # public visitor, guest
+                ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, ts._req.user = mode
+                self.assertTrue(ts.public_blocked("POST", "/api/p/yt/block"))
+                self.assertTrue(ts.public_blocked("POST", "/api/p/yt/hide"))
+            ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, ts._req.user = False, False, False, None
+            self.assertFalse(ts.public_blocked("POST", "/api/p/yt/hide"))
+        finally:
+            ts.PUBLIC_MODE, ts.GUESTS, ts.ACCOUNTS, ts._req.user = saved
+
     def test_app_playlists_keep_their_id_and_reorder(self):
         pid = "HP" + "1" * 16
         code, r = ts.ytlib_post("/api/p/yt/pl/new", {"title": "Mix", "id": pid, "video": {"id": "aaaaaaaaaaa"}})
@@ -1210,6 +1342,23 @@ class ShortsRecommender(unittest.TestCase):
         self.assertNotIn("aaaaaaaaaaa", ids)                               # already seen
         self.assertTrue(all(v["authorId"] != self.DOG for v in out))       # swiped away + disliked
         self.assertLessEqual(sum(v["authorId"] == self.CAT for v in out), 2)  # at most 2 per channel
+
+    def test_learned_filters_every_source_and_topics_vary(self):
+        # #576: a swiped-away channel's popular Shorts don't come back in the "new" slots, YouTube's next Shorts are
+        # half a batch at most, and one topic fills 3 places of a batch while there are others
+        import random
+        for vid in ("ddddddddddd", "dddddddddde", "ddddddddddf"):
+            self.watch(vid, self.DOG, 0.5, disliked=True)
+        d = ts._sh_load()
+        items = [{"id": "p%010d" % i, "title": "", "authorId": self.DOG, "views": 10**7, "src": "pop"} for i in range(6)]
+        items += [{"id": "r%010d" % i, "title": "", "authorId": "", "views": 0, "src": "reel"} for i in range(10)]
+        items += [{"id": "k%010d" % i, "title": "#homelander", "authorId": "UC%022d" % i, "views": 10, "src": "kw"} for i in range(6)]
+        items += [{"id": "m%010d" % i, "title": "#geology", "authorId": "UD%022d" % i, "views": 10, "src": "kw"} for i in range(6)]
+        out = ts.shorts_rank(d, items, 10, rnd=random.Random(2))
+        self.assertTrue(all(v["authorId"] != self.DOG for v in out))
+        self.assertLessEqual(sum(v["src"] == "reel" for v in out), 5)
+        self.assertLessEqual(sum("homelander" in v["title"] for v in out), 3)
+        self.assertEqual(len(out), 10)
 
     def test_reset(self):
         self.watch("aaaaaaaaaaa", self.CAT, 60)
@@ -1657,13 +1806,14 @@ class ShortsLibrary(unittest.TestCase):
     """Shorts come from the library of whoever asks: guests and public visitors never get the shared one
     (the first account took it over, the file stays), blocked channels and disliked Shorts never come."""
     SUB, BAD = "UC" + "s" * 22, "UC" + "x" * 22
-    LIB = {"subs": {SUB: {"name": "Sub"}}, "dislikes": ["dislikedxx1"], "blocked": {BAD: "Bad"}}
+    LIB = {"subs": {SUB: {"name": "Sub"}}, "dislikes": ["dislikedxx1"], "blocked": {BAD: "Bad"}, "hidden": ["notinterest"]}
 
     def setUp(self):
         self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts._sh_search, ts._sh_after)
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
         pop = [{"videoId": v, "authorId": c, "lengthSeconds": 20, "title": ""} for v, c in
-               (("badchan0001", self.BAD), ("dislikedxx1", "UC" + "p" * 22), ("popular0001", "UC" + "q" * 22))]
+               (("badchan0001", self.BAD), ("dislikedxx1", "UC" + "p" * 22), ("popular0001", "UC" + "q" * 22),
+                ("notinterest", "UC" + "r" * 22))]
         ts._sh_search = lambda q, region, src, tag=None: [ts._sh_item(v, src) for v in pop]   # no network here
         ts._sh_after = lambda seed: []
         ts.sh_cand.clear()
@@ -1686,9 +1836,9 @@ class ShortsLibrary(unittest.TestCase):
 
     def test_guests_and_public_visitors_never_get_the_shared_library(self):
         ts.ACCOUNTS, ts.GUESTS = True, True
-        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001"})
+        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001", "notinterest"})
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE = False, False, True
-        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001"})
+        self.assertEqual(self.ids(), {"badchan0001", "dislikedxx1", "popular0001", "notinterest"})
 
     def test_blocked_channels_and_disliked_shorts_are_left_out(self):
         self.assertEqual(self.ids(), {"subshort001", "popular0001"})
@@ -1726,13 +1876,13 @@ class HomeRank(unittest.TestCase):
     def test_what_never_comes(self):
         hist = [{"id": "hist%07d" % i} for i in range(7)]
         lib = {"subs": {self.SUB: {}}, "blocked": {self.BLOCK: "Blocked"}, "dislikes": ["disliked001"],
-               "pos": {"watched0001": [570, 600, 0], "halfway0001": [300, 600, 0], "bad": "x", "zero0000001": [5, 0, 0]},
+               "hidden": ["notinterest"], "pos": {"watched0001": [570, 600, 0], "halfway0001": [300, 600, 0], "bad": "x", "zero0000001": [5, 0, 0]},
                "hist": hist}
         libv = ts._home_view(lib)
         self.assertEqual(libv["recent"], ["hist0000000", "hist0000001"])
         self.assertEqual(libv["started"], {"halfway0001"})
         pool = [self.item(v, self.LIKED, "rel") for v in
-                ("disliked001", "watched0001", "halfway0001") + tuple(h["id"] for h in hist)]
+                ("disliked001", "notinterest", "watched0001", "halfway0001") + tuple(h["id"] for h in hist)]
         pool.append(self.item("blocked0001", self.BLOCK, "rel"))
         self.assertEqual(set(self.ids(self.rank([pool], libv=libv))), {"halfway0001", "hist0000006"})
         # Shorts never; streams and premieres only from subscriptions
@@ -2216,6 +2366,23 @@ class RecHttp(unittest.TestCase):
         self.assertEqual(self.http("POST", "/api/p/yt/rec/merge", {"ch": {"nope": 1}}), (400, {"error": "bad ch"}))
         self.assertEqual(self.http("GET", "/api/p/yt/rec")[1]["learned"], {"channels": 1, "keywords": 1})
         self.assertEqual(self.posted, [])
+
+    def test_hide(self):
+        # #622: "Not interested" reaches the library (no route before it ends in /hide), "on" left out adds
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"id": "aaaaaaaaaaa"}), (200, {"ok": True, "hidden": 1}))
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"ids": "aaaaaaaaaaa", "on": False}), (200, {"ok": True, "hidden": 1}))
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"id": "nope"}), (400, {"error": "bad video"}))
+        self.assertEqual(self.http("GET", "/api/p/yt/lib")[1]["hidden"], ["aaaaaaaaaaa"])
+        self.assertEqual(self.posted, ["/api/p/yt/hide"] * 3)
+        # a batch longer than the list keeps its first 5,000
+        many = ["v%010d" % i for i in range(ts.HIDDEN_MAX + 10)]
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"ids": many})[1]["hidden"], ts.HIDDEN_MAX)
+        self.assertNotIn("v0000005000", self.http("GET", "/api/p/yt/lib")[1]["hidden"])
+        # a guest is asked to sign in, as for /block
+        ts.ACCOUNTS, ts.GUESTS = True, True
+        self.assertEqual(self.http("POST", "/api/p/yt/hide", {"id": "bbbbbbbbbbb"})[0], 401)
+        self.assertEqual(self.http("POST", "/api/p/yt/block", {"id": self.CAT})[0], 401)
+        self.assertEqual(len(self.posted), 4)
 
 
 class RecMerge(unittest.TestCase):
@@ -4363,6 +4530,224 @@ class KeptOnServer(unittest.TestCase):
             ts.PUBLIC_MODE = False
 
 
+class KeptWithoutYouTube(unittest.TestCase):
+    """#555: a kept video opens with its details and pictures when YouTube no longer has it."""
+    VID = "eeeeeeeeeee"
+
+    def setUp(self):
+        import shutil
+        shutil.rmtree(ts._saved_dir(), ignore_errors=True)
+        self.saved = (ts.eng_api, ts.eng_img, dict(ts.vid_cache))
+        ts.vid_cache.clear()
+        fd, f = tempfile.mkstemp()
+        os.write(fd, b"0123456789")
+        os.close(fd)
+        ts.saved_add(self.VID, f, "mp4", {"title": "Concert", "author": "Band", "authorId": "UC" + "b" * 22, "len": 300})
+        self.gone = False
+        ts.eng_api = lambda path, qs, *a, **k: (404, {"error": "Video unavailable"}) if self.gone else (200, {
+            "videoId": self.VID, "title": "Concert (live)", "author": "Band", "description": "The set list", "lengthSeconds": 300,
+            "adaptiveFormats": [{"url": "https://x"}], "recommendedVideos": [{"videoId": "a"}],
+            "authorThumbnails": [{"url": "https://yt3.ggpht.com/pic=s48", "width": 48}, {"url": "https://yt3.ggpht.com/pic=s176", "width": 176}]})
+        self.asked = []
+
+        def img(path):
+            self.asked.append(path)
+            return (404, "text/plain", b"") if "maxres" in path or self.gone else (200, "image/jpeg", path.encode())
+        ts.eng_img = img
+
+    def tearDown(self):
+        import shutil
+        ts.eng_api, ts.eng_img, cache = self.saved
+        ts.vid_cache.clear()
+        ts.vid_cache.update(cache)
+        shutil.rmtree(ts._saved_dir(), ignore_errors=True)
+
+    def test_it_opens_from_the_kept_copy(self):
+        self.assertTrue(ts.saved_keep_info(self.VID))
+        self.gone = True
+        code, body = ts.vid_fetch("/api/v1/videos/" + self.VID + "?hl=de")
+        d = json.loads(body)
+        self.assertEqual((code, d["title"], d["description"], d["adaptiveFormats"], d["recommendedVideos"]),
+                         (200, "Concert (live)", "The set list", [], []))
+        self.assertEqual(ts.saved_pic(self.VID), ("/vi/%s/hqdefault.jpg" % self.VID).encode())
+        self.assertEqual(ts.saved_pic(self.VID, "ch.jpg"), b"/ggpht/pic=s176")
+        self.assertIn(self.VID, d["authorThumbnails"][0]["url"])
+        self.assertFalse(ts.vid_cache)                    # YouTube is asked again the next time
+        ts.saved_del({"id": self.VID})
+        self.assertEqual(os.listdir(ts._saved_dir()), ["index.json"])
+        self.assertEqual(ts.vid_fetch("/api/v1/videos/" + self.VID)[0], 404)
+
+    def test_one_kept_before_has_its_title_at_least(self):
+        self.gone = True
+        self.assertFalse(ts.saved_keep_info(self.VID))
+        d = json.loads(ts.vid_fetch("/api/v1/videos/" + self.VID)[1])
+        self.assertEqual((d["title"], d["author"], d["lengthSeconds"], d["authorThumbnails"]), ("Concert", "Band", 300, []))
+        self.assertEqual(ts.vid_fetch("/api/v1/videos/fffffffffff")[0], 404)      # not kept: the error, as before
+
+    def test_nothing_on_a_public_instance(self):
+        self.gone, ts.PUBLIC_MODE = True, True
+        try:
+            self.assertEqual(ts.vid_fetch("/api/v1/videos/" + self.VID)[0], 404)
+        finally:
+            ts.PUBLIC_MODE = False
+
+
+class SharedPlaylists(unittest.TestCase):
+    """#668: a playlist other accounts of the server add to; it stays in its owner's library."""
+    V = {"id": "jNQXAC9IVRw", "title": "Me at the zoo"}
+    W = {"id": "dQw4w9WgXcQ", "title": "Song"}
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts.jload(ts.USERS, {}))
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE = True, False, False
+        ts.jsave(ts.USERS, {"sh_anna": {}, "sh_ben": {}, "sh_eve": {}})
+        self.clean()
+        self.hp = self.post("sh_anna", "pl/new", title="Family", video=self.V)[1]["id"]
+        self.sh = "SH%s-sh_anna" % self.hp[2:]
+
+    def tearDown(self):
+        self.clean()
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, users = self.saved
+        ts.jsave(ts.USERS, users)
+
+    def clean(self):
+        import shutil
+        for u in ("sh_anna", "sh_ben", "sh_eve"):
+            shutil.rmtree(ts._udir(u), ignore_errors=True)
+            os.makedirs(ts._udir(u))
+        if os.path.exists(ts.SHARED):
+            os.remove(ts.SHARED)
+
+    def post(self, me, path, /, **b):
+        ts._req.user = me
+        return ts.ytlib_post("/api/p/yt/" + path, b)
+
+    def lib(self, user):
+        ts._req.user = user
+        return ts.ytlib_get()
+
+    def pl(self, user, pid):
+        ts._req.user = user
+        return ts.ytlib_query("/api/p/yt/pl", {"id": pid})
+
+    def join(self):
+        self.assertEqual(self.post("sh_anna", "pl/invite", id=self.hp, user=" SH_Ben ")[1]["invited"], ["sh_ben"])
+        self.assertEqual(self.post("sh_ben", "pl/join", id=self.sh, on=True)[0], 200)
+
+    def test_only_after_saying_yes(self):
+        self.post("sh_anna", "pl/invite", id=self.hp, user="sh_ben")
+        self.assertEqual(self.lib("sh_ben")["playlistInvites"], [{"id": self.sh, "title": "Family", "owner": "sh_anna"}])
+        self.assertNotIn(self.sh, self.lib("sh_ben")["playlists"])
+        self.assertIn("error", self.pl("sh_ben", self.sh))
+        self.assertEqual(self.post("sh_ben", "list", list=self.sh, video=self.W, on=True)[0], 404)
+        self.post("sh_ben", "pl/join", id=self.sh, on=False)
+        self.assertEqual(self.lib("sh_ben")["playlistInvites"], [])
+        self.assertEqual(self.post("sh_ben", "pl/join", id=self.sh, on=True)[0], 404)     # no invitation any more
+
+    def test_both_add_and_remove(self):
+        self.join()
+        self.assertEqual(self.lib("sh_ben")["playlists"][self.sh]["shared"], {"owner": "sh_anna", "people": 1})
+        code, r = self.post("sh_ben", "list", list=self.sh, video=self.W, on=True)
+        self.assertEqual((code, r["playlist"]["count"]), (200, 2))
+        items = self.pl("sh_anna", self.hp)["items"]
+        self.assertEqual([(x["id"], x.get("by")) for x in items], [(self.V["id"], None), (self.W["id"], "sh_ben")])
+        self.assertEqual(self.pl("sh_ben", self.sh)["members"], ["sh_ben"])
+        self.assertEqual(self.post("sh_ben", "pl/move", id=self.sh, **{"from": 1, "to": 0})[0], 200)
+        self.assertEqual(self.pl("sh_anna", self.hp)["items"][0]["id"], self.W["id"])
+        self.assertEqual(self.post("sh_ben", "list", list=self.sh, video=self.V, on=False)[1]["playlist"]["count"], 1)
+        self.assertEqual(self.lib("sh_anna")["playlists"][self.hp]["count"], 1)
+        self.assertEqual(ts._yt_load("sh_ben")["playlists"], {})              # nothing of it in the other library
+
+    def test_the_owner_decides(self):
+        self.join()
+        for path, b in (("pl/rename", {"title": "Mine"}), ("pl/del", {})):
+            self.assertEqual(self.post("sh_ben", path, id=self.sh, **b)[0], 403)
+        self.assertEqual(self.post("sh_ben", "pl/invite", id=self.sh, user="sh_eve")[0], 404)
+        self.assertEqual(self.post("sh_anna", "pl/invite", id=self.hp, user="nobody_here")[0], 404)
+        self.post("sh_anna", "pl/uninvite", id=self.hp, user="sh_ben")
+        self.assertNotIn(self.sh, self.lib("sh_ben")["playlists"])
+        self.assertEqual(self.post("sh_ben", "list", list=self.sh, video=self.W, on=True)[0], 404)
+
+    def test_others_see_nothing(self):
+        self.join()
+        self.assertEqual((self.lib("sh_eve")["playlists"], self.lib("sh_eve")["playlistInvites"]), ({}, []))
+        self.assertIn("error", self.pl("sh_eve", self.sh))
+        for path, b in (("list", {"list": self.sh, "video": self.W, "on": True}), ("pl/move", {"id": self.sh, "from": 0, "to": 0}),
+                        ("pl/join", {"id": self.sh, "on": True})):
+            self.assertEqual(self.post("sh_eve", path, **b)[0], 404, path)
+        self.assertIn("error", self.pl("sh_eve", self.hp))
+
+    def test_deleted_playlist_and_account(self):
+        self.join()
+        self.post("sh_anna", "pl/del", id=self.hp)
+        self.assertEqual(ts._shared_load(), {})
+        self.assertEqual(self.lib("sh_ben")["playlists"], {})
+        self.hp = self.post("sh_anna", "pl/new", title="Two")[1]["id"]
+        self.sh = "SH%s-sh_anna" % self.hp[2:]
+        self.join()
+        ts.shared_forget("sh_anna")
+        self.assertEqual(ts._shared_load(), {})
+
+    def test_not_without_accounts_or_on_a_public_instance(self):
+        ts.PUBLIC_MODE = True
+        self.assertEqual(self.post("sh_anna", "pl/invite", id=self.hp, user="sh_ben")[0], 403)
+        ts.PUBLIC_MODE, ts.ACCOUNTS = False, False
+        self.assertEqual(self.post(None, "pl/invite", id=self.hp, user="sh_ben")[0], 403)
+
+
+class PublicAccounts(unittest.TestCase):
+    """A public instance's accounts keep their library on it; visitors without one keep theirs in the browser."""
+    CID = "UC" + "p" * 22
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts._yt_import_fill,
+                      ts.jload(ts.USERS, {}))
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = True, False, True, None
+        ts._yt_import_fill = lambda *a: None          # no network in tests
+        self.addCleanup(shutil.rmtree, os.path.join(ts.STATE, "users", "pa_anna"), True)
+
+    def tearDown(self):
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts._yt_import_fill, users = self.saved
+        ts.jsave(ts.USERS, users)
+
+    def importing(self):
+        return ts.ytlib_import({"text": "Channel Id,Channel Url,Channel Title\n" + self.CID + ",x,Dogs\n"})
+
+    def test_visitors_without_an_account_keep_nothing_here(self):
+        self.assertFalse(ts.own_lib())
+        for m, p in (("GET", "/api/p/yt/lib"), ("POST", "/api/p/yt/sub"), ("GET", "/api/p/yt/mstate"), ("GET", "/api/p/yt/home")):
+            self.assertTrue(ts.public_blocked(m, p), (m, p))
+        self.assertTrue(self.importing()[1]["dry"])
+
+    def test_an_account_has_its_library_here(self):
+        ts._req.user = "pa_anna"
+        self.assertTrue(ts.own_lib())
+        for m, p in (("GET", "/api/p/yt/lib"), ("POST", "/api/p/yt/sub"), ("GET", "/api/p/yt/mstate"), ("GET", "/api/p/yt/home"),
+                     ("POST", "/api/p/yt/rec/sig"), ("GET", "/api/p/yt/feed")):
+            self.assertFalse(ts.public_blocked(m, p), (m, p))
+        # files on the server stay closed
+        for m, p in (("POST", "/api/p/yt/dl"), ("GET", "/api/p/yt/saved"), ("GET", "/latest_version")):
+            self.assertTrue(ts.public_blocked(m, p), (m, p))
+        code, r = self.importing()
+        self.assertEqual(code, 200)
+        self.assertFalse(r.get("dry"))
+        self.assertIn(os.path.join("users", "pa_anna"), ts._ytlib_file())
+        self.assertIn(self.CID, ts._yt_load()["subs"])
+        self.assertTrue(ts.health()["library_on_server"])
+
+    def test_an_account_deletes_itself(self):
+        salt = b"\1" * 16
+        ts.jsave(ts.USERS, dict(self.saved[5], pa_anna={"salt": salt.hex(), "hash": ts._pw_hash("long secret", salt), "gen": 1}))
+        ts._req.user = "pa_anna"
+        self.importing()
+        self.assertEqual(ts.auth_delete({"password": "nope"}, "pa_anna", "192.0.2.9")[0], 403)
+        self.assertEqual(ts.auth_delete({"password": "long secret"}, "pa_anna", "192.0.2.9"), (200, {"ok": True}))
+        self.assertNotIn("pa_anna", ts.jload(ts.USERS, {}))
+        self.assertFalse(os.path.exists(os.path.join(ts.STATE, "users", "pa_anna")))
+        ts.PUBLIC_MODE = False                        # a household's accounts are the owner's to remove
+        self.assertEqual(ts.auth_delete({"password": "x"}, "pa_bob", "192.0.2.9")[0], 403)
+
+
 class ExactPublished(unittest.TestCase):
     """Recent videos Invidious dates at 00:00 UTC get their real time from the channel's RSS feed."""
     CID = "UC" + "a" * 22
@@ -6001,10 +6386,13 @@ class HouseholdAccounts(unittest.TestCase):
         self.as_user("hh_anna")
         self.assertEqual(ts._ytlib_file(), ts.YTLIB)
 
-    def test_public_instances_keep_libraries_in_browsers(self):
+    def test_a_public_instances_accounts_keep_their_own_library(self):
         ts.PUBLIC_MODE = True
         self.as_user("hh_anna")
-        self.assertEqual(ts._ytlib_file(), ts.YTLIB)
+        self.assertIn(os.path.join("users", "hh_anna"), ts._ytlib_file())
+        ts._req.user = None                       # a visitor without an account: no library calls at all
+        self.assertFalse(ts.own_lib())
+        self.assertTrue(ts.public_blocked("GET", "/api/p/yt/lib"))
 
     def test_first_account_takes_over_the_shared_library(self):
         ts.jsave(ts.YTLIB, {"subs": {"UCaaaaaaaaaaaaaaaaaaaaaa": {"name": "x"}}, "hist": [], "pos": {}})
@@ -6450,6 +6838,26 @@ class MemoryCaches(unittest.TestCase):
         self.assertNotIn((self.UCID, "en", "playlists"), ts.eng_ch_chips)  # playlists aren't sorted
         ts.ch_unkept(lambda: ts.eng_channel_tab(self.UCID, "streams", {}, "en", "US"))()
         self.assertNotIn((self.UCID, "en", "streams"), ts.eng_ch_chips)   # the feed's reads keep nothing
+
+    def test_only_so_many_channel_pages_are_kept(self):
+        ids = ["UC%022d" % i for i in range(ts.CH_KEEP + 5)]
+        for c in ids:
+            ts._ch_browse(c, "en", "US")
+        self.assertEqual(len(ts.eng_ch_cache), ts.CH_KEEP)
+        self.assertEqual(ts._ch_browse(ids[-1], "en", "US"), {"contents": {"page": ids[-1]}})   # the newest, still kept
+        self.assertEqual(self.calls, len(ids))
+
+    def test_videos_are_kept_up_to_a_size(self):
+        keep, ts.VID_KEEP_MB = ts.VID_KEEP_MB, 1
+        try:
+            for i in range(5):
+                ts.vid_store("/api/v1/videos/x?%d" % i, 200, ts.json.dumps({"videoId": "x", "pad": "a" * 400000}).encode())
+        finally:
+            ts.VID_KEEP_MB = keep
+        self.assertEqual([k[-1] for k in ts.vid_cache], ["3", "4"])
+
+    def test_the_memory_line_names_every_store(self):
+        self.assertIn("channels 0", ts.mem_line())
 
     def test_feed_jobs_are_marked(self):
         self.assertEqual(ts.yt_feed_one.__name__, "yt_feed_one")
@@ -8194,7 +8602,7 @@ class StreamWorkers(unittest.TestCase):
     """a public instance over several servers: the main one picks a worker by the viewer's country, passes the
     request for a video's formats on to it, and sends the apps' stream addresses over to it"""
     NAMES = ("WORKER_KEY", "WORKER_ID", "WORKER_URL", "WORKERS", "WORKER_ROUTES", "SELF_MAX_HEIGHT",
-             "EGRESS_SOFT", "EGRESS_HARD", "vid_fetch")
+             "EGRESS_SOFT", "EGRESS_HARD", "vid_fetch", "LOCAL_WORKERS", "WORKERS_FILE", "ROUTES_SRC", "_workers_seen")
 
     def setUp(self):
         self.saved = {n: getattr(ts, n) for n in self.NAMES}
@@ -8234,6 +8642,100 @@ class StreamWorkers(unittest.TestCase):
         self.assertEqual(ts.country_of("192.168.1.2"), "")
         self.assertEqual([ts.region_of_country(c) for c in ("US", "BR", "DE", "SA", "ZA", "KR", "AU", "")],
                          ["na", "na", "eu", "eu", "eu", "as", "as", "as"])
+
+    def test_full_box_sends_new_viewers_on(self):
+        self.main({"kb1": "https://b/w1", "kb2": "https://b/w2", "kr1": "https://r/w1", "de1": "https://d/w1"})
+        ts.WORKER_ROUTES = ts._routes_parse("as=kb*,kr*,de*,self")
+        ts.LOCAL_WORKERS = ("kr",)
+        self.addCleanup(ts.worker_load.clear)
+        self.addCleanup(ts._groups_full.clear)
+        who = lambda: ts.worker_for("1.2.3.4")[:2]
+        self.assertEqual(who(), "kb")                         # nothing known: room
+        ts.worker_load.update(kb1=80, kb2=78, kr1=20)
+        self.assertEqual(who(), "kr")
+        ts.worker_load.update(kr1=90)
+        self.assertEqual(who(), "de")                         # both near ones full: the distant one
+        ts.worker_load.update(kb1=60, kb2=60)
+        self.assertEqual(who(), "de")                         # not back at once
+        ts.worker_load.update(kb1=40, kb2=40)
+        self.assertEqual(who(), "kb")
+        ts.worker_load.update(kb1=99, kb2=99, de1=99)
+        self.assertEqual(who(), "kb")                         # all full: as before
+        ts.worker_load.update(de1=5)
+        ts.worker_up["de1"] = False
+        self.assertEqual(who(), "kb")                         # the one with room is down: a full one, not nobody
+
+    def test_viewer_picks_a_place(self):
+        self.main({"kb1": "https://b/w1", "de1": "https://d/w1"})
+        self.assertEqual(ts.stream_choices(), ["as", "eu"])           # the Americas' first is Europe's: no third choice
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca*,de*;eu=de*,kb*;as=kb*,de*,self")
+        self.assertEqual(ts.stream_choices(), ["as", "eu"])
+        self.assertEqual(ts.worker_for("1.2.3.4"), "kb1")
+        self.assertEqual(ts.worker_for("1.2.3.4", "eu"), "de1")
+        self.assertEqual(ts.worker_for("85.1.2.3", "as"), "kb1")
+        self.assertEqual(ts.worker_for("1.2.3.4", "xx"), "kb1")       # anything else: as if nothing was picked
+        ts.worker_up["de1"] = False
+        self.assertEqual(ts.worker_for("1.2.3.4", "eu"), "kb1")       # down: the next, not nobody
+        self.assertEqual(ts.health()["stream_servers"], ["as", "eu"])
+        ts.WORKER_ROUTES = ts._routes_parse("na=de*;eu=de*;as=de*")
+        self.assertEqual(ts.stream_choices(), [])                     # one place only: nothing to pick
+
+    def test_loop_asks_every_worker(self):
+        self.main({"kb1": "https://b/w1", "kb2": "https://b/w2", "de1": "https://d/w1"})
+        saved = ts._worker_ping, ts.geo_refresh, ts.time.sleep
+        asked = []
+
+        class Done(Exception):
+            pass
+
+        def stop(s):
+            raise Done
+        try:
+            ts._worker_ping, ts.geo_refresh, ts.time.sleep = asked.append, lambda: None, stop
+            with self.assertRaises(Done):
+                ts.workers_loop()
+        finally:
+            ts._worker_ping, ts.geo_refresh, ts.time.sleep = saved
+        self.assertEqual(sorted(asked), ["de1", "kb1", "kb2"])
+
+    def test_cpu_load(self):
+        self.addCleanup(ts._cpu_last.update, dict(ts._cpu_last))
+        ts._cpu_last.update(t=0.0, busy=0, all=0, pct=None)
+        self.assertIsNone(ts.cpu_load("cpu  100 0 100 800 0 0 0 0 0 0"))
+        self.assertEqual(ts.cpu_load("cpu  160 0 110 830 0 0 0 0 0 0"), 70)
+
+    def test_routes_in_the_list_file(self):
+        self.main({})
+        ts.WORKERS_FILE = os.path.join(STATE, "workers-routes.txt")
+        self.addCleanup(setattr, ts, "_file_routes", "")
+        with open(ts.WORKERS_FILE, "w") as fh:
+            fh.write("routes as=kb*,de*,self   # Asia\nkb1=https://b/w1\nde1=https://d/w1\n")
+        ts._workers_seen = None
+        ts.workers_reload()
+        self.assertEqual(sorted(ts.WORKERS), ["de1", "kb1"])
+        self.assertEqual(ts.WORKER_ROUTES, {"as": [["kb1"], ["de1"], ["self"]]})
+
+    def test_worker_list_file_is_read_again_when_it_changes(self):
+        self.main({"kr1": "https://m.example/w1"})
+        path = os.path.join(STATE, "workers-test.txt")
+        ts.WORKERS_FILE, ts.ROUTES_SRC, ts._workers_seen = path, "as=kb*,kr*,self", None
+        with open(path, "w") as fh:
+            fh.write("# this box\nkr1=https://m.example/w1, kr2=https://m.example/w2\nkb1=https://kb.example/w1\n")
+        ts.workers_reload()
+        self.assertEqual(sorted(ts.WORKERS), ["kb1", "kr1", "kr2"])
+        self.assertEqual(ts.WORKER_ROUTES["as"], [["kb1"], ["kr1", "kr2"], ["self"]])
+        ts.worker_up["kr2"] = False
+        with open(path, "w") as fh:
+            fh.write("kr1=https://m.example/w1\n")
+        os.utime(path, (1, 1))
+        ts.workers_reload()
+        self.assertEqual(ts.WORKERS, {"kr1": "https://m.example/w1"})
+        self.assertEqual(ts.WORKER_ROUTES["as"], [["kr1"], ["self"]])
+        self.assertNotIn("kr2", ts.worker_up)
+        os.remove(path)
+        ts._workers_seen = None
+        ts.workers_reload()                       # gone: the list stays as it was
+        self.assertEqual(ts.WORKERS, {"kr1": "https://m.example/w1"})
 
     def test_routes_leave_out_unknown_workers(self):
         self.main({"ca": "https://ca.example"})
@@ -8281,6 +8783,52 @@ class StreamWorkers(unittest.TestCase):
         ts.egress_tick(60)
         self.assertEqual(ts.egress_state(), "hard")
         self.assertIsNone(ts.worker_for("1.2.3.4"))
+
+    def test_workers_on_this_box_count_as_this_server(self):
+        self.main({"kr1": "https://m.example/w1", "kr2": "https://m.example/w2", "ca1": "https://ca.example"})
+        ts.LOCAL_WORKERS = ("kr",)
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca*,kr*;eu=kr*;as=kr*,self")
+        ts.EGRESS_SOFT, ts.EGRESS_HARD = 100, 200
+        ts.egress.update(month=time.strftime("%Y-%m", time.gmtime()), bytes=0, last=None)
+        self.assertIn(ts.worker_for("1.2.3.4"), ("kr1", "kr2"))   # Asia: this box's workers
+        ts.egress["bytes"] = 150
+        self.assertEqual(ts.worker_for("1.2.3.4"), "ca1")         # past the soft line: away from this box
+        ts.worker_up["ca1"] = False
+        self.assertIn(ts.worker_for("1.2.3.4"), ("kr1", "kr2"))   # nobody else: still here
+        ts.egress["bytes"] = 250
+        self.assertIsNone(ts.worker_for("1.2.3.4"))               # past the hard line: not from this box at all
+
+    def test_a_worker_keeps_to_its_own_limit(self):
+        class Req:
+            path = "/api/v1/videos/abcdefghijk"
+        ts.WORKER_ID, ts.WORKERS, ts.SELF_MAX_HEIGHT = "kr1", {}, 1080
+        self.assertFalse(ts.worker_forward(Req(), Req.path))
+        self.assertEqual(ts._req.cap, 1080)
+        ts.SELF_MAX_HEIGHT = 0
+        ts.worker_forward(Req(), Req.path)
+        self.assertEqual(ts._req.cap, 0)
+
+    def test_a_worker_past_its_month_is_left_out(self):
+        from unittest import mock
+        self.main({"kr1": "https://w.example/w1", "ca1": "https://ca.example"})
+        ts.WORKER_ROUTES = ts._routes_parse("as=kr*,ca*")
+        answer = {"worker": "kr1", "egress": "ok"}
+
+        class Resp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return json.dumps(answer).encode()
+        with mock.patch.object(ts.urllib.request, "urlopen", lambda *a, **k: Resp()):
+            ts._worker_ping("kr1")
+            self.assertTrue(ts.worker_up["kr1"])
+            answer["egress"] = "hard"
+            ts._worker_ping("kr1")
+        self.assertFalse(ts.worker_up["kr1"])
+        self.assertEqual(ts.worker_for("1.2.3.4"), "ca1")
+        ts.WORKER_ID, ts.EGRESS_HARD = "kr1", 100                 # and a worker says where it stands
+        ts.egress.update(month=time.strftime("%Y-%m", time.gmtime()), bytes=150, last=None)
+        self.assertEqual(ts.health()["egress"], "hard")
 
     def test_sabr_signature(self):
         ts.WORKER_ID, ts.WORKER_URL = "ca", "https://ca.example"
@@ -8409,6 +8957,63 @@ class StreamWorkers(unittest.TestCase):
         get = self.serve()
         self.assertEqual(get("/companion/videoplayback?a=1&host=r.googlevideo.com")[0], 503)
         self.assertEqual(get("/api/v1/videos/abcdefghijk", ip="1.2.3.4")[0], 503)
+
+
+class RefusedAddress(unittest.TestCase):
+    """YouTube answering 403 to every client is about the address: a new one, then the video again"""
+
+    def setUp(self):
+        self.saved = ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_PROXY
+        self.rotated, self.rerolled = [], []
+        ts.warp_rotate = lambda why, t, gap=0: (self.rotated.append(why), True)[1]
+        ts.eng_reroll = lambda: (self.rerolled.append(1), True)[1]
+        ts.WARP_ROTATE, ts.YT_PROXY = True, "127.0.0.1:1"
+
+    def tearDown(self):
+        ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_PROXY = self.saved
+
+    def answer(self, *a, **k):
+        if not self.rotated:
+            raise ts.EngError("YouTube answered 403", 502, refused=True)
+        return {"playabilityStatus": {"status": "OK"}, "streamingData": {"adaptiveFormats": [{"url": "https://x/"}]}}
+
+    def test_every_client_refused_gets_a_new_address(self):
+        ts.it_call = self.answer
+        d, client = ts._eng_player("dQw4w9WgXcQ", 3)
+        self.assertTrue(client)
+        self.assertEqual((self.rotated, self.rerolled), (["player refused"], []))
+
+    def test_other_errors_keep_the_address(self):
+        def fail(*a, **k):
+            raise ts.EngError("YouTube is busy", 502)
+        ts.it_call = fail
+        self.assertIsNone(ts._eng_player("dQw4w9WgXcQ", 3)[1])
+        self.assertEqual(self.rotated, [])
+
+    def test_checked_at_the_start(self):
+        ts.it_call = self.answer
+        ts.warp_settle()
+        self.assertEqual(self.rotated, ["refused at the start"])
+        ts.warp_settle()
+        self.assertEqual(len(self.rotated), 1)
+
+
+class MoreWorkers(unittest.TestCase):
+    """deploy/more-workers.py: many workers on one box, two of them making the tokens"""
+
+    def test_two_make_tokens_the_rest_borrow(self):
+        import importlib.util
+        f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deploy", "more-workers.py")
+        spec = importlib.util.spec_from_file_location("more_workers", f)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        y = m.compose(30)
+        self.assertEqual(y.count("HT_SABR_SHARE"), 2)
+        self.assertEqual(y.count("HT_SABR_MINTER"), 28)
+        self.assertEqual(y.count("HT_SABR_MINTER: http://w1:3034,http://w2:3034"), 14)
+        self.assertIn("HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w30\n", y)
+        self.assertNotIn("../server", y)
+        self.assertEqual(m.compose(30, True).count("../server"), 30)
 
 
 if __name__ == "__main__":

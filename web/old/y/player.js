@@ -1,0 +1,2144 @@
+var _a;
+import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, INSTANCE_PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+const screenCap = (w = screen.width, h = screen.height, dpr = devicePixelRatio || 1) => [360, 480, 720, 1080, 1440, 2160, 4320].find((q) => q >= Math.round(Math.min(w, h) * dpr) - 8) || 4320;
+const Q = (t) => t.width && t.height ? Math.min(t.width, t.height) : t.height || 0;
+import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
+import { sound } from "./sound.js";
+import { sha256Prefix } from "./sha256.js";
+import { installDashCapabilities } from "./dash-capabilities.js";
+import { SPEEDS, startRate, isPick, readPick } from "./speed.js";
+import { fitBufferRange } from "./buffer.js";
+const isTouch = matchMedia("(pointer: coarse)").matches;
+const SB_CATS = {
+  sponsor: [$t("스폰서"), "#00d400"],
+  selfpromo: [$t("자체 홍보"), "#ffff00"],
+  interaction: [$t("구독·좋아요 요청"), "#cc00ff"],
+  intro: [$t("인트로"), "#00ffff"],
+  outro: [$t("엔딩"), "#0202ed"],
+  preview: [$t("미리보기·요약"), "#008fd6"],
+  music_offtopic: [$t("음악 아닌 부분"), "#ff9900"],
+  filler: [$t("잡담"), "#7300ff"]
+};
+const captionSources = (_a = window.tubehaus || (window.tubehaus = {})).captionSources || (_a.captionSources = []);
+const HIGHLIGHT = "poi_highlight", HIGHLIGHT_COLOR = "#ff1684";
+function vttTime(s) {
+  const p = s.trim().split(":");
+  return p.reduce((a, b) => a * 60 + parseFloat(b.replace(",", ".")), 0);
+}
+function parseVtt(txt) {
+  const cues = [];
+  for (const block of txt.replace(/\r/g, "").split(/\n{2,}/)) {
+    const lines = block.split("\n");
+    const i = lines.findIndex((l) => l.includes("-->"));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split("-->");
+    const s = vttTime(a), e = vttTime(b.trim().split(/\s+/)[0]);
+    const TS = /<\/?\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3}>/g;
+    const text = new DOMParser().parseFromString(lines.slice(i + 1).join("\n").replace(TS, ""), "text/html").body.textContent.replace(TS, "").replace(/[ \t]{2,}/g, " ").trim();
+    if (!text || e - s < 0.05) continue;
+    cues.push({ s, e, text });
+  }
+  for (let k = 1; k < cues.length; k++) {
+    const prev = cues[k - 1].text.split("\n"), cur = cues[k].text.split("\n");
+    if (cur.length > 1 && cur[0] === prev[prev.length - 1] && cues[k].s - cues[k - 1].e < 0.1) {
+      cues[k].roll = true;
+    }
+  }
+  return cues.sort((x, y) => x.s - y.s);
+}
+async function capText(c, vid) {
+  let st = "net";
+  try {
+    const r2 = await fetch(c.url, { credentials: "same-origin" });
+    st = r2.status;
+    if (r2.ok) {
+      const t = await r2.text();
+      if (t.includes("-->")) return t;
+      st = "empty";
+    }
+  } catch (e) {
+  }
+  if (!vid || c.tr || c.liveCc || c.poll || !/captions\//.test(c.url) || !c.lang) throw new Error(String(st));
+  const auto = /auto/i.test(c.label || "") || /kind=asr/.test(c.url);
+  const r = await fetch(`/api/p/cap/${vid}.vtt?lang=${encodeURIComponent(c.lang)}&auto=${auto ? 1 : 0}`, { credentials: "same-origin" });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.text();
+}
+function parseChapters(desc, dur) {
+  const out = [];
+  for (const line of (desc || "").split("\n")) {
+    const m = line.match(/^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|·.]?\s*(.+?)\s*$/) || line.match(/^\s*(.+?)\s*[-–—:|·]?\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*$/);
+    if (!m) continue;
+    const ts = /\d:\d\d$/.test(m[1]) ? m[1] : m[2];
+    const title = ts === m[1] ? m[2] : m[1];
+    out.push({ start: parseT(ts), title: title.replace(/^[-–—:|·\s]+|[-–—:|·\s]+$/g, "") });
+  }
+  if (out.length < 3 || out[0].start !== 0) return [];
+  for (let i = 1; i < out.length; i++) if (out[i].start <= out[i - 1].start) return [];
+  out.forEach((c, i) => c.end = i + 1 < out.length ? out[i + 1].start : dur);
+  return out.filter((c) => c.start < dur);
+}
+async function sponsorSegments(id) {
+  if (!settings.sponsor) return [];
+  try {
+    const h = sha256Prefix(id);
+    const ign = settings.sponsorIgnore || [];
+    const cats = encodeURIComponent(JSON.stringify([...Object.keys(SB_CATS).filter((c) => c !== "filler" || settings.sponsorCats.includes(c)), HIGHLIGHT].filter((c) => !ign.includes(c))));
+    const acts = encodeURIComponent(JSON.stringify(["skip", "poi"]));
+    const r = await fetch(`https://sponsor.ajay.app/api/skipSegments/${h}?categories=${cats}&actionTypes=${acts}`, { referrerPolicy: "no-referrer" });
+    if (!r.ok) return [];
+    const hit = (await r.json()).find((x) => x.videoID === id);
+    return (hit ? hit.segments : []).filter((s) => s.actionType === "skip" || !s.actionType || s.actionType === "poi" && s.category === HIGHLIGHT).map((s) => ({ start: s.segment[0], end: s.segment[1], cat: s.category }));
+  } catch (e) {
+    return [];
+  }
+}
+let shakaP = null;
+function loadShaka() {
+  if (window.shaka) return Promise.resolve();
+  return shakaP || (shakaP = new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = "/y/lib/shaka-player.compiled.js";
+    s.async = true;
+    s.onload = () => ok();
+    s.onerror = () => {
+      shakaP = null;
+      fail(new Error($t("재생 엔진을 불러오지 못했어요")));
+    };
+    document.head.append(s);
+  }));
+}
+const LG_TV = /Web0S|webOS/i.test(navigator.userAgent);
+const TV_DEVICE = /TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(navigator.userAgent);
+setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => loadShaka().catch(() => {
+}), { timeout: 8e3 }), TV_DEVICE ? 6e3 : 0);
+const audioKey = (t) => `${t.language || ""}|${(t.audioRoles || t.roles || []).filter((r) => r !== "alternate").sort().join(",")}`;
+let langNames;
+try {
+  langNames = new Intl.DisplayNames([LOCALE, "en"], { type: "language" });
+} catch (e) {
+}
+function audioName(o) {
+  let n = o.lang;
+  try {
+    n = (langNames == null ? void 0 : langNames.of(o.lang)) || o.lang;
+  } catch (e) {
+  }
+  n = n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
+  return o.orig ? `${n} (${$t("원본")})` : o.desc ? `${n} (${$t("음성 해설")})` : n;
+}
+class Player {
+  constructor() {
+    this.stopGeneration = 0;
+    this.on = {};
+    this.info = null;
+    this.chapters = [];
+    this.segments = [];
+    this.cues = null;
+    this.capTrack = null;
+    this.lockH = null;
+    this.live = false;
+    this.next = null;
+    this.hasPrev = false;
+    this.sleepAt = 0;
+    this.mode = "default";
+    this.statsOn = false;
+    this.musicOn = false;
+    this.yielded = false;
+    this.skipped = /* @__PURE__ */ new Set();
+    this.badCodec = /* @__PURE__ */ new Set();
+    this.smooth = /* @__PURE__ */ new Map();
+    this.build();
+  }
+  build() {
+    const r = this.root = document.createElement("div");
+    r.className = "ytp paused ctl";
+    r.tabIndex = -1;
+    r.innerHTML = `
+  <video playsinline preload="auto"></video>
+  <div class="ytp-poster"></div>
+  <div class="ytp-scrubimg"></div>
+  <div class="ytp-caption"></div>
+  <div class="ytp-spin"><i></i></div>
+  <div class="ytp-bezel"></div>
+  <div class="ytp-seekfx l"><b></b><span></span></div><div class="ytp-seekfx r"><b></b><span></span></div>
+  <div class="ytp-flash"></div>
+  <div class="ytp-swipe"><b></b><span></span></div>
+  <button class="ytp-skipbtn"></button>
+  <button class="ytp-unmute">${icon("mute")}<span>${$t("소리 켜기")}</span></button>
+  <div class="ytp-top"><div class="ytp-title" dir="auto"></div></div>
+  <div class="ytp-center">
+    <button class="c-prev">${icon("prev")}</button><button class="c-play">${icon("play")}</button><button class="c-next">${icon("next")}</button>
+  </div>
+  <div class="ytp-end"></div>
+  <div class="ytp-err"></div>
+  <div class="ytp-stats"></div>
+  <div class="ytp-bottom">
+    <div class="ytp-prog">
+      <svg class="ytp-heat" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="ytp-segs"></div><div class="ytp-sbmarks"></div><div class="ytp-scrub"></div>
+      <div class="ytp-tip"><div class="ytp-tipimg"></div><div class="ytp-tipsb"></div><div class="ytp-tipchap" dir="auto"></div><div class="ytp-tiptime"></div></div>
+    </div>
+    <div class="ytp-bar">
+      <div class="ytp-l">
+        <button class="b-prev" title="${$t("이전 (Shift+P)")}">${icon("prev")}</button>
+        <button class="b-play" title="${$t("재생 (k)")}">${icon("play")}</button>
+        <button class="b-next" title="${$t("다음 (Shift+N)")}">${icon("next")}</button>
+        <div class="ytp-vol"><button class="b-mute" title="${$t("음소거 (m)")}">${icon("vol")}</button><div class="ytp-volbar"><input type="range" min="0" max="1" step="0.01"></div></div>
+        <div class="ytp-time"><span class="t-cur">0:00</span><span class="t-sep"> / </span><span class="t-dur">0:00</span></div>
+        <button class="ytp-livebadge" title="${$t("실시간으로 이동")}"><i></i>${$t("실시간")}</button>
+        <button class="ytp-chap"></button>
+      </div>
+      <div class="ytp-r">
+        <button class="b-like" title="${$t("좋아요")}" aria-pressed="false">${icon("like", "duo")}</button>
+        <button class="b-dis" title="${$t("싫어요")}" aria-pressed="false">${icon("dislike", "duo")}</button>
+        <button class="b-auto" title="${$t("자동재생")}"><span class="sw"><i></i></span></button>
+        <button class="b-cc" title="${$t("자막 (c)")}">${icon("cc")}</button>
+        <button class="b-set" title="${$t("설정")}">${icon("gear")}</button>
+        <button class="b-pip" title="PIP">${icon("pip")}</button>
+        <button class="b-mini" title="${$t("미니 플레이어 (i)")}">${icon("mini")}</button>
+        <button class="b-theater" title="${$t("영화관 모드 (t)")}">${icon("theater")}</button>
+        <button class="b-fs" title="${$t("전체 화면 (f)")}">${icon("fs")}</button>
+      </div>
+    </div>
+  </div>
+  <div class="ytp-menu"></div>
+  <div class="ytp-ctx"></div>`;
+    this.video = $("video", r);
+    const v = this.video;
+    this.snd = sound(v, "video");
+    v.volume = settings.volume >= 0.05 ? settings.volume : 1;
+    v.muted = false;
+    this.autoMuted = false;
+    this.q = (s) => $(s, r);
+    if (!document.pictureInPictureEnabled && !IPHONE || IPHONE && navigator.standalone) this.q(".b-pip").remove();
+    this.bindVideo();
+    this.bindControls();
+    this.bindProgress();
+    this.loop();
+  }
+  async init() {
+    if (this.sp) return;
+    await loadShaka();
+    shaka.polyfill.installAll();
+    installDashCapabilities();
+    this.sp = new shaka.Player();
+    await this.sp.attach(this.video);
+    this.sp.configure({
+      streaming: {
+        bufferingGoal: +settings.buffer || (settings.dataSaver ? 30 : 120),
+        rebufferingGoal: 1,
+        segmentPrefetchLimit: 6,
+        maxDisabledTime: 0,
+        bufferBehind: 30,
+        retryParameters: { maxAttempts: 10, baseDelay: 200, backoffFactor: 1.4, fuzzFactor: 0.3, timeout: 3e4, stallTimeout: 1e4, connectionTimeout: 1e4 }
+      },
+      manifest: {
+        retryParameters: { maxAttempts: 5, baseDelay: 500, backoffFactor: 2, timeout: 2e4 },
+        hls: { liveSegmentsDelay: 20 }
+      },
+      // Never lower the quality on its own. Assume a huge bandwidth so the very first pick is the best quality
+      abr: { enabled: false, defaultBandwidthEstimate: 1e9 }
+    });
+    try {
+      this.sp.configure("preferredDecodingAttributes", ["smooth", "powerEfficient"]);
+    } catch (e) {
+    }
+    this.sp.addEventListener("error", (e) => this.onError(e.detail));
+    for (const n of ["adaptation", "variantchanged", "trackschanged"]) this.sp.addEventListener(n, () => {
+      var _a2, _b;
+      this.guard();
+      this.syncQualityLabel();
+      (_b = (_a2 = this.on).tracks) == null ? void 0 : _b.call(_a2);
+    });
+    this.sp.addEventListener("buffering", (e) => this.setBuffering(e.buffering));
+  }
+  // ------------------------------------------------------------ load
+  async load(info, { start = 0, autoplay = true } = {}) {
+    var _a2, _b;
+    const generation = this.stopGeneration;
+    const stopped = () => generation !== this.stopGeneration;
+    (_b = this.snd) == null ? void 0 : _b.level((_a2 = info.loudnessDb) != null ? _a2 : NaN);
+    this.rateLoading = true;
+    this.root.classList.remove("held2x");
+    await modeReady;
+    if (stopped()) return;
+    const keptFile = info.liveNow ? null : (await kept())[info.videoId];
+    if (stopped()) return;
+    this.keptFile = keptFile && !(/\.webm$/.test(keptFile.file || "") && (IPHONE || IPAD)) ? `/api/p/yt/saved/file?id=${encodeURIComponent(info.videoId)}` : null;
+    const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
+    if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
+    let native = this.native = !!this.keptFile || (LG_TV || (IPHONE || IPAD) && settings.nativeIphone) && !(info.liveNow && !info.hlsUrl);
+    if (!native || this.keptFile) await this.init();
+    if (stopped()) return;
+    this.info = info;
+    this.live = !!(info.liveNow && info.hlsUrl);
+    this.lockH = null;
+    if (this.retriedId !== info.videoId) {
+      this.retriedId = info.videoId;
+      this.retried = 0;
+    }
+    this.skipped = /* @__PURE__ */ new Set();
+    this.sbLast = -1;
+    this.segments = [];
+    this.heat = null;
+    this.cues = null;
+    this.capTrack = null;
+    this.ended = false;
+    this.hideEnd();
+    this.hideErr();
+    this.closeMenu();
+    const r = this.root;
+    r.classList.toggle("live", this.live);
+    r.classList.toggle("native", native);
+    r.classList.remove("ended");
+    this.q(".ytp-title").textContent = info.title;
+    this.q(".ytp-poster").style.backgroundImage = `url(/vi/${info.videoId}/maxres.jpg), url(/vi/${info.videoId}/hqdefault.jpg)`;
+    r.classList.add("poster");
+    this.chapters = this.live ? [] : parseChapters(info.description, info.lengthSeconds);
+    this.sb = this.pickStoryboard(info.storyboards);
+    this.drawSegs();
+    r.classList.add("buffering");
+    if (native && !await this.loadNative(info, start)) {
+      if (this.info !== info) return;
+      native = this.native = false;
+      this.keptFile = null;
+      r.classList.remove("native", "buffering");
+      this.hideErr();
+      await this.init();
+      if (stopped()) return;
+      r.classList.add("buffering");
+    }
+    if (!native) {
+      this.releaseNative();
+      this.sp.configure("streaming.bufferingGoal", this.live ? 30 : +settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120));
+      this.sp.configure("abr.restrictions.maxHeight", this.live ? Infinity : this.capHeight());
+      if (TV_DEVICE) this.sp.configure({ streaming: { segmentPrefetchLimit: 2, bufferBehind: 10 } });
+      const src = this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : `/api/p/dash/${info.videoId}.mpd`;
+      const pre = !this.live && !start ? this.takePreload(info.videoId) : null;
+      try {
+        const pm = pre && await pre.catch(() => null);
+        if (stopped()) {
+          pm == null ? void 0 : pm.destroy();
+          return;
+        }
+        if (pm) await this.sp.load(pm).catch((e) => {
+          if (stopped() || (e == null ? void 0 : e.code) === 7e3) throw e;
+          return this.sp.load(src, 0);
+        });
+        else await this.sp.load(src, this.live ? null : start || 0);
+      } catch (e) {
+        if (stopped() || (e == null ? void 0 : e.code) === 7e3) return;
+        if (this.live || this.info !== info) {
+          this.onError(e);
+          return;
+        }
+        try {
+          await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0, "application/dash+xml");
+        } catch (e2) {
+          if (stopped() || (e2 == null ? void 0 : e2.code) === 7e3) return;
+          this.onError(e2);
+          return;
+        }
+      }
+    }
+    if (stopped()) return;
+    let pick = null;
+    try {
+      pick = readPick(sessionStorage.getItem("yt.speed"));
+    } catch (e) {
+    }
+    this.rate = startRate(info.videoId, settings.speed, pick);
+    this.rateLoading = false;
+    this.video.defaultPlaybackRate = this.video.playbackRate = this.rate;
+    this.startAudio();
+    if (!native) {
+      await this.rateTracks();
+      if (stopped()) return;
+      this.applyDefaultQuality();
+    }
+    this.dropWatch();
+    this.setupCaptions();
+    this.syncQualityLabel();
+    this.mediaSession();
+    sponsorSegments(info.videoId).then((s) => {
+      var _a3;
+      if (this.info === info) {
+        this.segments = s;
+        this.drawSegs();
+        (_a3 = this.refreshTip) == null ? void 0 : _a3.call(this);
+      }
+    });
+    if (!this.live && settings.heatmap) {
+      fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r2) => r2.ok ? r2.json() : null).then((h) => {
+        if (this.info === info && h && h.heat && h.heat.length) {
+          this.heat = h;
+          this.drawHeat();
+        }
+      }).catch(() => {
+      });
+    }
+    if (autoplay && !this.yielded && !stopped()) this.play();
+  }
+  // native path (see load): the browser's own player. VOD comes as the HLS the server builds from the MP4 streams
+  // (/api/p/hls), live as the server's live HLS. Resolves false if superseded or if the stream would not start
+  async loadNative(info, start) {
+    const v = this.video;
+    if (this.sp) await this.sp.unload().catch(() => {
+    });
+    if (this.info !== info) return false;
+    v.disableRemotePlayback = false;
+    this.nativeSrc = true;
+    this.nativeOk = false;
+    const h = this.capHeight();
+    v.src = this.keptFile || (this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : `/api/p/hls/${info.videoId}.m3u8?h=${Number.isFinite(h) ? h : 4320}`);
+    try {
+      await new Promise((ok, no) => {
+        const ac = new AbortController();
+        v.addEventListener("loadedmetadata", () => {
+          ac.abort();
+          ok();
+        }, { signal: ac.signal });
+        v.addEventListener("error", () => {
+          ac.abort();
+          no(v.error);
+        }, { signal: ac.signal });
+        if (LG_TV) {
+          const t = setTimeout(() => {
+            ac.abort();
+            no(new Error("timeout"));
+          }, 25e3);
+          ac.signal.addEventListener("abort", () => clearTimeout(t));
+        }
+      });
+    } catch (e) {
+      return false;
+    }
+    if (this.info !== info) return false;
+    this.nativeOk = true;
+    if (start && !this.live) v.currentTime = start;
+    return true;
+  }
+  releaseNative() {
+    if (!this.nativeSrc) return;
+    this.nativeSrc = false;
+    this.nativeOk = false;
+    this.video.removeAttribute("src");
+    this.video.load();
+  }
+  play() {
+    const p = this.video.play();
+    if (p) p.catch((err) => {
+      if (err && err.name === "AbortError") return;
+      if (!this.video.muted) {
+        this.autoMuted = true;
+        this.video.muted = true;
+        this.video.play().then(() => this.root.classList.add("automuted")).catch(() => {
+          this.autoMuted = false;
+          this.video.muted = false;
+        });
+      }
+    });
+  }
+  toggle() {
+    if (this.ended) return this.replay();
+    if (this.video.paused) this.play();
+    else this.video.pause();
+    this.bezel(this.video.paused ? "pause" : "play");
+  }
+  unmute() {
+    this.autoMuted = false;
+    this.root.classList.remove("automuted");
+    this.video.muted = false;
+    if (this.video.volume < 0.05) this.video.volume = 1;
+    this.bezel("vol");
+  }
+  replay() {
+    this.hideEnd();
+    this.video.currentTime = 0;
+    this.play();
+  }
+  seek(t, rel = false) {
+    const v = this.video;
+    const [lo, hi] = this.range();
+    let x = rel ? v.currentTime + t : t;
+    x = Math.max(lo, Math.min(hi - (this.live ? 0 : 0.2), x));
+    v.currentTime = x;
+    if (this.ended && x < hi - 1) {
+      this.hideEnd();
+      this.ended = false;
+      this.root.classList.remove("ended");
+      this.setIcons();
+    }
+    this.showCtl();
+  }
+  range() {
+    var _a2;
+    if (this.live && this.native) {
+      const s = this.video.seekable;
+      return s.length ? [s.start(0), s.end(s.length - 1)] : [0, 0];
+    }
+    if (this.live && this.sp) {
+      const s = this.sp.seekRange();
+      return [s.start, s.end];
+    }
+    return [0, this.video.duration || ((_a2 = this.info) == null ? void 0 : _a2.lengthSeconds) || 0];
+  }
+  stop() {
+    this.stopGeneration++;
+    this.video.pause();
+    if (this.sp) this.sp.unload().catch(() => {
+    });
+    this.releaseNative();
+    this.info = null;
+  }
+  // ------------------------------------------------------------ quality
+  tracks() {
+    if (!this.sp) return [];
+    const all = this.sp.getVariantTracks();
+    const a = all.find((t) => t.active);
+    return all.filter((t) => !a || audioKey(t) === audioKey(a));
+  }
+  // the quality cap on the frame's shorter side: 1080p is 1920 x 1080 and, for a portrait Short, 1080 x 1920 (#458)
+  restrict(cap) {
+    const tall = this.sp.getVariantTracks().some((t) => t.width && t.height > t.width);
+    this.sp.configure({ abr: { restrictions: tall ? { maxHeight: Infinity, maxWidth: cap } : { maxHeight: cap, maxWidth: Infinity } } });
+  }
+  heights() {
+    const m = /* @__PURE__ */ new Map();
+    for (const t of this.tracks()) if (Q(t)) {
+      const k = Q(t);
+      if (!m.has(k) || (t.frameRate || 0) > (m.get(k).frameRate || 0)) m.set(k, t);
+    }
+    return [...m.values()].filter((t) => Q(t) <= SERVER_MAX_H).sort((a, b) => Q(b) - Q(a));
+  }
+  pickHeight(h) {
+    const fps = (t) => Math.round(t.frameRate || 0);
+    const ts = this.tracks().filter((t) => Q(t) === h).sort((a, b) => fps(b) - fps(a) || this.badCodec.has(a.videoCodec) - this.badCodec.has(b.videoCodec) || (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || b.bandwidth - a.bandwidth);
+    return ts[0];
+  }
+  async rateTracks() {
+    this.smooth = /* @__PURE__ */ new Map();
+    if (!navigator.mediaCapabilities) return;
+    await Promise.all(this.tracks().filter((t) => t.videoCodec && t.height).map(async (t) => {
+      try {
+        const r = await navigator.mediaCapabilities.decodingInfo({ type: "media-source", video: {
+          contentType: `${t.videoMimeType || (/^(vp|av01)/.test(t.videoCodec) && !/av01/.test(t.videoCodec) ? "video/webm" : "video/mp4")}; codecs="${t.videoCodec}"`,
+          width: t.width || 1920,
+          height: t.height,
+          bitrate: t.videoBandwidth || t.bandwidth || 5e6,
+          framerate: t.frameRate || 30
+        } });
+        this.smooth.set(t.id, (r.supported ? 1 : -5) + (r.smooth ? 2 : 0) + (r.powerEfficient ? 1 : 0));
+      } catch (e) {
+      }
+    }));
+  }
+  setQuality(h) {
+    const r = this.sp.getConfiguration().abr.restrictions, lim = Math.min(r.maxHeight, r.maxWidth);
+    if (h > lim) this.restrict(SERVER_MAX_H);
+    const t = this.pickHeight(h);
+    if (!t) return;
+    this.lockH = h;
+    this.sp.configure({ abr: { enabled: false } });
+    this.fitBuffer(t);
+    const a = this.curTrack();
+    if (!a || a.id !== t.id) this.sp.selectVariantTrack(t, true, 4);
+    this.syncQualityLabel();
+  }
+  // a quality picked in the player's menu becomes the preferred one (Settings), so the next videos keep it:
+  // this video's best saves "best quality", a lower one is saved as the "up to" height of Settings' list
+  rememberQuality(h) {
+    const top = Q(this.heights()[0] || {}), cap = settings.quality === "auto" || settings.quality === "max" ? Infinity : +settings.quality;
+    if (h >= top) {
+      if (top > cap) settings.quality = "auto";
+      return;
+    }
+    settings.quality = String([144, 240, 360, 480, 720, 1080, 1440, 2160, 4320].find((x) => x >= h) || 4320);
+  }
+  fitBuffer(t) {
+    if (this.live || !t) return;
+    const { goal, behind } = fitBufferRange(t.bandwidth, {
+      bufferSetting: settings.buffer,
+      dataSaver: settings.dataSaver,
+      tvDevice: TV_DEVICE
+    });
+    this.sp.configure({ streaming: { bufferingGoal: goal, bufferBehind: behind } });
+  }
+  // The next Short, as YouTube's own Shorts do: its list and the first pieces of sound and picture fetched while
+  // this one plays, so a swipe starts it at once instead of after a spinner (#459). One ahead (about 1 MB); none
+  // with data saver, or on the device's own player (iPhone, iPad), which Shaka doesn't drive.
+  preloadShort(id) {
+    if (!id || settings.dataSaver || this.native || !this.sp || !this.sp.preload) return;
+    this.preloads || (this.preloads = /* @__PURE__ */ new Map());
+    if (this.preloads.has(id)) return;
+    for (const [k, p] of this.preloads) {
+      this.preloads.delete(k);
+      p.then((m) => m == null ? void 0 : m.destroy(), () => {
+      });
+    }
+    this.preloads.set(id, this.sp.preload(`/api/p/dash/${id}.mpd`, 0).catch(() => null));
+  }
+  takePreload(id) {
+    var _a2;
+    const p = (_a2 = this.preloads) == null ? void 0 : _a2.get(id);
+    if (p) this.preloads.delete(id);
+    return p || null;
+  }
+  dropPreloads() {
+    var _a2, _b;
+    for (const p of ((_a2 = this.preloads) == null ? void 0 : _a2.values()) || []) p.then((m) => m == null ? void 0 : m.destroy(), () => {
+    });
+    (_b = this.preloads) == null ? void 0 : _b.clear();
+  }
+  capHeight() {
+    return Math.min(SERVER_MAX_H, this.userCap());
+  }
+  userCap() {
+    if (settings.dataSaver) return 480;
+    const cap = settings.quality !== "auto" && settings.quality !== "max" ? +settings.quality : Infinity;
+    return settings.fitScreen ? Math.min(cap, screenCap()) : cap;
+  }
+  applyDefaultQuality() {
+    let cap = this.capHeight();
+    if (!this.live) this.restrict(cap);
+    const hs = this.heights().filter((t) => Q(t) <= cap);
+    if (!hs.length) {
+      const all = this.heights();
+      if (all.length) this.setQuality(Q(all[all.length - 1]));
+      return;
+    }
+    const top = Math.max(...hs.map((t) => Math.round(t.frameRate || 0)));
+    const h = settings.fpsPref === "res" ? Q(hs[0]) : Q(hs.find((t) => Math.round(t.frameRate || 0) >= top - 1));
+    this.setQuality(h);
+  }
+  dropWatch() {
+    clearInterval(this.dropT);
+    let last = null, bad = 0, stuck = 0;
+    this.dropT = setInterval(() => {
+      var _a2;
+      const v = this.video, q = (_a2 = v.getVideoPlaybackQuality) == null ? void 0 : _a2.call(v);
+      if (!q || v.paused || !this.info || this.lockH == null) {
+        last = q;
+        stuck = 0;
+        return;
+      }
+      const b = v.buffered, ahead = b.length ? b.end(b.length - 1) - v.currentTime : 0;
+      if (last && !this.live && q.totalVideoFrames === last.totalVideoFrames && v.readyState < 3 && ahead > 3) {
+        if (++stuck >= 2) {
+          stuck = 0;
+          const cur = this.curTrack();
+          if (cur) {
+            this.badCodec.add(cur.videoCodec);
+            const alt = this.tracks().find((t) => Q(t) === Q(cur) && t.videoCodec !== cur.videoCodec && !this.badCodec.has(t.videoCodec));
+            const lower = this.heights().find((t) => Q(t) < Q(cur));
+            if (alt) this.sp.selectVariantTrack(alt, true, 2);
+            else if (lower) this.setQuality(Q(lower));
+            if (alt || lower) toast($t("이 기기에서 {0}이 재생되지 않아 다른 화질로 바꿨어요", this.qLabel(cur)));
+          }
+        }
+        last = q;
+        return;
+      }
+      stuck = 0;
+      if (last) {
+        const tot = q.totalVideoFrames - last.totalVideoFrames, drop = q.droppedVideoFrames - last.droppedVideoFrames;
+        bad = tot > 30 && drop / tot > 0.08 ? bad + 1 : 0;
+        if (bad >= 2) {
+          bad = 0;
+          const cur = this.curTrack();
+          const alt = this.tracks().find((t) => Q(t) === Q(cur) && Math.round(t.frameRate || 0) === Math.round(cur.frameRate || 0) && t.videoCodec !== cur.videoCodec && !this.badCodec.has(t.videoCodec));
+          if (alt) {
+            this.badCodec.add(cur.videoCodec);
+            this.sp.selectVariantTrack(alt, true, 2);
+            toast(`${$t("프레임이 빠져서 더 부드러운 코덱({0})으로 바꿨어요", alt.videoCodec.split(".")[0])}`);
+          }
+        }
+      }
+      last = q;
+    }, 4e3);
+  }
+  guard() {
+    if (this.lockH == null || !this.sp) return;
+    const a = this.sp.getVariantTracks().find((t) => t.active);
+    if (a && Q(a) !== this.lockH) {
+      const t = this.pickHeight(this.lockH);
+      if (t) this.sp.selectVariantTrack(t, false);
+    }
+  }
+  curTrack() {
+    return this.sp && this.sp.getVariantTracks().find((t) => t.active);
+  }
+  qLabel(t) {
+    if (!t) return "";
+    const fps = t.frameRate > 30 ? Math.round(t.frameRate) : "";
+    return `${Q(t)}p${fps}`;
+  }
+  syncQualityLabel() {
+    const t = this.curTrack();
+    const b = this.q(".b-set");
+    b.dataset.hd = !t ? "" : Q(t) >= 4320 ? "8K" : Q(t) >= 2160 ? "4K" : Q(t) >= 720 ? "HD" : "";
+  }
+  // ------------------------------------------------------------ captions
+  captionList() {
+    var _a2;
+    if (this.live && this.info) {
+      if (this.native) return [];
+      const names = { whisper: "Whisper", sensevoice: "SenseVoice" };
+      const engines = LIVE_CC_ENGINES.length ? LIVE_CC_ENGINES : ["whisper"];
+      return engines.map((e) => ({
+        label: $t("자동 받아쓰기 (실시간)") + (engines.length > 1 ? " · " + (names[e] || e) : ""),
+        lang: "auto",
+        url: `live:${this.info.videoId}:${e}`,
+        liveCc: true,
+        engine: e
+      }));
+    }
+    const list = (((_a2 = this.info) == null ? void 0 : _a2.captions) || []).map((c) => ({ label: c.label, lang: c.language_code, url: c.url.replace(/^https?:\/\/[^/]+/, "") }));
+    if (this.info && !this.live && !list.some((c) => c.lang.startsWith(LANG) && !/auto/i.test(c.label)) && list.length) {
+      const name = (LANGS.find(([c]) => c === LANG) || [, LANG])[1];
+      list.push({ label: $t("{0} (자동 번역)", name), lang: LANG, url: `/api/p/sub/${this.info.videoId}.vtt?tl=${LANG}`, tr: true });
+    }
+    if (this.info) for (const src of [...captionSources].reverse()) {
+      try {
+        list.unshift(...src.list(this.info) || []);
+      } catch (e) {
+      }
+    }
+    return list;
+  }
+  setupCaptions() {
+    const list = this.captionList();
+    this.q(".b-cc").style.display = list.length ? "" : "none";
+    if (!settings.captions || !list.length) return this.setCaption(null);
+    const want = settings.capLang;
+    const own = list.filter((c) => !c.poll);
+    const pick = own.find((c) => c.lang.startsWith(want) && !/auto/i.test(c.label)) || own.find((c) => c.lang.startsWith(want) && !c.tr) || settings.autoTranslate && want === LANG && own.find((c) => c.tr) || null;
+    this.setCaption(pick);
+  }
+  async setCaption(c) {
+    this.capTrack = c;
+    this.cues = null;
+    this.q(".b-cc").classList.toggle("on", !!c);
+    this.renderCaption(true);
+    clearInterval(this.liveCcT);
+    this.liveCcT = null;
+    this.liveCcSq = /* @__PURE__ */ new Map();
+    if (!c) return;
+    if (c.liveCc) {
+      this.cues = [];
+      this.liveCcT = setInterval(() => this.liveCcPoll(c), 3e3);
+      this.liveCcPoll(c);
+      return;
+    }
+    if (c.poll) {
+      this.cues = [];
+      const tick = async () => {
+        if (this.capTrack !== c) return;
+        try {
+          const r = await c.poll();
+          if (this.capTrack !== c) return;
+          this.cues = (r.cues || []).map(([s, e, text]) => ({ s, e, text }));
+          this.renderCaption(true);
+          if (!r.done) this.liveCcT = setTimeout(tick, 4e3);
+        } catch (e) {
+          if (this.capTrack === c) toast($t("자막을 불러오지 못했어요"));
+        }
+      };
+      tick();
+      return;
+    }
+    const info = this.info;
+    if (c.tr) {
+      const more = async () => {
+        try {
+          const r = await fetch(c.url + "&part=1", { credentials: "same-origin" });
+          if (!r.ok) throw new Error(String(r.status));
+          const t = await r.text();
+          if (this.info !== info || this.capTrack !== c) return;
+          this.cues = parseVtt(t);
+          this.renderCaption(true);
+          if (r.headers.get("X-Sub-Done") === "0") setTimeout(more, 1500);
+        } catch (e) {
+          if (this.capTrack === c) toast($t("자막을 불러오지 못했어요"));
+        }
+      };
+      return more();
+    }
+    try {
+      const cues = parseVtt(await capText(c, info == null ? void 0 : info.videoId));
+      if (this.info === info && this.capTrack === c) {
+        this.cues = cues;
+        this.renderCaption(true);
+      }
+    } catch (e) {
+      if (this.capTrack === c) toast($t("자막을 불러오지 못했어요"));
+    }
+  }
+  // segments of the current manifest: playback time <-> YouTube segment number (sq). The segment URL contains /sq/<number>/.
+  liveRefs() {
+    var _a2, _b;
+    try {
+      const m = this.sp.getManifest();
+      const tr = this.curTrack();
+      const v = m.variants.find((x) => tr && x.id === tr.id) || m.variants[0];
+      const idx = (_a2 = v.video || v.audio) == null ? void 0 : _a2.segmentIndex;
+      const out = [];
+      if (!idx) return out;
+      for (const ref of idx) {
+        if (!ref) continue;
+        const b = ref.getUris()[0].split("/").pop().replace(/\.ts.*$/, "");
+        const sq = (_b = /\/sq\/(\d+)\//.exec(atob(b.replace(/-/g, "+").replace(/_/g, "/")))) == null ? void 0 : _b[1];
+        if (sq) out.push({ sq: +sq, s: ref.getStartTime(), e: ref.getEndTime() });
+      }
+      return out;
+    } catch (e) {
+      return [];
+    }
+  }
+  async liveCcPoll(c) {
+    if (this.capTrack !== c || !this.live) {
+      clearInterval(this.liveCcT);
+      this.liveCcT = null;
+      return;
+    }
+    if (this.liveCcBusy) return;
+    const refs = this.liveRefs();
+    const t = this.video.currentTime;
+    const cur = refs.find((r) => r.s <= t && t < r.e) || refs.find((r) => r.s > t);
+    if (!cur) return;
+    this.liveCcBusy = true;
+    try {
+      const r = await fetch(`/api/p/live/${this.info.videoId}/cc.json?from=${cur.sq}&to=${cur.sq + 12}&engine=${c.engine || ""}`, { credentials: "same-origin" });
+      const j = await r.json();
+      if (this.capTrack !== c) return;
+      const bySq = new Map(refs.map((x) => [x.sq, x]));
+      for (const [k, list] of Object.entries(j.cues || {})) {
+        const ref = bySq.get(+k);
+        if (ref) this.liveCcSq.set(+k, list.map(([a, b, text]) => ({ s: ref.s + a, e: ref.s + Math.min(b, a + 8), text })));
+      }
+      for (const k of [...this.liveCcSq.keys()]) if (k < cur.sq - 30) this.liveCcSq.delete(k);
+      const all = [...this.liveCcSq.values()].flat().sort((x, y) => x.s - y.s);
+      const out = [];
+      for (const c2 of all) {
+        const prev = out[out.length - 1];
+        if (out.slice(-3).some((p) => p.text === c2.text)) continue;
+        if (prev && prev.e > c2.s) prev.e = c2.s;
+        out.push({ ...c2 });
+      }
+      this.cues = out;
+    } catch (e) {
+    } finally {
+      this.liveCcBusy = false;
+    }
+  }
+  toggleCaptions() {
+    if (this.capTrack) {
+      this.setCaption(null);
+      settings.captions = false;
+      this.flash($t("자막 꺼짐"));
+    } else {
+      settings.captions = true;
+      this.setupCaptions();
+      if (!this.capTrack) {
+        const l = this.captionList();
+        const c = l.find((x) => !x.poll) || l[0];
+        if (c) this.setCaption(c);
+      }
+      if (this.capTrack) this.flash(this.capTrack.label);
+    }
+  }
+  renderCaption(force) {
+    const box = this.q(".ytp-caption");
+    if (!this.cues) {
+      if (force || box.innerHTML) box.innerHTML = "";
+      return;
+    }
+    const t = this.video.currentTime;
+    const act = [];
+    for (const c of this.cues) {
+      if (c.s > t) break;
+      if (c.e > t) act.push(c);
+    }
+    const key = act.map((c) => c.s).join(",");
+    if (!force && key === this.capKey) return;
+    this.capKey = key;
+    let lines = [];
+    for (const c of act) for (const l of c.text.split("\n")) if (lines[lines.length - 1] !== l) lines.push(l);
+    if (lines.length > 3) lines = lines.slice(-3);
+    box.style.setProperty("--cs", settings.capSize / 100);
+    box.style.setProperty("--cb", settings.capBg / 100);
+    box.innerHTML = lines.map((l) => `<span dir="auto">${esc(l)}</span>`).join("<br>");
+  }
+  // ------------------------------------------------------------ storyboards (seek previews)
+  pickStoryboard(list) {
+    if (!list || !list.length) return null;
+    const s = [...list].filter((x) => x.templateUrl).sort((a, b) => b.width - a.width)[0];
+    if (!s) return null;
+    return { ...s, tpl: s.templateUrl.replace(/^https?:\/\/i\.ytimg\.com\/sb\//, "/sb/i/") };
+  }
+  sbFrame(t) {
+    const s = this.sb;
+    if (!s) return null;
+    const per = s.storyboardWidth * s.storyboardHeight;
+    let i = Math.min(s.count - 1, Math.max(0, Math.floor(t * 1e3 / (s.interval || 1))));
+    if (!s.interval) i = Math.min(s.count - 1, Math.floor(t / (this.range()[1] || 1) * s.count));
+    const sheet = Math.floor(i / per), p = i % per;
+    return {
+      url: s.tpl.replace("$M", sheet),
+      w: s.width,
+      h: s.height,
+      x: p % s.storyboardWidth * s.width,
+      y: Math.floor(p / s.storyboardWidth) * s.height,
+      cols: s.storyboardWidth,
+      rows: s.storyboardHeight
+    };
+  }
+  // ------------------------------------------------------------ progress bar
+  drawSegs() {
+    var _a2;
+    const [, dur0] = this.range();
+    const dur = dur0 || ((_a2 = this.info) == null ? void 0 : _a2.lengthSeconds) || 1;
+    const segs = this.chapters.length ? this.chapters : [{ start: 0, end: dur }];
+    this.q(".ytp-segs").innerHTML = segs.map((c) => `<div class="seg" style="flex:${Math.max(1e-3, (c.end - c.start) / dur)}"><i class="ld"></i><i class="hv"></i><i class="pl"></i></div>`).join("");
+    this.segEls = $$(".seg", this.q(".ytp-segs"));
+    this.q(".ytp-sbmarks").innerHTML = this.segments.map((s) => {
+      var _a3;
+      return `<i style="left:${s.start / dur * 100}%;width:${s.cat === HIGHLIGHT ? "4px" : (s.end - s.start) / dur * 100 + "%"};background:${s.cat === HIGHLIGHT ? HIGHLIGHT_COLOR : ((_a3 = SB_CATS[s.cat]) == null ? void 0 : _a3[1]) || "#0f0"}"></i>`;
+    }).join("");
+    this.q(".ytp-prog").classList.toggle("chaptered", segs.length > 1);
+    this.drawHeat();
+  }
+  // "Most replayed": YouTube's wave over the progress bar, from /api/p/yt/heat (a hundred equal slices,
+  // 0..1 each). Drawn as a smooth curve; shown while the pointer is on the bar, as on YouTube
+  drawHeat() {
+    var _a2;
+    const svg = this.q(".ytp-heat");
+    const h = this.live ? null : this.heat;
+    const dur = this.range()[1] || ((_a2 = this.info) == null ? void 0 : _a2.lengthSeconds) || 0;
+    if (!svg) return;
+    if (!h || !h.heat.length || !dur) {
+      svg.innerHTML = "";
+      return;
+    }
+    const n = h.heat.length, w = 1e3 * Math.min(1, (h.span || dur) / dur);
+    const pts = h.heat.map((v, i) => [(i + 0.5) / n * w, 100 - Math.max(0.04, v) * 92]);
+    const f = (x) => x.toFixed(1);
+    let d = `M0,100 L0,${f(pts[0][1])}`;
+    pts.forEach(([x, y], i) => {
+      const [px, py] = i ? pts[i - 1] : [0, pts[0][1]];
+      const mx = (px + x) / 2;
+      d += ` C${f(mx)},${f(py)} ${f(mx)},${f(y)} ${f(x)},${f(y)}`;
+    });
+    d += ` L${f(w)},${f(pts[n - 1][1])} L${f(w)},100 Z`;
+    svg.innerHTML = `<path d="${d}"/>`;
+  }
+  paintProgress(hoverT) {
+    var _a2;
+    const v = this.video;
+    const [lo, hi] = this.range();
+    const span = hi - lo || 1;
+    const cur = (_a2 = this.scrubT) != null ? _a2 : v.currentTime;
+    let buf = cur;
+    for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= cur + 0.5 && v.buffered.end(i) > buf) buf = v.buffered.end(i);
+    const segs = this.chapters.length ? this.chapters : [{ start: lo, end: hi }];
+    const f = (t, s) => Math.max(0, Math.min(1, (t - s.start) / (s.end - s.start || 1)));
+    segs.forEach((s, i) => {
+      var _a3;
+      const e = (_a3 = this.segEls) == null ? void 0 : _a3[i];
+      if (!e) return;
+      e.children[0].style.transform = `scaleX(${f(buf, s)})`;
+      e.children[1].style.transform = `scaleX(${hoverT != null ? f(hoverT, s) : 0})`;
+      e.children[2].style.transform = `scaleX(${f(cur, s)})`;
+    });
+    this.q(".ytp-scrub").style.left = (cur - lo) / span * 100 + "%";
+  }
+  bindProgress() {
+    const pg = this.q(".ytp-prog");
+    const tip = this.q(".ytp-tip");
+    const tAt = (x) => {
+      const b = pg.getBoundingClientRect();
+      const [lo, hi] = this.range();
+      return lo + Math.max(0, Math.min(1, (x - b.left) / b.width)) * (hi - lo);
+    };
+    const showTip = (x) => {
+      this.tipX = x;
+      const t = tAt(x);
+      this.hoverT = t;
+      const b = pg.getBoundingClientRect();
+      const fr = this.live ? null : this.sbFrame(t);
+      const img = this.q(".ytp-tipimg");
+      if (fr) {
+        const scale = 160 / fr.w;
+        img.style.cssText = `display:block;width:${fr.w * scale}px;height:${fr.h * scale}px;background-image:url("${fr.url}");background-size:${fr.cols * fr.w * scale}px ${fr.rows * fr.h * scale}px;background-position:-${fr.x * scale}px -${fr.y * scale}px`;
+        if (this.scrubbing) {
+          const big = this.q(".ytp-scrubimg"), W = this.root.clientWidth, H = this.root.clientHeight;
+          const s2 = Math.min(W / fr.w, H / fr.h), bw = fr.w * s2, bh = fr.h * s2;
+          big.style.cssText = `display:block;left:${(W - bw) / 2}px;top:${(H - bh) / 2}px;width:${bw}px;height:${bh}px;background-image:url("${fr.url}");background-size:${fr.cols * bw}px ${fr.rows * bh}px;background-position:-${fr.x * s2}px -${fr.y * s2}px`;
+        }
+      } else img.style.display = "none";
+      const ch = this.chapters.find((c) => t >= c.start && t < c.end);
+      const hot = this.heat && this.heat.peak != null && Math.abs(t - this.heat.peak) <= Math.max(2, (this.range()[1] || 0) * 0.012);
+      this.q(".ytp-tipchap").textContent = hot ? $t("가장 많이 다시 본 장면") : ch ? ch.title : "";
+      const near = 4 / (b.width || 1) * (this.range()[1] - this.range()[0] || 0);
+      const sb = this.live ? null : this.segments.filter((x2) => x2.cat === HIGHLIGHT ? t >= x2.start && t <= x2.start + near : t >= x2.start && t < x2.end).pop() || this.segments.find((x2) => x2.cat === HIGHLIGHT && t >= x2.start - near && t < x2.start);
+      const sbEl = this.q(".ytp-tipsb");
+      if (sb) {
+        const [name, col] = sb.cat === HIGHLIGHT ? [$t("하이라이트"), HIGHLIGHT_COLOR] : SB_CATS[sb.cat] || [sb.cat, "#0f0"];
+        sbEl.innerHTML = `<i style="background:${col}"></i>${esc(name)}`;
+      }
+      sbEl.classList.toggle("on", !!sb);
+      this.q(".ytp-tiptime").textContent = this.live ? "-" + fmtTime(this.range()[1] - t) : fmtTime(t);
+      tip.classList.add("show");
+      const w = tip.offsetWidth, x0 = Math.max(4, Math.min(b.width - w - 4, x - b.left - w / 2));
+      tip.style.left = x0 + "px";
+    };
+    pg.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "mouse" || this.scrubbing) showTip(e.clientX);
+    });
+    this.refreshTip = () => {
+      if (tip.classList.contains("show") && this.tipX != null) showTip(this.tipX);
+    };
+    pg.addEventListener("pointerleave", () => {
+      if (!this.scrubbing) {
+        tip.classList.remove("show");
+        this.hoverT = null;
+      }
+    });
+    pg.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.scrubbing = true;
+      this.root.classList.add("scrubbing");
+      pg.setPointerCapture(e.pointerId);
+      this.scrubT = tAt(e.clientX);
+      showTip(e.clientX);
+      const move = (ev) => {
+        this.scrubT = tAt(ev.clientX);
+        showTip(ev.clientX);
+      };
+      const up = (ev) => {
+        pg.removeEventListener("pointermove", move);
+        pg.removeEventListener("pointerup", up);
+        pg.removeEventListener("pointercancel", up);
+        this.scrubbing = false;
+        this.root.classList.remove("scrubbing");
+        this.q(".ytp-scrubimg").style.display = "none";
+        const t = this.scrubT;
+        this.scrubT = null;
+        tip.classList.remove("show");
+        this.hoverT = null;
+        if (ev.type === "pointerup") this.seek(t);
+      };
+      pg.addEventListener("pointermove", move);
+      pg.addEventListener("pointerup", up);
+      pg.addEventListener("pointercancel", up);
+    });
+  }
+  // ------------------------------------------------------------ video events
+  bindVideo() {
+    const v = this.video, r = this.root;
+    v.addEventListener("play", () => {
+      r.classList.remove("paused");
+      if (this.ended) {
+        this.ended = false;
+        r.classList.remove("ended");
+      }
+      this.setIcons();
+      this.autoHide();
+    });
+    v.addEventListener("pause", () => {
+      var _a2, _b;
+      r.classList.add("paused");
+      this.setIcons();
+      this.showCtl(true);
+      (_b = (_a2 = this.on).progress) == null ? void 0 : _b.call(_a2, true);
+    });
+    v.addEventListener("playing", () => {
+      var _a2;
+      this.setBuffering(false);
+      r.classList.remove("poster");
+      this.hideErr();
+      if (INSTANCE_PUBLIC && this.info && this.counted !== this.info) {
+        this.counted = this.info;
+        (_a2 = navigator.sendBeacon) == null ? void 0 : _a2.call(navigator, "/api/p/stat/play");
+      }
+    });
+    v.addEventListener("waiting", () => this.setBuffering(true));
+    v.addEventListener("loadeddata", () => r.classList.remove("poster"));
+    v.addEventListener("durationchange", () => this.drawSegs());
+    v.addEventListener("volumechange", () => {
+      if (!v.muted && v.volume > 0) settings.volume = v.volume;
+      if (!v.muted && this.autoMuted) {
+        this.autoMuted = false;
+        this.root.classList.remove("automuted");
+      }
+      this.setIcons();
+    });
+    v.addEventListener("ratechange", () => {
+      if (!this.info || !isPick(v.playbackRate, this.rate, { loading: this.rateLoading, held: this.root.classList.contains("held2x") })) return;
+      this.rate = v.playbackRate;
+      try {
+        sessionStorage.setItem("yt.speed", JSON.stringify({ id: this.info.videoId, r: this.rate }));
+      } catch (e) {
+      }
+      if (settings.rememberSpeed) settings.speed = this.rate;
+    });
+    v.addEventListener("ended", () => {
+      var _a2, _b, _c, _d;
+      if (v.loop) return;
+      this.setBuffering(false);
+      this.ended = true;
+      r.classList.add("ended");
+      this.setIcons();
+      (_b = (_a2 = this.on).progress) == null ? void 0 : _b.call(_a2, true);
+      if (this.sleepAt === -1) {
+        this.sleepAt = 0;
+        toast($t("수면 타이머: 재생을 멈췄어요"));
+        return;
+      }
+      (_d = (_c = this.on).ended) == null ? void 0 : _d.call(_c);
+    });
+    v.addEventListener("enterpictureinpicture", () => r.classList.add("pip"));
+    v.addEventListener("leavepictureinpicture", () => r.classList.remove("pip"));
+    v.addEventListener("error", () => {
+      if (this.native && this.nativeOk && this.info) {
+        this.nativeOk = false;
+        this.onError({ code: 1002 });
+      }
+    });
+    v.addEventListener("webkitpresentationmodechanged", () => r.classList.toggle("pip", v.webkitPresentationMode === "picture-in-picture"));
+  }
+  setBuffering(on) {
+    clearTimeout(this.bufT);
+    if (on && (this.ended || this.video.ended)) on = false;
+    if (on) this.bufT = setTimeout(() => this.root.classList.add("buffering"), 400);
+    else this.root.classList.remove("buffering");
+  }
+  setIcons() {
+    const v = this.video;
+    const playIc = this.ended ? "replay" : v.paused ? "play" : "pause";
+    this.q(".b-play").innerHTML = icon(playIc);
+    if (this._playIc !== playIc) {
+      const c = this.q(".c-play");
+      c.innerHTML = icon(playIc);
+      if (this._playIc) {
+        c.classList.remove("pop");
+        void c.offsetWidth;
+        c.classList.add("pop");
+      }
+      this._playIc = playIc;
+    }
+    this.q(".b-play").title = this.ended ? $t("다시 보기") : v.paused ? $t("재생 (k)") : $t("일시중지 (k)");
+    this.q(".b-mute").innerHTML = icon(v.muted || v.volume === 0 ? "mute" : v.volume < 0.5 ? "vollow" : "vol");
+    const sl = this.q(".ytp-volbar input");
+    sl.value = v.muted ? 0 : v.volume;
+    sl.style.setProperty("--p", (v.muted ? 0 : v.volume) * 100 + "%");
+    this.q(".b-auto").classList.toggle("on", settings.autoplay);
+    this.q(".b-auto").title = settings.autoplay ? $t("자동재생 사용") : $t("자동재생 사용 안함");
+    const fs = !!(document.fullscreenElement || document.webkitFullscreenElement) || document.body.classList.contains("tvfull");
+    this.q(".b-fs").innerHTML = icon(fs ? "fsx" : "fs");
+    this.q(".b-theater").innerHTML = icon(this.mode === "theater" ? "theaterx" : "theater");
+    this.root.classList.toggle("fs", fs);
+    if (!fs) this.root.classList.remove("zoomed");
+    this.q(".b-next").style.display = this.next ? "" : "none";
+    this.q(".c-next").style.visibility = this.next ? "" : "hidden";
+    this.q(".b-prev").style.display = this.hasPrev ? "" : "none";
+    this.q(".c-prev").style.visibility = this.hasPrev ? "" : "hidden";
+  }
+  // ------------------------------------------------------------ controls
+  bindControls() {
+    const r = this.root, v = this.video;
+    const on = (s, f) => {
+      var _a2;
+      return (_a2 = this.q(s)) == null ? void 0 : _a2.addEventListener("click", (e) => {
+        e.stopPropagation();
+        f(e);
+      });
+    };
+    on(".b-play", () => this.toggle());
+    on(".c-play", () => this.toggle());
+    on(".b-next", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).next) == null ? void 0 : _b.call(_a2);
+    });
+    on(".c-next", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).next) == null ? void 0 : _b.call(_a2);
+    });
+    on(".b-prev", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).prev) == null ? void 0 : _b.call(_a2);
+    });
+    on(".c-prev", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).prev) == null ? void 0 : _b.call(_a2);
+    });
+    on(".b-mute", () => {
+      v.muted = !v.muted;
+      if (!v.muted && v.volume === 0) v.volume = 0.5;
+    });
+    on(".b-auto", () => {
+      settings.autoplay = !settings.autoplay;
+      this.setIcons();
+      this.flash(settings.autoplay ? $t("자동재생 사용") : $t("자동재생 사용 안함"));
+    });
+    on(".b-cc", () => this.toggleCaptions());
+    on(".b-set", () => this.menuOpen ? this.closeMenu() : this.openMenu("main"));
+    on(".b-mini", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).mini) == null ? void 0 : _b.call(_a2);
+    });
+    on(".b-theater", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).theater) == null ? void 0 : _b.call(_a2);
+    });
+    on(".b-fs", () => this.fullscreen());
+    on(".b-like", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).vote) == null ? void 0 : _b.call(_a2, "likes");
+    });
+    on(".b-dis", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).vote) == null ? void 0 : _b.call(_a2, "dislikes");
+    });
+    on(".b-pip", () => this.pip());
+    on(".ytp-unmute", () => this.unmute());
+    on(".ytp-livebadge", () => this.seek(this.range()[1]));
+    on(".ytp-chap", () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).chapters) == null ? void 0 : _b.call(_a2);
+    });
+    on(".ytp-skipbtn", () => {
+      const s = this.pendingSkip;
+      if (s) {
+        this.seek(s.cat === HIGHLIGHT ? s.start : s.end);
+        this.skipped.add(s);
+      }
+    });
+    const sl = this.q(".ytp-volbar input");
+    sl.addEventListener("input", () => {
+      v.volume = +sl.value;
+      v.muted = +sl.value === 0;
+    });
+    sl.addEventListener("click", (e) => e.stopPropagation());
+    let sw = null, swallow = false;
+    if (isTouch) {
+      const box = this.q(".ytp-swipe");
+      r.addEventListener("touchstart", (e) => {
+        sw = null;
+        if (e.touches.length !== 1 || this.mode === "mini" || this.mode === "shorts" || this.live || !(v.duration > 0)) return;
+        if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-skipbtn,.ytp-top")) return;
+        const t = e.touches[0];
+        sw = { x: t.clientX, y: t.clientY, on: false, base: v.currentTime, to: v.currentTime, tick: v.currentTime };
+      }, { passive: true });
+      r.addEventListener("touchmove", (e) => {
+        var _a2;
+        if (!sw) return;
+        const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+        if (!sw.on) {
+          if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+            sw = null;
+            return;
+          }
+          if (Math.abs(dx) < 16) return;
+          sw.on = true;
+          sw.x = t.clientX;
+          this.root.classList.add("swiping");
+        }
+        e.preventDefault();
+        const span = Math.min(90, v.duration);
+        const w = r.getBoundingClientRect().width || 1;
+        sw.to = Math.max(0, Math.min(v.duration - 0.5, sw.base + (t.clientX - sw.x) / w * span));
+        const by = sw.to - sw.base;
+        box.querySelector("b").textContent = fmtTime(sw.to);
+        box.querySelector("span").textContent = (by < 0 ? "-" : "+") + fmtTime(Math.abs(by));
+        if (Math.abs(sw.to - sw.tick) >= 5) {
+          sw.tick = sw.to;
+          (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, 6);
+        }
+      }, { passive: false });
+      const end = () => {
+        if (sw == null ? void 0 : sw.on) {
+          this.root.classList.remove("swiping");
+          if (Math.abs(sw.to - sw.base) > 0.3) this.seek(sw.to);
+          swallow = true;
+          setTimeout(() => {
+            swallow = false;
+          }, 400);
+        }
+        sw = null;
+      };
+      r.addEventListener("touchend", end);
+      r.addEventListener("touchcancel", () => {
+        this.root.classList.remove("swiping");
+        sw = null;
+      });
+      let pinch = null;
+      const apart = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      r.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 2 || !this.root.classList.contains("fs")) {
+          pinch = null;
+          return;
+        }
+        if (sw == null ? void 0 : sw.on) this.root.classList.remove("swiping");
+        sw = null;
+        pinch = { d: apart(e) || 1, done: false };
+      }, { passive: true });
+      r.addEventListener("touchmove", (e) => {
+        var _a2;
+        if (!pinch || e.touches.length !== 2) return;
+        e.preventDefault();
+        const k = apart(e) / pinch.d;
+        if (pinch.done || k < 1.15 && k > 0.87) return;
+        pinch.done = true;
+        const fill = k > 1;
+        if (fill === this.root.classList.contains("zoomed")) return;
+        this.root.classList.toggle("zoomed", fill);
+        this.flash(fill ? $t("화면에 맞게 확대") : $t("원래 크기"));
+        (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, 8);
+      }, { passive: false });
+      const pinchEnd = (e) => {
+        if (!pinch || e.touches.length >= 2) return;
+        if (pinch.done) {
+          swallow = true;
+          setTimeout(() => {
+            swallow = false;
+          }, 400);
+        }
+        pinch = null;
+      };
+      r.addEventListener("touchend", pinchEnd);
+      r.addEventListener("touchcancel", pinchEnd);
+    }
+    let holdT = null, held = null, hx = 0, hy = 0;
+    const letGo = () => {
+      clearTimeout(holdT);
+      holdT = null;
+      if (held === null) return;
+      if (this.root.classList.contains("held2x")) v.playbackRate = held;
+      held = null;
+      this.root.classList.remove("held2x");
+      swallow = true;
+      setTimeout(() => {
+        swallow = false;
+      }, 400);
+    };
+    r.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || this.mode === "mini" || this.live || v.paused) return;
+      if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-center button,.ytp-skipbtn,.ytp-top")) return;
+      hx = e.clientX;
+      hy = e.clientY;
+      clearTimeout(holdT);
+      holdT = setTimeout(() => {
+        var _a2;
+        holdT = null;
+        if ((sw == null ? void 0 : sw.on) || v.paused || v.playbackRate >= 2 || this.rateLoading) return;
+        held = v.playbackRate;
+        v.playbackRate = 2;
+        this.root.classList.add("held2x");
+        this.flash("2x ▸▸");
+        (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, 10);
+      }, 500);
+    });
+    r.addEventListener("pointermove", (e) => {
+      if (holdT && Math.hypot(e.clientX - hx, e.clientY - hy) > 12) {
+        clearTimeout(holdT);
+        holdT = null;
+      }
+    });
+    for (const n of ["pointerup", "pointercancel", "pointerleave"]) r.addEventListener(n, letGo);
+    if (isTouch) r.addEventListener("contextmenu", (e) => {
+      if (held !== null || holdT) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    });
+    let lastTap = 0, tapT, taps = 0, tapSide = 0;
+    r.addEventListener("click", (e) => {
+      if (swallow) {
+        swallow = false;
+        return;
+      }
+      if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-center button,.ytp-skipbtn,.ytp-top")) return;
+      if (this.menuOpen || this.ctxOpen) {
+        this.closeMenu();
+        this.closeCtx();
+        return;
+      }
+      if (this.autoMuted) {
+        this.unmute();
+        return;
+      }
+      if (this.mode === "mini") {
+        return;
+      }
+      if (this.mode === "shorts") {
+        this.toggle();
+        return;
+      }
+      if (!isTouch) {
+        clearTimeout(tapT);
+        if (Date.now() - lastTap < 300) {
+          lastTap = 0;
+          this.toggle();
+          this.fullscreen();
+          return;
+        }
+        lastTap = Date.now();
+        this.toggle();
+        return;
+      }
+      const b = r.getBoundingClientRect();
+      const side = e.clientX < b.left + b.width * 0.35 ? -1 : e.clientX > b.left + b.width * 0.65 ? 1 : 0;
+      const now = Date.now();
+      if (side && now - lastTap < 350 && (taps === 0 || side === tapSide)) {
+        clearTimeout(tapT);
+        taps++;
+        tapSide = side;
+        lastTap = now;
+        this.seek(side * 10, true);
+        this.seekFx(side, taps * 10);
+        tapT = setTimeout(() => {
+          taps = 0;
+        }, 700);
+        return;
+      }
+      if (taps && side === tapSide && now - lastTap < 700) {
+        taps++;
+        lastTap = now;
+        this.seek(side * 10, true);
+        this.seekFx(side, taps * 10);
+        clearTimeout(tapT);
+        tapT = setTimeout(() => {
+          taps = 0;
+        }, 700);
+        return;
+      }
+      lastTap = now;
+      taps = 0;
+      clearTimeout(tapT);
+      tapT = setTimeout(() => {
+        if (r.classList.contains("ctl") && !v.paused) this.hideCtl();
+        else this.showCtl();
+      }, side ? 260 : 0);
+    });
+    r.addEventListener("mousemove", () => {
+      if (!isTouch) this.showCtl();
+    });
+    r.addEventListener("mouseleave", () => {
+      if (!v.paused && !this.menuOpen) this.hideCtl();
+    });
+    r.addEventListener("contextmenu", (e) => {
+      if (this.mode === "mini") return;
+      e.preventDefault();
+      this.openCtx(e);
+    });
+    for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, () => {
+      var _a2, _b;
+      this.setIcons();
+      (_b = (_a2 = this.on).fullscreen) == null ? void 0 : _b.call(_a2);
+    });
+  }
+  // like / dislike of this video as the watch page has it: "likes", "dislikes", "" (neither) or null (no buttons).
+  // The bar shows them in fullscreen only (#329); under the video are the page's own.
+  setVote(to) {
+    this.root.classList.toggle("vote", to != null);
+    for (const [s, k] of [[".b-like", "likes"], [".b-dis", "dislikes"]]) {
+      const b = this.q(s);
+      b.classList.toggle("on", to === k);
+      b.setAttribute("aria-pressed", to === k);
+    }
+  }
+  showCtl(stay) {
+    this.root.classList.add("ctl");
+    clearTimeout(this.hideT);
+    if (!stay) this.autoHide();
+  }
+  autoHide() {
+    clearTimeout(this.hideT);
+    this.hideT = setTimeout(() => {
+      if (!this.video.paused && !this.menuOpen && !this.scrubbing && !this.root.matches(".ytp-bottom:hover, .ytp-bottom *:hover")) this.hideCtl();
+      else if (!this.video.paused) this.autoHide();
+    }, isTouch ? 3e3 : 2500);
+  }
+  hideCtl() {
+    var _a2;
+    if (this.menuOpen || this.scrubbing) return;
+    const a = document.activeElement;
+    if (this.q(".ytp-bar").contains(a) && ((_a2 = a.matches) == null ? void 0 : _a2.call(a, ":focus-visible"))) return;
+    if (this.q(".ytp-bottom").matches(":hover") && !isTouch) return;
+    this.root.classList.remove("ctl");
+  }
+  bezel(name) {
+    const b = this.q(".ytp-bezel");
+    b.innerHTML = icon(name);
+    b.classList.remove("go");
+    void b.offsetWidth;
+    b.classList.add("go");
+  }
+  seekFx(side, n) {
+    const f = this.q(side < 0 ? ".ytp-seekfx.l" : ".ytp-seekfx.r");
+    f.querySelector("span").textContent = $t("{0}초", n);
+    f.classList.remove("go");
+    void f.offsetWidth;
+    f.classList.add("go");
+  }
+  flash(text) {
+    const f = this.q(".ytp-flash");
+    f.textContent = text;
+    f.classList.remove("go");
+    void f.offsetWidth;
+    f.classList.add("go");
+  }
+  async fullscreen() {
+    var _a2;
+    const r = this.root, v = this.video;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      return;
+    }
+    if (r.requestFullscreen) {
+      try {
+        await r.requestFullscreen({ navigationUI: "hide" });
+        const vw = v.videoWidth, vh = v.videoHeight;
+        if (((_a2 = screen.orientation) == null ? void 0 : _a2.lock) && vw > vh) screen.orientation.lock("landscape").catch(() => {
+        });
+      } catch (e) {
+      }
+    } else if (r.webkitRequestFullscreen) r.webkitRequestFullscreen();
+    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+  }
+  async pip() {
+    var _a2;
+    const v = this.video;
+    try {
+      if (this.native && ((_a2 = v.webkitSupportsPresentationMode) == null ? void 0 : _a2.call(v, "picture-in-picture"))) {
+        v.webkitSetPresentationMode(v.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
+        return;
+      }
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await this.video.requestPictureInPicture();
+    } catch (e) {
+      toast($t("PIP 를 열 수 없어요"));
+    }
+  }
+  // ------------------------------------------------------------ settings menu
+  openMenu(page) {
+    this.menuOpen = true;
+    this.showCtl(true);
+    const m = this.q(".ytp-menu");
+    m.innerHTML = this.menuHtml(page);
+    m.classList.add("show");
+    m.onclick = (e) => {
+      e.stopPropagation();
+      const it = e.target.closest("[data-a]");
+      if (!it) return;
+      this.menuAct(it.dataset.a, it.dataset.v);
+    };
+    const inp = m.querySelector("input[type=range]");
+    if (inp) inp.oninput = () => {
+      this.video.playbackRate = +inp.value;
+      m.querySelector(".spdv").textContent = (+inp.value).toFixed(2) + "x";
+    };
+  }
+  closeMenu() {
+    this.menuOpen = false;
+    this.q(".ytp-menu").classList.remove("show");
+    if (!this.video.paused) this.autoHide();
+  }
+  menuHtml(page) {
+    var _a2, _b;
+    const v = this.video;
+    const row = (a, ic, label, val, vv = "") => `<div class="mi" data-a="${a}" data-v="${esc(vv)}">${icon(ic)}<span class="lb">${label}</span><span class="vl">${val}</span>${a.startsWith("go:") ? icon("right", "ar") : ""}</div>`;
+    const tog = (a, ic, label, on) => `<div class="mi" data-a="${a}">${icon(ic)}<span class="lb">${label}</span><span class="tg ${on ? "on" : ""}"><i></i></span></div>`;
+    const head = (t) => `<div class="mh" data-a="go:main">${icon("left")}<span>${t}</span></div>`;
+    const opt = (a, v2, label, sel, sub = "") => `<div class="mo ${sel ? "sel" : ""}" data-a="${a}" data-v="${v2}">${sel ? icon("check") : "<i class=sp></i>"}<span>${label}</span>${sub ? `<em>${sub}</em>` : ""}</div>`;
+    if (page === "main") {
+      const t = this.curTrack();
+      const caps = this.captionList();
+      const auds = this.audioOpts();
+      const sleepTxt = this.sleepAt === -1 ? $t("동영상 끝날 때") : this.sleepAt ? $t("{0}분", Math.ceil((this.sleepAt - Date.now()) / 6e4)) : $t("사용 안함");
+      return [
+        tog("ambient", "ambient", $t("앰비언트 모드"), settings.ambient),
+        caps.length ? row("go:cc", "cc", `${$t("자막 ({0})", caps.length)}`, this.capTrack ? esc(this.capTrack.label) : $t("사용 안함")) : "",
+        row("go:speed", "speed", $t("재생 속도"), v.playbackRate === 1 ? $t("표준") : v.playbackRate + ""),
+        this.native || this.live && !this.tracks().length ? "" : row("go:quality", "tune", $t("화질"), this.qLabel(t)),
+        auds.length > 1 ? row("go:audio", "audio", $t("오디오 트랙"), esc(((_a2 = this.curAudio()) == null ? void 0 : _a2.label) || "")) : "",
+        row("go:sleep", "timer", $t("수면 타이머"), sleepTxt),
+        tog("loop", "loop", $t("반복 재생"), v.loop),
+        tog("stats", "info", $t("전문가용 통계"), this.statsOn)
+      ].join("");
+    }
+    if (page === "speed") {
+      return head($t("재생 속도")) + `<div class="spd"><span class="spdv">${v.playbackRate.toFixed(2)}x</span><input type="range" min="0.25" max="4" step="0.05" value="${v.playbackRate}"></div>` + SPEEDS.map((s) => opt("speed", s, s === 1 ? $t("표준") : s, Math.abs(v.playbackRate - s) < 1e-3)).join("");
+    }
+    if (page === "quality") {
+      const t = this.curTrack();
+      return head($t("화질")) + this.heights().map((x) => opt("quality", Q(x), this.qLabel(x), this.lockH === Q(x), Q(x) >= 4320 ? "8K" : Q(x) >= 2160 ? "4K" : Q(x) >= 720 ? "HD" : "")).join("");
+    }
+    if (page === "cc") {
+      return head($t("자막")) + opt("cc", "", $t("사용 안함"), !this.capTrack) + this.captionList().map((c, i) => opt("cc", i, esc(c.label), this.capTrack && this.capTrack.url === c.url)).join("") + `<div class="mo" data-a="go:capstyle"><i class=sp></i><span>${$t("옵션 (크기·배경)")}</span></div>`;
+    }
+    if (page === "capstyle") {
+      return `<div class="mh" data-a="go:cc">${icon("left")}<span>${$t("자막 옵션")}</span></div>` + [50, 75, 100, 150, 200].map((s) => opt("capsize", s, `${$t("글자 크기 {0}%", s)}`, settings.capSize === s)).join("") + [0, 50, 75, 100].map((s) => opt("capbg", s, `${$t("배경 불투명도 {0}%", s)}`, settings.capBg === s)).join("");
+    }
+    if (page === "audio") {
+      const cur = (_b = this.curAudio()) == null ? void 0 : _b.key;
+      return head($t("오디오 트랙")) + this.audioOpts().map((o) => opt("audio", esc(o.key), esc(o.label), o.key === cur)).join("");
+    }
+    if (page === "sleep") {
+      return head($t("수면 타이머")) + opt("sleep", 0, $t("사용 안함"), !this.sleepAt) + [10, 15, 20, 30, 45, 60].map((m) => opt("sleep", m, $t("{0}분", m), false)).join("") + (this.live ? "" : opt("sleep", -1, $t("동영상 끝날 때"), this.sleepAt === -1));
+    }
+    return "";
+  }
+  menuAct(a, val) {
+    var _a2, _b;
+    const v = this.video;
+    if (a.startsWith("go:")) return this.openMenu(a.slice(3));
+    if (a === "ambient") {
+      settings.ambient = !settings.ambient;
+      (_b = (_a2 = this.on).ambient) == null ? void 0 : _b.call(_a2);
+      return this.openMenu("main");
+    }
+    if (a === "loop") {
+      v.loop = !v.loop;
+      this.flash(v.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐"));
+      return this.openMenu("main");
+    }
+    if (a === "stats") {
+      this.statsOn = !this.statsOn;
+      this.q(".ytp-stats").classList.toggle("show", this.statsOn);
+      return this.closeMenu();
+    }
+    if (a === "speed") {
+      v.playbackRate = +val;
+      this.flash(val + "x");
+      return this.closeMenu();
+    }
+    if (a === "quality") {
+      this.setQuality(+val);
+      this.rememberQuality(+val);
+      return this.closeMenu();
+    }
+    if (a === "cc") {
+      const c = val === "" ? null : this.captionList()[+val];
+      settings.captions = !!c;
+      if (c && !c.poll) settings.capLang = c.lang.slice(0, 2);
+      this.setCaption(c);
+      return this.closeMenu();
+    }
+    if (a === "capsize") {
+      settings.capSize = +val;
+      this.renderCaption(true);
+      return this.openMenu("capstyle");
+    }
+    if (a === "capbg") {
+      settings.capBg = +val;
+      this.renderCaption(true);
+      return this.openMenu("capstyle");
+    }
+    if (a === "audio") {
+      const o = this.audioOpts().find((x) => x.key === val);
+      if (o) settings[this.audioPref()] = o.orig ? "" : o.lang;
+      this.pickAudio(val);
+      return this.closeMenu();
+    }
+    if (a === "sleep") {
+      const m = +val;
+      this.sleepAt = m === -1 ? -1 : m ? Date.now() + m * 6e4 : 0;
+      toast(m === -1 ? $t("이 동영상이 끝나면 멈춰요") : m ? `${$t("{0}분 뒤에 멈춰요", m)}` : $t("수면 타이머 꺼짐"));
+      return this.closeMenu();
+    }
+  }
+  /** the audio tracks: one per language and role, the original first, then by name */
+  audioOpts() {
+    if (this.native) {
+      const L = this.video.audioTracks;
+      if (!L || L.length < 2) return [];
+      const out = [];
+      for (let i = 0; i < L.length; i++) {
+        const t = L[i];
+        const desc = /desc/i.test(t.kind || "") || /description/i.test(t.label || "");
+        const o = { key: "n|" + i, idx: i, lang: t.language || "", orig: i === 0 && !desc, desc };
+        out.push({ ...o, label: o.lang ? audioName(o) : t.label || "Audio " + (i + 1) });
+      }
+      return out;
+    }
+    if (!this.sp) return [];
+    const m = /* @__PURE__ */ new Map();
+    for (const t of this.sp.getVariantTracks()) {
+      const k = audioKey(t);
+      if (!m.has(k) && t.language && t.language !== "und") {
+        const roles = t.audioRoles || t.roles || [];
+        m.set(k, { key: k, lang: t.language, orig: roles.includes("main"), desc: roles.includes("description") });
+      }
+    }
+    const opts = [...m.values()].map((o) => ({ ...o, label: audioName(o) }));
+    return opts.sort((a, b) => b.orig - a.orig || a.desc - b.desc || a.label.localeCompare(b.label, LOCALE));
+  }
+  curAudio() {
+    if (this.native) {
+      const L = this.video.audioTracks;
+      return this.audioOpts().find((o) => {
+        var _a2;
+        return (_a2 = L[o.idx]) == null ? void 0 : _a2.enabled;
+      }) || null;
+    }
+    const t = this.curTrack();
+    return t ? this.audioOpts().find((o) => o.key === audioKey(t)) : null;
+  }
+  /** switch the audio, keeping the picture at the same height */
+  pickAudio(key) {
+    var _a2;
+    if (this.native) {
+      const L = this.video.audioTracks, i = +key.split("|")[1];
+      if (L && L[i]) for (let j = 0; j < L.length; j++) L[j].enabled = j === i;
+      return;
+    }
+    const cur = this.curTrack();
+    const h = this.lockH || (cur ? Q(cur) : 0);
+    const fps = (t) => Math.round(t.frameRate || 0);
+    const ts = this.sp.getVariantTracks().filter((t) => audioKey(t) === key);
+    if (!ts.length) return;
+    const best = ts.sort((a, b) => Math.abs(Q(a) - h) - Math.abs(Q(b) - h) || (b.videoCodec === (cur == null ? void 0 : cur.videoCodec)) - (a.videoCodec === (cur == null ? void 0 : cur.videoCodec)) || fps(b) - fps(a) || b.bandwidth - a.bandwidth)[0];
+    if (cur && best.id === cur.id) return;
+    this.sp.selectVariantTrack(best, true, 4);
+    (_a2 = this.syncQualityLabel) == null ? void 0 : _a2.call(this);
+  }
+  /** which language picked last applies: Shorts keep their own (#465), regular videos theirs */
+  audioPref() {
+    return this.mode === "shorts" ? "shortsAudioLang" : "audioLang";
+  }
+  /** on load: the language picked last time if this video has it, else the original */
+  startAudio() {
+    var _a2;
+    const opts = this.audioOpts();
+    if (opts.length < 2) return;
+    const lang = settings[this.audioPref()];
+    const want = lang && opts.find((o) => o.lang.split("-")[0] === lang.split("-")[0] && !o.desc && !o.orig) || opts.find((o) => o.orig);
+    if (want && ((_a2 = this.curAudio()) == null ? void 0 : _a2.key) !== want.key) this.pickAudio(want.key);
+  }
+  // ------------------------------------------------------------ context menu
+  openCtx(e) {
+    const c = this.q(".ytp-ctx");
+    const v = this.video;
+    const items = [
+      ["loop", "loop", $t("반복 재생"), v.loop],
+      ["url", "link", $t("동영상 URL 복사")],
+      ["urlt", "link", $t("현재 시간에 동영상 URL 복사")],
+      ["yt", "open", $t("YouTube 에서 열기")],
+      ["pip", "pip", $t("PIP 모드")],
+      ["stats", "info", $t("전문가용 통계")],
+      ["keys", "keyboard", $t("단축키")]
+    ];
+    c.innerHTML = items.map(([a, ic, l, on]) => `<div class="mi" data-a="${a}">${icon(ic)}<span class="lb">${l}</span>${on ? icon("check") : ""}</div>`).join("");
+    const b = this.root.getBoundingClientRect();
+    c.classList.add("show");
+    c.style.left = Math.min(e.clientX - b.left, b.width - c.offsetWidth - 8) + "px";
+    c.style.top = Math.min(e.clientY - b.top, b.height - c.offsetHeight - 8) + "px";
+    this.ctxOpen = true;
+    c.onclick = (ev) => {
+      var _a2, _b, _c, _d;
+      ev.stopPropagation();
+      const a = (_a2 = ev.target.closest("[data-a]")) == null ? void 0 : _a2.dataset.a;
+      this.closeCtx();
+      const id = (_b = this.info) == null ? void 0 : _b.videoId;
+      if (a === "loop") {
+        v.loop = !v.loop;
+        this.flash(v.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐"));
+      }
+      if (a === "url") copy(`${location.origin}/watch?v=${id}`);
+      if (a === "urlt") copy(`${location.origin}/watch?v=${id}&t=${Math.floor(v.currentTime)}`);
+      if (a === "yt") window.open(`https://www.youtube.com/watch?v=${id}&t=${Math.floor(v.currentTime)}`, "_blank", "noopener");
+      if (a === "pip") this.pip();
+      if (a === "stats") {
+        this.statsOn = !this.statsOn;
+        this.q(".ytp-stats").classList.toggle("show", this.statsOn);
+      }
+      if (a === "keys") (_d = (_c = this.on).keys) == null ? void 0 : _d.call(_c);
+    };
+  }
+  closeCtx() {
+    this.ctxOpen = false;
+    this.q(".ytp-ctx").classList.remove("show");
+  }
+  // ------------------------------------------------------------ end screen / errors
+  showEnd(next, seconds, onGo, onCancel) {
+    const e = this.q(".ytp-end");
+    if (!next) {
+      e.innerHTML = "";
+      return;
+    }
+    e.innerHTML = `
+      <div class="nx">
+        <div class="nx-h">${$t("다음 동영상")} <b class="cnt">${seconds}</b></div>
+        <div class="nx-card"><img src="/vi/${esc(next.id)}/mqdefault.jpg" alt=""><div><div class="nx-t">${esc(next.title)}</div><div class="nx-a">${esc(next.author)}</div></div></div>
+        <div class="nx-b"><button class="cancel">${$t("취소")}</button><button class="go">${$t("지금 재생")}</button></div>
+      </div>`;
+    e.classList.add("show");
+    this.showCtl(true);
+    let n = seconds;
+    clearInterval(this.endT);
+    this.endT = setInterval(() => {
+      n--;
+      const c = e.querySelector(".cnt");
+      if (c) c.textContent = n;
+      if (n <= 0) {
+        clearInterval(this.endT);
+        this.hideEnd();
+        onGo();
+      }
+    }, 1e3);
+    e.querySelector(".go").onclick = (ev) => {
+      ev.stopPropagation();
+      clearInterval(this.endT);
+      this.hideEnd();
+      onGo();
+    };
+    e.querySelector(".cancel").onclick = (ev) => {
+      ev.stopPropagation();
+      clearInterval(this.endT);
+      this.hideEnd();
+      onCancel == null ? void 0 : onCancel();
+    };
+    e.querySelector(".nx-card").onclick = (ev) => {
+      ev.stopPropagation();
+      clearInterval(this.endT);
+      this.hideEnd();
+      onGo();
+    };
+  }
+  hideEnd() {
+    clearInterval(this.endT);
+    this.q(".ytp-end").classList.remove("show");
+  }
+  onError(err) {
+    var _a2, _b;
+    const d = err || {};
+    console.warn("player error", d);
+    const status = d.data && d.data[1];
+    if (d.code === 1001 && status === 401) {
+      return this.showErr($t("로그인이 끝났어요"), $t("다시 로그인"), () => {
+        var _a3;
+        toGate(`${location.origin}/watch?v=${(_a3 = this.info) == null ? void 0 : _a3.videoId}&t=${Math.floor(this.video.currentTime)}`);
+      });
+    }
+    if (this.retriedAt && Date.now() - this.retriedAt > 6e4) this.retried = 0;
+    if (this.info && this.retried < 2 && (d.code === 1001 || d.code === 1002 || d.code === 3016 || d.category === 3)) {
+      this.retried++;
+      this.retriedAt = Date.now();
+      const t = this.video.currentTime, info = this.info;
+      (_b = (_a2 = this.on).reload) == null ? void 0 : _b.call(_a2, info.videoId, t);
+      return;
+    }
+    if (d.severity === 1) return;
+    this.showErr(`${$t("재생 중 문제가 생겼어요 (오류 {0})", d.code || "?")}`, $t("다시 시도"), () => {
+      var _a3, _b2, _c;
+      this.yielded = false;
+      (_c = (_b2 = this.on).reload) == null ? void 0 : _c.call(_b2, (_a3 = this.info) == null ? void 0 : _a3.videoId, this.video.currentTime);
+    });
+  }
+  showErr(msg, btn, fn) {
+    const e = this.q(".ytp-err");
+    e.innerHTML = `<div>${icon("info")}<p>${esc(msg)}</p>${btn ? `<button>${esc(btn)}</button>` : ""}</div>`;
+    e.classList.add("show");
+    this.root.classList.remove("buffering");
+    if (btn) e.querySelector("button").onclick = (ev) => {
+      ev.stopPropagation();
+      this.hideErr();
+      fn();
+    };
+  }
+  hideErr() {
+    this.q(".ytp-err").classList.remove("show");
+  }
+  // ------------------------------------------------------------ periodic work (progress bar, captions, SponsorBlock, stats, sleep timer)
+  loop() {
+    let lastStats = 0;
+    const draw = () => {
+      if (!this.info) {
+        setTimeout(() => requestAnimationFrame(draw), 250);
+        return;
+      }
+      requestAnimationFrame(draw);
+      const now = performance.now();
+      if (this.root.classList.contains("ctl") || this.scrubbing || this.mode === "mini" || this.mode === "shorts") this.paintProgress(this.hoverT);
+      this.renderCaption();
+      if (this.statsOn && now - lastStats > 500) {
+        lastStats = now;
+        this.renderStats();
+      }
+    };
+    requestAnimationFrame(draw);
+    setInterval(() => {
+      var _a2, _b, _c;
+      if (!this.info) return;
+      const v = this.video;
+      const [, hi] = this.range();
+      if (this.live) {
+        this.q(".ytp-livebadge").classList.toggle("edge", hi - v.currentTime < 30);
+      } else {
+        const cur = fmtTime((_a2 = this.scrubT) != null ? _a2 : v.currentTime), dur = fmtTime(hi);
+        if (this.q(".t-cur").textContent !== cur) this.q(".t-cur").textContent = cur;
+        if (this.q(".t-dur").textContent !== dur) this.q(".t-dur").textContent = dur;
+      }
+      const ch = this.chapters.find((c) => v.currentTime >= c.start && v.currentTime < c.end);
+      const cb = this.q(".ytp-chap");
+      const txt = ch ? `• ⁨${ch.title}⁩` : "";
+      if (cb.dataset.t !== txt) {
+        cb.dataset.t = txt;
+        cb.innerHTML = txt ? `${esc(txt)} ${icon("right")}` : "";
+      }
+      this.sponsorCheck();
+      if (this.sleepAt > 0 && Date.now() > this.sleepAt) {
+        this.sleepAt = 0;
+        v.pause();
+        toast($t("수면 타이머: 재생을 멈췄어요"));
+      }
+      (_c = (_b = this.on).tick) == null ? void 0 : _c.call(_b, v.currentTime);
+      if (!this.musicOn && "mediaSession" in navigator && navigator.mediaSession.setPositionState && !this.live && isFinite(v.duration)) {
+        try {
+          navigator.mediaSession.setPositionState({ duration: v.duration, playbackRate: v.playbackRate, position: Math.min(v.currentTime, v.duration) });
+        } catch (e) {
+        }
+      }
+    }, 250);
+    setInterval(() => {
+      var _a2, _b;
+      if (this.info && !this.video.paused) (_b = (_a2 = this.on).progress) == null ? void 0 : _b.call(_a2, false);
+    }, 1e4);
+  }
+  sponsorCheck() {
+    var _a2, _b, _c;
+    const v = this.video, t = v.currentTime;
+    const btn = this.q(".ytp-skipbtn");
+    const before = (_a2 = this.sbLast) != null ? _a2 : -1;
+    this.sbLast = t;
+    const hits = this.segments.filter((x) => x.cat !== HIGHLIGHT && t >= x.start && t < x.end - 0.3);
+    const s = hits.find((x) => settings.sponsorCats.includes(x.cat) && !this.skipped.has(x)) || hits[0];
+    this.pendingSkip = s;
+    if (!s) {
+      const hl = this.segments.find((x) => x.cat === HIGHLIGHT && !this.skipped.has(x) && t < x.start - 2 && t < 20);
+      this.pendingSkip = hl;
+      if (hl) {
+        btn.innerHTML = `${$t("하이라이트로 이동")} ${icon("skip")}`;
+        btn.classList.add("show");
+      } else btn.classList.remove("show");
+      return;
+    }
+    const auto = settings.sponsorCats.includes(s.cat);
+    if (auto && !this.skipped.has(s) && !v.paused && !(before >= s.start - 3 && before <= t)) this.skipped.add(s);
+    if (auto && !this.skipped.has(s) && !v.paused) {
+      this.skipped.add(s);
+      v.currentTime = s.end;
+      toast(`${$t("{0} 건너뜀", ((_b = SB_CATS[s.cat]) == null ? void 0 : _b[0]) || $t("구간"))}`, $t("실행취소"), () => {
+        v.currentTime = s.start;
+      });
+      btn.classList.remove("show");
+      return;
+    }
+    if (!auto || this.skipped.has(s)) {
+      btn.innerHTML = `${$t("{0} 건너뛰기 {1}", esc(((_c = SB_CATS[s.cat]) == null ? void 0 : _c[0]) || $t("구간")), icon("skip"))}`;
+      btn.classList.add("show");
+    }
+  }
+  renderStats() {
+    var _a2, _b, _c, _d, _e, _f, _g, _h;
+    const s = ((_b = (_a2 = this.sp) == null ? void 0 : _a2.getStats) == null ? void 0 : _b.call(_a2)) || {};
+    const t = this.curTrack() || {};
+    const v = this.video;
+    let buf = 0;
+    for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) >= v.currentTime) buf = v.buffered.end(i) - v.currentTime;
+    const q = ((_c = v.getVideoPlaybackQuality) == null ? void 0 : _c.call(v)) || {};
+    const rows = [
+      [$t("동영상 ID"), (_d = this.info) == null ? void 0 : _d.videoId],
+      [$t("화면 / 프레임"), `${$t("{0}x{1}*{2} / 손실 {3} / {4}", this.root.clientWidth, this.root.clientHeight, devicePixelRatio, (_f = (_e = q.droppedVideoFrames) != null ? _e : s.droppedFrames) != null ? _f : 0, (_h = (_g = q.totalVideoFrames) != null ? _g : s.decodedFrames) != null ? _h : 0)}`],
+      [$t("현재 / 최적 해상도"), `${v.videoWidth}x${v.videoHeight}@${Math.round(t.frameRate || 0)}fps / ${t.width || "?"}x${t.height || "?"}`],
+      [$t("60프레임 버전"), this.tracks().some((x) => (x.frameRate || 0) > 48) ? $t("있음 (사용 중: ") + (t.frameRate > 48 ? $t("예") : $t("아니오")) + ")" : $t("없음 (올린 영상이 30프레임)")],
+      [$t("코덱"), `${t.videoCodec || "?"} (${t.originalVideoId || t.id || ""}) / ${t.audioCodec || "?"}`],
+      [$t("볼륨"), `${Math.round(v.volume * 100)}%${v.muted ? $t(" (음소거)") : ""}`],
+      [$t("연결 속도"), `${Math.round((s.estimatedBandwidth || 0) / 1e3).toLocaleString()} Kbps`],
+      [$t("트랙 비트레이트"), `${Math.round((t.bandwidth || 0) / 1e3).toLocaleString()} Kbps`],
+      [$t("버퍼 상태"), `${buf.toFixed(2)} s`],
+      this.live ? [$t("실시간 지연"), `${(this.range()[1] - v.currentTime).toFixed(1)} s`] : null,
+      [$t("재생 속도"), v.playbackRate + "x"],
+      [$t("모드"), this.live ? $t("HLS 실시간") : "DASH"]
+    ].filter(Boolean);
+    this.q(".ytp-stats").innerHTML = `<button class="x">${icon("close")}</button>` + rows.map(([k, x]) => `<div><b>${k}</b><span>${esc(x)}</span></div>`).join("");
+    this.q(".ytp-stats .x").onclick = (e) => {
+      e.stopPropagation();
+      this.statsOn = false;
+      this.q(".ytp-stats").classList.remove("show");
+    };
+  }
+  // ------------------------------------------------------------ ambient mode (video colours glowing behind it)
+  ambientTo(canvas) {
+    this.ambCanvas = canvas;
+    if (this.ambT) return;
+    this.ambT = setInterval(() => {
+      const c = this.ambCanvas, v = this.video;
+      const t = this.curTrack();
+      const heavy = !t || Q(t) > 1440 || t.hdr === "PQ" || t.hdr === "HLG" || /\.10\./.test(t.videoCodec || "");
+      if (!c || !c.isConnected || !settings.ambient || heavy || document.documentElement.dataset.theme !== "dark" || v.readyState < 2 || v.paused || document.hidden || this.mode !== "default" && this.mode !== "theater") {
+        if (c && heavy) c.classList.remove("on");
+        return;
+      }
+      try {
+        const g = c.getContext("2d");
+        g.globalAlpha = 0.5;
+        g.drawImage(v, 0, 0, c.width, c.height);
+        c.classList.add("on");
+      } catch (e) {
+      }
+    }, 1e3);
+  }
+  // ------------------------------------------------------------ lock screen / Bluetooth buttons
+  mediaSession() {
+    if (!("mediaSession" in navigator) || !this.info || this.musicOn) return;
+    const i = this.info;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: i.title,
+      artist: i.author,
+      artwork: [
+        { src: `${location.origin}/vi/${i.videoId}/mqdefault.jpg`, sizes: "320x180", type: "image/jpeg" },
+        { src: `${location.origin}/vi/${i.videoId}/maxres.jpg`, sizes: "1280x720", type: "image/jpeg" }
+      ],
+      album: i.liveNow ? $t("실시간") : siteName()
+    });
+    const ms = navigator.mediaSession;
+    const set = (a, f) => {
+      try {
+        ms.setActionHandler(a, f);
+      } catch (e) {
+      }
+    };
+    set("play", () => this.play());
+    set("pause", () => this.video.pause());
+    set("seekbackward", (d) => this.seek(-(d.seekOffset || 10), true));
+    set("seekforward", (d) => this.seek(d.seekOffset || 10, true));
+    set("seekto", (d) => this.seek(d.seekTime));
+    set("nexttrack", this.next ? () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).next) == null ? void 0 : _b.call(_a2);
+    } : null);
+    set("previoustrack", this.hasPrev ? () => {
+      var _a2, _b;
+      return (_b = (_a2 = this.on).prev) == null ? void 0 : _b.call(_a2);
+    } : null);
+  }
+  // ------------------------------------------------------------ keyboard shortcuts (same as YouTube)
+  key(e) {
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
+    const v = this.video, k = e.key;
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !((_a2 = e.getModifierState) == null ? void 0 : _a2.call(e, "AltGraph"))) return false;
+    const frame = 1 / (((_b = this.curTrack()) == null ? void 0 : _b.frameRate) || 30);
+    const step = k === "<" || e.shiftKey && e.code === "Comma" ? -1 : k === ">" || e.shiftKey && e.code === "Period" ? 1 : 0;
+    if (step) {
+      v.playbackRate = Math.min(2, Math.max(0.25, +(v.playbackRate + step * 0.25).toFixed(2)));
+      this.flash(v.playbackRate + "x");
+      (_c = e.preventDefault) == null ? void 0 : _c.call(e);
+      return true;
+    }
+    switch (k) {
+      case " ":
+      case "k":
+      case "K":
+        this.toggle();
+        break;
+      case "j":
+      case "J":
+        this.seek(-10, true);
+        this.seekFx(-1, 10);
+        break;
+      case "l":
+      case "L":
+        this.seek(10, true);
+        this.seekFx(1, 10);
+        break;
+      case "ArrowLeft":
+        this.seek(-5, true);
+        this.seekFx(-1, 5);
+        break;
+      case "ArrowRight":
+        this.seek(5, true);
+        this.seekFx(1, 5);
+        break;
+      case "ArrowUp":
+        v.muted = false;
+        v.volume = Math.min(1, v.volume + 0.05);
+        this.flash(Math.round(v.volume * 100) + "%");
+        break;
+      case "ArrowDown":
+        v.volume = Math.max(0, v.volume - 0.05);
+        this.flash(Math.round(v.volume * 100) + "%");
+        break;
+      case "m":
+      case "M":
+        v.muted = !v.muted;
+        this.bezel(v.muted ? "mute" : "vol");
+        break;
+      case "f":
+      case "F":
+        this.fullscreen();
+        break;
+      case "t":
+      case "T":
+        (_e = (_d = this.on).theater) == null ? void 0 : _e.call(_d);
+        break;
+      case "i":
+      case "I":
+        (_g = (_f = this.on).mini) == null ? void 0 : _g.call(_f);
+        break;
+      case "c":
+      case "C":
+        this.toggleCaptions();
+        break;
+      case "Home":
+        this.seek(this.range()[0]);
+        break;
+      case "End":
+        this.seek(this.range()[1]);
+        break;
+      case ",":
+        if (v.paused) v.currentTime = Math.max(0, v.currentTime - frame);
+        break;
+      case ".":
+        if (v.paused) v.currentTime += frame;
+        break;
+      case "N":
+        if (e.shiftKey) (_i = (_h = this.on).next) == null ? void 0 : _i.call(_h);
+        else return false;
+        break;
+      case "P":
+        if (e.shiftKey) (_k = (_j = this.on).prev) == null ? void 0 : _k.call(_j);
+        else return false;
+        break;
+      case "Escape":
+        if (this.menuOpen) this.closeMenu();
+        else return false;
+        break;
+      default:
+        if (/^[0-9]$/.test(k) && !this.live) {
+          this.seek(this.range()[1] * +k / 10);
+          break;
+        }
+        return false;
+    }
+    this.showCtl();
+    return true;
+  }
+}
+export {
+  LG_TV,
+  Player,
+  SB_CATS,
+  TV_DEVICE,
+  audioName,
+  capText,
+  captionSources,
+  loadShaka,
+  parseChapters,
+  screenCap
+};

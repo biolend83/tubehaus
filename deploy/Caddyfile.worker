@@ -1,8 +1,10 @@
-# A stream worker box of a public TubeHaus (see "Stream workers" in docs/public-instance.md): /w1 ... /w4 are four
+# A stream worker box of a public TubeHaus (see "Stream workers" in docs/public-instance.md): /w1, /w2 ... are the
 # TubeHaus workers, each with its own WARP address. Only the streams and the main server's requests for a video's
 # formats pass; TubeHaus itself refuses the rest. With deploy/docker-compose.worker.yml.
 {
-	admin off
+	# inside the container only: a changed Caddyfile goes live with `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`,
+	# and the videos being watched keep playing (a restart cuts them)
+	admin localhost:2019
 }
 
 {$TUBEHAUS_WORKER_SITE} {
@@ -12,37 +14,18 @@
 		-Server
 	}
 	@tubehaus path /companion/* /videoplayback /api/v1/videos/* /api/p/dash/* /api/manifest/dash/* /api/p/hls/* /api/p/health
-	handle_path /w1/* {
+	# /w1, /w2, ... are the containers w1, w2, ...: one rule, so another worker needs nothing here
+	@worker path_regexp worker ^/w([0-9]{1,2})/
+	handle @worker {
+		vars wn {re.worker.1}
+		uri path_regexp ^/w[0-9]{1,2}/ /
 		handle @tubehaus {
-			reverse_proxy w1:3010 {
+			reverse_proxy w{vars.wn}:3010 {
 				header_up X-Real-Ip {remote_host}
 				flush_interval -1
 			}
 		}
-	}
-	handle_path /w2/* {
-		handle @tubehaus {
-			reverse_proxy w2:3010 {
-				header_up X-Real-Ip {remote_host}
-				flush_interval -1
-			}
-		}
-	}
-	handle_path /w3/* {
-		handle @tubehaus {
-			reverse_proxy w3:3010 {
-				header_up X-Real-Ip {remote_host}
-				flush_interval -1
-			}
-		}
-	}
-	handle_path /w4/* {
-		handle @tubehaus {
-			reverse_proxy w4:3010 {
-				header_up X-Real-Ip {remote_host}
-				flush_interval -1
-			}
-		}
+		respond 404
 	}
 	handle {
 		respond 404

@@ -4,7 +4,7 @@ import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
-import { watch, shorts, initMini, dockMini, stopPlayer } from "./watch.js";
+import { watch, shorts, initMini, dockMini, stopPlayer, playMini } from "./watch.js";
 import { initTV } from "./tv.js";
 import { initDeArrow } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
@@ -64,17 +64,17 @@ routes.push(
     try {
       const r = await lib(`shorts/next?n=10&region=${REGION}`, { quiet: true });
       const s = r.items.map((x) => x.id);
-      if (s.length) { sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
+      if (s.length) { sessionStorage.setItem("yt.shortsCh", ""); sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
     } catch { }
     if (!id) try {
       const f = await lib("feed", { ttl: 120000 });
       const s = f.items.filter((x) => x.short).map((x) => x.id);
-      if (s.length) { sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
+      if (s.length) { sessionStorage.setItem("yt.shortsCh", ""); sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
     } catch { }
     if (!id) {
       const r = await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 });
       const s = r.filter((x) => x.videoId).map((x) => x.videoId);
-      sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
+      sessionStorage.setItem("yt.shortsCh", ""); sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
       id = s[0];
     }
     if (id) navigate(`/shorts/${id}`, { replace: true });
@@ -151,6 +151,8 @@ document.addEventListener("click", (e) => {
     if (a.classList.contains("logo") && state.route === "home") P.refreshHome();   // the logo on Home loads it again
     return;
   }
+  // the mini player stays while browsing, when that's switched on (#688); its own video opens the watch page
+  if (u.pathname === "/watch" && settings.miniStay && playMini(u.pathname + u.search)) return;
   navigate(u.pathname + u.search + u.hash);
 });
 addEventListener("popstate", () => { markRestore(); render(); });

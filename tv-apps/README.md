@@ -10,6 +10,9 @@ They are not in the Samsung or LG stores. They are installed the way developers 
 apps, which needs a computer on the same network. Both are new and not tested on many TVs yet:
 reports are welcome in the [issues](https://github.com/biolend83/tubehaus/issues).
 
+No server of your own? The first screen has a button for the public one, **tube.haus** (sign up there
+or go on as a guest).
+
 The files are attached to each server release: `TubeHaus-webOS-<version>.ipk` and
 `TubeHaus-Tizen-project-<version>.zip`.
 
@@ -21,7 +24,8 @@ The files are attached to each server release: `TubeHaus-webOS-<version>.ipk` an
 3. Add the TV: `ares-setup-device` (its IP address, the passphrase the Developer Mode app shows).
 4. Install: `ares-install -d <tv name> TubeHaus-webOS-<version>.ipk`.
 
-Developer Mode stays on for 50 hours at a time; the Developer Mode app extends it.
+Developer Mode stays on for 50 hours at a time; the Developer Mode app extends it. On a rooted TV with
+the **Homebrew Channel**, the same `.ipk` installs from there instead (no Developer Mode needed).
 
 ## Samsung (Tizen)
 

@@ -85,6 +85,22 @@ YTDLP = env("HT_YTDLP", "yt-dlp")
 LT = env("HT_LIBRETRANSLATE", "")                        # optional LibreTranslate URL (translation fallback)
 WHISPER_BIN = env("HT_WHISPER_BIN", "")                  # whisper.cpp "whisper-cli"; empty = no live captions
 WHISPER_MODEL = env("HT_WHISPER_MODEL", "")              # e.g. ggml-base-q5_1.bin
+
+
+def cpu_lacks_avx2(cpuinfo="/proc/cpuinfo"):
+    """an x86 processor without AVX2/FMA (a Celeron, an older Pentium or Xeon): the image's whisper-cli is built for
+    them and would die on its first instruction there (#479). False when it can't be told (not Linux, not x86)"""
+    try:
+        with open(cpuinfo, encoding="utf-8", errors="replace") as f:
+            flags = next((ln.split(":", 1)[1].split() for ln in f if ln.startswith("flags")), None)
+    except OSError:
+        return False
+    return flags is not None and not ("avx2" in flags and "fma" in flags)
+
+
+# the image carries a second whisper-cli next to it, "<name>-base", built for SSE4.2 only: the one this processor can run
+if WHISPER_BIN and os.path.exists(WHISPER_BIN + "-base") and cpu_lacks_avx2():
+    WHISPER_BIN += "-base"
 # more live-caption engines to choose from in the player, as "name=/path/to/cli,...": each takes whisper-cli's
 # arguments (-m -f -l ...) and prints its "[00:00:01.000 --> 00:00:03.000]  text" lines
 LIVECC_ALT = env("HT_LIVECC_ALT", "")

@@ -72,6 +72,8 @@ const DEFAULTS = {
   quality: "auto",        // auto | 4320 | 2160 | 1440 | 1080 | 720 | 480 | 360 | 240 | 144
   fpsPref: "",            // #411: "" 60 fps first (as before) | "res" resolution first, 60 fps at that size
   dataSaver: false,
+  fitScreen: false,       // nothing above what this screen can show (#561)
+  streamServer: "",       // where the videos come from, on an instance with servers in several places: "" near | as | eu | na
   audioLang: "",           // the dubbed language picked last (e.g. "ko"); "" = the original
   shortsAudioLang: "",     // the same for Shorts, picked there (#465)
   buffer: 0,              // seconds to buffer ahead; 0 = automatic
@@ -84,6 +86,7 @@ const DEFAULTS = {
   speed: 1,
   rememberSpeed: false,
   volume: 1,
+  musicVolume: 1,         // the music player's own volume (#536)
   muted: false,
   ambient: true,
   theater: false,
@@ -97,6 +100,7 @@ const DEFAULTS = {
   dearrow: true,          // DeArrow titles
   dearrowThumbs: true,    // and thumbnails
   miniplayer: true,
+  miniStay: false,        // while the mini player shows, a video clicked elsewhere plays in it (#688)
   annotations: true,
   trTitles: false,        // video titles written in another script, shown in the interface language (asked through the server)
   hideMusic: false,       // no Music tab
@@ -132,9 +136,17 @@ export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
     return true;
   },
 });
+// the server reads this choice from a cookie: every request for a video carries it, the player's own too
+function serverCookie() {
+  const v = /^(as|eu|na)$/.test(settings.streamServer) ? settings.streamServer : "";
+  if (!v && !document.cookie.includes("th_server=")) return;
+  document.cookie = `th_server=${v}; Path=/; Max-Age=${v ? 31536000 : 0}; SameSite=Lax`;
+}
+serverCookie();
+addEventListener("settings", (e) => { if (e.detail === "streamServer") { serverCookie(); dropCache("/api/v1/videos/"); } });
 export const local = {
   get(k, d) { try { const v = localStorage.getItem("yt." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); } catch { } },
+  set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); return true; } catch { return false; } },   // false: not stored (full)
 };
 
 // ---------------------------------------------------------------- server
@@ -153,6 +165,7 @@ export function toGate(back = location.href) {
 }
 const inflight = new Map();
 const cache = new Map();
+let dropped = 0;      // dropCache calls so far: an answer asked for before one isn't kept (#622)
 export async function api(path, { method = "GET", body, ttl = 0, signal, quiet = false } = {}) {
   // YouTube answers in the interface language: asked in English (the server's default), it translates titles and
   // texts written in other languages into English. First in the query, so a trailing "?fast=1" stays the last part
@@ -166,6 +179,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
     if (c && Date.now() - c.t < ttl) return c.v;
     if (inflight.has(key)) return inflight.get(key);
   }
+  const asked = dropped;
   const p = (async () => {
     const r = await fetch(path, {
       method, signal, credentials: "same-origin",
@@ -176,7 +190,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
     let d = null;
     try { d = await r.json(); } catch { }
     if (!r.ok) throw new HttpError(r.status, d && d.error ? $tMsg(d.error) : $t("서버 오류 ") + r.status);
-    if (method === "GET" && ttl) {
+    if (method === "GET" && ttl && asked === dropped) {
       // kept answers expire, and at most 200 stay: every video the mouse rests on is fetched early
       // (a full video answer is large), so an open tab used to grow until the computer ran out of memory
       const now = Date.now();
@@ -191,7 +205,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
   })();
   if (method === "GET" && ttl) {
     inflight.set(key, p);
-    const done = () => inflight.delete(key);
+    const done = () => inflight.get(key) === p && inflight.delete(key);     // not a newer one asked after a dropCache
     p.then(done, done);   // (p.finally() would make a second promise nobody catches: an "Uncaught" error per failed request)
   }
   return p;
@@ -201,6 +215,9 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
 export let PUBLIC = false;
 // watching without an account on a server with accounts (HT_GUESTS): the library stays in this browser too
 export let GUEST = false;
+// the server is a public instance (its accounts may still keep their library on it: PUBLIC is then false for them)
+export let INSTANCE_PUBLIC = false;
+export let STREAM_SERVERS = [];         // the places its videos can come from (health), when there is a choice
 export let SERVER_MAX_H = Infinity;     // the operator's quality cap (HT_MAX_HEIGHT), to save bandwidth
 // the instance's own name (HT_NAME) and extra menu links (HT_LINKS)
 let NAME = "";
@@ -222,8 +239,9 @@ export const pickName = (v) => !v || typeof v === "string" ? v || "" : String(v[
 export const siteName = () => pickName(NAME) || $t("튜브하우스");
 export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
   .then((r) => (r.ok ? r.json() : {})).then((h) => {
-    PUBLIC = !!h.public;
+    PUBLIC = INSTANCE_PUBLIC = !!h.public;
     SERVER_MAX_H = +h.max_height || Infinity;
+    STREAM_SERVERS = Array.isArray(h.stream_servers) ? h.stream_servers : [];
     NAME = typeof h.name === "string" || (h.name && typeof h.name === "object") ? h.name : "";
     LINKS = Array.isArray(h.links) ? h.links : [];
     LOGO = typeof h.logo === "string" ? h.logo : "";
@@ -242,6 +260,12 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
         GUEST = !m.user;
         PUBLIC = PUBLIC || GUEST;
       }
+      // a public instance that keeps its accounts' libraries: signed in, it is theirs, as on a household server
+      if (h.library_on_server) {
+        GUEST = !m.user;
+        PUBLIC = GUEST;
+        if (m.user) return moveBrowserLibrary(m.user);
+      }
       SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
     }, () => { });
   })
@@ -250,6 +274,25 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     return PUBLIC;
   })
   .catch(() => false);
+// the first time an account is signed in on a public instance that keeps libraries: what this browser kept
+// before (subscriptions, history, playlists) goes into the account, once; the browser's copy stays as it was
+async function moveBrowserLibrary(user) {
+  const key = "tubehaus-lib-moved:" + user, l = L.libAll();
+  try { if (localStorage.getItem(key)) return; } catch { return; }
+  const has = Object.keys(l.subs || {}).length || (l.hist || []).length || (l.wl || []).length || (l.likes || []).length || Object.keys(l.playlists || {}).length;
+  try {
+    if (has) {
+      const r = await fetch("/api/p/yt/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format: "tubehaus", lib: l }) });
+      if (!r.ok) return;
+      const text = await r.text();
+      const i = await fetch("/api/p/yt/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, name: "browser.json" }) });
+      if (!i.ok && i.status !== 400) return;      // 400: nothing the account didn't have
+    }
+    localStorage.setItem(key, "1");
+  } catch { }
+}
 // the videos kept on the server (#126), read once a minute: {id: item}
 let keptAt = 0, keptP = null;
 export function kept(fresh) {
@@ -265,7 +308,8 @@ export async function lib(path, opts = {}) {
   if (await modeReady) {
     const [p, q] = path.split("?");
     if (p === "feed") return api("/api/p/yt/feed?ch=" + L.subIds().join(","), opts);
-    if (p === "import") { const r = await api("/api/p/yt/import", opts), n = L.libMerge(r); fillNames(); fillTitles(r); return n; }
+    // the hidden videos ("Not interested", #622) are kept apart from this library: the caller takes them (core.js hideImported)
+    if (p === "import") { const r = await api("/api/p/yt/import", opts), n = L.libMerge(r); fillNames(); fillTitles(r); return { ...n, hidden: r.hidden || [] }; }
     if (LOCAL.test(p)) {
       try { return (opts.method || "GET") === "GET" ? (p === "lib" ? L.libGet() : L.libQuery(p, new URLSearchParams(q || ""))) : L.libPost(p, opts.body || {}); }
       catch (e) { throw new HttpError(e.status || 400, $tMsg(e.message)); }
@@ -318,7 +362,12 @@ async function fillTitles(p) {
   } finally { titling = false; }
 }
 export const localLibrary = () => L.libAll();
-export const dropCache = (prefix) => { for (const k of cache.keys()) if (k.includes(prefix)) cache.delete(k); };
+// what changed on the server: kept answers go, and one still on its way neither goes in nor serves the next ask
+// (a Home asked while videos given back reached the server would leave them out for two more minutes, #622)
+export const dropCache = (prefix) => {
+  dropped++;
+  for (const m of [cache, inflight]) for (const k of m.keys()) if (k.includes(prefix)) m.delete(k);
+};
 
 // ---------------------------------------------------------------- video objects
 export function thumb(id, q = "hqdefault") {

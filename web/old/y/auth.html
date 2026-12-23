@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TubeHaus</title>
+<!-- Sign-up / sign-in page of a public instance started with HT_ACCOUNTS=1.
+     The reverse proxy sends anyone without a session here (see deploy/Caddyfile.public). -->
+<style>
+  :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --red: #ff0033; --blue: #065fd4; --ok: #188038; --bad: #d93025; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; --ok: #81c995; --bad: #f28b82; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+    font: 15px/1.5 Roboto, "Noto Sans KR", Arial, sans-serif; padding: 16px; }
+  .card { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 20px; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p.sub { color: var(--fg2); margin: 0 0 20px; font-size: 14px; }
+  label { display: block; font-size: 13px; font-weight: 500; margin: 14px 0 6px; }
+  input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+  input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+  small { color: var(--fg2); font-size: 12px; }
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  button { width: 100%; height: 44px; margin-top: 22px; border: 0; border-radius: 22px; background: var(--fg); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled, button[aria-disabled="true"] { opacity: .6; cursor: default; }
+  .err { color: #d93025; font-size: 14px; min-height: 20px; margin-top: 12px; }
+  .ist { font-size: 13px; margin-top: 6px; }
+  .ist:empty { display: none; }
+  .ist.bad { color: var(--bad); }
+  .ist.ok { color: var(--ok); }
+  .switch { margin-top: 18px; text-align: center; font-size: 14px; color: var(--fg2); }
+  .switch a { color: var(--blue); text-decoration: none; font-weight: 500; }
+  /* language: asked first on a first visit, a small selector afterwards */
+  .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .langs .lang { margin: 0; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--fg); font-weight: 400; }
+  .langs .lang:hover, .langs .lang:focus { border-color: var(--blue); outline: 0; }
+  .langs .lang.on { border-color: var(--blue); color: var(--blue); font-weight: 600; }
+  .langsel { margin-top: 16px; text-align: center; }
+  .langsel select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg2); font: inherit; font-size: 13px; }
+  .langsel select option { color: initial; }
+  .sso { display: block; height: 44px; line-height: 42px; margin-top: 4px; border: 1px solid var(--line); border-radius: 22px; text-align: center;
+    color: var(--fg); text-decoration: none; font-weight: 600; }
+  .sso:hover, .sso:focus { border-color: var(--blue); outline: 0; }
+  button.sso { width: 100%; background: transparent; color: var(--fg); line-height: normal; }
+  #codebtn { margin-top: 8px; }
+  #codebtn:focus { border-color: var(--blue); outline: 3px solid var(--blue); outline-offset: 2px; }  /* seen from the sofa */
+  #iv + .sso { margin-top: 16px; }
+  .or { text-align: center; color: var(--fg2); font-size: 13px; margin: 16px 0 -6px; }
+  .guest { text-align: center; margin: 14px 0 0; font-size: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="logo"><svg width="30" height="20" viewBox="0 0 30 20"><rect width="30" height="20" rx="5.5" fill="#ff0033"/><path d="M12 6l8 4-8 4z" fill="#fff"/></svg>TubeHaus</div>
+  <section id="pick" hidden>
+    <h1 id="ltitle"></h1>
+    <div class="langs" id="langs"></div>
+  </section>
+  <section id="main">
+  <h1 id="title"></h1>
+  <p class="sub" id="sub"></p>
+  <form id="f" novalidate>
+    <label for="u" id="lu"></label>
+    <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24" required>
+    <small id="hu"></small>
+    <label for="p" id="lp"></label>
+    <input id="p" name="password" type="password" minlength="8" maxlength="200" required>
+    <small id="hp"></small>
+    <div id="iv" hidden>
+      <label for="i" id="li"></label>
+      <input id="i" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="is hi">
+      <div class="ist" id="is" role="status" aria-live="polite"></div>
+      <small id="hi"></small>
+    </div>
+    <div class="hp" aria-hidden="true"><input id="w" name="website" tabindex="-1" autocomplete="off"></div>
+    <button id="go"></button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+  <div class="switch" id="switch"></div>
+  <div class="langsel"><select id="lang" aria-label="Language"></select></div>
+  </section>
+</main>
+<script type="module">import { $t, $tMsg, LANG, LANGS, FIRST_VISIT, langLabel, ready } from "/y/i18n.js";
+ready.then(() => {
+  var _a;
+  const $ = (id) => document.getElementById(id);
+  const INVITE = "th.invite", INVITE_SSO = "th.invite.sso";
+  let kept = false;
+  const invite = (() => {
+    const v = new URLSearchParams(location.hash.slice(1)).get("invite") || new URLSearchParams(location.search).get("invite") || "";
+    try {
+      if (sessionStorage.getItem(INVITE_SSO)) {
+        const nav = performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+        if (!new URLSearchParams(location.search).get("sso") && !(nav && nav.type === "back_forward")) sessionStorage.removeItem(INVITE);
+        sessionStorage.removeItem(INVITE_SSO);
+      }
+      if (v) sessionStorage.setItem(INVITE, v);
+      const s = sessionStorage.getItem(INVITE) || "";
+      kept = !!s;
+      return s || v;
+    } catch (e) {
+      return v;
+    }
+  })();
+  const urlInvite = (c) => {
+    try {
+      const u = new URL(location.href), h = new URLSearchParams(u.hash.slice(1));
+      u.searchParams.delete("invite");
+      if (c || h.has("invite")) {
+        if (c) h.set("invite", c);
+        else h.delete("invite");
+        u.hash = h.toString();
+      }
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    } catch (e) {
+    }
+  };
+  const dropInvite = () => {
+    if (kept) urlInvite("");
+  };
+  const setLang = (c) => {
+    let s = {};
+    try {
+      s = JSON.parse(localStorage.getItem("yt.settings") || "{}") || {};
+    } catch (e) {
+    }
+    s.lang = c;
+    try {
+      localStorage.setItem("yt.settings", JSON.stringify(s));
+    } catch (e) {
+    }
+    dropInvite();
+    location.reload();
+  };
+  for (const [c, n] of LANGS) $("lang").append(new Option(n, c, false, c === LANG));
+  $("lang").onchange = (e) => setLang(e.target.value);
+  if (FIRST_VISIT) {
+    $("main").hidden = true;
+    $("pick").hidden = false;
+    $("ltitle").textContent = langLabel();
+    for (const [c, n] of LANGS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "lang" + (c === LANG ? " on" : "");
+      b.textContent = n;
+      b.onclick = () => setLang(c);
+      $("langs").append(b);
+    }
+    (_a = $("langs").querySelector(".on")) == null ? void 0 : _a.focus();
+  }
+  const signup = !location.pathname.startsWith("/login");
+  const back = (() => {
+    try {
+      const u = new URL(new URLSearchParams(location.search).get("r") || "/", location.origin);
+      return u.origin === location.origin ? u.pathname + u.search + u.hash : "/";
+    } catch (e) {
+      return "/";
+    }
+  })();
+  const q = "?r=" + encodeURIComponent(back);
+  const approving = /^\/(activate|y\/activate\.html|api\/p\/auth\/app)([/?#]|$)/.test(back);
+  const onTV = (() => {
+    let s = "auto";
+    try {
+      s = (JSON.parse(localStorage.getItem("yt.settings") || "{}") || {}).tv || "auto";
+    } catch (e) {
+    }
+    if (s === "on" || s === "off") return s === "on";
+    const UA = navigator.userAgent;
+    if (/TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(UA)) return true;
+    return /Android/i.test(UA) && !/Mobile/i.test(UA) && matchMedia("(pointer: none)").matches && screen.width >= 960;
+  })();
+  let codeBtn = null;
+  const openCode = () => {
+    $("main").hidden = true;
+    import("/y/codesignin.js").then((m) => m.codeView(document.querySelector(".card"), {
+      back,
+      tv: onTV,
+      onClose: () => {
+        $("main").hidden = false;
+        codeBtn.focus();
+      }
+    })).catch(() => {
+      $("main").hidden = false;
+      $("err").textContent = $t("코드를 받지 못했어요. 다시 해 보세요");
+    });
+  };
+  $("title").textContent = signup ? $t("계정 만들기") : $t("로그인");
+  $("sub").textContent = $t("이 서버를 쓰려면 계정이 필요해요. 이메일 같은 개인정보는 받지 않아요.");
+  $("lu").textContent = $t("사용자 이름");
+  $("lp").textContent = $t("비밀번호");
+  $("hu").textContent = signup ? $t("영문 소문자, 숫자, _ 로 3~24자") : "";
+  $("hp").textContent = signup ? $t("8자 이상") : "";
+  $("p").autocomplete = signup ? "new-password" : "current-password";
+  $("go").textContent = signup ? $t("계정 만들기") : $t("로그인");
+  $("li").textContent = $t("초대 코드");
+  $("hi").textContent = $t("이 서버는 초대받은 사람만 가입할 수 있어요");
+  $("i").value = invite;
+  const other = document.createElement("a");
+  const otherTo = (c) => (signup ? "/login" : "/signup") + q + (c && !kept ? "#invite=" + encodeURIComponent(c) : "");
+  other.href = otherTo(invite);
+  $("i").addEventListener("input", () => {
+    const c = $("i").value.trim();
+    try {
+      if (c) sessionStorage.setItem(INVITE, c);
+      else sessionStorage.removeItem(INVITE);
+      kept = true;
+      dropInvite();
+    } catch (e) {
+      kept = false;
+      urlInvite(c);
+    }
+    other.href = otherTo(c);
+  });
+  other.textContent = signup ? $t("로그인") : $t("계정 만들기");
+  $("switch").append(signup ? $t("이미 계정이 있나요?") : $t("계정이 없나요?"), " ", other);
+  let gate = false, blocked = false, seq = 0, timer = 0;
+  const CODE_LEN = 16;
+  const known = /* @__PURE__ */ new Map();
+  const norm = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const say = (text, cls) => {
+    $("is").textContent = text || "";
+    $("is").className = "ist" + (cls ? " " + cls : "");
+  };
+  const block = (on) => {
+    blocked = !!on;
+    if (signup) $("go").setAttribute("aria-disabled", blocked);
+  };
+  const show = ([cls, text]) => {
+    say(text, cls);
+    block(cls === "bad");
+  };
+  const NEED = signup ? ["bad", $t("이 서버에서 계정을 만들려면 초대가 필요해요")] : ["", ""];
+  const STATES = {
+    ok: ["ok", $t("이 초대로 가입할 수 있어요")],
+    used: ["bad", $t("이 초대는 다 쓰였어요. 초대한 사람에게 새 초대를 부탁하세요")],
+    expired: ["bad", $t("이 초대는 기한이 지났어요. 초대한 사람에게 새 초대를 부탁하세요")],
+    unknown: ["bad", $t("이 초대 코드는 없어요. 철자를 확인하거나 새 초대를 부탁하세요")]
+  };
+  const ungate = () => {
+    clearTimeout(timer);
+    timer = 0;
+    seq++;
+    gate = false;
+    $("iv").hidden = true;
+    show(["", ""]);
+  };
+  const checkInvite = async (first) => {
+    clearTimeout(timer);
+    timer = 0;
+    if (!gate) return;
+    const code = norm($("i").value);
+    if (!code && first !== true) return show(NEED);
+    if (known.has(code)) return show(known.get(code));
+    if (code && code.length < CODE_LEN) return show(STATES.unknown);
+    const n = ++seq;
+    block(true);
+    let st = null;
+    try {
+      const r = await fetch("/api/p/auth/invite", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite: code }) });
+      if (r.ok) st = (await r.json()).state;
+    } catch (e) {
+    }
+    if (n !== seq) return;
+    if (st === "off") return ungate();
+    const ans = !code ? NEED : STATES[st] || ["", ""];
+    if (st) known.set(code, ans);
+    if (norm($("i").value) === code) show(ans);
+  };
+  $("i").addEventListener("input", () => {
+    if (!gate) return;
+    clearTimeout(timer);
+    const code = norm($("i").value);
+    if (!code || known.has(code)) return checkInvite();
+    say("");
+    block(true);
+    timer = setTimeout(checkInvite, 400);
+  });
+  $("i").addEventListener("blur", () => checkInvite());
+  let asking = null;
+  const stillNeeded = () => {
+    if (!gate || asking) return;
+    asking = fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
+      if (gate && d.invite_only === false) ungate();
+    }).catch(() => {
+    }).finally(() => {
+      asking = null;
+    });
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) stillNeeded();
+  });
+  window.addEventListener("focus", stillNeeded);
+  const INVITE_REFUSED = ["You need an invite to make an account here", "That invite doesn't work. It may have expired or been used up"];
+  let sending = false;
+  $("f").onsubmit = async (e) => {
+    e.preventDefault();
+    if (sending) return;
+    if (blocked) {
+      if (timer) checkInvite();
+      return stillNeeded();
+    }
+    sending = true;
+    $("go").disabled = true;
+    $("err").textContent = "";
+    let refused = false;
+    try {
+      const r = await fetch(signup ? "/api/p/auth/signup" : "/api/p/auth/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: $("u").value, password: $("p").value, website: $("w").value, ...signup ? { invite: $("i").value } : {} })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        refused = signup && r.status === 403 && INVITE_REFUSED.includes(d.error);
+        throw new Error($tMsg(d.error || String(r.status)));
+      }
+      dropInvite();
+      try {
+        sessionStorage.removeItem(INVITE);
+      } catch (e2) {
+      }
+      location.replace(new URL(back, location.origin).href);
+    } catch (ex) {
+      $("err").textContent = ex.message;
+      sending = false;
+      $("go").disabled = false;
+      if (refused && !gate) {
+        gate = true;
+        $("iv").hidden = false;
+      }
+      if (gate && signup) {
+        known.clear();
+        checkInvite();
+      }
+    }
+  };
+  const sso = new URLSearchParams(location.search).get("sso");
+  if (sso === "fail") $("err").textContent = $t("SSO 로그인이 되지 않았어요. 다시 해 보세요");
+  if (sso === "invite") $("err").textContent = $t("SSO로 새 계정을 만들려면 초대가 필요해요");
+  if (!approving) fetch("/y/guest-mode", { method: "HEAD", cache: "no-store" }).then((r) => {
+    if (!r.ok || document.getElementById("guestbtn")) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "sso";
+    b.id = "guestbtn";
+    b.textContent = $t("계정 없이 둘러보기");
+    b.onclick = () => {
+      document.cookie = "th_guest=1; Path=/; Max-Age=31536000; Secure; SameSite=Lax";
+      location.replace(new URL(back, location.origin).href);
+    };
+    const or = document.createElement("div");
+    or.className = "or";
+    or.textContent = $t("또는");
+    $("sub").textContent = $t("계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.");
+    $("f").before(b, or);
+  }).catch(() => {
+  });
+  fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
+    if (d.guests && !approving) {
+      $("sub").textContent = $t("계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.");
+      const g = document.createElement("p");
+      g.className = "guest";
+      const a2 = document.createElement("a");
+      a2.href = back;
+      a2.textContent = $t("계정 없이 둘러보기");
+      g.append(a2);
+      $("switch").after(g);
+    }
+    $("iv").hidden = !(d.invite_only && (signup || d.passwords === false));
+    if (!$("iv").hidden) {
+      gate = true;
+      checkInvite(true);
+    }
+    if (d.code_sign_in && d.settings !== "setup" && !approving) {
+      codeBtn = document.createElement("button");
+      codeBtn.type = "button";
+      codeBtn.className = "sso";
+      codeBtn.id = "codebtn";
+      codeBtn.textContent = $t("코드로 로그인");
+      codeBtn.onclick = openCode;
+      $("switch").before(codeBtn);
+      if (!FIRST_VISIT && (onTV || new URLSearchParams(location.search).get("code") === "1")) openCode();
+    }
+    if (!d.sso) return;
+    const a = document.createElement("a");
+    a.className = "sso";
+    const ssoHref = () => {
+      const c = $("i").value.trim();
+      return "/api/p/auth/oidc" + q + (c ? "&invite=" + encodeURIComponent(c) : "");
+    };
+    a.href = ssoHref();
+    $("i").addEventListener("input", () => {
+      a.href = ssoHref();
+    });
+    a.onclick = () => {
+      a.href = ssoHref();
+      try {
+        const c = $("i").value.trim();
+        if (c) sessionStorage.setItem(INVITE, c);
+        else sessionStorage.removeItem(INVITE);
+        sessionStorage.setItem(INVITE_SSO, "1");
+        kept = kept || !!c;
+      } catch (e) {
+      }
+      dropInvite();
+    };
+    a.textContent = $t("{0}(으)로 계속하기", d.sso);
+    if (d.passwords === false) {
+      $("title").textContent = $t("로그인");
+      $("sub").textContent = $t("이 서버를 쓰려면 로그인해야 해요");
+      $("f").hidden = $("switch").hidden = true;
+      $("f").before(a);
+      a.before($("iv"));
+      a.after($("err"));
+      if (codeBtn) a.after(codeBtn);
+      if (!FIRST_VISIT) a.focus();
+    } else {
+      const or = document.createElement("div");
+      or.className = "or";
+      or.textContent = $t("또는");
+      $("f").before(a, or);
+    }
+  }).catch(() => {
+  });
+  if (!FIRST_VISIT) $("u").focus();
+});</script>
+</body>
+</html>

@@ -12,6 +12,12 @@ RUN mkdir -p /out && if [ "$WITH_WHISPER" = "1" ]; then \
       cmake -S /src -B /src/build -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF && \
       cmake --build /src/build -j"$(nproc)" --config Release --target whisper-cli && \
       cp /src/build/bin/whisper-cli /out/ && \
+      if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+        cmake -S /src -B /src/build-base -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF \
+          -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF && \
+        cmake --build /src/build-base -j"$(nproc)" --config Release --target whisper-cli && \
+        cp /src/build-base/bin/whisper-cli /out/whisper-cli-base; \
+      fi && \
       curl -fL -o /out/ggml-base-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin; \
     fi
 

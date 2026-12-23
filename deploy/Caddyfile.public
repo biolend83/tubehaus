@@ -2,7 +2,9 @@
 #   visitor -> :443 (this file, first block) -> anubis:8923 -> :8080 (second block) -> TubeHaus
 # Used with deploy/docker-compose.public.yml; the address comes from TUBEHAUS_SITE in .env.
 {
-	admin off
+	# inside the container only: a changed Caddyfile goes live with `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`,
+	# and the videos being watched keep playing (a restart cuts them)
+	admin localhost:2019
 	servers :8080 {
 		# Anubis and the first block are our own; keep the visitor's address they pass along
 		trusted_proxies static private_ranges
@@ -90,8 +92,8 @@
 		respond 404
 	}
 
-	# sign-up / sign-in pages and their API stay open; everything else needs an account
-	@member not path /signup /login /y/* /api/p/auth/* /api/p/health /robots.txt
+	# sign-up / sign-in pages and their API stay open (and the usage page's numbers, which ask for the admin key); everything else needs an account
+	@member not path /signup /login /y/* /api/p/auth/* /api/p/health /api/p/admin/stats /robots.txt
 	forward_auth @member tubehaus:3010 {
 		uri /api/p/auth/check
 		@unauth status 401
@@ -102,22 +104,39 @@
 		}
 	}
 
+	# older TV browsers (Chromium before 85: LG webOS 5/6, #578) get the pages and scripts written for them (web/old/)
+	@oldfile {
+		header_regexp oldua User-Agent "Chrome/([1-7]?[0-9]|8[0-4])\."
+		file {
+			root /srv/web/old
+			try_files {path}
+		}
+	}
 	handle /signup {
 		root * /srv/web
 		header Cache-Control "no-cache"
 		rewrite * /y/auth.html
+		route {
+			root @oldfile /srv/web/old
+		}
 		file_server
 	}
 	handle /login {
 		root * /srv/web
 		header Cache-Control "no-cache"
 		rewrite * /y/auth.html
+		route {
+			root @oldfile /srv/web/old
+		}
 		file_server
 	}
 
 	handle /y/* {
 		root * /srv/web
 		header Cache-Control "no-cache"
+		route {
+			root @oldfile /srv/web/old
+		}
 		file_server
 	}
 
@@ -132,6 +151,9 @@
 		root * /srv/web
 		header Cache-Control "no-cache"
 		rewrite * /index.html
+		route {
+			root @oldfile /srv/web/old
+		}
 		file_server
 	}
 

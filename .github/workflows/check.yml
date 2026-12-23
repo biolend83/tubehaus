@@ -29,6 +29,9 @@ jobs:
       - name: Translations complete
         run: node scripts/i18n-check.mjs --strict
 
+      - name: Scripts for older TV browsers up to date (web/old, #578)
+        run: npm i --no-save --silent esbuild@0.25.12 && node scripts/legacy-js.mjs --check
+
       - name: Search filter tests
         run: node tests/test_search_filters.mjs
 
@@ -64,6 +67,9 @@ jobs:
 
       - name: Mix seed tests
         run: node tests/test_mix_seed.mjs
+
+      - name: Shorts skip hidden channels
+        run: node tests/test_shorts_blocked.mjs && node tests/test_player_stop.mjs
 
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py

@@ -1,0 +1,151 @@
+// node tests/test_shorts_blocked.mjs
+// Run the Shorts view with a simulated viewport and player. Only observed slides can start.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { setImmediate as tick } from "node:timers/promises";
+
+const source = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8");
+const view = source.slice(source.indexOf("export async function shorts(")).replace("export ", "");
+const hidden = { id: "hidden", authorId: "UC1" };
+const visible = { id: "visible", authorId: "UC2" };
+const noop = () => {};
+
+async function feed({ ids = ["hidden", "visible"], cached = [], next = [], fallback = [], pending, loading, blocked = true, channel = null } = {}) {
+  const known = new Map(), slides = new Map(), played = [], stopped = [], errors = [];
+  const state = { blockedCh: blocked ? { UC1: "Hidden channel" } : {} };
+  const remember = (items) => { for (const v of items) known.set(v.id, v); return items; };
+  remember(cached);
+  let observe;
+  class Observer {
+    constructor(fn) { observe = fn; }
+    observe(s) { slides.set(s.dataset.id, s); }
+    unobserve(s) { slides.delete(s.dataset.id); }
+  }
+  function el(html = "") {
+    const children = new Map();
+    return {
+      dataset: { id: html.match(/data-id="([^"]+)"/)?.[1] },
+      style: { setProperty: noop }, classList: { add: noop, remove: noop, toggle: noop },
+      append: noop, prepend: noop, remove: noop, addEventListener: noop,
+      querySelector(key) {
+        if (!children.has(key)) children.set(key, el());
+        return children.get(key);
+      },
+    };
+  }
+  const player = {
+    root: el(), video: el(), on: {},
+    load: async (v) => {
+      if (loading && v.id === visible.id) await loading.promise;
+      player.info = { videoId: v.id };
+      played.push(v.id);
+    },
+    stop: () => { stopped.push(player.info?.videoId); player.info = null; },
+    audioOpts: () => [], preloadShort: noop, showErr: (message) => errors.push(message) };
+  player.video.pause = () => stopped.push("pause:" + player.info.videoId);
+  const shorts = runInNewContext(view + "\nshorts", {
+    state, known, remember, player, el, W: {}, pageCleanup: [], incognito: { on: true },
+    $: (selector) => selector === "#popup.show" ? null : el(), esc: String, icon: noop, thumb: noop, $t: String, REGION: "US",
+    sessionStorage: { getItem: (k) => (k === "yt.shortsCh" ? channel : JSON.stringify(ids)) },
+    history: { replaceState: noop }, IntersectionObserver: Observer, addEventListener: noop,
+    lib: async () => ({ items: next }), api: typeof fallback === "function" ? fallback : async () => fallback, norm: remember, normVideo: (v) => v,
+    videoInfoFast: async (id) => id === visible.id && pending ? pending.promise : { id, partial: true },
+    videoInfo: async (id) => { await tick(); return id === hidden.id ? hidden : pending ? pending.promise : visible; },
+    prefetch: noop, flushRecSig: noop, stopPlayer: () => player.stop(), hasPos: () => true,
+    pickThumb: noop, avatar: noop, subBtn: noop, inList: noop,
+    videoMenu: (_, v, ctx) => { state.blockedCh[v.authorId] = "Blocked"; ctx.onBlock(v.authorId); },
+  });
+  await shorts(el(), [null, hidden.id], () => true);
+  await tick();
+  const enter = async (id) => {
+    observe([{ target: slides.get(id), isIntersecting: true, intersectionRatio: 1 }]);
+    await tick();
+    await tick();
+  };
+  return { slides, played, enter, stopped, errors, known };
+}
+
+// The saved queue has IDs only. The fast response lacks a channel ID.
+const queue = await feed();
+await queue.enter(hidden.id);
+assert.deepEqual(queue.played, []);
+assert(!queue.slides.has(hidden.id));
+await queue.enter(visible.id);
+assert.deepEqual(queue.played, [visible.id]);
+
+// Known channels, newly recommended items and the search fallback.
+const another = { ...hidden, id: "another" };
+for (const options of [{ cached: [hidden] }, { next: [another] }, { fallback: [another] }]) {
+  const { slides } = await feed(options);
+  assert(!slides.has(options.cached ? hidden.id : another.id));
+}
+
+// Filtering a page down to a single slide must not send us back to page one.
+const pages = [];
+const paged = await feed({ ids: ["hidden"], cached: [hidden], fallback: (url) => {
+  const page = Number(new URL(url, "https://example.org").searchParams.get("page"));
+  pages.push(page);
+  return page === 1 ? [another, visible] : [another, visible, { ...visible, id: "later" }];
+} });
+await paged.enter(visible.id);
+assert.deepEqual(pages, [1, 2]);
+assert.deepEqual([...paged.slides.keys()], [visible.id, "later"]);
+
+// A page without any usable slides cannot trigger a scroll to request the next one.
+const filtered = await feed({ ids: ["hidden"], cached: [hidden], fallback: (url) =>
+  url.endsWith("page=1") ? [another] : [visible] });
+assert.deepEqual([...filtered.slides.keys()], [visible.id]);
+
+const open = await feed({ blocked: false, next: [another] });
+await open.enter(hidden.id);
+assert.deepEqual(open.played, [hidden.id]);
+open.slides.get(hidden.id).querySelector(".more").onclick({});
+assert.deepEqual([...open.slides.keys()], [visible.id]);
+// A swipe moves the player before the next Short's metadata is available.
+for (const fails of [false, true]) {
+  const pending = Promise.withResolvers();
+  const swipe = await feed({ blocked: false, pending });
+  await swipe.enter(hidden.id);
+  await swipe.enter(visible.id);
+  swipe.slides.get(hidden.id).querySelector(".more").onclick({});
+  assert.deepEqual(swipe.stopped, [hidden.id]);
+  assert(swipe.slides.has(visible.id));
+  if (fails) pending.reject(new Error("offline"));
+  else pending.resolve(visible);
+  await tick();
+  assert.deepEqual(swipe.played, fails ? [hidden.id] : [hidden.id, visible.id]);
+  assert.deepEqual(swipe.errors, fails ? ["offline"] : []);
+}
+
+// A menu opened on the old slide must not block or cancel the replacement load.
+const loading = Promise.withResolvers();
+const switching = await feed({ blocked: false, loading });
+await switching.enter(hidden.id);
+await switching.enter(visible.id);
+switching.slides.get(hidden.id).querySelector(".more").onclick({});
+assert.deepEqual(switching.stopped, ["pause:hidden"]);
+assert.deepEqual([...switching.slides.keys()], [visible.id]);
+loading.resolve();
+await tick();
+assert.deepEqual(switching.played, [hidden.id, visible.id]);
+
+// A successful full response can still have no channel ID.
+for (const [blocked, cached, playable] of [[true, [], false], [true, [visible], true], [false, [], true]]) {
+  const feedWithMissingId = await feed({ blocked, cached, pending: { promise: Promise.resolve({ id: visible.id, authorId: "" }) } });
+  await feedWithMissingId.enter(visible.id);
+  assert.deepEqual(feedWithMissingId.played, playable ? [visible.id] : []);
+  if (cached.length) assert.equal(feedWithMissingId.known.get(visible.id).authorId, visible.authorId);
+}
+
+// Opened on purpose: from the hidden channel's own page, or by a link. What comes after a link is still filtered.
+const own = await feed({ cached: [hidden], channel: "UC1" });
+await own.enter(hidden.id);
+assert.deepEqual(own.played, [hidden.id]);
+own.slides.get(hidden.id).querySelector(".more").onclick({});
+assert(!own.slides.has(hidden.id));
+const link = await feed({ ids: ["visible"], cached: [hidden], next: [another] });
+await link.enter(hidden.id);
+assert.deepEqual(link.played, [hidden.id]);
+assert(!link.slides.has("another"));
+console.log("Shorts hidden channels: ok");

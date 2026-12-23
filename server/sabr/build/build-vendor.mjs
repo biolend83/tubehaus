@@ -1,4 +1,5 @@
 // npm install && node build-vendor.mjs: bundles entry.mjs (jsdom, bgutils-js, googlevideo) into ../vendor.mjs,
+// and entry-sabr.mjs (googlevideo alone, for a helper that gets its tokens from another) into ../vendor-sabr.mjs,
 // with the license of every package in it in ../vendor.LICENSES.txt. Not minified: BotGuard looks at the code it runs in.
 import { build } from "esbuild";
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
@@ -14,6 +15,9 @@ const re = /(\w+)\.resolve\("\.\/xhr-sync-worker\.js"\)/g;
 if (!re.test(js)) throw new Error("jsdom's worker path not found: check the bundle by hand");
 js = js.replace(re, "null");
 fs.writeFileSync(out, js);
+await build({ entryPoints: ["entry-sabr.mjs"], bundle: true, platform: "node", format: "esm", target: "es2022", legalComments: "none",
+  outfile: out.replace(/vendor\.mjs$/, "vendor-sabr.mjs"),
+  banner: { js: "// bundled by server/sabr/build/build-vendor.mjs; licenses in vendor.LICENSES.txt" } });
 // the packages the bundle holds, and their licenses
 const pkgs = new Map();
 for (const f of Object.keys(r.metafile.inputs)) {

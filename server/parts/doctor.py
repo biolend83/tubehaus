@@ -69,7 +69,11 @@ def doctor():
     ff = shutil.which("ffmpeg")
     line(bool(ff), "ffmpeg (HD downloads)", ff or "not found", required=False)
     wok = bool(WHISPER_BIN and WHISPER_MODEL and os.path.exists(WHISPER_BIN) and os.path.exists(WHISPER_MODEL))
-    line(wok, "whisper (live captions)", f"{WHISPER_BIN} + {os.path.basename(WHISPER_MODEL)}" if wok else
+    # a whisper-cli built for AVX2 on a processor without it dies at once on every caption piece (#479)
+    noavx = wok and not WHISPER_BIN.endswith("-base") and cpu_lacks_avx2()
+    line(wok and not noavx, "whisper (live captions)",
+         "this processor has no AVX2; " + WHISPER_BIN + " may not run on it (build whisper.cpp here, or use an image with whisper-cli-base)" if noavx
+         else f"{WHISPER_BIN} + {os.path.basename(WHISPER_MODEL)}" if wok else
          "not configured (HT_WHISPER_BIN / HT_WHISPER_MODEL)", required=False)
 
     # 6. state directory

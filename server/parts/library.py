@@ -1,9 +1,10 @@
 # TubeHaus server, part "library": loaded by tubehaus_server.py into its one namespace, in order
 # ---------- library: subscriptions / history / resume points / playlists ----------
 # Without accounts every device shares this one file (put TubeHaus behind a login). With
-# accounts on a household server (HT_ACCOUNTS=1, not public), everyone who signs in has a library
-# of their own in STATE/users/<name>/: subscriptions, history, playlists, Shorts and the TVs
-# they can cast to. The subscription feed is gathered from YouTube RSS every 15 min.
+# accounts (HT_ACCOUNTS=1), everyone who signs in has a library of their own in STATE/users/<name>/:
+# subscriptions, history, playlists, Shorts and the TVs they can cast to; on a public instance too,
+# where visitors without an account keep theirs in the browser. The subscription feed is gathered
+# from YouTube RSS every 15 min (on a public instance per visitor, feed_for).
 YTLIB = f"{STATE}/ytlib.json"
 yt_lock = threading.Lock()
 yt_feed = {"items": {}, "updated": 0, "running": False}   # cid -> [entries]
@@ -17,14 +18,18 @@ def guest():
 
 
 def _uid():
-    """The account whose library this request uses; None = the one shared library."""
-    return getattr(_req, "user", None) if ACCOUNTS and not PUBLIC_MODE else None
+    """The account whose library this request uses; None = the one shared library (never on a public instance:
+    public_blocked keeps its visitors without an account away from the library calls)."""
+    return getattr(_req, "user", None) if ACCOUNTS else None
 
 
 def own_lib():
     """this request has a library on the server: an account's, or the shared one on a server without accounts.
-    Guests and public visitors keep theirs in the browser (the shared file may be what the first account took over)."""
-    return not PUBLIC_MODE and (not ACCOUNTS or bool(_udir(getattr(_req, "user", None))))
+    Guests and public visitors without an account keep theirs in the browser (the shared file may be what the first
+    account took over); a public instance's accounts have theirs here."""
+    if PUBLIC_MODE:
+        return ACCOUNTS and bool(_udir(getattr(_req, "user", None)))
+    return not ACCOUNTS or bool(_udir(getattr(_req, "user", None)))
 
 
 def _udir(u):
@@ -59,7 +64,7 @@ def _lib_owners():
 
 def _yt_load(u=_ME):
     d = jload(_ytlib_file(u), {})
-    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", []), ("blocked", {})):
+    for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", []), ("blocked", {}), ("hidden", [])):
         d.setdefault(k, v)
     return d
 
@@ -184,23 +189,61 @@ def music_state_post(d, b):
     return True
 
 
+HIDDEN_MAX = 5000      # videos marked "Not interested" a library keeps; past it the oldest go (#622)
+HIDE_ID = re.compile(r"[A-Za-z0-9_-]{11}")      # a YouTube video id, ASCII only
+
+
+def _hide(have, ids, on=True):
+    """The hidden videos, oldest first, with [ids] added at the end (those there already stay where they are) or taken out"""
+    have = [x for x in have if isinstance(x, str)] if isinstance(have, list) else []
+    if not on:
+        drop = set(ids)
+        return [x for x in have if x not in drop]
+    return list(dict.fromkeys(have + ids))[-HIDDEN_MAX:]
+
+
+def _hidden_ids(v):
+    """The video ids of a hidden list from outside (a backup, a public visitor's browser), anything else left out"""
+    return [x for x in v if isinstance(x, str) and HIDE_ID.fullmatch(x)] if isinstance(v, list) else []
+
+
 def ytlib_get():
     with yt_lock:
         d = _yt_load()
     out = {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
            "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}, "groups": d["groups"],
-           "blocked": d["blocked"]}
+           "blocked": d["blocked"], "hidden": d["hidden"]}
     if own_lib():          # the recommendation switches of this library (shorts_rec)
         with sh_lock:
             s = _sh_load()
         out["rec"] = {"learn": bool(s["learn"]), "home": bool(s["home"])}
+    if shared_on():
+        with yt_lock:
+            shared_lib(out)
     return out
 
 
 def ytlib_post(path, b):
     now = int(time.time())
+    people = shared_post(path, b)
+    if people:
+        return people
     with yt_lock:
-        d = _yt_load()
+        # a playlist someone shared with this account (#668): the change is made in its owner's library
+        owner, by = _ME, None
+        what = "list" if path.endswith("/yt/list") else "id" if path.endswith(("/yt/pl/move", "/yt/pl/rename", "/yt/pl/del")) else ""
+        if what and shared_on():
+            pid = str(b.get(what) or "")
+            if SHARED_ID.fullmatch(pid):
+                own, hp, _ = _shared_find(pid, _req.user)
+                if not own:
+                    return 404, {"error": "Playlist not found"}
+                if path.endswith(("/yt/pl/rename", "/yt/pl/del")):
+                    return 403, {"error": "Only the playlist's owner can do that"}
+                owner, by, b = own, _req.user, dict(b, **{what: hp})
+            elif _shared_find(pid, _req.user)[2]:
+                by = _req.user
+        d = _yt_load(owner)
         res = {"ok": True}
         if path.endswith("/yt/mstate"):
             if not music_state_post(d, b):
@@ -233,7 +276,7 @@ def ytlib_post(path, b):
                 d["subs"].pop(cid, None)
                 # the feed is shared: what is known of the channel goes only with its last subscriber
                 mine = _ytlib_file()
-                if not any(cid in _yt_load(u)["subs"] for u in _lib_owners() if _ytlib_file(u) != mine):
+                if not PUBLIC_MODE and not any(cid in _yt_load(u)["subs"] for u in _lib_owners() if _ytlib_file(u) != mine):
                     yt_feed["items"].pop(cid, None)
                     live_forget(cid)
         elif path.endswith("/yt/groups"):         # the whole set of subscription groups, as the page has it now
@@ -264,6 +307,8 @@ def ytlib_post(path, b):
                 pl = d["playlists"][lst]
                 pl["items"] = [x for x in pl["items"] if x["id"] != meta["id"]]
                 if on:
+                    if by:
+                        meta["by"] = by           # who added it, in a shared playlist
                     pl["items"].append(meta)
                 pl["updated"] = now
                 res["playlist"] = _pl_summary(pl)
@@ -284,6 +329,8 @@ def ytlib_post(path, b):
             res.update(id=pid, playlist=_pl_summary(d["playlists"][pid]))
         elif path.endswith("/yt/pl/del"):
             d["playlists"].pop(str(b.get("id")), None)
+            if by:
+                _shared_put(f"{by}/{b.get('id')}", None)
         elif path.endswith("/yt/pl/move"):          # the apps reorder a playlist one video at a time
             # Watch later is put in order the same way
             pl = {"items": d["wl"]} if b.get("id") == "wl" else d["playlists"].get(str(b.get("id")))
@@ -322,6 +369,16 @@ def ytlib_post(path, b):
             else:
                 d["blocked"].pop(cid, None)
             res["blocked"] = d["blocked"]
+        elif path.endswith("/yt/hide"):             # videos marked "Not interested", hidden on every device (#622)
+            if "ids" in b:
+                ids = b["ids"] if isinstance(b["ids"], list) else []
+                ids = [x for x in ids[:HIDDEN_MAX] if isinstance(x, str) and HIDE_ID.fullmatch(x)]
+            else:
+                ids = [str(b.get("id") or "")]
+                if not HIDE_ID.fullmatch(ids[0]):
+                    return 400, {"error": "bad video"}
+            d["hidden"] = _hide(d["hidden"], ids, b.get("on", True))
+            res["hidden"] = len(d["hidden"])      # only the count: the list can be 5,000 long
         elif path.endswith("/yt/pos/del"):          # resume points only (Home's "Resume playback"): the history stays
             if b.get("all"):
                 d["pos"] = {}
@@ -362,13 +419,17 @@ def ytlib_post(path, b):
                 res.update(watched=False, pos=None)
         else:
             return 404, {"error": "not found"}
-        jsave(_ytlib_file(), d)
+        jsave(_ytlib_file(owner), d)
     return 200, res
 
 
 def ytlib_query(path, qs):
     with yt_lock:
         d = _yt_load()
+        if path.endswith("/yt/pl") and shared_on():
+            pl = shared_get(qs.get("id", ""))
+            if pl:
+                return pl
     if path.endswith("/yt/mstate"):
         m = d.get("music") or {}
         return {k: m.get(k, []) for k in MUSIC_LISTS}

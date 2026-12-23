@@ -10,7 +10,20 @@ YouTube as you know it, without Google looking over your shoulder.
 
 No Google account. No ads. No tracking. Your subscriptions, history, playlists, and people stay on your device or on a server you control.
 
-**[⬇ Get the app](#get-the-app)** · **[🖥️ Run the server](#run-the-server)** · **[📖 Documentation](#documentation)** · **[❓ FAQ](#faq)** · **[💬 Discord](https://discord.gg/GX88xUZMgm)** · **English** · [한국어](README.ko.md) · [Tiếng Việt](README.vi.md)
+<div align="center">
+
+# 👉 [tube.haus](https://tube.haus) 👈
+
+### Try it right now in your browser: nothing to install, no server of your own
+
+**[▶ Open tube.haus](https://tube.haus)** &nbsp;·&nbsp; free &nbsp;·&nbsp; up to 4K &nbsp;·&nbsp; no ads &nbsp;·&nbsp; sign up, or just go in as a guest
+
+Your account keeps your subscriptions, history and playlists on tube.haus.
+
+</div>
+
+
+**[⬇ Get the app](#get-the-app)** · **[🖥️ Run the server](#run-the-server)** · **[📖 Documentation](#documentation)** · **[❓ FAQ](#faq)** · **[💬 Discord](https://discord.gg/GX88xUZMgm)** · **English** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Tiếng Việt](README.vi.md)
 
 [![GitHub stars](https://img.shields.io/github/stars/biolend83/tubehaus?style=flat-square)](https://github.com/biolend83/tubehaus/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/biolend83/tubehaus?style=flat-square)](https://github.com/biolend83/tubehaus/forks)
@@ -73,7 +86,7 @@ App and server release separately, so the app version may not match the server v
 | iPhone / iPad | [.ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-3.0.1-ipad.ipa) | iOS 16+, beta, sideload with Sideloadly or BeamIPA and your Apple ID; free Apple ID re-signs every 7 days |
 | Apple TV | [Apple TV beta .ipa](https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-AppleTV-beta.ipa) | Beta sideload |
 
-All files, Windows portable, and ARM builds: [latest app release](https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.0).
+All files, Windows portable, and ARM builds: on the [releases page](https://github.com/biolend83/tubehaus/releases), in the newest release whose tag starts with `app-v` (tags starting with `v` are the server).
 
 First run: open the app, pick your interests or import Google Takeout, then play one normal video. If playback fails, check **Settings > Playback method** is set to **Auto** before changing anything else.
 

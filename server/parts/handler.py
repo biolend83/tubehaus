@@ -372,7 +372,7 @@ class H(BaseHTTPRequestHandler):
             linked = bool(who and OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
             return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS, "sso_linked": linked,
                                    "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY, "invite_only": INVITE_ONLY,
-                                   "code_sign_in": ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
+                                   "code_sign_in": ACCOUNTS, "library_on_server": PUBLIC_MODE and ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
         if ACCOUNTS and p.endswith("/api/p/auth/signins"):     # the account's own recent sign-ins (Settings)
             who = _req.user
             if not who:
@@ -403,7 +403,9 @@ class H(BaseHTTPRequestHandler):
         if public_blocked("GET", p) and not (p == "/latest_version" and not self.qs().get("title")):
             return self.send(403, {"error": "Not available on public instances"})
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
-            return self.send(200, feed_for(self.qs().get("ch", "").split(",")))
+            # an account on a public instance: its own subscriptions, fetched as a visitor's are
+            chs = list(_yt_load()["subs"]) if own_lib() else self.qs().get("ch", "").split(",")
+            return self.send(200, feed_for(chs))
         if p.endswith("/yt/party/wait"):
             return self.send(*party_wait(self.qs()))
         if "/yt/cast/" in p:
@@ -416,6 +418,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400 if d.get("error") else 200, d)
         if p.endswith("/yt/saved"):
             return self.send(200, saved_list())
+        if p.endswith("/yt/saved/avatar"):
+            pic = saved_pic(self.qs().get("id", ""), "ch.jpg")
+            return self.picture(200 if pic else 404, "image/jpeg", pic or b"")
         if p.endswith("/yt/saved/file"):
             got = saved_file(self.qs().get("id", ""))
             if not got:
@@ -644,6 +649,11 @@ class H(BaseHTTPRequestHandler):
                 if code != 200:
                     return self.send(code, d)
             return self.send_cookie(200, {"ok": True}, "", 0)
+        if ACCOUNTS and p.endswith("/api/p/auth/delete"):
+            code, d = auth_delete(body, _req.user, self.client_ip())
+            if code != 200:
+                return self.send(code, d)
+            return self.send_cookie(200, d, "", 0)
         if ACCOUNTS and p.endswith("/api/p/auth/password"):
             code, d = auth_password(body, _req.user, self.client_ip())
             if code != 200:
@@ -675,7 +685,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "Not available on public instances"})
         if p.endswith("/yt/export"):
             name, ctype, data = ytlib_export(str(body.get("format", "")), (body.get("lib") if isinstance(body.get("lib"), dict) else {})
-                                             if PUBLIC_MODE or guest() or isinstance(body.get("lib"), dict) else None)
+                                             if not own_lib() or isinstance(body.get("lib"), dict) else None)
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Disposition", f'attachment; filename="{name}"')
@@ -913,6 +923,13 @@ class H(BaseHTTPRequestHandler):
     def image(self):
         # /vi/<id>/<name>.jpg, /ggpht/..., /sb/i/...: pictures from YouTube's servers, so the viewer's browser talks only to this one
         code, ctype, body = eng_img(self.path)
+        m = re.match(r"/(?:vi|vi_webp)/([\w-]{11})/", self.path) if code != 200 else None
+        own = saved_pic(m.group(1)) if m else None         # a video kept on this server that YouTube deleted (#555)
+        if own:
+            code, ctype, body = 200, "image/jpeg", own
+        self.picture(code, ctype, body)
+
+    def picture(self, code, ctype, body):
         ctype = _IMG_TYPES.get((ctype or "").split(";")[0].strip().lower(), "application/octet-stream")   # a known picture type, never YouTube's header text
         self.send_response(code)
         self.send_header("Content-Type", ctype)

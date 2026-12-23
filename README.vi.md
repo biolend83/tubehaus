@@ -29,6 +29,14 @@ TubeHaus is free for everyone, with nothing locked. Supporters keep it going, an
 
 Trên TV, điện thoại, PC và iPad. Chạy nó trên máy chủ của riêng bạn, hoặc chỉ cần cài ứng dụng.
 
+# 👉 [tube.haus](https://tube.haus) 👈
+
+### Dùng thử ngay trên trình duyệt: không cần cài, không cần máy chủ riêng
+
+**[▶ Mở tube.haus](https://tube.haus)** &nbsp;·&nbsp; miễn phí &nbsp;·&nbsp; tới 4K &nbsp;·&nbsp; không quảng cáo &nbsp;·&nbsp; đăng ký, hoặc vào luôn với tư cách khách
+
+Tài khoản giữ kênh đăng ký, lịch sử và danh sách phát của bạn trên tube.haus.
+
 [![Release](https://img.shields.io/github/v/release/biolend83/tubehaus)](https://github.com/biolend83/tubehaus/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Check](https://github.com/biolend83/tubehaus/actions/workflows/check.yml/badge.svg)](https://github.com/biolend83/tubehaus/actions/workflows/check.yml)
@@ -37,7 +45,7 @@ Trên TV, điện thoại, PC và iPad. Chạy nó trên máy chủ của riêng
 [![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/GX88xUZMgm)
 [![Ko-fi](https://img.shields.io/badge/ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tubehaus_official)
 
-**[⬇ Tải ứng dụng](#tải-ứng-dụng)** &nbsp;·&nbsp; **[🖥️ Chạy máy chủ](#bắt-đầu-nhanh-docker)** &nbsp;·&nbsp; **[📖 Cách hoạt động](#cách-hoạt-động)** &nbsp;·&nbsp; **[❓ Câu hỏi thường gặp](#câu-hỏi-thường-gặp)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; [English](README.md) · [한국어](README.ko.md) · **Tiếng Việt**
+**[⬇ Tải ứng dụng](#tải-ứng-dụng)** &nbsp;·&nbsp; **[🖥️ Chạy máy chủ](#bắt-đầu-nhanh-docker)** &nbsp;·&nbsp; **[📖 Cách hoạt động](#cách-hoạt-động)** &nbsp;·&nbsp; **[❓ Câu hỏi thường gặp](#câu-hỏi-thường-gặp)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; [English](README.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Tiếng Việt**
 
 <img src="docs/devices.jpg" alt="TubeHaus trên Android TV, iPad và điện thoại Android" width="860">
 

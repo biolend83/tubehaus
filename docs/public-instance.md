@@ -60,6 +60,32 @@ TUBEHAUS_EGRESS_SOFT_GB=7500               # past this in a month, its own viewe
 TUBEHAUS_EGRESS_HARD_GB=8000               # past this, it streams nothing itself
 ```
 
+Workers can also run on the main server's own box, for more WARP addresses there: name them in `TUBEHAUS_LOCAL_WORKERS` (e.g. `kr` for kr1 ... kr4) so they count as the main server for its monthly traffic, set `TUBEHAUS_WORKER_MAX_HEIGHT` on them for its quality limit, and route its region to them (`as=kr*,self`).
+
+To keep the sign-up page but let people in without an account too, change the sign-up wall in your Caddyfile so a browser with the `th_guest` cookie passes, and answer `/y/guest-mode`: the sign-up page then shows a "Continue without an account" button that sets the cookie (their library stays in their browser, as it does for everyone on a public instance).
+
+```
+	@member {
+		not path /signup /login /y/* /api/p/auth/* /api/p/health /api/p/admin/stats /robots.txt
+		not header Cookie *th_guest=1*
+	}
+	handle /y/guest-mode {
+		respond 204
+	}
+```
+
+A worker box with a monthly allowance of its own sets `TUBEHAUS_EGRESS_TX` and `TUBEHAUS_EGRESS_HARD_GB` in its .env: past that, its workers say so and the main server sends nobody there until the next month.
+
+To add or take away workers without restarting the main server, keep the list in a file instead: mount a folder into the `tubehaus` service, set `TUBEHAUS_WORKERS_FILE` to the file's path inside it (the same list, commas or one per line, `#` for notes), and edit the file; it is read again within 30 seconds. On a worker box, `/w5`, `/w6` ... reach the containers `w5`, `w6` ... with no change to its Caddyfile.
+
+**Many workers on one box.** Most of a worker's memory goes into making YouTube's tokens. Those can be shared: `python3 deploy/more-workers.py 30 > deploy/workers.yml` writes a compose file for 30 workers in which `w1` and `w2` make the tokens (about 600 MB each) and the other 28 borrow them (about 100 to 150 MB each). Start them a few at a time, with `-f deploy/workers.yml --profile more` added to the command, then add them to the main server's list. Past some 25, raise Linux's limit first, or WARP restarts itself over and over at full CPU: `sudo sysctl fs.inotify.max_user_instances=2048` (and in `/etc/sysctl.d/`). On a setup of your own: `HT_SABR_SHARE=3034` on the server that makes them, `HT_SABR_MINTER=http://<that server>:3034` on the others (several, by commas). Keep that port inside your own network; it has no password.
+
+The same file can hold the routes, in a line of its own: `routes na=ca*,de*;eu=de*,ca*;as=kr*,de*,self`.
+
+When a box's processor is 70% busy, new viewers go to the next group on their route until it has room again (`HT_WORKER_BUSY`, `0` turns it off). So put a big, distant box after a small, near one.
+
+With servers in more than one place, viewers can also pick one themselves: Settings > Playback > Video server (automatic, Asia, Europe, Americas; only the regions whose route starts at a different server are offered).
+
 A worker that stops answering is skipped until it does again. A worker answers only stream requests and the main server's (by its key); everything else gets 404. Live streams stay on the main server.
 
 **Public instances**

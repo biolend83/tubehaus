@@ -4,7 +4,7 @@
 # or 1-2-3-4.sslip.io), a short name (TUBEHAUS_WORKER_ID=ca: the workers are ca1 ... ca4), the main server's address
 # (TUBEHAUS_URL) and the key the servers share (TUBEHAUS_WORKER_KEY). From the repo root:
 #   docker compose --env-file .env -f deploy/docker-compose.worker.yml up -d
-# Fewer workers (a small box): name them, e.g. `up -d caddy w1 w2`.
+# Fewer workers (a small box): name them, e.g. `up -d caddy w1 w2`. More (w5 ... w8): `up -d w5`.
 # On the main server: TUBEHAUS_WORKERS=ca1=https://<this address>/w1,ca2=https://<this address>/w2,... (docs/public-instance.md)
 name: tubehaus-worker
 
@@ -25,7 +25,10 @@ x-worker: &worker
   cap_add: [NET_ADMIN]       # WARP sets up its own routing, inside this container only
   init: true
   networks: [pub]
-  mem_limit: 900m
+  volumes:
+    - egress:/egress
+    - ${TUBEHAUS_EGRESS_TX:-/dev/null}:/host/tx_bytes:ro
+  mem_limit: ${TUBEHAUS_WORKER_MEM:-900m}   # more on a box with room (the old music server: 1200m)
   pids_limit: 512
 
 x-env: &env
@@ -37,6 +40,11 @@ x-env: &env
   HT_VID_PREFETCH: "0"
   HT_MAX_CONNECTIONS: "256"
   HT_WHISPER_BIN: ""
+  HT_SELF_MAX_HEIGHT: ${TUBEHAUS_WORKER_MAX_HEIGHT:-}  # the highest quality these workers stream (empty: no limit)
+  # this box's monthly traffic out (TUBEHAUS_EGRESS_TX=/sys/class/net/<nic>/statistics/tx_bytes): past
+  # TUBEHAUS_EGRESS_HARD_GB the main server sends nobody here until the next month
+  HT_EGRESS_TX: ${TUBEHAUS_EGRESS_TX:+/host/tx_bytes}
+  HT_EGRESS_HARD_GB: ${TUBEHAUS_EGRESS_HARD_GB:-}
 
 services:
   caddy:
@@ -64,29 +72,67 @@ services:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}1
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w1
+      HT_EGRESS_FILE: /egress/w1.json
   w2:
     <<: *worker
     environment:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}2
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w2
+      HT_EGRESS_FILE: /egress/w2.json
   w3:
     <<: *worker
     environment:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}3
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w3
+      HT_EGRESS_FILE: /egress/w3.json
   w4:
     <<: *worker
     environment:
       <<: *env
       HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}4
       HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w4
+      HT_EGRESS_FILE: /egress/w4.json
+  # more workers on a box with room: only when named, e.g. `up -d w5` (Caddy reaches /w5 with no change)
+  w5:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}5
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w5
+      HT_EGRESS_FILE: /egress/w5.json
+  w6:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}6
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w6
+      HT_EGRESS_FILE: /egress/w6.json
+  w7:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}7
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w7
+      HT_EGRESS_FILE: /egress/w7.json
+  w8:
+    <<: *worker
+    profiles: [more]
+    environment:
+      <<: *env
+      HT_WORKER_ID: ${TUBEHAUS_WORKER_ID}8
+      HT_WORKER_URL: https://${TUBEHAUS_WORKER_SITE}/w8
+      HT_EGRESS_FILE: /egress/w8.json
 
 networks:
   pub:
     driver: bridge
 
 volumes:
+  egress:
   caddy-data:
   caddy-config:

@@ -1,6 +1,10 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
-import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, INSTANCE_PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+// Settings → No more than the screen shows (#561): the smallest quality that fills this whole screen (not the window,
+// so full screen stays sharp), by its shorter side in real pixels
+export const screenCap = (w = screen.width, h = screen.height, dpr = devicePixelRatio || 1) =>
+  [360, 480, 720, 1080, 1440, 2160, 4320].find((q) => q >= Math.round(Math.min(w, h) * dpr) - 8) || 4320;
 // a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
@@ -8,7 +12,7 @@ import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick, readPick } from "./speed.js";
-import { fitBufferRange, createSeekCoalescer } from "./buffer.js";
+import { fitBufferRange } from "./buffer.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SB_CATS = {
@@ -124,6 +128,7 @@ export function loadShaka() {
 }
 // prefetch it in idle time after the home page is up (so a click starts at once)
 // (weak devices like TVs do not prefetch right away: the page freezes while it loads)
+export const LG_TV = /Web0S|webOS/i.test(navigator.userAgent);
 export const TV_DEVICE = /TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(navigator.userAgent);
 // (TVs wait 6 s after the home page, so the first click does not wait either)
 setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => loadShaka().catch(() => { }), { timeout: 8000 }), TV_DEVICE ? 6000 : 0);
@@ -143,6 +148,7 @@ export function audioName(o) {
 
 export class Player {
   constructor() {
+    this.stopGeneration = 0;
     this.on = {};            // ended, next, prev, mini, theater, progress, error, title
     this.info = null;
     this.chapters = [];
@@ -268,22 +274,29 @@ export class Player {
 
   // ------------------------------------------------------------ load
   async load(info, { start = 0, autoplay = true } = {}) {
+    // A removed Short can still be waiting for its saved file, player setup or stream.
+    const generation = this.stopGeneration;
+    const stopped = () => generation !== this.stopGeneration;
     this.snd?.level(info.loudnessDb ?? NaN);
     this.rateLoading = true;   // loading resets the rate: no pick until this video's speed is set (below)
     this.root.classList.remove("held2x");   // and a hold for 2x ends: letting go doesn't put the old video's speed on this one
     // the server's defaults for a new device (the default speed among them, #367) are in before the start speed is
     // picked below; kept() waits for them too, a live stream doesn't ask it
     await modeReady;
+    if (stopped()) return;
+    // LG TVs (webOS) too: Shaka stays at 0:00 there (#684); a stream their player doesn't start goes to Shaka after all.
     // iPhone and iPad: the device's own player (HLS) instead of Shaka. Shaka runs on ManagedMediaSource there, which starts
     // with a black picture (on iPadOS Chrome it stays black), has no Picture-in-Picture over other apps and no AirPlay
     // kept on the server (#126): the browser's own player plays that one file (Safari can't play a WebM one)
     const keptFile = info.liveNow ? null : (await kept())[info.videoId];
+    if (stopped()) return;
     this.keptFile = keptFile && !(/\.webm$/.test(keptFile.file || "") && (IPHONE || IPAD)) ? `/api/p/yt/saved/file?id=${encodeURIComponent(info.videoId)}` : null;
     // only a file with picture and sound together (an age-restricted video, #262): that one file, as a kept one
     const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
     if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
-    let native = this.native = !!this.keptFile || ((IPHONE || IPAD) && settings.nativeIphone && !(info.liveNow && !info.hlsUrl));
+    let native = this.native = !!this.keptFile || ((LG_TV || ((IPHONE || IPAD) && settings.nativeIphone)) && !(info.liveNow && !info.hlsUrl));
     if (!native || this.keptFile) await this.init();
+    if (stopped()) return;
     this.info = info;
     this.live = !!(info.liveNow && info.hlsUrl);
     this.lockH = null;
@@ -318,6 +331,7 @@ export class Player {
       r.classList.remove("native", "buffering");
       this.hideErr();
       await this.init();
+      if (stopped()) return;
       r.classList.add("buffering");
     }
     if (!native) {
@@ -333,21 +347,26 @@ export class Player {
       const pre = !this.live && !start ? this.takePreload(info.videoId) : null;
       try {
         const pm = pre && await pre.catch(() => null);
-        if (pm) await this.sp.load(pm).catch((e) => { if (e?.code === 7000) throw e; return this.sp.load(src, 0); });
+        if (stopped()) { pm?.destroy(); return; }
+        if (pm) await this.sp.load(pm).catch((e) => {
+          if (stopped() || e?.code === 7000) throw e;
+          return this.sp.load(src, 0);
+        });
         else await this.sp.load(src, this.live ? null : start || 0);
       } catch (e) {
-        if (e && e.code === 7000) return;   // interrupted by switching to another video
+        if (stopped() || e?.code === 7000) return;   // interrupted by switching to another video
         if (this.live || this.info !== info) { this.onError(e); return; }
         try {
           // This extensionless fallback is DASH; HEAD responses may omit Content-Type.
           await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0, "application/dash+xml");
         } catch (e2) {
-          if (e2 && e2.code === 7000) return;
+          if (stopped() || e2?.code === 7000) return;
           this.onError(e2);
           return;
         }
       }
     }
+    if (stopped()) return;
     // the default speed, or the one picked for this same video in this tab (#367); the default rate too,
     // so a reset by the media element lands on it
     // (storage that can't be read, blocked or turned off, just has no pick)
@@ -359,6 +378,7 @@ export class Player {
     this.startAudio();
     if (!native) {
       await this.rateTracks();
+      if (stopped()) return;
       this.applyDefaultQuality();
     }
     this.dropWatch();
@@ -370,7 +390,7 @@ export class Player {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
     }
-    if (autoplay && !this.yielded) this.play();
+    if (autoplay && !this.yielded && !stopped()) this.play();
   }
 
   // native path (see load): the browser's own player. VOD comes as the HLS the server builds from the MP4 streams
@@ -390,6 +410,8 @@ export class Player {
         const ac = new AbortController();
         v.addEventListener("loadedmetadata", () => { ac.abort(); ok(); }, { signal: ac.signal });
         v.addEventListener("error", () => { ac.abort(); no(v.error); }, { signal: ac.signal });
+        // an LG TV can wait on a stream without ever saying it failed
+        if (LG_TV) { const t = setTimeout(() => { ac.abort(); no(new Error("timeout")); }, 25000); ac.signal.addEventListener("abort", () => clearTimeout(t)); }
       });
     } catch {
       return false;
@@ -432,23 +454,14 @@ export class Player {
     if (this.video.volume < 0.05) this.video.volume = 1;
     this.bezel("vol");
   }
-  replay() { this._seek?.cancel(); this.hideEnd(); this.video.currentTime = 0; this.play(); }
-  _commitSeek(x) {
-    const [, hi] = this.range();
-    this.video.currentTime = x;
-    if (this.ended && x < hi - 1) { this.hideEnd(); this.ended = false; this.root.classList.remove("ended"); this.setIcons(); }
-  }
+  replay() { this.hideEnd(); this.video.currentTime = 0; this.play(); }
   seek(t, rel = false) {
     const v = this.video;
     const [lo, hi] = this.range();
-    const maxHi = hi - (this.live ? 0 : 0.2);
-    this._seek ||= createSeekCoalescer((x) => this._commitSeek(x));
-    if (rel) {
-      this._seek.schedule(v.currentTime, t, lo, maxHi);
-    } else {
-      this._seek.cancel();
-      this._commitSeek(Math.max(lo, Math.min(maxHi, t)));
-    }
+    let x = rel ? v.currentTime + t : t;
+    x = Math.max(lo, Math.min(hi - (this.live ? 0 : 0.2), x));
+    v.currentTime = x;
+    if (this.ended && x < hi - 1) { this.hideEnd(); this.ended = false; this.root.classList.remove("ended"); this.setIcons(); }
     this.showCtl();
   }
   range() {
@@ -458,7 +471,7 @@ export class Player {
     return [0, this.video.duration || this.info?.lengthSeconds || 0];
   }
   stop() {
-    this._seek?.cancel();
+    this.stopGeneration++;
     this.video.pause();
     if (this.sp) this.sp.unload().catch(() => { });
     this.releaseNative();
@@ -564,8 +577,8 @@ export class Player {
   userCap() {
     // Default: always the best quality, on TVs too. A cap chosen in settings limits it; data saver means 480p or less.
     if (settings.dataSaver) return 480;
-    if (settings.quality !== "auto" && settings.quality !== "max") return +settings.quality;
-    return Infinity;
+    const cap = settings.quality !== "auto" && settings.quality !== "max" ? +settings.quality : Infinity;
+    return settings.fitScreen ? Math.min(cap, screenCap()) : cap;
   }
   applyDefaultQuality() {
     // if the video has 60 fps, 60 fps comes first
@@ -969,7 +982,7 @@ export class Player {
     v.addEventListener("playing", () => {
       this.setBuffering(false); r.classList.remove("poster"); this.hideErr();
       // public instances count how many videos are played (just the number, see stat() on the server)
-      if (PUBLIC && this.info && this.counted !== this.info) { this.counted = this.info; navigator.sendBeacon?.("/api/p/stat/play"); }
+      if (INSTANCE_PUBLIC && this.info && this.counted !== this.info) { this.counted = this.info; navigator.sendBeacon?.("/api/p/stat/play"); }
     });
     v.addEventListener("waiting", () => this.setBuffering(true));
     v.addEventListener("loadeddata", () => r.classList.remove("poster"));
@@ -1031,6 +1044,7 @@ export class Player {
     this.q(".b-fs").innerHTML = icon(fs ? "fsx" : "fs");
     this.q(".b-theater").innerHTML = icon(this.mode === "theater" ? "theaterx" : "theater");
     this.root.classList.toggle("fs", fs);
+    if (!fs) this.root.classList.remove("zoomed");   // filled only in fullscreen, as it was asked for there
     this.q(".b-next").style.display = this.next ? "" : "none";
     this.q(".c-next").style.visibility = this.next ? "" : "hidden";
     this.q(".b-prev").style.display = this.hasPrev ? "" : "none";
@@ -1106,6 +1120,36 @@ export class Player {
       };
       r.addEventListener("touchend", end);
       r.addEventListener("touchcancel", () => { this.root.classList.remove("swiping"); sw = null; });
+
+      // two fingers in fullscreen, as in the apps and on YouTube: spread them to fill the screen (the edges cut
+      // off), pinch them to see the whole picture again. Also keeps the browser from zooming the page.
+      let pinch = null;
+      const apart = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      r.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 2 || !this.root.classList.contains("fs")) { pinch = null; return; }
+        if (sw?.on) this.root.classList.remove("swiping");
+        sw = null;
+        pinch = { d: apart(e) || 1, done: false };
+      }, { passive: true });
+      r.addEventListener("touchmove", (e) => {
+        if (!pinch || e.touches.length !== 2) return;
+        e.preventDefault();
+        const k = apart(e) / pinch.d;
+        if (pinch.done || (k < 1.15 && k > 0.87)) return;
+        pinch.done = true;
+        const fill = k > 1;
+        if (fill === this.root.classList.contains("zoomed")) return;
+        this.root.classList.toggle("zoomed", fill);
+        this.flash(fill ? $t("화면에 맞게 확대") : $t("원래 크기"));
+        navigator.vibrate?.(8);
+      }, { passive: false });
+      const pinchEnd = (e) => {
+        if (!pinch || e.touches.length >= 2) return;
+        if (pinch.done) { swallow = true; setTimeout(() => { swallow = false; }, 400); }
+        pinch = null;
+      };
+      r.addEventListener("touchend", pinchEnd);
+      r.addEventListener("touchcancel", pinchEnd);
     }
 
     // held down on the picture: twice the speed until let go, as YouTube (not on a live stream or past 2x)

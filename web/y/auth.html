@@ -321,6 +321,26 @@
   const sso = new URLSearchParams(location.search).get("sso");
   if (sso === "fail") $("err").textContent = $t("SSO 로그인이 되지 않았어요. 다시 해 보세요");
   if (sso === "invite") $("err").textContent = $t("SSO로 새 계정을 만들려면 초대가 필요해요");
+  // guest mode on a public instance whose reverse proxy offers it (it answers /y/guest-mode and lets a browser with
+  // the th_guest cookie past the sign-up wall, docs/public-instance.md): a button above the form; the library stays
+  // in the browser, as it does for everyone on a public instance
+  if (!approving) fetch("/y/guest-mode", { method: "HEAD", cache: "no-store" }).then((r) => {
+    if (!r.ok || document.getElementById("guestbtn")) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "sso";
+    b.id = "guestbtn";
+    b.textContent = $t("계정 없이 둘러보기");
+    b.onclick = () => {
+      document.cookie = "th_guest=1; Path=/; Max-Age=31536000; Secure; SameSite=Lax";
+      location.replace(new URL(back, location.origin).href);
+    };
+    const or = document.createElement("div");
+    or.className = "or";
+    or.textContent = $t("또는");
+    $("sub").textContent = $t("계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.");
+    $("f").before(b, or);
+  }).catch(() => { });
   fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
     // HT_GUESTS: an account is optional here, so say so and offer the way back (not on the way to allowing a device:
     // that takes an account, and "back" would only lead here again)
