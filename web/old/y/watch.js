@@ -1,5 +1,6 @@
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
-import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
+import { matchesLanguage } from "./recommendation-language.js";
+import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, videoVisible, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
 import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -145,9 +146,34 @@ function nextItem() {
     if (i + 1 < q.length) return { v: normVideo(q[i + 1]), href: `/watch?v=${q[i + 1].id}&list=QUEUE&index=${i + 2}` };
   }
   if (settings.calm) return null;
-  const v = W.related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || W.related[0];
+  let v = null;
+  for (const candidate of W.related) {
+    if (!videoVisible(candidate) || !matchesLanguage(candidate, settings)) continue;
+    if (!v) v = candidate;
+    if (!candidate.live && !W.watchedSession.has(candidate.id) && candidate.id !== W.id) {
+      v = candidate;
+      break;
+    }
+  }
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
+function refreshRecommendationNext() {
+  var _a, _b;
+  if (!W.info || player.mode === "shorts" || W.pl || W.plWait) return;
+  const next = ((_a = nextItem()) == null ? void 0 : _a.v) || null;
+  if (((_b = player.next) == null ? void 0 : _b.id) === (next == null ? void 0 : next.id)) return;
+  setNext(next);
+}
+function setNext(next) {
+  player.updateEndCard(settings.autoplay ? next : null);
+  player.next = next;
+  player.setIcons();
+  player.mediaSession();
+  if (player.mode === "mini") syncMiniBtns();
+}
+addEventListener("settings", ({ detail }) => {
+  if (detail === "recLanguages" || detail === "hideUnknownLanguage") refreshRecommendationNext();
+});
 function prevItem() {
   if (W.pl && W.plIndex > 0 && !W.plWait) {
     const i = W.plIndex - 1;
@@ -180,7 +206,7 @@ player.on.ended = () => {
   const inList2 = !!W.pl || queue.get().length && queue.get().some((x) => x.id === W.id);
   if (inList2) return goWatch(n.href);
   if (!settings.autoplay) return;
-  player.showEnd(n.v, 8, () => goWatch(n.href));
+  player.showEnd(n.v, 8, player.on.next);
 };
 player.on.reload = async (id, t) => {
   if (!id) return;
@@ -746,40 +772,62 @@ function renderRelated(page) {
     box.innerHTML = "";
     return;
   }
-  const chips = [.../* @__PURE__ */ new Set([$t("전체"), W.info.author, $t("관련 콘텐츠")])];
-  box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` + relatedCards(W.related, W.lists);
+  const seen = /* @__PURE__ */ new Set();
+  const first = relatedCards(W.related, W.lists, seen);
+  W.related = first.candidates;
+  let visible = first.count;
+  box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` + first.html;
   box.querySelector(".autosw input").onchange = (e) => {
     settings.autoplay = e.target.checked;
     player.setIcons();
   };
   fillProgress(box);
   const seq = ++W.relSeq, id = W.id;
-  let tok = W.relMore;
+  let tok = W.relMore, sparse = 0;
   box.parentElement.querySelectorAll(":scope > .sentinel").forEach((s) => s.remove());
-  if (tok) infinite(box, async () => {
-    if (seq !== W.relSeq) return false;
+  if (!tok) return;
+  const current = () => seq === W.relSeq && id === W.id && box.isConnected;
+  const load = async () => {
+    if (!current()) return false;
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 6e5 });
-    if (seq !== W.relSeq) return false;
-    const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
-    box.insertAdjacentHTML("beforeend", relatedCards(norm(r.recommendedVideos || []), r.recommendedLists || [], seen));
+    if (!current()) return false;
+    const batch = relatedCards(norm(r.recommendedVideos || []), r.recommendedLists || [], seen);
+    W.related.push(...batch.candidates);
+    box.insertAdjacentHTML("beforeend", batch.html);
     fillProgress(box);
-    tok = r.continuation;
+    if (batch.candidates.length) refreshRecommendationNext();
+    if (settings.recLanguages.length) sparse = batch.count ? 0 : sparse + 1;
+    visible += batch.count;
+    tok = r.continuation !== tok && sparse < 3 ? r.continuation : null;
     return !!tok;
-  });
+  };
+  if (settings.recLanguages.length && visible < 6) {
+    (async () => {
+      for (let i = 0; i < 3 && visible < 6; i++) if (!await load()) return;
+      if (current()) infinite(box, load);
+    })().catch(console.warn);
+  } else infinite(box, load);
 }
-function relatedCards(videos, lists, seen = /* @__PURE__ */ new Set()) {
-  let out = "", i = 0;
-  const one = (key, html) => {
-    if (seen.has(key)) return;
-    seen.add(key);
-    out += html;
+function relatedCards(videos, lists, seen) {
+  let html = "", i = 0, count = 0;
+  const candidates = [];
+  const addList = (p) => {
+    if (seen.has(p.playlistId)) return;
+    seen.add(p.playlistId);
+    html += listCard(p);
   };
   videos.forEach((v, n) => {
-    for (; i < lists.length && lists[i].index <= n; i++) one(lists[i].playlistId, listCard(lists[i]));
-    one(v.id, card(v, "compact"));
+    while (i < lists.length && lists[i].index <= n) addList(lists[i++]);
+    if (seen.has(v.id)) return;
+    seen.add(v.id);
+    candidates.push(v);
+    if (!matchesLanguage(v, settings)) return;
+    const item = card(v, "compact");
+    if (item) count++;
+    html += item;
   });
-  for (; i < lists.length; i++) one(lists[i].playlistId, listCard(lists[i]));
-  return out;
+  while (i < lists.length) addList(lists[i++]);
+  return { html, candidates, count };
 }
 function listCard(p) {
   const mix = p.kind === "mix";
@@ -793,9 +841,7 @@ function listCard(p) {
 addEventListener("queuechange", () => {
   var _a, _b, _c;
   if (!W.id || ((_a = player.info) == null ? void 0 : _a.videoId) !== W.id || player.mode === "shorts") return;
-  player.next = ((_b = nextItem()) == null ? void 0 : _b.v) || null;
-  player.setIcons();
-  if (player.mode === "mini") syncMiniBtns();
+  setNext(((_b = nextItem()) == null ? void 0 : _b.v) || null);
   if (((_c = W.pl) == null ? void 0 : _c.id) === "QUEUE" && $(".w-plpanel")) renderPlaylistPanel(document);
 });
 addEventListener("plmore", (e) => {
@@ -1176,9 +1222,8 @@ function commentHtml(c, reply = false) {
       ${((_c = c.replies) == null ? void 0 : _c.replyCount) ? `<button class="rep-btn" data-cont="${esc(c.replies.continuation)}">${$t("{0} 답글 {1}개", icon("expand"), c.replies.replyCount)}</button><div class="replies" hidden></div>` : ""}
     </div></div>`;
 }
-async function shorts(page, m, alive) {
+async function shorts(page, first, alive, automatic = false) {
   var _a, _b;
-  const first = m[1];
   if (player.mode === "mini" || player.info && state.route !== "watch") stopPlayer();
   page.innerHTML = `<div class="shorts-view"><div class="sv-scroll"></div>
     <div class="sv-nav"><button class="up">${icon("left")}</button><button class="down">${icon("right")}</button></div></div>`;
@@ -1254,6 +1299,18 @@ async function shorts(page, m, alive) {
   };
   const blocked = (v, id) => (v == null ? void 0 : v.authorId) && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];
   const skipped = /* @__PURE__ */ new Set();
+  const fromFeed = automatic || sessionStorage.getItem("yt.shortsSource") === "recommended";
+  const recommended = new Set(fromFeed ? ids : []);
+  if (!automatic) recommended.delete(first);
+  const addRecommendation = (v) => {
+    if (slides.has(v.id)) return;
+    if (!matchesLanguage(v, settings, { pendingDetails: true })) {
+      skipped.add(v.id);
+      return;
+    }
+    recommended.add(v.id);
+    addSlide(v.id);
+  };
   const addSlide = (id) => {
     if (!alive() || skipped.has(id) || slides.has(id)) return;
     if (blocked(known.get(id), id)) {
@@ -1305,9 +1362,9 @@ async function shorts(page, m, alive) {
     if (loadingMore) return;
     loadingMore = true;
     try {
-      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys(), ...skipped].slice(-200).join(",")}`, { quiet: true });
+      const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 10}&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys(), ...skipped].slice(-200).join(",")}`, { quiet: true });
       const before = slides.size;
-      remember(r.items).forEach((v) => addSlide(v.id));
+      remember(r.items).forEach(addRecommendation);
       if (slides.size === before) throw 0;
     } catch (e) {
       try {
@@ -1316,7 +1373,7 @@ async function shorts(page, m, alive) {
           const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${fallbackPage}`, { ttl: 6e5 }));
           if (!r.length) break;
           fallbackPage++;
-          r.forEach((v) => addSlide(v.id));
+          r.forEach(addRecommendation);
         }
       } catch (e2) {
       }
@@ -1373,7 +1430,6 @@ async function shorts(page, m, alive) {
     loaded = null;
     active = s;
     const id = s.dataset.id;
-    history.replaceState(history.state, "", `/shorts/${id}`);
     const media = s.querySelector(".ss-media");
     player.mode = "shorts";
     player.yielded = false;
@@ -1383,20 +1439,33 @@ async function shorts(page, m, alive) {
     player.video.loop = true;
     const all = [...slides.keys()];
     if (all.indexOf(id) > all.length - 4) moreShorts();
+    const filterLanguage = () => recommended.has(id) && settings.recLanguages.length;
     let info, full;
     try {
       full = videoInfo(id);
-      [info] = await Promise.all([Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]), state.libReady]);
-      if (info.partial && !info.authorId && Object.keys(state.blockedCh).length) info = await full;
+      const details = filterLanguage() ? full : Promise.race([full, videoInfoFast(id).then((f) => f && !f.error ? f : full, () => full)]);
+      [info] = await Promise.all([details, state.libReady]);
+      if (info.partial && (filterLanguage() || !info.authorId && Object.keys(state.blockedCh).length)) info = await full;
     } catch (e) {
       if (alive() && active === s) player.showErr(e.message);
       return;
     }
     if (!alive() || active !== s) return;
     const queued = known.get(id);
+    if (filterLanguage()) {
+      const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang && !/^und(?:[-_]|$)/i.test(t.lang));
+      const video = {
+        ...queued,
+        ...info,
+        title: info.title || (queued == null ? void 0 : queued.title),
+        defaultAudioLanguage: (original == null ? void 0 : original.lang) || info.defaultAudioLanguage || (queued == null ? void 0 : queued.defaultAudioLanguage)
+      };
+      if (!matchesLanguage(video, settings)) return skipBlocked(s);
+    }
     if (blocked(info, id) || blocked(queued, id)) return skipBlocked(s);
     if (!info.authorId && (queued == null ? void 0 : queued.authorId)) info = { ...info, authorId: queued.authorId };
     if (!info.authorId && id !== openedId && !allowCh && Object.keys(state.blockedCh).length) return skipBlocked(s);
+    history.replaceState(history.state, "", `/shorts/${id}`);
     prefetchNext(id);
     flushRecSig();
     W.id = id;

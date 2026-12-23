@@ -1,4 +1,8 @@
 var stdin_default = {
+  "추천 영상 언어": "Bahasa rekomendasi",
+  "모든 언어": "Semua bahasa",
+  "언어를 알 수 없는 영상 숨기기": "Sembunyikan video yang bahasanya tidak diketahui",
+  "홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.": "Berlaku untuk Beranda, video terkait, dan Shorts. Jika bahasa audio tidak tercantum, bahasa diperkirakan dari judul dan deskripsi.",
   "평탄": "Datar",
   "저음 강화": "Bass",
   "고음 강화": "Treble",

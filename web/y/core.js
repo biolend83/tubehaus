@@ -401,10 +401,15 @@ export function chAvatar(v) {
   return s;
 }
 
+// The channel page exception is for its cards only, never for the mini player's recommendations.
+export function videoVisible(v, onChannelPage = false) {
+  if (!v?.id || state.hidden.has(v.id) || (v.short && (settings.calm || settings.hideShorts))) return false;
+  return onChannelPage || !v.authorId || !state.blockedCh[v.authorId];
+}
+
 // kind: grid | row (search results / history) | compact (related videos) | short
 export function card(v, kind = "grid", extra = "") {
-  if (!v || !v.id || state.hidden.has(v.id) || (v.short && (settings.calm || settings.hideShorts))) return "";
-  if (v.authorId && state.blockedCh[v.authorId] && state.route !== "channel") return "";
+  if (!videoVisible(v, state.route === "channel")) return "";
   const href = v.short ? `/shorts/${v.id}` : `/watch?v=${v.id}${extra}`;
   const by = v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by" dir="auto">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by" dir="auto">${esc(v.author)}</span>`;
   const more = `<button class="dots" data-menu="${esc(v.id)}" aria-label="${$t("작업 메뉴")}">${icon("more")}</button>`;
@@ -795,7 +800,7 @@ export async function downloadDialog(v) {
 }
 // an audio stream's track, as the server reads it (_atrack): from audioTrack, else from the address's xtags
 // (acont=dubbed:lang=ko, drc=1 = stable volume)
-function atrack(f) {
+export function atrack(f) {
   const x = {};
   try { for (const p of (new URL(f.url, location.href).searchParams.get("xtags") || "").split(":")) { const i = p.indexOf("="); if (i > 0) x[p.slice(0, i)] = p.slice(i + 1); } } catch { }
   const t = f.audioTrack || {};

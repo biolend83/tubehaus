@@ -1,4 +1,8 @@
 var stdin_default = {
+  "추천 영상 언어": "Idiomas de las recomendaciones",
+  "모든 언어": "Todos los idiomas",
+  "언어를 알 수 없는 영상 숨기기": "Ocultar vídeos de idioma desconocido",
+  "홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.": "Se aplica a Inicio, vídeos relacionados y Shorts. Si no se indica el idioma del audio, se estima a partir del título y la descripción.",
   "평탄": "Plano",
   "저음 강화": "Graves",
   "고음 강화": "Agudos",

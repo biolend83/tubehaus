@@ -108,6 +108,8 @@ const DEFAULTS = {
   hideLogo: false,        // no logo in the top bar and the side menu
   homeShorts: true,       // Home: the Shorts row (#259)
   homeContinue: true,     // Home: "Continue watching" under the greeting
+  recLanguages: [],       // empty = all languages, independent of the interface
+  hideUnknownLanguage: false,
   homeRelated: true,      // Home: videos like the ones you watched
   homeTrending: true,     // Home: trending videos
   homeMusic: true,        // Home: music videos (off = songs, music channels and VEVO left out)
@@ -403,7 +405,8 @@ export function normVideo(v) {
     authorThumb: v.authorThumb || pickThumb(v.authorThumbnails, 68),
     verified: !!v.authorVerified,
     short: !!v.short,
-    desc: v.description || "",
+    desc: v.description || v.desc || "",
+    defaultAudioLanguage: v.defaultAudioLanguage || "",
     is4k: !!v.is4k,
     cc: !!v.hasCaptions,
     isNew: !!v.isNew,

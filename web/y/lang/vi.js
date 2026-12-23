@@ -1,5 +1,9 @@
 // TubeHaus interface text: vi (Tiếng Việt). Key = the Korean original.
 export default {
+ "추천 영상 언어": "Ngôn ngữ đề xuất",
+ "모든 언어": "Tất cả ngôn ngữ",
+ "언어를 알 수 없는 영상 숨기기": "Ẩn video không xác định được ngôn ngữ",
+ "홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.": "Áp dụng cho Trang chủ, video liên quan và Shorts. Nếu không có thông tin về ngôn ngữ âm thanh, ứng dụng sẽ ước đoán từ tiêu đề và mô tả.",
  "평탄": "Phẳng",
  "저음 강화": "Tăng bass",
  "고음 강화": "Tăng treble",

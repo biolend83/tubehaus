@@ -124,6 +124,9 @@ const DEFAULTS = {
   // Home: the Shorts row (#259)
   homeContinue: true,
   // Home: "Continue watching" under the greeting
+  recLanguages: [],
+  // empty = all languages, independent of the interface
+  hideUnknownLanguage: false,
   homeRelated: true,
   // Home: videos like the ones you watched
   homeTrending: true,
@@ -463,7 +466,8 @@ function normVideo(v) {
     authorThumb: v.authorThumb || pickThumb(v.authorThumbnails, 68),
     verified: !!v.authorVerified,
     short: !!v.short,
-    desc: v.description || "",
+    desc: v.description || v.desc || "",
+    defaultAudioLanguage: v.defaultAudioLanguage || "",
     is4k: !!v.is4k,
     cc: !!v.hasCaptions,
     isNew: !!v.isNew,

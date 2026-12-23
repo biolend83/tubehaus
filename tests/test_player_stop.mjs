@@ -45,4 +45,35 @@ for (const stage of ["kept", "init", "load", "rateTracks", "uninterrupted"]) {
     assert.deepEqual(plays, ["short"]);
   }
 }
-console.log("Player stop: ok");
+// A late recommendation updates an open autoplay card without resetting the countdown.
+let tick, shown = false, plays = 0;
+const Player = runInNewContext("(" + src.slice(src.indexOf("class Player {")) + ")", {
+  $t: String, setInterval(fn) { tick = fn; return fn; }, clearInterval() { tick = null; },
+});
+const fields = {};
+const end = {
+  classList: { add() { shown = true; }, remove() { shown = false; } },
+  querySelector(key) { return fields[key] ||= {}; },
+};
+const player = Object.create(Player.prototype);
+player.q = (key) => key === ".ytp-end" || shown ? end : null;
+player.showCtl = noop;
+const next = { id: "fresh", title: "Next <video>", author: "New channel" };
+player.showEnd({ id: "fallback" }, 2, () => plays++);
+const timer = tick;
+tick();
+player.updateEndCard(next);
+assert.equal(tick, timer);
+assert.equal(fields[".cnt"].textContent, 1);
+assert.equal(fields[".nx-t"].textContent, next.title);
+assert.equal(fields[".nx-a"].textContent, next.author);
+assert.equal(fields.img.src, "/vi/fresh/mqdefault.jpg");
+tick();
+assert.equal(plays, 1);
+assert(!shown);
+player.showEnd(next, 2, () => plays++);
+player.updateEndCard(null);
+player.updateEndCard(next);
+assert(!shown);
+assert.equal(tick, null);
+console.log("Player stop and autoplay countdown: ok");

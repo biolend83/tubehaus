@@ -1,4 +1,8 @@
 var stdin_default = {
+  "추천 영상 언어": "Recommendation languages",
+  "모든 언어": "All languages",
+  "언어를 알 수 없는 영상 숨기기": "Hide videos with an unknown language",
+  "홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.": "Applies to Home, related videos and Shorts. If the audio language is missing, we estimate it from the title and description.",
   "평탄": "Flat",
   "저음 강화": "Bass boost",
   "고음 강화": "Treble boost",

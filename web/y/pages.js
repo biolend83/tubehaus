@@ -7,6 +7,7 @@ import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js"
 import { bgFallback } from "./avatars.js";
 import { LOCAL_SORTS, viewLimit, refineSearch, searchSourceSort } from "./search-filters.js";
 import { musicFilter, homeMusicFilter, withTimeout, serverHomeUsable, recRestart } from "./homerec.js";
+import { matchesLanguage, recommendationPager } from "./recommendation-language.js";
 import { watchState } from "./watch.js";
 
 const grid = (cls = "") => `<div class="vgrid ${cls}"></div>`;
@@ -42,6 +43,17 @@ const CHIP_SEARCH = {
   fashion: { q: $t("패션·뷰티"), date: "week", sort: "relevance" },
 };
 
+function topicFallback(chip) {
+  if (chip === "game") return async () => {
+    const items = await api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 });
+    return norm(items).filter((v) => matchesLanguage(v, settings));
+  };
+  return recommendationPager(async (page) => {
+    const query = new URLSearchParams({ ...CHIP_SEARCH[chip], type: "video", region: REGION, page });
+    return norm(await api(`/api/v1/search?${query}`, { ttl: 300000 }));
+  }, settings, 12);
+}
+
 export async function home(page, m, alive) {
   // calm mode: the home screen is just your subscriptions, newest first
   const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
@@ -55,28 +67,28 @@ export async function home(page, m, alive) {
   let more = null;
   // a topic: YouTube's shelves for it; when the region has none (News in some countries) or the
   // server can't reach YouTube, the search or trending list below as before
-  if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive)) return;
+  if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
   if (chip === "all") {
-    pool = await homeMix();
+    pool = (await homeMix()).filter((v) => matchesLanguage(v, settings));
   } else if (chip === "recent") {
     const f = await lib("feed", { ttl: 60000 });
     pool = feedNorm(f.items.filter((x) => !x.short));
   } else if (chip === "watched") {
     const h = await lib("hist?n=200", { ttl: 30000 });
     pool = remember(h.items.map(normVideo));
-  } else if (chip === "game") {
-    pool = norm(await api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }));
   } else {
-    const p = CHIP_SEARCH[chip];
-    let pg = 1;
-    const q = (n) => `/api/v1/search?${new URLSearchParams({ q: p.q, type: "video", region: REGION, page: n, sort: p.sort, ...(p.date ? { date: p.date } : {}), ...(p.features ? { features: p.features } : {}) })}`;
-    pool = norm(await api(q(1), { ttl: 300000 }));
-    more = async () => { const r = norm(await api(q(++pg), { ttl: 300000 })); append(box, r, "grid", ""); return r.length > 0; };
+    const next = topicFallback(chip);
+    pool = await next();
+    if (chip !== "game") more = async () => { const r = await next(); append(box, r, "grid", ""); return r.length > 0; };
   }
   if (!alive()) return;
   box.innerHTML = "";
   if (!pool.length) {
-    box.outerHTML = chip === "recent" || chip === "all"
+    if (chip === "all" && settings.recLanguages.length && !settings.hideShorts && settings.homeShorts !== false) {
+      await shortsShelf($(".shorts-shelf", page), alive);
+      if (!alive() || !$(".shorts-shelf", page).hidden) return;
+    }
+    box.outerHTML = chip === "recent" || (chip === "all" && !settings.recLanguages.length)
       ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`)
       : empty("info", $t("영상이 없어요"));
     return;
@@ -92,7 +104,7 @@ export async function home(page, m, alive) {
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
-  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page)));
+  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page), alive));
   return { settled: Promise.allSettled(later) };   // for refresh(): the parts that fill in after this
 }
 
@@ -102,19 +114,33 @@ export function refreshHome() {
   return refresh();
 }
 
-export async function topicShelves(box, key, alive) {
+export async function topicShelves(box, key, alive, chip = "") {
   let d;
   try { d = await lib(`topic?key=${key}&region=${REGION}&hl=${LANG}`, { ttl: 900000, quiet: true }); } catch { return false; }
   if (!alive()) return true;
+  // Only Home passes a chip. The separate Music page also uses these shelves.
+  let hidden = 0;
   const shelves = (d.shelves || []).map((s) => {
     const items = s.items || [];
-    const vids = norm(items.filter((x) => x.type === "video"));
+    const raw = norm(items.filter((x) => x.type === "video"));
+    const vids = chip ? raw.filter((v) => matchesLanguage(v, settings)) : raw;
+    hidden += raw.length - vids.length;
     const byId = new Map(vids.map((v) => [v.id, v]));
     // keep YouTube's order of videos and playlists
     return { title: s.title, list: items.map((x) => (x.type === "playlist" ? { pl: x } : byId.get(x.videoId))).filter(Boolean) };
   }).filter((s) => s.list.length);
   if (!shelves.length) return false;
   const SHOW = 8;   // two rows of a wide window; the rest behind "N more"
+  // Topic shelves have no continuation. Top up with the same fallback as an empty topic.
+  if (hidden) {
+    const ids = new Set(shelves.flatMap((s) => s.list.map((x) => x.id)).filter(Boolean));
+    if (ids.size < SHOW && hidden >= ids.size) {
+      const extra = await topicFallback(chip)().catch(() => []);
+      if (!alive()) return true;
+      const list = extra.filter((v) => !ids.has(v.id));
+      if (list.length) shelves.push({ title: "", list });
+    }
+  }
   const cardOf = (x) => (x.pl ? playlistCard(x.pl) : card(x, x.short ? "short" : "grid"));
   const wrap = el(`<div class="topic"></div>`);
   wrap.innerHTML = shelves.map((s, i) => {
@@ -148,7 +174,7 @@ async function homeMix() {
   const S = settings, wantRel = S.homeRelated !== false, wantTrend = S.homeTrending !== false;
   // the account's own order from this server, when switched on for it (#267); anything else: the mix below
   if (!PUBLIC && state.lib.rec?.learn && state.lib.rec?.home) {
-    const r = await withTimeout(lib(`home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
+    const r = await withTimeout(lib(`home?n=${S.recLanguages.length ? 200 : 120}&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
       { quiet: true, ttl: 120000 }), 2500);
     if (serverHomeUsable(r)) {
       let items = remember(r.items.map((x) => normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb })));
@@ -204,22 +230,42 @@ async function homeMix() {
   return out;
 }
 
-async function shortsShelf(box) {
+export function shortsQueue(ids, source, channel = "") {
+  sessionStorage.setItem("yt.shortsCh", channel);
+  sessionStorage.setItem("yt.shortsCtx", JSON.stringify(ids));
+  sessionStorage.setItem("yt.shortsSource", source);
+}
+
+export async function popularShorts(options) {
+  const next = recommendationPager(async (page) => norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${page}`, { ttl: 600000 })), settings, 6, options);
+  return (await next()).map((v) => ({ ...v, short: true }));
+}
+
+async function shortsShelf(box, alive) {
   try {
     const f = await lib("feed", { ttl: 120000 });
+    if (!alive()) return;
     let list = [];
-    try { list = norm((await lib(`shorts/next?n=12&region=${REGION}`, { quiet: true })).items).map((v) => ({ ...v, short: true })); } catch { }
-    if (list.length < 6) list = [...new Map(list.concat(feedNorm(f.items.filter((x) => x.short))).map((v) => [v.id, v])).values()].slice(0, 12);
+    try {
+      const r = await lib(`shorts/next?n=${settings.recLanguages.length ? 30 : 12}&region=${REGION}`, { quiet: true });
+      list = norm(r.items).filter((v) => matchesLanguage(v, settings)).slice(0, 12).map((v) => ({ ...v, short: true }));
+    } catch { }
+    if (!alive()) return;
     if (list.length < 6) {
-      const s = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 }));
-      list = list.concat(s.map((v) => ({ ...v, short: true }))).slice(0, 12);
+      const subs = feedNorm(f.items.filter((x) => x.short && matchesLanguage(x, settings)));
+      list = [...new Map(list.concat(subs).map((v) => [v.id, v])).values()].slice(0, 12);
+    }
+    if (list.length < 6) {
+      const s = await popularShorts().catch(() => []);
+      if (!alive()) return;
+      list = [...new Map(list.concat(s).map((v) => [v.id, v])).values()].slice(0, 12);
       remember(list);
     }
     if (!list.length) return;
     box.hidden = false;
     box.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${list.map((v) => card(v, "short")).join("")}</div>`;
     fillProgress(box);
-    sessionStorage.setItem("yt.shortsCh", ""); sessionStorage.setItem("yt.shortsCtx", JSON.stringify(list.map((v) => v.id)));
+    shortsQueue(list.map((v) => v.id), "recommended");
   } catch { }
 }
 
@@ -474,13 +520,13 @@ export async function channel(page, m, alive) {
   let cont = "";
   const load = async () => {
     const r = await api(`/api/v1/channels/${ucid}/${tab}?sort_by=${sort}${cont ? "&continuation=" + encodeURIComponent(cont) : ""}`, { ttl: 300000 });
+    if (!alive()) return false;
     let list = norm(r.videos || []);
     if (tab === "shorts") list = list.map((v) => ({ ...v, short: true }));
     remember(list);
     append(g, list, tab === "shorts" ? "short" : "grid");
     if (tab === "shorts") {
-      sessionStorage.setItem("yt.shortsCtx", JSON.stringify($$("[data-vid]", g).map((x) => x.dataset.vid)));
-      sessionStorage.setItem("yt.shortsCh", ucid);   // its own page shows a hidden channel, so its Shorts play from here
+      shortsQueue($$("[data-vid]", g).map((x) => x.dataset.vid), "channel", ucid);
     }
     cont = r.continuation;
     return !!cont && list.length > 0;
@@ -738,7 +784,7 @@ export async function subscriptions(page, m, alive) {
     sh.hidden = false;
     sh.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${shorts.map((v) => card(v, "short")).join("")}</div>`;
     fillProgress(sh);
-    sessionStorage.setItem("yt.shortsCh", ""); sessionStorage.setItem("yt.shortsCtx", JSON.stringify(shorts.map((v) => v.id)));
+    shortsQueue(shorts.map((v) => v.id), "subscriptions");
   }
   let i = 0;
   const step = () => { append(box, vids.slice(i, i + 30), "grid"); i += 30; return i < vids.length; };
@@ -1133,6 +1179,7 @@ export function settingsPage(page) {
       ${tog("hideLogo", $t("로고 숨기기"))}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
     ["home", "home", $t("홈 화면"), `
+      ${row(esc($t("추천 영상 언어")), '<button class="pill ghost rec-languages" aria-haspopup="dialog"></button>', esc($t("홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.")), "rec-prefs")}
       ${tog("homeShorts", $t("쇼츠 줄"), $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
       ${tog("homeContinue", $t("이어서 보기"), $t("인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)"))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
@@ -1222,6 +1269,28 @@ export function settingsPage(page) {
     $(".sx-main", page)?.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="${releaseUrl(SERVER_VERSION)}" target="_blank" rel="noopener">${esc($t("튜브하우스"))} v${esc(SERVER_VERSION)}</a>`);
   });
   recSettings(page);
+  const langButton = $(".rec-languages", page);
+  const showLanguages = () => {
+    const names = LANGS.filter(([code]) => S.recLanguages.includes(code)).map(([, name]) => name);
+    langButton.textContent = names.length ? names.join(", ") : $t("모든 언어");
+  };
+  showLanguages();
+  langButton.onclick = () => {
+    const { box } = dialog(`<div class="dh"><b>${esc($t("추천 영상 언어"))}</b><button data-close>${icon("close")}</button></div>
+      <label class="chk"><input type="checkbox" class="all"> ${esc($t("모든 언어"))}</label>
+      <div class="savelist">${LANGS.map(([code, name]) => `<label class="chk"><input type="checkbox" value="${esc(code)}" ${S.recLanguages.includes(code) ? "checked" : ""}> ${esc(name)}</label>`).join("")}</div>
+      <label class="chk"><input type="checkbox" class="unknown" ${S.hideUnknownLanguage ? "checked" : ""}> ${esc($t("언어를 알 수 없는 영상 숨기기"))}</label>
+      <div class="newpl"><button class="pill" data-close>${esc($t("완료"))}</button></div>`);
+    const all = $(".all", box), unknown = $(".unknown", box), choices = $$(".savelist input", box);
+    all.checked = unknown.disabled = !S.recLanguages.length;
+    box.onchange = (e) => {
+      if (e.target === unknown) { S.hideUnknownLanguage = unknown.checked; return; }
+      if (e.target === all) choices.forEach((c) => { c.checked = false; });
+      S.recLanguages = choices.filter((c) => c.checked).map((c) => c.value);
+      all.checked = unknown.disabled = !S.recLanguages.length;
+      showLanguages();
+    };
+  };
   let cur = "", raf = 0, held = 0;
   const nav = $(".sx-nav nav", page);
   const mark = (id) => {

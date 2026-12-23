@@ -412,9 +412,12 @@ function chAvatar(v) {
   const s = v.authorThumb || ((_a = state.lib.subs[v.authorId]) == null ? void 0 : _a.thumb) || knownAvatar(v.authorId);
   return s;
 }
+function videoVisible(v, onChannelPage = false) {
+  if (!(v == null ? void 0 : v.id) || state.hidden.has(v.id) || v.short && (settings.calm || settings.hideShorts)) return false;
+  return onChannelPage || !v.authorId || !state.blockedCh[v.authorId];
+}
 function card(v, kind = "grid", extra = "") {
-  if (!v || !v.id || state.hidden.has(v.id) || v.short && (settings.calm || settings.hideShorts)) return "";
-  if (v.authorId && state.blockedCh[v.authorId] && state.route !== "channel") return "";
+  if (!videoVisible(v, state.route === "channel")) return "";
   const href = v.short ? `/shorts/${v.id}` : `/watch?v=${v.id}${extra}`;
   const by = v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by" dir="auto">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by" dir="auto">${esc(v.author)}</span>`;
   const more = `<button class="dots" data-menu="${esc(v.id)}" aria-label="${$t("작업 메뉴")}">${icon("more")}</button>`;
@@ -1194,6 +1197,7 @@ function initCardHover() {
 }
 export {
   applyPosFetched,
+  atrack,
   avatar,
   blockChannel,
   card,
@@ -1252,5 +1256,6 @@ export {
   topBar,
   videoInfo,
   videoInfoFast,
-  videoMenu
+  videoMenu,
+  videoVisible
 };
