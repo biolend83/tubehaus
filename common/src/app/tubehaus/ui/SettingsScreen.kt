@@ -945,6 +945,9 @@ private fun SettingsRows(
         if (app.platform.canStayOnTop) r.row("system", tr("Always on top") + " window top over pin float") {
             Toggle(tr("Always on top"), tr("The TubeHaus window stays over the other windows"), s.onTop) { b -> set { it.copy(onTop = b) } }
         }
+        if (System.getProperty("os.name").orEmpty().let { it.startsWith("Windows") || it.startsWith("Linux") || it.startsWith("Mac") } && !System.getProperty("java.vendor").orEmpty().contains("Android", ignoreCase = true)) r.row("system", tr("Discord Rich Presence") + " discord rpc activity game status watch listen playing") {
+            Toggle(tr("Discord Rich Presence"), tr("Share what you're watching or listening to with Discord"), s.discordRpc) { b -> set { it.copy(discordRpc = b) } }
+        }
         // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))

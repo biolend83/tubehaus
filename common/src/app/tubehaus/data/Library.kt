@@ -169,6 +169,8 @@ data class Settings(
     val welcomed: Boolean = false,
     /** the invitation to the Discord server was shown (once) */
     val discordAsked: Boolean = false,
+    /** Windows: share the current playback in Discord Rich Presence */
+    val discordRpc: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
     /** a Short opened on a channel goes on with that channel's Shorts (off: the usual mix) */
