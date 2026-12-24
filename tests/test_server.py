@@ -487,6 +487,25 @@ class PipeResume(unittest.TestCase):
         self.assertEqual(h.wfile.getvalue(), self.SRC[:1 << 20])            # not the file again from its start
         self.assertTrue(h.close_connection)
 
+    def test_expired_resume_403_drops_cached_addresses_without_preferring_sabr(self):
+        # #513: the original request started at zero, but the failed retry starts a megabyte in.
+        for k in ("_gv_ids", "_sabr_prefer", "vid_cache", "hls_cache", "eng_futs"):
+            self.saved[k] = getattr(ts, k)
+            setattr(ts, k, {})
+        vid = "expiredTest"
+        url = "https://media.example/videoplayback?id=o-old&expire=%d" % (time.time() - 3600)
+        ts.gv_remember(vid, "VISIONOS", [{"url": url}])
+        key = "/api/v1/videos/" + vid
+        ts.vid_cache[key] = (time.time(), 200, b"{}")
+        ts.hls_cache[vid, "en"] = ts.eng_futs[vid, "en"] = object()
+        self.answers = [urllib.error.HTTPError(url, 403, "Forbidden", {}, None)]
+        h = self.pipe(url=url)
+        self.assertTrue(h.close_connection)
+        self.assertNotIn(key, ts.vid_cache)
+        self.assertNotIn((vid, "en"), ts.hls_cache)
+        self.assertNotIn((vid, "en"), ts.eng_futs)
+        self.assertFalse(ts.sabr_preferred(vid))
+
     def test_failed_resume_ends_the_connection(self):
         self.answers = [OSError("refused")] * 3
         h = self.pipe()
