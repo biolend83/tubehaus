@@ -186,9 +186,20 @@ fun TvWatch(app: AppState) {
             scrub = null
         }
     }
-    LaunchedEffect(Unit) { delay(60); runCatching { seekFocus.requestFocus() } }
     val playbackError = pb.error ?: pb.playerError(st)?.let { tr(it) }
-    LaunchedEffect(playbackError != null) { if (playbackError != null) { delay(100); runCatching { retryFocus.requestFocus() } } }
+    // The error row may arrive before the first layout. When it leaves, the remote needs a playback target again.
+    LaunchedEffect(playbackError != null) {
+        repeat(12) {
+            delay(50)
+            if (settings || comments || pickList || nextOpen) return@LaunchedEffect
+            val target = when {
+                playbackError != null -> retryFocus
+                shown -> seekFocus
+                else -> rootFocus
+            }
+            if (runCatching { target.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
 
     fun reveal(to: Int = 1) { shown = true; poke++; want = to }
     fun toggle() {

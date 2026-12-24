@@ -113,6 +113,8 @@ fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean 
     Box(modifier.background(Color.Black)) {
         app.player.View(Modifier.fillMaxSize())
         if (controls) Controls(app, fullscreen, sideGestures)
+        // TV has its own focusable retry row. Other players keep their existing error UI.
+        if (app.platform.tv || app.player.local !is RecoverablePlayer) return@Box
         val state by app.player.state.collectAsState()
         app.playback.playerError(state)?.let { message ->
             Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .8f)).padding(16.dp),

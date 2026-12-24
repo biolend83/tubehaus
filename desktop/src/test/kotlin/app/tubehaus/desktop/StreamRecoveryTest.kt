@@ -1,20 +1,49 @@
 package app.tubehaus.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
 import app.tubehaus.data.Store
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Details
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.InnerTube
+import app.tubehaus.engine.Song
+import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.AppState
 import app.tubehaus.ui.Infos
+import app.tubehaus.ui.LocalPlatform
 import app.tubehaus.ui.Platform
+import app.tubehaus.ui.advancing
 import app.tubehaus.ui.playerKey
 import app.tubehaus.ui.PlayOptions
+import app.tubehaus.ui.PlayerBox
 import app.tubehaus.ui.Streams
+import app.tubehaus.ui.TvWatch
+import app.tubehaus.ui.VideoPlayer
+import app.tubehaus.ui.tr
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +65,8 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
 
 /** Two independent tracks. No YouTube, GPU or installed mpv required. */
 class StreamRecoveryTest {
@@ -190,14 +221,24 @@ class StreamRecoveryTest {
         assertTrue(core.commands.isEmpty())
     }
 
-    private suspend fun controller(fps: String = "", test: suspend (AppState) -> Unit) = withContext(Dispatchers.Main) {
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> kept(of: Any) = of.javaClass.getDeclaredField("done").apply { isAccessible = true }.get(null) as MutableMap<String, T>
+
+    private suspend fun controller(
+        fps: String = "",
+        tvMode: Boolean = false,
+        local: VideoPlayer = player,
+        preferredAudio: String = "",
+        test: suspend (AppState) -> Unit,
+    ) = withContext(Dispatchers.Main) {
         val dir = tmp.newFolder().toOkioPath()
         val pc = object : Platform {
             override val name = "desktop"
             override val dataDir = dir
             override val cacheDir = dir
             override val touch = false
-            override val player = this@StreamRecoveryTest.player
+            override val tv = tvMode
+            override val player = local
             override fun share(title: String, url: String) = false
             override fun openExternal(url: String) {}
             override fun saveFile(name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit) {}
@@ -205,10 +246,8 @@ class StreamRecoveryTest {
             override fun setFullscreen(on: Boolean) {}
         }
         val app = AppState(pc, Store(dir).also { store ->
-            store.settings.update { it.copy(sponsor = false, calm = true, autoplay = false, maxHeight = 2160, fpsPref = fps) }
+            store.settings.update { it.copy(sponsor = false, calm = true, autoplay = false, maxHeight = 2160, fpsPref = fps, audioDefault = preferredAudio) }
         })
-        @Suppress("UNCHECKED_CAST")
-        fun <T> kept(of: Any) = of.javaClass.getDeclaredField("done").apply { isAccessible = true }.get(null) as MutableMap<String, T>
         val details = kept<Pair<Long, Details>>(Infos)
         val key = "${InnerTube.hl} $id"
         details[key] = System.currentTimeMillis() to Details()
@@ -265,6 +304,117 @@ class StreamRecoveryTest {
         }
     }
 
+    @Test fun retryRequiresTheCurrentLocalStream() = runBlocking {
+        controller { app ->
+            val error = player.state.value.copy(videoId = id, error = "Playback failed")
+            assertEquals(error.error, app.playback.playerError(error))
+            assertNull(app.playback.playerError(error.copy(videoId = "older")))
+            app.player.target.value = object : VideoPlayer by player {}
+            assertNull(app.playback.playerError(error))
+            app.player.target.value = player
+            app.playback.error = "No stream"
+            assertNull(app.playback.playerError(error))
+        }
+    }
+
+    @Test fun aPlainVideoPlayerGetsNoDesktopRetryInEitherLayout() = runBlocking {
+        // Expose just the VideoPlayer API, as on Android phones and TVs.
+        val plain = object : VideoPlayer by player {}
+        for (tv in listOf(false, true)) controller(tvMode = tv, local = plain) { app ->
+            command()
+            val error = player.state.value.copy(videoId = id, error = "Playback failed")
+            assertNotNull(app.playback.stream)
+            assertNull(app.playback.playerError(error))
+        }
+    }
+
+    @Test fun separateMusicHistoryIgnoresConfirmedProgressEvenOnClose() = runBlocking {
+        controller { app ->
+            command()
+            app.playback.close()
+            app.store.settings.update { it.copy(musicApart = true) }
+            app.playback.playSongs(listOf(Song(id, "Test", "QA")))
+            withTimeout(4_000) { while (core.commands.isEmpty()) delay(10) }
+            command()
+            core.time = { 42.0 }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { app.player.state.first { it.playing && it.positionMs == 42_000L } }
+            assertEquals(42_000L, player.historyPosition(id))
+            assertNull(app.store.position(id))
+            app.playback.close()
+            assertNull(app.store.position(id))
+        }
+    }
+
+    /** Advance the Compose delays on the same thread as the scene, as in ToastTimeoutTest. */
+    @OptIn(InternalCoroutinesApi::class)
+    private class SceneClock : CoroutineDispatcher(), Delay {
+        private var now = 0L
+        private val due = ArrayList<Pair<Long, CancellableContinuation<Unit>>>()
+        override fun isDispatchNeeded(context: CoroutineContext) = false
+        override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+            due += now + timeMillis to continuation
+        }
+        fun advance(ms: Long) {
+            now += ms
+            due.removeAll { !it.second.isActive }
+            val ready = due.filter { it.first <= now }.sortedBy { it.first }
+            due.removeAll(ready.toSet())
+            ready.forEach { (_, c) -> if (c.isActive) c.resume(Unit) }
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    @Test fun tvEnterRetriesAndTheNextEnterResumesPausedPlayback() = runBlocking {
+        player.shutdown()
+        player = MpvPlayer(core.mpv, fresh) { _, _, manual -> if (manual) other else null }
+        controller(tvMode = true) { app ->
+            command()
+            core.deliver(LibMpv.EVENT_START_FILE)
+            app.player.pause()
+            val clock = SceneClock()
+            val scene = ImageComposeScene(1280, 720, Density(1f), clock) {
+                CompositionLocalProvider(LocalPlatform provides app.platform) { TvWatch(app) }
+            }
+            // As in SkipSilenceTest, read the scene's semantics. Wait for actual focus before sending a key.
+            fun Any.field(name: String): Any = javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
+            suspend fun awaitFocus(retry: Boolean) {
+                val root = scene.field("scene").field("mainOwner")
+                val owner = root.javaClass.getMethod("getSemanticsOwner").invoke(root) as SemanticsOwner
+                withTimeout(4_000) {
+                    while (true) {
+                        Snapshot.sendApplyNotifications()
+                        scene.render()
+                        clock.advance(16)
+                        val focused = owner.getAllSemanticsNodes(mergingEnabled = true)
+                            .firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }
+                        val label = focused?.config?.getOrNull(SemanticsProperties.Text)
+                        if (focused != null && label.orEmpty().any { it.text == tr("Try again") } == retry) break
+                        delay(1)
+                    }
+                }
+            }
+            fun enter() {
+                for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) scene.sendKeyEvent(KeyEvent(Key.Enter, type))
+            }
+            try {
+                scene.render()
+                awaitFocus(retry = false)
+                core.deliver(LibMpv.EVENT_END_FILE)
+                withTimeout(4_000) { app.player.state.first { app.playback.playerError(it) != null } }
+                awaitFocus(retry = true)
+                enter()
+                withTimeout(4_000) { while (core.commands.isEmpty()) delay(10) }
+                assertEquals("$local/video/2160", command())
+                assertEquals("yes", core.settings["pause"])
+                awaitFocus(retry = false)
+                enter()
+                assertEquals("Enter should return to playback after Try again disappears", "no", core.settings["pause"])
+            } finally { scene.close() }
+        }
+    }
+
     @Test fun closeDoesNotCommitAnUnplayedPositionDuringOrAfterLookup() = runBlocking {
         for (loaded in listOf(false, true)) {
             player.shutdown()
@@ -288,6 +438,7 @@ class StreamRecoveryTest {
                 }
                 app.playback.close()
                 release.complete(Unit)
+                assertEquals(0, app.store.stats.value.days.values.sumOf { it.n })
                 assertFalse(app.store.isWatched(id))
                 assertEquals(88L, app.store.position(id))
             }
@@ -423,6 +574,111 @@ class StreamRecoveryTest {
         assertFalse(player.state.value.ended)
         assertEquals("$local/video/2160", command())
         assertEquals(1, calls.get())
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    @Test fun theWatchPageOffersRetryForTheSongsSeparateVideo() = runBlocking {
+        player.shutdown()
+        val mv = original.copy(id = "mv$id")
+        player = MpvPlayer(core.mpv, fresh) { _, _, manual -> if (manual) other.copy(id = mv.id) else null }
+        controller { app ->
+            command()
+            val pb = app.playback
+            pb.close()
+            pb.playSongs(listOf(Song(id, "Test", "QA")))
+            withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+            command()
+            kept<Stream>(Streams)[mv.id] = mv
+            pb.musicVideoOf = { mv.id }
+            val scene = ImageComposeScene(1280, 720)
+            try {
+                pb.showVideo()
+                withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+                command()
+                core.deliver(LibMpv.EVENT_START_FILE)
+                core.deliver(LibMpv.EVENT_END_FILE)
+                withTimeout(3_000) { app.player.state.first { pb.playerError(it) != null } }
+                assertEquals(mv.id, player.state.value.videoId)
+                assertEquals(id, pb.video?.id)
+                scene.setContent { CompositionLocalProvider(LocalPlatform provides app.platform) { PlayerBox(app, controls = false) } }
+                repeat(4) { scene.render() }
+                // Centre of the retry button in the 1280 × 720 scene.
+                val button = Offset(640f, 377f)
+                scene.sendPointerEvent(PointerEventType.Press, button, buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+                scene.sendPointerEvent(PointerEventType.Release, button, button = PointerButton.Primary)
+                scene.render()
+                withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+                assertEquals("$local/video/2160", command())
+                assertEquals(id, pb.stream?.id)
+            } finally { scene.close(); Streams.forget(mv.id) }
+        }
+    }
+
+    @Test fun aTrackChangeRetiresTheOldRetryBeforeTheNextNativeStart() = runBlocking {
+        player.shutdown()
+        val queries = AtomicInteger()
+        player = MpvPlayer(core.mpv, fresh) { _, _, _ -> queries.incrementAndGet(); null }
+        controller { app ->
+            command()
+            core.deliver(LibMpv.EVENT_START_FILE)
+            core.deliver(LibMpv.EVENT_END_FILE)
+            withTimeout(3_000) { app.player.state.first { app.playback.playerError(it) != null } }
+            player.setHeight(720)
+            command()
+            assertNull(player.state.value.error)
+            player.retryPlayback()
+            core.time = { 12.0 }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            core.deliver(LibMpv.EVENT_FILE_LOADED)
+            withTimeout(3_000) { app.player.state.first { it.positionMs == 12_000L } }
+            assertEquals(0, queries.get())
+            withTimeout(3_000) { while (app.store.stats.value.days.values.sumOf { it.n } != 1) delay(10) }
+        }
+    }
+
+    @Test fun stalledRecoveryCannotUndoAnExplicitUnwatchedMark() = runBlocking {
+        player.shutdown()
+        val waiting = CompletableDeferred<Unit>()
+        player = MpvPlayer(core.mpv, fresh) { _, _, _ -> waiting.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        controller { app ->
+            val old = command()
+            core.properties["pause"] = "yes"
+            player.pause()
+            core.time = { 622.0 }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { app.player.state.first { it.positionMs == 622_000L } }
+            withContext(Dispatchers.IO) { reject(old); core.deliver(LibMpv.EVENT_END_FILE) }
+            withTimeout(3_000) { waiting.await() }
+            player.seekTo(100_000)
+            withTimeout(3_000) { app.player.state.first { it.positionMs == 100_000L } }
+            app.store.applyWatchedLocal(original.asVideo(), false)
+            app.playback.onWatchedChanged(id, false)
+            player.play()
+            withTimeout(3_000) { app.player.state.first { it.playing && it.buffering } }
+            delay(100)
+            assertFalse(app.store.isWatched(id))
+            app.playback.close()
+            assertFalse(app.store.isWatched(id))
+        }
+    }
+
+    @Test fun directReplacementMissingTheAudioTrackCannotComplete() {
+        player.shutdown()
+        player = MpvPlayer(core.mpv, fresh) { _, _, _ -> other.copy(client = "IOS_PRODUCER") }
+        val url = begin(options.copy(startMs = 634_000))
+        reject(url)
+        core.deliver(LibMpv.EVENT_END_FILE)
+        command()
+        core.deliver(LibMpv.EVENT_START_FILE)
+        core.deliver(LibMpv.EVENT_FILE_LOADED)
+        core.properties["vo-configured"] = "yes"
+        core.trackCount = 1.0
+        core.properties["track-list/0/type"] = "video"
+        core.deliver(LibMpv.EVENT_PLAYBACK_RESTART)
+        core.endReason = LibMpv.END_FILE_REASON_EOF
+        core.deliver(LibMpv.EVENT_END_FILE)
+        assertFalse(player.state.value.ended)
+        assertNotNull(player.state.value.error)
     }
 
     @Test fun missingCompanionOnVeryShortReplacementIsNotCompletion() {
@@ -609,6 +865,33 @@ class StreamRecoveryTest {
         } finally { preview.shutdown() }
     }
 
+    @Test fun recoveryUsesANewlyAvailablePreferredDub() = recoveryAudio("es", null, "es-419")
+
+    @Test fun recoveryKeepsAChosenDubAcrossRegionalCodes() = recoveryAudio("en", "de", "de-DE")
+
+    @Test fun recoveryKeepsAnExplicitOverrideOfTheDefault() = recoveryAudio("es", "de", "de-DE")
+
+    private fun recoveryAudio(preferred: String, chosen: String?, expected: String) = runBlocking {
+        player.shutdown()
+        val dub = other.audio.last()
+        val next = other.copy(audio = listOf(other.audio.first(), dub.copy(audioTrack = "es-419.4"), dub.copy(audioTrack = "de-DE.4")))
+        player = MpvPlayer(core.mpv, fresh) { _, _, _ -> next }
+        controller(preferredAudio = preferred) { app ->
+            var old = command()
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { app.player.state.first { it.audioTracks.size == 2 } }
+            if (chosen != null) {
+                player.setAudioTrack(chosen)
+                old = command()
+                core.deliver(LibMpv.EVENT_START_FILE)
+            }
+            withContext(Dispatchers.IO) { reject(old); core.deliver(LibMpv.EVENT_END_FILE) }
+            withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+            command()
+            assertEquals(expected, player.state.value.audioTrack)
+        }
+    }
+
     @Test fun controllerRetainsPinWhenLimitedFallbackFailsAndRetryHasDifferentFrameRates() = runBlocking {
         player.shutdown()
         val limited = other.copy(video = other.video.filter { it.height == 720 })
@@ -630,6 +913,8 @@ class StreamRecoveryTest {
             app.playback.retry()
             withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
             assertEquals("$local/video/2160", command())
+            player.setHeight(0)
+            assertEquals("Auto uses the frame-rate preference again", "$local/video/720", command())
         }
     }
 
@@ -642,7 +927,7 @@ class StreamRecoveryTest {
             core.deliver(LibMpv.EVENT_START_FILE)
             withContext(Dispatchers.IO) { reject(old); core.deliver(LibMpv.EVENT_END_FILE) }
             withTimeout(3_000) { app.player.state.first { it.buffering && it.playing } }
-            assertTrue(playerKey(app, androidx.compose.ui.input.key.Key.Spacebar))
+            assertTrue(playerKey(app, Key.Spacebar))
             release.complete(Unit)
             withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
             assertEquals("yes", core.settings["pause"])
@@ -663,7 +948,9 @@ class StreamRecoveryTest {
 
     @Test fun cachedReadsKeepAnotherReaderButRetireTheSameReadersOldGet() = competingReaders(cached = true)
 
-    private fun competingReaders(download: Boolean = false, closed: Boolean = false, preview: Boolean = false,
+    @Test fun closingAfterABoundedGetReleasesTheUnfinishedFetch() = competingReaders(bounded = true)
+
+    private fun competingReaders(bounded: Boolean = false, download: Boolean = false, closed: Boolean = false, preview: Boolean = false,
                                  stopFirst: Boolean = false, laterDownload: Boolean = false, cached: Boolean = false) {
         val sabr = app.tubehaus.engine.Sabr
         val before = Triple(sabr.host, sabr.dir, sabr.okAt)
@@ -687,11 +974,12 @@ class StreamRecoveryTest {
             if (closed) late.close()
             val read = java.util.concurrent.CompletableFuture.supplyAsync {
                 val connection = URI(if (download) url else active.url).toURL().openConnection() as HttpURLConnection
+                if (bounded) connection.setRequestProperty("Range", "bytes=0-7")
                 connection.readTimeout = 5_000
                 try { connection.inputStream.use { it.readBytes().size } } finally { connection.disconnect() }
             }
             val run = checkNotNull(runs.poll(3, TimeUnit.SECONDS))
-            if (cached) {
+            if (cached || bounded) {
                 sabr.piece(run, 0, false, 0, ByteArray(8))
                 fun prefix(address: String) {
                     val connection = URI(address).toURL().openConnection() as HttpURLConnection
@@ -700,10 +988,12 @@ class StreamRecoveryTest {
                     try { assertEquals(8, connection.inputStream.use { it.readBytes().size }) }
                     finally { connection.disconnect() }
                 }
-                prefix(url)
-                assertFalse(active.failed)
-                assertFalse(read.isDone)
-                prefix(active.url)
+                if (!bounded) {
+                    prefix(url)
+                    assertFalse(active.failed)
+                    assertFalse(read.isDone)
+                    prefix(active.url)
+                }
                 assertEquals(8, read.get(2, TimeUnit.SECONDS))
                 assertFalse(active.failed)
                 active.close()
@@ -825,6 +1115,184 @@ class StreamRecoveryTest {
         assertEquals("+600.0", core.settings["start"])
     }
 
+    @Test fun aPairedVideoUsesThePrivateStartBeforeTheFirstSample() = runBlocking {
+        controller { app ->
+            command()
+            val pb = app.playback
+            pb.close()
+            val mv = other.copy(id = "mv$id")
+            kept<Stream>(Streams)[id] = original.copy(lengthSec = 0)
+            kept<Stream>(Streams)[mv.id] = mv
+            try {
+                pb.playSongs(listOf(Song(id, "Test", "QA")), startSec = 42)
+                withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+                command()
+                withTimeout(3_000) { app.player.state.first { it.videoId == id && it.durationMs == 0L } }
+                pb.musicVideoOf = { mv.id }
+                pb.showVideo()
+                withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+                command()
+                assertEquals("+42.0", core.settings["start"])
+            } finally { Streams.forget(mv.id) }
+        }
+    }
+
+    @Test fun pausingBeforeTheFirstSampleKeepsTheSongsPrivateStart() = waitingSong(null)
+    @Test fun aSeekBeforeTheFirstSongSampleIsSavedOnPause() = waitingSong(90L)
+
+    private fun waitingSong(seek: Long?) = runBlocking {
+        controller { app ->
+            command()
+            val pb = app.playback
+            pb.close()
+            if (seek != null) withTimeout(3_000) { app.player.state.first { it.videoId == null } }
+            kept<Stream>(Streams)[id] = original.copy(lengthSec = 0)
+            pb.playSongs(listOf(Song(id, "Test", "QA")), startSec = 42)
+            withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+            command()
+            assertEquals(42L, app.store.music.value.queue?.pos)
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { app.player.state.first { it.playing && it.buffering } }
+            if (seek != null) player.seekTo(seek * 1000)
+            core.properties["pause"] = "yes"
+            player.pause()
+            withTimeout(3_000) { app.player.state.first { !it.playing && !it.buffering } }
+            withTimeout(3_000) { while (app.store.music.value.queue?.pos != (seek ?: 42L)) delay(10) }
+            pb.close(keep = true)
+            assertEquals(seek ?: 42L, app.store.music.value.queue?.pos)
+        }
+    }
+
+    private fun setSegment(app: AppState, segment: SponsorBlock.Segment) {
+        val pb = app.playback
+        pb.javaClass.getDeclaredMethod("setSegments", List::class.java).apply { isAccessible = true }.invoke(pb, listOf(segment))
+    }
+
+    @Test fun pausedJumpCannotUseAnOldSkipOrTriggerAnAutomaticOne() = pausedSeek(90_100L)
+
+    @Test fun playingIntoASegmentAfterAPausedSeekStillSkipsIt() = pausedSeek(87_900L)
+
+    private fun pausedSeek(to: Long) = runBlocking {
+        controller { app ->
+            command()
+            val pb = app.playback
+            app.store.settings.update { it.copy(sponsor = true, sponsorCats = listOf("intro")) }
+            val manual = SponsorBlock.Segment("manual", "sponsor", 10_000, 20_000)
+            val jumped = SponsorBlock.Segment("jumped", "intro", 88_000, 100_000)
+            setSegment(app, manual)
+            core.time = { 12.0 }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { while (pb.skippable != manual) delay(10) }
+            player.pause()
+            core.properties["pause"] = "yes"
+            withTimeout(3_000) { app.player.state.first { !it.playing } }
+            setSegment(app, jumped)
+            core.time = { to / 1000.0 }
+            player.seekTo(to)
+            withTimeout(3_000) { app.player.state.first { !it.playing && it.positionMs == to } }
+            withTimeout(3_000) { while (pb.skippable == manual) delay(10) }
+            core.time = { 90.1 }
+            player.play()
+            core.properties.remove("pause")
+            withTimeout(3_000) { while (pb.skippable == null && pb.justSkipped == null) delay(10) }
+            if (to < jumped.startMs) assertEquals(jumped, pb.justSkipped)
+            else {
+                assertNull(pb.justSkipped)
+                assertEquals(jumped, pb.skippable)
+            }
+        }
+    }
+
+    @Test fun aSeekDuringRecoveryRetiresTheOldSponsorButton() = runBlocking {
+        player.shutdown()
+        val waiting = CompletableDeferred<Unit>()
+        val replacement = CompletableDeferred<Stream>()
+        player = MpvPlayer(core.mpv, fresh) { _, _, _ -> waiting.complete(Unit); replacement.await() }
+        controller { app ->
+            val old = command()
+            val pb = app.playback
+            app.store.settings.update { it.copy(sponsor = true, sponsorCats = emptyList()) }
+            val segment = SponsorBlock.Segment("manual", "sponsor", 10_000, 20_000)
+            setSegment(app, segment)
+            core.time = { 12.0 }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { while (pb.skippable != segment) delay(10) }
+            core.properties["paused-for-cache"] = "yes"
+            withTimeout(3_000) { app.player.state.first { it.buffering } }
+            delay(50)
+            assertEquals(segment, pb.skippable)
+            withContext(Dispatchers.IO) { reject(old); core.deliver(LibMpv.EVENT_END_FILE) }
+            withTimeout(3_000) { waiting.await() }
+            val jumped = SponsorBlock.Segment("jumped", "intro", 88_000, 100_000)
+            app.store.settings.update { it.copy(sponsorCats = listOf("intro")) }
+            setSegment(app, jumped)
+            player.seekTo(90_000)
+            withTimeout(3_000) { app.player.state.first { it.buffering && it.positionMs == 90_000L } }
+            withTimeout(3_000) { while (pb.skippable != null) delay(10) }
+            replacement.complete(other)
+            withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+            command()
+            core.properties.remove("paused-for-cache")
+            core.time = { 90.1 }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { while (pb.skippable == null && pb.justSkipped == null) delay(10) }
+            assertNull("an explicit jump only offers the skip", pb.justSkipped)
+            assertEquals(jumped, pb.skippable)
+            pb.skipSegment()
+            assertEquals(100_000L, player.state.value.positionMs)
+        }
+    }
+
+    @Test fun automaticSkipWaitsForANativePositionBeforeSeeking() = runBlocking {
+        controller { app ->
+            command()
+            val pb = app.playback
+            pb.close()
+            kept<Stream>(Streams)[id] = original.copy(lengthSec = 0)
+            pb.open(original.asVideo(), startSec = 629)
+            withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+            val old = command()
+            app.store.settings.update { it.copy(sponsor = true, sponsorCats = emptyList()) }
+            val segment = SponsorBlock.Segment("test", "sponsor", 0, 10_000)
+            setSegment(app, segment)
+            val sampled = java.util.concurrent.CountDownLatch(3)
+            core.time = { sampled.countDown(); null }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withContext(Dispatchers.IO) { assertTrue(sampled.await(3, TimeUnit.SECONDS)) }
+            assertNull("the visible zero is only a placeholder", pb.skippable)
+            app.store.settings.update { it.copy(sponsorCats = listOf("sponsor")) }
+            player.setSpeed(1.25f)
+            delay(100)
+            assertNull(pb.justSkipped)
+            assertFalse(app.player.advancing(app.player.state.value))
+            withContext(Dispatchers.IO) { reject(old); core.deliver(LibMpv.EVENT_END_FILE) }
+            withTimeout(3_000) { while (core.commands.isEmpty()) delay(10) }
+            command()
+            assertEquals("+629.0", core.settings["start"])
+            assertNull(pb.justSkipped)
+            core.time = { 629.0 }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withTimeout(3_000) { app.player.state.first { app.player.advancing(it) } }
+            val later = SponsorBlock.Segment("later", "sponsor", 630_000, 634_000)
+            setSegment(app, later)
+            core.time = { 630.5 }
+            withTimeout(3_000) { while (pb.justSkipped != later) delay(10) }
+        }
+    }
+
+    @Test fun toggleDuringInitialStartupPausesItBeforeTheFirstFrame() = runBlocking {
+        controller { app ->
+            command()
+            val sampled = java.util.concurrent.CountDownLatch(2)
+            core.time = { sampled.countDown(); null }
+            core.deliver(LibMpv.EVENT_START_FILE)
+            withContext(Dispatchers.IO) { assertTrue(sampled.await(3, TimeUnit.SECONDS)) }
+            assertTrue(playerKey(app, Key.Spacebar))
+            assertEquals("yes", core.settings["pause"])
+            assertNull(player.historyPosition(id))
+        }
+    }
+
     @Test fun toggleDuringReplacementStartupPausesItBeforeTheFirstFrame() = runBlocking {
         controller { app ->
             val old = command()
@@ -834,7 +1302,7 @@ class StreamRecoveryTest {
             command()
             core.deliver(LibMpv.EVENT_START_FILE)
             delay(450)
-            assertTrue(playerKey(app, androidx.compose.ui.input.key.Key.Spacebar))
+            assertTrue(playerKey(app, Key.Spacebar))
             assertEquals("yes", core.settings["pause"])
         }
     }
@@ -882,6 +1350,9 @@ class StreamRecoveryTest {
         player.setHeight(720)
         command()
         assertNotNull(player.state.value.error)
+        player.setAudioTrack("de")
+        command()
+        assertEquals("+42.0", core.settings["start"])
         core.commandResult = { 0 }
         player.retryPlayback()
         assertEquals("$local/video/720", command())

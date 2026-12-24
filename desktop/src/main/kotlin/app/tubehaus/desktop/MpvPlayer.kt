@@ -150,7 +150,6 @@ class MpvPlayer internal constructor(
     init { LocalProxy.addRenewer(renewer) }
 
     private var pinned = 0
-    override val requestedHeight get() = pinned
     internal var hoverPreview = false
     /** the audio language picked for this video; null = the original */
     private var audioLang: String? = null
@@ -167,7 +166,11 @@ class MpvPlayer internal constructor(
 
     // Bind only the current screen. Hover previews and speculative reads
     // must never replace a window's main video.
-    private class Owner(val scope: CoroutineScope, val lookups: CoroutineScope, val replace: (Stream) -> Stream?)
+    private class Owner(
+        val scope: CoroutineScope, val lookups: CoroutineScope, val preferredAudio: String, val replace: (Stream) -> Stream?,
+    ) {
+        var autoVideo: List<Format>? = null
+    }
     private var owner: Owner? = null
     private var recovery: Job? = null
     private var loadSequence = 0L
@@ -184,9 +187,9 @@ class MpvPlayer internal constructor(
         return if (state.ended) state.durationMs else confirmedPosition
     }
 
-    @Synchronized override fun bindRecovery(scope: CoroutineScope, lookups: CoroutineScope, replace: (Stream) -> Stream?) {
+    @Synchronized override fun bindRecovery(scope: CoroutineScope, lookups: CoroutineScope, preferredAudio: String, replace: (Stream) -> Stream?) {
         if (closing || stream == null) return
-        owner = Owner(scope, lookups, replace)
+        owner = Owner(scope, lookups, preferredAudio, replace)
         if (refused) retry(false)
     }
 
@@ -234,7 +237,11 @@ class MpvPlayer internal constructor(
                 val active = owner
                 val accepted = if (active == null) next else active.replace(next)
                 if (accepted != null) {
-                    restore(accepted)
+                    // A pin can be available only at 30 fps. Keep the filtered list for a return to Auto.
+                    val pin = if (pinned > 0 && accepted.video.none { it.height == pinned })
+                        next.video.filter { it.height == pinned } else emptyList()
+                    active?.autoVideo = accepted.video.takeIf { pin.isNotEmpty() }
+                    restore(if (pin.isEmpty()) accepted else accepted.copy(video = accepted.video + pin))
                     return
                 }
             }
@@ -245,16 +252,23 @@ class MpvPlayer internal constructor(
         st.update { it.copy(error = "Playback failed", buffering = false, playing = false) }
     }
 
+    // A failed load of unknown duration can display zero while its private start is still valid.
+    private fun restartPosition() = pending?.start ?: st.value.run {
+        if (positionMs == 0L && (durationMs <= 0L || confirmedPosition == null)) lastStart else positionMs
+    }
+
+    @Synchronized override fun resumePosition(videoId: String): Long? =
+        if (st.value.videoId == videoId) restartPosition() else null
+
     private fun restore(next: Stream) {
-        val at = st.value.run {
-            if (positionMs == 0L && (durationMs <= 0L || confirmedPosition == null)) lastStart else positionMs
-        }
+        val at = restartPosition()
         val selected = caption?.onStream(next)
         val standby = loadedCaption?.onStream(next)
         cancelCaptions()
         stream = next
         unstuck = 0; lastPos = -1.0; movedAt = System.currentTimeMillis(); goneAt = 0
-        if (audioLang == null) audioLang = st.value.audioTrack
+        // An explicit per-video selection wins. A preferred dub may only appear on this client.
+        if (audioLang == null) audioLang = owner?.preferredAudio?.takeIf { it.isNotEmpty() } ?: st.value.audioTrack
         // Keep the user's choice if a limited alternative lacks that track.
         // A later manual retry can offer it again.
         if (selected != null) caption = selected
@@ -298,7 +312,9 @@ class MpvPlayer internal constructor(
         } else retry(false)
     }
 
-    // SABR is served by its own loopback server and has no LocalProxy GET.
+    private fun needsPairCheck() = audioUrl != null && (triedRecovery || stream?.client == "WEB_SABR")
+
+    // A replacement may lose a companion track without a refused proxy GET.
     // A native restart may still succeed with just the sound or just the
     // picture. Require an actual video output and a listed audio track.
     // Missing properties on older mpv builds are not evidence of failure.
@@ -309,7 +325,7 @@ class MpvPlayer internal constructor(
             "no" -> num(l, p, "audio-pts") != null
             "yes" -> str(l, p, "current-tracks/audio/id") == null &&
                 num(l, p, "track-list/count")?.toInt()?.let { count ->
-                    count > 0 && (0 until count).none { str(l, p, "track-list/$it/type") == "audio" }
+                    count > 0 && (0 until count).all { str(l, p, "track-list/$it/type") in listOf("video", "sub") }
                 } == true
             else -> false
         }
@@ -821,7 +837,7 @@ class MpvPlayer internal constructor(
             when (e.getInt(0)) {
                 LibMpv.EVENT_SHUTDOWN -> return
                 LibMpv.EVENT_START_FILE -> synchronized(this) {
-                    if (closing || stream == null || pending != null || refused || recovery != null) return@synchronized
+                    if (closing || stream == null || pending != null || refused || recovery != null || st.value.error != null) return@synchronized
                     // A previous file's START and END can both be queued behind a
                     // replacement. Match the playlist entry before retiring URLs.
                     val expected = proxyEntry
@@ -843,7 +859,7 @@ class MpvPlayer internal constructor(
                 // the new video plays: its frames may show (and the first one at once)
                 LibMpv.EVENT_PLAYBACK_RESTART -> synchronized(this) {
                     if (!begun || closing || recovery != null) return@synchronized
-                    checkPair = audioUrl != null && stream?.client == "WEB_SABR"
+                    checkPair = needsPairCheck()
                     if (checkPair) missingTrack(l, p)
                     if (holdFrames) { holdFrames = false; redraw = true; wake.release() }
                 }
@@ -851,7 +867,7 @@ class MpvPlayer internal constructor(
                     val track = synchronized(this) {
                         // An old event can outlive a stop or a rejected replacement.
                         if (stream == null || pending != null || !begun || refused || recovery != null) return@synchronized null
-                        checkPair = audioUrl != null && stream?.client == "WEB_SABR"
+                        checkPair = needsPairCheck()
                         st.update { it.copy(ended = false, error = null) }
                         set("network-timeout", readTimeout())
                         loadedCaption?.let { Triple(it, loadedTranslate, captionVersion.get()) }
@@ -1010,12 +1026,13 @@ class MpvPlayer internal constructor(
                 watchStuck(s, target, paused || idle)
                 watchTracks(l, p, s, pos, dur, cached, playing = !paused && !idle && !waiting)
                 if (pos != null && !idle && !waiting) confirmedPosition = (pos * 1000).toLong()
+                val playing = if (pos == null) !pausedIntent && (triedRecovery || (!paused && !idle)) else !paused && !idle
                 st.update {
                     it.copy(
                         videoId = s.id,
-                        playing = if (pos == null && triedRecovery) !pausedIntent else !paused && !idle && pos != null,
+                        playing = playing,
                         // from loadfile until the first frame there is no position yet
-                        buffering = waiting || (!paused && pos == null),
+                        buffering = waiting || (playing && pos == null),
                         // mpv can still report the old time while seeking.
                         positionMs = if (pos == null || seeking) it.positionMs else (pos * 1000).toLong(),
                         durationMs = dur?.let { x -> (x * 1000).toLong() } ?: (s.lengthSec * 1000L),
@@ -1059,8 +1076,11 @@ class MpvPlayer internal constructor(
     // ------------------------------------------------------------------ choosing streams
     /** the language you picked for this video, else the original track */
     private fun pickAudio(s: Stream): Format? {
-        val main = audioLang?.let { l -> s.audio.filter { it.audioLang == l } }?.ifEmpty { null }
-            ?: s.audio.filter { it.audioDefault }.ifEmpty { s.audio }
+        val main = audioLang?.let { lang ->
+            s.audio.filter { it.audioLang == lang }.ifEmpty {
+                s.audio.filter { it.audioLang?.substringBefore('-') == lang.substringBefore('-') }
+            }
+        }?.ifEmpty { null } ?: s.audio.filter { it.audioDefault }.ifEmpty { s.audio }
         return Dash.audioFor(main, opts.audioQuality).firstOrNull()
             ?: main.filter { it.codecFamily == "opus" }.maxByOrNull { it.bitrate } ?: main.maxByOrNull { it.bitrate }
     }
@@ -1143,6 +1163,8 @@ class MpvPlayer internal constructor(
         sabrReaders = emptyList()
         proxyEntry = null
         lastStart = startMs
+        // A track change supersedes the failure. A stale Retry must not race the new load.
+        if (st.value.error != null) st.update { it.copy(error = null, buffering = true, playing = !paused) }
         try {
             loadFile(startMs, paused)
         } catch (failure: Throwable) {
@@ -1218,7 +1240,8 @@ class MpvPlayer internal constructor(
             st.update { it.copy(videoItag = 0, audioItag = a.itag) }
             url = source(a.url)
         } else {
-            val v = pickVideo(s.video, videoCap(s.video), opts.codec, exact = pinned > 0) ?: return
+            val video = if (pinned == 0) owner?.autoVideo ?: s.video else s.video
+            val v = pickVideo(video, videoCap(video), opts.codec, exact = pinned > 0) ?: return
             // through the local proxy, which fetches in 10 MB pieces (YouTube crawls on one long request);
             // a downloaded video is opened straight from its files
             url = source(v.url)
@@ -1328,13 +1351,13 @@ class MpvPlayer internal constructor(
     @Synchronized override fun setHeight(h: Int) {
         pinned = h
         if (recovery != null || (refused && st.value.buffering)) { st.update { it.copy(height = h) }; return }
-        open(pending?.start ?: st.value.positionMs, pausedIntent)
+        open(restartPosition(), pausedIntent)
     }
 
     @Synchronized override fun setAudioTrack(lang: String) {
         audioLang = lang
         if (recovery != null || (refused && st.value.buffering)) { st.update { it.copy(audioTrack = lang) }; return }
-        open(pending?.start ?: st.value.positionMs, pausedIntent)
+        open(restartPosition(), pausedIntent)
     }
 
     @Synchronized override fun setCaptions(c: Caption?, translateTo: String?) {
@@ -1407,7 +1430,8 @@ class MpvPlayer internal constructor(
         val s = stream ?: return
         if (s.live || opts.audioOnly || pinned > 0 || again != null || st.value.ended) return
         val now = s.video.firstOrNull { it.itag == st.value.videoItag } ?: return
-        val v = pickVideo(s.video, videoCap(s.video), opts.codec) ?: return
+        val video = owner?.autoVideo ?: s.video
+        val v = pickVideo(video, videoCap(video), opts.codec) ?: return
         if (v.height > now.height && !refused && recovery == null && !cuts.replaces(s)) open(st.value.positionMs, paused = pausedNow())
     }
 

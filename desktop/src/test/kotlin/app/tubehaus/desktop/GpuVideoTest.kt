@@ -228,7 +228,8 @@ class GpuVideoTest {
             assertEquals(before, openings())
             assertEquals(1, core.stops.get())
             assertEquals("Playback failed", player.state.value.error)
-            core.deliver(LibMpv.EVENT_FILE_LOADED) // delayed event from the previous file
+            core.deliver(LibMpv.EVENT_START_FILE, 1) // delayed events from the previous file
+            core.deliver(LibMpv.EVENT_FILE_LOADED)
             assertEquals("Playback failed", player.state.value.error)
             assertEquals(42_000L, player.state.value.positionMs)
             assertEquals(300_000L, player.state.value.durationMs)

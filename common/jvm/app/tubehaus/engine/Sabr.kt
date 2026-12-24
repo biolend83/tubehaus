@@ -71,7 +71,7 @@ object Sabr {
         @Volatile var want = 0L
         /** the newest request reading this format: only it moves the fetch (see [until]) */
         @Volatile var reader = 0L
-        var desktopReader: Reader? = null // under lock, only while a GET is serving
+        var desktopReader: Reader? = null // under lock, owns the GET and any remaining read-ahead
         var fails = 0
         var back = 0
         @Volatile var failed = false
@@ -394,7 +394,7 @@ object Sabr {
                     // A foreground request can replace a preview, and an
                     // untagged download can replace either. Only a seek by
                     // the very same reader is a transparent handoff.
-                    if (other != null && other !== observer && other.active) other.failed = true
+                    if (t.reader != 0L && other != null && other !== observer && other.active) other.failed = true
                     if (cached && observer != null && other === observer) t.run?.let { end(t, it) }
                     t.reader = me
                     t.desktopReader = observer
@@ -414,7 +414,9 @@ object Sabr {
             synchronized(t.lock) {
                 if (t.reader == me) {
                     t.reader = 0
-                    t.desktopReader = null
+                    // A bounded range can finish before its fetch. The player still owns
+                    // that fetch until it closes or a new request takes it over.
+                    if (t.run == null) t.desktopReader = null
                 }
             }
         }
