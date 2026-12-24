@@ -49,15 +49,16 @@ for being old.
 
 ## Roles
 
-- **Triage team** (2–3 people, a weekly rotation, GitHub "Triage" role: label, assign and close, not merge):
+- **Triage team** (2–3 people, a weekly rotation; they label, assign and close, not merge):
   answers every new issue and pull request within 48 hours, adds labels, asks for logs and versions, closes
   duplicates and routes each issue to the right person
 - **Area reviewers** (web, server/docker, Android + TV, desktop, iOS/tvOS, translations): review pull requests in
   their area first; they are listed in [`.github/CODEOWNERS`](.github/CODEOWNERS), so GitHub asks them
   automatically
-- **Maintainer**: decides the `needs-decision` batch each week and merges
+- **Maintainer**: decides the `needs-decision` batch each week, and is the only one who merges and releases
 
-Want to join the triage team or review an area? Say so in `#development` on
+Roles come after some time of useful issues, reviews or pull requests, not just by asking. Want to join the
+triage team or review an area? Say so in `#development` on
 [Discord](https://discord.gg/GX88xUZMgm) or in an issue.
 
 ## Pull requests
@@ -65,6 +66,7 @@ Want to join the triage team or review an area? Say so in `#development` on
 - Send app changes to `android-app`, server and web changes to `main` (see the README)
 - Link the issue (`Fixes #123`); for a feature, an `accepted` one
 - Say how you tested it, and whether an AI tool helped (see the README)
+- A pull request stays open for at least a day and is tried before it is merged, unless it is an urgent fix
 - Changed a script under `web/`? Run `npm i --no-save esbuild@0.25.12 && node scripts/legacy-js.mjs`: it writes the copies older TV browsers get (`web/old/`), and the check fails without them
 
 By contributing you agree that your work is released under the [AGPL-3.0](LICENSE), like the rest of the project.
