@@ -27,7 +27,7 @@ function walk(d, out = []) {
 const js = (code, module) => transformSync(code, { loader: "js", target: TARGET, format: module ? "esm" : undefined, legalComments: "inline", charset: "utf8" }).code;
 
 function html(text) {
-  return text.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/g, (all, attrs, body) => {
+  return text.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi, (all, attrs, body) => {
     if (!body.trim() || /type\s*=\s*["']?(application\/(ld\+)?json|importmap|text\/template)/i.test(attrs)) return all;
     const module = /type\s*=\s*["']?module/i.test(attrs);
     // a script's own text can't hold </script>; esbuild keeps it out
