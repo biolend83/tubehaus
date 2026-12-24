@@ -51,7 +51,12 @@ class MainActivity : ComponentActivity() {
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val done = pendingFolder ?: return@registerForActivityResult
         pendingFolder = null
-        val path = uri?.let { treePath(it) } ?: return@registerForActivityResult done(null)
+        if (uri == null) return@registerForActivityResult done(null)
+        // a folder whose path can't be told: said, rather than nothing happening
+        val path = treePath(uri) ?: run {
+            state.toast(app.tubehaus.ui.tr("TubeHaus can't write to that folder."))
+            return@registerForActivityResult done(null)
+        }
         if (writable(path)) return@registerForActivityResult done(path)
         if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             // the downloads are written as plain files (and indexed in place, MuxIndex), which a folder outside
@@ -72,13 +77,17 @@ class MainActivity : ComponentActivity() {
         done(path)
     }
 
-    /** a folder picked in the system's picker as a file path: "primary:Movies" is the phone's, "1A2B-3C4D:Videos" a card's */
+    /** a folder picked in the system's picker as a file path (TreePath: the phone's, a card's, or picked through Downloads) */
     private fun treePath(uri: android.net.Uri): String? = runCatching {
         val id = android.provider.DocumentsContract.getTreeDocumentId(uri)
-        val volume = id.substringBefore(':')
-        val rel = id.substringAfter(':', "")
-        val base = if (volume.equals("primary", ignoreCase = true)) android.os.Environment.getExternalStorageDirectory() else java.io.File("/storage/$volume")
-        if (rel.isEmpty()) base.path else java.io.File(base, rel).path
+        TreePath.of(uri.authority, id, android.os.Environment.getExternalStorageDirectory(),
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)) {
+            runCatching {
+                val doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, id)
+                contentResolver.query(doc, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()
+        }
     }.getOrNull()
 
     private fun writable(path: String): Boolean = runCatching {

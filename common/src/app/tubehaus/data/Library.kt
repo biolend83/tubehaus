@@ -96,9 +96,9 @@ data class Settings(
     /** interface language, "" until chosen (then English is used) */
     val lang: String = "",
     val region: String = "",
-    /** highest video height to play, 0 = no limit */
-    val maxHeight: Int = 1080,
-    val maxHeightMobileData: Int = 480,
+    /** highest video height to play, 0 = no limit: the best there is until a limit is chosen in Settings, on any
+     *  connection (there is no separate one for mobile data any more: it played everything at 480p there, #644) */
+    val maxHeight: Int = 0,
     /** Settings → Frame rate (#411): "" automatic, "res" resolution first (60 fps at the same size), "fps" 60 fps first */
     val fpsPref: String = "",
     /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */
@@ -132,8 +132,23 @@ data class Settings(
     val swipeGestures: Boolean = true,
     /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
     val swipeSeek: Boolean = true,
+    /** touch screens: the open video pulled down goes full screen upright; off (the default), into the mini player (#639) */
+    val pullDownFull: Boolean = false,
     /** the audio track picked last when it was not the original: a video that has it starts in it (#355); "" = original */
     val audioLang: String = "",
+    /** what a video with several audio tracks starts in: "" the track picked last ([audioLang]), "channel" the one picked
+     *  last on its channel, "original", or a language ("es") (Discord: a pick on one video changed all the next ones) */
+    val audioDefault: String = "",
+    /** channel id -> the audio track picked there, when it was not the original */
+    val channelAudio: Map<String, String> = emptyMap(),
+    /** the player's clock counts down what is left */
+    val timeLeft: Boolean = false,
+    /** channels whose sponsors and other marked parts are not skipped by themselves */
+    val sponsorKeep: List<String> = emptyList(),
+    /** songs from the Music tab stay out of the watch history and of what Home learns */
+    val musicApart: Boolean = false,
+    /** Voice-over: the captions read aloud in this language ("" the app's), and how fast */
+    val voiceLang: String = "",
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */
     val haptics: Boolean = true,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
@@ -169,6 +184,8 @@ data class Settings(
     val welcomed: Boolean = false,
     /** the invitation to the Discord server was shown (once) */
     val discordAsked: Boolean = false,
+    /** Windows: share the current playback in Discord Rich Presence */
+    val discordRpc: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
     /** a Short opened on a channel goes on with that channel's Shorts (off: the usual mix) */
@@ -233,6 +250,23 @@ data class Settings(
     /** keep Watch later and new subscription videos downloaded, [smartCount] of them */
     val smartDownloads: Boolean = false,
     val smartCount: Int = 5,
+    /** of those, how many new uploads: -1 what the list leaves free, else a number of their own */
+    val smartNew: Int = -1,
+    /** at most this many of one channel's new videos; 0 any */
+    val smartPerChannel: Int = 0,
+    /** how many days back an upload counts as new */
+    val smartDays: Int = 3,
+    /** how many videos from Home, by your interests; 0 none */
+    val smartHome: Int = 0,
+    /** what is no longer wanted: 0 goes at once, else after this many days; -1 only once watched */
+    val smartDelete: Int = 0,
+    /** a playlist to watch again: all of it is kept, watched or not; "" none */
+    val smartKeep: String = "",
+    /** only from this hour (-1 any time) until [smartUntil] */
+    val smartFrom: Int = -1,
+    val smartUntil: Int = 6,
+    /** the ones it took from Home, still on the device */
+    val smartPicks: List<String> = emptyList(),
     /** the list smart downloads keeps ready: "wl" (Watch later) or one of your playlists' ids (Discord) */
     val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
@@ -267,6 +301,8 @@ data class Settings(
     val serverHeaders: String = "",
     /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
     val serverPlayback: Boolean = true,
+    /** the server is a public instance (tube.haus): its account only lets videos through, the library stays here */
+    val serverPublic: Boolean = false,
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
     val recHome: Boolean = false,
     val recLearn: Boolean = true,

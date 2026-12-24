@@ -49,6 +49,13 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
         return
     }
     Column {
+        if (s.serverPublic) {
+            // a public instance: it plays the videos, nothing to sync
+            SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")),
+                tr("A public instance: videos come through it, your library stays on this device"), open)
+            SItem(tr("Disconnect"), tr("Videos come straight from YouTube to this device again")) { app.sync.disconnect() }
+            return@Column
+        }
         val status = when {
             !problem.isNullOrEmpty() -> serverProblem(problem!!)
             at > 0 -> tr("Synced at {t}").replace("{t}", Sys.shortTime(at))
@@ -104,6 +111,7 @@ internal fun serverProblem(code: String) = when (code) {
     "address" -> tr("That doesn't look like a web address")
     "login" -> tr("The user name or password is wrong")
     "public" -> tr("This is a public instance: it keeps libraries in each browser, so there is nothing to sync")
+    "publicLogin" -> tr("This is a public instance: sign in with the user name and password of your account on its website")
     "notTubeHaus" -> tr("No TubeHaus server answered there")
     "noBrowserSignIn" -> tr("This server has no accounts, or is older than 1.6.5: use the user name and password")
     "expired" -> tr("Nobody pressed Allow in time. Try again")

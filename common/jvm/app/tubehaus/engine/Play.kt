@@ -57,6 +57,36 @@ internal object Play {
         if (until < System.currentTimeMillis()) { cutUntil.remove(id); false } else true
     }
 
+    // ---- links refused from their first byte: usually they only expired, and fresh ones play. The same client's fresh
+    // links refused as well (Discord: endless loading, helped only by picking another playback method by hand): that
+    // client is left out for this video for an hour, and the next one is asked
+    private class Refusals(var links: Set<String>, var until: Long)
+    private val refusals = HashMap<String, Refusals>()
+
+    /** [link]: what tells one set of links from the next, so the picture and the sound of one set count once */
+    internal fun refuse(id: String, client: String, link: String, now: Long = System.currentTimeMillis()) = synchronized(gvIds) {
+        if (refusals.size > 500) refusals.clear()
+        val r = refusals.getOrPut("$id $client") { Refusals(emptySet(), 0) }
+        if (r.until < now) r.links = emptySet()
+        r.links = r.links + link
+        r.until = now + CUT_MS
+    }
+
+    /** the clients whose links for [id] were refused twice */
+    internal fun refusedFor(id: String, now: Long = System.currentTimeMillis()): Set<String> = synchronized(gvIds) {
+        refusals.filter { (k, r) -> k.startsWith("$id ") && r.until > now && r.links.size > 1 }.keys.mapTo(HashSet()) { it.substringAfter(' ') }
+    }
+
+    private fun refusedAtStart(url: String) {
+        // an address past its time says nothing about the client
+        val expire = Regex("[?&]expire=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
+        if (expire != null && expire * 1000 < System.currentTimeMillis()) return
+        val (id, client) = synchronized(gvIds) { gvId(url)?.let { gvIds[it] } } ?: return
+        val before = client in refusedFor(id)
+        refuse(id, client, (expire ?: 0L).toString() + (Regex("[?&]ei=([^&]+)").find(url)?.groupValues?.get(1) ?: ""))
+        if (!before && client in refusedFor(id)) Diag.note("stream $id", "$client's links are refused: another way from now on")
+    }
+
     /** marks [id] cut off for the next hour; true when it wasn't already (each of its requests is refused in turn) */
     internal fun markCut(id: String, now: Long = System.currentTimeMillis()): Boolean = synchronized(gvIds) {
         val new = (cutUntil[id] ?: 0L) < now
@@ -74,7 +104,8 @@ internal object Play {
      * from the next ask on, unless a method is picked (true); at the very start it only expired (false, fresh links do)
      */
     fun cut(url: String, from: Long): Boolean {
-        if (from <= 0 || !Sabr.available || !url.contains("googlevideo.com")) return false
+        if (!url.contains("googlevideo.com")) return false
+        if (from <= 0 || !Sabr.available) { refusedAtStart(url); return false }
         val (id, client) = synchronized(gvIds) { gvId(url)?.let { gvIds[it] } } ?: return false
         // told once a video: mpv asking again, the picture and the sound each brought the same line (six of them, #651)
         if (!markCut(id)) return true
@@ -150,9 +181,17 @@ internal object Play {
         for (attempt in 0..1) {
             var walled = !skipWhole || attempt > 0
             // never Android VR: its streams stop about a minute in, a video cut short is worse than one that says it can't play
-            val whole = if (skipWhole && attempt == 0) emptyList() else Clients.PLAYERS.filter { it.name != "ANDROID_VR" }
+            val refused = refusedFor(id)
+            val whole = if (skipWhole && attempt == 0) emptyList() else Clients.PLAYERS.filter { it.name != "ANDROID_VR" && it.name !in refused }
             val errs = ArrayList<YtError>()
             race(id, whole, errs)?.let { if (attempt > 0) wallUntil = 0; return it }
+            // walled over IPv6: the same clients over IPv4, before anything slower
+            if (errs.isNotEmpty() && errs.all { it.kind == YtError.Kind.LOGIN } && Net.toV4()) {
+                Diag.note("stream $id", "asked to sign in over IPv6: IPv4 from now on")
+                val again = ArrayList<YtError>()
+                race(id, whole, again)?.let { wallUntil = 0; return it }
+                if (again.any { it.kind == YtError.Kind.LOGIN }) Net.undoV4()
+            }
             for (e in errs) {
                 if (first == null || first.kind == YtError.Kind.LOGIN) first = e
                 if (e.kind != YtError.Kind.LOGIN) walled = false

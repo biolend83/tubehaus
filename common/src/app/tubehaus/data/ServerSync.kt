@@ -78,7 +78,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
     private var mutex = Mutex()
     private val kick = Channel<Unit>(Channel.CONFLATED)
 
-    val connected get() = normalize(store.settings.value.server) != null
+    /** a server that keeps this device's library; a public instance only plays the videos ([Settings.serverPublic]) */
+    val connected get() = normalize(store.settings.value.server) != null && !store.settings.value.serverPublic
 
     private var person = Job()
 
@@ -116,14 +117,17 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
         }
     }
 
-    private fun savedBase(s: Settings): String? {
+    private fun savedBase(s: Settings): String? = videoBase(s)?.takeUnless { s.serverPublic }
+
+    /** where the videos come from: a public instance too */
+    private fun videoBase(s: Settings): String? {
         val base = normalize(s.server)
         if (base == null && s.server.isNotEmpty()) problem.value = "address"
         return base
     }
 
     private fun useSettings(s: Settings) {
-        val base = savedBase(s).orEmpty()
+        val base = videoBase(s).orEmpty()
         ServerVideo.set(base, s.serverUser, s.serverPass, s.serverToken, ServerVideo.parseHeaders(s.serverHeaders))
         ServerVideo.playVia = s.serverPlayback
         Net.setCustomCerts(s.serverCerts, base)
@@ -578,8 +582,23 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
             // a web page instead of JSON: not TubeHaus, or a login page the app can't fill in
             ?: return "notTubeHaus"
         if (h["ok"] != JsonPrimitive(true)) return "notTubeHaus"
-        // public instances keep libraries in each visitor's browser, not on the server
-        if (h.at("public").bool) return "public"
+        // a public instance that keeps no libraries (older than 3.1, or without accounts): its account (made on its
+        // website) only lets the videos through, and the library stays on this device; one that keeps its accounts'
+        // libraries syncs as any other server
+        if (h.at("public").bool && !h.at("library_on_server").bool) {
+            if (s.serverToken.isEmpty() && s.serverUser.isEmpty()) return "publicLogin"
+            val who = try {
+                (storeJson.parseToJsonElement(PersonNet.get("$base/api/p/auth/me", headers(s))) as JsonObject)["user"]
+            } catch (e: Exception) {
+                return reason(e)
+            }
+            if (who !is JsonPrimitive || !who.isString) return "login"
+            store.queue.update { emptyList() }
+            store.settings.update { s.copy(serverPublic = true, recHome = false, recLearn = true, recMerged = false, recAccount = null) }
+            RecSync.restore(store)
+            problem.value = ""
+            return null
+        }
         return mutex.withLock {
             try {
                 val who = account(base, s)
@@ -591,7 +610,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
                 currentCoroutineContext().ensureActive()
                 if (!same) store.music.update { it.copy(sentTo = "") }
                 store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") || it.path == "/yt/mstate" || it.path == "/yt/block" || it.path == "/yt/hide" } else emptyList() }
-                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who, blockedSentTo = "", hiddenSentTo = "") }
+                store.settings.update { if (same) s.copy(serverPublic = false) else s.copy(serverPublic = false, recHome = false, recLearn = true, recMerged = false, recAccount = who, blockedSentTo = "", hiddenSentTo = "") }
                 if (!same) RecSync.restore(store)
                 // (one the server can't take now waits, and the account's taste with it: RecSync.pulled)
                 runCatching { flush(base) }
@@ -620,7 +639,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
 
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
-        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null, blockedSentTo = "", hiddenSentTo = "") }
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", serverPublic = false, recHome = false, recLearn = true, recMerged = false, recAccount = null, blockedSentTo = "", hiddenSentTo = "") }
         RecSync.restore(store)
         store.queue.update { emptyList() }
         problem.value = null

@@ -154,7 +154,7 @@ fun ShortsScreen(app: AppState) {
                 // the next one's first 10 seconds come too: swiped to, it plays at once
                 if (p == page + 1 && preloaded.add(n.id)) {
                     val set = app.store.settings.value
-                    player.preload(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec), 10)
+                    player.preload(s, PlayOptions(maxHeight = heightCap(s, set.maxHeight), codec = set.codec), 10)
                 }
             }
         }
@@ -199,7 +199,7 @@ fun ShortsScreen(app: AppState) {
                 if (current?.id != v.id) return@collect
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
-                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
+                player.load(s, PlayOptions(maxHeight = heightCap(s, set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
                 val local = player.local as? RecoverablePlayer
                 if (local != null && player.target.value === local) {
                     local.bindRecovery(scope, app.streamScope) { replacement ->

@@ -234,13 +234,15 @@ class Playback(private val app: AppState) {
     private fun sponsorCheck(st: PlayerState) {
         val set = store.settings.value
         if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
+        // a channel whose sponsors are watched: the button still offers the skip
+        val keep = channel in set.sponsorKeep
         val pos = st.positionMs
         // where parts overlap, one skipped by itself wins
         val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && pos >= it.startMs && pos < it.endMs - 300 }
-        val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
+        val seg = hits.firstOrNull { !keep && it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
         val before = lastSponsorPos
         lastSponsorPos = pos
-        if (seg != null && seg.category in set.sponsorCats && seg.uuid !in skipped) {
+        if (seg != null && !keep && seg.category in set.sponsorCats && seg.uuid !in skipped) {
             if (!st.playing) return
             // skipped by itself only when playing ran into it: a jump into the part (the seek bar, a time in the
             // description) means it is wanted, and the button offers the skip instead (#118)
@@ -260,7 +262,7 @@ class Playback(private val app: AppState) {
         // the highlight: offered in the first 20 seconds, while it is still ahead
         val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
         // a part jumped into (or played again after Undo) keeps its button
-        skippable = seg?.takeIf { it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
+        skippable = seg?.takeIf { keep || it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
     }
 
     fun loopVideo(on: Boolean) { loop = on; player.setLoop(on) }
@@ -307,6 +309,16 @@ class Playback(private val app: AppState) {
 
     private fun jump(ms: Long, now: Long) { jumped = Triple(video?.id ?: "", ms, now); player.seekTo(ms) }
 
+    /** Ctrl + left or right: the chapter before or after, whatever Next and Previous do. False without chapters. */
+    fun chapterStep(d: Int): Boolean {
+        if (music || chapters.size < 2) return false
+        val now = Sys.nowMs()
+        val pos = chapterPos(now)
+        if (d < 0) jump(chapterBefore(chapters, pos, store.settings.value.chapterBackMs.toLong()), now)
+        else chapters.firstOrNull { it.startMs > pos + 500 }?.let { jump(it.startMs, now) }
+        return true
+    }
+
     /** the pictures the seek bar shows while dragging */
     val storyboard: Storyboard?
         get() = stream?.let { s ->
@@ -348,6 +360,15 @@ class Playback(private val app: AppState) {
 
     private var audioLangFor: String? = null
 
+    /** the open video's channel, "" while not known */
+    val channel: String get() = video?.channelId.orEmpty().ifEmpty { stream?.takeIf { it.id == video?.id }?.channelId.orEmpty() }
+
+    /** the captions read aloud (ui/VoiceOver.kt) */
+    val voice = VoiceOver(app)
+
+    /** Settings → Keep music apart: a song leaves nothing in the video history nor in what Home learns */
+    private val apart: Boolean get() = music && store.settings.value.musicApart
+
     init {
         app.scope.launch {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound, it.skipSilence) }
@@ -371,14 +392,16 @@ class Playback(private val app: AppState) {
                 if (progress != null && progress > watchedMs) watchedMs = progress
                 if (!prefetched && s.durationMs > 0 && s.positionMs > s.durationMs - 20_000 && !store.settings.value.calm) {
                     prefetched = true
-                    next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.streamScope, n.id) }
+                    next?.let { n -> Streams.prefetch(app.streamScope, n.id) }
                 }
                 sponsorCheck(s)
                 // the audio language picked before (#355), once per video, when this one has it
-                val al = store.settings.value.audioLang
+                val al = wantedAudio(store.settings.value, v.channelId.ifEmpty { stream?.channelId.orEmpty() })
                 if (al.isNotEmpty() && audioLangFor != v.id && s.audioTracks.size > 1) {
                     audioLangFor = v.id
-                    if (s.audioTrack != al && s.audioTracks.any { it.first == al }) player.setAudioTrack(al)
+                    // "es" is also "es-419": the exact one first
+                    val t = s.audioTracks.firstOrNull { it.first == al } ?: s.audioTracks.firstOrNull { it.first.substringBefore('-') == al }
+                    if (t != null && s.audioTrack != t.first) player.setAudioTrack(t.first)
                 }
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
@@ -386,7 +409,7 @@ class Playback(private val app: AppState) {
                 if (s.playing && progress != null && now - lastSave > 5000) {
                     lastSave = now
                     val posSec = progress / 1000
-                    if (shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
+                    if (!apart && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
                         unwatchedAtSec = null
                         store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), posSec, s.durationMs / 1000)
                     }
@@ -615,7 +638,7 @@ class Playback(private val app: AppState) {
     private fun start(s: Stream, startSec: Long?, autoplay: Boolean = true) {
         wasPlaying = false
         val set = store.settings.value
-        val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
+        val cap = heightCap(s, set.maxHeight)
         val choice = captionChoice(s)
         val activeSong = song
         fun framed(stream: Stream): Stream = if (music || set.fpsPref.isEmpty()) stream
@@ -735,7 +758,7 @@ class Playback(private val app: AppState) {
         val v = video ?: return
         // what is kept at the end must never stand in the way of what plays next (#186)
         runCatching { learnNow() }
-        if (!watchedLocked) {
+        if (!watchedLocked && !apart) {
             unwatchedAtSec = null
             runCatching { store.savePosition(v, v.lengthSec.toLong(), v.lengthSec.toLong()) }
         }
@@ -769,7 +792,7 @@ class Playback(private val app: AppState) {
 
     private fun learnNow() {
         val v = video ?: return
-        if (learned || app.store.noHistory || app.store.settings.value.learnOff) return
+        if (learned || apart || app.store.noHistory || app.store.settings.value.learnOff) return
         learned = true
         val len = (v.lengthSec.takeIf { it > 0 } ?: (player.state.value.durationMs / 1000).toInt()).toDouble()
         Learn.learn(
@@ -784,7 +807,7 @@ class Playback(private val app: AppState) {
         val local = player.target.value as? RecoverablePlayer
         val pos = if (local != null) local.historyPosition(v.id) ?: 0L else s.positionMs
         val posSec = pos / 1000
-        if (s.videoId == v.id && pos > 0 &&
+        if (!apart && s.videoId == v.id && pos > 0 &&
             shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
             store.savePosition(v, posSec, s.durationMs / 1000)
         }
@@ -799,6 +822,8 @@ class Playback(private val app: AppState) {
         cancelUpNext()
         finishCurrent()
         job?.cancel()
+        voice.stop()
+        app.platform.resetBrightness()
         player.stop()
         // a Short loads straight on the player: it plays whole (#491)
         player.setSkipSilence(false)
@@ -1008,15 +1033,9 @@ class Playback(private val app: AppState) {
             // by chapters: more than the set time into one, back to its start; nearer its start, the one before
             if (byChapters) {
                 val now = Sys.nowMs()
-                val ch = chapters
                 val pos = chapterPos(now)
-                val at = ch.indexOfLast { it.startMs <= pos + 500 }
-                if (at <= 0 && backToEarlier(pos)) return
-                jump(when {
-                    at < 0 -> 0L
-                    at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
-                    else -> ch[at - 1].startMs
-                }, now)
+                if (chapters.indexOfLast { it.startMs <= pos + 500 } <= 0 && backToEarlier(pos)) return
+                jump(chapterBefore(chapters, pos, store.settings.value.chapterBackMs.toLong()), now)
                 return
             }
             if (backToEarlier(player.state.value.positionMs)) return
@@ -1269,10 +1288,28 @@ internal fun startSpeed(set: Settings, channelId: String, id: String, picked: Sp
         ?: set.channelSpeed[channelId]?.takeIf { set.speedPerChannel }
         ?: set.speed
 
+/** the audio language a video of [channel] starts in (Settings → Default audio); "" the original */
+internal fun wantedAudio(s: Settings, channel: String): String = when (s.audioDefault) {
+    "" -> s.audioLang
+    "channel" -> s.channelAudio[channel].orEmpty()
+    "original" -> ""
+    else -> s.audioDefault
+}
+
 /** the quality cap [q] (1080 for 1080p; 0: none) as a frame height for [s]: a quality names a picture's short
  *  side, so a vertical one (a Short at 1080p is 1080x1920) may be as tall as its shape makes it */
 fun heightCap(s: Stream, q: Int): Int {
     if (q <= 0) return Int.MAX_VALUE
     val f = s.video.filter { it.width > 0 && it.height > it.width }.maxByOrNull { it.height } ?: return q
     return q * f.height / f.width
+}
+
+/** where Previous goes at [pos]: more than [backMs] into a chapter its start, nearer its start the one before */
+internal fun chapterBefore(ch: List<Chapter>, pos: Long, backMs: Long): Long {
+    val at = ch.indexOfLast { it.startMs <= pos + 500 }
+    return when {
+        at < 0 -> 0L
+        at == 0 || pos - ch[at].startMs > backMs -> ch[at].startMs
+        else -> ch[at - 1].startMs
+    }
 }

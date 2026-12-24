@@ -88,7 +88,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
     Cat("language", Sym.Language, "Language & region", "The app's language, the region of videos"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
-    Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
+    Cat("quality", Sym.HighQuality, "Quality", "Resolution, video codec"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
@@ -493,6 +493,13 @@ private fun SettingsRows(
         r.row("player", tr("Remember the speed for each channel") + " speed") {
             Toggle(tr("Remember the speed for each channel"), tr("A speed you pick while watching is kept for that channel's videos"), s.speedPerChannel) { b -> set { it.copy(speedPerChannel = b) } }
         }
+        r.row("player", tr("Default audio") + " audio track language dub dubbed original translation") {
+            fun name(k: String) = when (k) { "" -> tr("The one picked last"); "channel" -> tr("The one picked last on the channel"); "original" -> tr("Always the original"); else -> langName(k) }
+            Choice(tr("Default audio"), name(s.audioDefault), (listOf("original", "", "channel") + LANGS.map { it.first }).map { it to name(it) }) { c -> set { it.copy(audioDefault = c) } }
+        }
+        r.row("player", tr("Keep music apart") + " music songs history home recommendations") {
+            Toggle(tr("Keep music apart"), tr("Songs from the Music tab stay out of your video history and Home's recommendations"), s.musicApart) { b -> set { it.copy(musicApart = b) } }
+        }
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
         }
@@ -551,6 +558,9 @@ private fun SettingsRows(
         }
         if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
             Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }
+        }
+        if (touch && !app.platform.tv) r.row("player", tr("Pull down for full screen") + " gestures swipe mini player upright") {
+            Toggle(tr("Pull down for full screen"), tr("Pull the open video down to watch it full screen, upright. Off: it goes to the mini player"), s.pullDownFull) { b -> set { it.copy(pullDownFull = b) } }
         }
         if (touch) r.row("player", tr("Swipe for brightness and volume") + " gestures") {
             Toggle(tr("Swipe for brightness and volume"), tr("In full screen, swipe up or down on the left for brightness, on the right for volume"), s.swipeGestures) { b -> set { it.copy(swipeGestures = b) } }
@@ -664,10 +674,7 @@ private fun SettingsRows(
             }
         }
         // ------------------------------------------------------------------ quality
-        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
-        if (android && !app.platform.tv) r.row("quality", tr("Quality on mobile data")) {
-            Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
-        }
+        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; app.playback.settingsChanged(keepHeight = false) } }
         // which wins when the limit allows a bigger picture at 30 fps or a smaller one at 60 (#411)
         r.row("quality", tr("Frame rate") + " fps 60 smooth") {
             val opts = listOf("" to tr("Automatic"), "res" to tr("Resolution first, 60 fps at the same size"), "fps" to tr("60 fps first, then the highest resolution"))
@@ -945,6 +952,9 @@ private fun SettingsRows(
         if (app.platform.canStayOnTop) r.row("system", tr("Always on top") + " window top over pin float") {
             Toggle(tr("Always on top"), tr("The TubeHaus window stays over the other windows"), s.onTop) { b -> set { it.copy(onTop = b) } }
         }
+        if (System.getProperty("os.name").orEmpty().let { it.startsWith("Windows") || it.startsWith("Linux") || it.startsWith("Mac") } && !System.getProperty("java.vendor").orEmpty().contains("Android", ignoreCase = true)) r.row("system", tr("Discord Rich Presence") + " discord rpc activity game status watch listen playing") {
+            Toggle(tr("Discord Rich Presence"), tr("Share what you're watching or listening to with Discord"), s.discordRpc) { b -> set { it.copy(discordRpc = b) } }
+        }
         // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))
@@ -953,7 +963,7 @@ private fun SettingsRows(
                     for ((k, d) in listOf(
                         "Space / K" to tr("Play / pause"), "J / L" to tr("Back / forward 10 s"), "← / →" to tr("Back / forward 5 s"),
                         "↑ / ↓" to tr("Volume"), "M" to tr("Mute"), "F" to tr("Full screen"), "C" to tr("Captions"),
-                        ", / ." to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "0–9" to tr("Jump to 0–90%"),
+                        "< / >" to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "Ctrl+→ / ←" to tr("Next / previous chapter"), "0–9" to tr("Jump to 0–90%"),
                         "F5" to tr("Refresh the page"), "F11" to tr("Full screen window"), "Esc" to tr("Back"), "Alt+← / Alt+→" to tr("Back / forward"), tr("Middle click") to tr("Open a video in a new window"),
                         "Home" to tr("Back to the top of the page"), "End" to tr("To the bottom of the page"),
                         "PgUp / PgDn" to tr("Up / down a screen"),
@@ -1124,6 +1134,8 @@ private fun PeopleItems(app: AppState) {
     var switching by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
     var pictureFor by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var joining by remember { mutableStateOf<String?>(null) }
     Column {
         if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here, and their own TubeHaus server login."))
         for (e in p.names) {
@@ -1139,6 +1151,8 @@ private fun PeopleItems(app: AppState) {
                 Box(Modifier.weight(1f)) {
                     SItem(personLabel(app, e), if (me) tr("Using the app now") else tr("Switch to this person")) { if (!me) switching = id }
                 }
+                IconButton(onClick = { renaming = id }) { Icon(Sym.Edit.outline, tr("Rename"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (!me) IconButton(onClick = { joining = id }) { Icon(Sym.LibraryAdd.outline, tr("Bring their library into mine"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (!me) IconButton(onClick = { removing = id }) { Icon(Sym.Close.outline, tr("Remove"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -1153,6 +1167,26 @@ private fun PeopleItems(app: AppState) {
     if (pinFor) SetPinDialog(app) { pinFor = false }
     PersonSwitch(app, switching, cancel = { switching = null }) { switching = null }
     pictureFor?.let { PictureDialog(app, it) { pictureFor = null } }
+    fun nameOf(id: String) = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
+    renaming?.let { id -> NameDialog(tr("Rename"), nameOf(id), { renaming = null }) { app.store.renamePerson(id, it) } }
+    joining?.let { id ->
+        fun join() {
+            joining = null
+            val r = app.store.bringTogether(id)
+            app.toast(if (r == null) tr("Something went wrong") else tr("Added {s} channels, {h} watched videos and {p} playlists")
+                .replace("{s}", "${r.subs}").replace("{h}", "${r.hist}").replace("{p}", "${r.playlists}"))
+            if (r != null) app.sync.syncNow()
+        }
+        val title = tr("Bring {n}'s library into yours?").replace("{n}", nameOf(id))
+        if (p.pins[id] != null) PinDialog(app, title, { joining = null }) { pin -> app.store.pinOk(id, pin).also { if (it) join() } }
+        else AlertDialog(
+            onDismissRequest = { joining = null },
+            title = { Text(title) },
+            text = { Text(tr("Their subscriptions, history, playlists and likes are added to yours. {n} stays as they are; remove them afterwards if you like.").replace("{n}", nameOf(id))) },
+            confirmButton = { TextButton(onClick = { join() }) { Text(tr("Add")) } },
+            dismissButton = { TextButton(onClick = { joining = null }) { Text(tr("Cancel")) } },
+        )
+    }
     removing?.let { id ->
         val who = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
         val locked = p.pins[id] != null

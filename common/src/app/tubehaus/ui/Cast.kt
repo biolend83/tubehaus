@@ -47,7 +47,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** A TV or speaker on the local network that videos can be sent to (Google Cast). */
-data class CastDevice(val id: String, val name: String, val model: String, val host: String, val port: Int)
+/** [audioOnly]: a speaker (Nest Audio, Google Home, a speaker group), which plays the sound alone (#645) */
+data class CastDevice(val id: String, val name: String, val model: String, val host: String, val port: Int, val audioOnly: Boolean = false)
 
 /** An open connection to a [CastDevice], driven like the player on this device. */
 interface CastLink : VideoPlayer {
@@ -101,6 +102,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)
     override fun setAudioTrack(lang: String) = p.setAudioTrack(lang)
     override fun setLoop(on: Boolean) = p.setLoop(on)
+    override fun setDuck(on: Boolean) = local.setDuck(on)
     override fun setTitle(title: String) = p.setTitle(title)
     override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setStretch(on: Boolean) = local.setStretch(on)

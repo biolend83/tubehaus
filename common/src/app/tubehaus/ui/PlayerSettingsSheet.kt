@@ -78,6 +78,8 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
                 SheetRow(Sym.ClosedCaption.fill, tr("Captions"), st.captions?.let { c -> st.captionsTranslated?.let { l -> tr("Auto-translate") + " (" + langName(l) + ")" } ?: c.name } ?: tr("Off")) { page = "c" }
                 if (!pb.music && !app.platform.tv) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
             }
+            if (!pb.music && app.platform.canSpeak && !pb.stream?.captions.isNullOrEmpty())
+                SheetRow(Sym.VolumeUp.outline, tr("Voice-over"), if (pb.voice.on) langName(pb.voice.lang()) else tr("Off")) { page = "v" }
             }
             SheetHeader(tr("Playback"))
             SheetGroup(app) {
@@ -86,6 +88,13 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
             // darker than the system lets go, or black as if off, while the sound plays on (for listening in bed, on a TV)
             if (!pb.music) SheetRow(Sym.BrightnessMedium.fill, tr("Dim screen"), if (pb.dim > 0f) "${(pb.dim * 100).toInt()}%" else tr("Off")) { page = "d" }
+            val sb = app.store.settings.state.collectAsState().value
+            if (!pb.music && sb.sponsor && pb.channel.isNotEmpty()) {
+                val keep = pb.channel in sb.sponsorKeep
+                SheetRow(Sym.SkipNext.outline, tr("Skip sponsors on this channel"), tr(if (keep) "Off" else "On")) {
+                    app.store.settings.update { it.copy(sponsorKeep = if (keep) it.sponsorKeep - pb.channel else it.sponsorKeep + pb.channel) }
+                }
+            }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             // the sound alone: the picture isn't loaded at all (#240)
             if (!pb.music && pb.stream?.audio?.isNotEmpty() == true) SheetRow(Sym.Music.outline, tr("Audio only"), tr(if (pb.soundOnly) "On" else "Off")) { pb.setAudioOnly(!pb.soundOnly); dismiss() }
@@ -189,8 +198,21 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
                 player.setAudioTrack(lang)
                 // remembered for the next videos (#355): a dubbed track is kept, the original clears it
                 val original = app.playback.stream?.audio?.firstOrNull { it.audioDefault }?.audioLang
-                app.store.settings.update { it.copy(audioLang = if (lang == original) "" else lang) }
+                val kept = if (lang == original) "" else lang
+                val ch = app.playback.video?.channelId.orEmpty().ifEmpty { app.playback.stream?.channelId.orEmpty() }
+                app.store.settings.update { s -> when {
+                    s.audioDefault == "" -> s.copy(audioLang = kept)
+                    s.audioDefault == "channel" && ch.isNotEmpty() -> s.copy(channelAudio = if (kept.isEmpty()) s.channelAudio - ch else s.channelAudio + (ch to kept))
+                    else -> s     // always the original, or always one language: this video only
+                } }
                 dismiss()
+            }
+        }
+        "v" -> {
+            val voice = app.playback.voice
+            Pick(tr("Off"), !voice.on) { voice.stop(); dismiss() }
+            for ((k, name) in LANGS) Pick(name, voice.on && voice.lang() == k) {
+                voice.stop(); app.store.settings.update { it.copy(voiceLang = k) }; voice.toggle(); dismiss()
             }
         }
         // a TV keeps the plain list (a slider is hard with a remote); elsewhere YouTube's speed sheet
@@ -235,7 +257,7 @@ private val CAPTION_LANGS = (LANGS + listOf(
     "fil" to "Filipino", "ta" to "தமிழ்",
 )).distinctBy { it.first }
 
-private fun langName(code: String) = CAPTION_LANGS.firstOrNull { it.first == code }?.second ?: code
+internal fun langName(code: String) = CAPTION_LANGS.firstOrNull { it.first == code }?.second ?: code
 
 internal val FITS = listOf("fit" to "Best fit", "zoom" to "Zoom to fill", "stretch" to "Stretch to fill", "16:9" to "16:9", "4:3" to "4:3")
 
@@ -355,10 +377,10 @@ internal fun methodName(m: String): String = when (m) {
     else -> m
 }
 
-/** "Auto", and with a highest quality set in Settings (for this connection) "Auto · up to 1080p" (#207) */
+/** "Auto", and with a highest quality set in Settings "Auto · up to 1080p" (#207) */
 fun autoLabel(app: AppState): String {
     val set = app.store.settings.value
-    val cap = if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight
+    val cap = set.maxHeight
     return if (cap > 0) tr("Auto") + " · " + tr("up to {q}").replace("{q}", "${cap}p") else tr("Auto")
 }
 

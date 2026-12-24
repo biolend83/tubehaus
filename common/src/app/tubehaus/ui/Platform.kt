@@ -106,6 +106,14 @@ interface Platform {
     /** screen brightness for the player's swipe gesture, 0..1; null where there is none (the desktop) */
     fun brightness(): Float? = null
     fun setBrightness(v: Float) {}
+    /** the system's brightness again, once the video is closed */
+    fun resetBrightness() {}
+    /** whether there is a network at all; true where the device can't tell */
+    fun online(): Boolean = true
+    /** reads [text] aloud in [lang] (Voice-over); [canSpeak] false: this device has no voice for the app */
+    val canSpeak: Boolean get() = false
+    fun speak(text: String, lang: String, rate: Float) {}
+    fun stopSpeaking() {}
     /** plays a haptic on the vibration motor itself (Android: the system's own path is silent on many phones); false: not played */
     fun vibrate(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType): Boolean = false
     /** the system media volume, 0..1, for the other swipe gesture; null where the app has its own (the desktop) */
@@ -113,8 +121,6 @@ interface Platform {
     fun setMediaVolume(v: Float) {}
     /** a mouse pointer that shows nothing, hidden while a video plays (none on touch screens) */
     val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
-    /** true on a metered connection (mobile data): the lower quality cap applies */
-    fun metered(): Boolean = false
     /** plugged in (or a device with no battery): smart downloads can wait for it */
     fun charging(): Boolean = true
     /** the device language, e.g. "ko" */
@@ -146,6 +152,8 @@ interface Platform {
     fun openFolder(path: String) {}
     /** Android: a file saved or removed in a folder of the user's, told to the gallery and music apps (they see it at once) */
     fun mediaChanged(path: String) {}
+    /** a saved part of a video (#650): somewhere the user finds it (Android: Movies/TubeHaus); returns where, or null */
+    fun keepClip(path: String): String? { mediaChanged(path); return path }
 
     /** Android: the system's VPN settings, where a VPN app can leave TubeHaus out (split tunnelling) */
     val canVpnSettings: Boolean get() = false
@@ -244,6 +252,8 @@ interface VideoPlayer {
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
     fun setLoop(on: Boolean)
+    /** the video's own sound quieter, under the voice-over */
+    fun setDuck(on: Boolean) {}
     /** the title for the notification, the media keys and the cast, when the watch page brings one in the app's
      *  language after the video started (#384); players that can't change it keep the one [load] gave */
     fun setTitle(title: String) {}

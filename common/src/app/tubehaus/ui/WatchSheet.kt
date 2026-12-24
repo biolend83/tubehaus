@@ -150,7 +150,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                         sx += step.x
                         val to = sx
                         scope.launch { swipe.snapTo(to) }
-                    } else if (!fromMini && f.value < 0.01f && acc.y > 0f) {
+                    } else if (!fromMini && f.value < 0.01f && acc.y > 0f && app.store.settings.value.pullDownFull) {
                         // pulled down on the open page: the page stays; let go, the video fills the screen upright
                     } else {
                         at = (at + step.y / range).coerceIn(0f, 1f)
@@ -173,7 +173,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                         // pushed up on the open page: full screen, as before (#64)
                         !fromMini && at < 0.01f && acc.y < -60.dp.toPx() -> { held = false; app.setFull(true) }
                         // pulled down on it: full screen kept upright, the video in the middle and the title above
-                        !fromMini && at < 0.01f && acc.y > 60.dp.toPx() -> {
+                        !fromMini && at < 0.01f && acc.y > 60.dp.toPx() && app.store.settings.value.pullDownFull -> {
                             held = false
                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                             app.setFull(true, portrait = true)
