@@ -17,7 +17,7 @@ function fitBufferRange(bandwidth, { bufferSetting = 0, dataSaver = false, tvDev
     behind = Math.max(3, Math.min(desiredBehind, budget - 8));
     goal = Math.max(8, Math.min(wantedGoal, budget - behind));
     if (goal < oldGoal && tvDevice) {
-      goal = oldGoal;
+      goal = Math.max(8, Math.min(oldGoal, budget - 3));
       behind = Math.max(3, Math.min(maxBehind, budget - goal));
     }
   }

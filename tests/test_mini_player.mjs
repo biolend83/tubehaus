@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
-const src = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8");
+const src = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const start = src.indexOf("export function initMini()");
 const initMini = src.slice(start, src.indexOf("\n}\n", start) + 2).replace("export ", "");
 
