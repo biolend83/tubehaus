@@ -963,7 +963,7 @@ private fun SettingsRows(
                     for ((k, d) in listOf(
                         "Space / K" to tr("Play / pause"), "J / L" to tr("Back / forward 10 s"), "← / →" to tr("Back / forward 5 s"),
                         "↑ / ↓" to tr("Volume"), "M" to tr("Mute"), "F" to tr("Full screen"), "C" to tr("Captions"),
-                        ", / ." to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "Ctrl+→ / ←" to tr("Next / previous chapter"), "0–9" to tr("Jump to 0–90%"),
+                        "< / >" to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "Ctrl+→ / ←" to tr("Next / previous chapter"), "0–9" to tr("Jump to 0–90%"),
                         "F5" to tr("Refresh the page"), "F11" to tr("Full screen window"), "Esc" to tr("Back"), "Alt+← / Alt+→" to tr("Back / forward"), tr("Middle click") to tr("Open a video in a new window"),
                         "Home" to tr("Back to the top of the page"), "End" to tr("To the bottom of the page"),
                         "PgUp / PgDn" to tr("Up / down a screen"),
