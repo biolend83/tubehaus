@@ -75,6 +75,11 @@ object Streams {
     /** a link stopped working (403 and the like): ask afresh next time */
     fun forget(id: String) { done.remove(id) }
 
+    /** A different window may already have obtained a newer answer. */
+    internal fun replace(previous: Stream?, replacement: Stream) {
+        if (previous != null && done[replacement.id] === previous) keep(replacement.id, replacement)
+    }
+
     /** everything kept: the playback method changed */
     fun clear() { done.clear() }
 }

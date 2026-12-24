@@ -200,6 +200,16 @@ fun ShortsScreen(app: AppState) {
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
                 player.load(s, PlayOptions(maxHeight = heightCap(s, set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
+                val local = player.local as? RecoverablePlayer
+                if (local != null && player.target.value === local) {
+                    local.bindRecovery(scope, app.streamScope) { replacement ->
+                        if (current?.id != v.id || player.target.value !== local ||
+                            (replacement.client == "WEB_SABR" && app.offline.downloading(v.id)) ||
+                            app.store.people.value.current != person || app.kidsTimeUp() ||
+                            !app.kidsAllow(replacement.channelId.ifEmpty { v.channelId })) null
+                        else replacement.also { streams[v.id] = it }
+                    }
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
@@ -377,7 +387,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
         ) {
             // the video plays behind the page (ShortsScreen): its picture only until it starts
             // it fades away as the video starts under it, rather than vanishing in one frame
-            AnimatedVisibility(!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0)), Modifier.fillMaxSize(),
+            AnimatedVisibility(!app.store.settings.value.hideThumbs && !(mine && (player.advancing(st) || st.positionMs > 0)), Modifier.fillMaxSize(),
                 enter = fadeIn(tween(0)), exit = fadeOut(tween(260))) { Img(v.thumb, Modifier.fillMaxSize()) }
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),

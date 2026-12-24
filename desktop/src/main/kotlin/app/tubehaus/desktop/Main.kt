@@ -110,7 +110,7 @@ class DesktopPlatform : Platform {
     override val previewPlayer: MpvPlayer?
         get() {
             if (tv || shutdown != null) return null
-            return preview ?: MpvPlayer().also { preview = it }
+            return preview ?: MpvPlayer().also { it.hoverPreview = true; preview = it }
         }
 
     /** Called on the window thread. Quit can arrive while a child is still shutting down.

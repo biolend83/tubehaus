@@ -56,9 +56,10 @@ internal class CutOffs(
     private var replacing: Stream? = null
     /** the player meant to open [replacing] again meanwhile (it ended early, stood still): done if no new stream comes */
     private var missed = false
+    private var generation = 0L
 
     /** a video loaded (or the same one again): the next cut-off is asked anew */
-    fun reset() { synchronized(lock) { cutFor = null; replacing = null; missed = false } }
+    fun reset() { synchronized(lock) { generation++; cutFor = null; replacing = null; missed = false } }
 
     /**
      * Whether [s] is being replaced: the player's own opening again waits for that, as it would open the dead stream.
@@ -70,9 +71,9 @@ internal class CutOffs(
     }
 
     /** YouTube cut off the stream opened at [opened] (LocalProxy) */
-    fun cut(opened: String) { synchronized(lock) { cutNow(opened) } }
+    fun cut(opened: String, stopped: Boolean = false) { synchronized(lock) { cutNow(opened, stopped) } }
 
-    private fun cutNow(opened: String) {
+    private fun cutNow(opened: String, stopped: Boolean) {
         val s = player.stream ?: return
         // an earlier video's, or one asked anew already
         if (replacing === s || (s.video + s.audio).none { it.url == opened }) return
@@ -82,21 +83,22 @@ internal class CutOffs(
             AfterCut.ASK_AGAIN -> {
                 cutFor = s.id
                 replacing = s
-                missed = false
+                missed = stopped
                 System.err.println("mpv: ${s.id} cut off, asking YouTube for it anew")
                 player.forget(s.id)
-                background { answer(s) }
+                val load = generation
+                background { answer(s, load) }
             }
         }
     }
 
-    private fun answer(s: Stream) {
+    private fun answer(s: Stream, load: Long) {
         val got = try { runBlocking { withTimeout(askMs) { ask(s.id) } } } catch (e: Exception) {
             System.err.println("mpv: ${s.id} could not be asked for anew: ${e.message}"); null
         }
         synchronized(lock) {
             // another video meanwhile, or this one loaded again
-            if (replacing !== s || player.stream !== s) return@synchronized
+            if (generation != load || replacing !== s || player.stream !== s) return@synchronized
             replacing = null
             val wasMissed = missed.also { missed = false }
             if (got != null) {
