@@ -215,6 +215,8 @@ data class Settings(
     val uploadAlerts: Boolean = true,
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
+    /** videos for a channel's paying members (they don't play without their account) are left out of the same lists (#720) */
+    val hideMembers: Boolean = false,
     /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
     val blockWords: List<String> = emptyList(),
     /** AiSList's AI-made channels left out of Home, search and related videos (engine/AiSlop.kt) */

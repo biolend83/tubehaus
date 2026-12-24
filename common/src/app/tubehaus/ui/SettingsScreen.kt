@@ -553,7 +553,7 @@ private fun SettingsRows(
             Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
         }
         if (touch && s.doubleTapSeek) r.row("player", tr("Skip by") + " double tap seek seconds") {
-            val opts = listOf(10, 15, 20, 30).map { "$it" to "$it s" }
+            val opts = listOf(1, 2, 3, 5, 10, 15, 20, 30).map { "$it" to "$it s" }
             Choice(tr("Skip by"), "${s.doubleTapSec} s", opts) { c -> set { it.copy(doubleTapSec = c.toInt()) } }
         }
         if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
@@ -731,6 +731,9 @@ private fun SettingsRows(
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
         r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
         r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b, dimWatched = it.dimWatched && !b) } } }
+        r.row("focus", tr("Hide members-only videos") + " member paid join") {
+            Toggle(tr("Hide members-only videos"), tr("Videos only a channel's paying members can watch are left out of lists. They don't play in TubeHaus"), s.hideMembers) { b -> set { it.copy(hideMembers = b) } }
+        }
         if (!s.homeOff) r.row("focus", tr("Home opens on") + " home start default chip discover new") {
             Seg(tr("Home opens on"), "${s.homeStart}", listOf("0" to tr("All"), "2" to tr("New to you"), "1" to tr("Discover"))) { c -> set { it.copy(homeStart = c.toInt()) } }
         }

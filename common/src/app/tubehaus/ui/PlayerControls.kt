@@ -548,7 +548,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     fun jumpTo(side: Int, at: Offset, t: Long, more: Boolean) {
                         val s0 = player.state.value
                         val base = if (more && runTo >= 0) runTo else s0.positionMs
-                        val step = app.store.settings.value.doubleTapSec.coerceIn(5, 60)
+                        val step = app.store.settings.value.doubleTapSec.coerceIn(1, 60)
                         val to = (base + side * step * 1000L).coerceIn(0, maxOf(0, s0.durationMs - 500))
                         player.seekTo(to)
                         runTo = to

@@ -984,7 +984,7 @@ private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: 
 
 /** Ticks the groups a channel is in; a new group can be made right here. */
 @Composable
-private fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
+internal fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var name by remember { mutableStateOf("") }
     // one channel, or several picked together: a group holds them when it holds all of them
