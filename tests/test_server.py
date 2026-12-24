@@ -3072,6 +3072,137 @@ class Accounts(unittest.TestCase):
         self.assertIsNone(ts.session_user(old))
 
 
+class PeopleAndSecurity(unittest.TestCase):
+    """the owner's list of accounts and security log, an app's old password, single sign-on on two addresses, link previews"""
+
+    def setUp(self):
+        keep = {k: getattr(ts, k) for k in ("ACCOUNTS", "USERS", "SIGNINS", "SECURITY", "STATE", "GUESTS", "PUBLIC_MODE", "OIDC", "PUBLICS", "PUBLIC")}
+
+        def restore():
+            for k, v in keep.items():
+                setattr(ts, k, v)
+            for x in (ts.auth_tries, ts.basic_ok, ts.basic_no, ts.oidc_pending, ts.preview_mem):
+                x.clear()
+        self.addCleanup(restore)
+        d = tempfile.mkdtemp(prefix="th-people-")
+        self.addCleanup(shutil.rmtree, d, True)
+        ts.STATE = d
+        ts.USERS, ts.SIGNINS, ts.SECURITY = (os.path.join(d, x) for x in ("users.json", "signins.json", "security.json"))
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.OIDC = True, False, False, False
+        for x in (ts.auth_tries, ts.basic_ok, ts.basic_no):
+            x.clear()
+        self.assertEqual(ts.auth_signup({"username": "boss", "password": "boss password"}, "1.1.1.1")[0], 200)
+        self.assertEqual(ts.auth_signup({"username": "kid", "password": "kid password"}, "1.1.1.1")[0], 200)
+        users = ts.jload(ts.USERS, {})
+        users["kid"]["created"] += 5
+        ts.jsave(ts.USERS, users)
+
+    def serve(self):
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        def ask(method, path, body=None, **head):
+            import http.client
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+            c.request(method, path, json.dumps(body) if body is not None else None, {k.replace("_", "-"): v for k, v in head.items()})
+            r = c.getresponse()
+            out = r.status, r.read().decode()
+            c.close()
+            return out
+        return ask
+
+    def test_an_old_password_in_one_app_does_not_hold_off_the_right_one(self):
+        for _ in range(40):
+            self.assertIsNone(ts.basic_account("kid", "old password", "9.9.9.9"))
+        self.assertEqual(ts.basic_account("kid", "kid password", "9.9.9.9"), "kid")
+        # different guesses still count
+        got = [ts.basic_account("kid", "guess %d" % i, "9.9.9.8") for i in range(12)]
+        self.assertEqual((got[0], got[-1]), (None, ""))
+
+    def test_too_many_tries_say_so_instead_of_a_wrong_password(self):
+        ask = self.serve()
+        auth = lambda pw: "Basic " + base64.b64encode(("kid:" + pw).encode()).decode()
+        codes = [ask("GET", "/api/p/auth/check", Authorization=auth("guess %d" % i))[0] for i in range(12)]
+        self.assertEqual((codes[0], codes[-1]), (401, 429))
+        self.assertEqual(ask("GET", "/api/p/yt/lib", Authorization=auth("one more"))[0], 429)
+        self.assertEqual(ask("GET", "/api/p/auth/check")[0], 401)
+
+    def test_only_the_owner_sees_and_changes_accounts(self):
+        ask = self.serve()
+        cookie = lambda u: ts.COOKIE + "=" + ts.session_make(u, 1)
+        for c in (None, cookie("kid")):
+            head = {"Cookie": c} if c else {}
+            self.assertIn(ask("GET", "/api/p/server/users", **head)[0], (401, 403))
+            self.assertIn(ask("POST", "/api/p/server/users", {"user": "boss", "act": "delete"}, **head)[0], (401, 403))
+        st, d = ask("GET", "/api/p/server/users", Cookie=cookie("boss"))
+        self.assertEqual(st, 200)
+        self.assertNotIn("hash", d)
+        self.assertEqual([(u["name"], u["owner"]) for u in json.loads(d)["users"]], [("boss", True), ("kid", False)])
+        self.assertEqual(ask("POST", "/api/p/server/users", {"user": "boss", "act": "delete"}, Cookie=cookie("boss"))[0], 400)
+
+    def test_owner_actions(self):
+        tok = ts.session_make("kid", 1)
+        self.assertEqual(ts.users_act({"user": "kid", "act": "signout"})[0], 200)
+        self.assertIsNone(ts.session_user(tok))
+        code, d = ts.users_act({"user": "kid", "act": "password"})
+        self.assertEqual(ts.auth_login({"username": "kid", "password": "kid password"}, "2.2.2.2")[0], 401)
+        self.assertEqual(ts.auth_login({"username": "kid", "password": d["password"]}, "2.2.2.2")[0], 200)
+        self.assertNotIn(d["password"], open(ts.SECURITY, encoding="utf-8").read())
+        os.makedirs(os.path.join(ts.STATE, "users", "kid"))
+        self.assertEqual(ts.users_act({"user": "kid", "act": "delete"})[0], 200)
+        self.assertEqual(list(ts.jload(ts.USERS, {})), ["boss"])
+        self.assertFalse(os.path.exists(os.path.join(ts.STATE, "users", "kid")))
+        self.assertEqual(ts.users_act({"user": "kid", "act": "delete"})[0], 404)
+
+    def test_security_log_keeps_no_typed_names_and_groups_repeats(self):
+        for i in range(5):
+            ts.auth_login({"username": "my_secret_typed", "password": "x%d" % i}, "2.2.2.3")
+        ts.auth_login({"username": "kid", "password": "x"}, "2.2.2.3")
+        log = ts.security_list()
+        self.assertEqual([(x["what"], x["user"], x["n"]) for x in log[:2]], [("wrong-password", "kid", 1), ("wrong-password", None, 5)])
+        raw = open(ts.SECURITY, encoding="utf-8").read()
+        self.assertNotIn("my_secret_typed", raw)
+        self.assertNotIn("2.2.2.3", raw)
+
+    def test_sso_goes_back_to_the_address_it_set_out_from(self):
+        from unittest import mock
+        ts.PUBLICS = ["https://tube.example.com", "https://tube.home.example"]
+        ts.PUBLIC = ts.PUBLICS[0]
+        conf = {"authorization_endpoint": "https://idp.example/auth"}
+        with mock.patch.object(ts, "_oidc_conf", lambda: conf):
+            for host, want in (("tube.home.example", "https://tube.home.example"), ("tube.example.com", "https://tube.example.com"),
+                               ("evil.example", "https://tube.example.com"), ("", "https://tube.example.com")):
+                to, state = ts.oidc_start("/", host=host)
+                q = ts.urllib.parse.parse_qs(ts.urllib.parse.urlsplit(to).query)
+                self.assertEqual(q["redirect_uri"], [want + "/api/p/auth/oidc/callback"])
+                self.assertEqual(ts.oidc_pending[state][5], want + "/api/p/auth/oidc/callback")
+
+    def test_several_public_addresses(self):
+        from unittest import mock
+        vals = {"HT_PUBLIC_URL": "https://a.example/, https://b.example", "HT_SITE": "a.example, :8080, c.example"}
+        with mock.patch.object(ts, "env", lambda k, d="": vals.get(k, d)):
+            self.assertEqual(ts._public_urls(), ["https://a.example", "https://b.example", "https://c.example"])
+        with mock.patch.object(ts, "env", lambda k, d="": d):
+            self.assertEqual(ts._public_urls(), ["http://localhost:8080"])
+
+    def test_link_preview(self):
+        from unittest import mock
+        ask = self.serve()
+        ts.preview_mem["dQw4w9WgXcQ"] = (time.time() + 60, {"title": 'A "title" <script>', "author": "Someone"})
+        for path in ("/watch?v=dQw4w9WgXcQ", "/shorts/dQw4w9WgXcQ"):
+            st, page = ask("GET", path)
+            self.assertEqual(st, 200)
+            self.assertIn('content="A &quot;title&quot; &lt;script&gt;"', page)
+            self.assertIn("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", page)
+            self.assertNotIn("<script>", page)
+        with mock.patch.object(ts, "preview_info", side_effect=AssertionError("asked YouTube")):
+            st, page = ask("GET", "/watch?v=%22%3E%3Cb%3E")
+        self.assertEqual(st, 200)
+        self.assertNotIn("og:image", page)
+
+
 class SessionCheck(unittest.TestCase):
     """The reverse proxy asks /api/p/auth/check before nearly every request: the session is checked once a request,
     and who gets in is decided as before"""
@@ -4205,7 +4336,8 @@ class Invites(unittest.TestCase):
             real_fsync(fd)
 
         def replace(a, b):
-            seen.append({ts.INVITES: "invites", ts.USERS: "account"}.get(b, b))
+            if b != ts.SECURITY:                       # (the security log: a line after it all, nothing depends on it)
+                seen.append({ts.INVITES: "invites", ts.USERS: "account"}.get(b, b))
             real_replace(a, b)
         with mock.patch.object(ts.os, "fsync", fsync), mock.patch.object(ts.os, "replace", replace):
             code = self.make()

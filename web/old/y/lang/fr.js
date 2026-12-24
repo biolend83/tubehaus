@@ -929,7 +929,30 @@ var stdin_default = {
   "아시아": "Asie",
   "유럽": "Europe",
   "아메리카": "Amériques",
-  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Changez-en si les vidéos se coupent souvent. Si celui choisi est plein, un autre est utilisé (dès la prochaine vidéo)"
+  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Changez-en si les vidéos se coupent souvent. Si celui choisi est plein, un autre est utilisé (dès la prochaine vidéo)",
+  "자막 소리로 읽기": "Lire les sous-titres à voix haute",
+  "사람들과 보안 기록": "Personnes et journal de sécurité",
+  "계정 이름으로 찾기": "Chercher un compte par nom",
+  "보안 기록": "Journal de sécurité",
+  "틀린 비밀번호, 새 계정, 바뀐 비밀번호가 남아요. IP 주소는 저장하지 않아요.": "Les mots de passe erronés, les nouveaux comptes et les changements de mot de passe figurent ici. Les adresses IP ne sont pas conservées.",
+  "이미 계정이 있으면: 비밀번호로 로그인한 뒤 설정에서 SSO를 연결하세요.": "Vous avez déjà un compte ? Connectez-vous avec votre mot de passe, puis associez l’authentification unique dans les Paramètres.",
+  "틀린 비밀번호": "Mot de passe erroné",
+  "시도가 너무 많아 잠시 막음": "Trop d’essais, bloqué un moment",
+  "새 계정": "Nouveau compte",
+  "비밀번호를 바꿈": "Mot de passe changé",
+  "서버 주인이 비밀번호를 새로 정함": "Le propriétaire a défini un nouveau mot de passe",
+  "서버 주인이 모든 기기에서 로그아웃시킴": "Le propriétaire l’a déconnecté partout",
+  "계정이 삭제됨": "Compte supprimé",
+  "서버 주인": "Propriétaire du serveur",
+  "마지막 로그인: {0}": "Dernière connexion : {0}",
+  "로그인 기록 없음": "Aucune connexion enregistrée",
+  "가입: {0}": "Inscription : {0}",
+  "지금만 보여요. 이 비밀번호를 전해 주고, 설정에서 바꾸라고 하세요.": "Affiché seulement maintenant. Transmettez ce mot de passe et demandez de le changer dans les Paramètres.",
+  "계정 {0}개 중 최근 {1}개": "Les {1} plus récents sur {0} comptes",
+  "없는 계정 이름": "Nom de compte inconnu",
+  "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "Supprimer le compte {0} avec ses abonnements, son historique et ses playlists ? C’est irréversible.",
+  "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "Définir un nouveau mot de passe pour {0} ? Le compte sera déconnecté sur tous les appareils.",
+  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Déconnecter {0} sur tous les appareils ?"
 };
 export {
   stdin_default as default

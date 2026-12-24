@@ -107,6 +107,7 @@ function loadShaka() {
     document.head.append(s);
   }));
 }
+const SAMSUNG_TV = /Tizen|SMART-TV.*Samsung/i.test(navigator.userAgent);
 const LG_TV = /Web0S|webOS/i.test(navigator.userAgent);
 const TV_DEVICE = /TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(navigator.userAgent);
 setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => loadShaka().catch(() => {
@@ -254,10 +255,11 @@ class Player {
   }
   // ------------------------------------------------------------ load
   async load(info, { start = 0, autoplay = true } = {}) {
-    var _a2, _b;
+    var _a2, _b, _c;
     const generation = this.stopGeneration;
     const stopped = () => generation !== this.stopGeneration;
     (_b = this.snd) == null ? void 0 : _b.level((_a2 = info.loudnessDb) != null ? _a2 : NaN);
+    if (this.voice && ((_c = this.info) == null ? void 0 : _c.videoId) !== info.videoId) this.voiceOver(false);
     this.rateLoading = true;
     this.root.classList.remove("held2x");
     await modeReady;
@@ -267,7 +269,7 @@ class Player {
     this.keptFile = keptFile && !(/\.webm$/.test(keptFile.file || "") && (IPHONE || IPAD)) ? `/api/p/yt/saved/file?id=${encodeURIComponent(info.videoId)}` : null;
     const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
     if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
-    let native = this.native = !!this.keptFile || (LG_TV || (IPHONE || IPAD) && settings.nativeIphone) && !(info.liveNow && !info.hlsUrl);
+    let native = this.native = !!this.keptFile || (LG_TV || this.ownPlayer || (IPHONE || IPAD) && settings.nativeIphone) && !(info.liveNow && !info.hlsUrl);
     if (!native || this.keptFile) await this.init();
     if (stopped()) return;
     this.info = info;
@@ -402,7 +404,7 @@ class Player {
           ac.abort();
           no(v.error);
         }, { signal: ac.signal });
-        if (LG_TV) {
+        if (LG_TV || this.ownPlayer) {
           const t = setTimeout(() => {
             ac.abort();
             no(new Error("timeout"));
@@ -490,6 +492,7 @@ class Player {
     });
     this.releaseNative();
     this.info = null;
+    if (this.voice) this.voiceOver(false);
   }
   // ------------------------------------------------------------ quality
   tracks() {
@@ -715,6 +718,7 @@ class Player {
   }
   async setCaption(c) {
     this.capTrack = c;
+    if (this.voice) this.hush();
     this.cues = null;
     this.q(".b-cc").classList.toggle("on", !!c);
     this.renderCaption(true);
@@ -844,6 +848,59 @@ class Player {
       }
       if (this.capTrack) this.flash(this.capTrack.label);
     }
+  }
+  // Voice-over: the captions read aloud by the device's own voice (speechSynthesis), the video turned down meanwhile.
+  // Off again with the next video. A line that comes while the one before is still read is read faster, and only
+  // the newest one waits, so the voice never falls far behind the picture.
+  voiceOver(on) {
+    this.voice = !!on;
+    this.hush();
+  }
+  hush() {
+    this.spoken = null;
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    this.duck(false);
+  }
+  duck(on) {
+    if (!!this.ducked === !!on) return;
+    if (on) {
+      this.ducked = { v: this.video.volume };
+      this.video.volume = this.ducked.v * 0.25;
+    } else {
+      const was = this.ducked.v;
+      this.ducked = null;
+      this.video.volume = was;
+    }
+  }
+  speakCaption() {
+    if (!this.voice || !this.capTrack || !this.cues || !window.speechSynthesis) return;
+    if (this.video.paused) {
+      if (this.ducked) this.hush();
+      return;
+    }
+    const t = this.video.currentTime;
+    let c = null;
+    for (const x of this.cues) {
+      if (x.s > t) break;
+      if (x.e > t) c = x;
+    }
+    if (!c || c === this.spoken) return;
+    const last = this.spoken ? this.spoken.text.split("\n") : [];
+    const text = c.text.split("\n").filter((l) => !last.includes(l)).join(" ").replace(/\[[^\]]*\]|♪/g, "").trim();
+    this.spoken = c;
+    if (!text) return;
+    const busy = speechSynthesis.speaking;
+    if (speechSynthesis.pending) speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = this.capTrack.lang && this.capTrack.lang !== "auto" ? this.capTrack.lang : LANG;
+    u.rate = Math.min(2, this.video.playbackRate * (busy ? 1.4 : 1.1));
+    u.onstart = () => {
+      if (this.voice) this.duck(true);
+    };
+    u.onend = u.onerror = () => {
+      if (!speechSynthesis.speaking && !speechSynthesis.pending) this.duck(false);
+    };
+    speechSynthesis.speak(u);
   }
   renderCaption(force) {
     const box = this.q(".ytp-caption");
@@ -1065,7 +1122,9 @@ class Player {
     v.addEventListener("loadeddata", () => r.classList.remove("poster"));
     v.addEventListener("durationchange", () => this.drawSegs());
     v.addEventListener("volumechange", () => {
-      if (!v.muted && v.volume > 0) settings.volume = v.volume;
+      if (this.ducked) {
+        if (Math.abs(v.volume - this.ducked.v * 0.25) > 0.01) this.ducked.v = v.volume;
+      } else if (!v.muted && v.volume > 0) settings.volume = v.volume;
       if (!v.muted && this.autoMuted) {
         this.autoMuted = false;
         this.root.classList.remove("automuted");
@@ -1576,7 +1635,7 @@ class Player {
       return head($t("화질")) + this.heights().map((x) => opt("quality", Q(x), this.qLabel(x), this.lockH === Q(x), Q(x) >= 4320 ? "8K" : Q(x) >= 2160 ? "4K" : Q(x) >= 720 ? "HD" : "")).join("");
     }
     if (page === "cc") {
-      return head($t("자막")) + opt("cc", "", $t("사용 안함"), !this.capTrack) + this.captionList().map((c, i) => opt("cc", i, esc(c.label), this.capTrack && this.capTrack.url === c.url)).join("") + `<div class="mo" data-a="go:capstyle"><i class=sp></i><span>${$t("옵션 (크기·배경)")}</span></div>`;
+      return head($t("자막")) + opt("cc", "", $t("사용 안함"), !this.capTrack) + (window.speechSynthesis && this.capTrack ? `<div class="mi" data-a="voice">${icon("audio")}<span class="lb">${$t("자막 소리로 읽기")}</span><span class="tg ${this.voice ? "on" : ""}"><i></i></span></div>` : "") + this.captionList().map((c, i) => opt("cc", i, esc(c.label), this.capTrack && this.capTrack.url === c.url)).join("") + `<div class="mo" data-a="go:capstyle"><i class=sp></i><span>${$t("옵션 (크기·배경)")}</span></div>`;
     }
     if (page === "capstyle") {
       return `<div class="mh" data-a="go:cc">${icon("left")}<span>${$t("자막 옵션")}</span></div>` + [50, 75, 100, 150, 200].map((s) => opt("capsize", s, `${$t("글자 크기 {0}%", s)}`, settings.capSize === s)).join("") + [0, 50, 75, 100].map((s) => opt("capbg", s, `${$t("배경 불투명도 {0}%", s)}`, settings.capBg === s)).join("");
@@ -1625,6 +1684,10 @@ class Player {
       if (c && !c.poll) settings.capLang = c.lang.slice(0, 2);
       this.setCaption(c);
       return this.closeMenu();
+    }
+    if (a === "voice") {
+      this.voiceOver(!this.voice);
+      return this.openMenu("cc");
     }
     if (a === "capsize") {
       settings.capSize = +val;
@@ -1819,7 +1882,7 @@ class Player {
     this.q(".ytp-end").classList.remove("show");
   }
   onError(err) {
-    var _a2, _b;
+    var _a2, _b, _c, _d;
     const d = err || {};
     console.warn("player error", d);
     const status = d.data && d.data[1];
@@ -1830,18 +1893,22 @@ class Player {
       });
     }
     if (this.retriedAt && Date.now() - this.retriedAt > 6e4) this.retried = 0;
+    if (SAMSUNG_TV && d.category === 3 && !this.ownPlayer && this.info) {
+      this.ownPlayer = true;
+      return (_b = (_a2 = this.on).reload) == null ? void 0 : _b.call(_a2, this.info.videoId, this.video.currentTime);
+    }
     if (this.info && this.retried < 2 && (d.code === 1001 || d.code === 1002 || d.code === 3016 || d.category === 3)) {
       this.retried++;
       this.retriedAt = Date.now();
       const t = this.video.currentTime, info = this.info;
-      (_b = (_a2 = this.on).reload) == null ? void 0 : _b.call(_a2, info.videoId, t);
+      (_d = (_c = this.on).reload) == null ? void 0 : _d.call(_c, info.videoId, t);
       return;
     }
     if (d.severity === 1) return;
     this.showErr(`${$t("재생 중 문제가 생겼어요 (오류 {0})", d.code || "?")}`, $t("다시 시도"), () => {
-      var _a3, _b2, _c;
+      var _a3, _b2, _c2;
       this.yielded = false;
-      (_c = (_b2 = this.on).reload) == null ? void 0 : _c.call(_b2, (_a3 = this.info) == null ? void 0 : _a3.videoId, this.video.currentTime);
+      (_c2 = (_b2 = this.on).reload) == null ? void 0 : _c2.call(_b2, (_a3 = this.info) == null ? void 0 : _a3.videoId, this.video.currentTime);
     });
   }
   showErr(msg, btn, fn) {
@@ -1896,6 +1963,7 @@ class Player {
         cb.innerHTML = txt ? `${esc(txt)} ${icon("right")}` : "";
       }
       this.sponsorCheck();
+      this.speakCaption();
       if (this.sleepAt > 0 && Date.now() > this.sleepAt) {
         this.sleepAt = 0;
         v.pause();

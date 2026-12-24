@@ -62,9 +62,21 @@
 		Permissions-Policy "interest-cohort=(), browsing-topics=(), camera=(), microphone=(), geolocation=()"
 		-Server
 	}
-	reverse_proxy anubis:8923 {
-		header_up X-Real-Ip {remote_host}
-		flush_interval -1
+	# a link shared in a chat: these apps read its title and picture, can't sign in and don't run the page, so the
+	# TubeHaus server answers them with a small page of its own, without the bot check (HT_LINK_PREVIEWS=0 leaves the title out)
+	@linkbot {
+		path /watch /shorts/*
+		header_regexp linkbot User-Agent "(?i)(Discordbot|TelegramBot|Twitterbot|facebookexternalhit|WhatsApp|Slackbot|LinkedInBot|SkypeUriPreview|redditbot|Mastodon|Pleroma|Misskey|Synapse|Iframely|kakaotalk-scrap)"
+	}
+	handle @linkbot {
+		reverse_proxy tubehaus:3010
+	}
+
+	handle {
+		reverse_proxy anubis:8923 {
+			header_up X-Real-Ip {remote_host}
+			flush_interval -1
+		}
 	}
 }
 

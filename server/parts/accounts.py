@@ -107,6 +107,40 @@ def signin_note(user, how, dev=None, app=None):
         log("auth", "sign-in history not saved: %s" % str(ex)[:120], every=60)
 
 
+SECURITY = f"{STATE}/security.json"
+security_lk = threading.Lock()
+
+
+def security_note(what, user=None):
+    """one line for the owner's security log (server settings): a wrong password, too many tries, an account made,
+    changed or deleted. The account's name when it is one of the server's, never what else was typed and no address.
+    The same thing again within an hour adds to its count, so a flood of guesses stays one line"""
+    try:
+        with security_lk:
+            d = jload(SECURITY, [])
+            d = [x for x in d if isinstance(x, dict)] if isinstance(d, list) else []
+            now = int(time.time())
+            for x in d[:20]:
+                if x.get("what") == what and x.get("user") == user and now - int(x.get("t") or 0) < 3600:
+                    if now - int(x["t"]) < 5 and int(x.get("n") or 1) > 100:
+                        return                          # (not a write to the disk for every one of them)
+                    x.update(t=now, n=int(x.get("n") or 1) + 1)
+                    d.remove(x)
+                    d.insert(0, x)
+                    break
+            else:
+                d.insert(0, {"t": now, "what": what, "user": user, "n": 1})
+            jsave(SECURITY, d[:200])
+            os.chmod(SECURITY, 0o600)
+    except Exception as ex:                             # never in the way of a sign-in
+        log("auth", "security log not saved: %s" % str(ex)[:120], every=60)
+
+
+def security_list():
+    d = jload(SECURITY, [])
+    return [x for x in d if isinstance(x, dict)][:200] if isinstance(d, list) else []
+
+
 def signin_list(user):
     d = jload(SIGNINS, {})
     v = d.get(user) if isinstance(d, dict) else None

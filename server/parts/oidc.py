@@ -2,7 +2,7 @@
 # ---------- single sign-on (OpenID Connect) ----------
 # Signing in through your own identity provider (Authentik, Authelia, Keycloak, Pocket ID, Google, ...)
 # next to, or instead of, passwords. The provider's client gets the redirect URI
-# <HT_PUBLIC_URL>/api/p/auth/oidc/callback. It's the code flow with PKCE, and who signed in is read
+# <HT_PUBLIC_URL>/api/p/auth/oidc/callback (one for each address when the server has several). It's the code flow with PKCE, and who signed in is read
 # from the provider's userinfo endpoint over HTTPS, so no token signature needs checking here.
 # A first sign-in makes an account named after the provider's user name, tied to the provider's
 # "sub": never to a password account that happens to have the same name.
@@ -23,7 +23,7 @@ def _read_oidc():
 
 
 _read_oidc()
-oidc_pending = {}          # state -> (PKCE verifier, where to go back to, expiry, account to link, invite code)
+oidc_pending = {}          # state -> (PKCE verifier, where to go back to, expiry, account to link, invite code, redirect URI)
 
 
 OIDC_UA = {"User-Agent": "TubeHaus/%s (+https://github.com/biolend83/tubehaus)" % VERSION}
@@ -41,8 +41,12 @@ def _oidc_conf():
     return oidc_meta["d"]
 
 
-def _oidc_return():
-    return PUBLIC + "/api/p/auth/oidc/callback"
+def _oidc_return(host=""):
+    """the provider sends the browser back to the address it set out from: the state cookie is only there. Only
+    one of the server's own addresses, never whatever a request says its host is"""
+    host = str(host or "").split(",")[0].strip().lower()
+    base = next((u for u in PUBLICS if urllib.parse.urlsplit(u).netloc.lower() == host), PUBLIC)
+    return base + "/api/p/auth/oidc/callback"
 
 
 def _safe_back(back):
@@ -55,21 +59,22 @@ def _safe_back(back):
     return urllib.parse.quote(back, safe="/?&=%#:@!$'()*+,;~-._")
 
 
-def oidc_start(back, link=None, invite=""):
+def oidc_start(back, link=None, invite="", host=""):
     """the provider's sign-in address to send the browser to; link: a signed-in account that the provider's
     account is to sign in to from now on (#182), instead of an account of its own; invite: the code a new
-    account needs on an invite-only server, checked on the way back (only then is it known the account is new)"""
+    account needs on an invite-only server, checked on the way back (only then is it known the account is new);
+    host: the address the browser has open"""
     conf = _oidc_conf()
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
-    now = time.time()
+    now, ret = time.time(), _oidc_return(host)
     with auth_lk:
         for k in [k for k, v in oidc_pending.items() if v[2] < now]:
             del oidc_pending[k]
         if len(oidc_pending) > 5000:
             oidc_pending.clear()
-        oidc_pending[state] = (verifier, _safe_back(back), now + 600, link, invite_norm(invite))
+        oidc_pending[state] = (verifier, _safe_back(back), now + 600, link, invite_norm(invite), ret)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    q = urllib.parse.urlencode({"response_type": "code", "client_id": OIDC_ID, "redirect_uri": _oidc_return(),
+    q = urllib.parse.urlencode({"response_type": "code", "client_id": OIDC_ID, "redirect_uri": ret,
                                 "scope": OIDC_SCOPES, "state": state, "nonce": secrets.token_urlsafe(16),
                                 "code_challenge": challenge, "code_challenge_method": "S256"})
     ep = conf["authorization_endpoint"]
@@ -100,7 +105,7 @@ def oidc_finish(q, bound=""):
     if q.get("error"):
         raise ValueError("the provider said " + q["error"][0][:80])
     conf = _oidc_conf()
-    form = {"grant_type": "authorization_code", "code": (q.get("code") or [""])[0], "redirect_uri": _oidc_return(),
+    form = {"grant_type": "authorization_code", "code": (q.get("code") or [""])[0], "redirect_uri": pend[5] if len(pend) > 5 else _oidc_return(),
             "client_id": OIDC_ID, "code_verifier": pend[0]}
     head = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", **OIDC_UA}
     if OIDC_SECRET:
@@ -166,6 +171,7 @@ def oidc_finish(q, bound=""):
         if first:
             _take_shared_library(user)
         log("auth", "new account (single sign-on)", every=0)
+        security_note("new-account", user)
         stat("signups")
     stat("logins")
     return user, gen, pend[1]

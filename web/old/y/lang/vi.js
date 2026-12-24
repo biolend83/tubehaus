@@ -929,7 +929,30 @@ var stdin_default = {
   "아시아": "Châu Á",
   "유럽": "Châu Âu",
   "아메리카": "Châu Mỹ",
-  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Hãy đổi nếu video hay bị giật. Khi máy chủ đã chọn bị đầy, máy chủ khác sẽ được dùng (từ video tiếp theo)"
+  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Hãy đổi nếu video hay bị giật. Khi máy chủ đã chọn bị đầy, máy chủ khác sẽ được dùng (từ video tiếp theo)",
+  "자막 소리로 읽기": "Đọc to phụ đề",
+  "사람들과 보안 기록": "Mọi người và nhật ký bảo mật",
+  "계정 이름으로 찾기": "Tìm tài khoản theo tên",
+  "보안 기록": "Nhật ký bảo mật",
+  "틀린 비밀번호, 새 계정, 바뀐 비밀번호가 남아요. IP 주소는 저장하지 않아요.": "Mật khẩu sai, tài khoản mới và mật khẩu đã đổi được ghi ở đây. Không lưu địa chỉ IP.",
+  "이미 계정이 있으면: 비밀번호로 로그인한 뒤 설정에서 SSO를 연결하세요.": "Đã có tài khoản? Đăng nhập bằng mật khẩu rồi kết nối SSO trong Cài đặt.",
+  "틀린 비밀번호": "Sai mật khẩu",
+  "시도가 너무 많아 잠시 막음": "Thử quá nhiều lần, tạm chặn",
+  "새 계정": "Tài khoản mới",
+  "비밀번호를 바꿈": "Đã đổi mật khẩu",
+  "서버 주인이 비밀번호를 새로 정함": "Chủ máy chủ đặt mật khẩu mới",
+  "서버 주인이 모든 기기에서 로그아웃시킴": "Chủ máy chủ đã đăng xuất trên mọi thiết bị",
+  "계정이 삭제됨": "Đã xóa tài khoản",
+  "서버 주인": "Chủ máy chủ",
+  "마지막 로그인: {0}": "Đăng nhập gần nhất: {0}",
+  "로그인 기록 없음": "Chưa ghi nhận lần đăng nhập nào",
+  "가입: {0}": "Tham gia: {0}",
+  "지금만 보여요. 이 비밀번호를 전해 주고, 설정에서 바꾸라고 하세요.": "Chỉ hiện lúc này. Hãy gửi mật khẩu này và nhờ họ đổi trong Cài đặt.",
+  "계정 {0}개 중 최근 {1}개": "{1} tài khoản gần đây nhất trong {0}",
+  "없는 계정 이름": "Tên tài khoản không tồn tại",
+  "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "Xóa tài khoản {0} cùng kênh đăng ký, lịch sử và danh sách phát? Không thể hoàn tác.",
+  "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "Đặt mật khẩu mới cho {0}? Tài khoản sẽ bị đăng xuất trên mọi thiết bị.",
+  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Đăng xuất {0} trên mọi thiết bị?"
 };
 export {
   stdin_default as default

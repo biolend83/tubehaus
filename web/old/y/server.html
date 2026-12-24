@@ -243,6 +243,16 @@ ready.then(async () => {
             <div id="inv-list"></div>
             <p class="hint" id="inv-ended" hidden>${$t("끝난 초대는 30일 뒤에 목록에서 사라져요")}</p>
           </div>` : ""}
+          ${s.accounts ? `<label class="f" style="margin-top:18px">${$t("사람들과 보안 기록")}</label>
+          <button type="button" class="ghost" id="ppl-open">${$t("열기")}</button>
+          <div id="ppl" hidden>
+            <input id="ppl-q" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="${esc($t("계정 이름으로 찾기"))}" style="margin-top:10px" hidden>
+            <div class="err" id="ppl-err" role="alert"></div>
+            <div id="ppl-list"></div>
+            <label class="f" style="margin-top:18px">${$t("보안 기록")}</label>
+            <div id="ppl-log"></div>
+            <p class="hint">${$t("틀린 비밀번호, 새 계정, 바뀐 비밀번호가 남아요. IP 주소는 저장하지 않아요.")}</p>
+          </div>` : ""}
         </div>
         <label class="chk"><input id="HT_PUBLIC_MODE" type="checkbox"${on("HT_PUBLIC_MODE")}${dis("HT_PUBLIC_MODE")}><span>${$t("공개 서버")}${fx("HT_PUBLIC_MODE")}<small>${$t("모르는 사람도 써요. 라이브러리는 각자의 브라우저에 남아요.")}</small></span></label>
         <div id="adm">
@@ -274,6 +284,7 @@ ready.then(async () => {
 
         <h2>${$t("SSO (OpenID Connect)")}</h2>
         <p class="hint">${$t("계정으로 로그인할 때, 내 인증 서버(Authentik, Authelia, Keycloak 등)로도 로그인해요. 그쪽 리디렉션 주소: {0}", `<code>${esc(location.origin)}/api/p/auth/oidc/callback</code>`)}</p>
+        <p class="hint">${$t("이미 계정이 있으면: 비밀번호로 로그인한 뒤 설정에서 SSO를 연결하세요.")}</p>
         <label class="f" for="HT_OIDC_ISSUER">${$t("발급자 주소")}${fx("HT_OIDC_ISSUER")}</label>
         <input id="HT_OIDC_ISSUER" dir="ltr" placeholder="https://auth.example.com/application/o/tubehaus/" value="${esc(V.HT_OIDC_ISSUER)}"${dis("HT_OIDC_ISSUER")}>
         <label class="f" for="HT_OIDC_CLIENT_ID">${$t("클라이언트 ID")}${fx("HT_OIDC_CLIENT_ID")}</label>
@@ -325,6 +336,7 @@ ready.then(async () => {
     $("HT_PUBLIC_MODE").onchange = sync;
     sync();
     if ($("inv")) invites(s.invites, s.invites_rev);
+    if ($("ppl-open")) people();
     $("f").onsubmit = async (e) => {
       e.preventDefault();
       $("go").disabled = true;
@@ -349,6 +361,71 @@ ready.then(async () => {
       } catch (ex) {
         $("err").textContent = ex.message;
         $("go").disabled = false;
+      }
+    };
+  }
+  function people() {
+    let d = null, made = null;
+    const when = (t) => {
+      try {
+        return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" }).format(new Date(t * 1e3));
+      } catch (e) {
+        return new Date(t * 1e3).toLocaleString();
+      }
+    };
+    const WHAT = {
+      "wrong-password": $t("틀린 비밀번호"),
+      "held-off": $t("시도가 너무 많아 잠시 막음"),
+      "new-account": $t("새 계정"),
+      password: $t("비밀번호를 바꿈"),
+      "new-password": $t("서버 주인이 비밀번호를 새로 정함"),
+      "signed-out": $t("서버 주인이 모든 기기에서 로그아웃시킴"),
+      deleted: $t("계정이 삭제됨")
+    };
+    const draw = () => {
+      const q = $("ppl-q").value.trim().toLowerCase();
+      $("ppl-q").hidden = d.users.length < 10;
+      $("ppl-list").innerHTML = d.users.filter((u) => u.name.includes(q)).map((u) => `<div class="invrow" data-u="${esc(u.name)}"><div class="invhead">
+        <div>${esc(u.name)}${u.owner ? ` <span class="invst">${$t("서버 주인")}</span>` : ""}${u.sso ? ` <span class="invst">SSO</span>` : ""}
+          <small>${esc(u.last ? $t("마지막 로그인: {0}", when(u.last)) : $t("로그인 기록 없음"))}${u.created ? " · " + esc($t("가입: {0}", when(u.created))) : ""}</small></div>
+        ${u.owner ? "" : `<div class="invact" style="flex-wrap:wrap"><button type="button" class="ghost" data-act="signout">${$t("로그아웃")}</button>
+          <button type="button" class="ghost" data-act="password">${$t("새 비밀번호")}</button>
+          <button type="button" class="ghost warn" data-act="delete">${$t("계정 삭제")}</button></div>`}</div>
+        ${made && made.user === u.name ? `<div class="invbox"><div class="invcode">${esc(made.password)}</div><p class="hint">${$t("지금만 보여요. 이 비밀번호를 전해 주고, 설정에서 바꾸라고 하세요.")}</p></div>` : ""}</div>`).join("") + (d.total > d.users.length ? `<p class="hint">${esc($t("계정 {0}개 중 최근 {1}개", d.total, d.users.length))}</p>` : "");
+      $("ppl-log").innerHTML = d.log.length ? d.log.map((x) => `<div class="invrow">${esc(WHAT[x.what] || x.what)}${x.n > 1 ? ` ×${+x.n}` : ""}
+        <small>${x.user ? esc(x.user) + " · " : x.what === "wrong-password" || x.what === "held-off" ? esc($t("없는 계정 이름")) + " · " : ""}${esc(when(x.t))}</small></div>`).join("") : `<p class="hint">${$t("아직 기록이 없어요")}</p>`;
+    };
+    $("ppl-open").onclick = async () => {
+      $("ppl-open").disabled = true;
+      try {
+        d = await call("/api/p/server/users");
+        $("ppl").hidden = false;
+        $("ppl-open").hidden = true;
+        draw();
+      } catch (ex) {
+        $("ppl").hidden = false;
+        $("ppl-err").textContent = ex.message;
+        $("ppl-open").disabled = false;
+      }
+    };
+    $("ppl-q").oninput = draw;
+    $("ppl-q").onkeydown = (e) => {
+      if (e.key === "Enter") e.preventDefault();
+    };
+    $("ppl-list").onclick = async (e) => {
+      const b = e.target.closest("[data-act]");
+      if (!b) return;
+      const user = b.closest("[data-u]").dataset.u, act = b.dataset.act;
+      if (!confirm(act === "delete" ? $t("{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.", user) : act === "password" ? $t("{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.", user) : $t("{0}을(를) 모든 기기에서 로그아웃시킬까요?", user))) return;
+      b.disabled = true;
+      $("ppl-err").textContent = "";
+      try {
+        d = await call("/api/p/server/users", { user, act });
+        made = d.password ? { user, password: d.password } : null;
+        draw();
+      } catch (ex) {
+        $("ppl-err").textContent = ex.message;
+        b.disabled = false;
       }
     };
   }

@@ -340,6 +340,7 @@ def auth_signup(b, ip):
     if first:
         _take_shared_library(user)
     log("auth", "new account (invite)" if inv else "new account", every=0)
+    security_note("new-account", user)
     stat("signups")
     return 200, {"ok": True, "user": user, "cookie": session_make(user, 1)}
 
@@ -369,6 +370,7 @@ def auth_password(b, user, ip):
         jsave(USERS, users)
         os.chmod(USERS, 0o600)
     log("auth", "password changed", every=0)
+    security_note("password", user)
     return 200, {"ok": True}
 
 
@@ -384,6 +386,13 @@ def auth_delete(b, user, ip):
     u = jload(USERS, {}).get(user)
     if not u or not u.get("hash") or not hmac.compare_digest(_pw_hash(str(b.get("password", "")), bytes.fromhex(u["salt"])), u["hash"]):
         return 403, {"error": "The current password is wrong"}
+    account_remove(user)
+    security_note("deleted", user)
+    return 200, {"ok": True}
+
+
+def account_remove(user):
+    """the account gone with its library, its sign-in history and every device signed in to it"""
     with auth_lk:
         users = jload(USERS, {})
         users.pop(user, None)
@@ -403,29 +412,79 @@ def auth_delete(b, user, ip):
         if isinstance(s, dict) and s.pop(user, None) is not None:
             jsave(SIGNINS, s)
     log("auth", "account deleted", every=0)
-    return 200, {"ok": True}
+
+
+# ---------- the people on the server and its security log (the settings page, for the owner) ----------
+def users_view():
+    users, seen = jload(USERS, {}), jload(SIGNINS, {})
+    seen = seen if isinstance(seen, dict) else {}
+    owner, out = settings_owner(), []
+    for name, u in users.items():
+        last = next((x for x in seen.get(name) or [] if isinstance(x, dict) and x.get("how") != "everywhere"), {})
+        out.append({"name": name, "created": int(u.get("created") or 0), "last": int(last.get("t") or 0),
+                    "how": last.get("how"), "sso": bool(u.get("oidc")), "password": bool(u.get("hash")), "owner": name == owner})
+    out.sort(key=lambda x: (not x["owner"], -max(x["last"], x["created"]), x["name"]))
+    return {"users": out[:500], "total": len(out), "log": security_list()}
+
+
+def users_act(b):
+    """what the owner does to someone else's account: sign it out everywhere, a new password, or delete it"""
+    user, act = str(b.get("user") or ""), b.get("act")
+    if user not in jload(USERS, {}):
+        return 404, {"error": "That account is gone"}
+    if user == settings_owner():
+        return 400, {"error": "Change your own account in Settings"}
+    d = {}
+    if act == "signout":
+        auth_end_all(user)
+        security_note("signed-out", user)
+    elif act == "password":
+        # made here and shown once: the owner passes it on, and it is changed in Settings
+        pw = "-".join("".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(4)) for _ in range(4))
+        salt = secrets.token_bytes(16)
+        h = _pw_hash(pw, salt)
+        with auth_lk:
+            users = jload(USERS, {})
+            if user not in users:
+                return 404, {"error": "That account is gone"}
+            users[user].update(salt=salt.hex(), hash=h, gen=int(users[user].get("gen", 1)) + 1)
+            jsave(USERS, users)
+            os.chmod(USERS, 0o600)
+            auth_tries.pop("user:" + user, None)
+        security_note("new-password", user)
+        d["password"] = pw
+    elif act == "delete":
+        account_remove(user)
+        security_note("deleted", user)
+    else:
+        return 400, {"error": "bad act"}
+    return 200, {"ok": True, **d, **users_view()}
 
 
 def auth_login(b, ip):
     user = str(b.get("username", "")).strip().lower()
     pw = str(b.get("password", ""))
     if _too_many("login:" + ip, 10, 600) or _too_many("user:" + user, 10, 600):
+        security_note("held-off", user if user in jload(USERS, {}) else None)
         return 429, {"error": "Too many attempts. Please wait a few minutes"}
     u = jload(USERS, {}).get(user) if USERNAME.fullmatch(user) else None
     # same work whether or not the user exists, so timing doesn't reveal names
     salt = bytes.fromhex(u["salt"]) if u else b"\0" * 16
     ok = hmac.compare_digest(_pw_hash(pw, salt), u["hash"]) if u else (_pw_hash(pw, salt) and False)
     if not ok:
+        security_note("wrong-password", user if u else None)
         return 401, {"error": "Wrong user name or password"}
     stat("logins")
     return 200, {"ok": True, "user": user, "cookie": session_make(user, u.get("gen", 1))}
 
 
+basic_no = {}      # the same for ones that were wrong: an app left with an old password asks again and again
 basic_ok = {}      # sha256(user:password:gen) -> until when: the hash is slow, the apps send it with every request
 
 
 def basic_account(user, pw, ip):
-    """the account a name and password from an app belong to, or None (same limits as the sign-in page)"""
+    """the account a name and password from an app belong to, or None (same limits as the sign-in page);
+    "" when there were too many tries and nothing was checked"""
     user = user.strip().lower()
     u = jload(USERS, {}).get(user) if USERNAME.fullmatch(user) else None
     key = hashlib.sha256(f"{user}:{pw}:{u.get('gen', 1) if u else ''}".encode()).hexdigest()
@@ -433,11 +492,21 @@ def basic_account(user, pw, ip):
     with auth_lk:
         if u and basic_ok.get(key, 0) > now:
             return user
+        # the very same wrong password again says nothing new and isn't a guess: counted once, or one forgotten TV
+        # would hold off the whole account, the right password on every other device too
+        if basic_no.get(key, 0) > now:
+            return None
     if _too_many("login:" + ip, 10, 600) or _too_many("user:" + user, 10, 600):
-        return None
+        security_note("held-off", user if u else None)
+        return ""
     salt = bytes.fromhex(u["salt"]) if u else b"\0" * 16
     ok = hmac.compare_digest(_pw_hash(pw, salt), u["hash"]) if u else (_pw_hash(pw, salt) and False)
     if not ok:
+        with auth_lk:
+            if len(basic_no) > 1000:
+                basic_no.clear()
+            basic_no[key] = now + 3600
+        security_note("wrong-password", user if u else None)
         return None
     with auth_lk:
         if len(basic_ok) > 1000:

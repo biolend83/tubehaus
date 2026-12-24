@@ -56,6 +56,7 @@ services:
       HT_MAX_VIEWERS: ${TUBEHAUS_MAX_VIEWERS:-}
       HT_MAX_HEIGHT: ${TUBEHAUS_MAX_HEIGHT:-}
       HT_RATE_PER_MIN: ${TUBEHAUS_RATE_PER_MIN:-}
+      HT_LINK_PREVIEWS: ${TUBEHAUS_LINK_PREVIEWS:-1}    # 0: links shared in chats show no title or picture
       HT_NAME: ${TUBEHAUS_NAME:-}
       HT_LOGO: ${TUBEHAUS_LOGO:-}
       HT_LINKS: ${TUBEHAUS_LINKS:-}

@@ -127,6 +127,7 @@ export function loadShaka() {
 }
 // prefetch it in idle time after the home page is up (so a click starts at once)
 // (weak devices like TVs do not prefetch right away: the page freezes while it loads)
+const SAMSUNG_TV = /Tizen|SMART-TV.*Samsung/i.test(navigator.userAgent);
 export const LG_TV = /Web0S|webOS/i.test(navigator.userAgent);
 export const TV_DEVICE = /TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV/i.test(navigator.userAgent);
 // (TVs wait 6 s after the home page, so the first click does not wait either)
@@ -277,6 +278,7 @@ export class Player {
     const generation = this.stopGeneration;
     const stopped = () => generation !== this.stopGeneration;
     this.snd?.level(info.loudnessDb ?? NaN);
+    if (this.voice && this.info?.videoId !== info.videoId) this.voiceOver(false);
     this.rateLoading = true;   // loading resets the rate: no pick until this video's speed is set (below)
     this.root.classList.remove("held2x");   // and a hold for 2x ends: letting go doesn't put the old video's speed on this one
     // the server's defaults for a new device (the default speed among them, #367) are in before the start speed is
@@ -284,6 +286,7 @@ export class Player {
     await modeReady;
     if (stopped()) return;
     // LG TVs (webOS) too: Shaka stays at 0:00 there (#684); a stream their player doesn't start goes to Shaka after all.
+    // Samsung TVs (Tizen) once their MediaSource refused a video (Shaka's 3014 on the 2026 sets): ownPlayer, see onError.
     // iPhone and iPad: the device's own player (HLS) instead of Shaka. Shaka runs on ManagedMediaSource there, which starts
     // with a black picture (on iPadOS Chrome it stays black), has no Picture-in-Picture over other apps and no AirPlay
     // kept on the server (#126): the browser's own player plays that one file (Safari can't play a WebM one)
@@ -293,7 +296,7 @@ export class Player {
     // only a file with picture and sound together (an age-restricted video, #262): that one file, as a kept one
     const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
     if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
-    let native = this.native = !!this.keptFile || ((LG_TV || ((IPHONE || IPAD) && settings.nativeIphone)) && !(info.liveNow && !info.hlsUrl));
+    let native = this.native = !!this.keptFile || ((LG_TV || this.ownPlayer || ((IPHONE || IPAD) && settings.nativeIphone)) && !(info.liveNow && !info.hlsUrl));
     if (!native || this.keptFile) await this.init();
     if (stopped()) return;
     this.info = info;
@@ -410,7 +413,7 @@ export class Player {
         v.addEventListener("loadedmetadata", () => { ac.abort(); ok(); }, { signal: ac.signal });
         v.addEventListener("error", () => { ac.abort(); no(v.error); }, { signal: ac.signal });
         // an LG TV can wait on a stream without ever saying it failed
-        if (LG_TV) { const t = setTimeout(() => { ac.abort(); no(new Error("timeout")); }, 25000); ac.signal.addEventListener("abort", () => clearTimeout(t)); }
+        if (LG_TV || this.ownPlayer) { const t = setTimeout(() => { ac.abort(); no(new Error("timeout")); }, 25000); ac.signal.addEventListener("abort", () => clearTimeout(t)); }
       });
     } catch {
       return false;
@@ -475,6 +478,7 @@ export class Player {
     if (this.sp) this.sp.unload().catch(() => { });
     this.releaseNative();
     this.info = null;
+    if (this.voice) this.voiceOver(false);
   }
 
   // ------------------------------------------------------------ quality
@@ -694,6 +698,7 @@ export class Player {
   }
   async setCaption(c) {
     this.capTrack = c;
+    if (this.voice) this.hush();
     this.cues = null;
     this.q(".b-cc").classList.toggle("on", !!c);
     this.renderCaption(true);
@@ -802,6 +807,44 @@ export class Player {
       if (!this.capTrack) { const l = this.captionList(); const c = l.find((x) => !x.poll) || l[0]; if (c) this.setCaption(c); }
       if (this.capTrack) this.flash(this.capTrack.label);
     }
+  }
+  // Voice-over: the captions read aloud by the device's own voice (speechSynthesis), the video turned down meanwhile.
+  // Off again with the next video. A line that comes while the one before is still read is read faster, and only
+  // the newest one waits, so the voice never falls far behind the picture.
+  voiceOver(on) {
+    this.voice = !!on;
+    this.hush();
+  }
+  hush() {
+    this.spoken = null;
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    this.duck(false);
+  }
+  duck(on) {
+    if (!!this.ducked === !!on) return;
+    if (on) { this.ducked = { v: this.video.volume }; this.video.volume = this.ducked.v * 0.25; }
+    else { const was = this.ducked.v; this.ducked = null; this.video.volume = was; }
+  }
+  speakCaption() {
+    if (!this.voice || !this.capTrack || !this.cues || !window.speechSynthesis) return;
+    if (this.video.paused) { if (this.ducked) this.hush(); return; }
+    const t = this.video.currentTime;
+    let c = null;
+    for (const x of this.cues) { if (x.s > t) break; if (x.e > t) c = x; }
+    if (!c || c === this.spoken) return;
+    // rolling captions repeat the line before: only what is new is read
+    const last = this.spoken ? this.spoken.text.split("\n") : [];
+    const text = c.text.split("\n").filter((l) => !last.includes(l)).join(" ").replace(/\[[^\]]*\]|♪/g, "").trim();
+    this.spoken = c;
+    if (!text) return;
+    const busy = speechSynthesis.speaking;
+    if (speechSynthesis.pending) speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = this.capTrack.lang && this.capTrack.lang !== "auto" ? this.capTrack.lang : LANG;
+    u.rate = Math.min(2, this.video.playbackRate * (busy ? 1.4 : 1.1));
+    u.onstart = () => { if (this.voice) this.duck(true); };
+    u.onend = u.onerror = () => { if (!speechSynthesis.speaking && !speechSynthesis.pending) this.duck(false); };
+    speechSynthesis.speak(u);
   }
   renderCaption(force) {
     const box = this.q(".ytp-caption");
@@ -987,7 +1030,9 @@ export class Player {
     v.addEventListener("loadeddata", () => r.classList.remove("poster"));
     v.addEventListener("durationchange", () => this.drawSegs());
     v.addEventListener("volumechange", () => {
-      if (!v.muted && v.volume > 0) settings.volume = v.volume;
+      // turned down for the voice-over (duck) isn't a volume anyone chose; changed by hand meanwhile is
+      if (this.ducked) { if (Math.abs(v.volume - this.ducked.v * 0.25) > 0.01) this.ducked.v = v.volume; }
+      else if (!v.muted && v.volume > 0) settings.volume = v.volume;
       if (!v.muted && this.autoMuted) { this.autoMuted = false; this.root.classList.remove("automuted"); }
       this.setIcons();
     });
@@ -1360,6 +1405,7 @@ export class Player {
     }
     if (page === "cc") {
       return head($t("자막")) + opt("cc", "", $t("사용 안함"), !this.capTrack) +
+        (window.speechSynthesis && this.capTrack ? `<div class="mi" data-a="voice">${icon("audio")}<span class="lb">${$t("자막 소리로 읽기")}</span><span class="tg ${this.voice ? "on" : ""}"><i></i></span></div>` : "") +
         this.captionList().map((c, i) => opt("cc", i, esc(c.label), this.capTrack && this.capTrack.url === c.url)).join("") +
         `<div class="mo" data-a="go:capstyle"><i class=sp></i><span>${$t("옵션 (크기·배경)")}</span></div>`;
     }
@@ -1394,6 +1440,7 @@ export class Player {
       this.setCaption(c);
       return this.closeMenu();
     }
+    if (a === "voice") { this.voiceOver(!this.voice); return this.openMenu("cc"); }
     if (a === "capsize") { settings.capSize = +val; this.renderCaption(true); return this.openMenu("capstyle"); }
     if (a === "capbg") { settings.capBg = +val; this.renderCaption(true); return this.openMenu("capstyle"); }
     if (a === "audio") {
@@ -1554,6 +1601,12 @@ export class Player {
     // the video URL expired (403) or the connection dropped: reopen once at the same time
     // (a link that expires after an hour of playing may reopen again: the count starts over a minute after the last one)
     if (this.retriedAt && Date.now() - this.retriedAt > 60000) this.retried = 0;
+    // Samsung's 2026 TVs refuse some videos in MediaSource (3014), and would again on every try: the TV's own player
+    // then, from the same place, for the rest of the visit
+    if (SAMSUNG_TV && d.category === 3 && !this.ownPlayer && this.info) {
+      this.ownPlayer = true;
+      return this.on.reload?.(this.info.videoId, this.video.currentTime);
+    }
     if (this.info && this.retried < 2 && (d.code === 1001 || d.code === 1002 || d.code === 3016 || d.category === 3)) {
       this.retried++;
       this.retriedAt = Date.now();
@@ -1605,6 +1658,7 @@ export class Player {
       const txt = ch ? `• \u2068${ch.title}\u2069` : "";
       if (cb.dataset.t !== txt) { cb.dataset.t = txt; cb.innerHTML = txt ? `${esc(txt)} ${icon("right")}` : ""; }
       this.sponsorCheck();
+      this.speakCaption();
       if (this.sleepAt > 0 && Date.now() > this.sleepAt) { this.sleepAt = 0; v.pause(); toast($t("수면 타이머: 재생을 멈췄어요")); }
       this.on.tick?.(v.currentTime);
       if (!this.musicOn && "mediaSession" in navigator && navigator.mediaSession.setPositionState && !this.live && isFinite(v.duration)) {

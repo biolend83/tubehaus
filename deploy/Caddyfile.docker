@@ -55,7 +55,13 @@
 (auth-auto) {
 	# the sign-up / sign-in pages and their API stay open; everything else asks the server, which lets everyone
 	# in when the server has no accounts (or takes guests) and wants an account when it has them
-	@member not path /signup /login /y/* /api/p/auth/* /api/p/health /robots.txt
+	@member {
+		not path /signup /login /y/* /api/p/auth/* /api/p/health /robots.txt
+		not {
+			path /watch /shorts/*
+			header_regexp User-Agent "(?i)(Discordbot|TelegramBot|Twitterbot|facebookexternalhit|WhatsApp|Slackbot|LinkedInBot|SkypeUriPreview|redditbot|Mastodon|Pleroma|Misskey|Synapse|Iframely|kakaotalk-scrap)"
+		}
+	}
 	forward_auth @member {$TUBEHAUS_SERVER:tubehaus:3010} {
 		uri /api/p/auth/check
 		@unauth status 401
@@ -136,6 +142,16 @@
 			root /srv/web/old
 			try_files {path}
 		}
+	}
+
+	# a link shared in a chat: these apps read its title and picture, can't sign in and don't run the page, so the
+	# TubeHaus server answers them with a small page of its own (HT_LINK_PREVIEWS=0 leaves the title out)
+	@linkbot {
+		path /watch /shorts/*
+		header_regexp linkbot User-Agent "(?i)(Discordbot|TelegramBot|Twitterbot|facebookexternalhit|WhatsApp|Slackbot|LinkedInBot|SkypeUriPreview|redditbot|Mastodon|Pleroma|Misskey|Synapse|Iframely|kakaotalk-scrap)"
+	}
+	handle @linkbot {
+		reverse_proxy {$TUBEHAUS_SERVER:tubehaus:3010}
 	}
 
 	# the sign-up and sign-in pages, whatever TUBEHAUS_AUTH says: invite links (/signup#invite=...) need them (#643)

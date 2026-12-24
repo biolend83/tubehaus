@@ -60,20 +60,21 @@ def _cfg_read():
 _CFG = _cfg_read()
 
 
-def _public_url():
-    """where browsers open TubeHaus: HT_PUBLIC_URL, else made from the site address Caddy serves (TUBEHAUS_SITE)"""
-    u = env("HT_PUBLIC_URL", "").strip()
-    if u:
-        return u.rstrip("/")
-    site = env("HT_SITE", "").split(",")[0].strip().rstrip("/")
-    if site.startswith(("http://", "https://")):
-        return site
-    if site and not site.startswith(":") and not site.startswith("localhost"):
-        return "https://" + site
-    return "http://localhost:8080"
+def _public_urls():
+    """where browsers open TubeHaus, the main address first: HT_PUBLIC_URL (more than one with commas between them),
+    then the site addresses Caddy serves (TUBEHAUS_SITE)"""
+    out = [u.strip().rstrip("/") for u in env("HT_PUBLIC_URL", "").split(",") if u.strip()]
+    for site in env("HT_SITE", "").split(","):
+        site = site.strip().rstrip("/")
+        if site.startswith(("http://", "https://")):
+            out.append(site)
+        elif site and not site.startswith((":", "localhost", "*")):
+            out.append("https://" + site)
+    return list(dict.fromkeys(out)) or ["http://localhost:8080"]
 
 
-PUBLIC = _public_url()
+PUBLICS = _public_urls()
+PUBLIC = PUBLICS[0]
 # YouTube refuses most cloud/VPS addresses ("Sign in to confirm you're not a bot").
 # Sending YouTube traffic out through Cloudflare WARP (warp-cli in proxy mode,
 # which listens on 127.0.0.1:40000 and speaks HTTP CONNECT) is what makes this work.

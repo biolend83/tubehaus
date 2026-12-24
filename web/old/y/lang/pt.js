@@ -929,7 +929,30 @@ var stdin_default = {
   "아시아": "Ásia",
   "유럽": "Europa",
   "아메리카": "Américas",
-  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Troque se os vídeos travarem com frequência. Se o escolhido estiver cheio, outro será usado (a partir do próximo vídeo)"
+  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Troque se os vídeos travarem com frequência. Se o escolhido estiver cheio, outro será usado (a partir do próximo vídeo)",
+  "자막 소리로 읽기": "Ler as legendas em voz alta",
+  "사람들과 보안 기록": "Pessoas e registro de segurança",
+  "계정 이름으로 찾기": "Buscar uma conta pelo nome",
+  "보안 기록": "Registro de segurança",
+  "틀린 비밀번호, 새 계정, 바뀐 비밀번호가 남아요. IP 주소는 저장하지 않아요.": "Senhas erradas, contas novas e trocas de senha aparecem aqui. Endereços IP não são guardados.",
+  "이미 계정이 있으면: 비밀번호로 로그인한 뒤 설정에서 SSO를 연결하세요.": "Já tem uma conta? Entre com sua senha e conecte o login único nas Configurações.",
+  "틀린 비밀번호": "Senha errada",
+  "시도가 너무 많아 잠시 막음": "Tentativas demais, bloqueado por um tempo",
+  "새 계정": "Conta nova",
+  "비밀번호를 바꿈": "Senha alterada",
+  "서버 주인이 비밀번호를 새로 정함": "O dono definiu uma nova senha",
+  "서버 주인이 모든 기기에서 로그아웃시킴": "O dono encerrou todas as sessões",
+  "계정이 삭제됨": "Conta excluída",
+  "서버 주인": "Dono do servidor",
+  "마지막 로그인: {0}": "Último login: {0}",
+  "로그인 기록 없음": "Nenhum login registrado",
+  "가입: {0}": "Entrou em: {0}",
+  "지금만 보여요. 이 비밀번호를 전해 주고, 설정에서 바꾸라고 하세요.": "Mostrada só agora. Passe esta senha adiante e peça para trocá-la nas Configurações.",
+  "계정 {0}개 중 최근 {1}개": "As {1} mais recentes de {0} contas",
+  "없는 계정 이름": "Nome de conta desconhecido",
+  "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "Excluir a conta {0} com suas inscrições, histórico e playlists? Não dá para desfazer.",
+  "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "Definir uma nova senha para {0}? A conta sairá de todos os dispositivos.",
+  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Encerrar a sessão de {0} em todos os dispositivos?"
 };
 export {
   stdin_default as default

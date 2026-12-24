@@ -929,7 +929,30 @@ var stdin_default = {
   "아시아": "Asia",
   "유럽": "Europa",
   "아메리카": "América",
-  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Cámbialo si los vídeos se cortan a menudo. Si el elegido está lleno, se usa otro (desde el próximo vídeo)"
+  "영상이 자주 끊기면 바꿔 보세요. 고른 곳이 꽉 차면 다른 곳에서 받아요 (다음 영상부터)": "Cámbialo si los vídeos se cortan a menudo. Si el elegido está lleno, se usa otro (desde el próximo vídeo)",
+  "자막 소리로 읽기": "Leer los subtítulos en voz alta",
+  "사람들과 보안 기록": "Personas y registro de seguridad",
+  "계정 이름으로 찾기": "Buscar una cuenta por nombre",
+  "보안 기록": "Registro de seguridad",
+  "틀린 비밀번호, 새 계정, 바뀐 비밀번호가 남아요. IP 주소는 저장하지 않아요.": "Aquí aparecen las contraseñas incorrectas, las cuentas nuevas y los cambios de contraseña. No se guardan direcciones IP.",
+  "이미 계정이 있으면: 비밀번호로 로그인한 뒤 설정에서 SSO를 연결하세요.": "¿Ya tienes una cuenta? Inicia sesión con tu contraseña y conecta el inicio de sesión único en Ajustes.",
+  "틀린 비밀번호": "Contraseña incorrecta",
+  "시도가 너무 많아 잠시 막음": "Demasiados intentos, bloqueado un rato",
+  "새 계정": "Cuenta nueva",
+  "비밀번호를 바꿈": "Contraseña cambiada",
+  "서버 주인이 비밀번호를 새로 정함": "El dueño puso una contraseña nueva",
+  "서버 주인이 모든 기기에서 로그아웃시킴": "El dueño cerró todas sus sesiones",
+  "계정이 삭제됨": "Cuenta eliminada",
+  "서버 주인": "Dueño del servidor",
+  "마지막 로그인: {0}": "Último inicio de sesión: {0}",
+  "로그인 기록 없음": "Sin inicios de sesión registrados",
+  "가입: {0}": "Alta: {0}",
+  "지금만 보여요. 이 비밀번호를 전해 주고, 설정에서 바꾸라고 하세요.": "Solo se muestra ahora. Pásale esta contraseña y pídele que la cambie en Ajustes.",
+  "계정 {0}개 중 최근 {1}개": "Las {1} más recientes de {0} cuentas",
+  "없는 계정 이름": "Nombre de cuenta desconocido",
+  "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "¿Eliminar la cuenta {0} con sus suscripciones, historial y listas? No se puede deshacer.",
+  "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "¿Poner una contraseña nueva a {0}? Se cerrará su sesión en todos los dispositivos.",
+  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "¿Cerrar la sesión de {0} en todos los dispositivos?"
 };
 export {
   stdin_default as default
