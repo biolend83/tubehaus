@@ -331,7 +331,7 @@ function initMini() {
   m.querySelector(".mp-exp").onclick = () => expandMini();
   m.querySelector(".mp-info").onclick = () => expandMini();
   m.querySelector(".mp-video").addEventListener("click", (e) => {
-    if (e.target.closest(".ytp-bottom,.ytp-unmute")) return;
+    if (e.target.closest(".ytp-bottom,.ytp-unmute,.ytp-skipbtn")) return;
     e.stopPropagation();
     expandMini();
   }, true);

@@ -291,7 +291,7 @@ export function initMini() {
   m.querySelector(".mp-close").onclick = () => stopPlayer();
   m.querySelector(".mp-exp").onclick = () => expandMini();
   m.querySelector(".mp-info").onclick = () => expandMini();
-  m.querySelector(".mp-video").addEventListener("click", (e) => { if (e.target.closest(".ytp-bottom,.ytp-unmute")) return;
+  m.querySelector(".mp-video").addEventListener("click", (e) => { if (e.target.closest(".ytp-bottom,.ytp-unmute,.ytp-skipbtn")) return;
     e.stopPropagation();   // only this: the click went on to the player, by then the watch page's, and paused it (#688)
     expandMini();
   }, true);
