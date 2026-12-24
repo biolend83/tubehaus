@@ -13,7 +13,7 @@
     <bugTrackerUrl>https://github.com/biolend83/tubehaus/issues</bugTrackerUrl>
     <releaseNotes>https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.1</releaseNotes>
     <iconUrl>https://cdn.jsdelivr.net/gh/biolend83/tubehaus@main/web/y/icon-512.png</iconUrl>
-    <licenseUrl>https://github.com/biolend83/tubehaus/blob/main/LICENSE</licenseUrl>
+    <licenseUrl>https://github.com/biolend83/tubehaus/blob/android-app/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <tags>youtube video player privacy open-source foss</tags>
     <summary>Private YouTube client with no Google account, no ads and no tracking</summary>
