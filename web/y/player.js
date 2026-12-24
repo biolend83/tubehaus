@@ -1306,6 +1306,16 @@ export class Player {
     void b.offsetWidth;
     b.classList.add("go");
   }
+  /** the next chapter, or back to this one's start (near its start, to the one before); false without chapters */
+  chapterStep(d) {
+    const list = this.chapters, t = this.video.currentTime;
+    if (!list.length) return false;
+    let at = list.length - 1;
+    while (at > 0 && list[at].start > t + 0.5) at--;
+    const to = d > 0 ? list[at + 1] : t - list[at].start > 3 ? list[at] : list[Math.max(0, at - 1)];
+    if (to) { this.seek(to.start); this.flash(to.title); }
+    return true;
+  }
   seekFx(side, n) {
     const f = this.q(side < 0 ? ".ytp-seekfx.l" : ".ytp-seekfx.r");
     f.querySelector("span").textContent = $t("{0}초", n);
@@ -1772,6 +1782,9 @@ export class Player {
   // ------------------------------------------------------------ keyboard shortcuts (same as YouTube)
   key(e) {
     const v = this.video, k = e.key;
+    // Ctrl (Option on a Mac) + left or right: the chapter before or after
+    const mod = /Mac/.test(navigator.platform) ? e.altKey && !e.ctrlKey : e.ctrlKey && !e.altKey;
+    if (mod && !e.metaKey && !e.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) return this.chapterStep(k === "ArrowLeft" ? -1 : 1);
     // AltGr (Ctrl+Alt on Windows) types < and > on some layouts
     if ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState?.("AltGraph")) return false;
     const frame = 1 / (this.curTrack()?.frameRate || 30);

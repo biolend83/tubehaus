@@ -861,7 +861,7 @@ export function keysDialog() {
     [$t("k / 스페이스"), $t("재생 / 일시중지")], ["j / l", $t("10초 뒤로 / 앞으로")], ["← / →", $t("5초 뒤로 / 앞으로")],
     ["↑ / ↓", $t("볼륨 5% 올리기 / 내리기")], ["m", $t("음소거")], ["f", $t("전체 화면")], ["t", $t("영화관 모드")], ["i", $t("미니 플레이어")],
     ["c", $t("자막 켜기 / 끄기")], ["0 … 9", $t("영상의 0% … 90% 지점으로")], [", / .", $t("(일시중지 중) 한 프레임 뒤 / 앞")],
-    ["< / >", $t("재생 속도 느리게 / 빠르게")], ["Shift + N / P", $t("다음 / 이전 동영상")], ["Home / End", $t("처음 / 끝으로")], ["/", $t("검색창으로")], ["?", $t("이 단축키 목록")],
+    ["< / >", $t("재생 속도 느리게 / 빠르게")], ["Shift + N / P", $t("다음 / 이전 동영상")], [`${/Mac/.test(navigator.platform) ? "⌥" : "Ctrl"} + → / ←`, $t("다음 / 이전 챕터")], ["Home / End", $t("처음 / 끝으로")], ["/", $t("검색창으로")], ["?", $t("이 단축키 목록")],
   ];
   // right to left each key gets its own left-to-right box, in reading order like the words next to it: in one
   // right-to-left run "< / >" would be mirrored, the key for slower shown as ">"

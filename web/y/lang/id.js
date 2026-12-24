@@ -290,6 +290,7 @@ export default {
  "다운로드를 시작했어요": "Unduhan dimulai",
  "다음 (Shift+N)": "Berikutnya (Shift+N)",
  "다음 / 이전 동영상": "Video berikutnya / sebelumnya",
+ "다음 / 이전 챕터": "Bab berikutnya / sebelumnya",
  "다음 동영상": "Berikutnya",
  "단축키": "Pintasan keyboard",
  "닫기": "Tutup",

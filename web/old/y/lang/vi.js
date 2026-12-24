@@ -289,6 +289,7 @@ var stdin_default = {
   "다운로드를 시작했어요": "Đã bắt đầu tải xuống",
   "다음 (Shift+N)": "Tiếp theo (Shift+N)",
   "다음 / 이전 동영상": "Video tiếp theo / trước",
+  "다음 / 이전 챕터": "Chương tiếp theo / trước",
   "다음 동영상": "Tiếp theo",
   "단축키": "Phím tắt",
   "닫기": "Đóng",

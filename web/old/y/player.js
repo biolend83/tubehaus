@@ -1533,6 +1533,19 @@ class Player {
     void b.offsetWidth;
     b.classList.add("go");
   }
+  /** the next chapter, or back to this one's start (near its start, to the one before); false without chapters */
+  chapterStep(d) {
+    const list = this.chapters, t = this.video.currentTime;
+    if (!list.length) return false;
+    let at = list.length - 1;
+    while (at > 0 && list[at].start > t + 0.5) at--;
+    const to = d > 0 ? list[at + 1] : t - list[at].start > 3 ? list[at] : list[Math.max(0, at - 1)];
+    if (to) {
+      this.seek(to.start);
+      this.flash(to.title);
+    }
+    return true;
+  }
   seekFx(side, n) {
     const f = this.q(side < 0 ? ".ytp-seekfx.l" : ".ytp-seekfx.r");
     f.querySelector("span").textContent = $t("{0}초", n);
@@ -2104,6 +2117,8 @@ class Player {
   key(e) {
     var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
     const v = this.video, k = e.key;
+    const mod = /Mac/.test(navigator.platform) ? e.altKey && !e.ctrlKey : e.ctrlKey && !e.altKey;
+    if (mod && !e.metaKey && !e.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) return this.chapterStep(k === "ArrowLeft" ? -1 : 1);
     if ((e.ctrlKey || e.metaKey || e.altKey) && !((_a2 = e.getModifierState) == null ? void 0 : _a2.call(e, "AltGraph"))) return false;
     const frame = 1 / (((_b = this.curTrack()) == null ? void 0 : _b.frameRate) || 30);
     const step = k === "<" || e.shiftKey && e.code === "Comma" ? -1 : k === ">" || e.shiftKey && e.code === "Period" ? 1 : 0;

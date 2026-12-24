@@ -290,6 +290,7 @@ export default {
  "다운로드를 시작했어요": "Descarga iniciada",
  "다음 (Shift+N)": "Siguiente (Mayús+N)",
  "다음 / 이전 동영상": "Vídeo siguiente / anterior",
+ "다음 / 이전 챕터": "Capítulo siguiente / anterior",
  "다음 동영상": "A continuación",
  "단축키": "Combinaciones de teclas",
  "닫기": "Cerrar",

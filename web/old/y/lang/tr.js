@@ -289,6 +289,7 @@ var stdin_default = {
   "다운로드를 시작했어요": "İndirme başladı",
   "다음 (Shift+N)": "Sonraki (Shift+N)",
   "다음 / 이전 동영상": "Sonraki / önceki video",
+  "다음 / 이전 챕터": "Sonraki / önceki bölüm",
   "다음 동영상": "Sıradaki",
   "단축키": "Klavye kısayolları",
   "닫기": "Kapat",

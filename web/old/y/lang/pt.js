@@ -289,6 +289,7 @@ var stdin_default = {
   "다운로드를 시작했어요": "Download iniciado",
   "다음 (Shift+N)": "Próximo (Shift+N)",
   "다음 / 이전 동영상": "Próximo / vídeo anterior",
+  "다음 / 이전 챕터": "Próximo capítulo / capítulo anterior",
   "다음 동영상": "A seguir",
   "단축키": "Atalhos do teclado",
   "닫기": "Fechar",
