@@ -51,6 +51,7 @@ fun tr(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Next / previous chapter" to "다음 / 이전 챕터",
     "Dates" to "날짜",
     "Uploaded between" to "올라온 기간",
     "No internet, and no downloads to show here" to "인터넷이 없고, 보여 줄 다운로드도 없어요",
@@ -1349,6 +1350,7 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Next / previous chapter" to "Capítulo siguiente / anterior",
     "Dates" to "Fechas",
     "Uploaded between" to "Subidos entre",
     "No internet, and no downloads to show here" to "Sin internet y sin descargas que mostrar",
@@ -2502,6 +2504,7 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Next / previous chapter" to "次 / 前のチャプター",
     "Dates" to "日付",
     "Uploaded between" to "投稿期間",
     "No internet, and no downloads to show here" to "インターネットがなく、表示できるダウンロードもありません",
@@ -3655,6 +3658,7 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Next / previous chapter" to "Nächstes / vorheriges Kapitel",
     "Dates" to "Daten",
     "Uploaded between" to "Hochgeladen zwischen",
     "No internet, and no downloads to show here" to "Kein Internet und keine Downloads vorhanden",
@@ -4808,6 +4812,7 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Next / previous chapter" to "下一个 / 上一个章节",
     "Dates" to "日期",
     "Uploaded between" to "上传时间范围",
     "No internet, and no downloads to show here" to "没有网络，也没有可显示的下载",
@@ -5961,6 +5966,7 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Next / previous chapter" to "Próximo capítulo / capítulo anterior",
     "Dates" to "Datas",
     "Uploaded between" to "Enviados entre",
     "No internet, and no downloads to show here" to "Sem internet e sem downloads para mostrar",
@@ -7114,6 +7120,7 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Next / previous chapter" to "Chapitre suivant / précédent",
     "Dates" to "Dates",
     "Uploaded between" to "Mises en ligne entre",
     "No internet, and no downloads to show here" to "Pas d'internet, et aucun téléchargement à afficher",
@@ -8267,6 +8274,7 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Next / previous chapter" to "Следующая / предыдущая глава",
     "Dates" to "Даты",
     "Uploaded between" to "Загружено между",
     "No internet, and no downloads to show here" to "Нет интернета и нет загрузок для показа",
@@ -9420,6 +9428,7 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Next / previous chapter" to "अगला / पिछला चैप्टर",
     "Dates" to "तारीखें",
     "Uploaded between" to "इनके बीच अपलोड",
     "No internet, and no downloads to show here" to "इंटरनेट नहीं है, और दिखाने के लिए कोई डाउनलोड नहीं",
@@ -10573,6 +10582,7 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Next / previous chapter" to "Bab berikutnya / sebelumnya",
     "Dates" to "Tanggal",
     "Uploaded between" to "Diunggah antara",
     "No internet, and no downloads to show here" to "Tidak ada internet, dan tidak ada unduhan untuk ditampilkan",
@@ -11726,6 +11736,7 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Next / previous chapter" to "Sonraki / önceki bölüm",
     "Dates" to "Tarihler",
     "Uploaded between" to "Yüklenme aralığı",
     "No internet, and no downloads to show here" to "İnternet yok ve gösterilecek indirme de yok",
@@ -13011,6 +13022,7 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Next / previous chapter" to "পরের / আগের অধ্যায়",
     "Dates" to "তারিখ",
     "Uploaded between" to "এর মধ্যে আপলোড করা",
     "No internet, and no downloads to show here" to "ইন্টারনেট নেই, দেখানোর মতো ডাউনলোডও নেই",
@@ -14163,6 +14175,7 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Next / previous chapter" to "Наступний / попередній розділ",
     "Dates" to "Дати",
     "Uploaded between" to "Завантажено між",
     "No internet, and no downloads to show here" to "Немає інтернету й немає завантажень для показу",
@@ -15411,6 +15424,7 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Next / previous chapter" to "Chương tiếp theo / trước",
     "Dates" to "Ngày",
     "Uploaded between" to "Tải lên trong khoảng",
     "No internet, and no downloads to show here" to "Không có mạng và không có bản tải xuống nào",
@@ -16691,6 +16705,7 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Next / previous chapter" to "Następny / poprzedni rozdział",
     "Dates" to "Daty",
     "Uploaded between" to "Przesłane między",
     "No internet, and no downloads to show here" to "Brak internetu i brak pobranych filmów do pokazania",
@@ -17994,6 +18009,7 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Next / previous chapter" to "الفصل التالي / السابق",
     "Dates" to "التواريخ",
     "Uploaded between" to "رُفعت بين",
     "No internet, and no downloads to show here" to "لا يوجد إنترنت ولا تنزيلات لعرضها",
@@ -19256,6 +19272,7 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Next / previous chapter" to "下一個 / 上一個章節",
     "Dates" to "日期",
     "Uploaded between" to "上傳期間",
     "No internet, and no downloads to show here" to "沒有網路，也沒有可顯示的下載",
@@ -20408,6 +20425,7 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Next / previous chapter" to "Capitolo successivo / precedente",
     "Dates" to "Date",
     "Uploaded between" to "Caricati tra",
     "No internet, and no downloads to show here" to "Nessuna connessione e nessun download da mostrare",

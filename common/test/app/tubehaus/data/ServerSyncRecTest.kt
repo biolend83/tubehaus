@@ -377,7 +377,7 @@ class ServerSyncRecTest {
     @Test
     fun aPublicInstanceOnlyPlays() = env(token = false) { srv, store, sync ->
         sync.disconnect()
-        val health = RecFixtures.NEW_HEALTH.replaceFirst("{", "{\"public\": true, ")
+        val health = RecFixtures.NEW_HEALTH.replace("\"public\": false", "\"public\": true")
         srv.routes["GET /api/p/health"] = 200 to health
         // no account: it says how to sign in; a wrong one: "login"
         assertEquals("publicLogin", sync.connect(srv.url, "", ""))

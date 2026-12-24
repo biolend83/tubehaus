@@ -226,7 +226,7 @@ internal fun KeysDialog(close: () -> Unit) {
     val keys = listOf(
         "Space / K" to "Play / pause", "J / L" to "Back / forward 10 s", "← / →" to "Back / forward 5 s",
         "↑ / ↓" to "Volume", "M" to "Mute", "F" to "Full screen", "T" to "Theater mode", "C" to "Captions",
-        ", / ." to "Slower / faster", "N / P" to "Next / previous video", "0–9" to "Jump to 0–90%", "F11" to "Full screen window",
+        ", / ." to "Slower / faster", "N / P" to "Next / previous video", "Ctrl+→ / ←" to "Next / previous chapter", "0–9" to "Jump to 0–90%", "F11" to "Full screen window",
     )
     androidx.compose.material3.AlertDialog(
         onDismissRequest = close,

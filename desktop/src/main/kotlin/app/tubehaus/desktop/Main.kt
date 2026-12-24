@@ -729,7 +729,9 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                             // in a text box the arrows move the cursor
                             keys.typing -> false
                             state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
-                            state.fullscreen || state.current is Screen.Watch -> playerKey(state, e.key)
+                            state.fullscreen || state.current is Screen.Watch ->
+                                // Ctrl+Left/Right: the chapter before or after, as on YouTube
+                                arrow && e.isCtrlPressed && state.playback.chapterStep(if (back) -1 else 1) || playerKey(state, e.key)
                             else -> false
                         }
                     }

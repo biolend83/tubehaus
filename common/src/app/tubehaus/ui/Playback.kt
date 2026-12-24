@@ -298,6 +298,16 @@ class Playback(private val app: AppState) {
 
     private fun jump(ms: Long, now: Long) { jumped = Triple(video?.id ?: "", ms, now); player.seekTo(ms) }
 
+    /** Ctrl + left or right: the chapter before or after, whatever Next and Previous do. False without chapters. */
+    fun chapterStep(d: Int): Boolean {
+        if (music || chapters.size < 2) return false
+        val now = Sys.nowMs()
+        val pos = chapterPos(now)
+        if (d < 0) jump(chapterBefore(chapters, pos, store.settings.value.chapterBackMs.toLong()), now)
+        else chapters.firstOrNull { it.startMs > pos + 500 }?.let { jump(it.startMs, now) }
+        return true
+    }
+
     /** the pictures the seek bar shows while dragging */
     val storyboard: Storyboard?
         get() = stream?.let { s ->
@@ -969,15 +979,9 @@ class Playback(private val app: AppState) {
             // by chapters: more than the set time into one, back to its start; nearer its start, the one before
             if (byChapters) {
                 val now = Sys.nowMs()
-                val ch = chapters
                 val pos = chapterPos(now)
-                val at = ch.indexOfLast { it.startMs <= pos + 500 }
-                if (at <= 0 && backToEarlier(pos)) return
-                jump(when {
-                    at < 0 -> 0L
-                    at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
-                    else -> ch[at - 1].startMs
-                }, now)
+                if (chapters.indexOfLast { it.startMs <= pos + 500 } <= 0 && backToEarlier(pos)) return
+                jump(chapterBefore(chapters, pos, store.settings.value.chapterBackMs.toLong()), now)
                 return
             }
             if (backToEarlier(player.state.value.positionMs)) return
@@ -1244,4 +1248,14 @@ fun heightCap(s: Stream, q: Int): Int {
     if (q <= 0) return Int.MAX_VALUE
     val f = s.video.filter { it.width > 0 && it.height > it.width }.maxByOrNull { it.height } ?: return q
     return q * f.height / f.width
+}
+
+/** where Previous goes at [pos]: more than [backMs] into a chapter its start, nearer its start the one before */
+internal fun chapterBefore(ch: List<Chapter>, pos: Long, backMs: Long): Long {
+    val at = ch.indexOfLast { it.startMs <= pos + 500 }
+    return when {
+        at < 0 -> 0L
+        at == 0 || pos - ch[at].startMs > backMs -> ch[at].startMs
+        else -> ch[at - 1].startMs
+    }
 }

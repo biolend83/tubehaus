@@ -107,6 +107,14 @@ class DiscordRequestsTest {
         assertTrue(VoiceOver.pace(Vtt.Line(0, 1000, "a much longer line than that"), 1f) > 1.5f)
     }
 
+    @Test fun theChapterBefore() {
+        val ch = listOf(0L, 60_000L, 120_000L).map { app.tubehaus.engine.Chapter("c", it) }
+        assertEquals(60_000L, chapterBefore(ch, 70_000, 3000))
+        assertEquals(0L, chapterBefore(ch, 61_000, 3000))
+        assertEquals(0L, chapterBefore(ch, 1_000, 3000))
+        assertEquals(120_000L, chapterBefore(ch, 500_000, 3000))
+    }
+
     @Test fun historyTeachesTaste() {
         val hist = (1..6).map { Meta("v$it", "Sourdough bread at home", "Baker", "UCbaker") } + Meta("x", "Something else", "Once", "UConce")
         val (ch, kw) = Learn.historyTaste(hist)
