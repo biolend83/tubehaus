@@ -7,6 +7,7 @@ import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick, readPick } from "./speed.js";
+import { fitBufferRange } from "./buffer.js";
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SB_CATS = {
   sponsor: [$t("스폰서"), "#00d400"],
@@ -560,9 +561,11 @@ class Player {
   }
   fitBuffer(t) {
     if (this.live || !t) return;
-    const secs = 12e7 * 8 / (t.bandwidth || 5e6);
-    const goal = Math.max(8, Math.min(+settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120), Math.floor(secs * 0.8)));
-    const behind = Math.max(3, Math.min(TV_DEVICE ? 10 : 30, Math.floor(secs * 0.2)));
+    const { goal, behind } = fitBufferRange(t.bandwidth, {
+      bufferSetting: settings.buffer,
+      dataSaver: settings.dataSaver,
+      tvDevice: TV_DEVICE
+    });
     this.sp.configure({ streaming: { bufferingGoal: goal, bufferBehind: behind } });
   }
   // The next Short, as YouTube's own Shorts do: its list and the first pieces of sound and picture fetched while

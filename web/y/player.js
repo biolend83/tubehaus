@@ -12,6 +12,7 @@ import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick, readPick } from "./speed.js";
+import { fitBufferRange } from "./buffer.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SB_CATS = {
@@ -548,11 +549,11 @@ export class Player {
     // The browser's media buffer (MSE) is capped at about 150 MB. Buffering 120 s of 8K (~58 Mbps) overflows it
     // and it stutters, appending and evicting over and over. So size the buffer from the chosen track's bitrate.
     if (this.live || !t) return;
-    const secs = (120e6 * 8) / (t.bandwidth || 5e6);
-    // TVs only: 20 s ahead, 10 s behind (YouTube buffers about 15-20 s too; weak devices get busy appending)
-    // the time chosen in Settings (Buffer ahead) wins over the automatic one, still within the memory limit
-    const goal = Math.max(8, Math.min(+settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120), Math.floor(secs * 0.8)));
-    const behind = Math.max(3, Math.min(TV_DEVICE ? 10 : 30, Math.floor(secs * 0.2)));
+    const { goal, behind } = fitBufferRange(t.bandwidth, {
+      bufferSetting: settings.buffer,
+      dataSaver: settings.dataSaver,
+      tvDevice: TV_DEVICE,
+    });
     this.sp.configure({ streaming: { bufferingGoal: goal, bufferBehind: behind } });
   }
   // The next Short, as YouTube's own Shorts do: its list and the first pieces of sound and picture fetched while
