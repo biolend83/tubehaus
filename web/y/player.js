@@ -598,6 +598,7 @@ export class Player {
   dropWatch() {
     // When many frames drop (the device struggles with this codec) switch to another codec at the same height and frame rate. The quality stays.
     clearInterval(this.dropT);
+    if (LG_TV && this.native && !this.live) { this.nativeWatch(); return; }
     let last = null, bad = 0, stuck = 0;
     this.dropT = setInterval(() => {
       const v = this.video, q = v.getVideoPlaybackQuality?.();
@@ -639,6 +640,26 @@ export class Player {
         }
       }
       last = q;
+    }, 4000);
+  }
+  // An LG TV's own player can stand still with seconds of video loaded and never say a word (#684): opened again at
+  // the same place after 24 s, twice at most (counted anew after 2 minutes of playing)
+  nativeWatch() {
+    const info = this.info, v = this.video;
+    let at = -1, still = 0, moving = 0, tries = 0, busy = false;
+    const timer = this.dropT = setInterval(async () => {
+      if (this.info !== info || !this.native) { clearInterval(timer); return; }
+      if (busy) return;
+      if (v.paused || v.seeking || v.ended || v.error || v.currentTime > v.duration - 3) { at = -1; still = 0; return; }
+      if (v.currentTime !== at) { at = v.currentTime; still = 0; if (++moving >= 30) tries = 0; return; }
+      moving = 0;
+      if (++still < 6 || tries >= 2) return;
+      still = 0; tries++; busy = true;
+      const ok = await this.loadNative(info, at);
+      busy = false;
+      if (this.info !== info || this.dropT !== timer) return;
+      if (ok) this.play();
+      else this.on.reload?.(info.videoId, at);
     }, 4000);
   }
   guard() {

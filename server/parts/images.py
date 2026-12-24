@@ -7,6 +7,7 @@ _IMG_CACHE_TTL = 24 * 3600
 _IMG_CACHE_LK = threading.Lock()
 _IMG_CONNS = {}        # host -> [HTTPSConnection, ...]
 _IMG_CONN_LK = threading.Lock()
+_IMG_NO_WAY = {}       # host -> until when it goes through YT_PROXY: this server couldn't connect to it directly (#684)
 
 
 def _img_proxied(host):
@@ -18,6 +19,28 @@ def _img_proxied(host):
 
 
 def _img_fetch_ka(url, timeout=15):
+    """Fetch a Google/YouTube image; where this server can't reach the picture servers directly, through YT_PROXY (#684)"""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if YT_PROXY and google_host(url) and _IMG_NO_WAY.get(host, 0) > time.time():
+        return _img_open(YT, url, timeout)
+    try:
+        return _img_direct(url, timeout)
+    except urllib.error.HTTPError:
+        raise                      # an answer, only not a picture
+    except OSError:
+        if not YT_PROXY:
+            raise
+        got = _img_open(YT, url, timeout)
+        _IMG_NO_WAY[host] = time.time() + 600
+        return got
+
+
+def _img_open(opener, url, timeout):
+    r = opener.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
+    return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
+
+
+def _img_direct(url, timeout):
     """Fetch a Google/YouTube image over a kept-alive HTTPS connection per host (avoids a full TCP+TLS handshake
     on every thumbnail). Redirects fall back to PIC so _GoogleOnly() enforces host safety."""
     if not google_host(url):
@@ -26,8 +49,7 @@ def _img_fetch_ka(url, timeout=15):
     host = u.hostname or ""
     # a server that reaches the internet only through HTTPS_PROXY: PIC honors it, a bare connection would not
     if _img_proxied(host):
-        r = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
-        return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
+        return _img_open(PIC, url, timeout)
     path = u.path + ("?" + u.query if u.query else "")
     hdrs = {"User-Agent": BROWSER_UA, "Connection": "keep-alive"}
     for attempt in range(2):
@@ -48,8 +70,7 @@ def _img_fetch_ka(url, timeout=15):
             ctype = r.getheader("Content-Type") or "image/jpeg"
             if status in (301, 302, 303, 307, 308):
                 conn.close()
-                r2 = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
-                return 200, r2.headers.get("Content-Type") or "image/jpeg", r2.read()
+                return _img_open(PIC, url, timeout)
             if (r.getheader("Connection") or "").lower() != "close":
                 with _IMG_CONN_LK:
                     pool = _IMG_CONNS.setdefault(host, [])
@@ -67,8 +88,7 @@ def _img_fetch_ka(url, timeout=15):
                 pass
             if reused and attempt == 0:
                 continue
-            r2 = PIC.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=timeout)
-            return 200, r2.headers.get("Content-Type") or "image/jpeg", r2.read()
+            return _img_open(PIC, url, timeout)
     return 502, "text/plain", b""
 
 

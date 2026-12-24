@@ -6505,7 +6505,7 @@ class SharedTls(unittest.TestCase):
             raise OSError("no network here")
         with mock.patch.object(ts.http.client, "HTTPSConnection", Conn), \
                 mock.patch.multiple(ts, _it_idle=ts.queue.LifoQueue(), _gv_idle={}, _IMG_CONNS={},   # none kept yet
-                                    _img_proxied=lambda h: False, PIC=mock.Mock(open=pic)):
+                                    _img_proxied=lambda h: False, PIC=mock.Mock(open=pic), YT=mock.Mock(open=pic)):
             ts._it_conn(2)
             ts._gv_conn("rr1---sn-x.googlevideo.com", 2)
             for fetch in (lambda: ts.GVPool().get("https://rr1---sn-x.googlevideo.com/videoplayback", 2),
@@ -7575,6 +7575,48 @@ class ImageCache(unittest.TestCase):
         self.assertEqual(ts.eng_img("/vi/bbbbbbbbbbb/mqdefault.jpg")[0], 404)
         self.assertEqual(ts.eng_img("/vi/bbbbbbbbbbb/mqdefault.jpg")[0], 404)
         self.assertEqual(len(calls), 2)
+
+    def test_through_the_proxy_where_the_picture_servers_cant_be_reached(self):
+        # #684: a server that reaches YouTube only through HT_YT_PROXY showed no channel pictures (502)
+        from unittest import mock
+        url, asked = "https://yt3.ggpht.com/a", []
+
+        class Way:
+            def __init__(self, name, fails=None):
+                self.name, self.fails = name, fails
+
+            def open(self, req, timeout=None):
+                asked.append(self.name)
+                if self.fails:
+                    raise self.fails
+                return mock.Mock(headers={"Content-Type": "image/webp"}, read=lambda: b"img")
+
+        class Conn:
+            def __init__(self, *a, **k):
+                pass
+
+            def request(self, *a, **k):
+                asked.append("connection")
+                raise OSError("no route")
+
+            def close(self):
+                pass
+
+        def run(proxy, pic):
+            return mock.patch.multiple(ts, YT_PROXY=proxy, YT=Way("proxy"), PIC=Way("direct", pic), _IMG_CONNS={},
+                                       _IMG_NO_WAY={}, _img_proxied=lambda h: False)
+        with mock.patch.object(ts.http.client, "HTTPSConnection", Conn):
+            with run("127.0.0.1:40000", OSError("no route")):
+                self.assertEqual(ts._img_fetch_ka(url), (200, "image/webp", b"img"))
+                self.assertEqual(ts._img_fetch_ka(url), (200, "image/webp", b"img"))
+                # the second picture doesn't wait for a direct connection again
+                self.assertEqual(asked, ["connection", "direct", "proxy", "proxy"])
+            del asked[:]
+            with run("", OSError("no route")):               # none set: as before
+                self.assertRaises(OSError, ts._img_fetch_ka, url)
+            with run("127.0.0.1:40000", ts.urllib.error.HTTPError(url, 404, "gone", {}, None)):
+                self.assertRaises(ts.urllib.error.HTTPError, ts._img_fetch_ka, url)
+            self.assertNotIn("proxy", asked)
 
     def test_byte_budget_evicts_oldest(self):
         ts._IMG_CACHE_MAX_BYTES = 10
