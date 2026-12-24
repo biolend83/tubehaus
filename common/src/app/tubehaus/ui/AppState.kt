@@ -554,8 +554,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** a video's link to share: on the TubeHaus server the library syncs with, if there is one (as its web page does), else YouTube's */
     fun videoLink(id: String): String = linkServer()?.let { "$it/watch?v=$id" } ?: "https://youtu.be/$id"
 
-    /** the server the library syncs with, as links to it begin; null without one */
-    private fun linkServer(): String? = store.settings.value.server.trim().trimEnd('/').takeIf { it.startsWith("http") }
+    /** the server the library syncs with, as links to it begin; null without one, or with YouTube's own links chosen (#714) */
+    private fun linkServer(): String? = store.settings.value.takeIf { !it.shareYouTube }?.server?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }
 
     /** a Short's link, on the server as for a video */
     fun shortsLink(id: String): String = linkServer()?.let { "$it/shorts/$id" } ?: "https://youtube.com/shorts/$id"

@@ -470,6 +470,8 @@ data class Settings(
     val nightSound: Boolean = false,
     /** Settings → Music → Skip silence (#491): songs leave out their quiet parts, where the player can (Android) */
     val skipSilence: Boolean = false,
+    /** Settings → TubeHaus server (#714): Share gives youtube.com's address, not the connected server's */
+    val shareYouTube: Boolean = false,
 )
 
 /** One day of watching, kept on this device only: seconds of video and music, per channel and artist. */
