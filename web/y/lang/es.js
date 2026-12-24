@@ -776,6 +776,7 @@ export default {
  "YouTube에서 보기": "Ver en YouTube",
  "그룹": "Grupos",
  "그룹 관리": "Gestionar grupos",
+ "그룹에 추가": "Añadir a un grupo",
  "새 그룹": "Nuevo grupo",
  "새 그룹 이름": "Nombre del nuevo grupo",
  "아직 그룹이 없어요": "Todavía no hay grupos",

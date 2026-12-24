@@ -850,7 +850,7 @@ async function saveGroups(groups) {
   } catch (e) { toast(e.message); }
 }
 // tick the groups a channel is in; a new one can be made right here
-function groupPicker(cid, done) {
+export function groupPicker(cid, done) {
   const name = state.lib.subs[cid]?.name || $t("그룹");
   const { box } = dialog(`<div class="dh"><b>${esc(name)}</b><button data-close>${icon("close")}</button></div>
     <div class="grp-dlg"></div>

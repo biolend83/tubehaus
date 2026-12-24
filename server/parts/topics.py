@@ -129,6 +129,8 @@ def topic_item(kind, v, lists=False):
         if not isinstance(cid_, str) or _dig(v, "metadata", "feedAdMetadataViewModel"):
             return None
         meta = _dig(v, "metadata", "lockupMetadataViewModel") or {}
+        if any("MEMBERS" in str(b) for b in _all(meta.get("metadata") or {}, "badgeStyle")):
+            return None                     # members only, as above: here the badge is a row of its own (#720)
         title = _txt(meta.get("title"))
         rows = []
         for row in _dig(meta, "metadata", "contentMetadataViewModel", "metadataRows") or []:

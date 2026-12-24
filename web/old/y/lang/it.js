@@ -775,6 +775,7 @@ var stdin_default = {
   "YouTube에서 보기": "Guarda su YouTube",
   "그룹": "Gruppi",
   "그룹 관리": "Gestisci gruppi",
+  "그룹에 추가": "Aggiungi a un gruppo",
   "새 그룹": "Nuovo gruppo",
   "새 그룹 이름": "Nome del nuovo gruppo",
   "아직 그룹이 없어요": "Ancora nessun gruppo",

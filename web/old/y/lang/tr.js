@@ -775,6 +775,7 @@ var stdin_default = {
   "YouTube에서 보기": "YouTube'da izle",
   "그룹": "Gruplar",
   "그룹 관리": "Grupları yönet",
+  "그룹에 추가": "Gruba ekle",
   "새 그룹": "Yeni grup",
   "새 그룹 이름": "Yeni grup adı",
   "아직 그룹이 없어요": "Henüz grup yok",

@@ -134,7 +134,10 @@ document.addEventListener("click", (e) => {
     import("./core.js").then(({ setSub, isSub }) => {
       const cid = sb.dataset.subbtn;
       if (isSub(cid)) {
-        popup(sb, mi("unsub", "close", $t("구독 취소")), (a) => { if (a === "unsub") setSub(cid, sb.dataset.name, sb.dataset.thumb, false); }, { align: "left" });
+        popup(sb, mi("group", "add", $t("그룹에 추가")) + mi("unsub", "close", $t("구독 취소")), (a) => {
+          if (a === "group") P.groupPicker(cid);
+          if (a === "unsub") setSub(cid, sb.dataset.name, sb.dataset.thumb, false);
+        }, { align: "left" });
       } else setSub(cid, sb.dataset.name, sb.dataset.thumb, true);
     });
     return;

@@ -775,6 +775,7 @@ var stdin_default = {
   "YouTube에서 보기": "Xem trên YouTube",
   "그룹": "Nhóm",
   "그룹 관리": "Quản lý nhóm",
+  "그룹에 추가": "Thêm vào nhóm",
   "새 그룹": "Nhóm mới",
   "새 그룹 이름": "Tên nhóm mới",
   "아직 그룹이 없어요": "Chưa có nhóm nào",

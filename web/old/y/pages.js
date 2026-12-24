@@ -1577,6 +1577,7 @@ export {
   channel,
   channelsMgr,
   exportDialog,
+  groupPicker,
   hashtag,
   history,
   home,

@@ -5570,6 +5570,16 @@ class PlaylistPages(unittest.TestCase):
 class TopicPages(unittest.TestCase):
     """YouTube's topic pages (Music, Live, ...): shelves read from its browse answer."""
 
+    def test_members_only_lockup_is_left_out(self):
+        # a channel page: the "Members only" badge sits in a metadata row of its own (#720)
+        def lockup(style):
+            rows = [{"metadataParts": [{"text": {"content": "1K views"}}, {"text": {"content": "1 day ago"}}]},
+                    {"badges": [{"badgeViewModel": {"badgeText": "x", "badgeStyle": style}}]}]
+            return {"contentId": "a" * 11, "contentType": "LOCKUP_CONTENT_TYPE_VIDEO", "metadata": {"lockupMetadataViewModel": {
+                "title": {"content": "Song"}, "metadata": {"contentMetadataViewModel": {"metadataRows": rows}}}}}
+        self.assertIsNone(ts.topic_item("lockupViewModel", lockup("BADGE_MEMBERS_ONLY")))
+        self.assertEqual(ts.topic_item("lockupViewModel", lockup("BADGE_DEFAULT"))["videoId"], "a" * 11)
+
     def answer(self):
         by = {"runs": [{"text": "Some Channel", "navigationEndpoint": {"browseEndpoint": {"browseId": "UC" + "a" * 22}}}]}
         video = {"videoRenderer": {"videoId": "aaaaaaaaaaa", "title": {"runs": [{"text": "A video"}]}, "longBylineText": by,
