@@ -106,6 +106,14 @@ interface Platform {
     /** screen brightness for the player's swipe gesture, 0..1; null where there is none (the desktop) */
     fun brightness(): Float? = null
     fun setBrightness(v: Float) {}
+    /** the system's brightness again, once the video is closed */
+    fun resetBrightness() {}
+    /** whether there is a network at all; true where the device can't tell */
+    fun online(): Boolean = true
+    /** reads [text] aloud in [lang] (Voice-over); [canSpeak] false: this device has no voice for the app */
+    val canSpeak: Boolean get() = false
+    fun speak(text: String, lang: String, rate: Float) {}
+    fun stopSpeaking() {}
     /** plays a haptic on the vibration motor itself (Android: the system's own path is silent on many phones); false: not played */
     fun vibrate(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType): Boolean = false
     /** the system media volume, 0..1, for the other swipe gesture; null where the app has its own (the desktop) */
@@ -244,6 +252,8 @@ interface VideoPlayer {
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
     fun setLoop(on: Boolean)
+    /** the video's own sound quieter, under the voice-over */
+    fun setDuck(on: Boolean) {}
     /** the title for the notification, the media keys and the cast, when the watch page brings one in the app's
      *  language after the video started (#384); players that can't change it keep the one [load] gave */
     fun setTitle(title: String) {}

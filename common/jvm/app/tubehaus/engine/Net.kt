@@ -112,7 +112,43 @@ object Net {
     fun serverExtra(url: String): Map<String, String> =
         url.toHttpUrlOrNull()?.let { u -> ServerVideo.extraFor(u.toString()) { it.toHttpUrlOrNull()?.toString() } } ?: emptyMap()
 
+    /**
+     * YouTube's hosts over IPv4 only, until then: it asked this network to sign in while IPv6 was used, and often
+     * doesn't over the same connection's IPv4 (Discord: a home line whose IPv6 range is walled). The stream links are
+     * made for the address that asked, so the video servers are reached the same way.
+     */
+    @Volatile private var v4Until = 0L
+    val v4: Boolean get() = System.currentTimeMillis() < v4Until
+    @Volatile private var sawV6 = false
+    private const val V4_MS = 6 * 3600_000L
+
+    private fun youtubeHost(h: String) = h.endsWith("youtube.com") || h.endsWith("googlevideo.com") || h.endsWith("googleapis.com")
+
+    internal fun pickAddresses(all: List<java.net.InetAddress>, v4Only: Boolean): List<java.net.InetAddress> =
+        if (!v4Only) all else all.filterIsInstance<java.net.Inet4Address>().ifEmpty { all }
+
+    private val dns = object : okhttp3.Dns {
+        override fun lookup(hostname: String): List<java.net.InetAddress> {
+            val all = okhttp3.Dns.SYSTEM.lookup(hostname)
+            if (!youtubeHost(hostname)) return all
+            if (all.any { it is java.net.Inet6Address } && all.any { it is java.net.Inet4Address }) sawV6 = true
+            return pickAddresses(all, v4)
+        }
+    }
+
+    /** from now on IPv4 for YouTube; false when that changes nothing (already so, or it has no IPv6 address here) */
+    fun toV4(): Boolean {
+        if (v4 || !sawV6) return false
+        v4Until = System.currentTimeMillis() + V4_MS
+        runCatching { client.connectionPool.evictAll() }
+        return true
+    }
+
+    /** IPv4 is walled too: both again */
+    fun undoV4() { v4Until = 0L; runCatching { client.connectionPool.evictAll() } }
+
     val client: OkHttpClient = OkHttpClient.Builder()
+        .dns(dns)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
@@ -172,7 +208,7 @@ object Net {
         headers.forEach { (k, v) -> b.header(k, v) }
         client.newCall(b.build()).execute().use { r ->
             val body = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
+            if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}", body.take(2000))
             body
         }
     }
@@ -184,7 +220,7 @@ object Net {
         val c = if (waitSec > 0) client.newBuilder().readTimeout(waitSec, TimeUnit.SECONDS).build() else client
         c.newCall(b.build()).execute().use { r ->
             val text = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
+            if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}", text.take(2000))
             text
         }
     }

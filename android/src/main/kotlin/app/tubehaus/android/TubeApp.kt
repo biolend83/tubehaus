@@ -298,8 +298,11 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override fun setFullscreen(on: Boolean) {
         activity?.setFullscreen(on)
-        // brightness set by the gesture lasts while in full screen; out of it the system's applies again
-        if (!on) activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+    }
+
+    /** brightness set by the gesture lasts until the video is closed (Discord); then the system's applies again */
+    override fun resetBrightness() {
+        activity?.runOnUiThread { activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } } }
     }
 
     private val audio by lazy { app.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -390,6 +393,35 @@ class AndroidPlatform(private val app: Application) : Platform {
         }
         return false
     }
+
+    override fun online(): Boolean = runCatching {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
+    // the device's own text-to-speech, started with the first line it is to read
+    private var tts: android.speech.tts.TextToSpeech? = null
+    @Volatile private var ttsReady = false
+    @Volatile private var queued = 0
+    override val canSpeak: Boolean get() = true
+    override fun speak(text: String, lang: String, rate: Float) {
+        val t = tts ?: android.speech.tts.TextToSpeech(app) { ok -> ttsReady = ok == android.speech.tts.TextToSpeech.SUCCESS }.also { n ->
+            tts = n
+            n.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { queued = (queued - 1).coerceAtLeast(0) }
+                @Deprecated("Deprecated in Java") override fun onError(id: String?) { queued = (queued - 1).coerceAtLeast(0) }
+            })
+        }
+        if (!ttsReady) return
+        t.language = java.util.Locale.forLanguageTag(lang)
+        t.setSpeechRate(rate)
+        // two lines behind: straight to the one said now
+        val mode = if (queued >= 2) { queued = 0; android.speech.tts.TextToSpeech.QUEUE_FLUSH } else android.speech.tts.TextToSpeech.QUEUE_ADD
+        queued++
+        t.speak(text, mode, null, "vo" + System.nanoTime())
+    }
+    override fun stopSpeaking() { queued = 0; runCatching { tts?.stop() } }
 
     override fun charging(): Boolean =
         (app.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager).isCharging

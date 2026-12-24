@@ -136,6 +136,19 @@ data class Settings(
     val pullDownFull: Boolean = false,
     /** the audio track picked last when it was not the original: a video that has it starts in it (#355); "" = original */
     val audioLang: String = "",
+    /** what a video with several audio tracks starts in: "" the track picked last ([audioLang]), "channel" the one picked
+     *  last on its channel, "original", or a language ("es") (Discord: a pick on one video changed all the next ones) */
+    val audioDefault: String = "",
+    /** channel id -> the audio track picked there, when it was not the original */
+    val channelAudio: Map<String, String> = emptyMap(),
+    /** the player's clock counts down what is left */
+    val timeLeft: Boolean = false,
+    /** channels whose sponsors and other marked parts are not skipped by themselves */
+    val sponsorKeep: List<String> = emptyList(),
+    /** songs from the Music tab stay out of the watch history and of what Home learns */
+    val musicApart: Boolean = false,
+    /** Voice-over: the captions read aloud in this language ("" the app's), and how fast */
+    val voiceLang: String = "",
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */
     val haptics: Boolean = true,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
@@ -237,6 +250,23 @@ data class Settings(
     /** keep Watch later and new subscription videos downloaded, [smartCount] of them */
     val smartDownloads: Boolean = false,
     val smartCount: Int = 5,
+    /** of those, how many new uploads: -1 what the list leaves free, else a number of their own */
+    val smartNew: Int = -1,
+    /** at most this many of one channel's new videos; 0 any */
+    val smartPerChannel: Int = 0,
+    /** how many days back an upload counts as new */
+    val smartDays: Int = 3,
+    /** how many videos from Home, by your interests; 0 none */
+    val smartHome: Int = 0,
+    /** what is no longer wanted: 0 goes at once, else after this many days; -1 only once watched */
+    val smartDelete: Int = 0,
+    /** a playlist to watch again: all of it is kept, watched or not; "" none */
+    val smartKeep: String = "",
+    /** only from this hour (-1 any time) until [smartUntil] */
+    val smartFrom: Int = -1,
+    val smartUntil: Int = 6,
+    /** the ones it took from Home, still on the device */
+    val smartPicks: List<String> = emptyList(),
     /** the list smart downloads keeps ready: "wl" (Watch later) or one of your playlists' ids (Discord) */
     val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */

@@ -678,6 +678,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sync()
     }
 
+    override fun setDuck(on: Boolean) { val v = if (on) 0.25f else 1f; if (exo.volume != v) exo.volume = v }
+
     override fun setCaptions(c: Caption?, translateTo: String?) {
         val s = stream ?: return
         caption = c

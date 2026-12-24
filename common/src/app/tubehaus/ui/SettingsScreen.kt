@@ -493,6 +493,13 @@ private fun SettingsRows(
         r.row("player", tr("Remember the speed for each channel") + " speed") {
             Toggle(tr("Remember the speed for each channel"), tr("A speed you pick while watching is kept for that channel's videos"), s.speedPerChannel) { b -> set { it.copy(speedPerChannel = b) } }
         }
+        r.row("player", tr("Default audio") + " audio track language dub dubbed original translation") {
+            fun name(k: String) = when (k) { "" -> tr("The one picked last"); "channel" -> tr("The one picked last on the channel"); "original" -> tr("Always the original"); else -> langName(k) }
+            Choice(tr("Default audio"), name(s.audioDefault), (listOf("original", "", "channel") + LANGS.map { it.first }).map { it to name(it) }) { c -> set { it.copy(audioDefault = c) } }
+        }
+        r.row("player", tr("Keep music apart") + " music songs history home recommendations") {
+            Toggle(tr("Keep music apart"), tr("Songs from the Music tab stay out of your video history and Home's recommendations"), s.musicApart) { b -> set { it.copy(musicApart = b) } }
+        }
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
         }
@@ -1127,6 +1134,8 @@ private fun PeopleItems(app: AppState) {
     var switching by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
     var pictureFor by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var joining by remember { mutableStateOf<String?>(null) }
     Column {
         if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here, and their own TubeHaus server login."))
         for (e in p.names) {
@@ -1142,6 +1151,8 @@ private fun PeopleItems(app: AppState) {
                 Box(Modifier.weight(1f)) {
                     SItem(personLabel(app, e), if (me) tr("Using the app now") else tr("Switch to this person")) { if (!me) switching = id }
                 }
+                IconButton(onClick = { renaming = id }) { Icon(Sym.Edit.outline, tr("Rename"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (!me) IconButton(onClick = { joining = id }) { Icon(Sym.LibraryAdd.outline, tr("Bring their library into mine"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (!me) IconButton(onClick = { removing = id }) { Icon(Sym.Close.outline, tr("Remove"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -1156,6 +1167,26 @@ private fun PeopleItems(app: AppState) {
     if (pinFor) SetPinDialog(app) { pinFor = false }
     PersonSwitch(app, switching, cancel = { switching = null }) { switching = null }
     pictureFor?.let { PictureDialog(app, it) { pictureFor = null } }
+    fun nameOf(id: String) = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
+    renaming?.let { id -> NameDialog(tr("Rename"), nameOf(id), { renaming = null }) { app.store.renamePerson(id, it) } }
+    joining?.let { id ->
+        fun join() {
+            joining = null
+            val r = app.store.bringTogether(id)
+            app.toast(if (r == null) tr("Something went wrong") else tr("Added {s} channels, {h} watched videos and {p} playlists")
+                .replace("{s}", "${r.subs}").replace("{h}", "${r.hist}").replace("{p}", "${r.playlists}"))
+            if (r != null) app.sync.syncNow()
+        }
+        val title = tr("Bring {n}'s library into yours?").replace("{n}", nameOf(id))
+        if (p.pins[id] != null) PinDialog(app, title, { joining = null }) { pin -> app.store.pinOk(id, pin).also { if (it) join() } }
+        else AlertDialog(
+            onDismissRequest = { joining = null },
+            title = { Text(title) },
+            text = { Text(tr("Their subscriptions, history, playlists and likes are added to yours. {n} stays as they are; remove them afterwards if you like.").replace("{n}", nameOf(id))) },
+            confirmButton = { TextButton(onClick = { join() }) { Text(tr("Add")) } },
+            dismissButton = { TextButton(onClick = { joining = null }) { Text(tr("Cancel")) } },
+        )
+    }
     removing?.let { id ->
         val who = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
         val locked = p.pins[id] != null

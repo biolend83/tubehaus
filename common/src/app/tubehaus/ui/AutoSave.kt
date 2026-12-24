@@ -45,6 +45,13 @@ fun AutoSaveRunner(app: AppState) {
     }
 }
 
+/** one round of both, for a device's own background job */
+suspend fun saveInBackground(app: AppState) {
+    if (!app.platform.canDownload) return
+    runCatching { autoSaveOnce(app) }
+    runCatching { smartPass(app) }
+}
+
 private suspend fun autoSaveOnce(app: AppState) {
     val s = app.store.settings.value
     for ((cid, since) in s.autoSave) {

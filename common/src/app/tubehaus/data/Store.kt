@@ -372,6 +372,28 @@ class Store(dir: Path) {
         return id
     }
 
+    /** a new name for [id], the first person included (Discord) */
+    fun renamePerson(id: String, name: String) {
+        val n = name.trim().take(40)
+        if (n.isEmpty()) return
+        people.update { p -> if (id.isEmpty()) p.copy(firstName = n) else p.copy(names = p.names.map { if (personId(it) == id) "$id:$n" else it }) }
+        people.flushNow()
+    }
+
+    /**
+     * What [id] has put together with what the person using the app now has: subscriptions, history, lists, groups and
+     * liked songs, nothing twice. [id] keeps theirs. Null when their files can't be read now.
+     */
+    fun bringTogether(id: String): ImportResult? = moving.run {
+        if (id == people.value.current || !settled()) return@run null
+        runCatching {
+            val l = lib.peek(folder(id) / "library.json")
+            val m = music.peek(folder(id) / "music.json")
+            Transfer.merge(this, Imported("TubeHaus", l.subs, l.hist, l.playlists.values.filter { !it.music }.map { it.title to it.items }, l.wl, l.likes, l.dislikes,
+                l.pos.filterValues { it.size > 2 }, l.groups.map { it.name to it.channels }, m.liked))
+        }.getOrNull()
+    }
+
     fun hasPin(id: String) = people.value.pins[id] != null
     fun pinOk(id: String, pin: String) = people.value.pins[id].let { it == null || it == pinHash(id, pin) }
     /** a PIN for [id], or none ([pin] null) */

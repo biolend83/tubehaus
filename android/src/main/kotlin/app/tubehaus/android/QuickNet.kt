@@ -51,7 +51,7 @@ object QuickNet {
     internal fun rest() { restUntil = System.currentTimeMillis() + REST_MS }
 
     private fun wanted(spec: DataSpec): Boolean {
-        if (!on || System.currentTimeMillis() < restUntil || spec.httpMethod != DataSpec.HTTP_METHOD_GET) return false
+        if (!on || app.tubehaus.engine.Net.v4 || System.currentTimeMillis() < restUntil || spec.httpMethod != DataSpec.HTTP_METHOD_GET) return false
         val host = spec.uri.host ?: return false
         if (spec.uri.scheme != "https" || !host.endsWith(".googlevideo.com")) return false
         val url = spec.uri.toString()

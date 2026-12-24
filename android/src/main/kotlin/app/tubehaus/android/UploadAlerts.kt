@@ -125,6 +125,15 @@ class UploadAlertJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         work = scope.launch {
             val ok = runCatching { UploadAlerts.check(applicationContext) }.getOrDefault(false)
+            // smart downloads and the channels saved by themselves go on with the app closed (Discord): the job stays
+            // until they are down, as long as Android lets it
+            runCatching {
+                val state = applicationContext.tube.state
+                kotlinx.coroutines.withContext(Dispatchers.Main) { app.tubehaus.ui.saveInBackground(state) }
+                val end = System.currentTimeMillis() + 8 * 60_000L
+                kotlinx.coroutines.delay(3000)
+                while (state.offline.pending.isNotEmpty() && System.currentTimeMillis() < end) kotlinx.coroutines.delay(3000)
+            }
             jobFinished(params, !ok)
         }
         return true

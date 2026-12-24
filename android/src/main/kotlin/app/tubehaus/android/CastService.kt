@@ -31,10 +31,19 @@ class CastService : Service() {
         /** casting to [d] now; null: stopped */
         fun set(ctx: Context, d: CastDevice?) {
             val i = Intent(ctx, CastService::class.java)
-            if (d == null) { runCatching { ctx.stopService(i) }; return }
+            if (d == null) {
+                // stopped between its start and its first call, Android ends the whole app
+                // (ForegroundServiceDidNotStartInTime): then it goes by itself as soon as it has begun
+                if (starting) unwanted = true else runCatching { ctx.stopService(i) }
+                return
+            }
             i.putExtra("name", d.name)
-            runCatching { ContextCompat.startForegroundService(ctx, i) }
+            unwanted = false
+            starting = runCatching { ContextCompat.startForegroundService(ctx, i) }.isSuccess
         }
+
+        @Volatile private var starting = false
+        @Volatile private var unwanted = false
     }
 
     private var wifi: WifiManager.WifiLock? = null
@@ -73,7 +82,12 @@ class CastService : Service() {
             else startForeground(ID, n)
         } catch (_: Exception) {
             // not allowed to run in the foreground just now: casting still works while the app is open
+            starting = false
+            stopSelf()
+            return START_NOT_STICKY
         }
+        starting = false
+        if (unwanted) { unwanted = false; stopSelf(); return START_NOT_STICKY }
         if (wifi == null) wifi = runCatching {
             @Suppress("DEPRECATION")
             (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)

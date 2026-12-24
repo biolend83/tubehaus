@@ -102,6 +102,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)
     override fun setAudioTrack(lang: String) = p.setAudioTrack(lang)
     override fun setLoop(on: Boolean) = p.setLoop(on)
+    override fun setDuck(on: Boolean) = local.setDuck(on)
     override fun setTitle(title: String) = p.setTitle(title)
     override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setStretch(on: Boolean) = local.setStretch(on)

@@ -122,6 +122,7 @@ fun HomeScreen(app: AppState) {
         TopicPicker(app) { askTopics = false }
         return
     }
+    if (!online(app) && app.platform.canDownload) { OfflineFeed(app); return }
     val scope = rememberQuietScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

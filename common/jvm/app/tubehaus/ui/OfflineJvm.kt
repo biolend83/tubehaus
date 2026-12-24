@@ -399,7 +399,7 @@ class Offline(private val app: AppState) {
 
     private fun clock(s: Double): String { val t = s.toLong(); return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60) }
 
-    private suspend fun runBlockingFetch(id: String, f: Format, out: File, start: Long, end: Long) = fetch(id, f, out, {}, start, end)
+    private suspend fun runBlockingFetch(id: String, f: Format, out: File, start: Long, end: Long) = fetch(id, f, out, start, end) {}
     private fun pieces(head: ByteArray, at: Int) = Mux.pieces(head, at)
 
     /** the picture and the sound put together into one file next to the downloads; [done] gets its path, or null */
@@ -524,7 +524,7 @@ class Offline(private val app: AppState) {
      * When the link expires or is refused part way, a fresh one is asked for and it carries on
      * where it stopped. Returns the size.
      */
-    private suspend fun fetch(id: String, f: Format, out: File, progress: (Long) -> Unit, start: Long = 0, end: Long = -1): Long {
+    private suspend fun fetch(id: String, f: Format, out: File, start: Long = 0, end: Long = -1, progress: (Long) -> Unit): Long {
         val part = File(out.path + ".part")
         part.delete()
         var url = f.url

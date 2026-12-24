@@ -223,13 +223,15 @@ class Playback(private val app: AppState) {
     private fun sponsorCheck(st: PlayerState) {
         val set = store.settings.value
         if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
+        // a channel whose sponsors are watched: the button still offers the skip
+        val keep = channel in set.sponsorKeep
         val pos = st.positionMs
         // where parts overlap, one skipped by itself wins
         val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && pos >= it.startMs && pos < it.endMs - 300 }
-        val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
+        val seg = hits.firstOrNull { !keep && it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
         val before = lastSponsorPos
         lastSponsorPos = pos
-        if (seg != null && seg.category in set.sponsorCats && seg.uuid !in skipped) {
+        if (seg != null && !keep && seg.category in set.sponsorCats && seg.uuid !in skipped) {
             if (!st.playing) return
             // skipped by itself only when playing ran into it: a jump into the part (the seek bar, a time in the
             // description) means it is wanted, and the button offers the skip instead (#118)
@@ -249,7 +251,7 @@ class Playback(private val app: AppState) {
         // the highlight: offered in the first 20 seconds, while it is still ahead
         val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.category !in set.sponsorIgnore && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
         // a part jumped into (or played again after Undo) keeps its button
-        skippable = seg?.takeIf { it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
+        skippable = seg?.takeIf { keep || it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
     }
 
     fun loopVideo(on: Boolean) { loop = on; player.setLoop(on) }
@@ -337,6 +339,15 @@ class Playback(private val app: AppState) {
 
     private var audioLangFor: String? = null
 
+    /** the open video's channel, "" while not known */
+    val channel: String get() = video?.channelId.orEmpty().ifEmpty { stream?.takeIf { it.id == video?.id }?.channelId.orEmpty() }
+
+    /** the captions read aloud (ui/VoiceOver.kt) */
+    val voice = VoiceOver(app)
+
+    /** Settings → Keep music apart: a song leaves nothing in the video history nor in what Home learns */
+    private val apart: Boolean get() = music && store.settings.value.musicApart
+
     init {
         app.scope.launch {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound, it.skipSilence) }
@@ -362,10 +373,12 @@ class Playback(private val app: AppState) {
                 }
                 sponsorCheck(s)
                 // the audio language picked before (#355), once per video, when this one has it
-                val al = store.settings.value.audioLang
+                val al = wantedAudio(store.settings.value, v.channelId.ifEmpty { stream?.channelId.orEmpty() })
                 if (al.isNotEmpty() && audioLangFor != v.id && s.audioTracks.size > 1) {
                     audioLangFor = v.id
-                    if (s.audioTrack != al && s.audioTracks.any { it.first == al }) player.setAudioTrack(al)
+                    // "es" is also "es-419": the exact one first
+                    val t = s.audioTracks.firstOrNull { it.first == al } ?: s.audioTracks.firstOrNull { it.first.substringBefore('-') == al }
+                    if (t != null && s.audioTrack != t.first) player.setAudioTrack(t.first)
                 }
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
@@ -373,7 +386,7 @@ class Playback(private val app: AppState) {
                 if (s.playing && now - lastSave > 5000) {
                     lastSave = now
                     val posSec = s.positionMs / 1000
-                    if (shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
+                    if (!apart && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
                         unwatchedAtSec = null
                         store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), posSec, s.durationMs / 1000)
                     }
@@ -684,7 +697,7 @@ class Playback(private val app: AppState) {
         val v = video ?: return
         // what is kept at the end must never stand in the way of what plays next (#186)
         runCatching { learnNow() }
-        if (!watchedLocked) {
+        if (!watchedLocked && !apart) {
             unwatchedAtSec = null
             runCatching { store.savePosition(v, v.lengthSec.toLong(), v.lengthSec.toLong()) }
         }
@@ -718,7 +731,7 @@ class Playback(private val app: AppState) {
 
     private fun learnNow() {
         val v = video ?: return
-        if (learned || app.store.noHistory || app.store.settings.value.learnOff) return
+        if (learned || apart || app.store.noHistory || app.store.settings.value.learnOff) return
         learned = true
         val len = (v.lengthSec.takeIf { it > 0 } ?: (player.state.value.durationMs / 1000).toInt()).toDouble()
         Learn.learn(
@@ -731,7 +744,7 @@ class Playback(private val app: AppState) {
         val v = video ?: return
         val s = player.state.value
         val posSec = s.positionMs / 1000
-        if (s.videoId == v.id && s.positionMs > 0 && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
+        if (!apart && s.videoId == v.id && s.positionMs > 0 && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
             store.savePosition(v, posSec, s.durationMs / 1000)
         }
         if (watchedMs > 0) learnNow()
@@ -745,6 +758,8 @@ class Playback(private val app: AppState) {
         cancelUpNext()
         finishCurrent()
         job?.cancel()
+        voice.stop()
+        app.platform.resetBrightness()
         player.stop()
         // a Short loads straight on the player: it plays whole (#491)
         player.setSkipSilence(false)
@@ -1214,6 +1229,14 @@ internal fun startSpeed(set: Settings, channelId: String, id: String, picked: Sp
     picked?.takeIf { it.id == id }?.speed
         ?: set.channelSpeed[channelId]?.takeIf { set.speedPerChannel }
         ?: set.speed
+
+/** the audio language a video of [channel] starts in (Settings → Default audio); "" the original */
+internal fun wantedAudio(s: Settings, channel: String): String = when (s.audioDefault) {
+    "" -> s.audioLang
+    "channel" -> s.channelAudio[channel].orEmpty()
+    "original" -> ""
+    else -> s.audioDefault
+}
 
 /** the quality cap [q] (1080 for 1080p; 0: none) as a frame height for [s]: a quality names a picture's short
  *  side, so a vertical one (a Short at 1080p is 1080x1920) may be as tall as its shape makes it */
