@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,6 +179,10 @@ internal fun Track(
     // time runs left to right in every language: in Arabic or Hebrew the bar would otherwise turn round (#283)
     androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
 ) {
+    // the gesture below starts once and outlives a song: with the callbacks it started with, a drag on the next song
+    // landed by the first one's length
+    val dragNow by rememberUpdatedState(onDrag)
+    val doneNow by rememberUpdatedState(onDone)
     var hover by remember { mutableStateOf(false) }
     // where a mouse pointer rests on the bar (0..1): the preview shows there without a press, as on YouTube's website
     var mouseAt by remember { mutableStateOf<Float?>(null) }
@@ -213,7 +218,7 @@ internal fun Track(
                     val down = awaitFirstDown()
                     down.consume()
                     var f = at(down.position.x)
-                    held = f; onDrag(f)
+                    held = f; dragNow(f)
                     if (down.type == androidx.compose.ui.input.pointer.PointerType.Touch) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                     while (true) {
                         val e = awaitPointerEvent()
@@ -221,10 +226,10 @@ internal fun Track(
                         if (!c.pressed) break
                         c.consume()
                         f = at(c.position.x)
-                        held = f; onDrag(f)
+                        held = f; dragNow(f)
                     }
                     held = null
-                    onDone(f)
+                    doneNow(f)
                 }
             },
         contentAlignment = Alignment.CenterStart,
