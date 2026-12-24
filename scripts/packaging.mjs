@@ -91,7 +91,7 @@ write("bucket/tubehaus.json", JSON.stringify({
   },
   extract_dir: "TubeHaus",
   shortcuts: [["TubeHaus.exe", "TubeHaus"]],
-  checkver: { url: "https://api.github.com/repos/biolend83/tubehaus/releases/latest", jsonpath: "$.tag_name", regex: "app-v([\\d.]+)" },
+  checkver: { url: "https://api.github.com/repos/biolend83/tubehaus/releases", regex: "\"tag_name\":\\s*\"app-v([\\d.]+)\"" },
   autoupdate: {
     architecture: {
       "64bit": { url: "https://github.com/biolend83/tubehaus/releases/download/app-v$version/TubeHaus-$version-win-x64-portable.zip" },

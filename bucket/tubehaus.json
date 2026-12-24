@@ -21,9 +21,8 @@
         ]
     ],
     "checkver": {
-        "url": "https://api.github.com/repos/biolend83/tubehaus/releases/latest",
-        "jsonpath": "$.tag_name",
-        "regex": "app-v([\\d.]+)"
+        "url": "https://api.github.com/repos/biolend83/tubehaus/releases",
+        "regex": "\"tag_name\":\\s*\"app-v([\\d.]+)\""
     },
     "autoupdate": {
         "architecture": {
