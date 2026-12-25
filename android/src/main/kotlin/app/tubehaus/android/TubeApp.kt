@@ -231,6 +231,24 @@ class AndroidPlatform(private val app: Application) : Platform {
             app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
     override fun startPip() { activity?.startPip() }
 
+    /** a saved part of a video (#650): into Movies/TubeHaus with MediaStore, where the gallery and other apps see it */
+    override fun keepClip(path: String): String? {
+        if (Build.VERSION.SDK_INT < 29) { mediaChanged(path); return path }
+        val src = java.io.File(path)
+        return runCatching {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, src.name)
+                put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_MOVIES + "/TubeHaus")
+            }
+            val r = app.contentResolver
+            val uri = r.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching null
+            r.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out) } } ?: return@runCatching null
+            src.delete()
+            android.os.Environment.DIRECTORY_MOVIES + "/TubeHaus/" + src.name
+        }.getOrNull() ?: path.also { mediaChanged(it) }
+    }
+
     /** the Screenshot button: into Pictures/TubeHaus with MediaStore (no permission needed on Android 10+), and the clipboard */
     override fun saveScreenshot(png: String, name: String): String? = runCatching {
         if (Build.VERSION.SDK_INT < 29) return null
@@ -280,8 +298,11 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override fun setFullscreen(on: Boolean) {
         activity?.setFullscreen(on)
-        // brightness set by the gesture lasts while in full screen; out of it the system's applies again
-        if (!on) activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+    }
+
+    /** brightness set by the gesture lasts until the video is closed (Discord); then the system's applies again */
+    override fun resetBrightness() {
+        activity?.runOnUiThread { activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } } }
     }
 
     private val audio by lazy { app.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -373,8 +394,35 @@ class AndroidPlatform(private val app: Application) : Platform {
         return false
     }
 
-    override fun metered(): Boolean =
-        (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+    override fun online(): Boolean = runCatching {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
+    // the device's own text-to-speech, started with the first line it is to read
+    private var tts: android.speech.tts.TextToSpeech? = null
+    @Volatile private var ttsReady = false
+    @Volatile private var queued = 0
+    override val canSpeak: Boolean get() = true
+    override fun speak(text: String, lang: String, rate: Float) {
+        val t = tts ?: android.speech.tts.TextToSpeech(app) { ok -> ttsReady = ok == android.speech.tts.TextToSpeech.SUCCESS }.also { n ->
+            tts = n
+            n.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { queued = (queued - 1).coerceAtLeast(0) }
+                @Deprecated("Deprecated in Java") override fun onError(id: String?) { queued = (queued - 1).coerceAtLeast(0) }
+            })
+        }
+        if (!ttsReady) return
+        t.language = java.util.Locale.forLanguageTag(lang)
+        t.setSpeechRate(rate)
+        // two lines behind: straight to the one said now
+        val mode = if (queued >= 2) { queued = 0; android.speech.tts.TextToSpeech.QUEUE_FLUSH } else android.speech.tts.TextToSpeech.QUEUE_ADD
+        queued++
+        t.speak(text, mode, null, "vo" + System.nanoTime())
+    }
+    override fun stopSpeaking() { queued = 0; runCatching { tts?.stop() } }
+
     override fun charging(): Boolean =
         (app.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager).isCharging
 }

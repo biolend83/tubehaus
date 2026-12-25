@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +75,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -111,6 +113,16 @@ fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean 
     Box(modifier.background(Color.Black)) {
         app.player.View(Modifier.fillMaxSize())
         if (controls) Controls(app, fullscreen, sideGestures)
+        // TV has its own focusable retry row. Other players keep their existing error UI.
+        if (app.platform.tv || app.player.local !is RecoverablePlayer) return@Box
+        val state by app.player.state.collectAsState()
+        app.playback.playerError(state)?.let { message ->
+            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .8f)).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(tr(message), color = Color.White)
+                Button(onClick = { app.playback.retry() }, modifier = Modifier.padding(top = 12.dp)) { Text(tr("Try again")) }
+            }
+        }
     }
 }
 
@@ -350,6 +362,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val dtap = !touch || prefs.doubleTapSeek
     val swipe = prefs.swipeGestures
     val swipeSeek = prefs.swipeSeek
+    /** where the last finger came down on the picture */
+    var downAt by remember { mutableStateOf<Offset?>(null) }
     // full screen reaches the screen's bottom edge, where the phone's own swipe (home, recent apps) starts: a drag
     // from there is the phone's, not a seek
     val gestureBottom = if (fullscreen) WindowInsets.mandatorySystemGestures.getBottom(androidx.compose.ui.platform.LocalDensity.current) else 0
@@ -456,13 +470,28 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 }
                 // swiped sideways: the whole width is a minute and a half (less in a short video), a tick
                 // every five seconds; it jumps there when the finger lifts
-                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, swipeSeek, gestureBottom) {
+                .pointerInput(touch) {
+                    if (!touch) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press && e.changes.size == 1) downAt = e.changes[0].position
+                        }
+                    }
+                }
+                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, swipeSeek, gestureBottom, fullscreen) {
                     if (!touch || !swipeSeek || app.playback.video?.live == true) return@pointerInput
                     var base = 0L; var travel = 0f; var lastTick = 0L
                     var phones = false
                     detectHorizontalDragGestures(
                         onDragStart = { at ->
-                            phones = gestureBottom > 0 && at.y >= size.height - gestureBottom
+                            // nor one from the top (the notification shade, pulled at a slant) or, in full screen, from the sides
+                            // (Back): where the finger came down, as [at] is already past the first stretch
+                            val from = downAt ?: at
+                            val top = if (fullscreen) maxOf(48.dp.toPx(), size.height * 0.08f) else 20.dp.toPx()
+                            val side = if (fullscreen) 24.dp.toPx() else 0f
+                            phones = gestureBottom > 0 && at.y >= size.height - gestureBottom ||
+                                from.y < top || from.x < side || from.x > size.width - side
                             if (phones) return@detectHorizontalDragGestures
                             base = player.state.value.positionMs; travel = 0f; lastTick = base
                             scrub = base to 0L
@@ -519,7 +548,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     fun jumpTo(side: Int, at: Offset, t: Long, more: Boolean) {
                         val s0 = player.state.value
                         val base = if (more && runTo >= 0) runTo else s0.positionMs
-                        val step = app.store.settings.value.doubleTapSec.coerceIn(5, 60)
+                        val step = app.store.settings.value.doubleTapSec.coerceIn(1, 60)
                         val to = (base + side * step * 1000L).coerceIn(0, maxOf(0, s0.durationMs - 500))
                         player.seekTo(to)
                         runTo = to
@@ -747,7 +776,8 @@ private fun TouchOverlay(
 ) {
     val player = app.player
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    var remaining by remember { mutableStateOf(false) }
+    // kept, in full screen and out of it and for the next videos (Discord)
+    val remaining = app.store.settings.state.collectAsState().value.timeLeft
     Box(Modifier.fillMaxSize().background(Color(0x3D000000)).drawWithCache {
         val edge = (if (fullscreen) 120.dp else 72.dp).toPx().coerceAtMost(size.height / 2)
         val top = Brush.verticalGradient(listOf(Color(0x8C000000), Color.Transparent), endY = edge)
@@ -760,7 +790,10 @@ private fun TouchOverlay(
         // top: a chevron that folds the video into the mini player (in full screen: back out of it),
         // the title and channel in full screen; captions and settings on the right
         Row(
-            Modifier.fillMaxWidth().align(Alignment.TopStart).padding(horizontal = 4.dp, vertical = if (fullscreen) 8.dp else 0.dp),
+            Modifier.fillMaxWidth().align(Alignment.TopStart)
+                // full screen upright on a phone: clear of the notch / camera cut-out, not behind it (#639)
+                .let { if (fullscreen) it.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)) else it }
+                .padding(horizontal = 4.dp, vertical = if (fullscreen) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { app.back(hooks = false) }) { Icon(Sym.KeyboardArrowDown.fill, tr(if (fullscreen) "Exit full screen" else "Minimize"), tint = Color.White, modifier = Modifier.size(28.dp)) }
@@ -811,7 +844,7 @@ private fun TouchOverlay(
                     .padding(horizontal = 16.dp, vertical = 8.dp) else it },
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TimePills(app, st, dragging, remaining, toLive = { player.seekTo(st.durationMs); poke() }) { remaining = !remaining; poke() }
+                TimePills(app, st, dragging, remaining, toLive = { player.seekTo(st.durationMs); poke() }) { app.store.settings.update { it.copy(timeLeft = !it.timeLeft) }; poke() }
                 Spacer(Modifier.weight(1f))
                 if (st.speed != 1f) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).height(28.dp).clip(CircleShape).background(PILL).clickable(onClick = openSettings).wrapContentHeight().padding(horizontal = 12.dp))

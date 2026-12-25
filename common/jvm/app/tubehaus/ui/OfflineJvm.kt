@@ -352,6 +352,56 @@ class Offline(private val app: AppState) {
         io.launch { queue.flushNow() }
     }
 
+    /**
+     * A part of a video as one MP4 file (#650), apart from the saved videos: only the pieces of the picture and sound
+     * around [from]..[to] seconds are fetched, so a minute of a three-hour video is quick. H.264 and AAC, which any
+     * app and site takes. [done] gets where it was put, or null.
+     */
+    fun clip(v: Video, maxHeight: Int, from: Double, to: Double, done: (String?) -> Unit) {
+        app.toast(tr("Saving the part: {t}").replace("{t}", v.title))
+        app.scope.launch {
+            val tmp = File(home, "clip-" + v.id).apply { deleteRecursively(); mkdirs() }
+            val got = runCatching { withContext(Dispatchers.IO) {
+                val s = YouTube.stream(v.id)
+                if (s.live) error(tr("Live streams can't be downloaded"))
+                val mp4 = s.video.filter { it.mime.endsWith("mp4") }
+                val video = pickVideo(mp4, maxHeight, h264 = true) ?: error(tr("This video can't be downloaded"))
+                val audio = pickAudio(s.audio, video) ?: error(tr("This video can't be downloaded"))
+                suspend fun part(f: Format, name: String): File {
+                    val idx = f.indexRange ?: error(tr("This video can't be downloaded"))
+                    val headFile = File(tmp, "$name.head")
+                    runBlockingFetch(v.id, f, headFile, 0, idx.last)
+                    val head = headFile.readBytes()
+                    val all = pieces(head, idx.first.toInt())
+                    // the pieces that overlap the part
+                    val first = all.indexOfLast { it.first <= from }.coerceAtLeast(0)
+                    val last = all.indexOfFirst { it.first >= to }.let { if (it < 0) all.lastIndex else maxOf(first, it - 1) }
+                    val body = File(tmp, "$name.body")
+                    runBlockingFetch(v.id, f, body, all[first].second, all[last].second + all[last].third - 1)
+                    val out = File(tmp, "$name.mp4")
+                    out.outputStream().use { o -> o.write(head); body.inputStream().use { it.copyTo(o) } }
+                    headFile.delete(); body.delete()
+                    return out
+                }
+                val vf = part(video, "video")
+                val af = part(audio, "audio")
+                val name = fileName(shownTitle(null, v.title, s.title), v.id) + " (" + clock(from) + "-" + clock(to) + ").mp4"
+                val out = free(dir, name.replace(':', '.'))
+                out.parentFile?.mkdirs()
+                Mux.clip(vf, af, out, from, to)
+                app.platform.keepClip(out.absolutePath)
+            } }
+            tmp.deleteRecursively()
+            got.onFailure { app.toast(tr("Couldn't download: {e}").replace("{e}", it.message ?: it.toString())) }
+            done(got.getOrNull())
+        }
+    }
+
+    private fun clock(s: Double): String { val t = s.toLong(); return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60) }
+
+    private suspend fun runBlockingFetch(id: String, f: Format, out: File, start: Long, end: Long) = fetch(id, f, out, start, end) {}
+    private fun pieces(head: ByteArray, at: Int) = Mux.pieces(head, at)
+
     /** the picture and the sound put together into one file next to the downloads; [done] gets its path, or null */
     fun export(id: String, done: (String?) -> Unit) {
         val s = index.value.items[id] ?: return done(null)
@@ -474,18 +524,19 @@ class Offline(private val app: AppState) {
      * When the link expires or is refused part way, a fresh one is asked for and it carries on
      * where it stopped. Returns the size.
      */
-    private suspend fun fetch(id: String, f: Format, out: File, progress: (Long) -> Unit): Long {
+    private suspend fun fetch(id: String, f: Format, out: File, start: Long = 0, end: Long = -1, progress: (Long) -> Unit): Long {
         val part = File(out.path + ".part")
         part.delete()
         var url = f.url
-        var len = f.contentLength
+        // [start]..[end] (both included): only that part of the file (a clip's pieces, #650)
+        var len = if (end >= start && end >= 0) end - start + 1 else f.contentLength
         var have = 0L
         var renewed = 0
         FileOutputStream(part).use { sink ->
             while (len <= 0 || have < len) {
                 coroutineContext.ensureActive()
                 val to = if (len > 0) minOf(len - 1, have + CHUNK - 1) else have + CHUNK - 1
-                val r = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$have-$to").build()).execute()
+                val r = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=${start + have}-${start + to}").build()).execute()
                 val code = r.code
                 if (code == 403 || code == 410) {
                     r.close()
@@ -494,7 +545,7 @@ class Offline(private val app: AppState) {
                     // the middle of another's left the sound crackling (Discord)
                     // refused past its start, or again at once on a fresh link: YouTube cuts this client's streams off
                     // without a token (12-13, a megabyte in) — the same file the web player's way, SABR, from here on
-                    if (have > 0 || renewed > 1) YouTube.streamCut(url, maxOf(have, 1))
+                    if (have > 0 || renewed > 1) YouTube.streamCut(url, maxOf(start + have, 1))
                     url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { it.sameFile(f) }?.url } ?: error("HTTP $code")
                     continue
                 }

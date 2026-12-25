@@ -202,11 +202,21 @@ object ServerVideo {
             client = if (f.endsWith(".webm")) "server-kept-webm" else "server-kept")
     }
 
+    /** YouTube's refusal as the server passed it on; null when the answer is about the login (or says nothing) */
+    internal fun refusal(code: Int, body: String): YtError? {
+        if (code != 403) return null
+        val why = runCatching { parse(body).at("error").str }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        return YtError(why, if (why.contains("age", true) && why.contains("confirm", true) && !why.contains("bot", true)) YtError.Kind.AGE else YtError.Kind.LOGIN)
+    }
+
     private suspend fun streamFromServer(id: String): Stream {
         val b = base.ifEmpty { throw YtError("No server") }
         val text = try {
             fetchVideo("$b/api/v1/videos/$id")
         } catch (e: HttpError) {
+            // 403 with a reason is YouTube refusing the server (it wants that network signed in), not the login:
+            // that sent people to look for a wrong password (Discord)
+            refusal(e.code, e.body)?.let { throw it }
             throw YtError(serverError(e.code), if (e.code == 404) YtError.Kind.UNAVAILABLE else YtError.Kind.NETWORK)
         } catch (e: kotlinx.coroutines.CancellationException) {
             if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) throw e

@@ -483,6 +483,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 if (keepHeight > 0) it.setMinVideoSize(0, keepHeight).setMaxVideoSize(Int.MAX_VALUE, keepHeight).clearViewportSizeConstraints()
                 else it.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, o.maxHeight).viewport(o.maxHeight)
             }
+            // Auto starts on the best this screen can show, not low and climbing with the connection (#644, #646)
+            .setForceHighestSupportedBitrate(true)
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
@@ -669,11 +671,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun setHeight(h: Int) {
         if (sabr != null) { if (h != sabrHeight) { sabrHeight = h; sabrReload() }; return }
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
+        p.setForceHighestSupportedBitrate(true)
         if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).viewport(opts.maxHeight)
         else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).clearViewportSizeConstraints()
         exo.trackSelectionParameters = p.build()
         sync()
     }
+
+    override fun setDuck(on: Boolean) { val v = if (on) 0.25f else 1f; if (exo.volume != v) exo.volume = v }
 
     override fun setCaptions(c: Caption?, translateTo: String?) {
         val s = stream ?: return

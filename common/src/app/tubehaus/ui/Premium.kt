@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,6 +62,7 @@ import app.tubehaus.engine.Heat
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -254,7 +256,8 @@ private fun RoundStep(sign: String, label: String, onClick: () -> Unit) {
 // ------------------------------------------------------------------ Smart downloads
 
 /** how many videos smart downloads keeps ready */
-val SMART_COUNTS = listOf(3, 5, 10, 20)
+val SMART_COUNTS = listOf(3, 5, 10, 20, 50, 100)
+private const val SMART_MAX = 500
 
 private fun watchedToEnd(pos: List<Long>?): Boolean {
     val t = pos?.getOrNull(0) ?: return false
@@ -262,72 +265,113 @@ private fun watchedToEnd(pos: List<Long>?): Boolean {
     return len > 0 && t > len - 15
 }
 
-/**
- * What smart downloads wants on the device: Watch later first (what you meant to watch), then the
- * newest uploads of your subscriptions from the last three days that you haven't watched; no live
- * streams, no Shorts, no members-only videos, nothing watched to the end.
- */
-private suspend fun smartWanted(app: AppState): List<Video> {
-    val lib = app.store.lib.value
-    val n = app.store.settings.value.smartCount.coerceIn(1, 50)
-    val watched = lib.hist.mapTo(HashSet()) { it.id }
+/** [list] first, then the [feed]'s new videos: what smart downloads wants, but for the watch-again list and Home's */
+internal fun smartPick(s: app.tubehaus.data.Settings, list: List<Video>, feed: List<Video>, watched: Set<String>, ended: (String) -> Boolean, nowSec: Long): List<Video> {
+    val n = s.smartCount.coerceIn(1, SMART_MAX)
     val out = LinkedHashMap<String, Video>()
-    // Watch later, or the playlist chosen instead (back to Watch later if that playlist is gone)
-    val list = app.store.settings.value.smartList.takeIf { it != "wl" }?.let { lib.playlists[it]?.items } ?: lib.wl
-    for (m in list) {
+    for (v in list) {
         if (out.size >= n) break
-        val v = m.video()
-        if (v.live || watchedToEnd(lib.pos[v.id])) continue
-        out[v.id] = v
+        if (!v.live && !ended(v.id)) out[v.id] = v
     }
-    if (out.size < n && lib.subs.isNotEmpty() && !app.store.settings.value.subsFeedOff) {
-        val since = Sys.nowMs() / 1000 - 3 * 86400
-        val picked = app.store.settings.value.smartChannels.toHashSet()
-        val feed = runCatching { app.feed.all() }.getOrDefault(app.feed.cached())
-        for (v in feed) {
-            if (out.size >= n) break
-            if (v.live || v.short || v.members || v.id in watched || v.publishedAt < since) continue
-            if (picked.isNotEmpty() && v.channelId !in picked) continue
-            if (v.id !in out) out[v.id] = v
-        }
+    var left = if (s.smartNew < 0) n - out.size else s.smartNew.coerceAtMost(SMART_MAX)
+    val since = nowSec - s.smartDays.coerceIn(1, 60) * 86400L
+    val picked = s.smartChannels.toHashSet()
+    val per = HashMap<String, Int>()
+    for (v in feed) {
+        if (left <= 0) break
+        if (v.live || v.short || v.members || v.id in watched || v.publishedAt < since || v.id in out) continue
+        if (picked.isNotEmpty() && v.channelId !in picked) continue
+        if (s.smartPerChannel > 0 && (per[v.channelId] ?: 0) >= s.smartPerChannel) continue
+        per[v.channelId] = (per[v.channelId] ?: 0) + 1
+        out[v.id] = v
+        left--
     }
     return out.values.toList()
 }
 
+/** whether a video it brought, no longer wanted, goes now ([savedAt] in seconds, null: not on the device) */
+internal fun smartGoes(s: app.tubehaus.data.Settings, ended: Boolean, pick: Boolean, savedAt: Long?, nowSec: Long): Boolean {
+    if (ended || savedAt == null) return true
+    // one from Home has no list to say it is still wanted: a week, unless another time is set
+    val days = if (pick && s.smartDelete == 0) 7 else s.smartDelete
+    return days == 0 || days > 0 && nowSec - savedAt > days * 86400L
+}
+
+/**
+ * What smart downloads wants on the device: the playlist to watch again (all of it), Watch later or the playlist
+ * chosen instead (what you meant to watch), then the newest uploads of your subscriptions that you haven't watched;
+ * no live streams, no Shorts, no members-only videos, nothing watched to the end.
+ */
+private suspend fun smartWanted(app: AppState): List<Video> {
+    val lib = app.store.lib.value
+    val s = app.store.settings.value
+    val list = s.smartList.takeIf { it != "wl" }?.let { lib.playlists[it]?.items } ?: lib.wl
+    val needFeed = lib.subs.isNotEmpty() && !s.subsFeedOff && s.smartNew != 0
+    val feed = if (needFeed) runCatching { app.feed.all() }.getOrDefault(app.feed.cached()) else emptyList()
+    val again = s.smartKeep.takeIf { it.isNotEmpty() }?.let { lib.playlists[it]?.items }.orEmpty().map { it.video() }.filter { !it.live }.take(SMART_MAX)
+    return (again + smartPick(s, list.map { it.video() }, feed, lib.hist.mapTo(HashSet()) { it.id }, { watchedToEnd(lib.pos[it]) }, Sys.nowMs() / 1000)).distinctBy { it.id }
+}
+
+/** why the last round brought nothing, shown under "0 ready" (empty: nothing to say) */
+val smartStatus = mutableStateOf("")
+
+/** one round at a time: the half-hourly one, the background job and "Download now" */
+private val smartLock = kotlinx.coroutines.sync.Mutex()
+
 /**
  * One round of smart downloads: starts what is wanted and isn't on the device yet, and takes away
- * what it brought earlier that isn't wanted any more (watched, or no longer new). Your own downloads
- * are never touched: only the ones it started itself are in [smartIds]. Mobile data is left alone.
+ * what it brought earlier that isn't wanted any more (watched, or past the time it is kept). Your own downloads
+ * are never touched: only the ones it started itself are in [smartIds].
  */
-suspend fun smartPass(app: AppState) {
+suspend fun smartPass(app: AppState, force: Boolean = false) = smartLock.withLock {
     val s = app.store.settings.value
-    if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
-    if (s.smartCharging && !app.platform.charging()) return
+    if (!s.smartDownloads || !app.platform.canDownload) return@withLock
+    // "Download now" goes ahead without the charger, and at any hour
+    if (!force && s.smartCharging && !app.platform.charging()) { smartStatus.value = tr("Waiting for the charger"); return@withLock }
+    if (!force && s.smartFrom >= 0 && !bedtimeNow(s.smartFrom, s.smartUntil, Sys.hour())) {
+        smartStatus.value = tr("Next downloads from {t}").replace("{t}", hh(s.smartFrom)); return@withLock
+    }
     val person = app.store.people.value.current
-    val want = smartWanted(app)
+    val want = smartWanted(app).toMutableList()
+    // by your interests: only as many new ones as were watched or deleted, or Home's changing list would be
+    // downloaded anew each round
+    val picks = s.smartPicks.filter { (app.offline.has(it) || app.offline.downloading(it)) && !watchedToEnd(app.store.lib.value.pos[it]) }
+    val fresh = ArrayList<Video>()
+    if (s.smartHome > picks.size) {
+        val skip = (want.map { it.id } + s.smartIds + app.store.lib.value.hist.map { it.id }).toSet()
+        val home = runCatching { app.homeFeed(40, skip) }.getOrDefault(emptyList())
+        fresh += home.filter { !it.live && !it.short && !it.members && it.id !in skip }.take(s.smartHome - picks.size)
+        want += fresh
+    }
     // A cancelled feed read can return an empty cache. It must not delete saved videos.
     kotlin.coroutines.coroutineContext.ensureActive()
     // someone else was picked while the feeds were read: their smart downloads are their own
-    if (app.store.people.value.current != person) return
+    if (app.store.people.value.current != person) return@withLock
     val now = app.store.settings.value
-    if (!now.smartDownloads || now.smartList != s.smartList || now.smartCount != s.smartCount ||
-        now.smartChannels != s.smartChannels || now.smartIds != s.smartIds) return
+    // changed meanwhile: the change started a round of its own
+    if (smartKey(now) != smartKey(s)) return@withLock
+    smartStatus.value = if (want.isEmpty()) tr("Nothing new to download") else ""
     val wantIds = want.mapTo(HashSet()) { it.id }
+    val lib = app.store.lib.value
+    val saved = app.offline.saved.value.items
     val mine = s.smartIds.toMutableList()
     // the ones no longer wanted go, unless they are still coming down
     for (id in mine.toList()) {
         if (id in wantIds || app.offline.downloading(id)) continue
+        if (!smartGoes(now, watchedToEnd(lib.pos[id]), id in s.smartPicks, saved[id]?.at, Sys.nowMs() / 1000)) continue
         if (app.offline.has(id)) app.offline.remove(id)
         mine.remove(id)
     }
-    val height = now.smartHeight
     for (v in want) {
         if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
-        app.offline.start(v, height)
+        app.offline.start(v, now.smartHeight)
         mine.add(v.id)
     }
-    app.store.settings.update { it.copy(smartIds = mine.distinct()) }
+    app.store.settings.update { it.copy(smartIds = mine.distinct(), smartPicks = (picks + fresh.map { v -> v.id }).distinct()) }
 }
+
+private fun smartKey(s: app.tubehaus.data.Settings) = listOf(s.smartDownloads, s.smartList, s.smartCount, s.smartNew, s.smartPerChannel, s.smartDays,
+    s.smartHome, s.smartDelete, s.smartKeep, s.smartChannels, s.smartIds)
 
 /** keeps smart downloads going while the app is open: a little after start, then every half hour */
 @Composable
@@ -337,7 +381,7 @@ fun SmartDownloads(app: AppState) {
         if (!on || !app.platform.canDownload) return@LaunchedEffect
         delay(20_000)
         while (true) {
-            runCatching { smartPass(app) }
+            runCatching { smartPass(app) }.onFailure { smartStatus.value = tr("Couldn't start: {e}").replace("{e}", it.message ?: "$it") }
             delay(30 * 60_000L)
         }
     }
@@ -347,7 +391,7 @@ fun SmartDownloads(app: AppState) {
 fun smartOff(app: AppState) {
     val ids = app.store.settings.value.smartIds
     for (id in ids) if (app.offline.downloading(id)) app.offline.cancel(id) else if (app.offline.has(id)) app.offline.remove(id)
-    app.store.settings.update { it.copy(smartDownloads = false, smartIds = emptyList()) }
+    app.store.settings.update { it.copy(smartDownloads = false, smartIds = emptyList(), smartPicks = emptyList()) }
 }
 
 /** the smart downloads switch and how many, for the Downloads page and the benefits page */
@@ -360,7 +404,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.Downloading.outline, null, Modifier.size(22.dp)) }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(tr("Smart downloads"), style = MaterialTheme.typography.titleMedium)
-                Text(tr("Keeps Watch later and new videos from your subscriptions ready to watch without internet. Not on mobile data."),
+                Text(tr("Keeps Watch later and new videos from your subscriptions ready to watch without internet."),
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
             Switch(s.smartDownloads, { on ->
@@ -385,11 +429,16 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
                 }
             }
             Text(tr("How many videos"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (n in SMART_COUNTS) Chip(s.smartCount == n, {
                     app.store.settings.update { it.copy(smartCount = n) }
                     app.launchSmart()
                 }, "$n")
+                var other by remember { mutableStateOf(false) }
+                Chip(s.smartCount !in SMART_COUNTS, { other = true }, if (s.smartCount in SMART_COUNTS) tr("Other…") else "${s.smartCount}")
+                if (other) NameDialog(tr("How many videos"), "${s.smartCount}", { other = false }) { t ->
+                    t.trim().toIntOrNull()?.takeIf { it > 0 }?.let { n -> app.store.settings.update { it.copy(smartCount = n.coerceAtMost(SMART_MAX)) }; app.launchSmart() }
+                }
             }
             Text(tr("Quality"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -407,20 +456,50 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
                 }
                 if (picking) SmartChannelsDialog(app) { picking = false }
             }
+            fun put(f: (app.tubehaus.data.Settings) -> app.tubehaus.data.Settings) { app.store.settings.update(f); app.launchSmart() }
+            var more by remember { mutableStateOf(false) }
+            TextButton({ more = !more }) { Text(tr(if (more) "Fewer options" else "More options")) }
+            if (more) Column {
+                if (lib.subs.isNotEmpty()) {
+                    val own = if (s.smartNew < 0) tr("Shared with the list") else "${s.smartNew}"
+                    Choice(tr("New videos from subscriptions"), own, listOf("-1" to tr("Shared with the list")) + listOf(0, 3, 5, 10, 20, 50, 100).map { "$it" to "$it" }) { k -> put { it.copy(smartNew = k.toInt()) } }
+                    Choice(tr("From each channel at most"), if (s.smartPerChannel == 0) tr("Any number") else "${s.smartPerChannel}",
+                        listOf(0, 1, 2, 3, 5, 10).map { "$it" to if (it == 0) tr("Any number") else "$it" }) { k -> put { it.copy(smartPerChannel = k.toInt()) } }
+                    Choice(tr("Uploaded in the last"), days(s.smartDays), listOf(1, 3, 7, 14, 30).map { "$it" to days(it) }) { k -> put { it.copy(smartDays = k.toInt()) } }
+                }
+                Choice(tr("Picked for you from Home"), "${s.smartHome}", listOf(0, 3, 5, 10, 20).map { "$it" to "$it" }) { k -> put { it.copy(smartHome = k.toInt()) } }
+                fun gone(d: Int) = when (d) { 0 -> tr("When they're no longer new"); -1 -> tr("Only once watched"); else -> tr("After {t}").replace("{t}", days(d)) }
+                Choice(tr("Delete them"), gone(s.smartDelete), listOf(0, 7, 14, 30, 90, -1).map { "$it" to gone(it) }) { k -> put { it.copy(smartDelete = k.toInt()) } }
+                val pls = lib.playlists.entries.filter { !it.value.music }.map { it.key to it.value.title }
+                if (pls.isNotEmpty()) Choice(tr("Keep to watch again"), pls.firstOrNull { it.first == s.smartKeep }?.second ?: tr("None"),
+                    listOf("" to tr("None")) + pls) { k -> put { it.copy(smartKeep = k) } }
+                Choice(tr("Download from"), if (s.smartFrom < 0) tr("Any time") else hh(s.smartFrom),
+                    (listOf(-1) + (0..23)).map { "$it" to if (it < 0) tr("Any time") else hh(it) }) { k -> put { it.copy(smartFrom = k.toInt()) } }
+                if (s.smartFrom >= 0) Choice(tr("Until"), hh(s.smartUntil), (0..23).filter { it != s.smartFrom }.map { "$it" to hh(it) }) { k -> put { it.copy(smartUntil = k.toInt()) } }
+            }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Only while charging"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Switch(s.smartCharging, { on -> app.store.settings.update { it.copy(smartCharging = on) } })
             }
             val ready = s.smartIds.count { app.offline.has(it) }
+            val coming = s.smartIds.count { app.offline.downloading(it) }
+            val why by smartStatus
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (coming > 0) tr("{n} downloading").replace("{n}", "$coming") else why,
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                TextButton({ smartStatus.value = ""; app.launchSmart(force = true) }) { Text(tr("Download now")) }
+            }
             Text(tr("{n} ready").replace("{n}", "$ready") + " · " + tr("Up to {h}p").replace("{h}", "${s.smartHeight}"),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
 
-private fun AppState.launchSmart() {
+private fun days(n: Int) = if (n == 1) tr("1 day") else tr("{n} days").replace("{n}", "$n")
+
+private fun AppState.launchSmart(force: Boolean = false) {
     val owner = first
-    owner.scope.launch { runCatching { smartPass(owner) } }
+    owner.scope.launch { runCatching { smartPass(owner, force) }.onFailure { smartStatus.value = tr("Couldn't start: {e}").replace("{e}", it.message ?: "$it") } }
 }
 
 // ------------------------------------------------------------------ Your benefits

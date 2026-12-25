@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
+    if (!online(app) && app.platform.canDownload && lib.subs.isNotEmpty()) { OfflineFeed(app, lib.subs.keys); return }
     val scope = rememberQuietScope()
     var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
     var loading by remember { mutableStateOf(false) }
@@ -90,6 +91,10 @@ fun SubsScreen(app: AppState) {
     var only by remember { mutableStateOf<String?>(null) }
     // YouTube's chips over the feed: what kind, how new, watched or not
     var kind by remember { mutableStateOf("All") }
+    // only what came out between two days, either end open (Discord)
+    var dates by remember { mutableStateOf<Pair<Long?, Long?>?>(null) }
+    var pickDates by remember { mutableStateOf(false) }
+    if (pickDates) DatesDialog(dates, { pickDates = false }) { dates = it }
     if (only != null && only !in lib.subs) only = null
     if (lib.subs.isEmpty()) {
         // in the middle with a big picture, as YouTube's empty pages: bring them in, or go find channels
@@ -148,7 +153,7 @@ fun SubsScreen(app: AppState) {
     val today = Sys.today()
     val compact = LocalCompact.current
     ItemGrid(
-        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) &&
+        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) && inDates(v.publishedAt, dates) &&
             words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
         refresh = { load(true) },
         header = {
@@ -204,6 +209,7 @@ fun SubsScreen(app: AppState) {
                 }
                 if (group == null) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(kinds) { k -> Chip(kind == k, { kind = k }, tr(k)) }
+                    item { Chip(dates != null, { pickDates = true }, dates?.let { (a, b) -> (a?.let { dayOf(it) } ?: "…") + " – " + (b?.let { dayOf(it - 1) } ?: "…") } ?: tr("Dates")) }
                 }
                 // the picked channel: its name, the way to its page, and back to everyone
                 val pickedSub = only?.let { lib.subs[it] }
@@ -215,6 +221,30 @@ fun SubsScreen(app: AppState) {
             }
         },
     )
+}
+
+/** [at] (seconds) lies in [dates]: from its first moment up to, not with, the second */
+internal fun inDates(at: Long, dates: Pair<Long?, Long?>?): Boolean =
+    dates == null || at > 0 && at >= (dates.first ?: 0L) && at < (dates.second ?: Long.MAX_VALUE)
+
+/** the days the feed is narrowed to: only a first one, or a first and a last */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun DatesDialog(now: Pair<Long?, Long?>?, close: () -> Unit, pick: (Pair<Long?, Long?>?) -> Unit) {
+    // the picker counts days in UTC; the feed's days are the device's: the noon of a UTC day tells which day it was
+    val st = androidx.compose.material3.rememberDateRangePickerState(now?.first?.let { it * 1000 + 43_200_000 }, now?.second?.let { it * 1000 - 43_200_000 })
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = close,
+        confirmButton = { TextButton(onClick = {
+            val a = st.selectedStartDateMillis?.let { dayStart(it / 86_400_000) }
+            val b = st.selectedEndDateMillis?.let { dayStart(it / 86_400_000 + 1) }
+            pick(if (a == null && b == null) null else a to b); close()
+        }) { Text(tr("Save")) } },
+        dismissButton = {
+            if (now != null) TextButton(onClick = { pick(null); close() }) { Text(tr("All")) }
+            TextButton(onClick = close) { Text(tr("Cancel")) }
+        },
+    ) { androidx.compose.material3.DateRangePicker(st, Modifier.weight(1f), title = { Text(tr("Uploaded between"), Modifier.padding(16.dp)) }) }
 }
 
 /** the chips over the subscription feed, as YouTube's */
@@ -954,7 +984,7 @@ private fun ListRow(movable: Boolean, at: Int, onRemove: (() -> Unit)?, onMove: 
 
 /** Ticks the groups a channel is in; a new group can be made right here. */
 @Composable
-private fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
+internal fun GroupPicker(app: AppState, cids: Set<String>, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var name by remember { mutableStateOf("") }
     // one channel, or several picked together: a group holds them when it holds all of them

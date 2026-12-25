@@ -416,7 +416,7 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
 @Composable
 fun rememberLyricsClock(app: AppState): () -> Long {
     val st by app.player.state.collectAsState()
-    val songClock = rememberSongClock(st.positionMs, st.playing, st.speed)
+    val songClock = rememberSongClock(st.positionMs, app.player.advancing(st), st.speed)
     val shift = app.store.settings.state.collectAsState().value.lyricsShift.toLong()
     return remember(songClock, shift) { { songClock() + shift } }
 }

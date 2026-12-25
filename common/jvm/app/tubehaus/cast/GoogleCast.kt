@@ -241,8 +241,9 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         val saved = (s.video + s.audio).any { it.url.startsWith("file:") }
         if (!saved || s.live) return s
         val cap = if (height > 0) Int.MAX_VALUE else minOf(opts.maxHeight, 1080)
-        val picture = castable(s.video).any { it.height <= cap }
-        val sound = s.audio.any { it.indexRange != null && it.codecFamily == "aac" }
+        // a speaker, or a song kept as its sound alone: only the sound has to be one it plays
+        val picture = device.audioOnly || s.video.isEmpty() || castable(s.video).any { it.height <= cap }
+        val sound = s.audio.any { it.codecFamily == "aac" }
         if (picture && sound) return s
         val online = YouTube.stream(s.id)
         if (stream?.id != s.id) return online
@@ -266,7 +267,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
                 val s = forTv(s0)
                 val base = server.base(device.host)
                 val info = mediaInfo(s, base)
-                val showCaption = caption != null && sentCaption != null
+                val showCaption = caption != null && sentCaption != null && !(device.audioOnly || s.video.isEmpty())
                 val r = ch!!.request(NS_MEDIA, t, json {
                     put("type", "LOAD")
                     session?.let { put("sessionId", it) }
@@ -293,7 +294,19 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     }
 
     private fun mediaInfo(s: Stream, base: String): JsonObject = buildJsonObject {
-        if (s.live || s.video.isEmpty()) {
+        // a speaker, or a song kept as its sound alone (#645): the AAC sound as one file, which every Cast device plays.
+        // A speaker was sent the video's DASH and stayed silent; a saved song went as a live stream it didn't have
+        val soundOnly = !s.live && (device.audioOnly || s.video.isEmpty())
+        val aacAll = s.audio.filter { it.codecFamily == "aac" && !it.drc }.ifEmpty { s.audio.filter { it.codecFamily == "aac" } }
+        if (soundOnly && aacAll.isNotEmpty()) {
+            val lang = audioLang
+            val a = (if (lang != null) aacAll.filter { it.audioLang == lang } else emptyList())
+                .ifEmpty { aacAll.filter { it.audioDefault } }.ifEmpty { aacAll }.maxBy { it.bitrate }
+            put("contentId", server.proxy(base, a.url))
+            put("contentType", "audio/mp4")
+            put("streamType", "BUFFERED")
+            put("duration", s.lengthSec.toDouble())
+        } else if (s.live || s.video.isEmpty()) {
             put("contentId", server.proxy(base, s.hls ?: throw IOException("no stream")))
             put("contentType", "application/x-mpegURL")
             put("streamType", "LIVE")
@@ -313,12 +326,14 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
             put("duration", s.lengthSec.toDouble())
         }
         putJsonObject("metadata") {
-            put("metadataType", 0)
+            // a speaker's own screen and app show a song with its artist
+            put("metadataType", if (soundOnly) 3 else 0)
             put("title", opts.title.ifEmpty { s.title })
             put("subtitle", opts.artist.ifEmpty { s.author })
+            if (soundOnly) put("artist", opts.artist.ifEmpty { s.author })
             if (opts.artwork.isNotEmpty()) putJsonArray("images") { addJsonObject { put("url", opts.artwork) } }
         }
-        sentCaption?.let { c ->
+        if (!soundOnly) sentCaption?.let { c ->
             putJsonArray("tracks") {
                 addJsonObject {
                     put("trackId", 1)

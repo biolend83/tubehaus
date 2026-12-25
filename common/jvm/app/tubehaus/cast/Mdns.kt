@@ -153,6 +153,8 @@ internal object Mdns {
             CastDevice(
                 id = t["id"] ?: r.name, name = t["fn"]?.takeIf { it.isNotBlank() } ?: label,
                 model = t["md"] ?: "", host = host, port = port,
+                // "ca": what it can do; bit 1 is a screen. Speakers and speaker groups don't have it
+                audioOnly = t["ca"]?.toIntOrNull()?.let { it and 1 == 0 } ?: false,
             )
         }
     }.getOrDefault(emptyList())

@@ -44,7 +44,8 @@ class MusicQueueKeptTest {
             loads += Load(s.id, o.startMs, o.autoplay)
             state.value = PlayerState(videoId = s.id, playing = o.autoplay, positionMs = o.startMs, durationMs = 240_000)
         }
-        override fun play() {}
+        var playCalls = 0
+        override fun play() { playCalls++ }
         override fun pause() {}
         override fun seekTo(ms: Long) = state.update { it.copy(positionMs = ms, ended = false) }
         override fun setSpeed(x: Float) {}
@@ -239,6 +240,249 @@ class MusicQueueKeptTest {
             pb.playSongs((0 until 400).map { if (it == 150) song("s1") else song("x$it") }, 150); settle()
             val q = queue!!
             assertEquals(300, q.songs.size); assertEquals(100, q.at); assertEquals("s1", q.songs[q.at].id)
+        }
+    }
+
+    @Test fun retryInIncognitoDoesNotBorrowAStoredSongsPosition() {
+        val dir = tmp.newFolder()
+        keptAt(dir, 1, 70_000)
+        started(dir) {
+            app.store.incognito.value = true
+            val answer = failing("s2")
+            pb.playSongs(listOf(song("s2"))); settle()
+            answer.completeExceptionally(java.io.IOException("offline")); settle()
+            assertEquals(0L, pb.waitingAtMs())
+            known()
+            app.player.play(); settle()
+            assertEquals(0L, player.loads.single().startMs)
+            assertEquals(70L, queue!!.pos)
+        }
+    }
+
+    @Test fun aFailedMethodSwitchKeepsThePlayingSongsLatestTime() {
+        started(tmp.newFolder()) {
+            pb.playSongs(listOf(song("s1"))); settle()
+            now { it.copy(positionMs = 80_000, playing = true) }
+            pb.playWith("ios")
+            val answer = failing("s1")
+            settle()
+            answer.completeExceptionally(java.io.IOException("offline")); settle()
+            assertNotNull(pb.error)
+            now { it.copy(positionMs = 105_000, playing = false) }
+            assertEquals(105L, queue!!.pos)
+            known()
+            pb.musicVideoOf = { "mv2" }
+            pb.showVideo(); settle()
+            assertEquals("mv2", player.loads.last().id)
+            assertEquals(105_000L, player.loads.last().startMs)
+            pb.close(keep = true)
+            assertEquals(105L, queue!!.pos)
+        }
+    }
+
+    @Test fun restartingTheSameSongAfterItsEndWaitsAtTheBeginning() {
+        val dir = tmp.newFolder()
+        started(dir) {
+            pb.playSongs(listOf(song("s1"))); settle()
+            now { it.copy(positionMs = 42_000, playing = false) }
+            assertEquals(42L, queue!!.pos)
+            now { it.copy(playing = true) }
+            now { it.copy(positionMs = 240_000, playing = false, ended = true) }
+            val answer = failing("s1")
+            try {
+                pb.playSongAt(0); settle()
+                pb.close(keep = true)
+                assertEquals(0L, queue!!.pos)
+            } finally { answer.cancel() }
+        }
+        started(dir) {
+            assertTrue(pb.resumeQueue(true)); settle()
+            assertEquals(0L, player.loads.single().startMs)
+        }
+    }
+
+    @Test fun aCancelledVideoLookupCannotDismissItsSuccessfulRetry() = started(tmp.newFolder()) {
+        pb.playSongs(listOf(song("s2"))); settle()
+        pb.playWith("ios")
+        val song = failing("s2")
+        settle()
+        song.completeExceptionally(java.io.IOException("offline")); settle()
+        assertNotNull(pb.error)
+        known()
+        val previous = CompletableDeferred<Unit>()
+        val retry = CompletableDeferred<String?>()
+        try {
+            pb.musicVideoOf = {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { previous.await() }
+                null
+            }
+            pb.showVideo(); settle()
+            pb.hideVideo()
+            pb.musicVideoOf = { retry.await() }
+            pb.showVideo(); settle()
+            previous.complete(Unit); settle()
+            retry.complete("mv2"); settle()
+            assertTrue(pb.withVideo)
+            assertEquals("mv2", player.loads.last().id)
+        } finally { previous.complete(Unit); retry.cancel() }
+    }
+
+    @Test fun anEndBeforeTheRequestDoesNotBlockAnExplicitPairedVideo() = started(tmp.newFolder()) {
+        pb.playSongs(listOf(song("s2"))); settle()
+        now { it.copy(positionMs = 240_000, playing = false, ended = true) }
+        val answer = failing("s2")
+        pb.playSongAt(0); settle()
+        answer.completeExceptionally(java.io.IOException("offline")); settle()
+        pb.musicVideoOf = { null }
+        pb.showVideo(); settle()
+        assertFalse(pb.withVideo)
+        assertEquals(1, player.loads.size)
+        known()
+        pb.musicVideoOf = { "mv2" }
+        pb.showVideo(); settle()
+        assertTrue(pb.withVideo)
+        assertEquals("mv2", player.loads.last().id)
+        assertEquals(0L, player.loads.last().startMs)
+    }
+
+    @Test fun aNewEndOfTheSameSongTakesPrecedenceOverADelayedLookup() = started(tmp.newFolder()) {
+        pb.playSongs(listOf(song("s2"))); settle()
+        val stream = pb.stream!!
+        now { it.copy(positionMs = 240_000, playing = false, ended = true) }
+        val answer = failing("s2")
+        pb.playSongAt(0); settle()
+        val gate = CompletableDeferred<Unit>()
+        pb.musicVideoOf = {
+            gate.await()
+            // The native player has ended but the state collector has not run yet.
+            player.state.update { it.copy(positionMs = 240_000, playing = false, ended = true) }
+            "mv2"
+        }
+        pb.showVideo(); settle()
+        answer.complete(stream); settle()
+        assertTrue(player.state.value.playing)
+        pb.sleep(-1)
+        gate.complete(Unit); settle()
+        assertEquals(listOf("s2", "s2"), player.loads.map { it.id })
+        assertTrue(player.state.value.ended)
+        assertEquals(0L, pb.sleepAt)
+    }
+
+    @Test fun aLateMusicVideoCannotRestartAFinishedSong() = lateVideo(false)
+    @Test fun aLateVideoAfterAFailedMethodChangeCannotRestartAFinishedSong() = lateVideo(true)
+
+    private fun lateVideo(switchMethod: Boolean) = started(tmp.newFolder()) {
+        val lookup = CompletableDeferred<String?>()
+        pb.playSongs(listOf(song("s2"))); settle()
+        if (switchMethod) {
+            now { it.copy(positionMs = 80_000) }
+            pb.playWith("ios")
+            val answer = failing("s2")
+            settle()
+            answer.completeExceptionally(java.io.IOException("offline")); settle()
+            assertNotNull(pb.error)
+            known()
+        }
+        now { it.copy(positionMs = 239_000) }
+        pb.musicVideoOf = { lookup.await() }
+        pb.sleep(-1)
+        pb.showVideo(); settle()
+        now { it.copy(positionMs = 240_000, playing = false, ended = true) }
+        assertEquals(0L, pb.sleepAt)
+        lookup.complete("mv2"); settle()
+        assertEquals(listOf("s2"), player.loads.map { it.id })
+        assertTrue(player.state.value.ended)
+    }
+
+    @Test fun previousDuringPairLookupIsHonoredWhenTheVideoArrives() = started(tmp.newFolder()) {
+        val lookup = CompletableDeferred<String?>()
+        val answer = failing("s2")
+        pb.playSongs(listOf(song("s2")), startSec = 70); settle()
+        pb.musicVideoOf = { lookup.await() }
+        pb.showVideo(); settle()
+        answer.completeExceptionally(java.io.IOException("offline")); settle()
+        pb.previous()
+        lookup.complete("mv2"); settle()
+        assertEquals("mv2", player.loads.single().id)
+        assertEquals(0L, player.loads.single().startMs)
+    }
+
+    @Test fun aFailedVideoWithoutAPlayableSessionRetriesTheSong() = started(tmp.newFolder()) {
+        val answer = failing("s2")
+        pb.playSongs(listOf(song("s2"))); settle()
+        pb.musicVideoOf = { "mv2" }
+        pb.showVideo(); settle()
+        now { it.copy(playing = false, error = "Load failed") }
+        answer.completeExceptionally(java.io.IOException("offline")); settle()
+        known()
+        app.player.play(); settle()
+        assertEquals(listOf("mv2", "s2"), player.loads.map { it.id })
+    }
+
+    @Test fun aPairedVideoUsesTheWaitingSongsStartAndKeepsControlAfterFailure() {
+        started(tmp.newFolder()) {
+            val answer = failing("s2")
+            pb.playSongs(listOf(song("s2")), startSec = 70); settle()
+            pb.musicVideoOf = { "mv2" }
+            pb.showVideo(); settle()
+            assertEquals(70_000L, player.loads.single().startMs)
+            now { it.copy(positionMs = 85_000, playing = false) }
+            answer.completeExceptionally(java.io.IOException("offline")); settle()
+            assertFalse(pb.opening())
+            val before = player.playCalls
+            app.player.play(); settle()
+            assertEquals(before + 1, player.playCalls)
+            assertTrue(pb.withVideo)
+            assertEquals("mv2", player.loads.single().id)
+            assertEquals(85L, queue!!.pos)
+            pb.previous(); settle()
+            assertEquals(0L, player.state.value.positionMs)
+            pb.hideVideo()
+            known()
+            app.player.play(); settle()
+            assertEquals("s2", player.loads.last().id)
+            assertEquals(0L, player.loads.last().startMs)
+        }
+    }
+
+    @Test fun aPlayingMusicVideoKeepsItsOwnTimeWhileTheSongStillLoads() = pairedVideo(false)
+
+    @Test fun restartingTheSongFromItsPairedVideoStartsAtZero() = pairedVideo(true)
+
+    @Test fun pairedVideoProgressSurvivesTwoFailedSongLoads() = pairedVideo(false, retryFirst = true)
+
+    private fun pairedVideo(restart: Boolean, retryFirst: Boolean = false) {
+        started(tmp.newFolder()) {
+            if (retryFirst) {
+                val first = failing("s2")
+                pb.playSongs(listOf(song("s2"))); settle()
+                first.completeExceptionally(java.io.IOException("offline")); settle()
+            }
+            val answer = failing("s2")
+            try {
+                if (retryFirst) app.player.play() else pb.playSongs(listOf(song("s2")))
+                settle()
+                pb.musicVideoOf = { "mv2" }
+                pb.showVideo(); settle()
+                assertEquals("mv2", player.loads.single().id)
+                now { it.copy(positionMs = 55_000, playing = false) }
+                assertEquals(55L, queue!!.pos)
+                if (restart) pb.playSongAt(0) else {
+                    pb.hideVideo()
+                    answer.completeExceptionally(java.io.IOException("offline")); settle()
+                    assertEquals(55L, queue!!.pos)
+                    if (retryFirst) {
+                        known()
+                        app.player.play(); settle()
+                        assertEquals(55_000L, player.loads.last().startMs)
+                    } else {
+                        val retry = failing("s2")
+                        try { app.player.play(); settle(); assertEquals(55L, queue!!.pos) } finally { retry.cancel() }
+                    }
+                }
+                pb.close(keep = true)
+                assertEquals(if (restart) 0L else 55L, queue!!.pos)
+            } finally { answer.cancel() }
         }
     }
 

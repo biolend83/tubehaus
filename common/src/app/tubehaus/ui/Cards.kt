@@ -193,6 +193,8 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
     val withBell = subbed && app.bellShown()
     val muted = cid in set.bellMuted
     var menu by remember { mutableStateOf(false) }
+    var grouping by remember { mutableStateOf(false) }
+    if (grouping) GroupPicker(app, setOf(cid)) { grouping = false }
     fun unsubscribe() {
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff)
         app.store.subscribe(cid, name, thumb, false)
@@ -226,6 +228,12 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
                 leadingIcon = { Icon(Sym.Notifications.outline, null) },
                 trailingIcon = { if (muted) Icon(Sym.Check.outline, null) },
                 onClick = { menu = false; app.store.settings.update { it.copy(bellMuted = (it.bellMuted - cid) + cid) } },
+            )
+            // straight after subscribing, without looking the channel up in the list first (#709)
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(tr("Add to a group")) },
+                leadingIcon = { Icon(Sym.LibraryAdd.outline, null) },
+                onClick = { menu = false; grouping = true },
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(tr("Unsubscribe")) },

@@ -49,6 +49,14 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
         return
     }
     Column {
+        if (s.serverPublic) {
+            // a public instance: it plays the videos, nothing to sync
+            SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")),
+                tr("A public instance: videos come through it, your library stays on this device"), open)
+            ShareLinks(app, s)
+            SItem(tr("Disconnect"), tr("Videos come straight from YouTube to this device again")) { app.sync.disconnect() }
+            return@Column
+        }
         val status = when {
             !problem.isNullOrEmpty() -> serverProblem(problem!!)
             at > 0 -> tr("Synced at {t}").replace("{t}", Sys.shortTime(at))
@@ -61,6 +69,7 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
             app.store.settings.update { it.copy(serverPlayback = b) }
         }
         RecItems(app, s)
+        ShareLinks(app, s)
         SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
             app.sync.syncNow()
         }
@@ -69,6 +78,15 @@ internal fun ServerItems(app: AppState, open: () -> Unit) {
         SItem(tr("Another account"), tr("Add a person for it: each person here has their own server login, and the round letter at the top switches between them")) { adding = true }
     }
     if (adding) AddPersonDialog(app) { adding = false }
+}
+
+/** which address Share gives: the server's, or YouTube's own, which other apps know (#714) */
+@Composable
+private fun ShareLinks(app: AppState, s: Settings) {
+    Toggle(tr("Share YouTube links"),
+        tr("Shared videos, channels and playlists open on YouTube instead of your server, and other YouTube apps can take them"), s.shareYouTube) { b ->
+        app.store.settings.update { it.copy(shareYouTube = b) }
+    }
 }
 
 /** the account's Personal recommendations, on a server that has them (an older one: nothing shown) */
@@ -104,6 +122,7 @@ internal fun serverProblem(code: String) = when (code) {
     "address" -> tr("That doesn't look like a web address")
     "login" -> tr("The user name or password is wrong")
     "public" -> tr("This is a public instance: it keeps libraries in each browser, so there is nothing to sync")
+    "publicLogin" -> tr("This is a public instance: sign in with the user name and password of your account on its website")
     "notTubeHaus" -> tr("No TubeHaus server answered there")
     "noBrowserSignIn" -> tr("This server has no accounts, or is older than 1.6.5: use the user name and password")
     "expired" -> tr("Nobody pressed Allow in time. Try again")

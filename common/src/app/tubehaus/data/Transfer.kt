@@ -847,6 +847,8 @@ object Transfer {
                 dislikes = (l.dislikes + p.dislikes).distinct(),
             )
         }
+        // what was watched elsewhere teaches Home as well: an imported history was only listed (Discord)
+        app.tubehaus.rec.Learn.fromHistory(store, p.hist.sortedByDescending { it.at })
         // YouTube Music's library: the music tab's Liked songs, after the ones already there
         if (p.songs.isNotEmpty()) store.music.update { m ->
             val have = m.liked.map { it.id }.toSet()

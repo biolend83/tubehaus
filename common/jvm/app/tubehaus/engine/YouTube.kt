@@ -267,7 +267,24 @@ object YouTube {
             featuredText = player.at("description").text ?: "",
             shelves = Page(parseShelves(sections, id), continuationOf(sel)),
             posts = Page(parsePosts(sel), continuationOf(sel)),
+            sorts = channelSorts(sel),
         )
+    }
+
+    /** the chips over a channel's videos: chipViewModel now, chipCloudChipRenderer before */
+    private fun channelSorts(sel: JsonElement?): List<ChannelSort> {
+        sel ?: return emptyList()
+        val now = sel.findAll("chipViewModel").mapNotNull { c ->
+            val t = c.at("text").str ?: c.at("text").text ?: return@mapNotNull null
+            val tok = c.findFirst("continuationCommand").at("token").str ?: return@mapNotNull null
+            ChannelSort(t, tok, c.at("selected").bool)
+        }
+        if (now.isNotEmpty()) return now
+        return sel.findAll("chipCloudChipRenderer").mapNotNull { c ->
+            val t = c.at("text").text ?: return@mapNotNull null
+            val tok = c.findFirst("continuationCommand").at("token").str ?: return@mapNotNull null
+            ChannelSort(t, tok, c.at("isSelected").bool)
+        }
     }
 
     /** the content of the tab a browse response opened */

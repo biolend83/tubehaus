@@ -79,6 +79,7 @@ private val minSize by lazy { fitted(1200, 750) }
 private val maxArea: java.awt.Rectangle by lazy {
     runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull() ?: java.awt.Rectangle(0, 0, 1440, 900)
 }
+private val LINUX = System.getProperty("os.name").startsWith("Linux")
 private val MIN_W get() = minSize.width
 private val MIN_H get() = minSize.height
 private val linuxCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.cache"
@@ -110,7 +111,7 @@ class DesktopPlatform : Platform {
     override val previewPlayer: MpvPlayer?
         get() {
             if (tv || shutdown != null) return null
-            return preview ?: MpvPlayer().also { preview = it }
+            return preview ?: MpvPlayer().also { it.hoverPreview = true; preview = it }
         }
 
     /** Called on the window thread. Quit can arrive while a child is still shutting down.
@@ -304,6 +305,7 @@ class DesktopPlatform : Platform {
         val w = window ?: return
         val a = appState ?: return
         if (beforePip != null) return
+        stopRestoring()   // else it would make the small window big again
         if (a.fullscreen) a.setFull(false)
         beforePip = Triple(w.placement, w.size, w.position)
         val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
@@ -353,7 +355,7 @@ class DesktopPlatform : Platform {
         val w = window ?: return
         if (on) {
             // full screen again before the last one was left all the way: that one's maximizing would come after this
-            restoring?.stop(); restoring = null
+            stopRestoring()
             if (w.placement != WindowPlacement.Fullscreen) beforeFull = Triple(w.placement, w.size, w.position)
             w.placement = WindowPlacement.Fullscreen
         } else leaveFullscreen()
@@ -369,7 +371,8 @@ class DesktopPlatform : Platform {
             if (w.placement == WindowPlacement.Maximized) WindowPlacement.Maximized else WindowPlacement.Floating,
             DpSize(1280.dp, 800.dp), WindowPosition.PlatformDefault)
         beforeFull = null
-        restoring?.stop(); restoring = null
+        stopRestoring()
+        if (LINUX) frame?.isResizable = false   // [onceOut]
         if (placement == WindowPlacement.Maximized) {
             // the window manager kept the window maximized under the full screen: ending just the full screen gives
             // the maximized window back at once (#133). It used to take two steps through Compose, Floating and then
@@ -381,6 +384,7 @@ class DesktopPlatform : Platform {
             if (layer != null) layer.fullscreen = false
             else frame?.let { f -> f.graphicsConfiguration.device.let { d -> if (d.fullScreenWindow === f) d.fullScreenWindow = null } }
             w.placement = WindowPlacement.Maximized
+            if (LINUX) onceOut { f -> f.extendedState = Frame.MAXIMIZED_BOTH }
             return
         }
         w.placement = WindowPlacement.Floating
@@ -395,6 +399,36 @@ class DesktopPlatform : Platform {
             if (restoring === t) restoring = null
             w.size = size
             if (position is WindowPosition.Absolute) w.position = position
+            if (LINUX) onceOut { f ->
+                // the window itself: its state may say this size already, and setting that again does nothing
+                f.setSize(size.width.value.toInt(), size.height.value.toInt())
+                if (position is WindowPosition.Absolute) f.setLocation(position.x.value.toInt(), position.y.value.toInt())
+            }
+        }
+        restoring = t
+        t.start()
+    }
+
+    /** a window on its way out of full screen is as it should be at once: full screen again, or picture in picture */
+    private fun stopRestoring() {
+        restoring?.stop(); restoring = null
+        if (LINUX) frame?.isResizable = true
+    }
+
+    /**
+     * Linux: Java asks for the full screen's size once more when the title bar comes back, and Cinnamon's window manager
+     * takes a window that asks for the whole screen for an old program going full screen, so it stayed there without a
+     * title bar (#260); others left it as big as the screen. One that can't be resized isn't taken for that: so it
+     * can't until the title bar is back, and then gets [then].
+     */
+    private fun onceOut(then: (Frame) -> Unit) {
+        val f = frame ?: return
+        val t = javax.swing.Timer(300, null)
+        t.isRepeats = false
+        t.addActionListener {
+            if (restoring === t) restoring = null
+            f.isResizable = true
+            then(f)
         }
         restoring = t
         t.start()
@@ -729,7 +763,9 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                             // in a text box the arrows move the cursor
                             keys.typing -> false
                             state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
-                            state.fullscreen || state.current is Screen.Watch -> playerKey(state, e.key)
+                            state.fullscreen || state.current is Screen.Watch ->
+                                // Ctrl+Left/Right: the chapter before or after, as on YouTube
+                                arrow && e.isCtrlPressed && state.playback.chapterStep(if (back) -1 else 1) || playerKey(state, e.key)
                             else -> false
                         }
                     }
