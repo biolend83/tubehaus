@@ -37,6 +37,15 @@
       },
       "versions": [
         {
+          "version": "3.1.0",
+          "buildVersion": "70",
+          "date": "2026-12-25T11:05:58+00:00",
+          "localizedDescription": "3.1.0: less battery while playing, hidden videos on every device, sound with the screen locked, and many fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.1.0/TubeHaus-3.1.0-ipad.ipa",
+          "size": 27213149,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.0.1",
           "buildVersion": "69",
           "date": "2026-12-20T03:40:00+00:00",
@@ -410,11 +419,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "3.0.1",
-      "versionDate": "2026-12-20T03:40:00+00:00",
-      "versionDescription": "3.0.1: notification and lock screen controls back, hidden channels on every device, and fixes.",
-      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.0.1/TubeHaus-3.0.1-ipad.ipa",
-      "size": 26369738
+      "version": "3.1.0",
+      "versionDate": "2026-12-25T11:05:58+00:00",
+      "versionDescription": "3.1.0: less battery while playing, hidden videos on every device, sound with the screen locked, and many fixes.",
+      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.1.0/TubeHaus-3.1.0-ipad.ipa",
+      "size": 27213149
     }
   ],
   "news": [],
