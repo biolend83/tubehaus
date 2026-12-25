@@ -133,8 +133,12 @@ class DiscordPresence(private val app: AppState) {
         if (!System.getProperty("os.name").orEmpty().let { it.startsWith("Windows") || it.startsWith("Linux") || it.startsWith("Mac") }) return
 
         app.scope.launch {
-            app.store.settings.state
-                .map { it.discordRpc }
+            combine(
+                app.store.settings.state,
+                app.store.incognito
+            ) { settings, isIncognito ->
+                settings.discordRpc && !isIncognito
+            }
                 .distinctUntilChanged()
                 .collect { enabled ->
                     presenceJob?.cancelAndJoin()
