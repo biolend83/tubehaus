@@ -137,6 +137,7 @@ export default {
  "지웠어요": "Silindi",
  "로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.": "Oturum açmadınız. Abonelikleriniz ve geçmişiniz yalnızca bu tarayıcıda tutuluyor. Bunları hesabınızda saklamak ve her cihazda görmek için oturum açın.",
  "이 브라우저의 라이브러리": "Bu tarayıcıdaki kitaplık",
+ "게스트에서 계정 만들기": "Misafirken hesap oluştur",
  "이 브라우저의 구독과 기록을 계정으로 옮겼어요": "Bu tarayıcıdaki abonelikler ve geçmiş artık hesabınızda",
  "이 브라우저의 구독과 기록도 계정으로 옮겨져요.": "Bu tarayıcıdaki abonelikler ve geçmiş de hesabınıza taşınır.",
  "계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.": "Bir hesapla abonelikleriniz ve geçmişiniz sunucuda tutulur, her cihazdan erişebilirsiniz. E-posta ya da başka kişisel bilgi gerekmez.",

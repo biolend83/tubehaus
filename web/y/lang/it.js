@@ -137,6 +137,7 @@ export default {
  "지웠어요": "Eliminato",
  "로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.": "Non hai effettuato l'accesso. Iscrizioni e cronologia restano solo in questo browser. Accedi per tenerle nel tuo account, su ogni dispositivo.",
  "이 브라우저의 라이브러리": "Libreria in questo browser",
+ "게스트에서 계정 만들기": "Crea un account dalla modalità ospite",
  "이 브라우저의 구독과 기록을 계정으로 옮겼어요": "Le iscrizioni e la cronologia di questo browser ora sono nel tuo account",
  "이 브라우저의 구독과 기록도 계정으로 옮겨져요.": "Anche le iscrizioni e la cronologia di questo browser passano al tuo account.",
  "계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.": "Con un account iscrizioni e cronologia restano sul server e ti seguono su ogni dispositivo. Non servono e-mail né altri dati personali.",

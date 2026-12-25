@@ -136,6 +136,7 @@ var stdin_default = {
   "지웠어요": "Supprimé",
   "로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.": "Vous n'êtes pas connecté. Vos abonnements et votre historique sont gardés uniquement dans ce navigateur. Connectez-vous pour les garder dans votre compte, sur tous vos appareils.",
   "이 브라우저의 라이브러리": "Bibliothèque de ce navigateur",
+  "게스트에서 계정 만들기": "Créer un compte depuis le mode invité",
   "이 브라우저의 구독과 기록을 계정으로 옮겼어요": "Les abonnements et l’historique de ce navigateur sont maintenant dans votre compte",
   "이 브라우저의 구독과 기록도 계정으로 옮겨져요.": "Les abonnements et l’historique de ce navigateur passent aussi dans votre compte.",
   "계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.": "Avec un compte, vos abonnements et votre historique sont gardés sur le serveur et vous suivent sur tous vos appareils. Pas besoin d'e-mail ni d'autres données personnelles.",

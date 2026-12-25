@@ -1,6 +1,7 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { dialog } from "./core.js";
+import { libAll, musicLists } from "./locallib.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, remember, videoMenu, pageCleanup } from "./core.js";
 import { matchesLanguage } from "./recommendation-language.js";
 import * as P from "./pages.js";
@@ -321,7 +322,7 @@ $("#acct").onclick = (e) => {
     mi("settings", "gear", $t("설정")) + mi("keys", "keyboard", $t("단축키")),
     (a) => {
       if (a === "login") toGate();
-      if (a === "signup") toGate(undefined, true);
+      if (a === "signup") guestSignUp();
       if (a === "you") navigate("/feed/you");
       if (a === "history") navigate("/feed/history");
       if (a === "incognito") {
@@ -395,3 +396,31 @@ import("./local.js").catch(() => { });
 window.__step = "render";
 render().then(() => (window.__step = "rendered")).catch((e) => window.__beacon?.({ ev: "renderfail", msg: e && (e.stack || e.message) }));
 if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => { if (r.scope === location.origin + "/") r.unregister(); })).catch(() => { });
+
+// making an account while watching without one: a window of its own first, which says what comes along from this
+// browser, so it isn't taken for a plain sign-up; then the sign-up page (its title says the same)
+function guestSignUp(back = location.href) {
+  const l = libAll(), rows = [
+    ["시청 기록", l.hist.length], ["재생목록", Object.keys(l.playlists).length], ["좋아요 표시한 동영상", l.likes.length],
+    ["나중에 볼 동영상", l.wl.length], ["좋아요 표시한 곡", musicLists().likes.length],
+  ].filter((x) => x[1]).map(([k, n]) => `<li><span>${esc($t(k))}</span><b>${n.toLocaleString(LOCALE)}</b></li>`);
+  const subs = Object.keys(l.subs).length;
+  if (subs) rows.unshift(`<li><span>${esc($t("구독 채널 {0}개", subs.toLocaleString(LOCALE)))}</span></li>`);
+  const { box } = dialog(`
+    <div class="dh"><b>${esc($t("게스트에서 계정 만들기"))}</b><button data-close aria-label="${esc($t("닫기"))}">${icon("close")}</button></div>
+    <p class="sx-note">${esc($t("계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요."))}</p>
+    ${rows.length ? `<p class="sx-note"><b>${esc($t("이 브라우저의 구독과 기록도 계정으로 옮겨져요."))}</b></p><ul class="gs-list">${rows.join("")}</ul>` : ""}
+    <div class="pwbtns"><button class="pill ghost" data-close>${esc($t("취소"))}</button><button class="pill gs-go">${esc($t("계속"))}</button></div>`, { cls: "gs" });
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", $t("게스트에서 계정 만들기"));
+  const go = box.querySelector(".gs-go");
+  go.onclick = () => toGate(back, true);
+  go.focus();
+}
+// the "Create account" links on the pages open it too
+document.addEventListener("click", (e) => {
+  if (!GUEST || e.ctrlKey || e.metaKey || e.shiftKey || !e.target.closest?.('a[href^="/signup?r="]')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  guestSignUp();
+}, true);

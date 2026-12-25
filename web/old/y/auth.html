@@ -345,6 +345,7 @@ ready.then(() => {
   const optional = () => {
     let has = false;
     try {
+      if (signup && localStorage.getItem("yt.wasGuest")) $("title").textContent = $t("게스트에서 계정 만들기");
       const l = JSON.parse(localStorage.getItem("yt.library") || "{}") || {};
       has = !!localStorage.getItem("yt.wasGuest") && [l.subs, l.hist, l.wl, l.likes, l.playlists].some((x) => x && Object.keys(x).length);
     } catch (e) {
