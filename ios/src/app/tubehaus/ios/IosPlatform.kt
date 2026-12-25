@@ -159,8 +159,6 @@ class IosPlatform : Platform {
         return r
     }
 
-    // as on Android: mobile data (or Low Data Mode) takes the lower quality and doesn't save ahead
-    override fun metered(): Boolean = PhoneBits.metered
     override fun mediaVolume(): Float? = PhoneBits.volume()
     override fun setMediaVolume(v: Float) = PhoneBits.setVolume(v)
     override val inPip: Boolean get() = player.inPip

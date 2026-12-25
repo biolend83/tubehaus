@@ -529,10 +529,10 @@ private class PlayerView(private val player: AVPlayer, pipChanged: (Boolean) -> 
         // picture-in-picture window, and takes it again on coming back (Apple's QA1668)
         val center = platform.Foundation.NSNotificationCenter.defaultCenter
         center.addObserverForName(platform.UIKit.UIApplicationDidEnterBackgroundNotification, null, platform.Foundation.NSOperationQueue.mainQueue) { _ ->
-            val playing = player.rate != 0f
+            val rate = player.rate
             if (pip?.isPictureInPictureActive() != true && keepPlaying()) {
                 picture.player = null
-                if (playing) player.play()
+                if (rate != 0f) player.playImmediatelyAtRate(rate)
             }
         }
         center.addObserverForName(platform.UIKit.UIApplicationWillEnterForegroundNotification, null, platform.Foundation.NSOperationQueue.mainQueue) { _ ->
