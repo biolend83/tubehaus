@@ -266,7 +266,7 @@ fun SectionLabel(t: String, modifier: Modifier = Modifier) {
 /**
  * Starts fetching a video's streams the moment a finger rests on its card,
  * so the player has them by the time the tap ends. A touch that turns into a scroll asks nothing:
- * the finger has to stay put for a moment first. Not on a metered connection.
+ * the finger has to stay put for a moment first.
  */
 @Composable
 fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
@@ -282,7 +282,7 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
                 }
                 @Suppress("UNREACHABLE_CODE") false
             } ?: true
-            if (still && !app.platform.metered()) { Streams.prefetch(app.scope, v.id); Infos.prefetch(app.scope, v.id) }
+            if (still) { Streams.prefetch(app.streamScope, v.id); Infos.prefetch(app.streamScope, v.id) }
         }
     }
 }
@@ -294,24 +294,27 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
  */
 @Composable
 internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
-    val pp = app.platform.previewPlayer ?: return
     if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
-    DisposableEffect(v.id) {
+    var preview by remember(app, v.id) { mutableStateOf<VideoPlayer?>(null) }
+    DisposableEffect(app, v.id) {
         // in the app's scope, not this card's: a lookup that fails (a sign-in wanted, an upcoming stream, no connection)
         // ends a composable's scope and with it the whole window, which then never draws again (#362, #516)
         val job = app.scope.launch {
             delay(HOVER_WAIT_MS)
-            val s = runCatching { Streams.get(app.scope, v.id) }.getOrNull() ?: return@launch
+            val pp = app.platform.previewPlayer ?: return@launch
+            val s = runCatching { Streams.get(app.streamScope, v.id) }.getOrNull() ?: return@launch
             // only a video that's there to watch, not a live one
             if (s.live || s.lengthSec <= 0 || s.video.isEmpty()) return@launch
             val set = app.store.settings.value
+            preview = pp
             pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
         }
         onDispose {
             job.cancel()
-            if (pp.state.value.videoId == v.id) pp.stop()
+            preview?.let { if (it.state.value.videoId == v.id) it.stop() }
         }
     }
+    val pp = preview ?: return
     val st by pp.state.collectAsState()
     // only once it moves: until then YouTube's picture stays
     if (st.videoId == v.id && st.positionMs > 0) pp.View(Modifier.matchParentSize().background(Color.Black))

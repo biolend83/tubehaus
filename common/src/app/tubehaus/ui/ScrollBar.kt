@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -78,6 +79,17 @@ private fun LazyGridState.bar(height: Float, minThumb: Float): Bar? {
         else -> ((firstVisibleItemIndex / perLine * avg + firstVisibleItemScrollOffset) / maxScroll).coerceIn(0f, 1f) * (height - h)
     }
     return Bar(top, h, height, maxScroll / (height - h).coerceAtLeast(1f))
+}
+
+/** the same bar on a column that scrolls whole (the menu down the left, #724): goes before its verticalScroll */
+@Composable
+internal fun Modifier.scrollBar(state: ScrollState): Modifier = scrollBar(state) { h, m -> state.bar(h, m) }
+
+private fun ScrollState.bar(height: Float, minThumb: Float): Bar? {
+    // maxValue is Int.MAX_VALUE until the column has been measured
+    if (height <= 0f || maxValue <= 0 || maxValue == Int.MAX_VALUE) return null
+    val h = (height * height / (height + maxValue)).coerceIn(minOf(minThumb, height), height)
+    return Bar(value.toFloat() / maxValue * (height - h), h, height, maxValue / (height - h).coerceAtLeast(1f))
 }
 
 @Composable

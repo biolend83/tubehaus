@@ -46,6 +46,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -86,7 +88,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
     Cat("language", Sym.Language, "Language & region", "The app's language, the region of videos"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
-    Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
+    Cat("quality", Sym.HighQuality, "Quality", "Resolution, video codec"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
@@ -491,14 +493,27 @@ private fun SettingsRows(
         r.row("player", tr("Remember the speed for each channel") + " speed") {
             Toggle(tr("Remember the speed for each channel"), tr("A speed you pick while watching is kept for that channel's videos"), s.speedPerChannel) { b -> set { it.copy(speedPerChannel = b) } }
         }
+        r.row("player", tr("Default audio") + " audio track language dub dubbed original translation") {
+            fun name(k: String) = when (k) { "" -> tr("The one picked last"); "channel" -> tr("The one picked last on the channel"); "original" -> tr("Always the original"); else -> langName(k) }
+            Choice(tr("Default audio"), name(s.audioDefault), (listOf("original", "", "channel") + LANGS.map { it.first }).map { it to name(it) }) { c -> set { it.copy(audioDefault = c) } }
+        }
+        r.row("player", tr("Keep music apart") + " music songs history home recommendations") {
+            Toggle(tr("Keep music apart"), tr("Songs from the Music tab stay out of your video history and Home's recommendations"), s.musicApart) { b -> set { it.copy(musicApart = b) } }
+        }
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
+        }
+        r.row("player", tr("Resume where I left off") + " resume continue start beginning position") {
+            Toggle(tr("Resume where I left off"), tr("A video you stopped partway through goes on from there; off, it starts from the beginning"), s.resume) { b -> set { it.copy(resume = b) } }
         }
         r.row("player", tr("Autoplay") + tr("Play the next video when one ends; off, a Short you open plays alone")) {
             // Calm mode stops it: the switch says so instead of looking on (#186)
             Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends; off, a Short you open plays alone"), s.autoplay && !s.calm) { b ->
                 set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
             }
+        }
+        if (app.platform.canStayOnTop && !app.platform.tv) r.row("player", tr("Start new windows paused") + " new window autoplay middle click") {
+            Toggle(tr("Start new windows paused"), tr("A video opened in a new window waits until you press Play"), s.newWindowPaused) { b -> set { it.copy(newWindowPaused = b) } }
         }
         // a long video in chapters (an album's tracks) gone through like a list
         r.row("player", tr("Next and Previous by chapters") + " chapters tracks album skip next previous double press") {
@@ -538,11 +553,14 @@ private fun SettingsRows(
             Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
         }
         if (touch && s.doubleTapSeek) r.row("player", tr("Skip by") + " double tap seek seconds") {
-            val opts = listOf(10, 15, 20, 30).map { "$it" to "$it s" }
+            val opts = listOf(1, 2, 3, 5, 10, 15, 20, 30).map { "$it" to "$it s" }
             Choice(tr("Skip by"), "${s.doubleTapSec} s", opts) { c -> set { it.copy(doubleTapSec = c.toInt()) } }
         }
         if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
             Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }
+        }
+        if (touch && !app.platform.tv) r.row("player", tr("Pull down for full screen") + " gestures swipe mini player upright") {
+            Toggle(tr("Pull down for full screen"), tr("Pull the open video down to watch it full screen, upright. Off: it goes to the mini player"), s.pullDownFull) { b -> set { it.copy(pullDownFull = b) } }
         }
         if (touch) r.row("player", tr("Swipe for brightness and volume") + " gestures") {
             Toggle(tr("Swipe for brightness and volume"), tr("In full screen, swipe up or down on the left for brightness, on the right for volume"), s.swipeGestures) { b -> set { it.copy(swipeGestures = b) } }
@@ -620,6 +638,11 @@ private fun SettingsRows(
                 }, Modifier.width(140.dp).padding(top = 8.dp).tvField(), singleLine = true, suffix = { Text("MB") })
             }
         }
+        if (app.platform.offersGpuVideo) r.row("player", tr("GPU video rendering") + " gpu hardware decoding opengl video") {
+            Toggle(tr("GPU video rendering"), tr("Experimental. Use the GPU for scaling and color conversion. Decoding may still copy frames through memory, depending on the driver. Restart TubeHaus after changing this setting."), s.gpuVideo) { b ->
+                set { it.copy(gpuVideo = b) }
+            }
+        }
         if (app.platform.player.canLightPicture) r.row("player", tr("Lower processor use") + " cpu gpu lag slow old") {
             Toggle(tr("Lower processor use"), tr("The picture is drawn at most 720p with a quicker scaler: less work for an older processor, a little less sharp"), s.lightPicture) { b -> set { it.copy(lightPicture = b) } }
         }
@@ -651,10 +674,7 @@ private fun SettingsRows(
             }
         }
         // ------------------------------------------------------------------ quality
-        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
-        if (android && !app.platform.tv) r.row("quality", tr("Quality on mobile data")) {
-            Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
-        }
+        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; app.playback.settingsChanged(keepHeight = false) } }
         // which wins when the limit allows a bigger picture at 30 fps or a smaller one at 60 (#411)
         r.row("quality", tr("Frame rate") + " fps 60 smooth") {
             val opts = listOf("" to tr("Automatic"), "res" to tr("Resolution first, 60 fps at the same size"), "fps" to tr("60 fps first, then the highest resolution"))
@@ -685,6 +705,10 @@ private fun SettingsRows(
         r.row("music", tr("Sound only for music") + " audio data") {
             Toggle(tr("Sound only for music"), tr("Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back."), s.musicAudioOnly) { b -> set { it.copy(musicAudioOnly = b) } }
         }
+        // only where the player can (Android, #491): elsewhere the switch would do nothing
+        if (app.platform.player.canSkipSilence) r.row("music", tr("Skip silence") + " silence quiet gaps pause") {
+            Toggle(tr("Skip silence"), tr("Quiet parts of songs are skipped, such as silence at the start or end"), s.skipSilence) { b -> set { it.copy(skipSilence = b) } }
+        }
         r.row("music", tr("Lyrics position") + " lyrics position") {
             val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
             Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
@@ -707,6 +731,9 @@ private fun SettingsRows(
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
         r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
         r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b, dimWatched = it.dimWatched && !b) } } }
+        r.row("focus", tr("Hide members-only videos") + " member paid join") {
+            Toggle(tr("Hide members-only videos"), tr("Videos only a channel's paying members can watch are left out of lists. They don't play in TubeHaus"), s.hideMembers) { b -> set { it.copy(hideMembers = b) } }
+        }
         if (!s.homeOff) r.row("focus", tr("Home opens on") + " home start default chip discover new") {
             Seg(tr("Home opens on"), "${s.homeStart}", listOf("0" to tr("All"), "2" to tr("New to you"), "1" to tr("Discover"))) { c -> set { it.copy(homeStart = c.toInt()) } }
         }
@@ -897,7 +924,7 @@ private fun SettingsRows(
                 if (synced && !s.recLearn) tr("History stays, and your server stops learning too") else tr("History stays, but nothing goes into what TubeHaus learned about you"),
                 s.learnOff || synced && !s.recLearn) { b ->
                 set { it.copy(learnOff = b) }
-                if (synced) app.scope.launch { if (!RecSync.set(app.store, app.sync, learn = !b)) app.toast(tr("Couldn't change it on the server")) }
+                if (synced) app.updateRecommendations(learn = !b)
             }
         }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
@@ -928,6 +955,9 @@ private fun SettingsRows(
         if (app.platform.canStayOnTop) r.row("system", tr("Always on top") + " window top over pin float") {
             Toggle(tr("Always on top"), tr("The TubeHaus window stays over the other windows"), s.onTop) { b -> set { it.copy(onTop = b) } }
         }
+        if (System.getProperty("os.name").orEmpty().let { it.startsWith("Windows") || it.startsWith("Linux") || it.startsWith("Mac") } && !System.getProperty("java.vendor").orEmpty().contains("Android", ignoreCase = true)) r.row("system", tr("Discord Rich Presence") + " discord rpc activity game status watch listen playing") {
+            Toggle(tr("Discord Rich Presence"), tr("Share what you're watching or listening to with Discord"), s.discordRpc) { b -> set { it.copy(discordRpc = b) } }
+        }
         // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))
@@ -936,7 +966,7 @@ private fun SettingsRows(
                     for ((k, d) in listOf(
                         "Space / K" to tr("Play / pause"), "J / L" to tr("Back / forward 10 s"), "← / →" to tr("Back / forward 5 s"),
                         "↑ / ↓" to tr("Volume"), "M" to tr("Mute"), "F" to tr("Full screen"), "C" to tr("Captions"),
-                        ", / ." to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "0–9" to tr("Jump to 0–90%"),
+                        "< / >" to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "Ctrl+→ / ←" to tr("Next / previous chapter"), "0–9" to tr("Jump to 0–90%"),
                         "F5" to tr("Refresh the page"), "F11" to tr("Full screen window"), "Esc" to tr("Back"), "Alt+← / Alt+→" to tr("Back / forward"), tr("Middle click") to tr("Open a video in a new window"),
                         "Home" to tr("Back to the top of the page"), "End" to tr("To the bottom of the page"),
                         "PgUp / PgDn" to tr("Up / down a screen"),
@@ -1106,15 +1136,26 @@ private fun PeopleItems(app: AppState) {
     var pinFor by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
+    var pictureFor by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var joining by remember { mutableStateOf<String?>(null) }
     Column {
         if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here, and their own TubeHaus server login."))
         for (e in p.names) {
             val id = Store.personId(e)
             val me = id == p.current
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // their picture: a click chooses another (#655)
+                val c = MaterialTheme.colorScheme
+                IconButton(onClick = { pictureFor = id }, Modifier.padding(start = 6.dp)
+                    .semantics { contentDescription = tr("Picture for {n}").replace("{n}", personLabel(app, e)) }) {
+                    PersonFace(app, id, Modifier.size(34.dp)) { LetterFace(personLabel(app, e), Modifier.size(34.dp), c.primaryContainer, c.onPrimaryContainer) }
+                }
                 Box(Modifier.weight(1f)) {
                     SItem(personLabel(app, e), if (me) tr("Using the app now") else tr("Switch to this person")) { if (!me) switching = id }
                 }
+                IconButton(onClick = { renaming = id }) { Icon(Sym.Edit.outline, tr("Rename"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (!me) IconButton(onClick = { joining = id }) { Icon(Sym.LibraryAdd.outline, tr("Bring their library into mine"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (!me) IconButton(onClick = { removing = id }) { Icon(Sym.Close.outline, tr("Remove"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -1128,6 +1169,27 @@ private fun PeopleItems(app: AppState) {
     if (adding) AddPersonDialog(app) { adding = false }
     if (pinFor) SetPinDialog(app) { pinFor = false }
     PersonSwitch(app, switching, cancel = { switching = null }) { switching = null }
+    pictureFor?.let { PictureDialog(app, it) { pictureFor = null } }
+    fun nameOf(id: String) = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
+    renaming?.let { id -> NameDialog(tr("Rename"), nameOf(id), { renaming = null }) { app.store.renamePerson(id, it) } }
+    joining?.let { id ->
+        fun join() {
+            joining = null
+            val r = app.store.bringTogether(id)
+            app.toast(if (r == null) tr("Something went wrong") else tr("Added {s} channels, {h} watched videos and {p} playlists")
+                .replace("{s}", "${r.subs}").replace("{h}", "${r.hist}").replace("{p}", "${r.playlists}"))
+            if (r != null) app.sync.syncNow()
+        }
+        val title = tr("Bring {n}'s library into yours?").replace("{n}", nameOf(id))
+        if (p.pins[id] != null) PinDialog(app, title, { joining = null }) { pin -> app.store.pinOk(id, pin).also { if (it) join() } }
+        else AlertDialog(
+            onDismissRequest = { joining = null },
+            title = { Text(title) },
+            text = { Text(tr("Their subscriptions, history, playlists and likes are added to yours. {n} stays as they are; remove them afterwards if you like.").replace("{n}", nameOf(id))) },
+            confirmButton = { TextButton(onClick = { join() }) { Text(tr("Add")) } },
+            dismissButton = { TextButton(onClick = { joining = null }) { Text(tr("Cancel")) } },
+        )
+    }
     removing?.let { id ->
         val who = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
         val locked = p.pins[id] != null

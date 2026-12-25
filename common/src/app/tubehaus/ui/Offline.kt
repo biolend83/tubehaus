@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
@@ -10,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import app.tubehaus.data.SongMeta
+import app.tubehaus.data.Watched
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -161,6 +163,30 @@ private fun audioLabel(k: Int, rates: List<Int>): String =
     if (k == 0) tr("Best") + (rates.firstOrNull()?.let { " · $it kbps" } ?: "")
     else "~$k kbps" + when (k) { 48 -> " · " + tr("smallest"); else -> "" }
 
+internal fun AppState.keepOnServer(v: Video, height: Int): Job {
+    toast(tr("Keeping it on the server..."))
+    val owner = first
+    val person = store.people.value.current
+    return owner.scope.launch {
+        if (owner.store.people.value.current != person) return@launch
+        try {
+            owner.sync.forThisPerson { ServerVideo.keep(v, height) }
+            owner.toast(tr("Kept on the server"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            owner.toast(tr(e.message ?: "The server couldn't save it"))
+        }
+    }
+}
+
+/** "1:23", "1:02:03" or "83" as seconds; null when it isn't a time */
+internal fun clockSecs(t: String): Int? {
+    val parts = t.trim().split(':')
+    if (parts.isEmpty() || parts.size > 3 || parts.any { it.isEmpty() || !it.all(Char::isDigit) || it.length > 5 }) return null
+    return parts.fold(0) { acc, p -> acc * 60 + p.toInt() }
+}
+
 @Composable
 fun OfflineDialog(app: AppState, v: Video) {
     val all = listOf(4320, 2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -192,6 +218,13 @@ fun OfflineDialog(app: AppState, v: Video) {
     var h264 by remember { mutableStateOf(app.store.settings.value.offlineH264) }
     // the sound's quality on its own (Discord: "different qualities for the audio"), remembered
     var kbps by remember { mutableStateOf(app.store.settings.value.offlineAudioKbps) }
+    // only a part of it (#650): from and to as 1:23 or 1:02:03, saved as its own MP4 file
+    var part by remember { mutableStateOf(false) }
+    var partFrom by remember { mutableStateOf("0:00") }
+    var partTo by remember { mutableStateOf("1:00") }
+    val fromSec = clockSecs(partFrom)
+    val toSec = clockSecs(partTo)
+    val partOk = fromSec != null && toSec != null && toSec > fromSec && (v.lengthSec <= 0 || fromSec < v.lengthSec)
     AlertDialog(
         onDismissRequest = { app.offline.asking = null },
         title = { Text(tr("Download")) },
@@ -226,7 +259,24 @@ fun OfflineDialog(app: AppState, v: Video) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (ServerVideo.on) Row(
+                if (pick > 0 && !v.live) Row(
+                    Modifier.fillMaxWidth().clickable { part = !part; if (part) onServer = false }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(part, onCheckedChange = { part = it; if (it) onServer = false })
+                    Column {
+                        Text(tr("Only a part"))
+                        Text(tr("A clip from one time to another, as its own MP4 file"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (part && pick > 0) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(partFrom, { partFrom = it.take(9) }, Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("From")) }, isError = fromSec == null)
+                    androidx.compose.material3.OutlinedTextField(partTo, { partTo = it.take(9) }, Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("To")) }, isError = !partOk)
+                }
+                if (ServerVideo.on && !app.store.settings.value.serverPublic && !part) Row(
                     Modifier.fillMaxWidth().clickable { onServer = !onServer }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -256,23 +306,19 @@ fun OfflineDialog(app: AppState, v: Video) {
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = !part || pick == 0 || partOk, onClick = {
+                if (part && pick > 0 && partOk) {
+                    app.offline.asking = null
+                    app.offline.clip(v, pick, fromSec!!.toDouble(), toSec!!.toDouble()) { at -> if (at != null) app.toast(tr("Saved: ") + at) }
+                    return@TextButton
+                }
                 if (picked && pick > 0) app.store.settings.update { it.copy(offlineHeight = pick) }
                 if (h264 != app.store.settings.value.offlineH264) app.store.settings.update { it.copy(offlineH264 = h264) }
                 if (kbps != app.store.settings.value.offlineAudioKbps) app.store.settings.update { it.copy(offlineAudioKbps = kbps) }
                 app.offline.asking = null
                 if (pick == 0 && !onServer) app.offline.start(v, 0, audioOnly = true, audioKbps = kbps)
-                else if (onServer) app.scope.launch {
-                    app.toast(tr("Keeping it on the server..."))
-                    try {
-                        ServerVideo.keep(v, pick.takeIf { it > 0 } ?: 360)
-                        app.toast(tr("Kept on the server"))
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        app.toast(tr(e.message ?: "The server couldn't save it"))
-                    }
-                } else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap, h264 = h264, audioKbps = kbps)
+                else if (onServer) app.keepOnServer(v, pick.takeIf { it > 0 } ?: 360)
+                else app.offline.start(v, pick, tracks.getOrNull(track)?.takeIf { track > 0 }?.first, cap, h264 = h264, audioKbps = kbps)
             }) { Text(tr("Download")) }
         },
         dismissButton = { TextButton(onClick = { app.offline.asking = null }) { Text(tr("Cancel")) } },
@@ -321,6 +367,29 @@ fun savedSongIds(app: AppState): Set<String> {
     return md.saved.map { it.id }.toSet()
 }
 
+/** whether the device has a network, looked at every few seconds while a page shows it */
+@Composable
+internal fun online(app: AppState): Boolean {
+    var on by remember { mutableStateOf(app.platform.online()) }
+    LaunchedEffect(Unit) { while (true) { on = app.platform.online(); kotlinx.coroutines.delay(3000) } }
+    return on
+}
+
+/** Home and Subscriptions without internet: the videos on this device, of [channels] only when given (Discord) */
+@Composable
+internal fun OfflineFeed(app: AppState, channels: Set<String>? = null) {
+    val saved by app.offline.saved.collectAsState()
+    val songs = savedSongIds(app)
+    val vs = saved.items.values.filter { it.id !in songs && (channels == null || it.channelId in channels) }.sortedByDescending { it.at }.map { it.asVideo() }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Text(tr(if (vs.isEmpty()) "No internet, and no downloads to show here" else "No internet: these are the videos on this device"),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+        }
+        items(vs, key = { it.id }) { v -> VideoRow(v, app, queue = vs.dropWhile { it.id != v.id }.drop(1)) }
+    }
+}
+
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
 @Composable
 fun DownloadsScreen(app: AppState) {
@@ -339,9 +408,29 @@ fun DownloadsScreen(app: AppState) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
+            // one list for the device: said where several people use it (#525)
+            if (items.isNotEmpty() && app.store.people.value.names.size > 1) Text(
+                tr("Everyone who uses this device sees these downloads"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            )
             // desktop: where the files are, and a button to keep them somewhere else
             if (app.platform.canChooseDownloads) DownloadFolder(app)
             SmartDownloadsCard(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            // the watched ones in one go (Discord)
+            val lib by app.store.lib.state.collectAsState()
+            val seen = remember(saved, lib.pos, songs) { items.filter { Watched.isWatchedPos(lib.pos[it.id]) } }
+            var asking by remember { mutableStateOf(false) }
+            if (seen.isNotEmpty()) TextButton(onClick = { asking = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(tr("Remove watched videos ({n})").replace("{n}", "${seen.size}"))
+            }
+            if (asking) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { asking = false },
+                title = { Text(tr("Remove watched videos?")) },
+                text = { Text(tr("{n} downloads you've watched are deleted from this device ({s}).").replace("{n}", "${seen.size}").replace("{s}", sizeText(seen.sumOf { it.size }))) },
+                confirmButton = { TextButton(onClick = { asking = false; seen.forEach { app.offline.remove(it.id) } }) { Text(tr("Remove")) } },
+                dismissButton = { TextButton(onClick = { asking = false }) { Text(tr("Cancel")) } },
+            )
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }

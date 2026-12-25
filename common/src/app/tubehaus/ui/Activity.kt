@@ -59,6 +59,16 @@ private fun nowSec() = Sys.nowMs() / 1000
  * from UTC comes from today's date and the hour on the clock (rounded to the hour: a half-hour zone can put
  * something watched in the half hour around midnight on the next day, which is all it costs).
  */
+/** when the day [day] (days since 1970, as a calendar counts them) begins here, in epoch seconds */
+fun dayStart(day: Long): Long = day * 86400 - utcOffset()
+
+private fun utcOffset(): Long {
+    val now = nowSec()
+    val p = Sys.today().split('-').mapNotNull { it.toIntOrNull() }
+    if (p.size != 3) return 0
+    return Math_round(daysFromCivil(p[0], p[1], p[2]) * 86400 + Sys.hour() * 3600L + now % 3600 - now, 3600)
+}
+
 fun dayOf(epoch: Long): String {
     val now = nowSec()
     val p = Sys.today().split('-').mapNotNull { it.toIntOrNull() }
@@ -217,7 +227,8 @@ private fun AppState.notifItems(all: List<Video>): List<Video> {
     val subs = store.lib.value.subs
     val muted = store.settings.value.bellMuted.toSet()
     val from = nowSec() - NOTIF_DAYS * 86400
-    return all.filter { it.channelId in subs && it.channelId !in muted && it.publishedAt > from && !(noShorts && it.short) && it.id !in store.taste.value.hiddenVideos }.distinctBy { it.id }.take(150)
+    val hidden = store.taste.value.hiddenVideos.toSet()
+    return all.filter { it.channelId in subs && it.channelId !in muted && it.publishedAt > from && !(noShorts && it.short) && it.id !in hidden }.distinctBy { it.id }.take(150)
 }
 
 /** the bell shows at all: there are channels, their feed is on, it isn't switched off, and it isn't a TV */

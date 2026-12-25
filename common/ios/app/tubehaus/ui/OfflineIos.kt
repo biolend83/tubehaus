@@ -186,6 +186,9 @@ class Offline(private val app: AppState) {
         }
     }
 
+    /** a part of a video as a file of its own needs the plain formats: not on iOS, where the question isn't shown ([pickTracks]) */
+    fun clip(v: Video, maxHeight: Int, from: Double, to: Double, done: (String?) -> Unit) = done(null)
+
     fun cancel(id: String) {
         tasks[id]?.cancel() ?: finish(id)
     }

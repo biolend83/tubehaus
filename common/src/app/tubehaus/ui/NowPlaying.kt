@@ -104,10 +104,10 @@ fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier =
         lyricsCache[s.id] = runCatching { Lyrics.find(s) }.getOrNull(); lyricsCached++
     }
     val f = remember(s.id, lyricsCached) { lyricsCache[s.id]?.takeIf { it.synced } }
-    val clock = rememberLyricsClock(app)
+    val clock = if (f == null) null else rememberLyricsClock(app, smooth = false)
     val line by remember(f, clock) { androidx.compose.runtime.derivedStateOf {
         val l = f?.lines ?: return@derivedStateOf ""
-        val t = clock()
+        val t = clock?.invoke() ?: return@derivedStateOf ""
         l.lastOrNull { it.ms <= t + 150 }?.text?.trim().orEmpty()
     } }
     val shown = line.ifEmpty { fallback }
@@ -216,7 +216,7 @@ fun NowPlayingScreen(app: AppState) {
             },
         )
     }
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     // paused: the cover sinks back a little, as music apps do
     val rest by animateFloatAsState(if (st.playing || st.buffering) 1f else 0.9f, spring(dampingRatio = 0.7f, stiffness = 300f))
     val coverLook = Modifier.graphicsLayer {
@@ -316,7 +316,7 @@ private fun PanelTop(app: AppState, s: Song, close: () -> Unit) {
 /** the bar that stays at the top once the page is scrolled down to the cards; a tap goes back up */
 @Composable
 private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val liked = rememberSongLiked(app, s.id)
     Column(Modifier.fillMaxWidth().background(tone).clickable(onClick = up)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -331,11 +331,7 @@ private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), tint = Color.White)
             }
         }
-        val dur = st.durationMs.coerceAtLeast(1)
-        // fills from the left in every language, as the seek bar (#390)
-        TimeLtr { Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
-            Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / dur).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
-        } }
+        PlayedLine(app, Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f)), Color.White)
     }
 }
 
@@ -387,7 +383,7 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     }
     val f = remember(s.id, lyricsCached) { lyricsCache[s.id] }
     if (f == null || f.lines.isEmpty()) return
-    val clock = rememberLyricsClock(app)
+    val clock = rememberLyricsClock(app, smooth = false)
     val cur by remember(f, clock) { androidx.compose.runtime.derivedStateOf { if (!f.synced) -1 else clock().let { t -> f.lines.indexOfLast { it.ms <= t + 150 } } } }
     val from = (cur - 1).coerceAtLeast(0).coerceAtMost((f.lines.size - 6).coerceAtLeast(0))
     val face = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.1f)
@@ -411,12 +407,12 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
 
 /**
  * the song's position for its lyrics, moved by Settings → Music → Lyrics timing (#562): the same in all
- * three places they show (the full lyrics, the card under the player and the line in the mini player)
+ * three places they show (the full lyrics, the card under the player and the line in the mini player).
+ * [smooth]: on every frame, for words that fill as they are sung; the places that show whole lines ask ten times a second
  */
 @Composable
-fun rememberLyricsClock(app: AppState): () -> Long {
-    val st by app.player.state.collectAsState()
-    val songClock = rememberSongClock(st.positionMs, st.playing, st.speed)
+fun rememberLyricsClock(app: AppState, smooth: Boolean = true): () -> Long {
+    val songClock = rememberSongClock(app.player, smooth)
     val shift = app.store.settings.state.collectAsState().value.lyricsShift.toLong()
     return remember(songClock, shift) { { songClock() + shift } }
 }
@@ -558,7 +554,7 @@ private fun NowTabs(at: Int, pick: (Int) -> Unit) {
 private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Modifier, peek: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null,
                       phone: Boolean = false, onLyrics: () -> Unit = {}, onQueue: () -> Unit = {}) {
     val pb = app.playback
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val c = MaterialTheme.colorScheme
     val liked = rememberSongLiked(app, s.id)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -692,7 +688,9 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
                     ?: t.removePrefix("VL").takeIf { Regex("(PL|OLAK5uy_|RD|LL|FL|UU)[\\w-]{8,}").matches(it) }
                 if (id == null) { note = tr("That doesn't look like a playlist link"); return@TextButton }
                 busy = true
-                app.scope.launch {
+                val owner = app.first
+                val person = owner.store.people.value.current
+                owner.scope.launch {
                     try {
                         // a Mix's link (watch?v=…&list=RD…) carries the video YouTube makes it from
                         val page = YouTube.playlist(id, Regex("[?&]v=([\\w-]{11})").find(t)?.groupValues?.get(1) ?: "")
@@ -707,8 +705,9 @@ internal fun ImportPlaylistDialog(app: AppState, music: Boolean = true, done: ()
                         val vids = all.filter { !it.live }.distinctBy { it.id }
                         if (vids.isEmpty()) error(tr("This playlist is empty or private"))
                         val title = page.title.ifEmpty { tr("Imported playlist") }
-                        val pl = app.store.newPlaylist(title, vids.first(), music)
-                        vids.drop(1).forEach { app.store.setInList(pl, it, true) }
+                        if (owner.store.people.value.current != person) return@launch
+                        val pl = owner.store.newPlaylist(title, vids.first(), music)
+                        vids.drop(1).forEach { owner.store.setInList(pl, it, true) }
                         app.toast(tr("Imported: {t}").replace("{t}", "$title · ${vids.size}"))
                         done()
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -757,36 +756,45 @@ private fun SeekRow(app: AppState) {
     val st by app.player.state.collectAsState()
     val c = MaterialTheme.colorScheme
     var drag by remember { mutableStateOf<Float?>(null) }
-    val dur = st.durationMs.coerceAtLeast(1)
+    // a song waiting unloaded (#491): its kept place and the length the song knows, not the empty player's 0:00
+    val waitAt = app.playback.waitingAtMs()
+    val pos = waitAt ?: st.positionMs
+    val len = if (waitAt != null) (app.playback.song?.lengthSec ?: 0) * 1000L else st.durationMs
+    val dur = len.coerceAtLeast(1)
     // a thin line with a round handle that grows while held, as YouTube Music's (Material's new
     // slider, with its tall bar of a handle and a gap in the line, looked out of place here);
     // white on the dark page (black on the light one), the rest a faint line
     Track(
-        value = (st.positionMs.toFloat() / dur).coerceIn(0f, 1f), color = c.onBackground,
+        value = if (waitAt != null && len <= 0) 0f else (pos.toFloat() / dur).coerceIn(0f, 1f), color = c.onBackground,
         onDrag = { drag = it }, onDone = { app.player.seekTo((it * dur).toLong()); drag = null },
         modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
         rail = c.onBackground.copy(alpha = 0.18f), rounded = true,
-        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
+        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(pos)).replace("{b}", durationMs(len)),
     )
     // under the bar's ends: what has played on the left, the length on the right, in every language (#390)
     TimeLtr { Row(Modifier.fillMaxWidth()) {
-        Text(durationMs(drag?.let { (it * dur).toLong() } ?: st.positionMs), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Text(durationMs(drag?.let { (it * dur).toLong() } ?: pos), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         Spacer(Modifier.weight(1f))
-        Text(if (st.durationMs > 0) durationMs(st.durationMs) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Text(if (len > 0) durationMs(len) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
     } }
+    // a song that couldn't load (no internet, a bot check): why, instead of a Play that seems to do nothing (#491)
+    app.playback.songFailed()?.let {
+        Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** the big round play button that dips when pressed */
 @Composable
 private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val c = MaterialTheme.colorScheme
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by press.collectIsPressedAsState()
     val dip by animateFloatAsState(if (down) 0.9f else 1f, if (down) tween(90) else spring(dampingRatio = 0.5f, stiffness = 500f))
     Box(Modifier.size(size).graphicsLayer { scaleX = dip; scaleY = dip }.clip(CircleShape).background(c.onBackground)
         .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { if (st.playing) app.player.pause() else app.player.play() }, contentAlignment = Alignment.Center) {
-        if (st.buffering && !st.playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
+        // also while the song is still being asked for (before the player has it, #491)
+        if ((st.buffering || app.playback.loading) && !st.playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
         else Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(size * 0.52f), tint = c.background)
     }
 }

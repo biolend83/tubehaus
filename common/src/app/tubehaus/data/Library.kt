@@ -96,9 +96,9 @@ data class Settings(
     /** interface language, "" until chosen (then English is used) */
     val lang: String = "",
     val region: String = "",
-    /** highest video height to play, 0 = no limit */
-    val maxHeight: Int = 1080,
-    val maxHeightMobileData: Int = 480,
+    /** highest video height to play, 0 = no limit: the best there is until a limit is chosen in Settings, on any
+     *  connection (there is no separate one for mobile data any more: it played everything at 480p there, #644) */
+    val maxHeight: Int = 0,
     /** Settings → Frame rate (#411): "" automatic, "res" resolution first (60 fps at the same size), "fps" 60 fps first */
     val fpsPref: String = "",
     /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */
@@ -113,6 +113,11 @@ data class Settings(
     val chapterBackMs: Int = 4000,
     /** Previous in a video's first seconds opens the video watched before it, where it was left (#544) */
     val prevVideo: Boolean = false,
+    /** a computer: a video opened in a window of its own waits, paused, for Play (#526) */
+    val newWindowPaused: Boolean = false,
+    /** a video left partway through opens where it was left; off, from the start (#589). A start time given with it
+     *  (a cast, Nearby, Android Auto, Ask), Previous, Home's Continue and the car's "play the last thing" still say where */
+    val resume: Boolean = true,
     val captions: Boolean = false,
     val captionLang: String = "",
     /** captions: text size in % (50..200), the box behind them in % opacity (0 = no box, an outline instead),
@@ -127,8 +132,23 @@ data class Settings(
     val swipeGestures: Boolean = true,
     /** touch screens: a sideways swipe over the picture moves through the video; off, only the bar does (#356) */
     val swipeSeek: Boolean = true,
+    /** touch screens: the open video pulled down goes full screen upright; off (the default), into the mini player (#639) */
+    val pullDownFull: Boolean = false,
     /** the audio track picked last when it was not the original: a video that has it starts in it (#355); "" = original */
     val audioLang: String = "",
+    /** what a video with several audio tracks starts in: "" the track picked last ([audioLang]), "channel" the one picked
+     *  last on its channel, "original", or a language ("es") (Discord: a pick on one video changed all the next ones) */
+    val audioDefault: String = "",
+    /** channel id -> the audio track picked there, when it was not the original */
+    val channelAudio: Map<String, String> = emptyMap(),
+    /** the player's clock counts down what is left */
+    val timeLeft: Boolean = false,
+    /** channels whose sponsors and other marked parts are not skipped by themselves */
+    val sponsorKeep: List<String> = emptyList(),
+    /** songs from the Music tab stay out of the watch history and of what Home learns */
+    val musicApart: Boolean = false,
+    /** Voice-over: the captions read aloud in this language ("" the app's), and how fast */
+    val voiceLang: String = "",
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */
     val haptics: Boolean = true,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
@@ -164,6 +184,8 @@ data class Settings(
     val welcomed: Boolean = false,
     /** the invitation to the Discord server was shown (once) */
     val discordAsked: Boolean = false,
+    /** Windows: share the current playback in Discord Rich Presence */
+    val discordRpc: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
     /** a Short opened on a channel goes on with that channel's Shorts (off: the usual mix) */
@@ -193,6 +215,8 @@ data class Settings(
     val uploadAlerts: Boolean = true,
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
+    /** videos for a channel's paying members (they don't play without their account) are left out of the same lists (#720) */
+    val hideMembers: Boolean = false,
     /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
     val blockWords: List<String> = emptyList(),
     /** AiSList's AI-made channels left out of Home, search and related videos (engine/AiSlop.kt) */
@@ -228,6 +252,23 @@ data class Settings(
     /** keep Watch later and new subscription videos downloaded, [smartCount] of them */
     val smartDownloads: Boolean = false,
     val smartCount: Int = 5,
+    /** of those, how many new uploads: -1 what the list leaves free, else a number of their own */
+    val smartNew: Int = -1,
+    /** at most this many of one channel's new videos; 0 any */
+    val smartPerChannel: Int = 0,
+    /** how many days back an upload counts as new */
+    val smartDays: Int = 3,
+    /** how many videos from Home, by your interests; 0 none */
+    val smartHome: Int = 0,
+    /** what is no longer wanted: 0 goes at once, else after this many days; -1 only once watched */
+    val smartDelete: Int = 0,
+    /** a playlist to watch again: all of it is kept, watched or not; "" none */
+    val smartKeep: String = "",
+    /** only from this hour (-1 any time) until [smartUntil] */
+    val smartFrom: Int = -1,
+    val smartUntil: Int = 6,
+    /** the ones it took from Home, still on the device */
+    val smartPicks: List<String> = emptyList(),
     /** the list smart downloads keeps ready: "wl" (Watch later) or one of your playlists' ids (Discord) */
     val smartList: String = "wl",
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
@@ -262,15 +303,21 @@ data class Settings(
     val serverHeaders: String = "",
     /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
     val serverPlayback: Boolean = true,
+    /** the server is a public instance (tube.haus): its account only lets videos through, the library stays here */
+    val serverPublic: Boolean = false,
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
     val recHome: Boolean = false,
     val recLearn: Boolean = true,
+    /** while [recHome] is on: Home's list is the one the server makes for its web page, too (#622) */
+    val serverHome: Boolean = false,
     /** this device's own taste went to the account once (or there was nothing to send) since recHome came on */
     val recMerged: Boolean = false,
     /** whose these are: the account as the server names it ("" on one without accounts); null while not known */
     val recAccount: String? = null,
     /** the server that has the channels hidden here (data/ServerSync): they went up once, from then on its list wins (#622) */
     val blockedSentTo: String = "",
+    /** the server whose list of videos marked "Not interested" was read, the ones here went up to it (data/ServerSync, #622) */
+    val hiddenSentTo: String = "",
     /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */
@@ -326,6 +373,8 @@ data class Settings(
     val audioDevice: String = "",
     /** desktop: a lighter picture for an older processor: drawn at most 1280x720 with a quicker scaler */
     val lightPicture: Boolean = false,
+    /** Linux desktop: opt in to sharing OpenGL textures between mpv and Compose. */
+    val gpuVideo: Boolean = false,
     /** the TV layout and remote keys: Android 0 when the device is a TV, 1 always, 2 never; a computer only with 1 (#422) */
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */
@@ -421,6 +470,10 @@ data class Settings(
     val soundWidth: Int = 100,
     val soundBalance: Int = 0,
     val nightSound: Boolean = false,
+    /** Settings → Music → Skip silence (#491): songs leave out their quiet parts, where the player can (Android) */
+    val skipSilence: Boolean = false,
+    /** Settings → TubeHaus server (#714): Share gives youtube.com's address, not the connected server's */
+    val shareYouTube: Boolean = false,
 )
 
 /** One day of watching, kept on this device only: seconds of video and music, per channel and artist. */
@@ -463,6 +516,17 @@ data class SongMeta(
 @Serializable
 data class CardMeta(val id: String, val title: String = "", val subtitle: String = "", val art: String = "", val kind: String = "")
 
+/** the music queue kept across restarts (#491): its songs, the one playing ([at]), where in it (s), shuffle, repeat and radio */
+@Serializable
+data class KeptQueue(
+    val songs: List<SongMeta> = emptyList(),
+    val at: Int = 0,
+    val pos: Long = 0,
+    val shuffle: Boolean = false,
+    val repeat: Int = 0,
+    val radio: Boolean = false,
+)
+
 /** The music tab's memory, on this device: songs played, searches, albums and artists opened, newest first. */
 @Serializable
 data class MusicData(
@@ -477,6 +541,8 @@ data class MusicData(
     val savedSorted: Boolean = false,
     /** true when the last playback session was Music (for Android Auto playback resumption) */
     val lastWasMusic: Boolean = false,
+    /** the music queue as it was left, for the next start (#491); null: none (stopped, or a video played since) */
+    val queue: KeptQueue? = null,
     /** the server that has these lists (data/ServerSync): they went up once, and from then on only what changes does */
     val sentTo: String = "",
 )

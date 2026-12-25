@@ -251,7 +251,8 @@ internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab
     val set by app.store.settings.state.collectAsState()
     val c = MaterialTheme.colorScheme
     var allSubs by remember { mutableStateOf(false) }
-    Column(modifier.width(GUIDE_WIDTH).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp)) {
+    val scroll = rememberScrollState()
+    Column(modifier.width(GUIDE_WIDTH).fillMaxHeight().let { if (!app.platform.touch) it.scrollBar(scroll) else it }.verticalScroll(scroll).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp)) {
         // the library is "Your page" below, as on YouTube's website
         for (t in main.filter { it.screen != Screen.Library }) {
             val sel = when {

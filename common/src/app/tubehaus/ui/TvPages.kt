@@ -82,6 +82,15 @@ fun TvSearch(app: AppState, start: String) {
         try { val p = YouTube.search(asked); results = p.items; next = p.next } catch (_: Exception) {} finally { loading = false }
     }
     fun go(t: String) { q = t; asked = t.trim(); sugg = emptyList() }
+    // the keyboard's Search: it closes, and the suggestions stay above the results, the remote on them. Fire TV's
+    // keyboard covers that row while it is open, so they could never be picked (#685)
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    fun typed() {
+        asked = q.trim()
+        keyboard?.hide()
+        if (sugg.isNotEmpty()) focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+    }
     val chans = results.filterIsInstance<Channel>()
     val videos = results.filter { it !is Channel }
     ItemGrid(
@@ -102,12 +111,12 @@ fun TvSearch(app: AppState, start: String) {
                     Box(Modifier.weight(1f).padding(start = 16.dp), contentAlignment = Alignment.CenterStart) {
                         if (q.isEmpty()) Text(tr("Search YouTube"), fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         BasicTextField(
-                            q, { q = it }, Modifier.fillMaxWidth().focusRequester(box), singleLine = true,
+                            q, { q = it }, Modifier.fillMaxWidth().focusRequester(box).tvField(), singleLine = true,
                             interactionSource = boxSrc,
                             textStyle = MaterialTheme.typography.headlineSmall.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { go(q) }),
+                            keyboardActions = KeyboardActions(onSearch = { typed() }),
                         )
                     }
                 }
