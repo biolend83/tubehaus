@@ -24,6 +24,12 @@ if (l !== "ko" && m) {
   g.content = "notranslate";
   document.head.appendChild(g);
 }
+if (l !== "ko" && l !== "en") {
+  g = document.createElement("link");
+  g.rel = "modulepreload";
+  g.href = "/y/lang/" + l + ".js";
+  document.head.appendChild(g);
+}
 if (l !== "ko") {
   h.classList.add("i18n-wait");
   setTimeout(function() {
@@ -44,6 +50,33 @@ if (l !== "ko") {
 <link rel="stylesheet" href="/y/font/pretendard.css?v=1">
 <link rel="stylesheet" href="/y/app.css?v=__V__">
 <link rel="stylesheet" href="/y/spatial.css?v=__V__">
+<!-- everything the app starts with, asked for at once: found one import after another, it took five round trips to the server -->
+<link rel="modulepreload" href="/y/main.js?v=__V__">
+<link rel="modulepreload" href="/y/util.js">
+<link rel="modulepreload" href="/y/core.js">
+<link rel="modulepreload" href="/y/player.js">
+<link rel="modulepreload" href="/y/pages.js">
+<link rel="modulepreload" href="/y/watch.js">
+<link rel="modulepreload" href="/y/music.js">
+<link rel="modulepreload" href="/y/i18n.js">
+<link rel="modulepreload" href="/y/locallib.js">
+<link rel="modulepreload" href="/y/safe-href.js">
+<link rel="modulepreload" href="/y/avatars.js">
+<link rel="modulepreload" href="/y/watched.js">
+<link rel="modulepreload" href="/y/sound.js">
+<link rel="modulepreload" href="/y/sha256.js">
+<link rel="modulepreload" href="/y/dash-capabilities.js">
+<link rel="modulepreload" href="/y/speed.js">
+<link rel="modulepreload" href="/y/buffer.js">
+<link rel="modulepreload" href="/y/search-filters.js">
+<link rel="modulepreload" href="/y/homerec.js">
+<link rel="modulepreload" href="/y/recommendation-language.js">
+<link rel="modulepreload" href="/y/video-aspect.js">
+<link rel="modulepreload" href="/y/tv.js">
+<link rel="modulepreload" href="/y/dearrow.js">
+<link rel="modulepreload" href="/y/cast.js">
+<link rel="modulepreload" href="/y/lang/en.js">
+<link rel="preload" href="/api/p/health" as="fetch" crossorigin>
 <script>if (!Array.prototype.at) Object.defineProperty(Array.prototype, "at", { value: function(i) {
   i = Math.trunc(i) || 0;
   if (i < 0) i += this.length;
