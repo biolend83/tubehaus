@@ -76,8 +76,8 @@ for (const m of ["none", "same"]) {
   await S.until(t, 1000 + 40 * PIECE, 2);
   assert.deepEqual([streams.length, t.fails], [1, 0]);
   // what was read is on the disk, not in memory as well (3.1.0 kept all of it until the fetch ended)
-  S.want(t, 1000 + 250 * PIECE, 3);
-  await S.until(t, 1000 + 260 * PIECE, 3);
+  for (let n = 41; n <= 260; n += 4) { S.want(t, 1000 + n * PIECE, n); await S.until(t, 1000 + n * PIECE, n); }
+  assert.equal(streams.length, 1);
   assert.ok(globalThis.gc, "run with --expose-gc");
   await pause(50);
   gc();
