@@ -128,6 +128,7 @@ function audioName(o) {
   n = n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
   return o.orig ? `${n} (${$t("원본")})` : o.desc ? `${n} (${$t("음성 해설")})` : n;
 }
+const onTV = () => document.documentElement.classList.contains("tv");
 class Player {
   constructor() {
     this.stopGeneration = 0;
@@ -1556,7 +1557,7 @@ class Player {
   autoHide() {
     clearTimeout(this.hideT);
     this.hideT = setTimeout(() => {
-      if (!this.video.paused && !this.menuOpen && !this.scrubbing && !this.root.matches(".ytp-bottom:hover, .ytp-bottom *:hover")) this.hideCtl();
+      if (!this.video.paused && !this.menuOpen && !this.scrubbing && (onTV() || !this.root.matches(".ytp-bottom:hover, .ytp-bottom *:hover"))) this.hideCtl();
       else if (!this.video.paused) this.autoHide();
     }, isTouch ? 3e3 : 2500);
   }
@@ -1565,7 +1566,7 @@ class Player {
     if (this.menuOpen || this.scrubbing) return;
     const a = document.activeElement;
     if (this.q(".ytp-bar").contains(a) && ((_a2 = a.matches) == null ? void 0 : _a2.call(a, ":focus-visible"))) return;
-    if (this.q(".ytp-bottom").matches(":hover") && !isTouch) return;
+    if (this.q(".ytp-bottom").matches(":hover") && !isTouch && !onTV()) return;
     this.root.classList.remove("ctl");
   }
   bezel(name) {

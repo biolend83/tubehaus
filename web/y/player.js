@@ -147,6 +147,8 @@ export function audioName(o) {
   return o.orig ? `${n} (${$t("원본")})` : o.desc ? `${n} (${$t("음성 해설")})` : n;
 }
 
+// a TV remote's pointer rests where it was left, on the bar too; moving it shows the bar again (mousemove)
+const onTV = () => document.documentElement.classList.contains("tv");
 export class Player {
   constructor() {
     this.stopGeneration = 0;
@@ -1308,7 +1310,7 @@ export class Player {
   autoHide() {
     clearTimeout(this.hideT);
     this.hideT = setTimeout(() => {
-      if (!this.video.paused && !this.menuOpen && !this.scrubbing && !this.root.matches(".ytp-bottom:hover, .ytp-bottom *:hover")) this.hideCtl();
+      if (!this.video.paused && !this.menuOpen && !this.scrubbing && (onTV() || !this.root.matches(".ytp-bottom:hover, .ytp-bottom *:hover"))) this.hideCtl();
       else if (!this.video.paused) this.autoHide();
     }, isTouch ? 3000 : 2500);
   }
@@ -1318,7 +1320,7 @@ export class Player {
     // (a clicked button, the fullscreen one say, keeps the focus and the bar never went away)
     const a = document.activeElement;
     if (this.q(".ytp-bar").contains(a) && a.matches?.(":focus-visible")) return;
-    if (this.q(".ytp-bottom").matches(":hover") && !isTouch) return;
+    if (this.q(".ytp-bottom").matches(":hover") && !isTouch && !onTV()) return;
     this.root.classList.remove("ctl");
   }
   bezel(name) {

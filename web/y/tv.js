@@ -102,7 +102,7 @@ function focusEl(el) {
 function back() {
   if ($("#modal")?.classList.contains("show")) { const m = $("#modal"); if (m.dismiss) m.dismiss(); else { m.className = ""; m.innerHTML = ""; } return "ok"; }
   if ($("#popup")?.classList.contains("show")) { closePopup(true); return "ok"; }
-  if (player.root.querySelector(".ytp-menu.show")) { player.closeMenu(); (player.root.querySelector(".b-set") || player.root).focus(); player.showCtl(true); return "ok"; }
+  if (player.root.querySelector(".ytp-menu.show")) { player.closeMenu(); (player.root.querySelector(".b-set") || player.root).focus(); stayCtl(); return "ok"; }
   if (inBar()) { player.root.focus(); player.autoHide(); return "ok"; }
   if (document.body.classList.contains("guide-open")) { document.body.classList.remove("guide-open"); return "ok"; }
   if (document.fullscreenElement) { document.exitFullscreen(); return "ok"; }
@@ -137,8 +137,21 @@ function tvExit() {
 const bar = () => player.root.querySelector(".ytp-bar");
 const inBar = () => !!bar()?.contains(document.activeElement);
 const barButtons = () => [...bar().querySelectorAll("button")].filter(visible);
-function focusBar() {
+// the bar stays while the remote is on it, and goes a few seconds after the last key: it used to stay over the video for
+// good, since a button kept the focus (#723)
+let restT = 0;
+function stayCtl() {
   player.showCtl(true);
+  clearTimeout(restT);
+  restT = setTimeout(() => {
+    if (!inBar() || player.video.paused) return;   // left already, or paused: playing on arms the bar's own timer
+    if (player.menuOpen || player.scrubbing) return stayCtl();
+    player.root.focus({ preventScroll: true });
+    player.hideCtl();
+  }, 6000);
+}
+function focusBar() {
+  stayCtl();
   const bs = barButtons();
   const b = bs.find((x) => x.matches(".b-set")) || bs[0];
   if (b) b.focus({ preventScroll: true });
@@ -261,12 +274,12 @@ export function initTV() {
         const bs = barButtons(), i = bs.indexOf(document.activeElement);
         const n = bs[Math.max(0, Math.min(bs.length - 1, i + (k === "ArrowRight" ? 1 : -1)))];
         if (n) n.focus({ preventScroll: true });
-        player.showCtl(true);
+        stayCtl();
         return;
       }
       if (k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); player.root.focus({ preventScroll: true }); player.autoHide(); return; }
-      if (k === "ArrowDown") { e.preventDefault(); e.stopImmediatePropagation(); player.showCtl(true); return; }
-      if (k === "Enter" || k === " ") { setTimeout(() => player.showCtl(true), 0); return; }   // the button's own action (click) as usual
+      if (k === "ArrowDown") { e.preventDefault(); e.stopImmediatePropagation(); stayCtl(); return; }
+      if (k === "Enter" || k === " ") { setTimeout(stayCtl, 0); return; }   // the button's own action (click) as usual
     }
     // with the player focused, control the player
     if (document.activeElement === player.root && player.info && !player.root.querySelector(".ytp-menu.show")) {

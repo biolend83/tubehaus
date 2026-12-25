@@ -123,7 +123,7 @@ function back() {
   if (player.root.querySelector(".ytp-menu.show")) {
     player.closeMenu();
     (player.root.querySelector(".b-set") || player.root).focus();
-    player.showCtl(true);
+    stayCtl();
     return "ok";
   }
   if (inBar()) {
@@ -187,8 +187,19 @@ const inBar = () => {
   return !!((_a2 = bar()) == null ? void 0 : _a2.contains(document.activeElement));
 };
 const barButtons = () => [...bar().querySelectorAll("button")].filter(visible);
-function focusBar() {
+let restT = 0;
+function stayCtl() {
   player.showCtl(true);
+  clearTimeout(restT);
+  restT = setTimeout(() => {
+    if (!inBar() || player.video.paused) return;
+    if (player.menuOpen || player.scrubbing) return stayCtl();
+    player.root.focus({ preventScroll: true });
+    player.hideCtl();
+  }, 6e3);
+}
+function focusBar() {
+  stayCtl();
   const bs = barButtons();
   const b = bs.find((x) => x.matches(".b-set")) || bs[0];
   if (b) b.focus({ preventScroll: true });
@@ -357,7 +368,7 @@ function initTV() {
         const bs = barButtons(), i = bs.indexOf(document.activeElement);
         const n = bs[Math.max(0, Math.min(bs.length - 1, i + (k === "ArrowRight" ? 1 : -1)))];
         if (n) n.focus({ preventScroll: true });
-        player.showCtl(true);
+        stayCtl();
         return;
       }
       if (k === "ArrowUp") {
@@ -370,11 +381,11 @@ function initTV() {
       if (k === "ArrowDown") {
         e.preventDefault();
         e.stopImmediatePropagation();
-        player.showCtl(true);
+        stayCtl();
         return;
       }
       if (k === "Enter" || k === " ") {
-        setTimeout(() => player.showCtl(true), 0);
+        setTimeout(stayCtl, 0);
         return;
       }
     }
