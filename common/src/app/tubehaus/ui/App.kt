@@ -193,7 +193,9 @@ fun App(app: AppState) {
                         CompositionLocalProvider(
                             LocalCompact provides (app.platform.touch && maxWidth < 600.dp),
                             LocalMid provides (app.platform.touch && !tv && maxWidth >= 600.dp && maxWidth < 900.dp && minOf(maxWidth, maxHeight) < 740.dp),
-                            LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
+                            // on a TV "Smaller" makes everything smaller, not only the letters: some boxes draw it all too big (Discord)
+                            LocalDensity provides if (tv && settings.textScale < 1f) Density(d.density * settings.textScale, d.fontScale)
+                                else Density(d.density, d.fontScale * settings.textScale),
                         ) {
                             BetaGate { when {
                                 settings.lang.isEmpty() -> LanguagePicker(app)
@@ -212,6 +214,14 @@ fun App(app: AppState) {
                             OpeningIntro(app)
                             DimVeil(app)
                         }
+                    }
+                    // the music queue as it was left, paused (#491), once "Who's watching?" is answered (a pick of
+                    // someone else brings theirs); not over what already plays (the car started it)
+                    val asking = app.store.people.value.askOnOpen && app.store.people.value.names.size > 1
+                    var queueBack by remember { mutableStateOf(false) }
+                    if (!app.extra && !queueBack && (app.whoAsked || !asking)) LaunchedEffect(Unit) {
+                        queueBack = true
+                        if (app.playback.video == null) app.playback.resumeQueue()
                     }
                     if (!app.extra) LaunchedEffect(Unit) {
                         app.fillSubInfo()

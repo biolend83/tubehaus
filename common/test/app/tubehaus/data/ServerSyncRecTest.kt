@@ -123,6 +123,24 @@ class ServerSyncRecTest {
         Learn.learn(store, clip, emptyList(), 3.0, 30.0, disliked = true, short = true)
     }
 
+    /** Home from the server (#622): its order, its own fields left alone, one it can't read left out; and no list, no failure */
+    @Test
+    fun homeFromTheServer() = env { srv, _, sync ->
+        assertNull("a server without it", sync.home())
+        srv.routes["GET /api/p/yt/home"] = 409 to """{"error":"off"}"""
+        assertNull(sync.home())
+        srv.routes["GET /api/p/yt/home"] = 200 to """{"items":[
+            {"id":"LLLLLLLLLLL","title":"Cooking pasta","author":"Cat Cooking","authorId":"$cc","len":600,"published":1796584516,"src":"sub","views":null,"thumb":"x"},
+            {"id":"bad","title":"no id"}, {"id":"uuuuuuuuuuu","title":"Live now","len":0,"src":"sub","views":12,"live":true,"tags":["dogs"]},
+            {"id":"LLLLLLLLLLL","title":"again"}, 5],"personal":true,"learned":3}"""
+        val got = sync.home()!!
+        assertEquals(listOf("LLLLLLLLLLL", "uuuuuuuuuuu"), got.map { it.id })
+        assertEquals(listOf(cc, 600, 0L, 1796584516L), got[0].let { listOf(it.channelId, it.lengthSec, it.views, it.publishedAt) })
+        assertTrue(got[1].live)
+        srv.routes["GET /api/p/yt/home"] = 200 to "<html>sign in</html>"
+        assertNull(sync.home())
+    }
+
     @Test
     fun oldServerChangesNothing() = env(exportText = RecFixtures.OLD_EXPORT) { srv, store, sync ->
         val mine = Taste(ch = mapOf(ca to 3.0), kw = mapOf("woodworking" to 1.0))
@@ -354,6 +372,39 @@ class ServerSyncRecTest {
         val c = store.settings.value
         assertEquals(srv.url, c.server)
         assertTrue(!c.recHome && c.recLearn && !c.recMerged)
+    }
+
+    @Test
+    fun aPublicInstanceOnlyPlays() = env(token = false) { srv, store, sync ->
+        sync.disconnect()
+        val health = RecFixtures.NEW_HEALTH.replace("\"public\": false", "\"public\": true")
+        srv.routes["GET /api/p/health"] = 200 to health
+        // no account: it says how to sign in; a wrong one: "login"
+        assertEquals("publicLogin", sync.connect(srv.url, "", ""))
+        srv.routes["GET /api/p/auth/me"] = 200 to RecFixtures.OLD_AUTH_ME.replace("\"accounts\": false", "\"accounts\": true")
+        assertEquals("login", sync.connect(srv.url, "alice", "nope"))
+        assertTrue(store.settings.value.server.isEmpty())
+        // the account's right: videos come through it, the library is never sent or asked for
+        srv.routes["GET /api/p/auth/me"] = 200 to RecFixtures.NEW_AUTH_ME
+        srv.requests.clear()
+        assertNull(sync.connect(srv.url, "alice", "pw"))
+        val s = store.settings.value
+        assertTrue(s.serverPublic && s.server == srv.url && s.serverUser == "alice" && !s.recHome)
+        var tries = 0
+        while (!ServerVideo.on && tries++ < 100) kotlinx.coroutines.delay(20)
+        assertTrue(ServerVideo.on)
+        assertFalse(sync.connected)
+        watch(store)
+        sync.sync()
+        assertTrue(store.queue.value.isEmpty())
+        assertEquals(listOf("GET /api/p/health", "GET /api/p/auth/me"), srv.requests.map { it.first })
+        sync.disconnect()
+        assertFalse(store.settings.value.serverPublic)
+        // one that keeps its accounts' libraries: an ordinary server
+        srv.routes["GET /api/p/health"] = 200 to health.replaceFirst("{", "{\"library_on_server\": true, ")
+        sync.connect(srv.url, "alice", "pw")
+        assertFalse(store.settings.value.serverPublic)
+        assertTrue(srv.requests.any { "/api/p/yt/" in it.first })
     }
 
     @Test

@@ -121,7 +121,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     // video bytes over QUIC (Chrome's network stack, inside the app: no Play Services)
-    implementation("androidx.media3:media3-datasource-cronet:1.11.1")
+    // (without its Play Services part: not free software, and never used, as Chrome's stack comes with the app below)
+    implementation("androidx.media3:media3-datasource-cronet:1.11.1") { exclude(group = "com.google.android.gms") }
     implementation("org.chromium.net:cronet-embedded:143.7445.0")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")

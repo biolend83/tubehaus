@@ -17,6 +17,8 @@ interface Platform {
     val name: String               // "android" / "desktop" / "ios"
     val dataDir: Path
     val cacheDir: Path
+    /** Available on desktops where the window can share GPU textures with the player. */
+    val offersGpuVideo: Boolean get() = false
     /** phones get the bottom bar and portrait layouts; desktops a wider grid */
     val touch: Boolean
     /** a TV (Android TV, Google TV): the remote moves a visible focus, and videos fill the screen */
@@ -78,6 +80,13 @@ interface Platform {
     /** a folder picked (a Google Takeout): its .csv, .json and .html files, in its folders too, as (path under it, text) */
     val canOpenFolderFiles: Boolean get() = false
     fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) { done(emptyList()) }
+    /** a person's picture can come from a file (#655): phones, tablets and computers; many TVs have no picker (#509) */
+    val canPickPicture: Boolean get() = false
+    /**
+     * lets the user pick a picture; calls [done] with its middle square ([squareCrop]), at most [size] pixels a side,
+     * as a JPEG; null when cancelled, a failure when it couldn't be opened
+     */
+    fun pickPicture(size: Int, done: (Result<ByteArray>?) -> Unit) { done(null) }
     fun setFullscreen(on: Boolean)
     /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
     fun fullscreenPortrait(portrait: Boolean) {}
@@ -97,6 +106,14 @@ interface Platform {
     /** screen brightness for the player's swipe gesture, 0..1; null where there is none (the desktop) */
     fun brightness(): Float? = null
     fun setBrightness(v: Float) {}
+    /** the system's brightness again, once the video is closed */
+    fun resetBrightness() {}
+    /** whether there is a network at all; true where the device can't tell */
+    fun online(): Boolean = true
+    /** reads [text] aloud in [lang] (Voice-over); [canSpeak] false: this device has no voice for the app */
+    val canSpeak: Boolean get() = false
+    fun speak(text: String, lang: String, rate: Float) {}
+    fun stopSpeaking() {}
     /** plays a haptic on the vibration motor itself (Android: the system's own path is silent on many phones); false: not played */
     fun vibrate(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType): Boolean = false
     /** the system media volume, 0..1, for the other swipe gesture; null where the app has its own (the desktop) */
@@ -104,8 +121,6 @@ interface Platform {
     fun setMediaVolume(v: Float) {}
     /** a mouse pointer that shows nothing, hidden while a video plays (none on touch screens) */
     val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
-    /** true on a metered connection (mobile data): the lower quality cap applies */
-    fun metered(): Boolean = false
     /** plugged in (or a device with no battery): smart downloads can wait for it */
     fun charging(): Boolean = true
     /** the device language, e.g. "ko" */
@@ -137,6 +152,8 @@ interface Platform {
     fun openFolder(path: String) {}
     /** Android: a file saved or removed in a folder of the user's, told to the gallery and music apps (they see it at once) */
     fun mediaChanged(path: String) {}
+    /** a saved part of a video (#650): somewhere the user finds it (Android: Movies/TubeHaus); returns where, or null */
+    fun keepClip(path: String): String? { mediaChanged(path); return path }
 
     /** Android: the system's VPN settings, where a VPN app can leave TubeHaus out (split tunnelling) */
     val canVpnSettings: Boolean get() = false
@@ -235,6 +252,8 @@ interface VideoPlayer {
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}
     fun setLoop(on: Boolean)
+    /** the video's own sound quieter, under the voice-over */
+    fun setDuck(on: Boolean) {}
     /** the title for the notification, the media keys and the cast, when the watch page brings one in the app's
      *  language after the video started (#384); players that can't change it keep the one [load] gave */
     fun setTitle(title: String) {}
@@ -266,6 +285,8 @@ interface VideoPlayer {
     /** the desktop draws each frame on the processor: [setLightPicture] makes that cheaper */
     val canLightPicture: Boolean get() = false
     fun setLightPicture(on: Boolean) {}
+    /** the desktop: the decoder and the frames dropped, for Stats for nerds (English, as tr's keys); kept by the player, so cheap to read */
+    fun nerdStats(): List<Pair<String, String>> = emptyList()
     /**
      * A small, already softened picture of the frame showing now, for the glow around the video
      * in the dark theme (Ambient mode); null where the platform can't take one
@@ -276,6 +297,9 @@ interface VideoPlayer {
     /** players that apply a [SoundFx] (loudness matching, the equalizer and effects) */
     val canSound: Boolean get() = false
     fun setSound(fx: SoundFx) {}
+    /** players that leave out the quiet parts of the sound (Android's ExoPlayer); only songs ask for it (#491) */
+    val canSkipSilence: Boolean get() = false
+    fun setSkipSilence(on: Boolean) {}
 
     /** phones use the system volume; the desktop has a slider of its own */
     val hasVolume: Boolean get() = false

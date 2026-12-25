@@ -1,9 +1,16 @@
-// The people on one device: adding someone, and the PIN asked before switching to a person who set one
+// The people on one device: adding someone, their picture, and the PIN asked before switching to a person who set one
 package app.tubehaus.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -14,6 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.tubehaus.data.Store
 import app.tubehaus.rec.Profiles
 
@@ -161,11 +176,10 @@ fun PersonButton(app: AppState) {
     val me = names.firstOrNull { Store.personId(it) == p.current } ?: ""
     val c = MaterialTheme.colorScheme
     Box {
-        Box(
-            Modifier.padding(horizontal = 6.dp).size(32.dp).clip(CircleShape).background(c.primary).clickable { open = true },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(personLabel(app, me).take(1).uppercase(), color = c.onPrimary, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.padding(horizontal = 6.dp).size(32.dp).clip(CircleShape).clickable { open = true }) {
+            PersonFace(app, p.current, Modifier.fillMaxSize()) {
+                LetterFace(personLabel(app, me), Modifier.fillMaxSize(), c.primary, c.onPrimary)
+            }
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             for (e in names) {
@@ -199,4 +213,132 @@ fun PersonButton(app: AppState) {
     }
     if (adding) AddPersonDialog(app) { adding = false }
     PersonSwitch(app, picking, cancel = { picking = null }) { picking = null }
+}
+
+/** the picture a person gets when they have none: the first letter of [name] on a circle */
+@Composable
+fun LetterFace(name: String, modifier: Modifier, bg: Color, fg: Color, size: TextUnit = TextUnit.Unspecified) {
+    Box(modifier.clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        Text(name.take(1).uppercase(), color = fg, fontSize = size, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * The built-in pictures (#655): the app's own symbols on circles of their own colour, so they work on every device,
+ * a TV without a file picker too. White on colours dark enough for it, in the light and the dark theme alike;
+ * kept as "b:<index>", so new ones go at the end.
+ */
+internal val BUILT_IN_PICTURES by lazy { listOf(
+    Sym.Favorite to Color(0xFFD6455D), Sym.Music to Color(0xFF8E44AD), Sym.Gaming to Color(0xFF3F51B5),
+    Sym.Sparkle to Color(0xFFC2410C), Sym.Bolt to Color(0xFFA16207), Sym.Trophy to Color(0xFF2E7D32),
+    Sym.Palette to Color(0xFF00838F), Sym.Public to Color(0xFF1565C0), Sym.School to Color(0xFF6D4C41),
+    Sym.LiveTv to Color(0xFF455A64),
+) }
+
+/** "b:3" -> 3; null for anything else (a picture from a file, or one this version doesn't have) */
+internal fun builtInIndex(key: String?): Int? =
+    key?.removePrefix("b:")?.takeIf { key.startsWith("b:") }?.toIntOrNull()?.takeIf { it in BUILT_IN_PICTURES.indices }
+
+/** the size a picture from a file is kept at: sharp on the TV's big circle, small on disk */
+const val PICTURE_SIZE = 256
+
+/** the middle square of a [w] by [h] picture, as (left, top, side): what a person's round picture shows */
+fun squareCrop(w: Int, h: Int): Triple<Int, Int, Int> {
+    val s = minOf(w, h)
+    return Triple((w - s) / 2, (h - s) / 2, s)
+}
+
+/** how much smaller a [w] by [h] picture can be read (a power of two) and still have [size] pixels in its square */
+fun pictureSample(w: Int, h: Int, size: Int): Int {
+    var n = 1
+    while (minOf(w, h) / (n * 2) >= size) n *= 2
+    return n
+}
+
+@Composable
+private fun BuiltInFace(i: Int, modifier: Modifier) {
+    val (sym, color) = BUILT_IN_PICTURES[i]
+    Box(modifier.clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+        Icon(sym.fill, null, Modifier.fillMaxSize(0.56f), tint = Color.White)
+    }
+}
+
+/** [id]'s picture in a circle as big as [modifier]: built in or from a file; [letter] when they have none or its file is gone */
+@Composable
+fun PersonFace(app: AppState, id: String, modifier: Modifier, letter: @Composable () -> Unit) {
+    val pic = app.store.people.state.collectAsState().value.pictures[id]
+    var broken by remember(id, pic) { mutableStateOf(false) }
+    val b = builtInIndex(pic)
+    when {
+        b != null -> BuiltInFace(b, modifier)
+        pic != null && pic.startsWith("f:") && !broken -> Box(modifier) {
+            var shown by remember(id, pic) { mutableStateOf(false) }
+            // the letter until the file is read (the first time, e.g. "Who's watching?" at start), not an empty circle
+            if (!shown) letter()
+            val ctx = coil3.compose.LocalPlatformContext.current
+            // the same file for each new picture: the time in [pic] tells it from the one before
+            val req = remember(id, pic) { coil3.request.ImageRequest.Builder(ctx).data(app.store.pictureFile(id)).memoryCacheKey("person:$id:$pic").build() }
+            coil3.compose.AsyncImage(req, null, Modifier.matchParentSize().clip(CircleShape), contentScale = ContentScale.Crop,
+                onSuccess = { shown = true }, onError = { broken = true })
+        }
+        else -> letter()
+    }
+}
+
+/** a person's picture chosen: their letter, a built-in one, or one from a file where the device can pick one (#655) */
+@Composable
+fun PictureDialog(app: AppState, id: String, close: () -> Unit) {
+    val p = app.store.people.state.collectAsState().value
+    val who = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
+    val now = p.pictures[id]
+    val c = MaterialTheme.colorScheme
+    // a file still being read when they choose something else or leave: its late result is dropped, not saved over that
+    var reading by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { reading = false } }
+    fun set(key: String?) { reading = false; app.store.setPicture(id, key); close() }
+    AlertDialog(
+        onDismissRequest = { reading = false; close() },
+        title = { Text(tr("Picture for {n}").replace("{n}", who)) },
+        text = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PictureChoice(builtInIndex(now) == null && now?.startsWith("f:") != true, tr("First letter"), { set(null) }) {
+                    LetterFace(who, it, c.primary, c.onPrimary, 22.sp)
+                }
+                // a name for screen readers: "Picture 3", not ten unnamed buttons
+                for (i in BUILT_IN_PICTURES.indices) PictureChoice(builtInIndex(now) == i, tr("Picture {n}").replace("{n}", "${i + 1}"), { set("b:$i") }) {
+                    BuiltInFace(i, it)
+                }
+            }
+        },
+        confirmButton = {
+            if (app.platform.canPickPicture) TextButton(onClick = {
+                reading = true
+                app.platform.pickPicture(PICTURE_SIZE) { r ->
+                    if (!reading) return@pickPicture
+                    reading = false
+                    // cancelled: the choices stay open
+                    if (r == null) return@pickPicture
+                    if (r.getOrNull()?.let { app.store.setPictureFile(id, it) } == true) close()
+                    else app.toast(tr("The picture couldn't be opened"))
+                }
+            }) { Text(tr("From a file…")) }
+        },
+        dismissButton = { TextButton(onClick = { reading = false; close() }) { Text(tr("Cancel")) } },
+    )
+}
+
+/** one of [PictureDialog]'s pictures: ringed when it is theirs now, and when a TV remote's focus is on it */
+@Composable
+private fun PictureChoice(chosen: Boolean, label: String?, onClick: () -> Unit, face: @Composable (Modifier) -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val c = MaterialTheme.colorScheme
+    val ring: Dp = if (focused) 3.dp else 2.dp
+    Box(
+        Modifier.size(60.dp).clip(CircleShape)
+            .border(ring, if (focused) c.onSurface else if (chosen) c.primary else Color.Transparent, CircleShape)
+            .clickable(src, LocalIndication.current, onClick = onClick)
+            .let { m -> if (label != null) m.semantics { contentDescription = label } else m }
+            .padding(5.dp),
+    ) { face(Modifier.fillMaxSize()) }
 }

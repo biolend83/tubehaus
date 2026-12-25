@@ -47,6 +47,13 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+// QuickJsRuntimeTest reads how much native memory the JVM holds (#651)
+tasks.test { jvmArgs("-XX:NativeMemoryTracking=summary") }
+
+// Linux: the window's class is set inside Java's X11 toolkit (LinuxIcon)
+val x11Opens = if (System.getProperty("os.name").startsWith("Linux")) listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED") else emptyList()
+tasks.test { jvmArgs(x11Opens) }
+
 compose.desktop {
     application {
         mainClass = "app.tubehaus.desktop.MainKt"
@@ -55,7 +62,7 @@ compose.desktop {
         // concurrent check every two minutes). Tighter settings (a capped JIT code cache, a heap kept small with
         // MaxHeapFreeRatio, string deduplication) made playback stutter, so they are left at the JVM's defaults
         // 1 GB at most (it only grows as needed): 512 MB ran out on long scrolls on Linux and the window froze (Discord)
-        jvmArgs += listOf("-Xmx1024m", "-Xms64m", "-XX:G1PeriodicGCInterval=120000", "-Dsun.awt.noerasebackground=true")
+        jvmArgs += listOf("-Xmx1024m", "-Xms64m", "-XX:G1PeriodicGCInterval=120000", "-Dsun.awt.noerasebackground=true") + x11Opens
         nativeDistributions {
             // only the formats of the system it is built on (Compose refuses e.g. AppImage on macOS)
             val os = System.getProperty("os.name")

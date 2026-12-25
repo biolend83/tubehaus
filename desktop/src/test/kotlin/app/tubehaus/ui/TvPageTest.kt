@@ -83,6 +83,69 @@ class TvPageTest {
         assertEquals(listOf("cats", "dogs"), out!!.getOrThrow())
     }
 
+    private fun drawn(people: Int, name: String, use: (AppState, ImageComposeScene, () -> Unit) -> Unit) {
+        var out: Result<Unit>? = null
+        SwingUtilities.invokeAndWait { out = runCatching {
+            val dir = tmp.newFolder()
+            val platform = Tv(dir)
+            val app = AppState(platform, Store(dir.toOkioPath()))
+            app.whoAsked = true
+            if (people > 1) { app.store.people.update { it.copy(firstName = "Anna") }; app.store.addPerson("Ben") }
+            val scene = ImageComposeScene(1280, 720)
+            var t = 0L
+            fun frames() = repeat(20) { Snapshot.sendApplyNotifications(); scene.render(t++ * 20_000_000L) }
+            try {
+                scene.setContent { CompositionLocalProvider(LocalPlatform provides platform) { TubeTheme(2) {
+                    if (app.whoAgain) WhoIsWatching(app, app.store.people.value)
+                    else androidx.compose.foundation.layout.Row { for (o in listOf(true, false)) TvRail(app, Screen.Home, androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }, o, {}, {}) }
+                } } }
+                frames()
+                File("build/shots").mkdirs()
+                File("build/shots/$name.png").writeBytes(scene.render(t++ * 20_000_000L).encodeToData()!!.bytes)
+                use(app, scene, ::frames)
+            } finally { scene.close(); app.scope.cancel() }
+        } }
+        out!!.getOrThrow()
+    }
+
+    private fun ImageComposeScene.click(x: Float, y: Float) {
+        val at = androidx.compose.ui.geometry.Offset(x, y)
+        sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at, buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Primary)
+        sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary)
+    }
+
+    /** the menu says who uses the TV, above Settings, and asks "Who's watching?" again from there (#671) */
+    @Test fun theMenuSwitchesPeople() = drawn(2, "rail2") { app, scene, frames ->
+        scene.click(120f, 628f); frames()
+        assertEquals(true, app.whoAgain)
+        File("build/shots/who.png").writeBytes(scene.render(9_000_000_000L).encodeToData()!!.bytes)
+    }
+
+    @Test fun withOnePersonTheMenuIsAsBefore() = drawn(1, "rail1") { app, scene, frames ->
+        scene.click(120f, 628f); frames()
+        assertEquals(false, app.whoAgain)
+    }
+
+    /** Back from there changes nothing */
+    @Test fun backFromTheQuestionStays() {
+        var out: Result<Pair<Boolean, String>>? = null
+        SwingUtilities.invokeAndWait { out = runCatching {
+            val dir = tmp.newFolder()
+            val platform = Tv(dir)
+            val app = AppState(platform, Store(dir.toOkioPath()))
+            app.store.addPerson("Ben")
+            app.whoAsked = true; app.whoAgain = true
+            val scene = ImageComposeScene(1280, 720)
+            try {
+                scene.setContent { CompositionLocalProvider(LocalPlatform provides platform) { TvApp(app) } }
+                repeat(3) { Snapshot.sendApplyNotifications(); scene.render(it * 20_000_000L) }
+                assertEquals("Back is taken", true, app.back())
+                app.whoAgain to app.store.people.value.current
+            } finally { scene.close(); app.scope.cancel() }
+        } }
+        assertEquals(false to "", out!!.getOrThrow())
+    }
+
     /** the menu's Search with a search open goes back to it, as Home goes back to Home: the words and results stay */
     @Test fun theMenusSearchKeepsTheSearch() {
         assertEquals(Screen.Search("cats"), railTarget(Screen.Search(), Screen.Search("cats")))

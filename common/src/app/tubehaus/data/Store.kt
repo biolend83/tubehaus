@@ -223,6 +223,11 @@ data class People(
     /** phones and computers: ask who is watching when the app opens (a TV always asks) */
     val askOnOpen: Boolean = false,
     /**
+     * person id -> their picture (#655): "b:<n>" one of the built-in ones (ui/People.kt), "f:<time>" one from a file,
+     * kept at Store.pictureFile (the time tells a new one from the last); none: the first letter of their name
+     */
+    val pictures: Map<String, String> = emptyMap(),
+    /**
      * who is coming, while Store.switchPerson changes the files: still there at the start of the app, it ended in the
      * middle, and some files may be theirs
      */
@@ -315,6 +320,13 @@ class Store(dir: Path) {
 
     /** one at a time: a switch, and what is left of one */
     private val moving = SysLock()
+
+    /** A confirmed import runs in the background. Keep its library and song
+     * updates together with respect to a profile switch. */
+    internal fun importFor(person: String, files: List<Imported>): List<ImportResult>? = moving.run {
+        if (people.value.current == person) files.map { Transfer.merge(this, it) } else null
+    }
+
     /** files that may be the other person's, after the app ended in the middle of a switch */
     private val waiting = ArrayList<Pair<JsonFile<*>, String>>()
     private var settling = false
@@ -360,6 +372,28 @@ class Store(dir: Path) {
         return id
     }
 
+    /** a new name for [id], the first person included (Discord) */
+    fun renamePerson(id: String, name: String) {
+        val n = name.trim().take(40)
+        if (n.isEmpty()) return
+        people.update { p -> if (id.isEmpty()) p.copy(firstName = n) else p.copy(names = p.names.map { if (personId(it) == id) "$id:$n" else it }) }
+        people.flushNow()
+    }
+
+    /**
+     * What [id] has put together with what the person using the app now has: subscriptions, history, lists, groups and
+     * liked songs, nothing twice. [id] keeps theirs. Null when their files can't be read now.
+     */
+    fun bringTogether(id: String): ImportResult? = moving.run {
+        if (id == people.value.current || !settled()) return@run null
+        runCatching {
+            val l = lib.peek(folder(id) / "library.json")
+            val m = music.peek(folder(id) / "music.json")
+            Transfer.merge(this, Imported("TubeHaus", l.subs, l.hist, l.playlists.values.filter { !it.music }.map { it.title to it.items }, l.wl, l.likes, l.dislikes,
+                l.pos.filterValues { it.size > 2 }, l.groups.map { it.name to it.channels }, m.liked))
+        }.getOrNull()
+    }
+
     fun hasPin(id: String) = people.value.pins[id] != null
     fun pinOk(id: String, pin: String) = people.value.pins[id].let { it == null || it == pinHash(id, pin) }
     /** a PIN for [id], or none ([pin] null) */
@@ -369,12 +403,33 @@ class Store(dir: Path) {
     }
     private fun pinHash(id: String, pin: String) = app.tubehaus.engine.sha256("tubehaus-person:$id:$pin".encodeToByteArray()).hex()
 
+    /** where [id]'s picture from a file is kept: in their folder, so it goes when they do */
+    fun pictureFile(id: String) = folder(id) / "picture.jpg"
+    /** [id]'s picture: one of the built-in ones ("b:3"), or none (their letter again); a file of theirs goes */
+    fun setPicture(id: String, key: String?) {
+        people.update { p -> p.copy(pictures = if (key == null) p.pictures - id else p.pictures + (id to key)) }
+        people.flushNow()
+        if (key?.startsWith("f:") != true) runCatching { FileSystem.SYSTEM.delete(pictureFile(id)) }
+    }
+    /** [id]'s picture from a file, [jpeg] already square and small; false when it can't be kept */
+    fun setPictureFile(id: String, jpeg: ByteArray): Boolean {
+        val f = pictureFile(id)
+        val tmp = f.parent!! / "picture.tmp"
+        return runCatching {
+            FileSystem.SYSTEM.createDirectories(f.parent!!)
+            FileSystem.SYSTEM.write(tmp) { write(jpeg) }
+            FileSystem.SYSTEM.atomicMove(tmp, f)
+            setPicture(id, "f:" + Sys.nowMs().toString(36))
+        }.isSuccess
+    }
+
     /** someone else on this device leaves: their folder is deleted (never the one using it now) */
     fun removePerson(id: String) {
         // (nor the one a switch that went wrong was for, while their folder still tells whose a file is)
         if (id == people.value.current || !moving.run { settled() } && id == people.value.switching) return
         runCatching { FileSystem.SYSTEM.deleteRecursively(folder(id)) }
-        people.update { p -> p.copy(names = p.names.filter { personId(it) != id }, pins = p.pins - id) }
+        // (their picture was in the folder)
+        people.update { p -> p.copy(names = p.names.filter { personId(it) != id }, pins = p.pins - id, pictures = p.pictures - id) }
         people.flushNow()
     }
 
@@ -396,11 +451,14 @@ class Store(dir: Path) {
         private val CHANNEL = Regex("^UC[\\w-]{22}$")
         /** a channel id the server's list takes */
         fun blockable(cid: String) = CHANNEL.matches(cid)
+
+        /** as many videos marked "Not interested" as the server keeps for an account (its /yt/hide) */
+        const val MAX_HIDDEN = 5000
     }
 
     /** with a server connected: the same change for it (the endpoints the web version uses) */
     private fun push(path: String, key: String = "", body: JsonObjectBuilder.() -> Unit) {
-        if (settings.value.server.isEmpty()) return
+        if (settings.value.server.isEmpty() || settings.value.serverPublic) return   // a public instance keeps no library
         val op = SyncOp(path, buildJsonObject(body), key)
         queue.update { q -> (if (key.isEmpty()) q else q.filter { it.key != key }) + op }
         onQueued?.invoke()
@@ -434,6 +492,13 @@ class Store(dir: Path) {
 
     fun setLastWasMusic(on: Boolean) {
         if (music.value.lastWasMusic != on) music.update { it.copy(lastWasMusic = on) }
+    }
+
+    /** the music queue for the next start (#491), null when there is none. While history is off (or in incognito) the
+     *  one kept before stays as it was: nothing is kept, nothing dropped */
+    fun keepMusicQueue(q: KeptQueue?) {
+        if (noHistory) return
+        if (music.value.queue != q) music.update { it.copy(queue = q) }
     }
 
     // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
@@ -501,6 +566,22 @@ class Store(dir: Path) {
     fun pushBlock(cid: String, name: String, on: Boolean) {
         if (!blockable(cid)) return
         push("/yt/block", "block:$cid") { put("id", cid); put("name", name.take(200)); put("on", on) }
+    }
+
+    /**
+     * A video marked "Not interested" or brought back, for the server's list, which hides it on every device (#622),
+     * whatever the profile, as a hidden channel. Only once a sync read that list (data/ServerSync): a server before it
+     * gets nothing, and what was hidden meanwhile goes up with that first sync
+     */
+    fun pushHide(id: String, on: Boolean) {
+        if (!Watched.isValidVideoId(id) || settings.value.hiddenSentTo.isEmpty()) return
+        push("/yt/hide", "hide:$id") { put("id", id); put("on", on) }
+    }
+
+    /** the videos hidden here that the server's list hasn't got, in one go (oldest first, as it keeps them) */
+    fun pushHidden(ids: List<String>) {
+        if (ids.isEmpty()) return
+        push("/yt/hide") { put("ids", kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })); put("on", true) }
     }
 
     /** fills in a channel's name and picture (imports often come without them); keeps the subscription date */
@@ -617,12 +698,17 @@ class Store(dir: Path) {
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("id", id) }
     }
 
+    /** how often the history was cleared since the start: the music queue playing then isn't kept again (#491) */
+    var historyCleared = 0
+        private set
+
     fun clearHistory() {
+        historyCleared++
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("all", true) }
-        // what was watched when goes too, and the music tab's recent songs
+        // what was watched when goes too, and the music tab's recent songs and its kept queue (#491)
         stats.update { WatchStats() }
-        music.update { it.copy(recent = emptyList(), searches = emptyList()) }
+        music.update { it.copy(recent = emptyList(), searches = emptyList(), queue = null) }
     }
 
     /**

@@ -37,6 +37,10 @@ internal class FreshStreams(
 
     private var last: Asking? = null
 
+    /** A full replacement may reuse an answer that could not continue the original byte range. */
+    @Synchronized fun replacement(id: String): Stream? =
+        last?.takeIf { it.id == id && System.currentTimeMillis() - it.at < keepMs }?.streams
+
     /**
      * A fresh address for [f], a file of the video [id], YouTube having refused [refused]; null when there is none.
      * An IOException: YouTube couldn't be asked, or hasn't answered yet, and may in a while.

@@ -13,8 +13,13 @@ import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,6 +125,30 @@ class PersonSwitchTest {
                 if (switch) app.switchPerson(second)
             } finally { scene.close(); app.scope.cancel() }
             assertEquals(!switch, app.store.settings.value.notifSeen > 0)
+        }
+    }
+
+    @Test fun closedWindowsReleaseTheirSettingsCollectors() = runBlocking {
+        val dir = tmp.newFolder()
+        val app = withContext(Dispatchers.Main) { AppState(Computer(dir), Store(dir.toOkioPath())) }
+        val subscribers = (app.store.settings.state as MutableStateFlow<*>).subscriptionCount
+        val children = mutableListOf<AppState>()
+        try {
+            // The store's persistence job and the primary playback collector.
+            withTimeout(5_000) { subscribers.first { it == 2 } }
+            withContext(Dispatchers.Main) {
+                repeat(20) { children += AppState(Computer(dir), app.store, app) }
+            }
+            withTimeout(5_000) { subscribers.first { it == 22 } }
+            withContext(Dispatchers.Main) {
+                children.forEach { it.playback.close(); it.gone() }
+            }
+            assertTrue(children.none { it.scope.isActive })
+            withTimeout(5_000) { subscribers.first { it == 2 } }
+            assertTrue(app.scope.isActive)
+        } finally {
+            children.forEach { it.scope.cancel() }
+            app.scope.cancel()
         }
     }
 

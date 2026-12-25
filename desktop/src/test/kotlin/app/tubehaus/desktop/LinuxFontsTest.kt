@@ -35,6 +35,7 @@ class LinuxFontsTest {
 
     @Test
     fun oursThroughASymlinkIsOurs() {
+        org.junit.Assume.assumeFalse(System.getProperty("os.name").startsWith("Windows"))   // Linux's own, and links differ there
         val dir = java.nio.file.Files.createTempDirectory("linuxfonts").toFile()
         try {
             val real = File(dir, "real").apply { mkdirs() }
