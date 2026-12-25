@@ -166,10 +166,17 @@
 		file_server
 	}
 
+	# the fonts and the playback engine never change under their address: kept for 30 days instead of asked about on every visit
 	handle /y/* {
 		root * /srv/web
-		header Cache-Control "no-cache"
+		@engine {
+			path /y/lib/*
+			query v=*
+		}
 		route {
+			header Cache-Control "no-cache"
+			header /y/font/*.woff2 Cache-Control "private, max-age=2592000"
+			header @engine Cache-Control "private, max-age=2592000"
 			root @oldfile /srv/web/old
 		}
 		file_server

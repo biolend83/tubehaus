@@ -5,8 +5,15 @@
 #   TUBEHAUS_AUTH        auto (the server decides, from its settings page) | none | basic | accounts (see deploy/Caddyfile.docker)
 #   TUBEHAUS_SERVER      the TubeHaus server           (default tubehaus:3010)
 #   TUBEHAUS_TRUSTED_PROXIES  your own reverse proxy in front, whose X-Forwarded-For is passed on (default: none)
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+WORKDIR /b
+RUN npm i --no-save --silent esbuild@0.25.12
+COPY scripts/minify-web.mjs ./
+COPY web/ web/
+RUN node minify-web.mjs web
+
 FROM caddy:2.11-alpine
-COPY web/ /srv/web/
+COPY --from=web /b/web/ /srv/web/
 COPY deploy/Caddyfile.docker /etc/caddy/Caddyfile
 ENV TUBEHAUS_SITE=:8080 TUBEHAUS_AUTH=auto
 EXPOSE 8080
