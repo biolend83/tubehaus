@@ -408,7 +408,7 @@ private fun SettingsRows(
             if (app.platform.touch && !app.platform.tv) r.row("display", tr("Big cards under the video") + " related next list") {
                 Toggle(tr("Big cards under the video"), tr("What comes next as big pictures, not a list"), s.relatedCards) { b -> set { it.copy(relatedCards = b) } }
             }
-            val sizes = listOf(1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
+            val sizes = listOf(0.85f to tr("Smaller"), 1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
             r.row("display", tr("Text size") + " font") {
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
