@@ -41,7 +41,8 @@ const build = new Function("SabrStream", "buildSabrFormat", "prepare", "fetch", 
   "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "IDLE_MS", "DISK_MAX", "SESSION_MS", "setInterval", "lives", "liveSweep",
   code + "\nreturn { ensure, until, sweep, track, want };");
 const tracks = new Map(), logs = [];
-const fh = { seek: async () => { }, write: async (b) => b.length, close() { } };
+const written = [];      // (what was written to the disk, and whether anything still holds it)
+const fh = { seek: async () => { }, write: async (b) => { written.push(new WeakRef(b.buffer)); return b.length; }, close() { } };
 const wake = (t) => { const w = t.waiters; t.waiters = []; for (const f of w) f(); };
 const S = build(SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
   async () => ({ status: 200 }), { open: async () => fh, SeekMode: { Start: 0 }, remove: async () => { } }, tracks, new Map(), new Map(), (f) => String(f.itag),
@@ -80,8 +81,10 @@ for (const m of ["none", "same"]) {
   assert.ok(globalThis.gc, "run with --expose-gc");
   await pause(50);
   gc();
-  const held = Math.round(process.memoryUsage().arrayBuffers / PIECE);
-  assert.ok(held < 60, held + " of 260 pieces still in memory");
+  await pause(0);
+  gc();
+  const held = written.filter((x) => x.deref()).length;
+  assert.ok(written.length > 250 && held < 10, held + " of " + written.length + " pieces still in memory");
   t.used = 0;
   await S.sweep();
   await pause(50);
