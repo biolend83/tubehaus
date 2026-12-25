@@ -123,6 +123,7 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
             l == null -> Busy(Modifier.fillMaxWidth().padding(32.dp))
             else -> {
                 val list = rememberLazyListState()
+                val bar = !app.platform.touch && !app.platform.tv   // a mouse: a long transcript is slow to wheel through (#724)
                 val term = q.trim()
                 val shown = if (term.isEmpty()) l.withIndex().toList() else l.withIndex().filter { it.value.text.contains(term, ignoreCase = true) }
                 val cur = l.indexOfLast { it.startMs <= st.positionMs + 200 }
@@ -131,7 +132,8 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                     if (term.isEmpty() && cur >= 0 && !list.isScrollInProgress) list.animateScrollToItem((cur - 3).coerceAtLeast(0))
                 }
                 if (shown.isEmpty()) Empty(tr("No line has \"{q}\"").replace("{q}", term))
-                else LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                else LazyColumn(Modifier.fillMaxSize().let { if (bar) it.scrollBar(list) else it }, state = list,
+                    contentPadding = PaddingValues(end = if (bar) BAR_ROOM else 0.dp, bottom = 24.dp)) {
                     if (term.isNotEmpty()) item {
                         Text(tr("{n} lines").replace("{n}", "${shown.size}"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
