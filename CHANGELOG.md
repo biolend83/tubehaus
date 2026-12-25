@@ -1,5 +1,37 @@
 # Changelog
 
+## v3.1.0 — 2026-12-25
+
+### Added
+- **"Not interested"** hides a video on every device connected to the server (#622), and exports and imports carry the list (#667)
+- **Shared playlists** between accounts of a server: invite people, everyone adds and removes (#668)
+- **Videos kept on the server** open with their title, description and pictures when YouTube no longer has them (#555)
+- **Mini player:** a setting to keep watching in it while you browse (#688); SponsorBlock's skip button works there (#706)
+- **Quality up to the screen's**, no higher (#561); **pinch in full screen** to fill it
+- **Recommendations in the languages you pick** (#699)
+- **Music:** the queue stays across reloads (#491), "Music in this video" plays in the music player (#520), a volume slider (#536), a radio goes on from the song that plays (#687)
+- **Captions read aloud** (voice-over); **Ctrl + left or right** goes by chapters; add to a group from the Subscribed button (#709)
+- **Older TV browsers** (LG webOS 5 and 6, other Chromium before 85) can open the web app (#578)
+- **Server settings** list the people on the server and a security log; single sign-on on several addresses; link previews in chats
+- **Public instances:** accounts keep their library on the server and can delete themselves; **stream workers** spread the video traffic over several servers, with a choice of place in Settings
+- `HT_READAHEAD` reads streams ahead of the player on slow lines (#505)
+
+### Faster
+- **The first page:** scripts are asked for at once instead of one after another, the web image's files are a quarter smaller, and fonts and the playback engine stay in the browser for 30 days
+- **Less memory:** the token helper is loaded only where tokens are made, and kept answers have a size limit
+- **Short rewinds** stay in the buffer on high-bitrate videos (#683)
+
+### Fixed
+- **LG TVs** use their own player and start again when a stream stands still (#684); **Samsung's 2026 TVs** too when they refuse a video; the player's buttons go away on a TV (#723)
+- **A new WARP address** when YouTube, search or browse refuses the current one (#708, #513)
+- **Shorts:** hidden channels stay out (#679), and what the feed learned filters every source (#576)
+- **Sound-only streams** seek far without loading all the sound before (#530)
+- **Live chat** shows when a live stream is first opened (#554); Hide comments hides it (#553)
+- **Members-only videos** stay out of Home and channel pages (#720)
+- **An old password in one app** no longer locks the account for everyone else; a public server can't be saved without a settings password (#551)
+- **Phones:** the page no longer slides sideways (#693); the sign-up page works in every sign-in mode (#643)
+- **x86 processors without AVX2** can run live captions (#479)
+
 ## v2.10.0 — 2026-12-14
 
 ### Added
