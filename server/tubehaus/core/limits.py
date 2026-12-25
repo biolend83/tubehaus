@@ -4,6 +4,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
 
 from . import base
 from ..accounts import oidc
@@ -217,6 +218,24 @@ def _only(p, part):
     if i < 0 or not p.startswith(part, i) or any(m in p[:i] for m in _MARKS):
         return False
     return not any(m in p[i + len(part) - 1:] for m in _MARKS)     # (part ends in "/": kept, so /yt/ right after it counts)
+
+
+# every address of the sign-in API, whole. The reverse proxy lets /api/p/auth/* past its account check, so nothing else
+# may answer there: a stream's part behind it (/api/p/auth/hls/<id>.m3u8) played videos without an account
+_AUTH = {"/api/p/auth/" + w for w in (
+    "check", "me", "login", "signup", "logout", "password", "delete", "invite", "signins", "basic-gate", "basic-fail",
+    "app", "app/start", "app/poll", "app/allow", "oidc", "oidc/callback",
+    "code/start", "code/poll", "code/cancel", "code/look", "code/allow", "code/deny")}
+
+
+def odd_path(p):
+    """an address the reverse proxy may read as another one than we do, or one under /api/p/auth/ that isn't part of
+    the sign-in API: not answered. The proxy compares addresses decoded, tidied (no // or ..) and in small letters"""
+    d = urllib.parse.unquote(p)
+    if any(s in (".", "..") for s in d.replace("\\", "/").split("/")):
+        return True
+    i = re.sub(r"/{2,}", "/", d).lower().find("/api/p/auth/")
+    return i >= 0 and p[max(p.find("/api/p/auth/"), 0):] not in _AUTH
 
 
 def personal(path):

@@ -9,7 +9,7 @@ from ..core import base
 from ..core.base import ADMIN_TOKEN, MAX_BODY, MAX_CONN
 from ..library.library import _req
 from ..accounts.accounts import auth_lk
-from ..core.limits import admin_fails, admin_stats, public_blocked, stat
+from ..core.limits import admin_fails, admin_stats, odd_path, public_blocked, stat
 from ..core.workers import WORKER_ID, worker_gate
 from .access import Access
 from .account_routes import AccountRoutes
@@ -40,6 +40,8 @@ class H(Request, Access, AccountRoutes, LibraryRoutes, MediaRoutes, StreamOut, L
         p = self.path.split("?")[0].rstrip("/")
         if worker_gate(self, p):
             return
+        if odd_path(p):
+            return self.send(404, {"error": "not found"})
         if self.basic_guard(p):
             return
         if self.get_sign_in(p) is not NEXT:
@@ -83,6 +85,9 @@ class H(Request, Access, AccountRoutes, LibraryRoutes, MediaRoutes, StreamOut, L
         _req.gen = self._gen if _req.user else None    # what an Allow checks again once the body is in (signin_codes)
         p = self.path.split("?")[0].rstrip("/")
         if WORKER_ID:                              # a worker takes nothing sent to it
+            self.close_connection = True
+            return self.send(404, {"error": "not found"})
+        if odd_path(p):
             self.close_connection = True
             return self.send(404, {"error": "not found"})
         if self.basic_guard(p):

@@ -12,7 +12,7 @@ from ..accounts.accounts import (
     signin_list, signin_note
 )
 from ..accounts.signin_codes import CODE_BUSY, _device_of, code_activate, code_route
-from ..accounts.invites import InviteError, invite_check, invite_create, invite_revoke
+from ..accounts.invites import InviteError, _users_or_none, first_code, invite_check, invite_create, invite_revoke
 from ..accounts.server_settings import (
     auth_delete, auth_login, auth_password, auth_signup, settings_access, settings_save, settings_view, setup,
     setup_finish, users_act, users_view
@@ -117,7 +117,7 @@ class AccountRoutes:
             acc = settings_access(who, None, self.client_ip()) if not setup["needed"] else "setup"
             linked = bool(who and oidc.OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
             return self.send(200, {"accounts": base.ACCOUNTS, "user": who, "guests": base.GUESTS, "sso_linked": linked,
-                                   "sso": oidc.OIDC_NAME if oidc.OIDC else None, "passwords": not oidc.OIDC_ONLY, "invite_only": base.INVITE_ONLY,
+                                   "sso": oidc.OIDC_NAME if oidc.OIDC else None, "passwords": not oidc.OIDC_ONLY, "invite_only": base.INVITE_ONLY or bool(first_code(_users_or_none())),
                                    "code_sign_in": base.ACCOUNTS, "library_on_server": base.PUBLIC_MODE and base.ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
         if base.ACCOUNTS and p.endswith("/api/p/auth/signins"):     # the account's own recent sign-ins (Settings)
             who = _req.user
@@ -209,7 +209,7 @@ class AccountRoutes:
         if base.ACCOUNTS and p.endswith("/api/p/auth/invite"):
             # the sign-up page asks whether an invite still works as soon as it has one (from the link or typed
             # in), so nobody fills in the form for nothing; the sign-up checks it again
-            if base.INVITE_ONLY and _too_many("invite:" + self.client_ip(), 30, 600):
+            if (base.INVITE_ONLY or first_code(_users_or_none())) and _too_many("invite:" + self.client_ip(), 30, 600):
                 return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
             return self.send(200, invite_check(body.get("invite")))
         return NEXT

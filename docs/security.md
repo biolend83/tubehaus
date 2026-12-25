@@ -40,6 +40,8 @@ removed by hand.
   that never leaves the server; removing an account ends its sessions.
 - **Guessing is slowed down:** 10 sign-in attempts per address and per user name every 10 minutes,
   3 new accounts per address an hour, 10 wrong admin keys per address every 10 minutes.
+- **The first account** runs the server. With accounts turned on in the environment it takes a code that only the
+  server's log has (80 random bits, typed or linked as an invite), so nobody who finds a new server first can keep it.
 - **Invites** (`HT_INVITE_ONLY=1`) are 16 random characters (80 bits), kept in `STATE/invites.json`
   (written whole, readable by the server alone): looked up by their SHA-256, with the code itself, so the
   owner can show its link, code and QR code again in Server settings. Only the owner's settings page

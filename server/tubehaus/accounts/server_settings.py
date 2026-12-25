@@ -21,7 +21,10 @@ from .accounts import (
     SIGNINS, USERNAME, USERS, _pw_hash, _take_shared_library, _too_many, app_lock, app_pairs, auth_end_all, auth_lk,
     auth_tries, security_list, security_note, session_make
 )
-from .invites import _account_write_locked, _invite_ok_locked, _users_or_none, _users_strict, invite_norm, invites_view
+from .invites import (
+    _account_write_locked, _invite_ok_locked, _users_or_none, _users_strict, first_code, first_code_ok, invite_norm,
+    invites_view, owner_code
+)
 
 # ---------- first start and the server settings page (/y/server.html) ----------
 # A new server (no config.json, nothing set in .env, no library or accounts yet) asks how it will be used
@@ -43,6 +46,8 @@ def _installed_before():
 
 def setup_init():
     """at start: a new server makes its setup code and says it in the log"""
+    owner_code["armed"] = True
+    first_code(_users_or_none())            # (accounts on in the environment and none made: its own code)
     if os.path.exists(CONFIG) or _installed_before():
         setup.update(needed=False, code="")
         return
@@ -334,6 +339,8 @@ def auth_signup(b, ip):
     # invite-only: no code at all is refused before the slow hash below (the code itself is checked under the lock)
     if base.INVITE_ONLY and not invite_norm(b.get("invite")) and _users_or_none():
         return 403, {"error": "You need an invite to make an account here"}
+    if not invite_norm(b.get("invite")) and first_code(_users_or_none()):
+        return 403, {"error": "You need an invite to make an account here"}
     if _too_many("signup:" + ip, 3, 3600):
         return 429, {"error": "Too many new accounts from your network. Please try again later"}
     salt = secrets.token_bytes(16)
@@ -346,6 +353,8 @@ def auth_signup(b, ip):
             return 500, {"error": "Could not create the account"}
         first = not users
         inv = None
+        if first and not first_code_ok(users, b.get("invite")):
+            return 403, {"error": "That invite doesn't work. It may have expired or been used up"}
         # the invite first, so nobody without one learns which names are taken or whether the server is full;
         # unknown, expired and used up all get the same answer
         if base.INVITE_ONLY and not first:

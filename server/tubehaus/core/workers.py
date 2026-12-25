@@ -471,7 +471,7 @@ def cap_formats(d, cap):
     if not cap or not isinstance(d, dict):
         return d
     def low(f):
-        m = re.search(r"x(\d+)", str(f.get("size") or "")) or re.match(r"(\d+)p", str(f.get("qualityLabel") or f.get("resolution") or ""))
+        m = re.search(r"x(\d{1,5})(?!\d)", str(f.get("size") or "")) or re.match(r"(\d{1,5})p", str(f.get("qualityLabel") or f.get("resolution") or ""))
         return not m or int(m.group(1)) <= cap or not str(f.get("type") or "video/").startswith("video/")
     return dict(d, **{k: [f for f in d.get(k) or [] if low(f)] for k in ("adaptiveFormats", "formatStreams") if k in d})
 
@@ -490,7 +490,7 @@ def worker_redirect(h):
         h.send(404, {"error": "No such stream server"})
         return True
     h.send_response(307)
-    h.send_header("Location", base + h.path)
+    h.send_header("Location", base + h.path.replace("\r", "").replace("\n", ""))
     h.send_header("Access-Control-Allow-Origin", "*")
     h.send_header("Cache-Control", "no-store")
     h.send_header("Content-Length", "0")

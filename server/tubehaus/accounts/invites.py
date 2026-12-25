@@ -1,5 +1,6 @@
 """Invites: new accounts only with a code from the server's owner."""
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -44,6 +45,31 @@ INVITE_PENDING_SECS = 600                 # a reservation whose account never go
 invites_at = {"rev": 0, "read": 0}       # rev: the highest revision read or written in this process, the floor for
                                           # the next write; read: the revision of the invites the last load returned
                                           # (0 for a file that can't be read). Only with auth_lk held
+
+
+# A server that has accounts but none made yet (HT_ACCOUNTS=1 or TUBEHAUS_AUTH=accounts in the environment, so no
+# first-start page) belongs to whoever signs up first, so that sign-up needs a code only the server's log has: it is
+# typed in, or linked, as an invite. Turned on when the server starts (server_settings.setup_init).
+owner_code = {"armed": False, "code": ""}
+
+
+def first_code(users):
+    """the code the very first account needs, said in the log when it's made; "" when none is needed. users: the
+    accounts (None, unreadable: the sign-up itself stops then)"""
+    if not (owner_code["armed"] and base.ACCOUNTS) or users or users is None:
+        return ""
+    if not owner_code["code"]:
+        owner_code["code"] = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(16))
+        code = _invite_show(owner_code["code"])
+        print("=" * 60 + "\n  This TubeHaus server has no account yet. The first one runs the server, so it needs this\n"
+              "  code (as the invite): %s\n  or open %s/signup#invite=%s\n" % (code, base.PUBLIC, code) + "=" * 60, flush=True)
+    return owner_code["code"]
+
+
+def first_code_ok(users, code):
+    """may this sign-up be the server's first account? (always, when no code is needed)"""
+    want = first_code(users)
+    return not want or hmac.compare_digest(invite_norm(code), want)
 
 
 class InviteError(ValueError):
@@ -368,6 +394,8 @@ def invite_check(code):
     """for the sign-up page, before the form is filled in: does this code still work? Only a hint, the sign-up
     checks again. {"state": "ok" (with "uses_left"), "used", "expired" or "unknown"}, or "off" when no invite is
     needed (invite-only is off, or there's no account yet). Never anything the owner wrote about the invite"""
+    if first_code(_users_or_none()):
+        return {"state": "ok", "uses_left": 1} if first_code_ok({}, code) else {"state": "unknown"}
     if not base.INVITE_ONLY:
         return {"state": "off"}
     code, now = invite_norm(code), time.time()

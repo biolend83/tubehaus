@@ -167,11 +167,11 @@ def gv_mirrors(url):
     host's), and a player that can't reach its server goes to one of these (#642: some of YouTube's servers
     unreachable from one home connection, every stream sent there hanging for a minute and then failing)"""
     u = urllib.parse.urlsplit(url)
-    m = re.fullmatch(r"(rr\d+)---(sn-[\w-]+)\.googlevideo\.com", u.hostname or "")
+    m = re.fullmatch(r"(rr\d{1,4})---(sn-[\w-]{1,60})\.googlevideo\.com", u.hostname or "")
     mn = (_qarg(url, "mn") or "").split(",")
     if not m:
         return []
-    return ["%s---%s.googlevideo.com" % (m.group(1), n) for n in mn if re.fullmatch(r"sn-[\w-]+", n) and n != m.group(2)]
+    return ["%s---%s.googlevideo.com" % (m.group(1), n) for n in mn if re.fullmatch(r"sn-[\w-]{1,60}", n) and n != m.group(2)]
 
 
 def gv_fetch(url, headers, timeout=60):

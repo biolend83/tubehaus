@@ -16,7 +16,7 @@ from ..core.base import PUBLIC, PUBLICS, VERSION, env
 from ..core.logs_caches import log
 from ..captions.ytdlp import jsave
 from .accounts import USERS, _take_shared_library, auth_lk, security_note
-from .invites import InviteError, _account_write_locked, _invite_ok_locked, _users_strict, invite_norm
+from .invites import InviteError, _account_write_locked, _invite_ok_locked, _users_strict, first_code_ok, invite_norm
 
 # ---------- single sign-on (OpenID Connect) ----------
 # Signing in through your own identity provider (Authentik, Authelia, Keycloak, Pocket ID, Google, ...)
@@ -174,6 +174,8 @@ def oidc_finish(q, bound=""):
         if not user:
             # as for a sign-up with a password: the invite first, a use of it reserved before the account is written
             inv = None
+            if first and not first_code_ok(users, invite):
+                raise InviteError("the first account needs the code in the server's log", pend[1])
             if base.INVITE_ONLY and not first:
                 inv = _invite_ok_locked(invite, time.time(), users)
                 if not inv:

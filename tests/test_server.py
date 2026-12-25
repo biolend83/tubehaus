@@ -2939,6 +2939,16 @@ class PublicMode(unittest.TestCase):
         ts.PUBLIC_MODE = False
         self.assertFalse(b("GET", "/api/p/yt/lib"))
 
+    def test_only_the_sign_in_api_answers_under_auth(self):
+        """the reverse proxy asks for no account under /api/p/auth/, compared decoded, tidied and in small letters"""
+        v = "jNQXAC9IVRw"
+        for p in ("/api/p/auth/hls/%s.m3u8" % v, "/api/p/auth/app/dash/%s.mpd" % v, "/API/P/AUTH/hls/%s.m3u8" % v,
+                  "/api/p//auth/hls/%s.m3u8" % v, "/api/p/%%61uth/sub/%s.vtt" % v, "/api/p%%2Fauth/hls/%s.m3u8" % v,
+                  "/api/p/auth/x/latest_version", "/api/p/hls/%s.m3u8/../../auth/me" % v, "/api/p/hls/%2e%2e/health"):
+            self.assertTrue(ts.odd_path(p), p)
+        for p in tuple(ts._AUTH) + ("/api/p/hls/%s.m3u8" % v, "/watch", "/api/v1/search", "/@caf%C3%A9", "/companion/a//b", "/"):
+            self.assertFalse(ts.odd_path(p), p)
+
     def test_import_is_only_parsed_never_stored(self):
         code, p = ts.ytlib_import({"text": "Channel Id,Channel Url,Channel Title\nUC" + "a" * 22 + ",x,Cats\n"})
         self.assertEqual((code, p["dry"], p["format"]), (200, True, "csv"))
@@ -3393,6 +3403,7 @@ class ServerSettings(unittest.TestCase):
             if os.path.exists(p):
                 os.remove(p)
         ts.setup.update(needed=False, code="")
+        ts.owner_code.update(armed=False, code="")
         ts._CFG = self.saved[6]
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.MAX_ACCOUNTS, ts.NAME, ts.MAX_HEIGHT = self.saved[:6]
         ts._read_oidc()
@@ -3428,6 +3439,31 @@ class ServerSettings(unittest.TestCase):
         os.environ["TUBEHAUS_AUTH"] = "none"
         ts.setup_init()
         self.assertFalse(ts.setup["needed"])
+
+    def test_the_first_account_needs_the_code_in_the_log(self):
+        """accounts turned on in the environment: no first-start page, and whoever signs up first runs the server"""
+        os.environ["HT_ACCOUNTS"] = "1"
+        ts.apply_settings()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ts.setup_init()
+        self.assertFalse(ts.setup["needed"])
+        code = ts.owner_code["code"]
+        self.assertIn(ts._invite_show(code), out.getvalue())
+        me = {"username": "stranger", "password": "a long secret"}
+        for i, bad in enumerate((None, "", "AAAA-BBBB-CCCC-DDDD")):
+            self.assertEqual(ts.auth_signup(dict(me, invite=bad), "1.2.3.%d" % i)[0], 403, bad)
+        self.assertFalse(os.path.exists(ts.USERS))
+        self.assertEqual(ts.invite_check("AAAA-BBBB-CCCC-DDDD"), {"state": "unknown"})
+        self.assertEqual(ts.invite_check(code), {"state": "ok", "uses_left": 1})
+        st, d = ts.auth_signup({"username": "mom", "password": "a long secret", "invite": ts._invite_show(code).lower()}, "1.2.3.9")
+        self.assertEqual(st, 200, d)
+        self.assertEqual(ts.settings_owner(), "mom")
+        # everybody after that signs up as before
+        self.assertEqual(ts.first_code(ts._users_strict()), "")
+        self.assertEqual(ts.invite_check(""), {"state": "off"})
+        self.assertEqual(ts.auth_signup(me, "1.2.3.10")[0], 200)
+        self.assertEqual(ts.settings_owner(), "mom")
 
     def test_the_environment_wins_and_is_fixed(self):
         ts._cfg_save({"HT_MAX_HEIGHT": "720"})

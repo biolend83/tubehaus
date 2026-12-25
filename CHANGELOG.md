@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- **Servers with accounts:** videos and captions could be played without an account through addresses under `/api/p/auth/`; only the sign-in API answers there now (GHSA-4hpm-prrr-pwhw)
+- **New servers with accounts set in the environment:** the first account, which runs the server, needs the code in the server's log (GHSA-x6r3-3pjj-fj83)
+
 ## v3.1.0 — 2026-12-25
 
 ### Added

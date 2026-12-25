@@ -23,7 +23,7 @@ Always on: when many people open the same video (or the same channel feeds) at o
 **The ready-made public setup.** `deploy/docker-compose.public.yml` puts all of this together:
 
 - **Anubis** in front: every visitor's browser solves a short proof-of-work check before anything else loads, which keeps scrapers and bulk bots out
-- **Sign-up required** (`HT_ACCOUNTS=1`): a user name and a password, no e-mail or other personal details. Passwords are stored as PBKDF2 hashes (600,000 rounds); sessions are signed HttpOnly cookies; sign-ups and log-ins are rate-limited per network
+- **Sign-up required** (`HT_ACCOUNTS=1`): a user name and a password, no e-mail or other personal details. Passwords are stored as PBKDF2 hashes (600,000 rounds); sessions are signed HttpOnly cookies; sign-ups and log-ins are rate-limited per network. The first account runs the server: signing it up takes the code in the server's log (`docker compose logs tubehaus`), typed as the invite
 - Load limits, memory/CPU caps, no access log
 
 ```sh

@@ -83,7 +83,8 @@ itself; ports 80 and 443 must be open.
   (the hash comes from `docker compose run --rm caddy caddy hash-password`; write every `$` as `$$`).
 - **A sign-in for each person:** `TUBEHAUS_AUTH=accounts`. Everyone signs up with a name and a
   password on TubeHaus' own sign-in page and gets their own subscriptions, history and playlists;
-  the first account keeps the library that was there before. Once everyone has an account, set
+  the first account runs the server and keeps the library that was there before, so it needs a code: it is in
+  the server's log (`docker compose logs tubehaus`), typed as the invite. Once everyone has an account, set
   `TUBEHAUS_MAX_ACCOUNTS` to that number so nobody else can sign up, or turn on *Sign-ups by invite
   only* (`TUBEHAUS_INVITE_ONLY=1`) and send each person an invite link or QR code from Settings →
   Server settings. Passwords can be changed in Settings.
