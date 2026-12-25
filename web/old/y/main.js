@@ -350,13 +350,14 @@ $("#incog").onclick = () => {
   toast($t("시크릿 모드를 껐어요"));
 };
 $("#acct").onclick = (e) => {
-  const sign = GUEST ? mi("login", "account", $t("로그인")) + "<hr>" : "";
+  const sign = GUEST ? mi("login", "account", $t("로그인")) + mi("signup", "account", $t("계정 만들기")) + "<hr>" : "";
   const th = { system: $t("기기 테마 사용"), dark: $t("어두운 테마"), light: $t("밝은 테마"), spatial: $t("유리 테마"), "spatial-light": $t("밝은 유리 테마") };
   popup(
     e.currentTarget,
     `<div class="acct-h">${icon("account")}<div><b>${esc(siteName())}</b><span>${$t(GUEST ? "이 브라우저의 라이브러리" : "내 라이브러리")}</span></div></div><hr>` + sign + mi("you", "libr", $t("내 페이지")) + mi("history", "history", $t("시청 기록")) + mi("subs", "subs", $t("구독 관리")) + mi("incognito", "incognito", $t(incognito.on ? "시크릿 모드 끄기" : "시크릿 모드 켜기")) + "<hr>" + mi("theme", "dark", $t("디자인: ") + th[settings.theme]) + mi("lang", "globe", langLabel() + ": " + LANGS.find(([c]) => c === LANG)[1]) + mi("settings", "gear", $t("설정")) + mi("keys", "keyboard", $t("단축키")),
     (a) => {
       if (a === "login") toGate();
+      if (a === "signup") toGate(void 0, true);
       if (a === "you") navigate("/feed/you");
       if (a === "history") navigate("/feed/history");
       if (a === "incognito") {

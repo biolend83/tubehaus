@@ -208,8 +208,9 @@ class HttpError extends Error {
     this.status = status;
   }
 }
-function toGate(back = location.href) {
-  const login = window.TUBEHAUS_LOGIN_URL;
+function toGate(back = location.href, signup = false) {
+  let login = window.TUBEHAUS_LOGIN_URL;
+  if (signup && login) login = login.replace(/^\/login\?/, "/signup?");
   if (login && login.startsWith("/") && back.startsWith(location.origin)) back = back.slice(location.origin.length) || "/";
   const to = new URL(login ? login + encodeURIComponent(back) : back, location.origin);
   if (to.protocol === "https:" || to.protocol === "http:") location.href = to.href;
@@ -307,6 +308,7 @@ const modeReady = fetch("/api/p/health", { credentials: "same-origin" }).then((r
     });
   }
   return fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((m) => {
+    SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
     if (h.guests) {
       GUEST = !m.user;
       PUBLIC = PUBLIC || GUEST;
@@ -314,44 +316,27 @@ const modeReady = fetch("/api/p/health", { credentials: "same-origin" }).then((r
     if (h.library_on_server) {
       GUEST = !m.user;
       PUBLIC = GUEST;
-      if (m.user) return moveBrowserLibrary(m.user);
     }
-    SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
+    if (GUEST) L.markGuest();
+    else if (m.user && (h.guests || h.library_on_server)) return moveBrowserLibrary(m.user);
   }, () => {
   });
 }).then(() => {
   document.documentElement.classList.toggle("public", PUBLIC);
   return PUBLIC;
 }).catch(() => false);
-async function moveBrowserLibrary(user) {
-  const key = "tubehaus-lib-moved:" + user, l = L.libAll();
-  try {
-    if (localStorage.getItem(key)) return;
-  } catch (e) {
-    return;
-  }
-  const has = Object.keys(l.subs || {}).length || (l.hist || []).length || (l.wl || []).length || (l.likes || []).length || Object.keys(l.playlists || {}).length;
-  try {
-    if (has) {
-      const r = await fetch("/api/p/yt/export", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format: "tubehaus", lib: l })
-      });
-      if (!r.ok) return;
-      const text = await r.text();
-      const i = await fetch("/api/p/yt/import", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, name: "browser.json" })
-      });
-      if (!i.ok && i.status !== 400) return;
-    }
-    localStorage.setItem(key, "1");
-  } catch (e) {
-  }
+function moveBrowserLibrary(user) {
+  const post = (path, body) => fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const moving = L.moveToAccount(user, post).then((moved) => {
+    if (moved) setTimeout(() => toast($t("이 브라우저의 구독과 기록을 계정으로 옮겼어요")), 1200);
+  }, () => {
+  });
+  return Promise.race([moving, new Promise((ok) => setTimeout(ok, 2e4))]);
+}
+async function signOut(body = {}) {
+  const sent = PUBLIC ? false : await api("/api/p/yt/mstate", { method: "POST", quiet: true, body: { lists: L.musicLists() } }).then(() => true, () => false);
+  await api("/api/p/auth/logout", { method: "POST", quiet: true, body });
+  if (!PUBLIC) L.forgetAccount(sent);
 }
 let keptAt = 0, keptP = null;
 function kept(fresh) {
@@ -782,6 +767,7 @@ export {
   releaseUrl,
   safeHtml,
   settings,
+  signOut,
   siteName,
   thumb,
   toGate,

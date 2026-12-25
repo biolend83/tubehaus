@@ -62,7 +62,7 @@ TUBEHAUS_EGRESS_HARD_GB=8000               # past this, it streams nothing itsel
 
 Workers can also run on the main server's own box, for more WARP addresses there: name them in `TUBEHAUS_LOCAL_WORKERS` (e.g. `kr` for kr1 ... kr4) so they count as the main server for its monthly traffic, set `TUBEHAUS_WORKER_MAX_HEIGHT` on them for its quality limit, and route its region to them (`as=kr*,self`).
 
-**Accounts and guests on a server that isn't a public instance** need none of this: turn on accounts and *Let people look around without an account* in Settings > Server settings (or `HT_ACCOUNTS=1` and `HT_GUESTS=1`). Guests' subscriptions and history stay in their browser, and the account menu has a Sign in button.
+**Accounts and guests on a server that isn't a public instance** need none of this: turn on accounts and *Let people look around without an account* in Settings > Server settings (or `HT_ACCOUNTS=1` and `HT_GUESTS=1`). Guests' subscriptions and history stay in their browser, and the account menu has Sign in and Create account buttons. When a guest signs up or in, what that browser kept (subscriptions, groups, history with where each video was left, playlists, likes, Watch later, the music lists) moves into the account.
 
 On a public instance, to keep the sign-up page but let people in without an account too, change the sign-up wall in your Caddyfile so a browser with the `th_guest` cookie passes, and answer `/y/guest-mode`: the sign-up page then shows a "Continue without an account" button that sets the cookie (their library stays in their browser). They can sign in later from the account menu; that button needs server and web app 3.1 or newer.
 
