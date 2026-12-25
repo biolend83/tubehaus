@@ -1,0 +1,6 @@
+- Save only a part of a video, and cast to speakers
+- Videos marked "Not interested" are hidden on every device
+- The music queue is kept across restarts; skip silence
+- Smart downloads your way, a picture for each person, voice-over
+- Less battery while a video or song plays, and a quicker start
+- Many fixes

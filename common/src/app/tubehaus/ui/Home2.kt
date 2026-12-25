@@ -386,13 +386,26 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     }
 }
 
+/** the Shorts of Home's row; when none came (no connection at the start), asked again a few times */
+@Composable
+internal fun rememberShortsRow(app: AppState): List<Video> {
+    val list = remember { mutableStateListOf<Video>() }
+    LaunchedEffect(Unit) {
+        for (wait in longArrayOf(0, 35_000, 60_000, 120_000)) {
+            if (list.isNotEmpty()) break
+            kotlinx.coroutines.delay(wait)
+            try { list.addAll(app.rec.shorts(12)) } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e } catch (_: Exception) {}
+        }
+    }
+    return list
+}
+
 /** a row of Shorts, standing up; one opens in the player */
 @Composable
 private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val s = app.store.settings.value
     if (s.hideShorts || s.calm || s.kids) return
-    val list = remember { mutableStateListOf<Video>() }
-    LaunchedEffect(Unit) { if (list.isEmpty()) runCatching { app.rec.shorts(12) }.getOrNull()?.let { list.addAll(it) } }
+    val list = rememberShortsRow(app)
     if (list.isEmpty()) return
     val phone = LocalCompact.current
     // the Shorts row as YouTube's: its red mark, then tall cards two and a bit across

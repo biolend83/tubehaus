@@ -22,6 +22,7 @@ import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import app.tubehaus.data.KeptQueue
 import app.tubehaus.data.Meta
 import app.tubehaus.data.PlaylistData
 import app.tubehaus.data.SongMeta
@@ -68,6 +69,8 @@ internal data class VoiceRequest(
 internal sealed interface ResumptionTarget {
     data class Songs(val list: List<Song>) : ResumptionTarget
     data class Videos(val list: List<Video>) : ResumptionTarget
+    /** the music queue as it was left (#491): its song playing then, and where in it */
+    data class Kept(val song: Song, val posMs: Long) : ResumptionTarget
     data object Empty : ResumptionTarget
 }
 
@@ -93,6 +96,8 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         const val MUSIC_MIX = "m:mix:"
         const val MUSIC_RADIO = "m:radio"
         const val MUSIC_SHUFFLE = "m:shuffle"
+        /** the kept music queue (#491), played whole from where it was left */
+        const val MUSIC_KEPT = "m:kept"
         const val SHUFFLE_ALL = "all"
         const val HOME = "home"
         const val SUBS = "subs"
@@ -121,10 +126,12 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         val SHUFFLE: SessionCommand by lazy { SessionCommand("app.tubehaus.SHUFFLE", Bundle.EMPTY) }
         val REPEAT: SessionCommand by lazy { SessionCommand("app.tubehaus.REPEAT", Bundle.EMPTY) }
 
-        internal fun selectResumption(lastWasMusic: Boolean, recentSongs: List<SongMeta>, hist: List<Meta>): ResumptionTarget {
+        internal fun selectResumption(lastWasMusic: Boolean, recentSongs: List<SongMeta>, hist: List<Meta>, kept: KeptQueue? = null): ResumptionTarget {
             val songs = recentSongs.take(MAX).map { it.song() }
             val videos = hist.take(MAX).map { it.video() }
+            val keptAt = kept?.let { k -> k.songs.getOrNull(k.at)?.let { ResumptionTarget.Kept(it.song(), k.pos * 1000) } }
             return when {
+                lastWasMusic && keptAt != null -> keptAt
                 lastWasMusic && songs.isNotEmpty() -> ResumptionTarget.Songs(songs)
                 videos.isNotEmpty() -> ResumptionTarget.Videos(videos)
                 songs.isNotEmpty() -> ResumptionTarget.Songs(songs)
@@ -553,11 +560,15 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         else res.videos.map { video(SEARCH, it) }
     }
 
-    /** Play in the car with nothing loaded: the last song or video you played */
+    /** Play in the car with nothing loaded: the music queue as it was left (#491), else the last song or video you played */
     override fun onPlaybackResumption(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val md = app.store.music.value
         val musicPool = md.recent.ifEmpty { md.liked }.ifEmpty { md.saved }
-        return when (val target = selectResumption(md.lastWasMusic, musicPool, app.store.lib.value.hist)) {
+        return when (val target = selectResumption(md.lastWasMusic, musicPool, app.store.lib.value.hist, md.queue)) {
+            is ResumptionTarget.Kept -> {
+                shownSongs[MUSIC_KEPT] = listOf(target.song)
+                Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(song(MUSIC_KEPT, target.song)), 0, target.posMs))
+            }
             is ResumptionTarget.Songs -> {
                 val parent = if (md.recent.isEmpty() && md.liked.isEmpty()) MUSIC_SAVED else MUSIC_RECENT
                 shownSongs[parent] = target.list
@@ -565,7 +576,10 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
             }
             is ResumptionTarget.Videos -> {
                 shown[HISTORY] = target.list
-                Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(video(HISTORY, target.list[0])), 0, C.TIME_UNSET))
+                // asked to carry on, as Home's Continue: where it stopped, with Settings → Resume off too (#589)
+                val first = target.list[0]
+                val at = app.store.position(first.id)?.times(1000) ?: C.TIME_UNSET
+                Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(video(HISTORY, first)), 0, at))
             }
             ResumptionTarget.Empty -> Futures.immediateFailedFuture(UnsupportedOperationException("nothing watched yet"))
         }
@@ -802,6 +816,15 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
             Player.REPEAT_MODE_ONE -> 2
             else -> 0
         }
+
+        /**
+         * A car's Play right as a song or video ends (many send one with the track change): the session takes Play on an
+         * ended player as "from the start", which played the same one again (#565). With something next, that goes on.
+         * Not while the app opens one ([opening]): the next one already, or the kept queue's song at its place (#491),
+         * which playback resumption opens on a player still empty, and so ended
+         */
+        internal fun endedWithNext(ended: Boolean, opening: Boolean, music: Boolean, repeat: Int, songAt: Int, songs: Int, hasNext: Boolean): Boolean =
+            ended && !opening && !(music && repeat == 2) && (if (music) songAt + 1 < songs || repeat == 1 else hasNext)
     }
 
     private val app get() = ctx.tube.state
@@ -856,6 +879,8 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
                 val pool = (md.liked + md.saved + md.recent).distinctBy { it.id }.map { it.song() }.take(CarLibrary.MAX)
                 if (pool.isNotEmpty()) app.playback.playSongs(pool, 0, radio = true, shuffled = true)
             }
+            // the whole kept queue, from where it was left (#491)
+            CarLibrary.MUSIC_KEPT -> app.playback.resumeQueue(autoplay = true)
             CarLibrary.MUSIC_RADIO -> {
                 app.scope.launch {
                     val list = runCatching { Music.mix(id) }.getOrDefault(emptyList()).take(CarLibrary.MAX)
@@ -883,12 +908,13 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
 
     override fun seekToNext() = app.playback.skipNext()
     override fun seekToNextMediaItem() = app.playback.skipNext()
-    // a car's Play right as a song or video ends (many send one with the track change): the session takes Play on an
-    // ended player as "from the start", which played the same one again (#565). With something next, that goes on
-    private fun endedWithNext() = wrappedPlayer.playbackState == Player.STATE_ENDED && !(app.playback.music && app.playback.repeat == 2) &&
-        (if (app.playback.music) app.playback.songAt + 1 < app.playback.songs.size || app.playback.repeat == 1 else app.playback.next != null)
-    override fun seekToDefaultPosition() { if (endedWithNext()) app.playback.skipNext() else super.seekToDefaultPosition() }
-    override fun play() { if (endedWithNext()) app.playback.skipNext() else super.play() }
+    private fun endedWithNext() = endedWithNext(wrappedPlayer.playbackState == Player.STATE_ENDED, app.playback.opening(),
+        app.playback.music, app.playback.repeat, app.playback.songAt, app.playback.songs.size, app.playback.next != null)
+    // while the app opens a song or video, it starts it where it is to start: the session's seek to the start of an
+    // ended player would play the one before again until then
+    override fun seekToDefaultPosition() { if (endedWithNext()) app.playback.skipNext() else if (!app.playback.opening()) super.seekToDefaultPosition() }
+    // a song waiting unloaded (#491: brought back, or it couldn't load) loads from its place, as the app's own Play does
+    override fun play() { if (app.playback.playUnloaded()) return; if (endedWithNext()) app.playback.skipNext() else super.play() }
     override fun hasNextMediaItem(): Boolean = app.playback.next != null || app.playback.byChapters
     // music: Previous goes to the song before (or the start of this one); a video by chapters, to the chapter before
     override fun seekToPrevious() { if (app.playback.music || app.playback.byChapters) app.playback.previous() else super.seekToPrevious() }

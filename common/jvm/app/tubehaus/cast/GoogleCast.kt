@@ -77,20 +77,26 @@ class GoogleCast(
         }
     }
 
-    override suspend fun connect(d: CastDevice): CastLink = withContext(Dispatchers.IO) {
+    override suspend fun connect(d: CastDevice): CastLink {
         val p = CastPlayer(d, scope)
-        try { p.open() } catch (e: Exception) { p.disconnect(); throw e }
-        p
+        // A close can also cancel the return dispatch after open() succeeded.
+        try {
+            withContext(Dispatchers.IO) { p.open() }
+            return p
+        } catch (e: Exception) {
+            p.disconnect()
+            throw e
+        }
     }
 
     override fun casting(d: CastDevice?) {
-        if (d == null) CastServer.forget()
         runCatching { awake(d) }
     }
 }
 
 /** What plays on one Cast device: the app's player controls drive it like the one on this device. */
 internal class CastPlayer(override val device: CastDevice, private val scope: CoroutineScope) : CastLink {
+    private val server = CastServer()
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
     override val lost = MutableStateFlow<String?>(null)
@@ -235,8 +241,9 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         val saved = (s.video + s.audio).any { it.url.startsWith("file:") }
         if (!saved || s.live) return s
         val cap = if (height > 0) Int.MAX_VALUE else minOf(opts.maxHeight, 1080)
-        val picture = castable(s.video).any { it.height <= cap }
-        val sound = s.audio.any { it.indexRange != null && it.codecFamily == "aac" }
+        // a speaker, or a song kept as its sound alone: only the sound has to be one it plays
+        val picture = device.audioOnly || s.video.isEmpty() || castable(s.video).any { it.height <= cap }
+        val sound = s.audio.any { it.codecFamily == "aac" }
         if (picture && sound) return s
         val online = YouTube.stream(s.id)
         if (stream?.id != s.id) return online
@@ -258,9 +265,9 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         loadJob = scope.launch(Dispatchers.IO) {
             try {
                 val s = forTv(s0)
-                val base = CastServer.base(device.host)
+                val base = server.base(device.host)
                 val info = mediaInfo(s, base)
-                val showCaption = caption != null && sentCaption != null
+                val showCaption = caption != null && sentCaption != null && !(device.audioOnly || s.video.isEmpty())
                 val r = ch!!.request(NS_MEDIA, t, json {
                     put("type", "LOAD")
                     session?.let { put("sessionId", it) }
@@ -287,38 +294,52 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     }
 
     private fun mediaInfo(s: Stream, base: String): JsonObject = buildJsonObject {
-        if (s.live || s.video.isEmpty()) {
-            put("contentId", CastServer.proxy(base, s.hls ?: throw IOException("no stream")))
+        // a speaker, or a song kept as its sound alone (#645): the AAC sound as one file, which every Cast device plays.
+        // A speaker was sent the video's DASH and stayed silent; a saved song went as a live stream it didn't have
+        val soundOnly = !s.live && (device.audioOnly || s.video.isEmpty())
+        val aacAll = s.audio.filter { it.codecFamily == "aac" && !it.drc }.ifEmpty { s.audio.filter { it.codecFamily == "aac" } }
+        if (soundOnly && aacAll.isNotEmpty()) {
+            val lang = audioLang
+            val a = (if (lang != null) aacAll.filter { it.audioLang == lang } else emptyList())
+                .ifEmpty { aacAll.filter { it.audioDefault } }.ifEmpty { aacAll }.maxBy { it.bitrate }
+            put("contentId", server.proxy(base, a.url))
+            put("contentType", "audio/mp4")
+            put("streamType", "BUFFERED")
+            put("duration", s.lengthSec.toDouble())
+        } else if (s.live || s.video.isEmpty()) {
+            put("contentId", server.proxy(base, s.hls ?: throw IOException("no stream")))
             put("contentType", "application/x-mpegURL")
             put("streamType", "LIVE")
         } else {
-            val video = castable(s.video).map { it.copy(url = CastServer.proxy(base, it.url)) }
+            val video = castable(s.video).map { it.copy(url = server.proxy(base, it.url)) }
                 .filter { height <= 0 || it.height == height }
             val aac = s.audio.filter { it.indexRange != null && it.codecFamily == "aac" && !it.drc }.ifEmpty { s.audio.filter { it.indexRange != null && it.codecFamily == "aac" } }
             val lang = audioLang
             val audio = (if (lang != null) aac.filter { it.audioLang == lang } else emptyList())
                 .ifEmpty { aac.filter { it.audioDefault } }.ifEmpty { aac }
-                .map { it.copy(url = CastServer.proxy(base, it.url)) }
+                .map { it.copy(url = server.proxy(base, it.url)) }
             val cap = if (height > 0) Int.MAX_VALUE else minOf(opts.maxHeight, 1080)
             val mpd = Dash.manifest(s.copy(video = video, audio = audio), listOf("h264", "vp9"), cap)
-            put("contentId", CastServer.text(base, mpd, "application/dash+xml", "mpd"))
+            put("contentId", server.text(base, mpd, "application/dash+xml", "mpd"))
             put("contentType", "application/dash+xml")
             put("streamType", "BUFFERED")
             put("duration", s.lengthSec.toDouble())
         }
         putJsonObject("metadata") {
-            put("metadataType", 0)
+            // a speaker's own screen and app show a song with its artist
+            put("metadataType", if (soundOnly) 3 else 0)
             put("title", opts.title.ifEmpty { s.title })
             put("subtitle", opts.artist.ifEmpty { s.author })
+            if (soundOnly) put("artist", opts.artist.ifEmpty { s.author })
             if (opts.artwork.isNotEmpty()) putJsonArray("images") { addJsonObject { put("url", opts.artwork) } }
         }
-        sentCaption?.let { c ->
+        if (!soundOnly) sentCaption?.let { c ->
             putJsonArray("tracks") {
                 addJsonObject {
                     put("trackId", 1)
                     put("type", "TEXT")
                     put("subtype", "SUBTITLES")
-                    put("trackContentId", CastServer.proxy(base, YouTube.captionUrl(c, sentTranslate)))
+                    put("trackContentId", server.proxy(base, YouTube.captionUrl(c, sentTranslate)))
                     put("trackContentType", "text/vtt")
                     put("language", sentTranslate ?: c.lang)
                     put("name", c.name)
@@ -418,6 +439,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         left = true
         poll?.cancel()
         loadJob?.cancel()
+        server.close()
         val c = ch ?: return
         // the TV leaves the video and goes back to its own screen
         session?.let { sid -> c.send(NS_RECEIVER, "receiver-0", json { put("type", "STOP"); put("sessionId", sid) }) }

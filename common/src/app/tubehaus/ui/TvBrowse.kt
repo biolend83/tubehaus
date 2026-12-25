@@ -157,7 +157,7 @@ private val CARD = 214.dp
 @Composable
 internal fun TvShelf(
     title: String, items: List<Video>, app: AppState, modifier: Modifier = Modifier,
-    first: FocusRequester? = null, onFocus: (Video) -> Unit = {}, more: (() -> Unit)? = null,
+    first: FocusRequester? = null, onFocus: (Video) -> Unit = {}, more: (() -> Unit)? = null, open: ((Video) -> Unit)? = null,
 ) {
     val items = items.distinctBy { it.id }
     if (items.isEmpty()) return
@@ -173,7 +173,7 @@ internal fun TvShelf(
                 items(items, key = { it.id }) { v ->
                     TvCard(
                         v, app, Modifier.width(CARD).let { if (first != null && v.id == items[0].id) it.focusRequester(first) else it },
-                        queue = emptyList(), onFocus = { onFocus(v) },
+                        queue = emptyList(), onFocus = { onFocus(v) }, onClick = open?.let { o -> { o(v) } },
                     )
                 }
                 if (more != null) item { TvMoreTile(tr("See all"), CARD, more) }
@@ -197,7 +197,7 @@ fun TvRecommended(app: AppState) {
         loading = true; error = null
         try {
             val skip = items.map { it.id }.toSet()
-            val got = if (app.discover) app.rec.discover(48, skip) else app.rec.home(48, skip)
+            val got = if (app.discover) app.rec.discover(48, skip) else app.homeFeed(48, skip)
             items.addAll(got.filter { g -> !(noShorts && g.short) && g.id !in skip })
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
@@ -246,7 +246,7 @@ fun TvHome(app: AppState) {
                 val topics = listOf("Music", "Live", "Gaming").map { k ->
                     async { k to runCatching { YouTube.channel(TOPICS[k]!!, null as String?).items.items.filterIsInstance<Video>() }.getOrDefault(emptyList()) }
                 }
-                val got = if (app.discover) app.rec.discover(48) else app.rec.home(48)
+                val got = if (app.discover) app.rec.discover(48) else app.homeFeed(48)
                 if (app.store.people.value.current != person) throw kotlinx.coroutines.CancellationException("another person")
                 TvHomeCache.rec.clear(); TvHomeCache.rec.addAll(got.filter { !(noShorts && it.short) })
                 if (!app.discover) app.saveHomeSnap(got)
@@ -300,7 +300,7 @@ fun TvHome(app: AppState) {
         val person = app.store.people.value.current
         try {
             val have = TvHomeCache.rec.map { it.id }.toHashSet()
-            val got = if (app.discover) app.rec.discover(24, have) else app.rec.home(24, have)
+            val got = if (app.discover) app.rec.discover(24, have) else app.homeFeed(24, have)
             if (app.store.people.value.current == person) TvHomeCache.rec.addAll(got.filter { it.id !in have && !(noShorts && it.short) })
         } catch (_: Exception) {
         } finally { more = false }
@@ -358,7 +358,8 @@ fun TvHome(app: AppState) {
                 ) {
                     items(shelves.size, key = { shelves[it].first + it }) { i ->
                         val (t, l, more) = shelves[i]
-                        TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more)
+                        TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more,
+                            open = if (l === cont) ({ v: Video -> continueVideo(app, v) }) else null)
                     }
                     if (loading || more) item { Busy() }
                 }
@@ -421,13 +422,24 @@ fun TvSubs(app: AppState) {
     }
     // the channels that posted last first, as YouTube's row
     val last = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
-    val chans = remember(lib.subs, last) { lib.subs.entries.sortedByDescending { last[it.key] ?: it.value.at }.toList() }
-    val feed = items.filter { (!it.short || !app.noShorts) && it.channelId in lib.subs }
+    // the groups made on another device, as the phone's tabs (#696)
+    val set by app.store.settings.state.collectAsState()
+    val picked = remember(lib.subs, lib.groups, set.subsGroup, set.subsHideAll) { pickedSubs(lib, set) }
+    val chans = remember(lib.subs, last, picked) { lib.subs.entries.filter { it.key in picked.channels }.sortedByDescending { last[it.key] ?: it.value.at } }
+    val feed = items.filter { (!it.short || !app.noShorts) && it.channelId in picked.channels }
     ItemGrid(
         feed, app, loading = loading,
         header = {
             Column {
                 Text(tr("Subscriptions"), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
+                if (lib.groups.isNotEmpty()) TvPinned {
+                    fun pick(name: String) = app.store.settings.update { it.copy(subsGroup = name) }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                        if (!picked.hideAll) item { TvWordPill(tr("All"), strong = picked.group == null) { pick("") } }
+                        items(lib.groups, key = { "g" + it.name }) { g -> TvWordPill(g.name, strong = picked.group == g.name) { pick(g.name) } }
+                        item { TvWordPill(tr("Ungrouped"), strong = picked.group == UNGROUPED) { pick(UNGROUPED) } }
+                    }
+                }
                 TvPinned {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 10.dp, horizontal = 4.dp)) {
                         items(chans, key = { it.key }) { (cid, s) -> TvChannelBubble(s.name, s.thumb) { app.go(Screen.Channel(cid, s.name)) } }

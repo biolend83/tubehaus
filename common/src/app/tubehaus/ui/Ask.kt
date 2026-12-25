@@ -83,7 +83,7 @@ object Ask {
         vids.map { v ->
             async {
                 runCatching {
-                    val s = Streams.get(app.scope, v.id)
+                    val s = Streams.get(app.streamScope, v.id)
                     val (cap, to) = app.playback.captionChoice(s) ?: return@runCatching emptyList()
                     val url = YouTube.captionUrl(cap, to)
                     val lines = transcripts[url] ?: Vtt.lines(Net.get(url)).also { transcripts[url] = it }

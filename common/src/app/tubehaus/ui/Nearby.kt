@@ -39,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -110,8 +111,8 @@ class NearbyHub(private val app: AppState) {
     }
 
     fun sync(on: Boolean) {
+        if (on == running || (on && !app.scope.isActive)) return
         val n = net ?: return
-        if (on == running) return
         running = on
         if (!on) { job?.cancel(); n.stop(); return }
         n.start(myId(), myName(), kind()) { fromId, fromName, msg -> app.scope.launch { received(fromId, fromName, msg) } }
@@ -209,7 +210,13 @@ class NearbyHub(private val app: AppState) {
                 val d = devices.value.firstOrNull { it.id == from } ?: return
                 val port = m["port"]?.toIntOrNull() ?: return
                 val token = m["token"] ?: return
-                app.scope.launch { syncWith(d, quiet) { mine -> net?.knock(d.host, port, token, mine) } }
+                val owner = app.first
+                val person = owner.store.people.value.current
+                owner.scope.launch {
+                    if (owner.store.people.value.current == person) {
+                        owner.near.syncWith(d, quiet) { mine -> owner.platform.nearby?.knock(d.host, port, token, mine) }
+                    }
+                }
             }
             "open" -> {
                 val id = m["v"] ?: return
@@ -246,6 +253,8 @@ class NearbyHub(private val app: AppState) {
      * goes straight from one device to the other over the Wi-Fi, no server; [d] asks before it lets this one in.
      */
     fun syncLibrary(d: NearDevice, quiet: Boolean = false) {
+        // The exchange, unlike discovery, belongs to the device's library.
+        if (app.extra) return app.first.near.syncLibrary(d, quiet)
         val n = net ?: return
         if (syncing) return
         val token = (1..24).map { "0123456789abcdefghijklmnopqrstuvwxyz"[Random.nextInt(36)] }.joinToString("")

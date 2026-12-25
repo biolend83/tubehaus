@@ -265,7 +265,12 @@ data class ChannelPage(
     val shelves: Page<Shelf> = Page(emptyList()),
     /** the Posts tab */
     val posts: Page<Post> = Page(emptyList()),
+    /** Latest, Popular, Oldest over a tab's videos, in the app's language: each one's list from [YouTube.browseMore] (#584) */
+    val sorts: List<ChannelSort> = emptyList(),
 )
+
+/** One of the orders YouTube offers over a channel's videos ("Latest", "Popular", "Oldest") */
+data class ChannelSort(val title: String, val token: String, val selected: Boolean)
 
 /** One tab of a channel: its name as YouTube shows it, what to ask for it, and what it is ("videos", "posts"...). */
 data class ChannelTab(val title: String, val params: String, val kind: String)

@@ -46,9 +46,12 @@ class LocalProxyTest {
     /** reads as mpv does, without asking again by itself */
     private val mpv = OkHttpClient.Builder().retryOnConnectionFailure(false).readTimeout(20, TimeUnit.SECONDS).build()
 
+
     @After fun stop() {
         server.stop(0)
         LocalProxy.patienceMs = 300_000L
+        LocalProxy.isCut = { url, from -> app.tubehaus.engine.YouTube.streamCut(url, from) }
+        LocalProxy.methodPicked = { app.tubehaus.engine.YouTube.force != "" }
         renewers.forEach { LocalProxy.removeRenewer(it) }
     }
 
@@ -280,8 +283,56 @@ class LocalProxyTest {
         renews(old) { new }
         val s = LocalProxy.wrap(old)
         assertTrue(fails(s))
+        assertTrue("unusable renewal must reach the player", LocalProxy.refused(s))
         assertTrue("nor when mpv asks again", fails(s, from = 100_000))
         assertArrayEquals(remade, read(LocalProxy.wrap(old)))
+    }
+
+    @Test fun failedRenewalAtARequiredOffsetDiffersFromAPastEndProbe() {
+        refusedPartWay { x -> x.sendResponseHeaders(416, -1) }
+        val old = address("/old")
+        renews(old) { address("/new") }
+        val required = LocalProxy.wrap(old)
+        try {
+            assertTrue(fails(required))
+            assertTrue("the 403 at byte 100000 still matters", LocalProxy.refused(required))
+        } finally { LocalProxy.release(required) }
+
+        val probe = LocalProxy.wrap(address("/probe"))
+        try {
+            answer = { ranged(it) }
+            assertArrayEquals(file, read(probe))
+            answer = { it.sendResponseHeaders(416, -1) }
+            assertTrue(fails(probe, file.size))
+            assertFalse("a probe at the end is normal", LocalProxy.refused(probe))
+        } finally { LocalProxy.release(probe) }
+    }
+
+    @Test fun aBufferedSeekKeepsTheCurrentGetAccountableUntilItIsReplaced() {
+        val started = CompletableFuture<Unit>()
+        val release = CompletableFuture<Unit>()
+        answer = { x ->
+            started.complete(Unit)
+            release.get(4, TimeUnit.SECONDS)
+            x.sendResponseHeaders(410, -1)
+        }
+        val address = LocalProxy.wrap(address())
+        try {
+            val pending = reading(address, 100)
+            started.get(4, TimeUnit.SECONDS)
+            LocalProxy.seek(address)
+            release.complete(Unit)
+            assertTrue(pending.get(4, TimeUnit.SECONDS))
+            assertTrue(LocalProxy.refused(address))
+            answer = { ranged(it) }
+            assertArrayEquals(tail(200), read(address, 200))
+            assertTrue("unrelated range did not supply byte 100", LocalProxy.refused(address))
+            assertArrayEquals(tail(100), read(address, 100))
+            assertFalse(LocalProxy.refused(address))
+        } finally {
+            release.complete(Unit)
+            LocalProxy.release(address)
+        }
     }
 
     @Test
@@ -306,5 +357,66 @@ class LocalProxyTest {
         assertTrue(System.currentTimeMillis() - t < 1_500)
         assertFalse(slow.isDone)
         assertFalse("and gets there itself", slow.get(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun aStreamCutOffIsNotRenewedAndItsPlayerIsTold() {
+        // YouTube's cut-off of a token-free stream (#651), with no method picked: the next ask is SABR, which has no
+        // fresh address for the same file. The player is told, and asks for the video anew
+        refusedPartWay()
+        LocalProxy.isCut = { _, from -> from > 0 }
+        LocalProxy.methodPicked = { false }
+        val old = address("/old")
+        val calls = renews(old) { address("/new") }
+        val sibling = LocalProxy.wrap(old)
+        val opened = LocalProxy.wrap(old)
+        assertTrue(fails(opened))
+        assertEquals(0, calls.get())
+        assertEquals(0, hits("/new"))
+        assertFalse(LocalProxy.refused(sibling))
+        assertEquals(null, LocalProxy.cutAddress(sibling))
+        assertEquals(old, LocalProxy.cutAddress(opened))
+    }
+
+    @Test
+    fun withAMethodPickedAFreshAddressIsTriedAndRefusedInTurnTellsThePlayer() {
+        // the picked client's fresh address is cut off too: no playing on at a dead one, the player says why
+        answer = { x -> if (x.requestURI.path == "/old" && hits("/old") == 1) ranged(x, cut = 100_000) else x.sendResponseHeaders(403, -1) }
+        LocalProxy.isCut = { _, from -> from > 0 }
+        LocalProxy.methodPicked = { true }
+        val old = address("/old")
+        val calls = renews(old) { address("/new") }
+        val opened = LocalProxy.wrap(old)
+        assertTrue(fails(opened))
+        assertEquals(1, calls.get())
+        assertEquals(1, hits("/new"))
+        assertEquals(old, LocalProxy.cutAddress(opened))
+    }
+
+    @Test
+    fun withAMethodPickedANewPublicAddressStillPlaysOnAtAFreshOne() {
+        // refused part-way as a cut-off is, after the network's address changed: the fresh address plays
+        refusedPartWay()
+        LocalProxy.isCut = { _, from -> from > 0 }
+        LocalProxy.methodPicked = { true }
+        val old = address("/old"); val new = address("/new")
+        renews(old) { new }
+        val opened = LocalProxy.wrap(old)
+        assertArrayEquals(file, read(opened))
+        assertEquals(null, LocalProxy.cutAddress(opened))
+    }
+
+    @Test
+    fun aRefusalAtTheStartIsNoCutOffAndIsRenewed() {
+        // an address whose time is up (refused at byte 0): a fresh one for the same file, nobody told of a cut
+        answer = { x -> if (x.requestURI.path == "/old") x.sendResponseHeaders(403, -1) else ranged(x) }
+        LocalProxy.isCut = { _, from -> from > 0 }
+        LocalProxy.methodPicked = { false }
+        val old = address("/old"); val new = address("/new")
+        val calls = renews(old) { new }
+        val opened = LocalProxy.wrap(old)
+        assertArrayEquals(file, read(opened))
+        assertEquals(1, calls.get())
+        assertEquals(null, LocalProxy.cutAddress(opened))
     }
 }

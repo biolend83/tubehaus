@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -72,6 +73,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -134,6 +137,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** the Volume boost button: decibels added to the sound's gain (SoundProcessor clips what goes over) */
     @Volatile private var boostDb = 0f
     private fun boosted(fx: app.tubehaus.ui.SoundFx) = if (boostDb == 0f) fx else fx.copy(gainDb = fx.gainDb + boostDb)
+
+    // Skip silence (#491): ExoPlayer's own, in the audio sink after SoundProcessor (setAudioProcessors keeps it)
+    override val canSkipSilence get() = true
+    override fun setSkipSilence(on: Boolean) { exo.skipSilenceEnabled = on }
 
     // the extra buttons on the video (PlayerExtras.kt): Screenshot (Android 10+, saved with MediaStore) and Volume boost
     override val canScreenshot get() = !tv && Build.VERSION.SDK_INT >= 29
@@ -479,6 +486,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 if (keepHeight > 0) it.setMinVideoSize(0, keepHeight).setMaxVideoSize(Int.MAX_VALUE, keepHeight).clearViewportSizeConstraints()
                 else it.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, o.maxHeight).viewport(o.maxHeight)
             }
+            // Auto starts on the best this screen can show, not low and climbing with the connection (#644, #646)
+            .setForceHighestSupportedBitrate(true)
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
@@ -665,11 +674,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun setHeight(h: Int) {
         if (sabr != null) { if (h != sabrHeight) { sabrHeight = h; sabrReload() }; return }
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
+        p.setForceHighestSupportedBitrate(true)
         if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).viewport(opts.maxHeight)
         else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).clearViewportSizeConstraints()
         exo.trackSelectionParameters = p.build()
         sync()
     }
+
+    override fun setDuck(on: Boolean) { val v = if (on) 0.25f else 1f; if (exo.volume != v) exo.volume = v }
 
     override fun setCaptions(c: Caption?, translateTo: String?) {
         val s = stream ?: return
@@ -833,7 +845,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     @Composable
     override fun View(modifier: Modifier) {
-        val s by state.collectAsState()
+        val on by remember { state.map { it.playing }.distinctUntilChanged() }.collectAsState(state.value.playing)
         AndroidView(
             factory = { c ->
                 // Android 14+: a SurfaceView, which follows the page's moves and scale there (and is
@@ -866,7 +878,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
                 v.useController = false
                 claim()
-                v.keepScreenOn = s.playing
+                v.keepScreenOn = on
                 if (forcedAspect > 0f) shape(v)
             },
             onRelease = { v ->

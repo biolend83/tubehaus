@@ -43,10 +43,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** A TV or speaker on the local network that videos can be sent to (Google Cast). */
-data class CastDevice(val id: String, val name: String, val model: String, val host: String, val port: Int)
+/** [audioOnly]: a speaker (Nest Audio, Google Home, a speaker group), which plays the sound alone (#645) */
+data class CastDevice(val id: String, val name: String, val model: String, val host: String, val port: Int, val audioOnly: Boolean = false)
 
 /** An open connection to a [CastDevice], driven like the player on this device. */
 interface CastLink : VideoPlayer {
@@ -87,7 +89,11 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     var speedSets = 0L
         private set
     override fun load(s: Stream, o: PlayOptions) { speedSets++; p.load(s, o) }
-    override fun play() = p.play()
+    override fun preload(s: Stream, o: PlayOptions, seconds: Int) = p.preload(s, o, seconds)
+    /** Play with nothing of the song in the player (#491: brought back unloaded, or it couldn't load): true when it was
+     *  taken care of (loaded now), so every Play (the buttons, keys, the tray) loads it */
+    var playUnloaded: (() -> Boolean)? = null
+    override fun play() { if (playUnloaded?.invoke() != true) p.play() }
     override fun pause() = p.pause()
     override fun seekTo(ms: Long) = p.seekTo(ms)
     override fun setSpeed(x: Float) { speedSets++; p.setSpeed(x) }
@@ -96,6 +102,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)
     override fun setAudioTrack(lang: String) = p.setAudioTrack(lang)
     override fun setLoop(on: Boolean) = p.setLoop(on)
+    override fun setDuck(on: Boolean) = local.setDuck(on)
     override fun setTitle(title: String) = p.setTitle(title)
     override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setStretch(on: Boolean) = local.setStretch(on)
@@ -103,6 +110,8 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     // the sound's pitch is this device's own (a TV being cast to keeps its own)
     override val canPitch get() = local.canPitch
     override fun setPitch(semitones: Float) = local.setPitch(semitones)
+    override val canSkipSilence get() = local.canSkipSilence
+    override fun setSkipSilence(on: Boolean) = local.setSkipSilence(on)
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
     override fun setQuic(on: Boolean) = local.setQuic(on)
     override val memoryLimit get() = local.memoryLimit
@@ -113,6 +122,8 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setAudioDevice(name: String) = local.setAudioDevice(name)
     override val canLightPicture: Boolean get() = local.canLightPicture
     override fun setLightPicture(on: Boolean) = local.setLightPicture(on)
+    // the player playing now: a TV being cast to has none
+    override fun nerdStats() = p.nerdStats()
     override suspend fun frame() = p.frame()
     override fun stop() = p.stop()
     override val hasVolume: Boolean get() = p.hasVolume
@@ -173,6 +184,10 @@ class Casting(private val app: AppState) {
                 app.toast(tr("Couldn't connect to {d}").replace("{d}", d.name))
                 return@launch
             }
+            if (!isActive) {
+                l.disconnect()
+                return@launch
+            }
             connecting = null
             val pos = app.player.state.value.positionMs
             link?.let { leave(it, resume = false) }
@@ -194,6 +209,13 @@ class Casting(private val app: AppState) {
 
     /** back to this device, paused where the TV was */
     fun stop() { link?.let { leave(it, resume = true) } }
+
+    /** The window is leaving too. Do not start local playback again. */
+    internal fun close() {
+        job?.cancel()
+        connecting = null
+        link?.let { leave(it, resume = false) }
+    }
 
     private fun leave(l: CastLink, resume: Boolean) {
         if (link !== l) return
