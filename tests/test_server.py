@@ -1412,6 +1412,19 @@ class ShortsRecommender(unittest.TestCase):
         self.assertTrue(all(v["authorId"] != self.DOG for v in out))       # swiped away + disliked
         self.assertLessEqual(sum(v["authorId"] == self.CAT for v in out), 2)  # at most 2 per channel
 
+    def test_id_only_reel_cannot_bypass_another_pools_filters(self):
+        # #576: the same Short can arrive with channel/tags in search and without either in a reel.
+        import random
+        d = {"seen": {}, "ch": {self.DOG: -3}, "kw": {"geology": -2}}
+        reel = {"id": "aaaaaaaaaaa", "src": "reel"}
+        other = {"id": "bbbbbbbbbbb", "src": "reel"}
+        for info in ({"authorId": self.CAT}, {"authorId": self.DOG}, {"title": "#geology"}):
+            known = dict(reel, src="pop", **info)
+            for pair in ([known, reel], [reel, known]):
+                with self.subTest(info=info, first=pair[0]["src"]):
+                    out = ts.shorts_rank(d, pair + [other], 5, blocked=[self.CAT], rnd=random.Random(1))
+                    self.assertEqual([v["id"] for v in out], [other["id"]])
+
     def test_learned_filters_every_source_and_topics_vary(self):
         # #576: a swiped-away channel's popular Shorts don't come back in the "new" slots, YouTube's next Shorts are
         # half a batch at most, and one topic fills 3 places of a batch while there are others
