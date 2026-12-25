@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compose.runtime.MutableState<String>? = null, dismiss: () -> Unit) {
     val player = app.player
-    val st by player.state.collectAsState()
+    val st by player.state.calmState()
     val own = remember { mutableStateOf("") }
     var page by (pageState ?: own)
     when (page) {
@@ -156,6 +156,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
         "n" -> {
+            val now by player.state.collectAsState()
             val s = app.playback.stream
             // what plays now, as the player reports it; before, Auto showed the highest the video has (4K) whatever played (#167)
             val v = s?.video?.firstOrNull { st.videoItag > 0 && it.itag == st.videoItag }
@@ -168,7 +169,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
                 tr("Resolution") to (v?.let { "${it.width}x${it.height}@${it.fps}" + if (st.height == 0) " (" + autoLabel(app) + ")" else "" } ?: ""),
                 tr("Video codec") to (v?.let { "${it.codecs} (itag ${it.itag}, ${it.bitrate / 1000} kbps)" } ?: ""),
                 tr("Audio codec") to (a?.let { "${it.codecs} (itag ${it.itag}, ${it.bitrate / 1000} kbps, ${it.sampleRate} Hz)" } ?: ""),
-                tr("Buffer health") to "${(st.bufferedMs - st.positionMs).coerceAtLeast(0) / 100 / 10.0} s",
+                tr("Buffer health") to "${(now.bufferedMs - now.positionMs).coerceAtLeast(0) / 100 / 10.0} s",
                 tr("Speed") to "${st.speed}x",
                 s?.live?.takeIf { it }?.let { tr("LIVE") to (s.hls?.let { "HLS" } ?: "") },
             ).plus(player.nerdStats().map { (k, x) -> tr(k) to tr(x) }).filter { it.second.isNotEmpty() }

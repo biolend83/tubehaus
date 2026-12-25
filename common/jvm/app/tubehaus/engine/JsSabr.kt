@@ -252,6 +252,7 @@ class JsSabr(
 internal class JsBody(private val r: Response, scope: CoroutineScope) {
     // up to 2 MB ahead of the page: a body it stopped reading without a word holds no more
     private val pieces = Channel<ByteArray>(256)
+    private var taken = 0
     private val pump = scope.launch(Dispatchers.IO) {
         try {
             val src = r.body?.source() ?: return@launch
@@ -267,7 +268,8 @@ internal class JsBody(private val r: Response, scope: CoroutineScope) {
     /** what came since the last take, waiting up to [GATHER_MS] for [GATHER] bytes; null at the end */
     suspend fun take(): ByteArray? {
         val all = okio.Buffer().write(pieces.receiveCatching().getOrNull() ?: return null)
-        val until = System.nanoTime() + GATHER_MS * 1_000_000
+        // the start of a video isn't held back for more to come: its first pieces go on as they are
+        val until = System.nanoTime() + (if (++taken <= FIRST) 0 else GATHER_MS) * 1_000_000
         while (all.size < GATHER) {
             val p = pieces.tryReceive()
             if (p.isSuccess) { all.write(p.getOrThrow()); continue }
@@ -282,6 +284,7 @@ internal class JsBody(private val r: Response, scope: CoroutineScope) {
     companion object {
         const val GATHER = 256L shl 10
         const val GATHER_MS = 50L
+        const val FIRST = 3
     }
 }
 

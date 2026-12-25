@@ -326,7 +326,7 @@ internal fun PlayerBox(
     size: Modifier? = null,
 ) {
     val pb = app.playback
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val touch = app.platform.touch
     // Ambient mode: in the dark theme the video's colours glow around it, a fresh frame each second
     val showing = pb.error == null && !pb.loading && st.videoId == pb.playingId
@@ -411,7 +411,7 @@ internal fun PlayerBox(
 /** what the player has to say under the video: an error, or no sound */
 @Composable
 internal fun PlayerNotes(app: AppState) {
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     if (app.playback.playerError(st) == null) st.error?.let {
         Text(tr(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
     }
@@ -537,9 +537,8 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         Actions(app, v, ::has)
         // a phone with chapters: the one playing in a row of its own, as YouTube's app; a tap opens the list
         if (!desk && app.playback.chapters.isNotEmpty()) {
-            val pos = app.player.state.collectAsState().value.positionMs
             val chs = app.playback.chapters
-            val i = chs.indexOfLast { it.startMs <= pos }.coerceAtLeast(0)
+            val i by app.player.state.atPosition(chs) { pos -> chs.indexOfLast { it.startMs <= pos }.coerceAtLeast(0) }
             val ch = chs[i]
             Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(Round(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
                 .clickable { if (openDescription != null) openDescription() else sheet = true }.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -684,8 +683,7 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chapters) { c ->
                 // the chapter playing now framed in the accent colour; the start time on the picture, as YouTube
-                val pos = app.player.state.collectAsState().value.positionMs
-                val now = chapters.lastOrNull { it.startMs <= pos } === c
+                val now by app.player.state.atPosition(chapters, c) { pos -> chapters.lastOrNull { it.startMs <= pos } === c }
                 Column(Modifier.width(168.dp).clip(Round(16.dp))
                     .background(if (now) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                     .clickable { app.player.seekTo(c.startMs); after() }.padding(if (now) 6.dp else 0.dp)) {

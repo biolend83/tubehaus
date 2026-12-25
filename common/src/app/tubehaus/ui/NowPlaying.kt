@@ -104,10 +104,10 @@ fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier =
         lyricsCache[s.id] = runCatching { Lyrics.find(s) }.getOrNull(); lyricsCached++
     }
     val f = remember(s.id, lyricsCached) { lyricsCache[s.id]?.takeIf { it.synced } }
-    val clock = rememberLyricsClock(app)
+    val clock = if (f == null) null else rememberLyricsClock(app, smooth = false)
     val line by remember(f, clock) { androidx.compose.runtime.derivedStateOf {
         val l = f?.lines ?: return@derivedStateOf ""
-        val t = clock()
+        val t = clock?.invoke() ?: return@derivedStateOf ""
         l.lastOrNull { it.ms <= t + 150 }?.text?.trim().orEmpty()
     } }
     val shown = line.ifEmpty { fallback }
@@ -216,7 +216,7 @@ fun NowPlayingScreen(app: AppState) {
             },
         )
     }
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     // paused: the cover sinks back a little, as music apps do
     val rest by animateFloatAsState(if (st.playing || st.buffering) 1f else 0.9f, spring(dampingRatio = 0.7f, stiffness = 300f))
     val coverLook = Modifier.graphicsLayer {
@@ -316,7 +316,7 @@ private fun PanelTop(app: AppState, s: Song, close: () -> Unit) {
 /** the bar that stays at the top once the page is scrolled down to the cards; a tap goes back up */
 @Composable
 private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val liked = rememberSongLiked(app, s.id)
     Column(Modifier.fillMaxWidth().background(tone).clickable(onClick = up)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -331,11 +331,7 @@ private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), tint = Color.White)
             }
         }
-        val dur = st.durationMs.coerceAtLeast(1)
-        // fills from the left in every language, as the seek bar (#390)
-        TimeLtr { Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
-            Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / dur).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
-        } }
+        PlayedLine(app, Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f)), Color.White)
     }
 }
 
@@ -387,7 +383,7 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     }
     val f = remember(s.id, lyricsCached) { lyricsCache[s.id] }
     if (f == null || f.lines.isEmpty()) return
-    val clock = rememberLyricsClock(app)
+    val clock = rememberLyricsClock(app, smooth = false)
     val cur by remember(f, clock) { androidx.compose.runtime.derivedStateOf { if (!f.synced) -1 else clock().let { t -> f.lines.indexOfLast { it.ms <= t + 150 } } } }
     val from = (cur - 1).coerceAtLeast(0).coerceAtMost((f.lines.size - 6).coerceAtLeast(0))
     val face = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.1f)
@@ -411,12 +407,12 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
 
 /**
  * the song's position for its lyrics, moved by Settings → Music → Lyrics timing (#562): the same in all
- * three places they show (the full lyrics, the card under the player and the line in the mini player)
+ * three places they show (the full lyrics, the card under the player and the line in the mini player).
+ * [smooth]: on every frame, for words that fill as they are sung; the places that show whole lines ask ten times a second
  */
 @Composable
-fun rememberLyricsClock(app: AppState): () -> Long {
-    val st by app.player.state.collectAsState()
-    val songClock = rememberSongClock(st.positionMs, app.player.advancing(st), st.speed)
+fun rememberLyricsClock(app: AppState, smooth: Boolean = true): () -> Long {
+    val songClock = rememberSongClock(app.player, smooth)
     val shift = app.store.settings.state.collectAsState().value.lyricsShift.toLong()
     return remember(songClock, shift) { { songClock() + shift } }
 }
@@ -558,7 +554,7 @@ private fun NowTabs(at: Int, pick: (Int) -> Unit) {
 private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Modifier, peek: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null,
                       phone: Boolean = false, onLyrics: () -> Unit = {}, onQueue: () -> Unit = {}) {
     val pb = app.playback
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val c = MaterialTheme.colorScheme
     val liked = rememberSongLiked(app, s.id)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -790,7 +786,7 @@ private fun SeekRow(app: AppState) {
 /** the big round play button that dips when pressed */
 @Composable
 private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val c = MaterialTheme.colorScheme
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by press.collectIsPressedAsState()

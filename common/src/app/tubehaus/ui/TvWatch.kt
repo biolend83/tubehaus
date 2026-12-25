@@ -96,7 +96,7 @@ private object TvWatchState { var pausedByLeaving = false }
 fun TvWatch(app: AppState) {
     val pb = app.playback
     val player = app.player
-    val st by player.state.collectAsState()
+    val st by player.state.calmState()   // the time bar reads the position itself
     val v = pb.video
     val lib by app.store.lib.state.collectAsState()
 
@@ -216,7 +216,7 @@ fun TvWatch(app: AppState) {
         streak = if (dir == scrubDir && now - scrubAt < 500) streak + 1 else 0
         scrubAt = now; scrubDir = dir
         val step = when { streak > 14 -> 60_000L; streak > 6 -> 30_000L; else -> 10_000L }
-        scrub = ((scrub ?: st.positionMs) + dir * step).coerceIn(0, maxOf(0, dur - 1000))
+        scrub = ((scrub ?: player.state.value.positionMs) + dir * step).coerceIn(0, maxOf(0, dur - 1000))
         scrubPoke++
     }
     fun commitScrub() { scrub?.let { player.seekTo(it) }; scrub = null }
@@ -324,8 +324,9 @@ fun TvWatch(app: AppState) {
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000), Color(0xE6000000))))
                     .padding(top = 72.dp, bottom = if (nextOpen) 20.dp else 28.dp),
             ) {
+                val now by player.state.collectAsState()
                 TvSeekBar(
-                    app, st, scrub, Modifier.padding(horizontal = 56.dp).focusRequester(seekFocus).onFocusChanged { seekFocused = it.isFocused },
+                    app, now, scrub, Modifier.padding(horizontal = 56.dp).focusRequester(seekFocus).onFocusChanged { seekFocused = it.isFocused },
                     onKey = { k ->
                         when (k) {
                             Key.DirectionLeft -> { scrubBy(-1); true }

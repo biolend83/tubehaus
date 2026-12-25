@@ -158,8 +158,9 @@ class DiscordPresence(private val app: AppState) {
         var pausedSinceMs: Long? = null
 
         val retry = flow {
+            var turn = 0
             while (true) {
-                emit(Unit)
+                emit(turn++)
                 delay(RETRY_MS)
             }
         }
@@ -168,7 +169,7 @@ class DiscordPresence(private val app: AppState) {
             app.player.state,
             snapshotFlow { PlaybackSnapshot(playback.video, playback.song, playback.details) },
             retry,
-        ) { player, now, _ ->
+        ) { player, now, turn ->
             val hasMedia = now.video != null || now.song != null
             val nowMs = System.currentTimeMillis()
             pausedSinceMs = when {
@@ -177,7 +178,7 @@ class DiscordPresence(private val app: AppState) {
                 else -> nowMs
             }
 
-            discordActivity(
+            turn to discordActivity(
                 player = player,
                 video = now.video,
                 song = now.song,
@@ -186,10 +187,10 @@ class DiscordPresence(private val app: AppState) {
                 pausedSinceMs = pausedSinceMs,
                 nowMs = nowMs,
             ).also { lastActivity = it }
-        }
+        }.distinctUntilChanged()   // the position alone changes nothing: without Discord it was looked for with every report of it
 
         try {
-            current.collect { activity ->
+            current.collect { (_, activity) ->
                 withContext(Dispatchers.IO) {
                     if (activity == null) {
                         runCatching { ipc.update(DISCORD_CLIENT_ID, null) }

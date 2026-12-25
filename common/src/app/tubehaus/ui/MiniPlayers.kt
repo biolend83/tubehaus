@@ -60,7 +60,7 @@ internal fun FloatingPlayer(
     release: ((IntSize) -> Unit)? = null, docked: Boolean = false, undock: (IntSize) -> Unit = {},
 ) {
     val v = app.playback.video ?: return
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val set by app.store.settings.state.collectAsState()
     var size by remember { mutableStateOf(IntSize.Zero) }
     val touch = app.platform.touch
@@ -111,9 +111,7 @@ internal fun FloatingPlayer(
                 // window couldn't be dragged by it; here a drag moves it and a tap opens or shows its buttons
                 Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { if (docked) undock(size) else if (bare && !shown) shown = true else open() })
                 // the line fills from the left and previous sits left of next in every language, as on the player (#390)
-                if (st.durationMs > 0) TimeLtr { Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
-                    Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(3.dp).background(Red))
-                } }
+                if (st.durationMs > 0) PlayedLine(app, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF)), Red)
                 if (bare && shown) Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
                     CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
                         IconButton(onClick = { app.playback.close() }, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Sym.Close.fill, tr("Close")) }
@@ -161,7 +159,7 @@ const val DISCORD = "https://discord.gg/GX88xUZMgm"
 internal fun MiniPlayer(app: AppState) {
     val v = app.playback.video ?: return
     val song = app.playback.song
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     val tone = rememberCoverTone(song)
     // as YouTube's: swipe it up to open it, sideways to close it (a song too); it follows the finger and
     // fades as it goes, and let go early it slides back
@@ -248,13 +246,9 @@ internal fun MiniPlayer(app: AppState) {
         }
         // a song: a thin white line along the bottom inside the card; a video: the red one across it
         // filling from the left in every language, as the seek bar (#390)
-        if (st.durationMs > 0) TimeLtr {
-            val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
-            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(Round(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
-            } else Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp).fillMaxWidth().height(3.dp).clip(Round(2.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))) {
-                Box(Modifier.fillMaxWidth(at).height(3.dp).clip(Round(2.dp)).background(Red))
-            }
+        if (st.durationMs > 0) {
+            if (song != null) PlayedLine(app, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(Round(1.dp)).background(Color.White.copy(alpha = 0.25f)), Color.White)
+            else PlayedLine(app, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp).fillMaxWidth().height(3.dp).clip(Round(2.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)), Red, 2.dp)
         }
       }
     }

@@ -240,10 +240,17 @@ class AndroidPlatform(private val app: Application) : Platform {
                 put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, src.name)
                 put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                 put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_MOVIES + "/TubeHaus")
+                put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)   // the gallery shows it once it is whole
             }
             val r = app.contentResolver
             val uri = r.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching null
-            r.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out) } } ?: return@runCatching null
+            try {
+                (r.openOutputStream(uri) ?: error("no output")).use { out -> src.inputStream().use { it.copyTo(out) } }
+                r.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            } catch (e: Exception) {
+                runCatching { r.delete(uri, null, null) }   // no empty or cut-off video left in the gallery
+                throw e
+            }
             src.delete()
             android.os.Environment.DIRECTORY_MOVIES + "/TubeHaus/" + src.name
         }.getOrNull() ?: path.also { mediaChanged(it) }

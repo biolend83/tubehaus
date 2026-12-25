@@ -225,7 +225,7 @@ fun ColumnScope.SpeedPicker(start: Float, pick: (Float) -> Unit) {
 /** the player's speed page: the speed as [SpeedPicker], then the pitch */
 @Composable
 fun ColumnScope.SpeedPage(app: AppState) {
-    val st by app.player.state.collectAsState()
+    val st by app.player.state.calmState()
     SpeedPicker(st.speed) { app.playback.setSpeed(it) }
     // the pitch, in semitones, apart from the speed
     if (app.player.canPitch) {

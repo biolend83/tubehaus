@@ -68,6 +68,17 @@ class JsBodyTest {
         assertNull(b.take())
     }
 
+    @Test fun theFirstPieceGoesOnAtOnce() = runBlocking {
+        val n = Network().apply { pieces.add(ByteArray(1000)) }
+        val b = body(n)
+        kotlinx.coroutines.delay(300)   // it is there
+        val t = System.nanoTime()
+        assertTrue(b.take()!!.size == 1000)
+        val ms = (System.nanoTime() - t) / 1_000_000
+        assertTrue("$ms ms", ms < JsBody.GATHER_MS)
+        n.close()
+    }
+
     @Test fun aClosedBodyEnds() = runBlocking {
         // many times: closed before its reader got a turn, some never ended
         repeat(300) {

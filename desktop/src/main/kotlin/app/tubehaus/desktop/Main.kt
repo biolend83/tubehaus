@@ -49,6 +49,8 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import okio.Path
 import okio.Path.Companion.toOkioPath
 import java.net.URI
@@ -653,7 +655,7 @@ private fun startApp() {
         }
         // in the background (tray, or minimized and not playing): the cached pictures are let go and the
         // memory nobody uses goes back to Windows; back in front, what's needed loads again
-        val playingNow = state.player.state.collectAsState().value.playing
+        val playingNow = androidx.compose.runtime.remember { state.player.state.map { it.playing }.distinctUntilChanged() }.collectAsState(state.player.state.value.playing).value
         androidx.compose.runtime.LaunchedEffect(shown, ws.isMinimized, playingNow) {
             if (shown && !ws.isMinimized) return@LaunchedEffect
             if (shown && playingNow) return@LaunchedEffect

@@ -155,6 +155,8 @@ class Offline(private val app: AppState) {
         }
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
         if (main == null) io.launch {
+            // what a part being saved left when the app was closed
+            home.listFiles()?.forEach { if (it.name.startsWith("clip-") && it.lastModified() < System.currentTimeMillis() - 86_400_000) it.deleteRecursively() }
             kotlinx.coroutines.delay(15_000)
             prune()
             for (s in index.value.items.values.toList()) {
@@ -360,8 +362,9 @@ class Offline(private val app: AppState) {
     fun clip(v: Video, maxHeight: Int, from: Double, to: Double, done: (String?) -> Unit) {
         app.toast(tr("Saving the part: {t}").replace("{t}", v.title))
         app.scope.launch {
-            val tmp = File(home, "clip-" + v.id).apply { deleteRecursively(); mkdirs() }
-            val got = runCatching { withContext(Dispatchers.IO) {
+            // its own folder: a second part of the same video, saved meanwhile, took this one's files away
+            val tmp = File(home, "clip-" + v.id + "-" + System.nanoTime().toString(36)).apply { mkdirs() }
+            val got = try { runCatching { withContext(Dispatchers.IO) {
                 val s = YouTube.stream(v.id)
                 if (s.live) error(tr("Live streams can't be downloaded"))
                 val mp4 = s.video.filter { it.mime.endsWith("mp4") }
@@ -390,8 +393,8 @@ class Offline(private val app: AppState) {
                 out.parentFile?.mkdirs()
                 Mux.clip(vf, af, out, from, to)
                 app.platform.keepClip(out.absolutePath)
-            } }
-            tmp.deleteRecursively()
+            } } } finally { tmp.deleteRecursively() }
+            got.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
             got.onFailure { app.toast(tr("Couldn't download: {e}").replace("{e}", it.message ?: it.toString())) }
             done(got.getOrNull())
         }

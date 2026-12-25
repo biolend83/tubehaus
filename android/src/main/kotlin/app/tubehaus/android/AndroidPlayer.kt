@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -72,6 +73,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -842,7 +845,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     @Composable
     override fun View(modifier: Modifier) {
-        val s by state.collectAsState()
+        val on by remember { state.map { it.playing }.distinctUntilChanged() }.collectAsState(state.value.playing)
         AndroidView(
             factory = { c ->
                 // Android 14+: a SurfaceView, which follows the page's moves and scale there (and is
@@ -875,7 +878,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
                 v.useController = false
                 claim()
-                v.keepScreenOn = s.playing
+                v.keepScreenOn = on
                 if (forcedAspect > 0f) shape(v)
             },
             onRelease = { v ->

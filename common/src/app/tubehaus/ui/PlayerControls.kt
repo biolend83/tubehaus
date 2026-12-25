@@ -115,7 +115,7 @@ fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean 
         if (controls) Controls(app, fullscreen, sideGestures)
         // TV has its own focusable retry row. Other players keep their existing error UI.
         if (app.platform.tv || app.player.local !is RecoverablePlayer) return@Box
-        val state by app.player.state.collectAsState()
+        val state by app.player.state.calmState()
         app.playback.playerError(state)?.let { message ->
             Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .8f)).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -253,7 +253,7 @@ private fun actual(p: Float) = p.coerceIn(0f, 1f).toDouble().pow(2.2).toFloat().
 private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) {
     val touch = app.platform.touch
     val player = app.player
-    val st by player.state.collectAsState()
+    val st by player.state.calmState()   // the overlays read the position themselves, only while they show
     // a video starts with its picture alone: the controls come when asked for (a tap, the mouse, a key), not on their own (#336)
     var shown by remember { mutableStateOf(false) }
     // captions step up over the controls while they show, and back down after
@@ -325,7 +325,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     }
 
     fun seekBy(sec: Int) {
-        val to = (st.positionMs + sec * 1000L).coerceIn(0, maxOf(0, st.durationMs - 500))
+        val to = (player.state.value.positionMs + sec * 1000L).coerceIn(0, maxOf(0, st.durationMs - 500))
         player.seekTo(to)
     }
 
@@ -726,8 +726,9 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = Color.White, strokeWidth = 3.dp)
         }
         AnimatedVisibility(shown || st.ended || !st.playing && tv, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            if (touch) TouchOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, ::seekBy, { poke++ }, { settings = true })
-            else MouseOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, settings, { settings = it; poke++ }, playFocus.takeIf { tv }) { inBar = it }
+            val now by player.state.collectAsState()
+            if (touch) TouchOverlay(app, now, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, ::seekBy, { poke++ }, { settings = true })
+            else MouseOverlay(app, now, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, settings, { settings = it; poke++ }, playFocus.takeIf { tv }) { inBar = it }
         }
         SponsorPill(app, lifted = shown || st.ended || !st.playing)
         if (!touch && !tv) PlayerRightClickMenu(app, menuAt, { menuAt = null; poke++ }, { app.playback.keysHelp = true })
@@ -751,11 +752,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         }
         // a thin progress line while the controls are hidden (not in full screen); by default only on touch screens (#327)
         if (!shown && !fullscreen && st.durationMs > 0 && st.playing && progressLine(prefs.progressLine, touch)) {
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF))) {
-                // live at the edge: full, as the seek bar shows it
-                val atEdge = app.playback.video?.live == true && st.durationMs - st.positionMs < 30_000
-                Box(Modifier.fillMaxWidth(if (atEdge) 1f else (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(Red))
-            }
+            PlayedLine(app, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF)), Red)
         }
         if (pbLock.locked && fullscreen) LockLayer(app)
     } }
@@ -1200,9 +1197,8 @@ private fun TimeText(app: AppState, st: PlayerState, dragging: Float?, toLive: (
 @Composable
 internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
     val player = app.player
-    val pos = player.state.collectAsState().value.positionMs
     val chapters = app.playback.chapters
-    val now = chapters.lastOrNull { it.startMs <= pos }
+    val now by player.state.atPosition(chapters) { pos -> chapters.lastOrNull { it.startMs <= pos } }
     Sheet(onDismissRequest = onClose, title = tr("Chapters"), count = chapters.size.toString()) {
         LazyColumn(Modifier.fillMaxWidth()) {
             items(chapters) { c ->
