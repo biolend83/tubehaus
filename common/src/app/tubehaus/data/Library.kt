@@ -145,7 +145,7 @@ data class Settings(
     val timeLeft: Boolean = false,
     /** channels whose sponsors and other marked parts are not skipped by themselves */
     val sponsorKeep: List<String> = emptyList(),
-    /** songs from the Music tab stay out of the watch history and of what Home learns */
+    /** songs from the Music tab stay out of the watch history, the liked videos and what Home learns (rec/Recommend.kt Songs) */
     val musicApart: Boolean = false,
     /** Voice-over: the captions read aloud in this language ("" the app's), and how fast */
     val voiceLang: String = "",

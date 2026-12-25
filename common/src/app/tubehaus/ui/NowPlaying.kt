@@ -417,20 +417,25 @@ fun rememberLyricsClock(app: AppState, smooth: Boolean = true): () -> Long {
     return remember(songClock, shift) { { songClock() + shift } }
 }
 
-/** a song is liked as a video or as a song: one liked on the web is only a liked song (#560) */
-fun songLiked(app: AppState, id: String) = app.store.lib.value.likes.any { it.id == id } || app.store.music.value.liked.any { it.id == id }
+/**
+ * A song is liked as a video or as a song: one liked on the web is only a liked song (#560).
+ * With Settings → Keep music apart only as a song: the two lists have nothing to do with each other then.
+ */
+fun songLiked(app: AppState, id: String) = app.store.music.value.liked.any { it.id == id } ||
+    !app.store.settings.value.musicApart && app.store.lib.value.likes.any { it.id == id }
 
 @Composable
 fun rememberSongLiked(app: AppState, id: String): Boolean {
     val lib by app.store.lib.state.collectAsState()
     val music by app.store.music.state.collectAsState()
-    return lib.likes.any { it.id == id } || music.liked.any { it.id == id }
+    val apart = app.store.settings.state.collectAsState().value.musicApart
+    return music.liked.any { it.id == id } || !apart && lib.likes.any { it.id == id }
 }
 
-/** likes the song or takes the like back (the heart): as a liked video and a liked song */
+/** likes the song or takes the like back (the heart): as a liked video and a liked song, or only the song (Keep music apart) */
 fun toggleSongLike(app: AppState, s: Song) {
     val liked = songLiked(app, s.id)
-    app.store.setInList("likes", s.video(), !liked)
+    if (!app.store.settings.value.musicApart) app.store.setInList("likes", s.video(), !liked)
     app.store.likeSong(s.meta(), !liked)
 }
 
@@ -560,8 +565,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun like() {
         haptic.performHapticFeedback(if (liked) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
-        app.store.setInList("likes", s.video(), !liked)
-        app.store.likeSong(s.meta(), !liked)
+        toggleSongLike(app, s)
     }
     if (!big) {
         Row(Modifier.fillMaxWidth().then(cover).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

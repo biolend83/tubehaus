@@ -498,7 +498,10 @@ private fun SettingsRows(
             Choice(tr("Default audio"), name(s.audioDefault), (listOf("original", "", "channel") + LANGS.map { it.first }).map { it to name(it) }) { c -> set { it.copy(audioDefault = c) } }
         }
         r.row("player", tr("Keep music apart") + " music songs history home recommendations") {
-            Toggle(tr("Keep music apart"), tr("Songs from the Music tab stay out of your video history and Home's recommendations"), s.musicApart) { b -> set { it.copy(musicApart = b) } }
+            Toggle(tr("Keep music apart"), tr("Songs from the Music tab stay out of your video history, your liked videos and Home's recommendations"), s.musicApart) { b ->
+                // Home at once without what the songs taught it, or with it again
+                set { it.copy(musicApart = b) }; app.rec.clearCache(); HomeCtl.changed()
+            }
         }
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }

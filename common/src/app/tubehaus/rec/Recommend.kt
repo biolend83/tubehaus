@@ -1,7 +1,9 @@
 package app.tubehaus.rec
 
 import app.tubehaus.patch.Patchable
+import app.tubehaus.data.Library
 import app.tubehaus.data.Meta
+import app.tubehaus.data.MusicData
 import app.tubehaus.data.RecSync
 import app.tubehaus.data.Store
 import app.tubehaus.data.Sub
@@ -269,6 +271,40 @@ object Learn {
 }
 
 /**
+ * Settings → Keep music apart: what was learned from songs before the switch was turned on doesn't count for Home
+ * either (Discord: one had to start over to get them off it). Nothing learned is deleted, so the switch turned off
+ * brings it back. [keep]: words that stay whatever the songs are called (the starter topics).
+ */
+internal class Songs(music: MusicData, private val lib: Library, private val keep: Set<String> = emptySet()) {
+    private val known = music.recent + music.liked + music.saved
+    private val ids = known.mapTo(HashSet()) { it.id }
+    private val artists = known.mapNotNullTo(HashSet()) { it.artistId.ifEmpty { null } }
+
+    /** a song from the Music tab, or one of its artists' own song channel's */
+    fun has(id: String, channel: String, author: String) = id in ids || topic(author) || channel in artists
+    fun has(v: Video) = has(v.id, v.channelId, v.author)
+
+    /** [t] without the songs, their artists and the words only they have; a dislike and a subscription stay */
+    fun outOf(t: Taste): Taste {
+        val (songs, videos) = lib.hist.take(2000).partition { has(it.id, it.authorId, it.author) }
+        val words = HashSet<String>()
+        for (s in known) words += Learn.words(s.title + " " + s.artist)
+        for (s in songs) words += Learn.words(s.title + " " + s.author.removeSuffix(" - Topic"))
+        for (v in videos) words -= Learn.words(v.title).toSet()
+        words -= keep
+        words -= t.searched.keys
+        fun kw(m: Map<String, Double>) = m.filter { (k, x) -> x <= 0 || k !in words }
+        return t.copy(
+            ch = t.ch.filter { (c, x) -> x <= 0 || c in lib.subs || c !in artists && !topic(t.names[c].orEmpty()) },
+            kw = kw(t.kw), kwTime = t.kwTime.mapValues { kw(it.value) },
+            related = (t.related - ids - songs.map { it.id }.toSet()).mapValues { (_, l) -> l.filter { !has(it.id, it.authorId, it.author) } },
+        )
+    }
+
+    private fun topic(author: String) = author.endsWith(" - Topic") || author.endsWith(" - 주제")
+}
+
+/**
  * Taste profiles: separate sets of what was learned, say one for machining videos, one for
  * documentaries and one for music, switched from Home. The one in use is store.taste, so learning
  * and ranking work unchanged; the others wait in store.profiles. What you hid and the Shorts
@@ -532,6 +568,16 @@ class Recommender(private val store: Store, private val feed: Feed) {
         "Movies", "Podcasts", "Documentaries", "Fitness", "Art", "Nature", "Cars", "Anime", "Education", "DIY", "Finance",
     )
 
+    /** the songs to leave out of Home (Settings → Keep music apart), null: they count like any video */
+    private fun songs(): Songs? = if (store.settings.value.musicApart)
+        Songs(store.music.value, store.lib.value, topics.mapTo(HashSet()) { it.lowercase() }) else null
+
+    /** a Home made elsewhere (the server's) without them; a subscribed channel's videos stay */
+    fun withoutSongs(list: List<Video>): List<Video> {
+        val songs = songs() ?: return list
+        return list.filter { it.channelId in store.lib.value.subs || !songs.has(it) }
+    }
+
     fun needsTopics(): Boolean {
         // synced with the server's account: it learns them from what you watch on all your devices
         if (RecSync.on(store.settings.value)) return false
@@ -547,7 +593,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
         // a long history and nothing learned from it (imported before imports taught anything)
         if (!RecSync.on(store.settings.value) && Profiles.active(store).isEmpty() && store.lib.value.hist.size >= 50 &&
             store.taste.value.let { it.ch.size + it.kw.size } < 20) Learn.fromHistory(store, store.lib.value.hist)
-        val t = store.taste.value
+        val songs = songs()
+        val t = store.taste.value.let { songs?.outOf(it) ?: it }
         val lib = store.lib.value
         val cands = ArrayList<Cand>()
         // a focused Home has only what's close to you, so it looks in more places for it (Discord: it ended after twenty)
@@ -595,6 +642,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList())).distinct().take(4)
             cands += seeds.map { q -> async { pool("seed:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
         }
+        if (songs != null) cands.removeAll { it.src != "sub" && songs.has(it.v) }
         // (one asked for the last person, from outside a page (Android Auto), counts for nobody after the switch)
         if (run == mine) for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
         rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false, focused = focused).also { if (run == mine) shown(it) }
@@ -620,7 +668,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
      * (what its app plays next) joins the pools; without any, the Shorts liked last start it.
      */
     suspend fun shorts(n: Int = 10, skip: Set<String> = emptySet(), seeds: List<String> = emptyList()): List<Video> = withContext(Dispatchers.Default) {
-        val t = store.taste.value
+        val t = store.taste.value.let { songs()?.outOf(it) ?: it }
         val lib = store.lib.value
         val cands = ArrayList<Cand>()
         val from = seeds.ifEmpty { lib.likes.filter { it.len in 1..SHORT_MAX }.map { it.id } }.distinct().take(2)

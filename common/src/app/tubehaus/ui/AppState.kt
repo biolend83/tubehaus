@@ -491,7 +491,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             if (skip.isEmpty()) serverHome = sync.home().orEmpty()
             val t = store.taste.value
             val not = t.hiddenVideos.toSet() + store.lib.value.dislikes + skip
-            val got = serverHome.filter { it.id !in not && it.channelId !in t.hiddenChannels }.take(n)
+            val got = serverHome.filter { it.id !in not && it.channelId !in t.hiddenChannels }.let(rec::withoutSongs).take(n)
             if (got.isNotEmpty()) return got
         }
         return rec.home(n, skip)
