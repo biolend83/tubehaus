@@ -88,19 +88,20 @@ WHISPER_BIN = env("HT_WHISPER_BIN", "")                  # whisper.cpp "whisper-
 WHISPER_MODEL = env("HT_WHISPER_MODEL", "")              # e.g. ggml-base-q5_1.bin
 
 
-def cpu_lacks_avx2(cpuinfo="/proc/cpuinfo"):
-    """an x86 processor without AVX2/FMA (a Celeron, an older Pentium or Xeon): the image's whisper-cli is built for
-    them and would die on its first instruction there (#479). False when it can't be told (not Linux, not x86)"""
+def whisper_needs_base(cpuinfo="/proc/cpuinfo"):
+    """Does Linux report missing x86 instructions needed by the image's fast whisper-cli (#479)?
+    Keep the current binary when the flags are unknown."""
     try:
         with open(cpuinfo, encoding="utf-8", errors="replace") as f:
             flags = next((ln.split(":", 1)[1].split() for ln in f if ln.startswith("flags")), None)
     except OSError:
         return False
-    return flags is not None and not ("avx2" in flags and "fma" in flags)
+    # Match the options disabled for whisper-cli-base in the Dockerfile. VMs can mask individual flags.
+    return flags is not None and not {"avx", "avx2", "fma", "f16c", "bmi2"}.issubset(flags)
 
 
 # the image carries a second whisper-cli next to it, "<name>-base", built for SSE4.2 only: the one this processor can run
-if WHISPER_BIN and os.path.exists(WHISPER_BIN + "-base") and cpu_lacks_avx2():
+if WHISPER_BIN and os.path.exists(WHISPER_BIN + "-base") and whisper_needs_base():
     WHISPER_BIN += "-base"
 # more live-caption engines to choose from in the player, as "name=/path/to/cli,...": each takes whisper-cli's
 # arguments (-m -f -l ...) and prints its "[00:00:01.000 --> 00:00:03.000]  text" lines

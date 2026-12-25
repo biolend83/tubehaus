@@ -302,13 +302,19 @@ class WhisperCpu(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
             f.write("processor\t: 0\nflags\t\t: %s\n" % flags)
         self.addCleanup(os.unlink, f.name)
-        return ts.cpu_lacks_avx2(f.name)
+        return ts.whisper_needs_base(f.name)
+
+    def test_partial_cpu_flags_in_a_virtual_machine(self):
+        flags = "fpu sse4_2 avx avx2 fma f16c bmi2".split()
+        for missing in ("avx", "avx2", "fma", "f16c", "bmi2"):
+            with self.subTest(missing=missing):
+                self.assertTrue(self.check(" ".join(f for f in flags if f != missing)))
 
     def test_flags(self):
         self.assertFalse(self.check("fpu sse4_2 avx avx2 fma f16c bmi2"))
         self.assertTrue(self.check("fpu sse4_2 aes"))              # a Celeron J4125
         self.assertTrue(self.check("fpu sse4_2 avx"))              # Sandy Bridge: AVX, no AVX2
-        self.assertFalse(ts.cpu_lacks_avx2("/no/such/file"))
+        self.assertFalse(ts.whisper_needs_base("/no/such/file"))
 
 
 class GooglevideoMirrors(unittest.TestCase):
