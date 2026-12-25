@@ -5374,7 +5374,8 @@ class Engine(unittest.TestCase):
             self.assertEqual((c["isEdited"], c["publishedText"]), (edited, shown), when)
 
     def test_counts(self):
-        for text, n in (("1.2M views", 1200000), ("조회수 79만회", 790000), ("1,234 views", 1234), ("12万回視聴", 120000),
+        for text, n in (("1.15 lakh views", 115000), ("1.001K views", 1001), ("1.2345K views", 1234),
+                        ("1.2M views", 1200000), ("조회수 79만회", 790000), ("1,234 views", 1234), ("12万回視聴", 120000),
                         ("No views", 0), ("조회수 1.5억회", 150000000), ("1,5 mil visualizações", 1500),
                         ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
                         ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000),
