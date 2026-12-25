@@ -357,11 +357,18 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
     src_bonus = {"sub": 0.6, "reel": 0.8, "chan": 0.4, "kw": 0.2, "pop": 0.0}
     best = {}
     for v in items:
-        if not v or v["id"] in skip or v["id"] in seen or v.get("authorId") in blocked:
+        if not v or v["id"] in skip or v["id"] in seen:
             continue
         toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
         kw = sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) if toks else 0
-        s = (d["ch"].get(v.get("authorId", ""), 0) + 0.6 * kw + src_bonus.get(v.get("src"), 0)
+        channel = d["ch"].get(v.get("authorId") or "", 0)
+        # #576: reject the ID across pools. A reel without metadata can arrive before or after
+        # the search result that identifies its blocked channel or unwanted topic.
+        if v.get("authorId") in blocked or channel <= -3 or kw <= -1.0:
+            skip.add(v["id"])
+            best.pop(v["id"], None)
+            continue
+        s = (channel + 0.6 * kw + src_bonus.get(v.get("src"), 0)
              + 0.1 * math.log10(1 + (v.get("views") or 0)) / 7
              + (0.2 if v.get("published") and now - v["published"] < 3 * 86400 else 0)
              + rnd.gauss(0, 0.15))
@@ -369,17 +376,9 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
             best[v["id"]] = (s, v)
     ranked = sorted(best.values(), key=lambda sv: -sv[0])
 
-    # what was learned holds for every source (#576): YouTube's next Shorts and the popular ones in the "new" slots
-    # too. A channel swiped away again and again, or a Short whose tags you keep skipping, doesn't come back that way
-    def unwanted(v):
-        if d["ch"].get(v.get("authorId") or "", 0) <= -3:
-            return True
-        toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
-        return bool(toks) and sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) <= -1.0
-
     out, per_ch, per_kw, held = [], {}, {}, []
     reel_max = max(2, n // 2)        # YouTube's next Shorts (no channel, no tags to judge them by): half the batch
-    explore = [v for s, v in ranked if v.get("src") == "pop" and not unwanted(v)]
+    explore = [v for s, v in ranked if v.get("src") == "pop"]
     rnd.shuffle(explore)
 
     def topics(v):
@@ -394,7 +393,7 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
 
     def fits(v, loose=False):
         ch = v.get("authorId") or v["id"]                 # YouTube's next Shorts come without their channel
-        if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2 or unwanted(v):
+        if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2:
             return False
         if v.get("src") == "reel" and not v.get("authorId") and sum(x.get("src") == "reel" for x in out) >= reel_max:
             return False
