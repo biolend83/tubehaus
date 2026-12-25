@@ -1,16 +1,17 @@
 """Test the doctor's network checks without making real requests."""
 
 import os
-from pathlib import Path
-import re
-import runpy
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 import urllib.error
 
+from server_modules import load
 
-DOCTOR = Path(__file__).resolve().parents[1] / "server" / "parts" / "doctor.py"
+
+os.environ.setdefault("HT_STATE", tempfile.mkdtemp(prefix="tubehaus-test-"))
+os.environ.setdefault("HT_YT_PROXY", "")
+os.environ.setdefault("HT_WARP_ROTATE", "0")
 
 
 class DoctorProxy(unittest.TestCase):
@@ -28,10 +29,7 @@ class DoctorProxy(unittest.TestCase):
 
         opener.open.side_effect = open_request
         with tempfile.TemporaryDirectory() as state:
-            namespace = runpy.run_path(str(DOCTOR), init_globals={
-                "os": os,
-                "re": re,
-                "urllib": urllib,
+            fakes = {
                 "env": lambda name, default: "1" if warp else "0",
                 "YT_PROXY": proxy,
                 "YT": opener,
@@ -44,9 +42,12 @@ class DoctorProxy(unittest.TestCase):
                     "adaptiveFormats": [{"type": "audio/webm", "url": "fixture"}],
                 },
                 "gv_open": lambda url, byte_range, timeout: Mock(read=Mock(return_value=b"x" * 10000)),
-            })
+            }
+            ts = load("tubehaus_doctor")
+            for name, fake in fakes.items():
+                setattr(ts, name, fake)
             with patch("builtins.print"):
-                return namespace["doctor"]()
+                return ts.doctor()
 
     def test_custom_proxy_can_pass_with_warp_off(self):
         self.assertEqual(self.run_doctor(proxy="proxy:8080", warp=False, status="off"), 0)

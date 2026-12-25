@@ -57,8 +57,25 @@ Good to know:
 
 ### The server: `server/tubehaus_server.py`
 
-`tubehaus_server.py` is the starting point; the program itself is in `server/parts/`, one file per subject
-(`engine_video.py`, `library.py`, `handler.py`, ...). They run in order in one namespace, as one program.
+`tubehaus_server.py` is the starting point; the program itself is the package `server/tubehaus/`, one module per
+subject. The imports at the top of a module say where each name comes from:
+
+| Package | What is in it |
+|---|---|
+| `core` | Settings (`base.py`), the log, limits, pictures, WARP, stream workers, `--doctor` |
+| `youtube` | The engine: YouTube's own answers read here (`client.py`, `video.py`, `tv_client.py`, search, playlists, comments) |
+| `streams` | Videos and live streams on their way to the player (`googlevideo.py`, `hls.py`, `live_pull.py`) |
+| `captions` | Subtitles, translated ones, live captions |
+| `library` | Subscriptions, history, playlists, the feed, saved videos, import and export |
+| `recommend`, `music`, `accounts` | Home and Shorts, the Music tab, accounts and the settings page |
+| `web` | `handler.py`: where every request arrives, and the order the addresses are tried in; `request` (reading and answering), `access` (who may), `account_routes`, `library_routes`, `media_routes` (the addresses by subject), `stream_out`, `live_out` (video on its way to the player); casting and watching together |
+
+- `app.py` starts the server and lists the modules in order. A module imports from earlier ones at its top; the few
+  names it needs from a later one are imported inside the function that uses them.
+- A setting that can change while the server runs is read through its module (`base.ACCOUNTS`, never
+  `from ..core.base import ACCOUNTS`, which would keep the old value).
+- The tests reach every module through one object (`tests/server_modules.py`).
+
 Each section starts with a `# ---------- ... ----------` comment; search for it to jump there:
 
 | Section | What it does |
@@ -79,8 +96,9 @@ Each section starts with a `# ---------- ... ----------` comment; search for it 
 | `invites` | Invite codes for `HT_INVITE_ONLY`: made, listed for the owner, checked, used up and revoked |
 | `signing a device in with a code` | A TV or browser shows a code and a QR code; a phone that is signed in allows it at `/activate` |
 
-Requests are handled at the bottom of the file in `class H` (`do_GET`, `do_POST`): plain `if` checks on the
-path, one after another. Settings come from environment variables at the top (`HT_*`, see `.env.example`).
+Requests arrive in `web/handler.py`, in `class H` (`do_GET`, `do_POST`), which asks the groups in
+`web/account_routes.py`, `web/library_routes.py` and `web/media_routes.py` one after another: plain `if` checks on the
+path, one after another. Settings come from environment variables, read in `core/base.py` (`HT_*`, see `.env.example`).
 
 ### Tests and checks
 

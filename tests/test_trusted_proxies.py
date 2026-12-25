@@ -11,7 +11,6 @@ trusted_proxies; TUBEHAUS_PUBLIC_PROXIES passes HT_PUBLIC_PROXIES to the server 
 addresses (Cloudflare) further out. Standard library only, like the rest of the tests. The `caddy adapt` checks
 run when a caddy binary is on PATH (or in $CADDY), and are skipped otherwise.
 """
-import importlib.util
 import json
 import os
 import pathlib
@@ -81,7 +80,7 @@ class ComposePassesTheSettings(unittest.TestCase):
         self.assertEqual(service_env("caddy").get("TUBEHAUS_TRUSTED_PROXIES"), "${TUBEHAUS_TRUSTED_PROXIES:-}")
 
     def test_server_gets_public_proxies_empty_by_default(self):
-        # an empty HT_PUBLIC_PROXIES means the server's default (0), see env_int in server/parts/base.py
+        # an empty HT_PUBLIC_PROXIES means the server's default (0), see env_int in server/tubehaus/core/base.py
         self.assertEqual(service_env("tubehaus").get("HT_PUBLIC_PROXIES"), "${TUBEHAUS_PUBLIC_PROXIES:-}")
 
 
@@ -173,9 +172,8 @@ class ServerReadsTheChain(unittest.TestCase):
         os.environ.setdefault("HT_STATE", tempfile.mkdtemp(prefix="tubehaus-test-"))
         os.environ.setdefault("HT_YT_PROXY", "")
         os.environ.setdefault("HT_WARP_ROTATE", "0")
-        spec = importlib.util.spec_from_file_location("tubehaus_server_tp", ROOT / "server" / "tubehaus_server.py")
-        cls.ts = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cls.ts)
+        from server_modules import load
+        cls.ts = load("tubehaus_tp")
 
     class Fake:
         def __init__(self, xff, peer):
@@ -183,7 +181,7 @@ class ServerReadsTheChain(unittest.TestCase):
             self.client_address = (peer, 0)
 
     def ip(self, xff, public_proxies=0):
-        old, self.ts.PUBLIC_PROXIES = self.ts.PUBLIC_PROXIES, public_proxies   # the parts share the module's namespace
+        old, self.ts.PUBLIC_PROXIES = self.ts.PUBLIC_PROXIES, public_proxies
         try:
             return self.ts.H.client_ip(self.Fake(xff, "172.18.0.3"))     # the stack's Caddy, on the compose network
         finally:

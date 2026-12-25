@@ -22,10 +22,9 @@ import urllib.parse
 
 STATE = tempfile.mkdtemp(prefix="tubehaus-test-")
 os.environ.update(HT_STATE=STATE, HT_YT_PROXY="", HT_WARP_ROTATE="0")
-spec = importlib.util.spec_from_file_location(
-    "tubehaus_server", pathlib.Path(__file__).resolve().parent.parent / "server" / "tubehaus_server.py")
-ts = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ts)
+from server_modules import load      # (after the environment above: the settings are read as it loads)
+
+ts = load()
 
 
 class VisitorIdentity(unittest.TestCase):

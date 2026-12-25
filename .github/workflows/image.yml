@@ -34,8 +34,8 @@ jobs:
         if: github.event_name == 'release'
         run: |
           v="${{ github.event.release.tag_name }}"
-          case "$v" in v[0-9]*) sed -i -E "s/^VERSION = \"[^\"]*\"/VERSION = \"${v#v}\"/" server/parts/base.py ;; esac
-          grep -n '^VERSION = ' server/parts/base.py
+          case "$v" in v[0-9]*) sed -i -E "s/^VERSION = \"[^\"]*\"/VERSION = \"${v#v}\"/" server/tubehaus/core/base.py ;; esac
+          grep -n '^VERSION = ' server/tubehaus/core/base.py
 
       - uses: docker/setup-buildx-action@v3
 
@@ -117,4 +117,4 @@ jobs:
             /opt/venv/bin/yt-dlp --version
             ffmpeg -version | head -1
             warp-cli --version
-            python3 -m py_compile /app/server/tubehaus_server.py /app/server/parts/*.py && echo "server ok"'
+            python3 -m compileall -q /app/server/tubehaus_server.py /app/server/tubehaus && echo "server ok"'

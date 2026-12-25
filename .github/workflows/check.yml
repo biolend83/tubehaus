@@ -81,7 +81,7 @@ jobs:
         run: node tests/test_mini_player.mjs && node tests/test_native_watch.mjs
 
       - name: Python syntax
-        run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py
+        run: python3 -m compileall -q server/tubehaus_server.py server/tubehaus
 
       - name: Server unit tests
         run: python3 -m unittest discover -s tests -v
