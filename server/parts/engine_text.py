@@ -23,7 +23,9 @@ def eng_count(text):
         num = num.replace(",", ".") if re.fullmatch(r"\d+,\d{1,2}", num) else num.replace(",", "")
         num = re.sub(r"[  ]", "", num)
         try:
-            return int(float(num) * _MULT.get(suf, 1))
+            # Scale before truncating: float("1.15") * 100000 falls just below 115000.
+            whole, _, fraction = num.partition(".")
+            return int(whole + fraction) * int(_MULT.get(suf, 1)) // 10 ** len(fraction)
         except ValueError:
             return None
     return int(re.sub(r"\D", "", num) or 0)
