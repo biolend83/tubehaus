@@ -44,10 +44,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Lyrics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.time.TimeSource
 
 /*
  * Timed lyrics as the music apps draw them (Apple Music's, and Flow's, which the ideas here follow):
@@ -280,17 +284,23 @@ private fun Pause(r: Row, on: Boolean, now: () -> Long) {
     }
 }
 
-/** the song's position for the lyrics: the player's, moved on every frame between its reports */
+/** the song's position for the lyrics: the player's, moved on between its reports, on every frame when [smooth] */
 @Composable
-fun rememberSongClock(positionMs: Long, playing: Boolean, speed: Float): () -> Long {
-    val clock = remember { mutableLongStateOf(positionMs) }
-    LaunchedEffect(positionMs, playing, speed) {
-        // a report a little behind the smoothed time doesn't pull it back (that would flicker the fill)
-        val base = if (abs(positionMs - clock.longValue) < 600) maxOf(positionMs, clock.longValue) else positionMs
-        clock.longValue = base
-        if (!playing) return@LaunchedEffect
-        val t0 = withFrameMillis { it }
-        while (true) withFrameMillis { clock.longValue = base + ((it - t0) * speed).toLong() }
+internal fun rememberSongClock(player: SwitchPlayer, smooth: Boolean = true): () -> Long {
+    val clock = remember { mutableLongStateOf(player.state.value.positionMs) }
+    LaunchedEffect(player, smooth) {
+        player.state.map { Triple(it.positionMs, player.advancing(it), it.speed) }.distinctUntilChanged().collectLatest { (positionMs, playing, speed) ->
+            // a report a little behind the smoothed time doesn't pull it back (that would flicker the fill)
+            val base = if (abs(positionMs - clock.longValue) < 600) maxOf(positionMs, clock.longValue) else positionMs
+            clock.longValue = base
+            if (!playing) return@collectLatest
+            if (!smooth) {
+                val from = TimeSource.Monotonic.markNow()
+                while (true) { delay(100); clock.longValue = base + (from.elapsedNow().inWholeMilliseconds * speed).toLong() }
+            }
+            val t0 = withFrameMillis { it }
+            while (true) withFrameMillis { clock.longValue = base + ((it - t0) * speed).toLong() }
+        }
     }
     return remember { { clock.longValue } }
 }

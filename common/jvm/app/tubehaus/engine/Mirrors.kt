@@ -85,6 +85,13 @@ object Mirrors : Interceptor {
         return race(chain, req, node, if (gone) mirrors + url.host else listOf(url.host) + mirrors, gone)
     }
 
+    /** Optional owner of a streaming request. The inner calls have independent
+     * sockets, including the one whose response body the caller will read. */
+    internal interface CallOwner {
+        fun track(call: Call)
+        fun detach(call: Call)
+    }
+
     private class Ask(val host: String, val call: Call)
 
     private fun timedOut(e: Throwable): Boolean = e is SocketTimeoutException || e.suppressed.any(::timedOut) || e.cause?.let(::timedOut) == true
@@ -93,6 +100,7 @@ object Mirrors : Interceptor {
     private fun race(chain: Interceptor.Chain, req: Request, node: String, order: List<String>, gone: Boolean): Response {
         val url = req.url
         val client = plainClient()
+        val owner = req.tag(CallOwner::class.java)
         val answers = LinkedBlockingQueue<Pair<Ask, Result<Response>>>()
         val asking = ArrayList<Ask>()
         var next = 0
@@ -101,6 +109,7 @@ object Mirrors : Interceptor {
         fun askNext() {
             val host = order[next++]
             val call = client.newCall(if (host == url.host) req else req.newBuilder().url(url.newBuilder().host(host).build()).build())
+            owner?.track(call)
             val ask = Ask(host, call)
             asking += ask
             askedAt = System.currentTimeMillis()
@@ -141,7 +150,12 @@ object Mirrors : Interceptor {
                 if (r != null && named && r.code !in 500..599) { dead.remove(node); slow.remove(node); return r }
                 if (r != null && !named && (r.code == 200 || r.code == 206)) {
                     awaited = asking.firstOrNull { it.host == url.host }
-                    if (awaited != null) slow[node] = now
+                    awaited?.let {
+                        // This is now a health check for the shared node cache. A
+                        // player abandoning the winning body must leave it alone.
+                        owner?.detach(it.call)
+                        slow[node] = now
+                    }
                     if (!gone) System.err.println("googlevideo: ${url.host} ${if (awaited != null) "gave no answer in ${ASK_NEXT_MS / 1000} s" else "failed"}, its mirror ${ask.host} answered")
                     return mirror(r)
                 }

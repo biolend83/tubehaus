@@ -193,6 +193,8 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
     val withBell = subbed && app.bellShown()
     val muted = cid in set.bellMuted
     var menu by remember { mutableStateOf(false) }
+    var grouping by remember { mutableStateOf(false) }
+    if (grouping) GroupPicker(app, setOf(cid)) { grouping = false }
     fun unsubscribe() {
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff)
         app.store.subscribe(cid, name, thumb, false)
@@ -226,6 +228,12 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
                 leadingIcon = { Icon(Sym.Notifications.outline, null) },
                 trailingIcon = { if (muted) Icon(Sym.Check.outline, null) },
                 onClick = { menu = false; app.store.settings.update { it.copy(bellMuted = (it.bellMuted - cid) + cid) } },
+            )
+            // straight after subscribing, without looking the channel up in the list first (#709)
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(tr("Add to a group")) },
+                leadingIcon = { Icon(Sym.LibraryAdd.outline, null) },
+                onClick = { menu = false; grouping = true },
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(tr("Unsubscribe")) },
@@ -327,10 +335,13 @@ fun resumeVideo(app: AppState): Video? {
     return m.video().takeIf { app.kidsAllow(it.channelId) }
 }
 
+/** Continue opens the video where it stopped, with Settings → Resume off too (#589), as the web's Continue does */
+fun continueVideo(app: AppState, v: Video) = app.watch(v, startSec = app.store.lib.value.pos[v.id]?.getOrNull(0))
+
 /**
  * Home's first card when the last video you opened was left in the middle, after the app was closed too:
- * its picture with how far you got, and Continue, which opens it where you stopped (Playback resumes from the
- * saved point). Settings → Continue watching on Home turns it off; its × leaves this video out.
+ * its picture with how far you got, and Continue, which opens it where you stopped ([continueVideo]).
+ * Settings → Continue watching on Home turns it off; its × leaves this video out.
  */
 @Composable
 fun ResumeCard(app: AppState) {
@@ -342,7 +353,7 @@ fun ResumeCard(app: AppState) {
         if (app.store.music.value.recent.firstOrNull()?.id == v.id) {
             app.playback.playSongs(listOf(v.song()), 0, radio = true, startSec = p[0])
             app.go(Screen.NowPlaying)
-        } else app.watch(v)
+        } else continueVideo(app, v)
     }
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()

@@ -154,7 +154,7 @@ fun ShortsScreen(app: AppState) {
                 // the next one's first 10 seconds come too: swiped to, it plays at once
                 if (p == page + 1 && preloaded.add(n.id)) {
                     val set = app.store.settings.value
-                    player.preload(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec), 10)
+                    player.preload(s, PlayOptions(maxHeight = heightCap(s, set.maxHeight), codec = set.codec), 10)
                 }
             }
         }
@@ -199,7 +199,17 @@ fun ShortsScreen(app: AppState) {
                 if (current?.id != v.id) return@collect
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
-                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
+                player.load(s, PlayOptions(maxHeight = heightCap(s, set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
+                val local = player.local as? RecoverablePlayer
+                if (local != null && player.target.value === local) {
+                    local.bindRecovery(scope, app.streamScope) { replacement ->
+                        if (current?.id != v.id || player.target.value !== local ||
+                            (replacement.client == "WEB_SABR" && app.offline.downloading(v.id)) ||
+                            app.store.people.value.current != person || app.kidsTimeUp() ||
+                            !app.kidsAllow(replacement.channelId.ifEmpty { v.channelId })) null
+                        else replacement.also { streams[v.id] = it }
+                    }
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
@@ -300,9 +310,21 @@ private fun Modifier.wheelPages(pager: Pages, scope: CoroutineScope): Modifier =
 }
 
 @Composable
+private fun ShortTrack(player: VideoPlayer, modifier: Modifier) {
+    val st by player.state.collectAsState()
+    Track(
+        value = if (st.durationMs > 0) (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f) else 0f, color = Red,
+        onDrag = {}, onDone = { f -> player.seekTo((f * st.durationMs).toLong()) },
+        modifier = modifier,
+        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
+    )
+}
+
+@Composable
 private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
     val player = app.player
-    val st by player.state.collectAsState()
+    val st by player.state.calmState()
+    val begun by player.state.atPosition { it > 0 }
     val lib by app.store.lib.state.collectAsState()
     val full = s?.asVideo() ?: v
     val liked = lib.likes.any { it.id == v.id }
@@ -377,7 +399,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
         ) {
             // the video plays behind the page (ShortsScreen): its picture only until it starts
             // it fades away as the video starts under it, rather than vanishing in one frame
-            AnimatedVisibility(!app.store.settings.value.hideThumbs && !(mine && (st.playing || st.positionMs > 0)), Modifier.fillMaxSize(),
+            AnimatedVisibility(!app.store.settings.value.hideThumbs && !(mine && (player.advancing(st) || begun)), Modifier.fillMaxSize(),
                 enter = fadeIn(tween(0)), exit = fadeOut(tween(260))) { Img(v.thumb, Modifier.fillMaxSize()) }
             // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
@@ -469,14 +491,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 }
             }
             // a thin bar along the very bottom for how far it has played; it thickens under a finger
-            if (mine && st.durationMs > 0) {
-                Track(
-                    value = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f), color = Red,
-                    onDrag = {}, onDone = { f -> player.seekTo((f * st.durationMs).toLong()) },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().offset(y = 10.dp),
-                    label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
-                )
-            }
+            if (mine && st.durationMs > 0) ShortTrack(player, Modifier.align(Alignment.BottomCenter).fillMaxWidth().offset(y = 10.dp))
         }
     }
     if (comments) Sheet(onDismissRequest = { comments = false }) {

@@ -29,8 +29,8 @@ import kotlin.math.min
  * Every address is a random-looking key (a hash of what it stands for), so nothing else on
  * the network can guess one; they are forgotten when casting stops.
  */
-internal object CastServer {
-    private const val CHUNK = 10L shl 20
+internal class CastServer {
+    private val CHUNK = 10L shl 20
 
     private class Item(val url: String? = null, val text: String? = null, val type: String = "application/octet-stream")
 
@@ -57,12 +57,24 @@ internal object CastServer {
         return "$base/t/$k.$ext"
     }
 
-    fun forget() = items.clear()
+    // Each cast connection owns its listener and URLs. Closing one window must
+    // neither keep its server alive nor invalidate another window's stream.
+    private val clients = ConcurrentHashMap.newKeySet<Socket>()
+    private val requests = ConcurrentHashMap<Thread, okhttp3.Call>()
+    @Volatile private var closed = false
+    @Synchronized fun close() {
+        closed = true
+        runCatching { server?.close() }
+        for (c in clients) runCatching { c.close() }
+        for (call in requests.values) call.cancel()
+        items.clear()
+    }
 
     private fun key(s: String): String =
         MessageDigest.getInstance("SHA-256").digest(("tubehaus-cast:" + s).toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 
     @Synchronized private fun port(): Int {
+        check(!closed)
         server?.let { if (!it.isClosed) return it.localPort }
         val s = ServerSocket(0, 64)
         server = s
@@ -78,8 +90,10 @@ internal object CastServer {
     // ------------------------------------------------------------------ HTTP
 
     private fun serve(c: Socket) {
+        clients.add(c)
         try {
             c.use {
+                if (closed) return
                 c.soTimeout = 30_000
                 c.tcpNoDelay = true
                 val inp = BufferedInputStream(c.getInputStream())
@@ -101,6 +115,9 @@ internal object CastServer {
             }
         } catch (_: IOException) {
             // the TV closed the connection (a seek, another quality): nothing to do
+        } finally {
+            clients.remove(c)
+            requests.remove(Thread.currentThread())
         }
     }
 
@@ -190,11 +207,18 @@ internal object CastServer {
         }
     }
 
+    private fun execute(request: Request): Response {
+        val call = Net.client.newCall(request)
+        requests[Thread.currentThread()] = call
+        if (closed) throw IOException("Cast ended")
+        return call.execute()
+    }
+
     private fun fetch(url: String, from: Long, to: Long): Response {
         var last: IOException? = null
         repeat(3) {
             try {
-                val r = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$from-$to").build()).execute()
+                val r = execute(Request.Builder().url(url).header("Range", "bytes=$from-$to").build())
                 if (r.code == 206 || r.code == 200) return r
                 r.close()
                 last = IOException("HTTP ${r.code}")
@@ -219,7 +243,12 @@ internal object CastServer {
         val hs = mutableListOf("Content-Type" to type, "Accept-Ranges" to "bytes")
         if (total != null) hs += "Content-Length" to (end - from + 1).toString()
         if (r != null && total != null) hs += "Content-Range" to "bytes $from-$end/$total"
-        head(out, if (r != null && total != null) 206 else 200, hs)
+        try {
+            head(out, if (r != null && total != null) 206 else 200, hs)
+        } catch (e: IOException) {
+            piece.close()
+            throw e
+        }
         if (headOnly) { piece.close(); return }
         val buf = ByteArray(256 * 1024)
         var pos = from
@@ -252,7 +281,7 @@ internal object CastServer {
     /** a live stream's HLS playlist, its every address turned into one of ours */
     private fun playlist(url: String, headOnly: Boolean, out: OutputStream) {
         val text = try {
-            Net.client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            execute(Request.Builder().url(url).build()).use { r ->
                 if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                 r.body?.string() ?: ""
             }
@@ -272,5 +301,5 @@ internal object CastServer {
     }
 
     /** the [base] last handed out: a playlist's addresses are rewritten onto it */
-    @Volatile var currentBase: String? = null
+    @Volatile private var currentBase: String? = null
 }

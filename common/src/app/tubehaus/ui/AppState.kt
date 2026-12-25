@@ -21,6 +21,8 @@ import app.tubehaus.rec.Recommender
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -84,9 +86,18 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the other windows open now (kept by the first one) */
     private val others: MutableList<AppState> = parent?.others ?: ArrayList()
     init { if (parent != null) others += this }
-    /** this other window closed */
-    fun gone() { others -= this }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet)
+    /** Final window close, after playback saved its position. The store has its own scope. */
+    fun gone() {
+        others.remove(this)
+        // These connections own sockets and workers outside the window's scope.
+        runCatching { casting.close() }
+        runCatching { near.sync(false) }
+        scope.cancel()
+    }
+
+    /** One request can have waiters in several windows. Only the fetch belongs to the first window. */
+    internal val streamScope get() = first.scope
     /** F5: bumped to build the page again, which loads it afresh */
     val reload = androidx.compose.runtime.mutableIntStateOf(0)
     val stack = mutableStateListOf<Screen>(if (store.settings.value.homeOff) Screen.Subs else Screen.Home)
@@ -160,11 +171,23 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             ?: (if (playback.video?.id == v.id) (player.state.value.durationMs / 1000).toInt().takeIf { it > 0 } else null)
             ?: 0
         val target = if (v.lengthSec > 0 || knownLen <= 0) v else v.copy(lengthSec = knownLen)
+        // The library change outlives this window. Only its feedback belongs to the caller.
+        val owner = first
+        val person = store.people.value.current
+        val change = owner.scope.async {
+            if (owner.store.people.value.current != person) throw kotlinx.coroutines.CancellationException()
+            val err = owner.sync.setWatched(target, watched)
+            if (err == null) {
+                owner.playback.onWatchedChanged(target.id, watched)
+                for (other in owner.others) other.playback.onWatchedChanged(target.id, watched)
+            }
+            err
+        }
         scope.launch {
             try {
-                val err = sync.setWatched(target, watched)
+                val err = change.await()
+                if (store.people.value.current != person) return@launch
                 if (err == null) {
-                    playback.onWatchedChanged(v.id, watched)
                     toast(tr(if (watched) "Marked as watched" else "Marked as not watched"))
                 } else {
                     toast(serverProblem(err))
@@ -274,13 +297,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         }
     }
 
-    val feed = Feed(store)
+    val feed = Feed(store, platform.weak)
     val rec = Recommender(store, feed)
     val near by lazy { NearbyHub(this) }
     /** send to TV through the connected TubeHaus server */
     val serverCast by lazy { ServerCast(this) }
-    /** the player in use: this device's own, or a TV's while casting */
-    val player by lazy { SwitchPlayer(platform.player, scope) }
+    /** the player in use: this device's own, or a TV's while casting. Every Play goes through it, so a song waiting
+     *  unloaded (#491) loads then. Made on first use, never while this is made: Android's player asks for this then */
+    val player by lazy { SwitchPlayer(platform.player, scope).also { it.playUnloaded = { playback.playUnloaded() } } }
     /** the speed < and >, the wheel over the speed button and its click last asked for, while the player catches up to it */
     internal var speedAsk: SpeedAsk? = null
     val casting by lazy { Casting(this) }
@@ -403,6 +427,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** the TV has asked "Who's watching?" since it opened (or there is only one person) */
     var whoAsked by mutableStateOf(parent != null)
+    /** the TV's menu asks it again, to switch people (#671); Back leaves everything as it was */
+    var whoAgain by mutableStateOf(false)
 
     /** the list of chapters is open (kept here, not in the player's controls: they hide while the video plays) */
     var chaptersOpen by mutableStateOf(false)
@@ -411,9 +437,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
      *  when this person's things couldn't be put away (a full disk, a file held by another program): they stay then */
     fun switchPerson(id: String): Boolean {
         if (id == store.people.value.current) return true
-        // in every window: what plays on would go into the next person's history
+        // in every window: what plays on would go into the next person's history. Their music queue stays theirs (#491)
         val windows = listOf(parent ?: this) + others
-        for (w in windows) { w.playback.close(); if (w.fullscreen) w.setFull(false) }
+        for (w in windows) { w.playback.close(keep = true); if (w.fullscreen) w.setFull(false) }
         sync.personLeaves()
         try { store.switchPerson(id) } catch (e: Exception) {
             app.tubehaus.engine.Diag.note("person", e)
@@ -422,6 +448,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
                 w.stack.removeAll { it is Screen.Watch || it is Screen.NowPlaying }
                 if (w.stack.isEmpty()) w.stack.add(homeRoot)
             }
+            // the music that stays is theirs: back, paused (#491)
+            (parent ?: this).playback.resumeQueue()
             sync.syncNow()
             toast(tr("Something went wrong"))
             return false
@@ -429,6 +457,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         sync.personChanged()
         forgetHome(); forgetTvHome(); forgetMusicSearch(); forgetTalks()
         for (w in windows) w.startOver()
+        // and theirs comes back, paused where they left it
+        (parent ?: this).playback.resumeQueue()
         sync.syncNow()
         return true
     }
@@ -439,12 +469,32 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         toastJob?.cancel()
         tabPages.clear(); ahead.clear(); channelTabs.clear(); searchMemos.clear(); keptPages.clear()
         searchAgain = null; shortFirst = null; channelShorts = emptyList(); shortsNext = emptyList()
-        feed.startOver(); rec.startOver()
+        feed.startOver(); rec.startOver(); serverHome = emptyList()
         discover = store.settings.value.homeStart == 1
         newToYou = store.settings.value.homeStart == 2
         stack.clear(); stack.add(homeRoot)
         // the page may be the same one: built again all the same
         reload.value++
+    }
+
+    /** the server's Home as it last came: more of it shows as the page goes down */
+    private var serverHome: List<Video> = emptyList()
+
+    /**
+     * Home's next [n] videos: made on this device, or with Settings → Home from the server the list the account's web
+     * page shows (#622), without what is hidden here. Once all of that is shown, and when the server has none or doesn't
+     * answer, this device goes on with its own.
+     */
+    suspend fun homeFeed(n: Int, skip: Set<String> = emptySet()): List<Video> {
+        val s = store.settings.value
+        if (s.serverHome && app.tubehaus.data.RecSync.on(s)) {
+            if (skip.isEmpty()) serverHome = sync.home().orEmpty()
+            val t = store.taste.value
+            val not = t.hiddenVideos.toSet() + store.lib.value.dislikes + skip
+            val got = serverHome.filter { it.id !in not && it.channelId !in t.hiddenChannels }.take(n)
+            if (got.isNotEmpty()) return got
+        }
+        return rec.home(n, skip)
     }
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
@@ -455,7 +505,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** [title]: the name of the list [queue] comes from, shown above it on the watch page; [before]: the videos ahead of
      *  [v] in that list (one picked from the middle of it), there in the list's box too */
-    fun watch(v: Video, queue: List<Video> = emptyList(), title: String? = null, before: List<Video> = emptyList()) {
+    fun watch(v: Video, queue: List<Video> = emptyList(), title: String? = null, before: List<Video> = emptyList(), startSec: Long? = null) {
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
         // a Short plays upright in the Shorts player, as on YouTube, not in the wide video page
@@ -474,7 +524,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         }
         // the video already playing (the mini player's): its page opens where it is, not from the start (Discord, as YouTube)
         if (playback.video?.id == v.id && !playback.music && playback.stream?.id == v.id) { go(Screen.Watch(v.id)); return }
-        playback.open(v, queue, title = title, before = before)
+        playback.open(v, queue, startSec, title = title, before = before)
         go(Screen.Watch(v.id))
     }
 
@@ -504,8 +554,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** a video's link to share: on the TubeHaus server the library syncs with, if there is one (as its web page does), else YouTube's */
     fun videoLink(id: String): String = linkServer()?.let { "$it/watch?v=$id" } ?: "https://youtu.be/$id"
 
-    /** the server the library syncs with, as links to it begin; null without one */
-    private fun linkServer(): String? = store.settings.value.server.trim().trimEnd('/').takeIf { it.startsWith("http") }
+    /** the server the library syncs with, as links to it begin; null without one, or with YouTube's own links chosen (#714) */
+    private fun linkServer(): String? = store.settings.value.takeIf { !it.shareYouTube }?.server?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }
 
     /** a Short's link, on the server as for a video */
     fun shortsLink(id: String): String = linkServer()?.let { "$it/shorts/$id" } ?: "https://youtube.com/shorts/$id"

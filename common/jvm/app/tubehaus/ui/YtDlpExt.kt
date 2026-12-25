@@ -41,7 +41,8 @@ object YtDlpExt {
         return p.waitFor()
     }
 
-    fun check(app: AppState) {
+    fun check(window: AppState) {
+        val app = window.first
         if (!available(app)) { version.value = ""; return }
         app.scope.launch {
             version.value = withContext(Dispatchers.IO) {
@@ -54,7 +55,8 @@ object YtDlpExt {
         }
     }
 
-    fun install(app: AppState) {
+    fun install(window: AppState) {
+        val app = window.first
         if (busy.value.isNotEmpty()) return
         busy.value = tr("Downloading yt-dlp…")
         app.scope.launch {
@@ -88,7 +90,8 @@ object YtDlpExt {
         }
     }
 
-    fun update(app: AppState) {
+    fun update(window: AppState) {
+        val app = window.first
         if (busy.value.isNotEmpty() || !installed(app)) return
         busy.value = tr("Updating yt-dlp…")
         app.scope.launch {
@@ -105,7 +108,8 @@ object YtDlpExt {
     }
 
     /** downloads [id] into the Downloads folder, up to [height] lines (0: the best there is) */
-    fun download(app: AppState, id: String, title: String, height: Int = 0) {
+    fun download(window: AppState, id: String, title: String, height: Int = 0) {
+        val app = window.first
         if (!installed(app)) return
         val dir = File(System.getProperty("user.home"), "Downloads").apply { mkdirs() }
         val fmt = if (height > 0) "bv*[height<=$height]+ba/b[height<=$height]/b" else "bv*+ba/b"

@@ -16,8 +16,8 @@ import kotlinx.coroutines.async
  * - a request already on its way is joined rather than sent again;
  * - a video just watched, opened again (back from the mini player, replayed from history), uses
  *   the answer it already has while its links are still good.
- * Used from the main thread only, so its maps need no lock, and with app.scope only: a request that fails
- * ends any other scope it was started in, and one that others joined ends with the card it was started for.
+ * Use the main thread for these maps. Run shared requests in [AppState.streamScope] so closing
+ * the card or window that started a request leaves it available to other windows.
  */
 object Streams {
     private const val KEEP = 12
@@ -74,6 +74,11 @@ object Streams {
 
     /** a link stopped working (403 and the like): ask afresh next time */
     fun forget(id: String) { done.remove(id) }
+
+    /** A different window may already have obtained a newer answer. */
+    internal fun replace(previous: Stream?, replacement: Stream) {
+        if (previous != null && done[replacement.id] === previous) keep(replacement.id, replacement)
+    }
 
     /** everything kept: the playback method changed */
     fun clear() { done.clear() }
