@@ -119,7 +119,7 @@ export function loadShaka() {
   if (window.shaka) return Promise.resolve();
   return shakaP || (shakaP = new Promise((ok, fail) => {
     const s = document.createElement("script");
-    s.src = "/y/lib/shaka-player.compiled.js";
+    s.src = "/y/lib/shaka-player.compiled.js?v=4.16.51";   // kept for 30 days (Caddyfile): a new Shaka needs its number here
     s.async = true;
     s.onload = () => ok();
     s.onerror = () => { shakaP = null; fail(new Error($t("재생 엔진을 불러오지 못했어요"))); };

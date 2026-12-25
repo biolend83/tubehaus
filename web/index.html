@@ -2,7 +2,7 @@
 <html lang="ko" data-theme="light">
 <head>
 <meta charset="utf-8">
-<script>/* this page is written in Korean and y/i18n.js translates it: on a device in another language it stays hidden until then, so the Korean text never shows (10 s at most: a page that slow has not loaded the app either; a failed load shows it at once). The language is chosen as in y/i18n.js: the saved one if the interface has it, else the first of the browser's languages that it has, else English (C = its LANGS codes). The page also says that language at once (lang), and when it is one the device asked for, tells the browser not to offer a translation: Chrome judges the language from the Korean shell before y/i18n.js has run, and would offer to translate from Korean a page that is already in the reader's language */var C="ko en ja zh es pt fr de ru hi id tr bn vi pl uk it ar".split(" "),l,b=navigator.languages||[navigator.language||""],i;try{l=JSON.parse(localStorage.getItem("yt.settings")||"{}").lang}catch(e){}var m=C.indexOf(l)>=0;if(!m)for(l="en",i=0;i<b.length;i++)if(C.indexOf(String(b[i]).split("-")[0].toLowerCase())>=0){l=String(b[i]).split("-")[0].toLowerCase();m=true;break}var h=document.documentElement,g;h.lang=l;if(l!=="ko"&&m){h.setAttribute("translate","no");g=document.createElement("meta");g.name="google";g.content="notranslate";document.head.appendChild(g)}if(l!=="ko"){h.classList.add("i18n-wait");setTimeout(function(){document.documentElement.classList.remove("i18n-wait")},10000)}</script>
+<script>/* this page is written in Korean and y/i18n.js translates it: on a device in another language it stays hidden until then, so the Korean text never shows (10 s at most: a page that slow has not loaded the app either; a failed load shows it at once). The language is chosen as in y/i18n.js: the saved one if the interface has it, else the first of the browser's languages that it has, else English (C = its LANGS codes). The page also says that language at once (lang), and when it is one the device asked for, tells the browser not to offer a translation: Chrome judges the language from the Korean shell before y/i18n.js has run, and would offer to translate from Korean a page that is already in the reader's language */var C="ko en ja zh es pt fr de ru hi id tr bn vi pl uk it ar".split(" "),l,b=navigator.languages||[navigator.language||""],i;try{l=JSON.parse(localStorage.getItem("yt.settings")||"{}").lang}catch(e){}var m=C.indexOf(l)>=0;if(!m)for(l="en",i=0;i<b.length;i++)if(C.indexOf(String(b[i]).split("-")[0].toLowerCase())>=0){l=String(b[i]).split("-")[0].toLowerCase();m=true;break}var h=document.documentElement,g;h.lang=l;if(l!=="ko"&&m){h.setAttribute("translate","no");g=document.createElement("meta");g.name="google";g.content="notranslate";document.head.appendChild(g)}if(l!=="ko"&&l!=="en"){g=document.createElement("link");g.rel="modulepreload";g.href="/y/lang/"+l+".js";document.head.appendChild(g)}if(l!=="ko"){h.classList.add("i18n-wait");setTimeout(function(){document.documentElement.classList.remove("i18n-wait")},10000)}</script>
 <style>html.i18n-wait body{visibility:hidden}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
@@ -17,6 +17,33 @@
 <link rel="stylesheet" href="/y/font/pretendard.css?v=1">
 <link rel="stylesheet" href="/y/app.css?v=__V__">
 <link rel="stylesheet" href="/y/spatial.css?v=__V__">
+<!-- everything the app starts with, asked for at once: found one import after another, it took five round trips to the server -->
+<link rel="modulepreload" href="/y/main.js?v=__V__">
+<link rel="modulepreload" href="/y/util.js">
+<link rel="modulepreload" href="/y/core.js">
+<link rel="modulepreload" href="/y/player.js">
+<link rel="modulepreload" href="/y/pages.js">
+<link rel="modulepreload" href="/y/watch.js">
+<link rel="modulepreload" href="/y/music.js">
+<link rel="modulepreload" href="/y/i18n.js">
+<link rel="modulepreload" href="/y/locallib.js">
+<link rel="modulepreload" href="/y/safe-href.js">
+<link rel="modulepreload" href="/y/avatars.js">
+<link rel="modulepreload" href="/y/watched.js">
+<link rel="modulepreload" href="/y/sound.js">
+<link rel="modulepreload" href="/y/sha256.js">
+<link rel="modulepreload" href="/y/dash-capabilities.js">
+<link rel="modulepreload" href="/y/speed.js">
+<link rel="modulepreload" href="/y/buffer.js">
+<link rel="modulepreload" href="/y/search-filters.js">
+<link rel="modulepreload" href="/y/homerec.js">
+<link rel="modulepreload" href="/y/recommendation-language.js">
+<link rel="modulepreload" href="/y/video-aspect.js">
+<link rel="modulepreload" href="/y/tv.js">
+<link rel="modulepreload" href="/y/dearrow.js">
+<link rel="modulepreload" href="/y/cast.js">
+<link rel="modulepreload" href="/y/lang/en.js">
+<link rel="preload" href="/api/p/health" as="fetch" crossorigin>
 <script>/* older TV browsers (Chromium 85, #106) */if(!Array.prototype.at)Object.defineProperty(Array.prototype,"at",{value:function(i){i=Math.trunc(i)||0;if(i<0)i+=this.length;return this[i]},writable:true,configurable:true});if(!Object.hasOwn)Object.hasOwn=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)};if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);this.append.apply(this,arguments)};</script>
 <script>/* and their stylesheets: y/legacy.js rewrites them */if(window.CSS&&!CSS.supports("color","color-mix(in srgb, red 50%, blue)"))addEventListener("DOMContentLoaded",function(){var j=document.createElement("script");j.src="/y/legacy.js?v=__V__";document.head.appendChild(j)});</script>
 <script>
