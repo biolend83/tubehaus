@@ -32,7 +32,10 @@
 - **Members-only videos** stay out of Home and channel pages (#720)
 - **An old password in one app** no longer locks the account for everyone else; a public server can't be saved without a settings password (#551)
 - **Phones:** the page no longer slides sideways (#693); the sign-up page works in every sign-in mode (#643)
-- **x86 processors without AVX2** can run live captions (#479)
+- **x86 processors without AVX2**, or a virtual machine that hides one of the flags, can run live captions (#479, #718)
+
+### For developers
+- **The server's code is real Python modules now** (`server/tubehaus/`, by subject, with imports) instead of parts that shared one namespace. `server/tubehaus_server.py` still starts it, and nothing about running it changes
 
 ## v2.10.0 — 2026-12-14
 
