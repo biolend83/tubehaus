@@ -68,7 +68,8 @@ fun AlbumScreen(app: AppState, id: String, title: String) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         PlayButtons(enabled = p.songs.isNotEmpty(), play = { app.playback.playSongs(p.songs, 0) }, shuffle = { app.playback.playSongs(p.songs, (p.songs.indices).random(), shuffled = true) })
                         if (p.songs.isNotEmpty()) {
-                            val likes = app.store.lib.state.collectAsState().value.likes
+                            val apart = app.store.settings.state.collectAsState().value.musicApart
+                            val likes = app.store.lib.state.collectAsState().value.likes.takeIf { !apart }.orEmpty()
                             val songs = app.store.music.state.collectAsState().value.liked
                             fun on(id: String) = likes.any { it.id == id } || songs.any { it.id == id }
                             val all = p.songs.all { s -> on(s.id) }
