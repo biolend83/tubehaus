@@ -44,6 +44,9 @@ jobs:
       - name: DASH capability tests
         run: node tests/test_dash_capabilities.mjs
 
+      - name: Guest to account tests
+        run: node tests/test_guest_to_account.mjs
+
       - name: Watched state tests
         run: node tests/test_watched.mjs
 

@@ -158,8 +158,9 @@ export class HttpError extends Error {
 // TubeHaus has no accounts of its own; put it behind your own login (auth proxy).
 // Set window.TUBEHAUS_LOGIN_URL (e.g. "/login?r=") to send expired sessions there;
 // otherwise the page is simply reloaded so the auth proxy can step in.
-export function toGate(back = location.href) {
-  const login = window.TUBEHAUS_LOGIN_URL;
+export function toGate(back = location.href, signup = false) {
+  let login = window.TUBEHAUS_LOGIN_URL;
+  if (signup && login) login = login.replace(/^\/login\?/, "/signup?");
   // a same-site login page only takes a path back
   if (login && login.startsWith("/") && back.startsWith(location.origin)) back = back.slice(location.origin.length) || "/";
   const to = new URL(login ? login + encodeURIComponent(back) : back, location.origin);
@@ -258,6 +259,7 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     // a new server: how it will be used comes first
     if (h.setup) { location.replace("/y/server.html"); return new Promise(() => { }); }
     return fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((m) => {
+      SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
       if (h.guests) {
         GUEST = !m.user;
         PUBLIC = PUBLIC || GUEST;
@@ -266,9 +268,9 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
       if (h.library_on_server) {
         GUEST = !m.user;
         PUBLIC = GUEST;
-        if (m.user) return moveBrowserLibrary(m.user);
       }
-      SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
+      if (GUEST) L.markGuest();
+      else if (m.user && (h.guests || h.library_on_server)) return moveBrowserLibrary(m.user);
     }, () => { });
   })
   .then(() => {
@@ -276,24 +278,20 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     return PUBLIC;
   })
   .catch(() => false);
-// the first time an account is signed in on a public instance that keeps libraries: what this browser kept
-// before (subscriptions, history, playlists) goes into the account, once; the browser's copy stays as it was
-async function moveBrowserLibrary(user) {
-  const key = "tubehaus-lib-moved:" + user, l = L.libAll();
-  try { if (localStorage.getItem(key)) return; } catch { return; }
-  const has = Object.keys(l.subs || {}).length || (l.hist || []).length || (l.wl || []).length || (l.likes || []).length || Object.keys(l.playlists || {}).length;
-  try {
-    if (has) {
-      const r = await fetch("/api/p/yt/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format: "tubehaus", lib: l }) });
-      if (!r.ok) return;
-      const text = await r.text();
-      const i = await fetch("/api/p/yt/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, name: "browser.json" }) });
-      if (!i.ok && i.status !== 400) return;      // 400: nothing the account didn't have
-    }
-    localStorage.setItem(key, "1");
-  } catch { }
+// signed in where one can also be without an account: what this browser kept until now (subscriptions, history,
+// playlists, music) goes into the account and is taken out here. The page waits for it, at most 20 s
+function moveBrowserLibrary(user) {
+  const post = (path, body) => fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const moving = L.moveToAccount(user, post).then((moved) => {
+    if (moved) setTimeout(() => toast($t("이 브라우저의 구독과 기록을 계정으로 옮겼어요")), 1200);
+  }, () => { });
+  return Promise.race([moving, new Promise((ok) => setTimeout(ok, 20000))]);
+}
+/** signs this browser out (body {all: true}: every device) and leaves nothing of the account's lists in it */
+export async function signOut(body = {}) {
+  const sent = PUBLIC ? false : await api("/api/p/yt/mstate", { method: "POST", quiet: true, body: { lists: L.musicLists() } }).then(() => true, () => false);
+  await api("/api/p/auth/logout", { method: "POST", quiet: true, body });
+  if (!PUBLIC) L.forgetAccount(sent);
 }
 // the videos kept on the server (#126), read once a minute: {id: item}
 let keptAt = 0, keptP = null;

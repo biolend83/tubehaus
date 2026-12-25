@@ -239,4 +239,60 @@ export function libFillTitles(got) {
 }
 
 export const libAll = () => load();
+
+// ---------------------------------------------------------------- from this browser into an account
+const MUSIC = ["recent", "likes", "opened", "searches"];     // music.js's lists, "yt.music.<name>"
+const filled = (d) => !!(Object.keys(d.subs).length || d.hist.length || d.wl.length || d.likes.length || Object.keys(d.playlists).length);
+/** something was kept here without an account (the sign-up page says it comes along) */
+export const hasLib = () => filled(load());
+/** this browser is used without an account now: what it keeps from here on goes into the next account signed in,
+ * and so do its hidden videos and channels (core.js sends those lists up once per mark) */
+export function markGuest() {
+  try {
+    localStorage.setItem("yt.wasGuest", "1");
+    localStorage.removeItem("yt.hiddenUp");
+    localStorage.removeItem("yt.blockedUp");
+  } catch { }
+}
+/**
+ * What this browser kept without an account goes into [user]'s: subscriptions, groups, history, where each video was
+ * left, playlists, likes, Watch later and the music lists. Taken out here once the server has it, so it doesn't end up
+ * in the next account on this browser as well. [post](path, body) -> the Response. True when something was moved; a
+ * failed one is tried again at the next load.
+ */
+export async function moveToAccount(user, post) {
+  let raw, music = {};
+  try {
+    // moved by an earlier version, which left the copy here, and nobody was without an account since
+    // (or nothing is left: the music lists here are then only the account's own copy, not to be sent again)
+    if (!localStorage.getItem("yt.wasGuest") && (localStorage.getItem("tubehaus-lib-moved:" + user) || !filled(load()))) return false;
+    raw = localStorage.getItem(KEY);
+    for (const k of MUSIC) { const v = JSON.parse(localStorage.getItem("yt.music." + k) || "[]"); if (Array.isArray(v) && v.length) music[k] = v; }
+  } catch { return false; }
+  const l = load();
+  let moved = false;
+  if (filled(l)) {
+    const r = await post("/api/p/yt/export", { format: "tubehaus", lib: l });
+    if (!r.ok) return false;
+    const i = await post("/api/p/yt/import", { text: await r.text(), name: "browser.json" });
+    if (!i.ok) return false;
+    // (another tab may have written meanwhile: then it stays, and goes at the next load)
+    if (localStorage.getItem(KEY) !== raw) return true;
+    localStorage.removeItem(KEY);
+    moved = true;
+  }
+  if (Object.keys(music).length && !(await post("/api/p/yt/mstate", { lists: music })).ok) return moved;
+  localStorage.removeItem("yt.wasGuest");
+  return moved;
+}
+/** signed out: the account's lists this browser kept a copy of aren't the next person's. Only what the server has */
+export function forgetAccount(musicSent) {
+  try {
+    if (localStorage.getItem("yt.hiddenUp") === "true") for (const k of ["hidden", "hiddenUp"]) localStorage.removeItem("yt." + k);
+    if (localStorage.getItem("yt.blockedUp") === "true") for (const k of ["blockedCh", "blockedUp"]) localStorage.removeItem("yt." + k);
+    if (musicSent) for (const k of MUSIC) localStorage.removeItem("yt.music." + k);
+  } catch { }
+}
+/** the music lists as they are here, to send before [forgetAccount] */
+export const musicLists = () => Object.fromEntries(MUSIC.map((k) => { try { return [k, JSON.parse(localStorage.getItem("yt.music." + k) || "[]")]; } catch { return [k, []]; } }));
 export const subIds = () => Object.keys(load().subs);

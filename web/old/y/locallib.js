@@ -244,16 +244,74 @@ function libFillTitles(got) {
   }
 }
 const libAll = () => load();
+const MUSIC = ["recent", "likes", "opened", "searches"];
+const filled = (d) => !!(Object.keys(d.subs).length || d.hist.length || d.wl.length || d.likes.length || Object.keys(d.playlists).length);
+const hasLib = () => filled(load());
+function markGuest() {
+  try {
+    localStorage.setItem("yt.wasGuest", "1");
+    localStorage.removeItem("yt.hiddenUp");
+    localStorage.removeItem("yt.blockedUp");
+  } catch (e) {
+  }
+}
+async function moveToAccount(user, post) {
+  let raw, music = {};
+  try {
+    if (!localStorage.getItem("yt.wasGuest") && (localStorage.getItem("tubehaus-lib-moved:" + user) || !filled(load()))) return false;
+    raw = localStorage.getItem(KEY);
+    for (const k of MUSIC) {
+      const v = JSON.parse(localStorage.getItem("yt.music." + k) || "[]");
+      if (Array.isArray(v) && v.length) music[k] = v;
+    }
+  } catch (e) {
+    return false;
+  }
+  const l = load();
+  let moved = false;
+  if (filled(l)) {
+    const r = await post("/api/p/yt/export", { format: "tubehaus", lib: l });
+    if (!r.ok) return false;
+    const i = await post("/api/p/yt/import", { text: await r.text(), name: "browser.json" });
+    if (!i.ok) return false;
+    if (localStorage.getItem(KEY) !== raw) return true;
+    localStorage.removeItem(KEY);
+    moved = true;
+  }
+  if (Object.keys(music).length && !(await post("/api/p/yt/mstate", { lists: music })).ok) return moved;
+  localStorage.removeItem("yt.wasGuest");
+  return moved;
+}
+function forgetAccount(musicSent) {
+  try {
+    if (localStorage.getItem("yt.hiddenUp") === "true") for (const k of ["hidden", "hiddenUp"]) localStorage.removeItem("yt." + k);
+    if (localStorage.getItem("yt.blockedUp") === "true") for (const k of ["blockedCh", "blockedUp"]) localStorage.removeItem("yt." + k);
+    if (musicSent) for (const k of MUSIC) localStorage.removeItem("yt.music." + k);
+  } catch (e) {
+  }
+}
+const musicLists = () => Object.fromEntries(MUSIC.map((k) => {
+  try {
+    return [k, JSON.parse(localStorage.getItem("yt.music." + k) || "[]")];
+  } catch (e) {
+    return [k, []];
+  }
+}));
 const subIds = () => Object.keys(load().subs);
 export {
   cleanGroups,
+  forgetAccount,
+  hasLib,
   libAll,
   libFillTitles,
   libGet,
   libMerge,
   libPost,
   libQuery,
+  markGuest,
   meta,
+  moveToAccount,
+  musicLists,
   subIds,
   untitledOf
 };

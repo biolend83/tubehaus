@@ -13,6 +13,7 @@
 - **Captions read aloud** (voice-over); **Ctrl + left or right** goes by chapters; add to a group from the Subscribed button (#709)
 - **Older TV browsers** (LG webOS 5 and 6, other Chromium before 85) can open the web app (#578)
 - **Server settings** list the people on the server and a security log; single sign-on on several addresses; link previews in chats
+- **Guests can make an account** from the account menu, and their subscriptions, history, playlists and music lists move into it
 - **Public instances:** accounts keep their library on the server and can delete themselves; **stream workers** spread the video traffic over several servers, with a choice of place in Settings
 - `HT_READAHEAD` reads streams ahead of the player on slow lines (#505)
 
