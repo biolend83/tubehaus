@@ -193,7 +193,9 @@ fun App(app: AppState) {
                         CompositionLocalProvider(
                             LocalCompact provides (app.platform.touch && maxWidth < 600.dp),
                             LocalMid provides (app.platform.touch && !tv && maxWidth >= 600.dp && maxWidth < 900.dp && minOf(maxWidth, maxHeight) < 740.dp),
-                            LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
+                            // on a TV "Smaller" makes everything smaller, not only the letters: some boxes draw it all too big (Discord)
+                            LocalDensity provides if (tv && settings.textScale < 1f) Density(d.density * settings.textScale, d.fontScale)
+                                else Density(d.density, d.fontScale * settings.textScale),
                         ) {
                             BetaGate { when {
                                 settings.lang.isEmpty() -> LanguagePicker(app)

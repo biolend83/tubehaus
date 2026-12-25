@@ -14,6 +14,8 @@ import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.feedAge
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -484,8 +486,30 @@ class Feed(
 
 private data class Cand(val v: Video, val src: String, val tag: String? = null)
 
+/**
+ * Answers kept for [get]'s ttl seconds. A page left early or a request that failed isn't an answer: kept as one,
+ * "nothing" stayed for half an hour, and Shorts were gone for everybody on the device (Discord). What was there
+ * before stays then, and it is asked again after 30 s.
+ */
+internal class Pools<T> {
+    private val kept = Sys.concurrentMap<String, Pair<Long, List<T>>>()
+    fun clear() = kept.clear()
+    suspend fun get(key: String, ttl: Long, at: () -> Long = ::now, fetch: suspend () -> List<T>): List<T> {
+        val had = kept[key]
+        if (had != null && at() - had.first < ttl) return had.second
+        val got = try { fetch() } catch (e: Exception) {
+            // the page was left: nothing to keep (a timeout inside fetch is a failure like any other)
+            currentCoroutineContext().ensureActive()
+            null
+        }
+        val items = got ?: had?.second.orEmpty()
+        kept[key] = (if (got == null) at() - ttl + 30 else at()) to items
+        return items
+    }
+}
+
 class Recommender(private val store: Store, private val feed: Feed) {
-    private val pools = Sys.concurrentMap<String, Pair<Long, List<Cand>>>()
+    private val pools = Pools<Cand>()
     /**
      * How often each video was handed to Home this session without being opened: once a little lower, three times much lower, five
      * times not again, so a pull to refresh brings different videos instead of the same ones.
@@ -494,12 +518,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
     private fun shown(list: List<Video>) { for (v in list) impressions[v.id] = (impressions[v.id] ?: 0) + 1 }
     private val rnd = Random(Sys.nowMs())
 
-    private suspend fun pool(key: String, ttl: Long, fetch: suspend () -> List<Cand>): List<Cand> {
-        pools[key]?.let { (t, v) -> if (now() - t < ttl) return v }
-        val items = try { fetch() } catch (e: Exception) { pools[key]?.second ?: emptyList() }
-        pools[key] = now() to items
-        return items
-    }
+    private suspend fun pool(key: String, ttl: Long, fetch: suspend () -> List<Cand>): List<Cand> = pools.get(key, ttl, fetch = fetch)
 
     private suspend fun search(q: String, src: String, tag: String?, shorts: Boolean): List<Cand> =
         YouTube.search(q, if (shorts) YouTube.Filter.SHORT else YouTube.Filter.VIDEOS).items
