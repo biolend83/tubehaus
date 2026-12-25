@@ -259,7 +259,7 @@ fun OfflineDialog(app: AppState, v: Video) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (pick > 0 && !v.live) Row(
+                if (pick > 0 && !v.live && app.offline.pickTracks) Row(
                     Modifier.fillMaxWidth().clickable { part = !part; if (part) onServer = false }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
