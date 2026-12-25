@@ -572,8 +572,17 @@ async function fetchFrom(t, n, back, run) {
       // with a new minter a few times, then gives the format up (for FAIL_MS) so the player hears it now
       const next = rd.read();
       // (or until the fetch is told to stop: taken over, its format gone, or nothing useful coming. Waiting for the
-      // next piece alone never ended when none came, while the stream kept downloading)
-      const got = await Promise.race([next, run.stopped, ...(run.pending ? [new Promise((r) => setTimeout(() => r(null), PENDING_MS))] : [])]);
+      // next piece alone never ended when none came, while the stream kept downloading.) Never Promise.race with a
+      // promise that lives as long as the fetch: it holds every race's outcome, so all the video read so far (3.1.0)
+      let quiet = 0;
+      const got = await new Promise((ok, no) => {
+        run.wake = ok;
+        next.then(ok, no);
+        if (run.pending) quiet = setTimeout(() => ok(null), PENDING_MS);
+        if (run.why) ok(run.why);
+      });
+      run.wake = null;
+      clearTimeout(quiet);
       if (typeof got === "string") {
         next.catch(() => {});
         if (got === "barren") throw new Error("no pieces for this format in " + BARREN + " answers");
@@ -648,7 +657,7 @@ function ensure(t, n, rq = 0) {
   if (r) { r.replaced = true; t.run = null; takenOver++; setTimeout(() => r.stop("over"), GRACE_MS); }
   const tries = (back = 0, left = 4) => {
     const run = { stream: null, from: n, head: n, startMs: 0, bad: false, over: false, rq, waiting: false };
-    run.stopped = new Promise((ok) => { run.stop = ok; });
+    run.stop = (why) => { run.why ??= why; run.wake?.(run.why); };
     t.run = run;
     return fetchFrom(t, n, back, run).then(() => {
       // taken over by a newer fetch: that one counts, this one says nothing about the format (#218)

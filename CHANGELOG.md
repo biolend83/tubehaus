@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v3.1.1 — 2026-12-25
+
+### Fixed
+- **Memory filled up while videos played over SABR (3.1.0):** everything a download had read stayed in memory until it ended. Update from 3.1.0 as soon as you can. Thanks to @DrSkyfaR for finding it
 
 ### Security
 - **Servers with accounts:** videos and captions could be played without an account through addresses under `/api/p/auth/`; only the sign-in API answers there now (GHSA-4hpm-prrr-pwhw)

@@ -48,7 +48,7 @@ jobs:
         run: node tests/test_guest_to_account.mjs
 
       - name: SABR stop tests
-        run: node tests/test_sabr_stops.mjs
+        run: node --expose-gc tests/test_sabr_stops.mjs
 
       - name: Watched state tests
         run: node tests/test_watched.mjs

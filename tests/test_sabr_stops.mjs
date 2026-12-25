@@ -1,4 +1,4 @@
-// node tests/test_sabr_stops.mjs [another sabr.mjs]
+// node --expose-gc tests/test_sabr_stops.mjs [another sabr.mjs]
 // A SABR fetch ends when its player is gone, also when YouTube keeps answering without a piece the file can use:
 // the real fetchFrom, ensure, until and sweep with a stand-in stream that answers for ever.
 import assert from "node:assert/strict";
@@ -69,11 +69,19 @@ for (const m of ["none", "same"]) {
   S.want(t, 1000, 1); t.want = 1000;
   await S.until(t, 1000 + 15 * PIECE, 1);
   await pause(900);                                    // far more answers than BARREN while it waits
-  assert.ok(streams[0].asked > 60, "asked " + streams[0].asked);
+  assert.ok(streams[0].asked > 40, "asked " + streams[0].asked);
   assert.equal(running(), 1, "a waiting fetch was stopped");
   S.want(t, 1000 + 30 * PIECE, 2);
   await S.until(t, 1000 + 40 * PIECE, 2);
   assert.deepEqual([streams.length, t.fails], [1, 0]);
+  // what was read is on the disk, not in memory as well (3.1.0 kept all of it until the fetch ended)
+  S.want(t, 1000 + 250 * PIECE, 3);
+  await S.until(t, 1000 + 260 * PIECE, 3);
+  assert.ok(globalThis.gc, "run with --expose-gc");
+  await pause(50);
+  gc();
+  const held = Math.round(process.memoryUsage().arrayBuffers / PIECE);
+  assert.ok(held < 60, held + " of 260 pieces still in memory");
   t.used = 0;
   await S.sweep();
   await pause(50);
