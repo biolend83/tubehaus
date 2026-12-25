@@ -24,6 +24,7 @@
 
 ### Fixed
 - **LG TVs** use their own player and start again when a stream stands still (#684); **Samsung's 2026 TVs** too when they refuse a video; the player's buttons go away on a TV (#723)
+- **Downloads that went on after everyone had left:** a video read over SABR could keep downloading for hours when YouTube sent nothing the player could use; it stops now
 - **A new WARP address** when YouTube, search or browse refuses the current one (#708, #513)
 - **Shorts:** hidden channels stay out (#679), and what the feed learned filters every source (#576)
 - **Sound-only streams** seek far without loading all the sound before (#530)
