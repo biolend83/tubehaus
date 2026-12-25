@@ -47,6 +47,8 @@ _AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|s
               (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|सप्ताह|हफ़्त|সপ্তাহ|tuần|tydz|tygod|settiman|أسبوع|أسابيع|اسبوع|اسابيع|sett$", 7 * 86400),
               (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi|شهر|أشهر|اشهر", 30 * 86400),
               (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl|वर्ष|साल|বছর|năm|rok|lat|سن|عام|أعوام|اعوام", 365 * 86400)]
+# YouTube's short English ages, next to a video since December 2026: "13d ago", "2w ago", "3mo ago", "1y ago"
+_AGO_UNITS += [(r"d$", 86400), (r"w$", 7 * 86400), (r"mo$", 30 * 86400), (r"y$", 365 * 86400)]
 # Arabic writes one and two without a digit: "قبل ساعة واحدة" (an hour ago), "منذ يومين" (two days ago)
 _AR_AGO = re.compile(r"(?:قبل|منذ)\s+(\S+)")
 
