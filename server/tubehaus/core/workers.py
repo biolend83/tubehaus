@@ -384,10 +384,10 @@ def stream_choices():
     return out if len(out) > 1 else []
 
 
-def worker_for(ip, choice=""):
+def worker_for(ip, choice="", skip=()):
     """the worker this viewer's videos come from: an id, or "self" (this server), or None (nobody can: too much
     traffic out this month and no worker answering). choice: the region picked in the settings, whose route is then
-    used, with the same next ones when it is full or down"""
+    used, with the same next ones when it is full or down. skip: workers that have just failed this very request"""
     region = choice if choice and choice in stream_choices() else region_of_country(country_of(ip)) if WORKERS else "as"
     order = [list(g) for g in (WORKER_ROUTES.get(region) or [["self"]])]
     state = egress_state()
@@ -408,7 +408,7 @@ def worker_for(ip, choice=""):
     for g in [g for g in order if g not in full] + full:
         if g == ["self"]:
             return "self"
-        up = [w for w in g if worker_up.get(w, True)]
+        up = [w for w in g if worker_up.get(w, True) and w not in skip]
         if up:
             return up[pick % len(up)]          # the same one for this viewer while it answers
     return None
@@ -419,9 +419,23 @@ VIDEO_ROUTE = re.compile(r"(/api/v1/videos/[\w-]{11}$|/api/p/dash/[\w-]{11}\.mpd
                          r"|/api/p/hls/[\w-]{11}(/[\w-]+)?\.m3u8$)")
 
 
+def _worker_said(ctype, body):
+    """a failure the worker itself reports, {"error": ...}: it runs, only this video didn't work. (The web server
+    in front of a worker that is gone answers 502 too, without that.)"""
+    if "json" not in (ctype or ""):
+        return False
+    try:
+        return bool(json.loads(body).get("error"))
+    except Exception:
+        return False
+
+
 def worker_forward(h, p):
     """True when the request has been answered: from a worker, or with a 503 when nobody can stream it.
-    Otherwise this server answers, at most SELF_MAX_HEIGHT high (_req.cap)."""
+    Otherwise this server answers, at most SELF_MAX_HEIGHT high (_req.cap).
+    A worker that can't be reached counts as down until its next ping. One that answers but has no luck with this
+    video (or takes too long over it, or gets YouTube's bot check) stays up: one video that never plays must not take the workers away from
+    everybody, one after the other. That video gets one more worker (another address to YouTube), and that's it."""
     _req.cap = SELF_MAX_HEIGHT if WORKER_ID else 0   # a worker: its own limit, if it has one
     if WORKER_ID or not (WORKERS or EGRESS_HARD or SELF_MAX_HEIGHT) or not VIDEO_ROUTE.search(p):
         return False
@@ -429,11 +443,16 @@ def worker_forward(h, p):
     hdr = {"X-TH-Key": WORKER_KEY, "User-Agent": "TubeHaus"}
     if h.headers.get("Accept-Language"):
         hdr["Accept-Language"] = h.headers["Accept-Language"]
+    if "gzip" in (h.headers.get("Accept-Encoding") or ""):
+        hdr["Accept-Encoding"] = "gzip"
+    tried, said = [], None                       # the workers this video failed on, and what the last one said
     for _ in range(len(WORKERS) + 1):            # a worker that doesn't answer: the next one, as worker_for orders them
-        w = worker_for(ip, h.cookie_value(SERVER_COOKIE))
+        w = worker_for(ip, h.cookie_value(SERVER_COOKIE), tried) if len(tried) < 2 else None
         if w == "self":
             _req.cap = SELF_MAX_HEIGHT
             return False
+        if w is None and tried:
+            break
         if w is None:
             h.send(503, {"error": "This server is busy right now. Please try again in a few minutes"})
             return True
@@ -444,12 +463,25 @@ def worker_forward(h, p):
         try:
             req = urllib.request.Request(base + h.path, headers=hdr)
             try:
-                with urllib.request.urlopen(req, timeout=40) as r:
+                with urllib.request.urlopen(req, timeout=20 if tried else 40) as r:
                     code, ctype, body = r.status, r.headers.get("Content-Type") or "application/json", r.read(32 << 20)
+                    enc = r.headers.get("Content-Encoding")
             except urllib.error.HTTPError as e:
                 code, ctype, body = e.code, e.headers.get("Content-Type") or "application/json", e.read(1 << 20)
-                if code >= 500 and code != 503:
-                    raise
+                enc = None
+                # YouTube asking this worker's address to prove it's no bot: another worker has another address
+                wall = code == 403 and b"not a bot" in body
+                if wall or code >= 500 and code != 503:
+                    if not _worker_said(ctype, body):
+                        raise
+                    log("workers", "%s: %d for %s" % (w, code, p[-24:]), t0, every=60)
+                    tried.append(w)
+                    said = code, ctype, body
+                    continue
+        except TimeoutError as ex:                      # connected, but no answer in time (its ping says whether it's down)
+            log("workers", "%s: %s for %s" % (w, repr(ex)[:60], p[-24:]), t0, every=60)
+            tried.append(w)
+            continue
         except Exception as ex:
             log("workers", "%s FAIL %s" % (w, repr(ex)[:80]), t0, every=60)
             worker_up[w] = False                    # until its next ping says it's back
@@ -458,9 +490,15 @@ def worker_forward(h, p):
         h.send_header("Content-Type", ctype)
         h.send_header("Cache-Control", "no-store")
         h.send_header("Access-Control-Allow-Origin", "*")
+        if enc:
+            h.send_header("Content-Encoding", enc)
         h.send_header("Content-Length", str(len(body)))
         h.end_headers()
         h.wfile.write(body)
+        return True
+    if tried:
+        code, ctype, body = said or (504, "application/json", b'{"error": "YouTube took too long to answer"}')
+        h.send(code, json.loads(body))
         return True
     h.send(503, {"error": "This server is busy right now. Please try again in a few minutes"})
     return True

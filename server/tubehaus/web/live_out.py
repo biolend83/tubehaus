@@ -1,5 +1,6 @@
 """DASH and HLS lists, and live streams."""
 import base64
+import gzip
 import re
 import time
 import urllib.error
@@ -19,6 +20,21 @@ from ..core.workers import worker_forward
 class LiveOut:
     """DASH and HLS lists, and live streams."""
 
+    def send_list(self, text, ctype):
+        """a list of streams or pieces; one with thousands of pieces is megabytes, nearly all the same: packed"""
+        b = text.encode()
+        z = len(b) > 20000 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if z:
+            b = gzip.compress(b, 3)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        if z:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
     def dash(self, p):
         # /api/p/dash/<id>.mpd: every quality for the web player (dash_mpd)
         if worker_forward(self, self.path.split("?")[0].rstrip("/")):
@@ -32,13 +48,7 @@ class LiveOut:
         except Exception as ex:
             log("dash", "%s FAIL %s" % (m.group(1), repr(ex)[:120]), t0)
             return self.send(502, {"error": "Couldn't make the stream list: %s" % ex})
-        b = text.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/dash+xml")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        self.send_list(text, "application/dash+xml")
 
     def hls(self, p):
         # /api/p/hls/<id>.m3u8 (the list of qualities), /api/p/hls/<id>/<itag>.m3u8 (one of them)
@@ -57,13 +67,7 @@ class LiveOut:
         except Exception as ex:
             log("hls", "%s FAIL %s" % (p.rsplit("/hls/", 1)[-1][:24], repr(ex)[:120]), t0)
             return self.send(502, {"error": "Couldn't make the stream list: %s" % ex})
-        b = text.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/vnd.apple.mpegurl")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        self.send_list(text, "application/vnd.apple.mpegurl")
 
     def sabr_live(self, part, t0, vid=None):
         """/api/p/live/sabr/<master.m3u8|media.m3u8|seg>?v=..: the SABR helper's live HLS, its relative

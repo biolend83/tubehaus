@@ -14,7 +14,7 @@ from .video_cache import VID_FRESH, VID_STALE, vid_cache, vid_fetch_once, vid_lk
 # format's index (sidx box) gives its segments as byte ranges of the one file,
 # fetched through this server's stream proxy like everything else.
 HLS_KEEP = 300
-hls_cache = {}         # (id, itag) -> (ts, playlist text)
+hls_cache = {}         # (id, itag) -> (ts, playlist text, or what makes it)
 hls_lk = threading.Lock()
 hls_wait = {}          # (id, itag) -> Event: an in-flight build shared between warmup and client requests
 HLS_WAIT_TIMEOUT = 65  # longer than _video_json + 30s gv_open so a follower does not duplicate an active build
@@ -125,22 +125,77 @@ def _mp4_ranges(head):
     return (init, index) if init and index else None
 
 
+# ---------- a live stream that has just ended ----------
+# Until YouTube has made an ordinary video of it (minutes to hours), its formats are still the live stream's pieces:
+# without an index, and asked for whole they never answer. By number (&sq=0, 1, 2...) each comes at once, a small file
+# of its own that starts with the format's header. Every format has the same pieces, all of (nearly) the same length.
+SQ_FRESH, SQ_TRIES = 600, 3
+sq_cache = {}          # id -> (ts, {"first", "last", "secs"})
+
+
+def ended_live(d):
+    """d is a stream that has just ended and has only its live pieces"""
+    fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url")]
+    return bool(d.get("isPostLiveDvr") and fs) and not any(f.get("index") for f in fs) and fs[0]["url"].startswith("https://")
+
+
+def _sq_open(f, n, rng=None):
+    from .googlevideo import gv_open
+    return gv_open("%s&sq=%d" % (f["url"], n), rng, 8)
+
+
+def sq_pieces(d):
+    """an ended stream's pieces: the numbers of the first and the last one, and the seconds each lasts"""
+    vid, now = d.get("videoId"), time.time()
+    hit = sq_cache.get(vid)
+    if hit and now - hit[0] < SQ_FRESH:
+        return hit[1]
+    # (an audio format's first piece: the smallest)
+    fs = sorted((f for f in d["adaptiveFormats"] if f.get("url")), key=lambda f: not (f.get("type") or "").startswith("audio/"))
+    err = None
+    for f in fs[:SQ_TRIES]:
+        try:
+            r = _sq_open(f, 0, "bytes=0-1023")
+            r.read()
+            last, at = int(r.headers["X-Head-Seqnum"]), int(r.headers["X-Head-Time-Millis"]) / 1000    # the last one's start
+            if last < 1 or at <= 0:
+                raise ValueError("no pieces")
+        except Exception as ex:
+            err = ex
+            continue
+        secs = at / last
+        # YouTube offers the last 12 hours of a longer stream: its length says how much
+        n = int(d.get("lengthSeconds") or 0) / secs
+        first = max(0, int(last + 1 - n)) if n and last + 1 - n > 3 else 0
+        got = {"first": first, "last": last, "secs": secs}
+        sq_cache[vid] = (now, got)
+        for k in sorted(list(sq_cache), key=lambda k: sq_cache.get(k, (0,))[0])[:-200]:
+            sq_cache.pop(k, None)
+        return got
+    raise ValueError("the ended stream's pieces: %s" % repr(err)[:80])
+
+
 def _fill_ranges(d):
-    """Recordings of a stream that has just ended come without YouTube's initRange/indexRange for their
-    formats (#86), and the HLS and DASH lists need both: read them from each MP4 stream's first bytes."""
+    """Some recordings come without YouTube's initRange/indexRange for their formats (#86), and the HLS and DASH
+    lists need both: read them from each MP4 stream's first bytes."""
     todo = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and not (f.get("init") and f.get("index"))
             and (f.get("type") or "").split(";")[0] in ("video/mp4", "audio/mp4")]
-    if not todo:
+    if not todo or ended_live(d):
         return
+    late = []                                            # formats that didn't answer in time: the others won't either
 
     def one(f):
         from ..core.logs_caches import log
         from .googlevideo import gv_open
+        if len(late) >= 3:
+            return
         try:
-            got = _mp4_ranges(gv_open(f["url"], "bytes=0-262143", 20).read())
+            got = _mp4_ranges(gv_open(f["url"], "bytes=0-262143", 10).read())
             if got:
                 f["init"], f["index"] = got
         except Exception as ex:
+            if isinstance(ex, TimeoutError):
+                late.append(f)
             log("ranges", "itag %s: %s" % (f.get("itag"), repr(ex)[:80]), every=60)
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(6) as ex:
@@ -150,7 +205,8 @@ def _fill_ranges(d):
 def _hls_formats(d):
     """(video formats, [the best AAC audio per language, the original first]) Apple's player can take: H.264 and AAC in MP4"""
     _fill_ranges(d)
-    fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
+    pieces = ended_live(d)
+    fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and (pieces or f.get("init") and f.get("index"))]
     video = [f for f in fs if (f.get("type") or "").startswith("video/mp4") and 'codecs="avc1' in f["type"]]
     best, drc_best = {}, {}
     for f in fs:
@@ -270,7 +326,8 @@ def dash_mpd(vid):
     from ..core.workers import _companion_url, _video_json
     d = _video_json(vid)
     _fill_ranges(d)
-    fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
+    sq = sq_pieces(d) if ended_live(d) else None
+    fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and (sq or f.get("init") and f.get("index"))]
     if not fs:
         raise ValueError("no streams")
     esc = lambda s: str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
@@ -300,7 +357,8 @@ def dash_mpd(vid):
         sets.setdefault(gkey, group)
     out = ['<?xml version="1.0" encoding="utf-8"?>',
            '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT1.500S" profiles="urn:mpeg:dash:profile:isoff-main:2011" '
-           'type="static" mediaPresentationDuration="PT%dS"><Period>' % int(d.get("lengthSeconds") or 0)]
+           'type="static" mediaPresentationDuration="PT%sS"><Period>' % (
+               "%.3f" % ((sq["last"] - sq["first"] + 1) * sq["secs"]) if sq else int(d.get("lengthSeconds") or 0))]
     for n, ((kind, mime, tid), group) in enumerate(sorted(sets.items(), key=lambda x: x[0][0])):
         tr = _atrack(group[0]) if kind == "audio" else {}
         lang = ' lang="%s"' % esc(tr["lang"]) if tr.get("lang") else ""
@@ -324,6 +382,11 @@ def dash_mpd(vid):
             out.append("<Representation %s>" % attrs)
             if kind == "audio":
                 out.append('<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="%d"/>' % int(f.get("audioChannels") or 2))
+            if sq:
+                out.append('<SegmentTemplate media="%s&amp;sq=$Number$" startNumber="%d" timescale="1000000" duration="%d" '
+                           'presentationTimeOffset="%d"/></Representation>' % (
+                               esc(_companion_url(f["url"]).replace("$", "$$")), sq["first"], round(sq["secs"] * 1e6), round(sq["first"] * sq["secs"] * 1e6)))
+                continue
             out.append("<BaseURL>%s</BaseURL>" % esc(_companion_url(f["url"])))
             out.append('<SegmentBase indexRange="%s"><Initialization range="%s"/></SegmentBase></Representation>' % (esc(f["index"]), esc(f["init"])))
         out.append("</AdaptationSet>")
@@ -335,10 +398,11 @@ def _hls_media_build(vid, itag):
     from .googlevideo import gv_open
     from ..core.workers import _companion_url, _video_json
     d = _video_json(vid)
+    pieces = ended_live(d)
     num, _, lang = itag.partition("-")
     ad = lang.endswith("-ad")
     lang = lang[:-3] if ad else lang
-    cands = [f for f in d.get("adaptiveFormats") or [] if str(f.get("itag")) == num and f.get("index") and f.get("url")]
+    cands = [f for f in d.get("adaptiveFormats") or [] if str(f.get("itag")) == num and (f.get("index") or pieces) and f.get("url")]
     if cands and (cands[0].get("type") or "").startswith("audio/"):
         tr = lambda f: _atrack(f)
         if lang:
@@ -352,6 +416,8 @@ def _hls_media_build(vid, itag):
     if not f:
         raise ValueError("no such format")
     url = _companion_url(f["url"])
+    if pieces:
+        return _hls_text(_hls_keep(vid, itag, _hls_pieces(f, url, sq_pieces(d))))
     i0, i1 = (int(x) for x in f["index"].split("-"))
     init_end = int(f["init"].split("-")[1])
     refs, pos = _sidx(gv_open(f["url"], "bytes=%d-%d" % (i0, i1), 30).read())
@@ -363,7 +429,35 @@ def _hls_media_build(vid, itag):
         out += ["#EXTINF:%.3f," % dur, "#EXT-X-BYTERANGE:%d@%d" % (size, pos), url]
         pos += size
     out.append("#EXT-X-ENDLIST")
-    text = "\n".join(out) + "\n"
+    return _hls_keep(vid, itag, "\n".join(out) + "\n")
+
+
+def _hls_pieces(f, url, sq):
+    """the list of an ended stream's pieces; the header each starts with, from the first one. (What makes the list:
+    with thousands of pieces it can be 12 MB, too much to keep.)"""
+    head, p = _sq_open(f, sq["first"], "bytes=0-1023").read(), 0     # (more than the piece has would wait for more)
+    while p + 8 <= len(head) and head[p + 4:p + 8] in (b"ftyp", b"moov"):
+        p += max(8, int.from_bytes(head[p:p + 4], "big"))
+    if not p:
+        raise ValueError("no header in the stream's first piece")
+    return lambda: _hls_pieces_text(url, sq, p)
+
+
+def _hls_text(kept):
+    return kept() if callable(kept) else kept
+
+
+def _hls_pieces_text(url, sq, p):
+    out = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:%d" % max(1, int(sq["secs"] + 1.999)),
+           "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-MEDIA-SEQUENCE:%d" % sq["first"], "#EXT-X-INDEPENDENT-SEGMENTS",
+           '#EXT-X-MAP:URI="%s&sq=%d",BYTERANGE="%d@0"' % (url, sq["first"], p)]
+    for n in range(sq["first"], sq["last"] + 1):
+        out += ["#EXTINF:%.3f," % sq["secs"], "%s&sq=%d" % (url, n)]
+    out.append("#EXT-X-ENDLIST")
+    return "\n".join(out) + "\n"
+
+
+def _hls_keep(vid, itag, text):
     with hls_lk:
         hls_cache[(vid, itag)] = (time.time(), text)
         if len(hls_cache) > HLS_KEEP:
@@ -379,7 +473,7 @@ def hls_media(vid, itag):
         with hls_lk:
             hit = hls_cache.get(key)
             if hit and time.time() - hit[0] < VID_FRESH:
-                return hit[1]
+                return _hls_text(hit[1])
             ev = hls_wait.get(key)
             mine = ev is None
             if mine:
@@ -396,5 +490,5 @@ def hls_media(vid, itag):
         with hls_lk:
             hit = hls_cache.get(key)
         if hit and time.time() - hit[0] < VID_FRESH:
-            return hit[1]
+            return _hls_text(hit[1])
     raise RuntimeError("HLS playlist build failed")

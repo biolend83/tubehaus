@@ -8925,6 +8925,68 @@ class LiveCaptions(unittest.TestCase):
             self.assertIsNone(ts.CC_TAG.fullmatch(spoken), spoken)
 
 
+class EndedLive(unittest.TestCase):
+    """a live stream that has just ended: until YouTube has made a video of it, its formats have no index, only the
+    live stream's numbered pieces (&sq=), and asked for whole they never answer"""
+    GV = "https://rr1---sn-x.googlevideo.com/videoplayback?expire=1&live=1&itag="
+
+    def setUp(self):
+        import tubehaus.core.workers as workers, tubehaus.streams.googlevideo as gv, tubehaus.streams.hls as hls
+        self.hls, self.asked = hls, []
+        self.saved = workers._video_json, gv.gv_open
+        self.addCleanup(lambda: (setattr(workers, "_video_json", self.saved[0]), setattr(gv, "gv_open", self.saved[1]),
+                                 hls.sq_cache.clear(), hls.hls_cache.clear()))
+        hls.sq_cache.clear(); hls.hls_cache.clear()
+        self.d = {"videoId": "ended000001", "isPostLiveDvr": True, "lengthSeconds": 500, "adaptiveFormats": [
+            {"itag": "136", "type": 'video/mp4; codecs="avc1.4d401f"', "size": "1280x720", "fps": 30, "bitrate": "1500000", "url": self.GV + "136"},
+            {"itag": "140", "type": 'audio/mp4; codecs="mp4a.40.2"', "bitrate": "130000", "url": self.GV + "140"}]}
+        self.head = {"X-Head-Seqnum": "99", "X-Head-Time-Millis": "495000"}      # the last piece starts at 495 s
+        box = lambda kind, n: n.to_bytes(4, "big") + kind + bytes(n - 8)
+        test = self
+
+        class R:
+            status, headers = 206, self.head
+            def read(self, n=-1): return box(b"ftyp", 24) + box(b"moov", 608) + box(b"emsg", 100)
+
+        def gv_open(url, rng=None, timeout=60):
+            test.asked.append((url, rng))
+            if "&sq=" not in url:
+                raise TimeoutError("The read operation timed out")
+            return R()
+        workers._video_json, gv.gv_open = lambda vid: self.d, gv_open
+
+    def test_dash_lists_the_pieces(self):
+        mpd = self.hls.dash_mpd("ended000001")
+        self.assertIn('mediaPresentationDuration="PT500.000S"', mpd)
+        self.assertEqual(mpd.count("<SegmentTemplate "), 2)
+        self.assertIn('&amp;sq=$Number$" startNumber="0" timescale="1000000" duration="5000000" presentationTimeOffset="0"/>', mpd)
+        self.assertNotIn("SegmentBase", mpd)
+        self.assertEqual(len(self.asked), 1)                      # one small question, nothing asked for whole
+        self.hls.dash_mpd("ended000001")
+        self.assertEqual(len(self.asked), 1)
+
+    def test_only_the_last_hours_of_a_long_stream(self):
+        self.d["lengthSeconds"] = 300                              # YouTube offers the last 300 of its 500 s
+        mpd = self.hls.dash_mpd("ended000001")
+        self.assertIn('startNumber="40" timescale="1000000" duration="5000000" presentationTimeOffset="200000000"/>', mpd)
+        self.assertIn('mediaPresentationDuration="PT300.000S"', mpd)
+
+    def test_hls_lists_the_pieces(self):
+        text = self.hls.hls_media("ended000001", "136")
+        self.assertIn('&sq=0",BYTERANGE="632@0"', text)
+        self.assertEqual(text.count("#EXTINF:5.000,"), 100)
+        self.assertTrue(text.rstrip().endswith("&sq=99\n#EXT-X-ENDLIST"))
+        self.assertEqual(self.hls.hls_media("ended000001", "136"), text)
+        self.assertTrue(callable(self.hls.hls_cache[("ended000001", "136")][1]))    # not megabytes of text
+        self.assertIn("RESOLUTION=1280x720", self.hls.hls_master("ended000001"))
+
+    def test_an_ordinary_video_stays_as_it_was(self):
+        for f in self.d["adaptiveFormats"]:
+            f.update(init="0-631", index="632-900")
+        mpd = self.hls.dash_mpd("ended000001")                     # (YouTube has finished with it)
+        self.assertEqual((mpd.count("SegmentBase indexRange"), "SegmentTemplate" in mpd, self.asked), (2, False, []))
+
+
 class StreamWorkers(unittest.TestCase):
     """a public instance over several servers: the main one picks a worker by the viewer's country, passes the
     request for a video's formats on to it, and sends the apps' stream addresses over to it"""
@@ -9233,6 +9295,57 @@ class StreamWorkers(unittest.TestCase):
         t.start()
         self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(5)))
         return "http://127.0.0.1:%d" % srv.server_port
+
+    def failing_worker(self, code, body, ctype="application/json", asked=None, wait=0):
+        import http.server
+
+        class W(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if asked is not None:
+                    asked.append(self.path)
+                time.sleep(wait)
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), W)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(5)))
+        return "http://127.0.0.1:%d" % srv.server_port
+
+    def test_a_video_that_fails_leaves_the_workers_up(self):
+        asked = []
+        w = self.failing_worker(502, b'{"error": "Couldn\'t make the stream list: no streams"}', asked=asked)
+        self.main({"ca%d" % i: w for i in range(1, 7)})
+        ts.WORKER_ROUTES = ts._routes_parse("na=ca*")
+        get = self.serve()
+        st, b, _ = get("/api/p/dash/abcdefghijk.mpd", ip="8.8.8.8")
+        self.assertEqual((st, json.loads(b)["error"]), (502, "Couldn't make the stream list: no streams"))
+        self.assertEqual(len(asked), 2)                           # one more try, not every worker there is
+        self.assertFalse([k for k, up in ts.worker_up.items() if not up])
+
+    def test_the_second_worker_gets_the_video(self):
+        for code, body in ((502, b'{"error": "no streams"}'), (403, "{\"error\": \"Sign in to confirm you\u2019re not a bot\"}".encode())):
+            seen = []
+            self.main({"ca": self.failing_worker(code, body), "de": self.fake_worker(seen)})
+            st, b, _ = self.serve()("/api/v1/videos/abcdefghijk", ip="8.8.8.8")
+            self.assertEqual((st, json.loads(b)["from"], len(seen)), (200, "worker", 1))
+            self.assertTrue(ts.worker_up.get("ca", True))
+        # an ordinary refusal is the video's own: no second worker
+        seen = []
+        self.main({"ca": self.failing_worker(403, b'{"error": "This video is private"}'), "de": self.fake_worker(seen)})
+        self.assertEqual((self.serve()("/api/v1/videos/abcdefghijk", ip="8.8.8.8")[0], seen), (403, []))
+
+    def test_a_worker_that_is_gone_counts_as_down(self):
+        # the web server in front of it answers, without the worker's {"error": ...}
+        self.main({"ca": self.failing_worker(502, b"", "text/plain"), "de": self.fake_worker([])})
+        self.assertEqual(self.serve()("/api/v1/videos/abcdefghijk", ip="8.8.8.8")[0], 200)
+        self.assertFalse(ts.worker_up["ca"])
 
     def test_main_passes_formats_on_and_streams_over(self):
         seen = []
