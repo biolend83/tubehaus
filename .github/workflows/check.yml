@@ -47,6 +47,9 @@ jobs:
       - name: Guest to account tests
         run: node tests/test_guest_to_account.mjs
 
+      - name: Playback engine copies
+        run: node tests/test_legacy_engine.mjs
+
       - name: SABR stop tests
         run: node --expose-gc tests/test_sabr_stops.mjs
 

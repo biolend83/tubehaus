@@ -193,6 +193,16 @@ export function initTV() {
   const on = isTV();
   document.documentElement.classList.toggle("tv", on);
   if (!on) return;
+  // LG's Magic Remote: webOS hands its wheel to the page but doesn't scroll by itself (#578); every other TV does
+  if (/web0s|webos/i.test(navigator.userAgent)) addEventListener("wheel", (e) => {
+    if (e.defaultPrevented || e.ctrlKey) return;
+    e.preventDefault();
+    for (let el = e.target; el && el !== document.body; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) return el.scrollBy({ top: e.deltaY * 5 });
+    }
+    scrollBy({ top: e.deltaY * 5 });
+  }, { passive: false });
   player.root.setAttribute("tabindex", "0");
   player.root.insertAdjacentHTML("beforeend", `<div class="ytp-tvhint">${$t("↑ 설정 · ↓ 버튼 · ←/→ 10초 · 확인 재생/정지")}</div>`);
   // make the items of the player's settings menu reachable by remote whenever it opens or changes
@@ -333,7 +343,15 @@ export function initTV() {
     clearTimeout(player.__tvHide);
     player.__tvHide = setTimeout(() => { if (!inBar() && !player.menuOpen) player.root.classList.remove("ctl"); }, 1500);
   });
+  // the item each page was left from, so that Back stands on it again (#578); kept while the app is open
+  const left = new Map();
+  addEventListener("focusin", (e) => {
+    const a = e.target.closest?.("#page a[href]"), k = history.state?.k;
+    if (a && k) left.set(k, a.getAttribute("href"));
+  });
   addEventListener("routed", () => {
+    // read now: the first item, chosen below while the page still loads, takes its place
+    const key = history.state?.k, was = left.get(key);
     if (state.route !== "watch") setFull(false);
     if (state.route === "watch") { setFull(true); player.root.focus({ preventScroll: true }); }
     setTimeout(() => {
@@ -341,7 +359,17 @@ export function initTV() {
       if (state.route === "shorts") { player.root.focus({ preventScroll: true }); return; }
       const list = candidates();
       const first = list.find((el) => el.closest(".card")) || (state.route === "settings" ? list.find((el) => el.closest("#page")) : null);
-      if (first && (!document.activeElement || document.activeElement === document.body)) focusEl(first);
+      const none = () => !document.activeElement || document.activeElement === document.body;
+      if (first && none()) focusEl(first);
+      if (!was) return;
+      // a list may come in after the page: looked for a few seconds, unless the remote moves on meanwhile
+      const at = document.activeElement;
+      const back = (n) => {
+        if (history.state?.k !== key || (document.activeElement !== at && !none())) return;
+        const el = candidates().find((x) => x.closest("#page") && x.getAttribute("href") === was);
+        if (el) focusEl(el); else if (n) setTimeout(back, 300, n - 1);
+      };
+      back(10);
     }, 350);
   });
   toast($t("TV 모드: 방향키로 이동 · 확인으로 선택 · 뒤로로 돌아가기"), null, null, 5000);

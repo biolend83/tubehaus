@@ -98,7 +98,7 @@ function loadShaka() {
   if (window.shaka) return Promise.resolve();
   return shakaP || (shakaP = new Promise((ok, fail) => {
     const s = document.createElement("script");
-    s.src = "/y/lib/shaka-player.compiled.js?v=4.16.51";
+    s.src = "/y/lib/shaka-player.compiled.js?v=4.16.51-2";
     s.async = true;
     s.onload = () => ok();
     s.onerror = () => {

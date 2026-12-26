@@ -261,6 +261,15 @@ function initTV() {
   const on = isTV();
   document.documentElement.classList.toggle("tv", on);
   if (!on) return;
+  if (/web0s|webos/i.test(navigator.userAgent)) addEventListener("wheel", (e) => {
+    if (e.defaultPrevented || e.ctrlKey) return;
+    e.preventDefault();
+    for (let el = e.target; el && el !== document.body; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) return el.scrollBy({ top: e.deltaY * 5 });
+    }
+    scrollBy({ top: e.deltaY * 5 });
+  }, { passive: false });
   player.root.setAttribute("tabindex", "0");
   player.root.insertAdjacentHTML("beforeend", `<div class="ytp-tvhint">${$t("↑ 설정 · ↓ 버튼 · ←/→ 10초 · 확인 재생/정지")}</div>`);
   new MutationObserver(tvifyMenu).observe(player.root.querySelector(".ytp-menu"), { childList: true, attributes: true, attributeFilter: ["class"] });
@@ -453,7 +462,15 @@ function initTV() {
       if (!inBar() && !player.menuOpen) player.root.classList.remove("ctl");
     }, 1500);
   });
+  const left = /* @__PURE__ */ new Map();
+  addEventListener("focusin", (e) => {
+    var _a2, _b2, _c;
+    const a = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "#page a[href]"), k = (_c = history.state) == null ? void 0 : _c.k;
+    if (a && k) left.set(k, a.getAttribute("href"));
+  });
   addEventListener("routed", () => {
+    var _a2;
+    const key = (_a2 = history.state) == null ? void 0 : _a2.k, was = left.get(key);
     if (state.route !== "watch") setFull(false);
     if (state.route === "watch") {
       setFull(true);
@@ -470,7 +487,18 @@ function initTV() {
       }
       const list = candidates();
       const first = list.find((el) => el.closest(".card")) || (state.route === "settings" ? list.find((el) => el.closest("#page")) : null);
-      if (first && (!document.activeElement || document.activeElement === document.body)) focusEl(first);
+      const none = () => !document.activeElement || document.activeElement === document.body;
+      if (first && none()) focusEl(first);
+      if (!was) return;
+      const at = document.activeElement;
+      const back2 = (n) => {
+        var _a3;
+        if (((_a3 = history.state) == null ? void 0 : _a3.k) !== key || document.activeElement !== at && !none()) return;
+        const el = candidates().find((x) => x.closest("#page") && x.getAttribute("href") === was);
+        if (el) focusEl(el);
+        else if (n) setTimeout(back2, 300, n - 1);
+      };
+      back2(10);
     }, 350);
   });
   toast($t("TV 모드: 방향키로 이동 · 확인으로 선택 · 뒤로로 돌아가기"), null, null, 5e3);

@@ -26,6 +26,9 @@ function walk(d, out = []) {
 
 const js = (code, module) => transformSync(code, { loader: "js", target: TARGET, format: module ? "esm" : undefined, legalComments: "inline", charset: "utf8" }).code;
 
+// Shaka is a plain script: written as a module it ended in an "export", which stops it in a plain <script>
+const isModule = (code) => /^\s*(import|export)\b/m.test(code);
+
 function html(text) {
   return text.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi, (all, attrs, body) => {
     if (!body.trim() || /type\s*=\s*["']?(application\/(ld\+)?json|importmap|text\/template)/i.test(attrs)) return all;
@@ -40,7 +43,7 @@ for (const f of walk(root)) {
   const rel = relative(root, f);
   const src = readFileSync(f, "utf8");
   try {
-    want.set(rel, f.endsWith(".html") ? html(src) : js(src, true));
+    want.set(rel, f.endsWith(".html") ? html(src) : js(src, isModule(src)));
   } catch (e) {
     console.error(`${rel}: ${e.message}`);
     process.exit(1);
