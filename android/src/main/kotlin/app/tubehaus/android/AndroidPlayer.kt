@@ -272,6 +272,31 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private val decoders by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } }
 
+    /**
+     * The codecs for this video, the one whose pictures reach highest in hardware first (#712): some phones' VP9
+     * decoder stops at 480p for 60 fps video, where their H.264 one goes on to 1080p. A tie keeps [codecs]' order.
+     */
+    private fun codecsFor(video: List<Format>): List<String> = codecs.sortedByDescending { c ->
+        video.filter { it.codecFamily == c && smooth(it) }.maxOfOrNull { minOf(it.width, it.height) } ?: 0
+    }
+
+    /** a hardware decoder says it keeps up with this size at this frame rate: what ExoPlayer itself asks */
+    private fun smooth(f: Format): Boolean {
+        val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return false }
+        if (f.width <= 0 || f.height <= 0) return false
+        val fps = if (f.fps > 0) f.fps else 30
+        return decoders.any { c ->
+            isHardware(c) && c.supportedTypes.any { it.equals(type, ignoreCase = true) } && runCatching {
+                val v = c.getCapabilitiesForType(type).videoCapabilities ?: return@runCatching false
+                val points = if (Build.VERSION.SDK_INT >= 29) v.supportedPerformancePoints else null
+                if (Build.VERSION.SDK_INT >= 29 && !points.isNullOrEmpty()) {
+                    val want = MediaCodecInfo.VideoCapabilities.PerformancePoint(f.width, f.height, fps)
+                    points.any { it.covers(want) }
+                } else v.areSizeAndRateSupported(f.width, f.height, fps.toDouble())
+            }.getOrDefault(false)
+        }
+    }
+
     /** the screen in pixels (a TV's panel, not its smaller menu resolution) */
     private val screen by lazy { Util.getCurrentDisplayModeSize(ctx) }
 
@@ -372,13 +397,17 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) lastPos = exo.currentPosition; sync() }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
-            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { hdrWindow() }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { pinPicked(); hdrWindow() }
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 if (forcedAspect > 0f) for (v in views) v.post { shape(v) }
                 hdrWindow()
             }
             override fun onPlayerError(error: PlaybackException) {
                 Diag.note("player ${stream?.id}", "${error.errorCodeName}: ${error.cause?.message ?: error.message}")
+                // the decoder refused a forced quality after all (#712)
+                if (forced != 0 && error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED) {
+                    stepDown(); exo.prepare(); return
+                }
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
                 val s = stream ?: return
@@ -414,6 +443,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             while (true) {
                 if (exo.isPlaying || exo.isLoading) sync()
                 sabr?.playhead(exo.currentPosition)
+                watchForced()
                 delay(500)
             }
         }
@@ -461,7 +491,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun startFormats(s: Stream, o: PlayOptions): List<app.tubehaus.engine.Format> {
         if (s.live || s.video.isEmpty()) return emptyList()
         val audio = Dash.audioFor(s.audio, o.audioQuality).ifEmpty { s.audio }.filter { it.audioDefault }.ifEmpty { s.audio }.maxByOrNull { it.bitrate }
-        val order = if (o.codec.isNotEmpty()) listOf(o.codec) + codecs else codecs
+        val order = if (o.codec.isNotEmpty()) listOf(o.codec) + codecs else if (tv || weak) codecs else codecsFor(s.video)
         val family = order.firstOrNull { c -> s.video.any { it.codecFamily == c && it.indexRange != null } }
         val cap = minOf(o.maxHeight, maxOf(720, minOf(screen.x, screen.y)))
         // the player's first pick isn't known ahead (it goes by the connection): the two it is most likely to start on
@@ -491,6 +521,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
             // Auto starts on the best this screen can show, not low and climbing with the connection (#644, #646)
             .setForceHighestSupportedBitrate(true)
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .also { forced = 0 }
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
@@ -541,7 +573,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun sabrPictures(s: Stream): List<Format> {
         val mine = s.video.filter { sabrIndex(it) != null }
         val all = if (tv) mine.filter { decodes(it) }.ifEmpty { mine.sortedBy { it.height }.take(1) } else mine
-        val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
+        val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else if (tv || weak) codecs else codecsFor(mine)
         val best = if (!tv || opts.codec.isNotEmpty() || weak || smallTv) order
             else codecs.sortedByDescending { c -> all.filter { it.codecFamily == c }.maxOfOrNull { it.height } ?: 0 }
         val family = best.firstOrNull { c -> all.any { it.codecFamily == c } } ?: return all
@@ -615,7 +647,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
         } else {
             // the codec chosen in Settings first, then the best this phone decodes
-            val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
+            val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else if (tv || weak) codecs else codecsFor(s.video.filter { it.indexRange != null })
             val s = s.copy(audio = Dash.audioFor(s.audio, opts.audioQuality).ifEmpty { s.audio })
             val mpd = if (!tv) Dash.manifest(s, order) else {
                 // on a TV the codec that reaches the highest quality there first (say VP9 at 4K over AV1 that stops at 1080p)
@@ -674,13 +706,74 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun TrackSelectionParameters.Builder.viewport(maxHeight: Int): TrackSelectionParameters.Builder =
         if (chosen(maxHeight)) clearViewportSizeConstraints() else setViewportSizeToPhysicalDisplaySize(ctx, true)
 
+    /** the height playing against what the decoder declares (0: none), watched by [watchForced] */
+    private var forced = 0
+    private var forcedTicks = 0
+    private var forcedBad = 0
+    private var forcedShown = -1
+    private var forcedDropped = 0
+
+    /**
+     * A quality picked by hand is played even when the decoder says it can't (#712: some phones play VP9 60 fps
+     * that they declare they don't). A track override isn't checked against what the phone declares; if it then
+     * doesn't play well, [stepDown] takes the next one.
+     */
+    private fun pinPicked() {
+        val h = exo.trackSelectionParameters.minVideoHeight
+        if (h <= 0 || h == Int.MAX_VALUE) return
+        for (g in exo.currentTracks.groups) {
+            if (g.type != C.TRACK_TYPE_VIDEO) continue
+            val at = (0 until g.length).filter { g.getTrackFormat(it).height == h }
+            if (at.isEmpty()) continue
+            forced = if (at.none { g.isTrackSupported(it) }) h else 0
+            val pick = androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, at)
+            if (exo.trackSelectionParameters.overrides[g.mediaTrackGroup] != pick) {
+                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setOverrideForType(pick).build()
+            }
+            return
+        }
+    }
+
+    /** every half second: two 5 s stretches in a row with over a fifth of a forced quality's frames dropped, or
+     *  none shown, and the next one down is taken */
+    private fun watchForced() {
+        val counters = exo.videoDecoderCounters
+        if (forced == 0 || counters == null || !exo.isPlaying || !onScreen || noPicture || exo.videoFormat?.height != forced ||
+            C.TRACK_TYPE_VIDEO in exo.trackSelectionParameters.disabledTrackTypes) {
+            forcedTicks = 0; forcedBad = 0; forcedShown = -1
+            return
+        }
+        if (forcedShown >= 0 && ++forcedTicks < 10) return
+        counters.ensureUpdated()
+        if (forcedShown >= 0) {
+            val shown = counters.renderedOutputBufferCount - forcedShown
+            val dropped = counters.droppedBufferCount - forcedDropped
+            forcedBad = if (shown == 0 || dropped > (shown + dropped) / 5) forcedBad + 1 else 0
+        }
+        forcedTicks = 0
+        forcedShown = counters.renderedOutputBufferCount
+        forcedDropped = counters.droppedBufferCount
+        if (forcedBad >= 2) stepDown()
+    }
+
+    private fun stepDown() {
+        val lower = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+            .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }.filter { it < forced }.maxOrNull() ?: 0
+        val to = if (lower > 0) "${lower}p" else "Auto"
+        android.widget.Toast.makeText(ctx, "This phone can't play ${forced}p well: switched to $to", android.widget.Toast.LENGTH_LONG).show()
+        forced = 0; forcedTicks = 0; forcedBad = 0; forcedShown = -1
+        setHeight(lower)
+    }
+
     override fun setHeight(h: Int) {
         if (sabr != null) { if (h != sabrHeight) { sabrHeight = h; sabrReload() }; return }
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
         p.setForceHighestSupportedBitrate(true)
         if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).viewport(opts.maxHeight)
         else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).clearViewportSizeConstraints()
-        exo.trackSelectionParameters = p.build()
+        exo.trackSelectionParameters = p.clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
+        forced = 0
+        pinPicked()
         sync()
     }
 
