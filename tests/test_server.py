@@ -9306,6 +9306,111 @@ class RefusedAddress(unittest.TestCase):
         self.assertEqual(len(self.rotated), 1)
 
 
+class SabrLoginRequired(unittest.TestCase):
+    """SABR /prepare answering with YouTube's bot wall rotates WARP once and retries fresh (#727)"""
+    OK = {"playabilityStatus": {"status": "OK"},
+          "streamingData": {"adaptiveFormats": [{"itag": 140, "url": "/companion/sabr?v=dQw4w9WgXcQ&itag=140"}]}}
+    BOT = {"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you're not a bot"}}
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.close()
+
+    def setUp(self):
+        self.saved = ts.SABR, ts._sabr["ok"], ts.sabr_get, ts.warp_rotate, ts.warp_sorry
+        ts.SABR = "only"
+        ts._sabr["ok"] = True
+        self.asked, self.rotated = [], []
+
+    def tearDown(self):
+        ts.SABR, ts._sabr["ok"], ts.sabr_get, ts.warp_rotate, ts.warp_sorry = self.saved
+
+    def answers(self, *items):
+        it = iter(items)
+
+        def get(path, rng=None, timeout=60):
+            self.asked.append(path)
+            nxt = next(it)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return self._Resp(json.dumps(nxt).encode())
+        ts.sabr_get = get
+
+    def rotate(self, ok=True, exc=None):
+        def rot(why, started, gap=None):
+            self.rotated.append((why, started))
+            if exc is not None:
+                raise exc
+            return ok
+        ts.warp_rotate = rot
+
+    def test_bot_wall_rotates_and_retries_fresh(self):
+        self.answers(self.BOT, self.OK)
+        self.rotate(ok=True)
+        res = ts.eng_sabr("dQw4w9WgXcQ", "en", "US")
+        self.assertEqual(res, self.OK)
+        self.assertEqual([w for w, _ in self.rotated], ["SABR LOGIN_REQUIRED"])
+        self.assertEqual(len(self.asked), 2)
+        self.assertNotIn("fresh=1", self.asked[0])
+        self.assertIn("fresh=1", self.asked[1])
+
+    def test_login_required_without_reason_rotates_at_most_once(self):
+        self.answers({"playabilityStatus": {"status": "LOGIN_REQUIRED"}}, self.BOT)
+        self.rotate(ok=True)
+        self.assertIsNone(ts.eng_sabr("dQw4w9WgXcQ"))
+        self.assertEqual([w for w, _ in self.rotated], ["SABR LOGIN_REQUIRED"])
+        self.assertEqual(len(self.asked), 2)
+
+    def test_no_rotation_allowed_does_not_retry(self):
+        self.answers(self.BOT)
+        self.rotate(ok=False)
+        self.assertIsNone(ts.eng_sabr("dQw4w9WgXcQ"))
+        self.assertEqual([w for w, _ in self.rotated], ["SABR LOGIN_REQUIRED"])
+        self.assertEqual(len(self.asked), 1)
+
+    def test_rotation_failure_returns_none(self):
+        import subprocess
+        self.answers(self.BOT)
+        self.rotate(exc=subprocess.TimeoutExpired(["warp-cli"], 30))
+        self.assertIsNone(ts.eng_sabr("dQw4w9WgXcQ"))
+        self.assertEqual([w for w, _ in self.rotated], ["SABR LOGIN_REQUIRED"])
+        self.assertEqual(len(self.asked), 1)
+
+    def test_non_bot_refusals_do_not_rotate(self):
+        cases = [
+            {"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm your age"}},
+            {"playabilityStatus": {"status": "ERROR", "reason": "Video unavailable"}},
+            {"playabilityStatus": {"status": "UNPLAYABLE", "reason": "This video is not available"}},
+            {"playabilityStatus": {"status": "OK"}, "streamingData": {}},
+        ]
+        for body in cases:
+            self.asked.clear()
+            self.rotated.clear()
+            self.answers(body)
+            self.rotate(ok=True)
+            self.assertIsNone(ts.eng_sabr("dQw4w9WgXcQ"))
+            self.assertEqual((len(self.asked), self.rotated), (1, []))
+
+    def test_watch_page_sorry_502_retries_fresh_and_handles_rotate_error(self):
+        err = urllib.error.HTTPError("http://127.0.0.1/prepare", 502, "Bad Gateway", None, io.BytesIO(b""))
+        ts.warp_sorry = lambda: True
+        self.answers(err, self.OK)
+        self.rotate(ok=True)
+        self.assertEqual(ts.eng_sabr("dQw4w9WgXcQ"), self.OK)
+        self.assertEqual([w for w, _ in self.rotated], ["watch page sorry"])
+        self.assertIn("fresh=1", self.asked[1])
+
+        self.asked.clear()
+        self.rotated.clear()
+        self.answers(urllib.error.HTTPError("http://127.0.0.1/prepare", 502, "Bad Gateway", None, io.BytesIO(b"")))
+        self.rotate(exc=OSError("warp-cli missing"))
+        self.assertIsNone(ts.eng_sabr("dQw4w9WgXcQ"))
+        self.assertEqual([w for w, _ in self.rotated], ["watch page sorry"])
+
+
 class MoreWorkers(unittest.TestCase):
     """deploy/more-workers.py: many workers on one box, two of them making the tokens"""
 
