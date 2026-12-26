@@ -51,9 +51,10 @@ def _img_open(opener, url, timeout):
     return 200, r.headers.get("Content-Type") or "image/jpeg", r.read()
 
 
-def _img_direct(url, timeout):
+def _img_direct(url, timeout, ua=BROWSER_UA, again=True):
     """Fetch a Google/YouTube image over a kept-alive HTTPS connection per host (avoids a full TCP+TLS handshake
-    on every thumbnail). Redirects fall back to PIC so _GoogleOnly() enforces host safety."""
+    on every thumbnail). Redirects fall back to PIC so _GoogleOnly() enforces host safety.
+    again=False: a new connection that fails isn't tried once more over PIC."""
     if not google_host(url):
         raise ValueError("non-google image host")
     u = urllib.parse.urlsplit(url)
@@ -62,7 +63,7 @@ def _img_direct(url, timeout):
     if _img_proxied(host):
         return _img_open(PIC, url, timeout)
     path = u.path + ("?" + u.query if u.query else "")
-    hdrs = {"User-Agent": BROWSER_UA, "Connection": "keep-alive"}
+    hdrs = {"User-Agent": ua, "Connection": "keep-alive"}
     for attempt in range(2):
         conn = None
         reused = False
@@ -98,7 +99,13 @@ def _img_direct(url, timeout):
             except Exception:
                 pass
             if reused and attempt == 0:
+                with _IMG_CONN_LK:                  # closed by the other side meanwhile: so are the others kept as long
+                    old = _IMG_CONNS.pop(host, [])
+                for c in old:
+                    c.close()
                 continue
+            if not again:
+                raise
             return _img_open(PIC, url, timeout)
     return 502, "text/plain", b""
 

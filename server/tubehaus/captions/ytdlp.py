@@ -1,14 +1,16 @@
 """Captions through yt-dlp when YouTube refuses the engine's."""
 import base64
+import http.client
 import json
 import os
 import re
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 
-from ..core.base import LIVE_BASE, LIVE_CACHE, LIVE_ORIGIN, PIC, YT, YTDLP, YT_PROXY
+from ..core.base import LIVE_BASE, LIVE_CACHE, LIVE_ORIGIN, YT, YTDLP, YT_PROXY
 from ..core.logs_caches import log
 from .translate import SUBS
 
@@ -103,7 +105,13 @@ def jsave(p, v):
 
 
 def get(url, t=15):
-    return PIC.open(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=t).read()
+    """a page of YouTube's, over a kept connection: a new one for each channel's feed asked the DNS server for
+    www.youtube.com once per subscription, every 15 minutes"""
+    from ..core.images import _img_direct
+    status, _, body = _img_direct(url, t, "Mozilla/5.0", again=False)
+    if status >= 400:
+        raise urllib.error.HTTPError(url, status, http.client.responses.get(status, ""), {}, None)
+    return body
 
 
 def resolve_master(vid):

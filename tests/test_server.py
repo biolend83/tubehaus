@@ -6663,7 +6663,8 @@ class SharedTls(unittest.TestCase):
         made, old = [], ssl._create_default_https_context
         try:
             with mock.patch.object(ssl, "_create_default_https_context", lambda *a, **k: made.append(1) or old(*a, **k)), \
-                    mock.patch.dict(os.environ, no_proxy="*", NO_PROXY="*"):
+                    mock.patch.dict(os.environ, no_proxy="*", NO_PROXY="*"), \
+                    mock.patch.object(ts, "google_host", lambda u: True):
                 for fetch in (lambda: ts.YT.open(url, timeout=2), lambda: ts.PIC.open(url, timeout=2), lambda: ts.get(url, 2)):
                     with self.assertRaises(OSError):
                         fetch()
@@ -9087,6 +9088,69 @@ class EndedLive(unittest.TestCase):
             f.update(init="0-631", index="632-900")
         mpd = self.hls.dash_mpd("ended000001")                     # (YouTube has finished with it)
         self.assertEqual((mpd.count("SegmentBase indexRange"), "SegmentTemplate" in mpd, self.asked), (2, False, []))
+
+
+class FeedConnections(unittest.TestCase):
+    """the channels' feeds come over a kept connection, not one (and one DNS lookup) for each subscription"""
+
+    def setUp(self):
+        from unittest import mock
+        test = self
+        self.made, self.asked, self.answer = [], [], 200
+
+        class Conn:
+            def __init__(c, host, *a, **k):
+                c.dead = False
+                test.made.append(c)
+
+            def request(c, method, path, headers=None):
+                if c.dead:
+                    raise ConnectionResetError("closed meanwhile")
+                if test.answer is None:
+                    raise OSError("no route")
+                test.asked.append(path)
+
+            def getresponse(c):
+                return mock.Mock(status=test.answer, read=lambda: b"<feed/>", getheader=lambda k, d=None: d)
+
+            def close(c):
+                c.dead = True
+        for p in (mock.patch.object(ts.http.client, "HTTPSConnection", Conn),
+                  mock.patch.multiple(ts, _IMG_CONNS={}, _img_proxied=lambda h: False)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def feed(self, i=0):
+        return ts.get("https://www.youtube.com/feeds/videos.xml?channel_id=UC%022d" % i, 5)
+
+    def test_one_connection_for_all_channels(self):
+        for i in range(120):
+            self.assertEqual(self.feed(i), b"<feed/>")
+        self.assertEqual((len(self.made), len(self.asked)), (1, 120))
+        self.assertEqual(self.asked[7], "/feeds/videos.xml?channel_id=UC%022d" % 7)
+
+    def test_a_closed_channel_is_an_error_and_keeps_the_connection(self):
+        self.answer = 404
+        for _ in range(2):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.feed()
+            self.assertEqual(e.exception.code, 404)
+        self.assertEqual(len(self.made), 1)
+
+    def test_connections_closed_meanwhile(self):
+        with concurrent.futures.ThreadPoolExecutor(6) as ex:
+            list(ex.map(self.feed, range(12)))
+        n = len(self.made)
+        for c in self.made:
+            c.dead = True
+        self.assertEqual(self.feed(), b"<feed/>")
+        self.assertEqual(self.feed(), b"<feed/>")
+        self.assertEqual(len(self.made), n + 1)
+
+    def test_no_way_there_is_tried_once(self):
+        self.answer = None
+        self.assertRaises(OSError, self.feed)
+        self.assertEqual(len(self.made), 1)
 
 
 class WorkerConnections(unittest.TestCase):
