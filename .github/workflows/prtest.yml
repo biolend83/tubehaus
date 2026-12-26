@@ -1,0 +1,33 @@
+name: prtest
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, tasks: ":desktop:test" }
+          - { os: windows-latest, tasks: ":desktop:test" }
+          - { os: ubuntu-latest, tasks: ":android:testDebugUnitTest :android:compileReleaseKotlin" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - shell: bash
+        run: |
+          chmod +x gradlew
+          cat > "$RUNNER_TEMP/log.init.gradle" <<'X'
+          allprojects { tasks.withType(Test).configureEach { testLogging { events "started", "failed", "skipped"; exceptionFormat "full" } } }
+          X
+          I="$RUNNER_TEMP/log.init.gradle"; [ "$RUNNER_OS" = Windows ] && I=$(cygpath -m "$I")
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y -q xvfb x11-utils >/dev/null; X="xvfb-run -a"; fi
+          $X ./gradlew --no-daemon --continue -I "$I" ${{ matrix.tasks }}
