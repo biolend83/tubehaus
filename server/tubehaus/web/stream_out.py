@@ -16,12 +16,41 @@ from ..streams.googlevideo import (
 from ..core.workers import _companion_url, self_stream_ok
 
 
+# YouTube sends a range of more than 10 MiB at about 30 Mbit/s and a smaller one as fast as it can, so a 4K segment just
+# over it took 4 s instead of half a second: a larger range is asked for in pieces of this size, one after the other
+GV_PIECE = 10 << 20
+
+
+def gv_piece(rng):
+    """the first piece of a range larger than GV_PIECE: (the range to ask for, the last byte the player wants);
+    (rng, None) for one asked for whole (small, open-ended, several ranges)"""
+    m = re.fullmatch(r"bytes=(\d+)-(\d+)", (rng or "").strip())
+    if not m or int(m.group(2)) - int(m.group(1)) < GV_PIECE:
+        return rng, None
+    return "bytes=%d-%d" % (int(m.group(1)), int(m.group(1)) + GV_PIECE - 1), int(m.group(2))
+
+
+def gv_piece_headers(hdrs, last):
+    """the answer to a first piece, as the answer to the whole range up to last: its headers for the player, or None when
+    it isn't such an answer (the piece reached the file's end, or it's the whole file)"""
+    m = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", (hdrs.get("Content-Range") or "").strip())
+    if not m:
+        return None
+    a, e, total = map(int, m.groups())
+    last = min(last, total - 1)
+    if e - a + 1 != GV_PIECE or last <= e:
+        return None
+    out = {k: hdrs[k] for k in ("Content-Type", "Accept-Ranges", "Content-Disposition") if hdrs.get(k)}
+    return dict(out, **{"Content-Range": "bytes %d-%d/%d" % (a, last, total), "Content-Length": str(last - a + 1)})
+
+
 class StreamOut:
     """A video's bytes on their way to the player, and downloads."""
 
-    def _pipe_resume(self, req, resp, code, hdrs, t0):
+    def _pipe_resume(self, req, resp, code, hdrs, t0, pieces=False):
         """Copy an upstream body to the client, resuming with Range when the
-        connection is cut short. Nothing is buffered, so length does not matter."""
+        connection is cut short. Nothing is buffered, so length does not matter.
+        pieces: resp is the first GV_PIECE bytes of what hdrs promise; the rest is asked for piece by piece."""
         want = hdrs.get("Content-Length")
         want = int(want) if want and want.isdigit() else None
         self.send_response(code)
@@ -51,6 +80,7 @@ class StreamOut:
             base = None
         elif base is not None and last and want is not None and int(last) - base + 1 != want:
             base = None                         # Content-Range and Content-Length disagree: which is right isn't known
+        piece_end = GV_PIECE if pieces and base is not None else None     # where the piece being read ends, in bytes sent
         while True:
             try:
                 a = time.time()
@@ -76,22 +106,32 @@ class StreamOut:
                     # more (a replacement longer than asked for) isn't the player's, so it isn't waited for
                     getattr(resp, "close", lambda: None)()
                     break
-                if wait_s < GV_SLOW_S:
+                if piece_end and sent >= piece_end:
+                    getattr(resp, "close", lambda: None)()      # (read to its end: its connection is kept for the next piece)
+                    chunk = b""
+                elif wait_s < GV_SLOW_S:
                     continue
-                if wait_b >= slow_bps * wait_s or want is None or base is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
+                elif wait_b >= slow_bps * wait_s or want is None or base is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
                     wait_s, wait_b = 0.0, 0
                     continue
-                slow += 1
-                getattr(resp, "close", lambda: None)()
-            if want is None or base is None or sent >= want or resumes >= 8:
+                else:
+                    slow += 1
+                    getattr(resp, "close", lambda: None)()
+            next_piece = bool(piece_end and sent >= piece_end)
+            if want is None or base is None or sent >= want or resumes >= 8 and not next_piece:
                 break
             wait_s, wait_b = 0.0, 0
-            resumes += 1
+            if not next_piece:
+                resumes += 1
             r2 = urllib.request.Request(req.full_url, method="GET")
             for k, v in req.header_items():
                 if k.lower() != "range":
                     r2.add_header(k, v)
-            r2.add_header("Range", "bytes=%d-%s" % (base + sent, last))
+            to = last
+            if piece_end:
+                piece_end = min(want, sent + GV_PIECE)
+                to = base + piece_end - 1
+            r2.add_header("Range", "bytes=%d-%s" % (base + sent, to))
             try:
                 # WARP sometimes refuses a new tunnel (502 on CONNECT): try again twice before giving up
                 for i in range(3):
@@ -142,6 +182,9 @@ class StreamOut:
                 return
         if RA_AHEAD_S > 0:
             url = gv_current(url)                # the read-ahead's fresh address after a 403, when there is one
+        last = None
+        if h.get("Range") and "range" not in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query):
+            h["Range"], last = gv_piece(h["Range"])
         req = urllib.request.Request(url, headers=h)
         t0 = time.time()
         try:
@@ -154,7 +197,8 @@ class StreamOut:
         except Exception as ex:
             log("stream", "FAIL %s" % repr(ex)[:80], t0)
             return self.send(502, {"error": "No connection to YouTube"})
-        return self._pipe_resume(req, r, r.status, r.headers, t0)
+        whole = gv_piece_headers(r.headers, last) if last is not None and r.status == 206 else None
+        return self._pipe_resume(req, r, r.status, whole or r.headers, t0, pieces=bool(whole))
 
     def sabr_stream(self):
         # /companion/sabr?v=<id>&itag=<n>[&xtags=]: a format YouTube gives only over SABR, from the helper (ranges pass through)

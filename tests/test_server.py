@@ -389,6 +389,105 @@ class SlowConnection(unittest.TestCase):
         self.assertEqual(ts.gv_slow_bps(self.U % (300000000, "100.0")), ts.GV_SLOW_MAX)   # 3 MB/s: 24 Mbit/s
 
 
+class StreamPieces(unittest.TestCase):
+    """a range over 10 MiB, which YouTube sends slowly, is asked for in pieces; the player sees one answer"""
+    SRC = bytes(range(251)) * 100000                                      # 25.1 MB
+    MB10 = 10 << 20
+
+    def setUp(self):
+        self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "log", "gv_url", "self_stream_ok", "ra_serve")}
+        ts.log = lambda *a, **k: None
+        ts.gv_url = lambda path: "https://media.example/videoplayback?id=o-X"
+        ts.self_stream_ok = lambda h: True
+        ts.ra_serve = lambda h, url: False
+        self.asked, self.cut, self.fail_at = [], None, None
+        src, test = self.SRC, self
+
+        class Resp:
+            def __init__(r, a, b, whole):
+                r.p, r.b, r.status = a, b, 200 if whole else 206
+                r.headers = {"Content-Type": "video/webm", "Content-Length": str(b - a + 1)}
+                if not whole:
+                    r.headers["Content-Range"] = "bytes %d-%d/%d" % (a, b, len(src))
+
+            def read1(r, n):
+                if test.cut is not None and r.p >= test.cut:
+                    test.cut = None
+                    raise OSError("connection reset")
+                d = src[r.p:min(r.p + n, r.b + 1, test.cut or len(src))]
+                r.p += len(d)
+                return d
+
+            def close(r):
+                pass
+
+        def fetch(url, h, timeout):
+            rng = h.get("Range")
+            test.asked.append(rng)
+            m = re.match(r"bytes=(\d+)-(\d*)$", rng or "")
+            if not m:
+                return Resp(0, len(src) - 1, True)
+            if test.fail_at == int(m.group(1)):
+                raise urllib.error.HTTPError(url, 404, "gone", {}, None)
+            return Resp(int(m.group(1)), min(int(m.group(2) or len(src)), len(src) - 1), False)
+        ts.gv_fetch = fetch
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(ts, k, v)
+
+    def get(self, rng):
+        h = object.__new__(ts.H)
+        h.path, h.wfile, h.close_connection, h.hd = "/companion/videoplayback?id=o-X", io.BytesIO(), False, {}
+        h.headers = {"Range": rng} if rng else {}
+        h.send_response = lambda c: h.hd.__setitem__("code", c)
+        h.send_header = lambda k, v: h.hd.__setitem__(k, v)
+        h.end_headers = lambda: None
+        h.stream()
+        return h
+
+    def whole(self, h, a, b):
+        self.assertEqual(h.hd["code"], 206)
+        self.assertEqual(h.hd["Content-Range"], "bytes %d-%d/%d" % (a, b, len(self.SRC)))
+        self.assertEqual(h.hd["Content-Length"], str(b - a + 1))
+        self.assertEqual(h.hd["Content-Type"], "video/webm")
+        self.assertTrue(h.wfile.getvalue() == self.SRC[a:b + 1])
+        self.assertFalse(h.close_connection)
+
+    def test_large_range_in_pieces(self):
+        a, b = 1000, 1000 + 2 * self.MB10 + 499
+        self.whole(self.get("bytes=%d-%d" % (a, b)), a, b)
+        self.assertEqual(self.asked, ["bytes=%d-%d" % (a, a + self.MB10 - 1), "bytes=%d-%d" % (a + self.MB10, a + 2 * self.MB10 - 1),
+                                      "bytes=%d-%d" % (a + 2 * self.MB10, b)])
+
+    def test_up_to_10_mib_whole(self):
+        self.whole(self.get("bytes=5-%d" % (self.MB10 + 4)), 5, self.MB10 + 4)
+        self.assertEqual(self.asked, ["bytes=5-%d" % (self.MB10 + 4)])
+
+    def test_past_the_end_of_the_file(self):
+        n = len(self.SRC)
+        self.whole(self.get("bytes=1000-%d" % (n + 5000000)), 1000, n - 1)
+        self.asked.clear()
+        self.whole(self.get("bytes=%d-%d" % (n - 1000, n + 20000000)), n - 1000, n - 1)    # the first piece is all of it
+        self.assertEqual(len(self.asked), 1)
+
+    def test_cut_inside_a_piece(self):
+        self.cut = 3000000
+        self.whole(self.get("bytes=0-14999999"), 0, 14999999)
+        self.assertEqual(self.asked, ["bytes=0-%d" % (self.MB10 - 1), "bytes=3000000-%d" % (3000000 + self.MB10 - 1), "bytes=13485760-14999999"])
+
+    def test_piece_that_fails_ends_the_connection(self):
+        self.fail_at = self.MB10
+        h = self.get("bytes=0-14999999")
+        self.assertEqual(len(h.wfile.getvalue()), self.MB10)
+        self.assertTrue(h.close_connection)
+
+    def test_open_ended_and_none_are_left_alone(self):
+        self.get("bytes=0-")
+        self.get(None)
+        self.assertEqual(self.asked, ["bytes=0-", None])
+
+
 class PipeResume(unittest.TestCase):
     """a connection cut short goes on over a new one only from where it stopped, and an answer the player can't get
     whole ends its connection (#286)"""
