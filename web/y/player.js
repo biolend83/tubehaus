@@ -7,6 +7,9 @@ export const screenCap = (w = screen.width, h = screen.height, dpr = devicePixel
   [360, 480, 720, 1080, 1440, 2160, 4320].find((q) => q >= Math.round(Math.min(w, h) * dpr) - 8) || 4320;
 // a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
+// sound codecs, the best first (surround where the device plays it); AAC comes after them
+const SOUND = ["ec-3", "ac-3", "opus"];
+const soundRank = (t) => { const i = SOUND.indexOf(t.audioCodec); return i < 0 ? SOUND.length : i; };
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
@@ -270,6 +273,8 @@ export class Player {
     });
     // prefer the codec this device decodes smoothly in hardware (AV1 / VP9 / H.264)
     try { this.sp.configure("preferredDecodingAttributes", ["smooth", "powerEfficient"]); } catch { }
+    // start with the sound pickHeight picks: another codec right after the start opens the MediaSource again, and a video could stay at 0:00
+    this.sp.configure("preferredAudioCodecs", SOUND);
     this.sp.addEventListener("error", (e) => this.onError(e.detail));
     for (const n of ["adaptation", "variantchanged", "trackschanged"]) this.sp.addEventListener(n, () => { this.guard(); this.syncQualityLabel(); this.on.tracks?.(); });
     this.sp.addEventListener("buffering", (e) => this.setBuffering(e.buffering));
@@ -511,7 +516,7 @@ export class Player {
     const fps = (t) => Math.round(t.frameRate || 0);
     const ts = this.tracks().filter((t) => Q(t) === h).sort((a, b) =>
       fps(b) - fps(a) || (this.badCodec.has(a.videoCodec) - this.badCodec.has(b.videoCodec)) ||
-      (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || b.bandwidth - a.bandwidth);
+      (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || soundRank(a) - soundRank(b) || b.bandwidth - a.bandwidth);
     return ts[0];
   }
   async rateTracks() {
@@ -1536,7 +1541,7 @@ export class Player {
     if (!ts.length) return;
     // the same height, then the same video codec, then the highest frame rate and bitrate
     const best = ts.sort((a, b) => (Math.abs(Q(a) - h) - Math.abs(Q(b) - h)) ||
-      ((b.videoCodec === cur?.videoCodec) - (a.videoCodec === cur?.videoCodec)) || fps(b) - fps(a) || b.bandwidth - a.bandwidth)[0];
+      ((b.videoCodec === cur?.videoCodec) - (a.videoCodec === cur?.videoCodec)) || fps(b) - fps(a) || soundRank(a) - soundRank(b) || b.bandwidth - a.bandwidth)[0];
     if (cur && best.id === cur.id) return;
     this.sp.selectVariantTrack(best, true, 4);
     this.syncQualityLabel?.();

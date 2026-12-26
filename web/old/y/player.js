@@ -2,6 +2,11 @@ var _a;
 import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, INSTANCE_PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
 const screenCap = (w = screen.width, h = screen.height, dpr = devicePixelRatio || 1) => [360, 480, 720, 1080, 1440, 2160, 4320].find((q) => q >= Math.round(Math.min(w, h) * dpr) - 8) || 4320;
 const Q = (t) => t.width && t.height ? Math.min(t.width, t.height) : t.height || 0;
+const SOUND = ["ec-3", "ac-3", "opus"];
+const soundRank = (t) => {
+  const i = SOUND.indexOf(t.audioCodec);
+  return i < 0 ? SOUND.length : i;
+};
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
@@ -246,6 +251,7 @@ class Player {
       this.sp.configure("preferredDecodingAttributes", ["smooth", "powerEfficient"]);
     } catch (e) {
     }
+    this.sp.configure("preferredAudioCodecs", SOUND);
     this.sp.addEventListener("error", (e) => this.onError(e.detail));
     for (const n of ["adaptation", "variantchanged", "trackschanged"]) this.sp.addEventListener(n, () => {
       var _a2, _b;
@@ -518,7 +524,7 @@ class Player {
   }
   pickHeight(h) {
     const fps = (t) => Math.round(t.frameRate || 0);
-    const ts = this.tracks().filter((t) => Q(t) === h).sort((a, b) => fps(b) - fps(a) || this.badCodec.has(a.videoCodec) - this.badCodec.has(b.videoCodec) || (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || b.bandwidth - a.bandwidth);
+    const ts = this.tracks().filter((t) => Q(t) === h).sort((a, b) => fps(b) - fps(a) || this.badCodec.has(a.videoCodec) - this.badCodec.has(b.videoCodec) || (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || soundRank(a) - soundRank(b) || b.bandwidth - a.bandwidth);
     return ts[0];
   }
   async rateTracks() {
@@ -1818,7 +1824,7 @@ class Player {
     const fps = (t) => Math.round(t.frameRate || 0);
     const ts = this.sp.getVariantTracks().filter((t) => audioKey(t) === key);
     if (!ts.length) return;
-    const best = ts.sort((a, b) => Math.abs(Q(a) - h) - Math.abs(Q(b) - h) || (b.videoCodec === (cur == null ? void 0 : cur.videoCodec)) - (a.videoCodec === (cur == null ? void 0 : cur.videoCodec)) || fps(b) - fps(a) || b.bandwidth - a.bandwidth)[0];
+    const best = ts.sort((a, b) => Math.abs(Q(a) - h) - Math.abs(Q(b) - h) || (b.videoCodec === (cur == null ? void 0 : cur.videoCodec)) - (a.videoCodec === (cur == null ? void 0 : cur.videoCodec)) || fps(b) - fps(a) || soundRank(a) - soundRank(b) || b.bandwidth - a.bandwidth)[0];
     if (cur && best.id === cur.id) return;
     this.sp.selectVariantTrack(best, true, 4);
     (_a2 = this.syncQualityLabel) == null ? void 0 : _a2.call(this);
