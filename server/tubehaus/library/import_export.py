@@ -9,9 +9,9 @@ import time
 from ..core.base import HIST_MAX, env_int
 from ..core.logs_caches import log
 from ..captions.translate import _inv
-from ..captions.ytdlp import jload, jsave
 from .library import (
-    _hidden_ids, _hide, _shorts_file, _uid, _yt_groups, _yt_load, _yt_meta, _ytlib_file, own_lib, yt_lock
+    _hidden_ids, _hide, _lib_key, _req, _shorts_file, _uid, _yt_groups, _yt_load, _yt_meta, _ytlib_file, lib_load,
+    lib_save, own_lib, yt_lock
 )
 
 # ---------- import / export: your data is never stuck here ----------
@@ -59,7 +59,7 @@ def ytlib_export(fmt, d=None):
     sh = {}
     if not given:
         with sh_lock:
-            sh = jload(_shorts_file(), {})
+            sh = lib_load(_shorts_file())
         sh = {k: v for k, v in sh.items() if k != "ev"} if isinstance(sh, dict) else {}   # (ev: only against counting twice)
     body = {"format": "tubehaus-backup", "version": 1, "exported": int(time.time()), **d, "shorts": sh}
     return f"tubehaus-backup-{day}.json", "application/json", json.dumps(body, ensure_ascii=False).encode()
@@ -478,18 +478,18 @@ def ytlib_import(b):
             d["playlists"][pid] = {"title": title, "items": items[:5000], "updated": now, **({"music": True} if pl.get("music") else {})}
             by_title.setdefault(title, pid)
             n["playlists"] += 1
-        jsave(_ytlib_file(), d)
+        lib_save(_ytlib_file(), d)
     got = _shorts_import(p["shorts"]) if p["shorts"] else None
     if got:
         with sh_lock:              # only into a profile that has learned no channel yet; its switches stay
             d = _sh_load()
             if not d["ch"]:
                 d.update(got)
-                jsave(_shorts_file(), d)
+                lib_save(_shorts_file(), d)
     every = p["hist"] + p["wl"] + p["likes"] + [i for pl in p["playlists"] for i in pl["items"]]
     untitled = list(dict.fromkeys(x["id"] for x in every if not x.get("title")))   # in order: a long list's first 500 get titles
     n["videos"] = len(untitled)
-    threading.Thread(target=_yt_import_fill, args=(bool(n["subs"]), untitled[:500], _uid()), daemon=True).start()
+    threading.Thread(target=_yt_import_fill, args=(bool(n["subs"]), untitled[:500], _uid(), _lib_key()), daemon=True).start()
     log("import", f"{p['format']}: {n}", every=0)
     return 200, n
 
@@ -515,10 +515,11 @@ def _shorts_import(s):
     return out if out["ch"] or out["kw"] or out["seen"] else None
 
 
-def _yt_import_fill(new_subs, ids, owner=None):
+def _yt_import_fill(new_subs, ids, owner=None, key=None):
     """After an import: fetch the new channels' feeds, names and pictures, and the titles of
     videos that came as bare IDs (Invidious exports only list video IDs)."""
     from .feed import yt_feed_refresh
+    _req.user, _req.key = owner, key             # (a thread of its own: whose library this is, and what opens it)
     if new_subs:
         yt_feed_refresh()
     got = {}
@@ -539,5 +540,5 @@ def _yt_import_fill(new_subs, ids, owner=None):
             for i, x in enumerate(lst):
                 if x["id"] in got and not x.get("title"):
                     lst[i] = dict(x, **{k: v for k, v in got[x["id"]].items() if v})
-        jsave(_ytlib_file(owner), d)
+        lib_save(_ytlib_file(owner), d, owner)
     log("import", f"filled {len(got)}/{len(ids)} video titles", every=0)

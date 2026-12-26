@@ -183,6 +183,10 @@
   $("lp").textContent = $t("비밀번호");
   $("hu").textContent = signup ? $t("영문 소문자, 숫자, _ 로 3~24자") : "";
   $("hp").textContent = signup ? $t("8자 이상") : "";
+  // the libraries here are locked with the passwords (HT_ENCRYPT): said before one is chosen, and to who signs in
+  fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
+    if (d.library_locked) $("hp").textContent = (signup ? $t("8자 이상") + ". " : "") + $t("비밀번호를 잊으면 저장된 구독과 기록은 아무도 되살릴 수 없어요.");
+  }).catch(() => { });
   $("p").autocomplete = signup ? "new-password" : "current-password";
   $("go").textContent = signup ? $t("계정 만들기") : $t("로그인");
   $("li").textContent = $t("초대 코드");

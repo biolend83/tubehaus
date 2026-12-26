@@ -18,7 +18,7 @@ from .web.handler import H, Server
 # every module of the server, each after the ones its top imports from. (A module that needs a later one imports it
 # inside the function that does.) The tests read this list
 MODULES = (
-    "core.base", "streams.video_cache", "streams.hls", "core.logs_caches", "captions.translate",
+    "core.base", "core.vault", "streams.video_cache", "streams.hls", "core.logs_caches", "captions.translate",
     "captions.ytdlp", "streams.live_pull", "core.warp", "library.library", "library.shared_lists",
     "library.import_export", "recommend.words", "recommend.shorts", "recommend.home", "recommend.topics",
     "youtube.client", "youtube.text", "youtube.video", "youtube.tv_client", "youtube.search_channels",

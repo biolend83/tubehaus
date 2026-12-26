@@ -624,6 +624,7 @@ export default {
  "비밀번호": "Password",
  "영문 소문자, 숫자, _ 로 3~24자": "3-24 lettere minuscole, numeri o _",
  "8자 이상": "Almeno 8 caratteri",
+ "비밀번호를 잊으면 저장된 구독과 기록은 아무도 되살릴 수 없어요.": "Se dimentichi la password, nessuno potrà recuperare le iscrizioni e la cronologia salvate.",
  "이미 계정이 있나요?": "Hai già un account?",
  "계정이 없나요?": "Non hai ancora un account?",
  "{0} 으로 로그인했어요": "Accesso effettuato come {0}",

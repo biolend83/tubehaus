@@ -37,6 +37,7 @@ class H(Request, Access, AccountRoutes, LibraryRoutes, MediaRoutes, StreamOut, L
         self.__dict__.pop("_held_off", None)
         _req.user = self.cookie_user() if base.ACCOUNTS else None
         _req.gen = self._gen if _req.user else None
+        _req.key = self._key if _req.user else None
         p = self.path.split("?")[0].rstrip("/")
         if worker_gate(self, p):
             return
@@ -82,6 +83,7 @@ class H(Request, Access, AccountRoutes, LibraryRoutes, MediaRoutes, StreamOut, L
         self.__dict__.pop("_basic", None)
         self.__dict__.pop("_held_off", None)
         _req.user = self.cookie_user() if base.ACCOUNTS else None
+        _req.key = self._key if _req.user else None
         _req.gen = self._gen if _req.user else None    # what an Allow checks again once the body is in (signin_codes)
         p = self.path.split("?")[0].rstrip("/")
         if WORKER_ID:                              # a worker takes nothing sent to it

@@ -9,8 +9,7 @@ import urllib.parse
 from ..core.base import STATE
 from ..core.logs_caches import log
 from ..captions.translate import _inv
-from ..captions.ytdlp import jload, jsave
-from ..library.library import _shorts_file, _yt_load, own_lib, yt_feed, yt_lock
+from ..library.library import _shorts_file, _yt_load, lib_load, lib_save, own_lib, yt_feed, yt_lock
 from .words import _rec_words
 
 # ---------- Shorts recommendations, learned on this server only ----------
@@ -34,7 +33,7 @@ REC_SKEW_QUEUED = 120        # the same for events a page sends later from its q
 
 
 def _sh_load():
-    d = jload(_shorts_file(), {})
+    d = lib_load(_shorts_file())
     d = d if isinstance(d, dict) else {}
     # learn: the account's "Learn from what I watch", home: its "Personal recommendations" (regular videos and
     # Home too), resetAt: signals from before the last reset don't count, homeAt: when "home" was last switched on
@@ -222,7 +221,7 @@ def rec_signal(b):
                     d["ev"] = (d["ev"] + [x["ev"]])[-200:]
         if n["applied"]:
             _rec_trim(d)
-            jsave(_shorts_file(), d)
+            lib_save(_shorts_file(), d)
     res = dict(n, ok=True)
     if one and xs[0]["kind"] == "short":
         x = xs[0]
@@ -269,7 +268,7 @@ def rec_set(b):
             if new.get("home") and not d["home"]:
                 d["homeAt"] = int(time.time())
             d.update(new)
-            jsave(_shorts_file(), d)
+            lib_save(_shorts_file(), d)
             home_tired.pop(_shorts_file(), None)     # switched: Home's fatigue starts over
     return 200, _rec_state(d)
 
@@ -282,7 +281,7 @@ def rec_reset():
     with sh_lock:
         d = _sh_load()
         d.update(ch={}, kw={}, names={}, seen={}, seeds=[], ev=[], decayed=now, resetAt=int(now))
-        jsave(_shorts_file(), d)
+        lib_save(_shorts_file(), d)
         home_tired.pop(_shorts_file(), None)
     return 200, {"ok": True}
 

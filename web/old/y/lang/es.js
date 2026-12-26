@@ -623,6 +623,7 @@ var stdin_default = {
   "비밀번호": "Contraseña",
   "영문 소문자, 숫자, _ 로 3~24자": "3-24 letras minúsculas, números o _",
   "8자 이상": "Al menos 8 caracteres",
+  "비밀번호를 잊으면 저장된 구독과 기록은 아무도 되살릴 수 없어요.": "Si olvidas tu contraseña, nadie podrá recuperar tus suscripciones ni tu historial guardados.",
   "이미 계정이 있나요?": "¿Ya tienes una cuenta?",
   "계정이 없나요?": "¿Aún no tienes cuenta?",
   "{0} 으로 로그인했어요": "Sesión iniciada como {0}",

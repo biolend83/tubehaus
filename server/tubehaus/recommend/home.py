@@ -5,8 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from ..core.logs_caches import log
-from ..captions.ytdlp import jsave
-from ..library.library import _shorts_file, _yt_load, own_lib, yt_feed, yt_lock, ytlib_query
+from ..library.library import _shorts_file, _yt_load, lib_save, own_lib, yt_feed, yt_lock, ytlib_query
 from ..library.import_export import UCID
 from .words import _rec_words
 from .shorts import (
@@ -370,6 +369,6 @@ def rec_merge(b):
                     left = mine | set(rest[:keep - len(mine)])
                     d[table] = {k: v for k, v in t.items() if k in left}
             _rec_trim(d)
-            jsave(_shorts_file(), d)
+            lib_save(_shorts_file(), d)
     return 200, {"ok": True, "added": {"channels": len([k for k in new["ch"] if k in d["ch"]]),
                                        "keywords": len([k for k in new["kw"] if k in d["kw"]])}}

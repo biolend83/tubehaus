@@ -87,7 +87,8 @@ jobs:
         run: python3 -m compileall -q server/tubehaus_server.py server/tubehaus
 
       - name: Server unit tests
-        run: python3 -m unittest discover -s tests -v
+        # (pycryptodomex: the locked libraries, HT_ENCRYPT; the image has it with yt-dlp)
+        run: pip install --quiet pycryptodomex==3.24.2 && python3 -m unittest discover -s tests -v
 
       - name: Server starts and answers
         run: |

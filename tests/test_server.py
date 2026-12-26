@@ -2710,6 +2710,7 @@ class ImportExport(unittest.TestCase):
         for f in (ts.YTLIB, ts.SHORTS):
             if os.path.exists(f):
                 os.remove(f)
+        self.addCleanup(setattr, ts, "_yt_import_fill", ts._yt_import_fill)
         ts._yt_import_fill = lambda *a: None          # no network in tests
 
     def parse(self, text, name=""):
@@ -2934,7 +2935,7 @@ class ImportExport(unittest.TestCase):
     def test_import_fills_titles_in_the_files_order(self):
         import threading
         asked, done = [], threading.Event()
-        ts._yt_import_fill = lambda new_subs, ids, owner=None: (asked.append(ids), done.set())
+        ts._yt_import_fill = lambda new_subs, ids, owner=None, key=None: (asked.append(ids), done.set())
         ids = [f"v{i:010d}" for i in range(600)]
         code, n = ts.ytlib_import({"text": "\n".join(f"https://youtu.be/{v}" for v in ids), "name": "Long.txt"})
         self.assertTrue(done.wait(5))
@@ -3424,7 +3425,7 @@ class SessionCheck(unittest.TestCase):
                                   ("/api/p/auth/signins", cookie, (200, None)),
                                   ("/api/p/auth/app?c=AB12", cookie, (302, "/activate?c=AB12")),
                                   ("/api/p/auth/oidc?link=1", cookie, (302, "https://sso.example/auth"))):
-                with mock.patch.object(ts, "session_user", wraps=ts.session_user) as su:
+                with mock.patch.object(ts, "session_open", wraps=ts.session_open) as su:
                     st, to, d = self.get(path, h)
                 self.assertEqual((st, to), want, path)
                 self.assertEqual(su.call_count, 1, path)
@@ -5122,6 +5123,291 @@ class PublicAccounts(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(ts.STATE, "users", "pa_anna")))
         ts.PUBLIC_MODE = False                        # a household's accounts are the owner's to remove
         self.assertEqual(ts.auth_delete({"password": "x"}, "pa_bob", "192.0.2.9")[0], 403)
+
+
+@unittest.skipUnless(ts.cipher(), "needs pycryptodomex (comes with yt-dlp)")
+class LockedLibraries(unittest.TestCase):
+    """HT_ENCRYPT: a member's library is on the disk only locked, with a key that only the password opens"""
+    PW, NEW = "a long secret", "another secret"
+    CID = "UC" + "q" * 22
+
+    def setUp(self):
+        from unittest import mock
+        names = ("ACCOUNTS", "GUESTS", "PUBLIC_MODE", "INVITE_ONLY", "_yt_import_fill")
+        self.saved = {n: getattr(ts, n) for n in names}
+        self.users = ts.jload(ts.USERS, {})
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.INVITE_ONLY = True, False, True, False
+        self.addCleanup(lambda: [setattr(ts, n, v) for n, v in self.saved.items()])
+        self.addCleanup(lambda: ts.jsave(ts.USERS, self.users))
+        self.addCleanup(self.me)
+        for u in ("lk_anna", "lk_bob"):
+            shutil.rmtree(os.path.join(ts.STATE, "users", u), True)
+            self.addCleanup(shutil.rmtree, os.path.join(ts.STATE, "users", u), True)
+        ts.jsave(ts.USERS, {"owner_x": {"salt": "00", "hash": "x", "gen": 1}})
+        for d in (ts.auth_tries, ts.basic_ok, ts.basic_no, ts.basic_keys):
+            d.clear()
+        for p in (mock.patch.dict(os.environ, HT_ENCRYPT="1"), mock.patch.object(ts, "ROUNDS", 1000),
+                  mock.patch.object(ts, "log", lambda *a, **k: None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def me(self, token=None):
+        """this thread's request, as the handler sets it"""
+        ts._req.user, ts._req.key = ts.session_open(token) if token else (None, None)
+        return ts._req.user
+
+    def signup(self, user="lk_anna"):
+        code, d = ts.auth_signup({"username": user, "password": self.PW}, "192.0.2.%d" % len(user))
+        self.assertEqual(code, 200)
+        self.assertEqual(self.me(d["cookie"]), user)
+        return d["cookie"]
+
+    def login(self, pw=None, user="lk_anna"):
+        code, d = ts.auth_login({"username": user, "password": pw or self.PW}, "192.0.2.77")
+        self.assertEqual(code, 200)
+        return d["cookie"]
+
+    def plain_account(self):
+        """an account from before, its library a plain file"""
+        salt = b"\1" * 16
+        ts.jsave(ts.USERS, dict(ts.jload(ts.USERS, {}), lk_anna={"salt": salt.hex(), "hash": ts._pw_hash(self.PW, salt), "gen": 1}))
+        lib = {"subs": {self.CID: {"name": "Dogs \u00e9\U0001f436", "at": 1}}, "hist": [{"id": "abcdefghijk", "title": "secret film"}]}
+        ts.jsave(self.file(), lib)
+        ts.jsave(self.file("shorts.json"), {"ch": {self.CID: 3.5}, "learn": True})
+        return lib
+
+    def file(self, name="ytlib.json", user="lk_anna"):
+        return os.path.join(ts.STATE, "users", user, name)
+
+    def disk(self):
+        """every byte the server keeps about its members"""
+        out = b""
+        for r, _, fs in os.walk(os.path.join(ts.STATE, "users")):
+            for f in fs:
+                with open(os.path.join(r, f), "rb") as fh:
+                    out += fh.read()
+        with open(ts.USERS, "rb") as fh:
+            return out + fh.read()
+
+    def add(self, vid="abcdefghijk", title="secret film"):
+        self.assertEqual(ts.ytlib_post("/yt/pos", {"id": vid, "t": 5, "len": 60, "meta": {"id": vid, "title": title}})[0], 200)
+
+    def hist(self):
+        return [h["id"] for h in ts._yt_load()["hist"]]
+
+    def test_nothing_readable_on_the_disk(self):
+        cookie = self.signup()
+        self.add()
+        self.assertEqual(os.listdir(os.path.dirname(self.file())), ["ytlib.enc"])
+        self.assertNotIn(b"secret film", self.disk())
+        self.assertNotIn(b"abcdefghijk", self.disk())
+        self.assertNotIn(ts._req.key, self.disk())
+        self.assertNotIn(ts.text(ts._req.key).encode(), self.disk() + cookie.encode())    # nor in the open in the token
+        self.me(self.login())                                    # a sign-in on another device
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+
+    def test_every_kind_of_change_and_reading(self):
+        self.signup()
+        self.add()
+        self.assertEqual(ts._shorts_file()[-11:], "shorts.json")
+        with ts.sh_lock:
+            d = ts._sh_load()
+            d["ch"][self.CID] = 2.0
+            ts.lib_save(ts._shorts_file(), d)
+        self.assertEqual(ts._sh_load()["ch"], {self.CID: 2.0})
+        ts._yt_import_fill = lambda *a: None
+        self.assertEqual(ts.ytlib_import({"text": "Channel Id,Channel Url,Channel Title\n" + self.CID + ",x,Dogs\n"})[0], 200)
+        self.assertIn(self.CID, ts.ytlib_get()["subs"])
+        back = json.loads(ts.ytlib_export("json")[2])
+        self.assertEqual((back["hist"][0]["title"], back["shorts"]["ch"]), ("secret film", {self.CID: 2.0}))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.file()))), ["shorts.enc", "ytlib.enc"])
+
+    def test_titles_after_an_import_come_in_from_another_thread(self):
+        self.signup()
+        self.add(title="")
+        ans = json.dumps({"title": "Found", "author": "A", "authorId": self.CID, "lengthSeconds": 9})
+        old, ts._inv = ts._inv, lambda *a, **k: ans
+        self.addCleanup(setattr, ts, "_inv", old)
+        t = threading.Thread(target=self.saved["_yt_import_fill"], args=(False, ["abcdefghijk"], "lk_anna", ts._req.key))
+        t.start()
+        t.join(10)
+        self.assertEqual(ts._yt_load()["hist"][0]["title"], "Found")
+
+    def test_an_account_from_before_is_locked_when_it_signs_in(self):
+        lib = self.plain_account()
+        old = ts.session_make("lk_anna", 1)
+        self.assertEqual(self.me(old), "lk_anna")                # until then everything is as it was
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+        new = self.login()
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.file()))), ["shorts.enc", "ytlib.enc"])
+        self.assertEqual(self.me(new), "lk_anna")
+        got = ts._yt_load()
+        self.assertEqual({k: got[k] for k in lib}, lib)
+        self.assertEqual(ts._sh_load()["ch"], {self.CID: 3.5})
+        self.assertIsNone(self.me(old))                          # the other device signs in once more
+        self.assertNotIn(b"secret film", self.disk())
+
+    def test_stopped_half_way_nothing_is_lost(self):
+        from unittest import mock
+        self.plain_account()
+        with mock.patch.object(ts, "lib_lock_files", side_effect=OSError("disk full")):
+            self.me(self.login())
+        self.assertEqual(os.listdir(os.path.dirname(self.file())).count("ytlib.json"), 1)
+        self.assertEqual(self.hist(), ["abcdefghijk"])           # read as before
+        self.add("bbbbbbbbbbb", "two")                          # and locked with its next change
+        self.assertEqual(self.hist(), ["bbbbbbbbbbb", "abcdefghijk"])
+        self.assertFalse(os.path.exists(self.file()))
+        # both there (stopped after the locked one was written): the locked one is newer
+        ts.jsave(self.file(), {"hist": []})
+        self.assertEqual(len(self.hist()), 2)
+        with mock.patch.object(ts.os, "replace", side_effect=OSError("disk full")):
+            self.assertRaises(OSError, self.add, "ccccccccccc")
+        self.assertEqual(len(self.hist()), 2)
+
+    def test_a_library_that_does_not_open_is_never_written_over(self):
+        self.signup()
+        self.add()
+        with open(self.file("ytlib.enc"), "rb") as f:
+            whole = f.read()
+        ts._req.key = b"\0" * 32
+        self.assertRaises(ValueError, self.add, "bbbbbbbbbbb")
+        ts._req.key = None
+        self.assertRaises(ts.Locked, self.add, "bbbbbbbbbbb")
+        self.assertRaises(ts.Locked, ts.lib_save, ts._ytlib_file(), {})
+        with open(self.file("ytlib.enc"), "rb") as f:
+            self.assertEqual(f.read(), whole)
+
+    def test_one_members_file_does_not_open_as_anothers(self):
+        self.signup("lk_bob")
+        self.add()
+        bob = ts._req.key
+        self.signup()
+        self.add("bbbbbbbbbbb")
+        self.assertRaises(ts.Locked, ts._yt_load, "lk_bob")
+        shutil.copy(self.file("ytlib.enc", "lk_bob"), self.file("ytlib.enc"))
+        self.assertRaises(ValueError, ts._yt_load)
+        ts._req.key = bob
+        self.assertRaises(ValueError, ts._yt_load)               # bob's key, but the file says whose it is
+
+    def test_a_new_password_keeps_the_library(self):
+        old = self.signup()
+        self.add()
+        self.assertEqual(ts.auth_password({"old": "nope nope", "new": self.NEW}, "lk_anna", "192.0.2.9")[0], 403)
+        code, d = ts.auth_password({"old": self.PW, "new": self.NEW}, "lk_anna", "192.0.2.9")
+        self.assertEqual(code, 200)
+        self.assertEqual(self.me(ts.session_make("lk_anna", 2, d["key"])), "lk_anna")
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+        self.assertIsNone(self.me(old))
+        self.assertEqual(ts.auth_login({"username": "lk_anna", "password": self.PW}, "192.0.2.8")[0], 401)
+        self.me(self.login(self.NEW))
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+
+    def test_a_new_password_for_an_account_from_before(self):
+        self.plain_account()
+        code, d = ts.auth_password({"old": self.PW, "new": self.NEW}, "lk_anna", "192.0.2.9")
+        self.me(ts.session_make("lk_anna", 2, d["key"]))
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+        self.me(self.login(self.NEW))
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+        self.assertFalse(os.path.exists(self.file()))
+
+    def test_the_owner_sets_a_password_but_opens_nothing(self):
+        from unittest import mock
+        self.signup()
+        self.add()
+        with mock.patch.object(ts, "settings_owner", lambda: "owner_x"):
+            code, d = ts.users_act({"user": "lk_anna", "act": "password"})
+        self.assertEqual((code, d["library_lost"]), (200, True))
+        self.me(self.login(d["password"]))
+        self.assertEqual(self.hist(), [])
+        self.add("bbbbbbbbbbb", "new start")
+        self.assertEqual(self.hist(), ["bbbbbbbbbbb"])
+        self.assertTrue(any(".old-" in f for f in os.listdir(os.path.dirname(self.file()))))
+
+    def test_apps_that_send_the_password(self):
+        self.plain_account()
+        for _ in range(3):
+            self.assertEqual(ts.basic_account("LK_anna", self.PW, "192.0.2.5"), "lk_anna")
+            ts._req.user, ts._req.key = "lk_anna", ts.basic_library_key("lk_anna", self.PW)
+            self.assertEqual(self.hist(), ["abcdefghijk"])
+        self.assertIsNone(ts.basic_library_key("lk_anna", "nope nope"))
+        self.assertFalse(os.path.exists(self.file()))
+
+    def test_a_tv_and_an_app_signed_in_with_a_code(self):
+        cookie = self.signup()
+        self.add()
+        st, d, ck = ts.code_start(None, False, "192.0.2.20", "TV")
+        self.assertEqual(ts.code_decide("allow", d["code"], "lk_anna", "192.0.2.21", "1", "lk_anna", ts._req.key)[0], 200)
+        self.assertEqual(self.me(ts.code_poll(ck[0])[1]["cookie"]), "lk_anna")
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+        self.me(cookie)
+        c = ts.app_pair_start("TubeHaus", "192.0.2.22")
+        self.assertEqual(ts.code_decide("allow", c, "lk_anna", "192.0.2.21", "1", "lk_anna", ts._req.key)[0], 200)
+        self.assertEqual(self.me(ts.app_pair_poll(c)[1]["token"]), "lk_anna")
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+
+    def test_the_whole_way_over_http(self):
+        """sign-in, the cookie as it is sent, the library with it, a new password: as a browser does it"""
+        import http.client
+        self.plain_account()
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(5)))
+
+        def ask(path, body=None, cookie=""):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=15)
+            c.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body),
+                      {"Content-Type": "application/json", "Cookie": cookie})
+            r = c.getresponse()
+            d = json.loads(r.read() or b"null")
+            c.close()
+            return r.status, d, (r.getheader("Set-Cookie") or "").split(";")[0]
+        code, d, cookie = ask("/api/p/auth/login", {"username": "lk_anna", "password": self.PW})
+        self.assertEqual((code, d), (200, {"ok": True, "user": "lk_anna"}))         # and nothing about the key
+        self.assertEqual(ask("/api/p/yt/hist", cookie=cookie)[1]["items"][0]["title"], "secret film")
+        self.assertEqual(ask("/api/p/yt/pos", {"id": "abcdefghijk", "t": 3, "len": 60}, cookie)[0], 200)
+        code, d, new = ask("/api/p/auth/password", {"old": self.PW, "new": self.NEW}, cookie)
+        self.assertEqual((code, d), (200, {"ok": True}))
+        self.assertEqual(ask("/api/p/yt/hist", cookie=new)[1]["total"], 1)
+        self.assertEqual(ask("/api/p/yt/hist", cookie=cookie)[0], 403)               # the old cookie is over
+        code, d, cookie = ask("/api/p/auth/signup", {"username": "lk_bob", "password": self.PW})
+        self.assertEqual(ask("/api/p/yt/hist", cookie=cookie), (200, {"items": [], "total": 0}, ""))
+
+    def test_tokens_that_were_changed(self):
+        t = self.signup().split(".")
+        other = self.signup("lk_bob").split(".")
+        for bad in (t[:3] + t[4:], t[:3] + [other[3]] + t[4:], t + ["x"], t[:3], ["a"], t[:4] + ["\u00e9"]):
+            self.assertEqual(ts.session_open(".".join(bad)), (None, None))
+
+    def test_off_and_elsewhere_everything_stays_as_it_was(self):
+        for public, value in ((True, ""), (True, "0"), (False, "1")):
+            ts.PUBLIC_MODE = public
+            os.environ["HT_ENCRYPT"] = value
+            self.plain_account()
+            self.assertEqual(self.login().count("."), 3)
+            self.assertTrue(os.path.exists(self.file()))
+        ts.PUBLIC_MODE, os.environ["HT_ENCRYPT"] = True, "1"
+        self.me(self.login())
+        os.environ["HT_ENCRYPT"] = "0"                          # switched off later: what is locked still opens
+        self.me(self.login())
+        self.assertEqual(self.hist(), ["abcdefghijk"])
+
+    def test_deleting_the_account_takes_it_all(self):
+        self.signup()
+        self.add()
+        self.assertEqual(ts.auth_delete({"password": self.PW}, "lk_anna", "192.0.2.9")[0], 200)
+        self.assertFalse(os.path.exists(os.path.dirname(self.file())))
+
+
+class LibraryFilesGoThroughOnePlace(unittest.TestCase):
+    def test_no_library_file_is_read_or_written_directly(self):
+        import pathlib
+        root = pathlib.Path(ts.__dict__["_modules"][0].__file__).parent.parent
+        for f in root.rglob("*.py"):
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r"\b(jload|jsave|open)\((_ytlib_file|_shorts_file)", line):
+                    self.fail("%s:%d: use lib_load and lib_save" % (f.name, n))
 
 
 class ExactPublished(unittest.TestCase):

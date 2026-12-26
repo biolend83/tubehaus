@@ -11,7 +11,7 @@ from ..core.logs_caches import CACHES, CACHE_STATS_EVERY, log
 from ..captions.translate import _inv
 from ..captions.ytdlp import jload, jsave
 from ..streams.live_pull import LIVE_PULL
-from .library import _lib_owners, _yt_load, _ytlib_file, yt_feed, yt_lock
+from .library import _lib_owners, _yt_load, _ytlib_file, lib_save, yt_feed, yt_lock
 from .import_export import UCID
 from ..recommend.shorts import sh_cand
 from ..recommend.topics import topic_cache
@@ -182,7 +182,7 @@ def yt_fill_thumbs():
                         if name and d["subs"][cid].get("name") in ("", cid):
                             d["subs"][cid]["name"] = name
                 if hit:
-                    jsave(_ytlib_file(owner), d)
+                    lib_save(_ytlib_file(owner), d, owner)
 
 
 # ---------- subscription feed: refreshed every 15 minutes, kept on disk ----------

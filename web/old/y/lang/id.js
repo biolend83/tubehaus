@@ -623,6 +623,7 @@ var stdin_default = {
   "비밀번호": "Kata sandi",
   "영문 소문자, 숫자, _ 로 3~24자": "3-24 huruf kecil, angka, atau _",
   "8자 이상": "Minimal 8 karakter",
+  "비밀번호를 잊으면 저장된 구독과 기록은 아무도 되살릴 수 없어요.": "Jika Anda lupa kata sandi, tidak ada yang bisa memulihkan langganan dan riwayat Anda yang tersimpan.",
   "이미 계정이 있나요?": "Sudah punya akun?",
   "계정이 없나요?": "Belum punya akun?",
   "{0} 으로 로그인했어요": "Masuk sebagai {0}",

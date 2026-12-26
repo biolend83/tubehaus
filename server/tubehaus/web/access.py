@@ -9,8 +9,8 @@ from ..core import base
 from ..core.logs_caches import log
 from ..captions.ytdlp import jload
 from ..library.library import _req
-from ..accounts.accounts import COOKIE, USERS, auth_lk, basic_fails, session_user
-from ..accounts.server_settings import basic_account
+from ..accounts.accounts import COOKIE, USERS, auth_lk, basic_fails, session_open
+from ..accounts.server_settings import basic_account, basic_library_key
 from ..core.limits import _only, personal, public_blocked, rate_ok, stat, viewer_admit
 
 
@@ -113,8 +113,9 @@ class Access:
         return ""
 
     def cookie_user(self):
-        """the account this request is signed in to, or None; self._gen: the session generation it signed in with"""
-        self._gen = None
+        """the account this request is signed in to, or None; self._gen: the session generation it signed in with;
+        self._key: what opens the account's library, when that is locked (vault)"""
+        self._gen = self._key = None
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == COOKIE:
@@ -124,10 +125,11 @@ class Access:
             return self._session_user(a[7:].strip())
         user = self.basic_user()
         self._gen = self._basic_gen if user else None
+        self._key = self._basic_key if user else None
         return user
 
     def _session_user(self, token):
-        user = session_user(token)
+        user, self._key = session_open(token)
         if user:
             self._gen = token.split(".")[2]       # the one session_user has just found current
         return user
@@ -147,6 +149,7 @@ class Access:
             got = basic_account(user, pw, self.client_ip())
             self._held_off = got == ""
             self._basic = got or None
+            self._basic_key = basic_library_key(got, pw) if got else None
         return self._basic
 
     def ask_sign_in(self):

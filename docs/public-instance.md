@@ -34,6 +34,7 @@ Also firewall the box so the containers can reach the internet only: no private 
 
 - **Bandwidth:** video is streamed through your server. Watch your provider's traffic limits
 - **YouTube blocks:** many viewers on one address get it flagged sooner; WARP rotation helps but has limits
+- **Locked libraries** (`HT_ENCRYPT=1`, off by default): the subscriptions, history, playlists and recommendations of the instance's accounts are on the disk only encrypted (XChaCha20-Poly1305), each account's with a random key of its own. That key is kept locked with the account's password, and a signed-in device carries it in its session, so neither the disk nor a backup of it opens a library. The server opens one only while it answers a request of its owner; whoever runs the server could still change the program to look, so it isn't end-to-end encryption. Accounts from before are locked at their next sign-in with the password, and their other devices then sign in once more. **A forgotten password can't be got around:** you can set a new one, but that account then starts with an empty library. Without single sign-on only. Once libraries are locked, don't go back to a version before this one: it wouldn't find them.
 - **Trust:** visitors' requests pass through your server. Be clear about what you log (TubeHaus logs no viewing history), and don't put the built-in password on it
 - Leave `TUBEHAUS_AUTH=none`, and consider rate limiting in Caddy
 

@@ -3,7 +3,7 @@ import re
 import urllib.parse
 
 from ..accounts import oidc
-from ..core import base
+from ..core import base, vault
 from ..core.logs_caches import log
 from ..captions.ytdlp import jload
 from ..library.library import _req
@@ -118,7 +118,7 @@ class AccountRoutes:
             linked = bool(who and oidc.OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
             return self.send(200, {"accounts": base.ACCOUNTS, "user": who, "guests": base.GUESTS, "sso_linked": linked,
                                    "sso": oidc.OIDC_NAME if oidc.OIDC else None, "passwords": not oidc.OIDC_ONLY, "invite_only": base.INVITE_ONLY or bool(first_code(_users_or_none())),
-                                   "code_sign_in": base.ACCOUNTS, "library_on_server": base.PUBLIC_MODE and base.ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
+                                   "code_sign_in": base.ACCOUNTS, "library_on_server": base.PUBLIC_MODE and base.ACCOUNTS, "library_locked": vault.on(), "settings": acc if acc in ("ok", "password", "setup") else None})
         if base.ACCOUNTS and p.endswith("/api/p/auth/signins"):     # the account's own recent sign-ins (Settings)
             who = _req.user
             if not who:
@@ -194,8 +194,9 @@ class AccountRoutes:
             code, d = auth_password(body, _req.user, self.client_ip())
             if code != 200:
                 return self.send(code, d)
+            key = d.pop("key")
             gen = int(jload(USERS, {}).get(_req.user, {}).get("gen", 1))     # the one the change just made
-            return self.send_cookie(200, d, session_make(_req.user, gen), SESSION_DAYS * 86400)
+            return self.send_cookie(200, d, session_make(_req.user, gen, key), SESSION_DAYS * 86400)
         if base.ACCOUNTS and (p.endswith("/api/p/auth/signup") or p.endswith("/api/p/auth/login")):
             if oidc.OIDC_ONLY:
                 return self.send(403, {"error": "Passwords are turned off on this server"})

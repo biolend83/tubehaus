@@ -623,6 +623,7 @@ var stdin_default = {
   "비밀번호": "Şifre",
   "영문 소문자, 숫자, _ 로 3~24자": "3-24 küçük harf, rakam veya _",
   "8자 이상": "En az 8 karakter",
+  "비밀번호를 잊으면 저장된 구독과 기록은 아무도 되살릴 수 없어요.": "Parolanızı unutursanız kayıtlı aboneliklerinizi ve geçmişinizi kimse geri getiremez.",
   "이미 계정이 있나요?": "Zaten hesabınız var mı?",
   "계정이 없나요?": "Henüz hesabınız yok mu?",
   "{0} 으로 로그인했어요": "{0} olarak oturum açıldı",

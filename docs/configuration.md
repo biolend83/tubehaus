@@ -21,6 +21,7 @@
 | `HT_SUB_LANG`, `HT_LIBRETRANSLATE` | `en`, empty | default subtitle translation target (the app asks for its own language), optional fallback |
 | `HT_DOWNLOAD_DIR` | `/var/tmp/tubehaus-dl` | offline save workspace |
 | `HT_PUBLIC_MODE` | `0` | public instance: libraries stay in visitors' browsers (see above) |
+| `HT_ENCRYPT` | `0` | on a public instance with accounts: each member's library is kept locked with a key that only their password opens (see [Running a public instance](public-instance.md)) |
 | `HT_ACCOUNTS`, `HT_MAX_ACCOUNTS` | `0`, `1000` | require sign-up (user name + password) before anything else |
 | `HT_INVITE_ONLY` (`TUBEHAUS_INVITE_ONLY`) | `0` | with accounts: a new account needs an invite (a link, code or QR code made in Settings → Server settings), with a password or through single sign-on; the first account never does |
 | `HT_MAX_VIEWERS`, `HT_MAX_HEIGHT`, `HT_RATE_PER_MIN`, `HT_MAX_CONNECTIONS` | `0`, `0`, `120` public / `0`, `256` | load limits (see *Handling a crowd*) |

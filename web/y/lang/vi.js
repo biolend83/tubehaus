@@ -624,6 +624,7 @@ export default {
  "비밀번호": "Mật khẩu",
  "영문 소문자, 숫자, _ 로 3~24자": "3–24 ký tự: chữ thường, số hoặc _",
  "8자 이상": "Ít nhất 8 ký tự",
+ "비밀번호를 잊으면 저장된 구독과 기록은 아무도 되살릴 수 없어요.": "Nếu bạn quên mật khẩu, không ai có thể khôi phục các kênh đã đăng ký và lịch sử đã lưu của bạn.",
  "이미 계정이 있나요?": "Đã có tài khoản?",
  "계정이 없나요?": "Chưa có tài khoản?",
  "{0} 으로 로그인했어요": "Đã đăng nhập với {0}",

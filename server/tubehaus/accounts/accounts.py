@@ -7,11 +7,11 @@ import secrets
 import threading
 import time
 
-from ..core import base
+from ..core import base, vault
 from ..core.base import STATE
 from ..core.logs_caches import log
 from ..captions.ytdlp import jload, jsave
-from ..library.library import YTLIB, _shorts_file, _ytlib_file, yt_lock
+from ..library.library import YTLIB, _shorts_file, _ytlib_file, lib_lock_files, yt_lock
 from ..recommend.shorts import SHORTS, sh_lock
 
 # ---------- accounts: sign-up required on a public instance ----------
@@ -69,25 +69,75 @@ def _too_many(key, limit, window):
         return False
 
 
-def session_make(user, gen):
+def _token_key():
+    return hmac.new(_session_key(), b"library keys in session tokens", hashlib.sha256).digest()
+
+
+def session_make(user, gen, key=None):
+    """key: what opens the account's library (vault); the token carries it, locked with the server's own key"""
     exp = int(time.time()) + SESSION_DAYS * 86400
     msg = f"{user}.{exp}.{gen}"
+    if key:
+        msg += "." + vault.text(vault.seal(_token_key(), key, msg))
     sig = hmac.new(_session_key(), msg.encode(), hashlib.sha256).hexdigest()
     return f"{msg}.{sig}"
 
 
 def session_user(token):
     """The user name a session cookie belongs to, or None (bad signature, expired, user gone)."""
-    try:
-        user, exp, gen, sig = str(token).split(".")
-    except ValueError:
-        return None
-    msg = f"{user}.{exp}.{gen}"
+    return session_open(token)[0]
+
+
+def session_open(token):
+    """(the user name a session token belongs to, the key of its library), (None, None) for one that isn't good.
+    An account whose library is locked since the token was made has to sign in again: this token can't open it"""
+    parts = str(token).split(".")
+    if len(parts) not in (4, 5):
+        return None, None
+    user, exp, gen = parts[:3]
+    msg = ".".join(parts[:-1])
     good = hmac.new(_session_key(), msg.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(good, sig) or not exp.isdigit() or int(exp) < time.time():
-        return None
+    if not hmac.compare_digest(good.encode(), parts[-1].encode()) or not exp.isdigit() or int(exp) < time.time():
+        return None, None
     u = jload(USERS, {}).get(user)
-    return user if u and str(u.get("gen", 0)) == gen else None
+    if not u or str(u.get("gen", 0)) != gen:
+        return None, None
+    if not u.get("kb"):
+        return user, None
+    try:
+        return user, vault.unseal(_token_key(), vault.blob(parts[3]), ".".join(parts[:3]))
+    except Exception:
+        return None, None
+
+
+def library_key(user, pw):
+    """the key of the account's library, after its password was found right. The first time (HT_ENCRYPT was just
+    switched on) one is made and the library, a plain file until now, is locked with it; the account's other devices
+    sign in once more then. None: this account's library isn't locked"""
+    u = jload(USERS, {}).get(user) or {}
+    if u.get("kb"):
+        return vault.open_key(user, pw, u)
+    if not vault.on():
+        return None
+    key = vault.new_key()
+    rec = vault.lock_key(user, pw, key)
+    with auth_lk:
+        users = jload(USERS, {})
+        if user not in users:
+            return None
+        now = dict(users[user])
+        if not now.get("kb"):
+            users[user].update(rec)
+            jsave(USERS, users)
+            os.chmod(USERS, 0o600)
+    if now.get("kb"):                            # another sign-in was first: its key is the one
+        return vault.open_key(user, pw, now)
+    try:
+        lib_lock_files(user, key)
+        log("auth", "a library is locked with its password now", every=0)
+    except Exception as ex:                      # it stays a plain file, read as before; its next change locks it
+        log("auth", "library not locked yet: %s" % type(ex).__name__, every=0)
+    return key
 
 
 SIGNINS = f"{STATE}/signins.json"
@@ -201,7 +251,7 @@ def app_pair_start(name, ip=None):
         code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
         while code in app_pairs or code in sign_codes:      # (signin_codes: /activate looks in both)
             code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
-        app_pairs[code] = {"exp": now + 600, "t0": now, "ip": ip, "user": None, "gen": None,
+        app_pairs[code] = {"exp": now + 600, "t0": now, "ip": ip, "user": None, "gen": None, "key": None,
                            "name": re.sub(r"[^\w .()'-]", "", str(name or ""))[:40] or "an app"}
     return code
 
@@ -222,7 +272,7 @@ def app_pair_poll(c):
     with app_lock:
         if app_pairs.pop(c, None) is not v:          # collected by another poll meanwhile: once only
             return 404, {"error": "expired"}
-    tok = session_make(v["user"], v["gen"])
+    tok = session_make(v["user"], v["gen"], v.get("key"))
     if session_user(tok) != v["user"]:               # signed out everywhere or a new password since it was allowed
         return 404, {"error": "expired"}
     log("auth", "app signed in through the browser", every=0)
@@ -230,7 +280,7 @@ def app_pair_poll(c):
     return 200, {"token": tok, "user": v["user"]}
 
 
-def app_pair_allow(c, user):
+def app_pair_allow(c, user, key=None):
     """the first Allow stands: nobody can take over a code someone else allowed (and pull the app into their account)"""
     c, v = _app_code(c)
     if not v:
@@ -239,7 +289,7 @@ def app_pair_allow(c, user):
     with app_lock:
         if v["user"]:
             return v["user"] == user
-        v.update(user=user, gen=gen)
+        v.update(user=user, gen=gen, key=key)
     return True
 
 

@@ -7,19 +7,19 @@ import re
 import secrets
 import time
 
-from ..core import base
+from ..core import base, vault
 from ..core.base import (
     ADMIN_TOKEN, CONFIG, SETTING_KEYS, STATE, VERSION, _cfg_read, _client_defaults, _links, _logo, _names,
     _read_settings, env, env_fixed
 )
 from ..core.logs_caches import log
 from ..captions.ytdlp import jload, jsave
-from ..library.library import YTLIB, _udir
+from ..library.library import YTLIB, _udir, lib_set_aside
 from ..library.shared_lists import shared_forget
 from ..recommend.shorts import SHORTS
 from .accounts import (
     SIGNINS, USERNAME, USERS, _pw_hash, _take_shared_library, _too_many, app_lock, app_pairs, auth_end_all, auth_lk,
-    auth_tries, security_list, security_note, session_make
+    auth_tries, library_key, security_list, security_note, session_make
 )
 from .invites import (
     _account_write_locked, _invite_ok_locked, _users_or_none, _users_strict, first_code, first_code_ok, invite_norm,
@@ -345,6 +345,8 @@ def auth_signup(b, ip):
         return 429, {"error": "Too many new accounts from your network. Please try again later"}
     salt = secrets.token_bytes(16)
     h = _pw_hash(pw, salt)
+    key = vault.new_key() if vault.on() else None
+    locked = vault.lock_key(user, pw, key) if key else {}
     with auth_lk:
         try:
             users = _users_strict()          # one that can't be read isn't "no accounts yet": nothing written
@@ -367,7 +369,7 @@ def auth_signup(b, ip):
         if len(users) >= base.MAX_ACCOUNTS:
             return 403, {"error": "This server is not taking new accounts right now"}
         # with an invite: a use of it reserved first, so no failed write leaves it open for another account
-        rec = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time())}
+        rec = {"salt": salt.hex(), "hash": h, "gen": 1, "created": int(time.time()), **locked}
         if not _account_write_locked(users, user, rec, inv):
             return 500, {"error": "Could not create the account"}
     if first:
@@ -375,7 +377,7 @@ def auth_signup(b, ip):
     log("auth", "new account (invite)" if inv else "new account", every=0)
     security_note("new-account", user)
     stat("signups")
-    return 200, {"ok": True, "user": user, "cookie": session_make(user, 1)}
+    return 200, {"ok": True, "user": user, "cookie": session_make(user, 1, key)}
 
 
 def auth_password(b, user, ip):
@@ -394,17 +396,22 @@ def auth_password(b, user, ip):
         return 403, {"error": "The current password is wrong"}
     salt = secrets.token_bytes(16)
     h = _pw_hash(new, salt)
+    key = library_key(user, old)                 # the library's key stays, locked with the new password from now on
+    locked = vault.lock_key(user, new, key) if key else {}
     with auth_lk:
         users = jload(USERS, {})
         if user not in users:
             return 401, {"error": "Please sign in"}
+        if users[user].get("hash") != u["hash"]:     # changed somewhere else meanwhile: that key belongs to another password
+            return 403, {"error": "The current password is wrong"}
         gen = int(users[user].get("gen", 1)) + 1
-        users[user].update(salt=salt.hex(), hash=h, gen=gen)
+        users[user].update(salt=salt.hex(), hash=h, gen=gen, **locked)
         jsave(USERS, users)
         os.chmod(USERS, 0o600)
+        basic_keys.clear()
     log("auth", "password changed", every=0)
     security_note("password", user)
-    return 200, {"ok": True}
+    return 200, {"ok": True, "key": key}         # (key: for the route's session token, never sent)
 
 
 def auth_delete(b, user, ip):
@@ -432,6 +439,7 @@ def account_remove(user):
         jsave(USERS, users)
         os.chmod(USERS, 0o600)
         basic_ok.clear()
+        basic_keys.clear()
     with app_lock:
         for k in [k for k, v in app_pairs.items() if v.get("user") == user]:
             del app_pairs[k]
@@ -457,7 +465,7 @@ def users_view():
         out.append({"name": name, "created": int(u.get("created") or 0), "last": int(last.get("t") or 0),
                     "how": last.get("how"), "sso": bool(u.get("oidc")), "password": bool(u.get("hash")), "owner": name == owner})
     out.sort(key=lambda x: (not x["owner"], -max(x["last"], x["created"]), x["name"]))
-    return {"users": out[:500], "total": len(out), "log": security_list()}
+    return {"users": out[:500], "total": len(out), "log": security_list(), "locked": vault.on()}
 
 
 def users_act(b):
@@ -481,9 +489,14 @@ def users_act(b):
             if user not in users:
                 return 404, {"error": "That account is gone"}
             users[user].update(salt=salt.hex(), hash=h, gen=int(users[user].get("gen", 1)) + 1)
+            shut = users[user].pop("kb", None)       # its key was locked with the forgotten password
+            users[user].pop("ks", None)
             jsave(USERS, users)
             os.chmod(USERS, 0o600)
             auth_tries.pop("user:" + user, None)
+        if shut:
+            lib_set_aside(user)
+            d["library_lost"] = True
         security_note("new-password", user)
         d["password"] = pw
     elif act == "delete":
@@ -509,11 +522,22 @@ def auth_login(b, ip):
         security_note("wrong-password", user if u else None)
         return 401, {"error": "Wrong user name or password"}
     stat("logins")
-    return 200, {"ok": True, "user": user, "cookie": session_make(user, u.get("gen", 1))}
+    return 200, {"ok": True, "user": user, "cookie": session_make(user, u.get("gen", 1), library_key(user, pw))}
 
 
 basic_no = {}      # the same for ones that were wrong: an app left with an old password asks again and again
 basic_ok = {}      # sha256(user:password:gen) -> until when: the hash is slow, the apps send it with every request
+basic_keys = {}    # the same -> the key of the account's library, in memory for as long
+
+
+def _basic_id(user, pw, u):
+    return hashlib.sha256(f"{user}:{pw}:{u.get('gen', 1) if u else ''}".encode()).hexdigest()
+
+
+def basic_library_key(user, pw):
+    """what opens the library of an account basic_account has just let in, or None when it isn't locked"""
+    with auth_lk:
+        return basic_keys.get(_basic_id(user, pw, jload(USERS, {}).get(user)))
 
 
 def basic_account(user, pw, ip):
@@ -521,10 +545,10 @@ def basic_account(user, pw, ip):
     "" when there were too many tries and nothing was checked"""
     user = user.strip().lower()
     u = jload(USERS, {}).get(user) if USERNAME.fullmatch(user) else None
-    key = hashlib.sha256(f"{user}:{pw}:{u.get('gen', 1) if u else ''}".encode()).hexdigest()
+    key = _basic_id(user, pw, u)
     now = time.time()
     with auth_lk:
-        if u and basic_ok.get(key, 0) > now:
+        if u and basic_ok.get(key, 0) > now and (key in basic_keys or not u.get("kb")):
             return user
         # the very same wrong password again says nothing new and isn't a guess: counted once, or one forgotten TV
         # would hold off the whole account, the right password on every other device too
@@ -542,10 +566,15 @@ def basic_account(user, pw, ip):
             basic_no[key] = now + 3600
         security_note("wrong-password", user if u else None)
         return None
+    lib = library_key(user, pw)
     with auth_lk:
         if len(basic_ok) > 1000:
             basic_ok.clear()
+        for k in [k for k in basic_keys if basic_ok.get(k, 0) <= now]:
+            del basic_keys[k]
         basic_ok[key] = now + 600
+        if lib:
+            basic_keys[key] = lib
         # a right password isn't a try against the limit
         for k in ("login:" + ip, "user:" + user):
             if auth_tries.get(k):

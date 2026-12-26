@@ -1,11 +1,13 @@
 """Subscriptions, history, resume points, playlists and likes."""
+import json
 import os
 import re
 import secrets
 import threading
 import time
+import zlib
 
-from ..core import base
+from ..core import base, vault
 from ..core.base import HIST_MAX, STATE, env_int
 from ..captions.ytdlp import jload, jsave
 
@@ -73,8 +75,88 @@ def _lib_owners():
     return owners
 
 
+def _lib_key(u=_ME):
+    """the key of this library: only the request's own account has one (vault)"""
+    owner = _uid() if u is _ME else u
+    return getattr(_req, "key", None) if owner and owner == getattr(_req, "user", None) else None
+
+
+def _sealed(path):
+    """the locked file that takes the place of an account's ytlib.json or shorts.json, and what it says it is"""
+    d, name = os.path.split(path)
+    return os.path.join(d, name[:-5] + ".enc"), "%s/%s" % (os.path.basename(d), name[:-5])
+
+
+def lib_load(path, u=_ME):
+    """a library file's content, {} when there is none. A locked one that doesn't open raises: it must never look
+    empty, or the next change would be written over it"""
+    s, about = _sealed(path)
+    if os.path.exists(s):
+        key = _lib_key(u)
+        if not key:
+            raise vault.Locked(about)
+        return json.loads(_unseal_file(s, about, key))
+    return jload(path, {})
+
+
+def lib_save(path, d, u=_ME):
+    s, about = _sealed(path)
+    key = _lib_key(u)
+    if not key:
+        if os.path.exists(s):
+            raise vault.Locked(about)
+        return jsave(path, d)
+    _seal_file(s, about, key, json.dumps(d, ensure_ascii=False).encode("utf-8", "surrogatepass"))
+    if os.path.exists(path):
+        os.remove(path)
+
+
+def _unseal_file(s, about, key):
+    with open(s, "rb") as f:
+        return zlib.decompress(vault.unseal(key, f.read(), about))
+
+
+def _seal_file(s, about, key, data):
+    """(packed first: a seventh of the size, and less to lock)"""
+    os.makedirs(os.path.dirname(s), exist_ok=True)
+    with open(s + ".tmp", "wb") as f:
+        f.write(vault.seal(key, zlib.compress(data, 1), about))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(s + ".tmp", s)
+
+
+def lib_lock_files(user, key):
+    """an account's library as it was, locked: each file is read back from its locked copy before it goes"""
+    from ..recommend.shorts import sh_lock
+    for path, lk in ((_ytlib_file(user), yt_lock), (_shorts_file(user), sh_lock)):
+        with lk:
+            s, about = _sealed(path)
+            if not os.path.exists(path) or os.path.exists(s):
+                continue
+            with open(path, "rb") as f:
+                data = f.read()
+            json.loads(data)                       # one that is broken stays as it is
+            _seal_file(s, about, key, data)
+            if _unseal_file(s, about, key) != data:
+                os.remove(s)
+                raise OSError("the locked copy isn't the same")
+            os.remove(path)
+
+
+def lib_set_aside(user):
+    """a new password from the server's owner: what the old one locked can't be opened any more. It is kept under
+    another name, and the account starts with an empty library"""
+    from ..recommend.shorts import sh_lock
+    for path, lk in ((_ytlib_file(user), yt_lock), (_shorts_file(user), sh_lock)):
+        with lk:
+            s = _sealed(path)[0]
+            if os.path.exists(s):
+                os.replace(s, "%s.old-%d" % (s, time.time()))
+
+
 def _yt_load(u=_ME):
-    d = jload(_ytlib_file(u), {})
+    d = lib_load(_ytlib_file(u), u)
     for k, v in (("subs", {}), ("hist", []), ("pos", {}), ("wl", []), ("likes", []), ("dislikes", []), ("playlists", {}), ("groups", []), ("blocked", {}), ("hidden", [])):
         d.setdefault(k, v)
     return d
@@ -265,7 +347,7 @@ def ytlib_post(path, b):
         if path.endswith("/yt/mstate"):
             if not music_state_post(d, b):
                 return 400, {"error": "bad music item"}
-            jsave(_ytlib_file(), d)
+            lib_save(_ytlib_file(), d)
             return 200, {k: d["music"].get(k, []) for k in MUSIC_LISTS}
         if path.endswith("/yt/pos"):
             vid = str(b.get("id", ""))
@@ -436,7 +518,7 @@ def ytlib_post(path, b):
                 res.update(watched=False, pos=None)
         else:
             return 404, {"error": "not found"}
-        jsave(_ytlib_file(owner), d)
+        lib_save(_ytlib_file(owner), d, owner)
     return 200, res
 
 

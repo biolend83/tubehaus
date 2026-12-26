@@ -152,7 +152,7 @@ def code_start(cookie, new, ip, ua):
         while code in sign_codes or code in app_pairs:
             code = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(8))
         sign_codes[code] = {"secret": hashlib.sha256(secret.encode()).hexdigest(), "exp": now + CODE_TTL, "t0": now,
-                            "ip": ip, "dev": _device_of(ua), "state": "waiting", "user": None, "gen": None, "last": 0.0,
+                            "ip": ip, "dev": _device_of(ua), "state": "waiting", "user": None, "gen": None, "key": None, "last": 0.0,
                             "took": False}
     # the cookie outlives the code by twice CODE_KEEP: an Allow in its last second is collected with it, and asked for
     # again if that answer got lost
@@ -180,10 +180,10 @@ def code_poll(cookie):
             # answer is lost on the way; asking more never stretches that. The answer clears th_code, so once it
             # arrives nothing can ask with it
             v.update(exp=now + CODE_KEEP, took=True)
-        user, gen = v["user"], v["gen"]
+        user, gen, key = v["user"], v["gen"], v.get("key")
     if v["state"] == "denied":
         return 200, {"state": "denied"}, ("", 0)
-    tok = session_make(user, gen)
+    tok = session_make(user, gen, key)
     if session_user(tok) != user:            # the password changed or the account went since it was allowed
         with code_lock:
             sign_codes.pop(code, None)
@@ -206,9 +206,10 @@ def _code_miss(user, ip):
     _too_many("codemissip:" + _net_key(ip), 40, 600)
 
 
-def code_decide(what, c, user, ip, gen=None, shown=None):
+def code_decide(what, c, user, ip, gen=None, shown=None, key=None):
     """look / allow / deny for a code typed or scanned on a signed-in device: (status, answer). gen: the session
-    generation the request signed in with; shown: the account the confirm page showed, which Allow must match"""
+    generation the request signed in with; shown: the account the confirm page showed, which Allow must match; key: what
+    opens the account's library, which the new device gets too (kept in memory until it has it)"""
     if not user:
         return 401, {"error": "Please sign in"}
     # Allow approves only the account the page showed: another tab may have signed this browser in to another one since
@@ -236,7 +237,7 @@ def code_decide(what, c, user, ip, gen=None, shown=None):
                 return 200, {"code": c, "kind": "browser", "device": v["dev"], "app_name": None, "near": _near(v["ip"], ip),
                              "age": int(now - v["t0"]), "expires_in": round(v["exp"] - now), "user": user}
             if what == "allow":         # (allowed in its last seconds, the device can still collect it)
-                v.update(state="allowed", user=user, gen=gen, exp=max(v["exp"], now + CODE_KEEP))
+                v.update(state="allowed", user=user, gen=gen, key=key, exp=max(v["exp"], now + CODE_KEEP))
                 log("auth", "sign-in code allowed", every=0)
             else:
                 v["state"] = "denied"
@@ -251,7 +252,7 @@ def code_decide(what, c, user, ip, gen=None, shown=None):
                 return 200, {"code": c, "kind": "app", "device": None, "app_name": a["name"], "near": _near(a.get("ip"), ip),
                              "age": int(now - t0), "expires_in": round(a["exp"] - now), "user": user}
             if what == "allow":
-                a.update(user=user, gen=gen, exp=max(a["exp"], now + CODE_KEEP))  # collected through app/poll as before
+                a.update(user=user, gen=gen, key=key, exp=max(a["exp"], now + CODE_KEEP))  # collected through app/poll as before
                 log("auth", "sign-in code allowed", every=0)
             else:
                 del app_pairs[c]              # apps know no "denied": to them it has expired
@@ -276,7 +277,8 @@ def code_route(h, p, body):
     elif what == "cancel":
         st, d, ck = code_cancel(mine)
     else:
-        st, d = code_decide(what, body.get("code"), _req.user, h.client_ip(), _req.gen, body.get("user"))
+        st, d = code_decide(what, body.get("code"), _req.user, h.client_ip(), _req.gen, body.get("user"),
+                            getattr(_req, "key", None))
         return h.send(st, d)
     also = ()
     if ck is not None:

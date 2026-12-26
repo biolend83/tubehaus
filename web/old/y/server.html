@@ -416,7 +416,7 @@ ready.then(async () => {
       const b = e.target.closest("[data-act]");
       if (!b) return;
       const user = b.closest("[data-u]").dataset.u, act = b.dataset.act;
-      if (!confirm(act === "delete" ? $t("{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.", user) : act === "password" ? $t("{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.", user) : $t("{0}을(를) 모든 기기에서 로그아웃시킬까요?", user))) return;
+      if (!confirm(act === "delete" ? $t("{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.", user) : act === "password" ? $t("{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.", user) + (d.locked ? "\n\n" + $t("비밀번호를 잊으면 저장된 구독과 기록은 아무도 되살릴 수 없어요.") : "") : $t("{0}을(를) 모든 기기에서 로그아웃시킬까요?", user))) return;
       b.disabled = true;
       $("ppl-err").textContent = "";
       try {

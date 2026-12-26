@@ -135,10 +135,11 @@ class Request:
         return not (proto == "http" or (not proto and PUBLIC.startswith("http://")))
 
     def send_cookie(self, code, obj, value, max_age, also=()):
-        # session tokens are user.expiry.generation.hex-signature; anything else is never sent
-        if not (isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{3,24}\.\d+\.\d+\.[0-9a-f]{64}", value)):
+        # session tokens are user.expiry.generation.hex-signature, with the locked key of a locked library (vault)
+        # before the signature; anything else is never sent
+        if not (isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{3,24}\.\d+\.\d+\.([\w-]{96}\.)?[0-9a-f]{64}", value, re.A)):
             value = ""
-        value = "".join(c for c in value if c in "abcdefghijklmnopqrstuvwxyz0123456789_.")
+        value = "".join(c for c in value if c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
         flags = "HttpOnly; Secure; SameSite=Lax" if self.secure() else "HttpOnly; SameSite=Lax"
         b = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
