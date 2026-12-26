@@ -163,6 +163,13 @@ libmpv on Windows, macOS and Linux, AVPlayer on iOS. Details for iOS are on the
   It uses your system's mpv when there is one; if not, it downloads mpv by itself the first time a video opens (2.0.0 and later),
   so there is nothing to install. New and not yet tested much: reports welcome.
 
+### Open a YouTube link in the desktop app
+
+Use `tubehaus://www.youtube.com/watch?v=jNQXAC9IVRw` to send a video to TubeHaus from a
+browser link or extension. Windows registers the handler when the app first runs.
+The macOS app bundle, Flatpak, and integrated AppImage declare the handler in their
+desktop metadata. You can also pass a YouTube URL as an argument to the desktop launcher.
+
 Don't want to re-sign every week? On iPhone and iPad the TubeHaus web app (the server version) needs no
 installing at all: add it to the home screen.
 
