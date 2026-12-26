@@ -6751,6 +6751,13 @@ class HouseholdAccounts(unittest.TestCase):
         self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "seek", "to": "abc"}})[0], 400)
         self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "seek", "d": "abc"}})[0], 400)
         self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "play", "id": "dQw4w9WgXcQ", "t": "abc"}})[0], 400)
+        self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "play", "id": "dQw4w9WgXcQ", "t": float("inf")}})[0], 400)
+        self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "seek", "to": float("inf")}})[0], 400)
+        self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "seek", "d": float("inf")}})[0], 400)
+        self.assertEqual(ts.cast_send({"to": "tv-state-room", "cmd": {"type": "play", "id": "dQw4w9WgXcQ", "t": 999999}})[0], 200)
+        self.assertEqual(ts.cast_q[-1]["cmd"], {"type": "play", "id": "dQw4w9WgXcQ", "t": 86400})
+        self.assertEqual(ts.screen_state_post({"id": "tv-state-room", "v": "dQw4w9WgXcQ", "pos": float("inf"), "len": 1000})[0], 400)
+        self.assertEqual(ts.screen_state_post({"id": "tv-state-room", "v": "dQw4w9WgXcQ", "pos": 0, "len": float("inf")})[0], 400)
         # the screen renewing its poll keeps the state it reported
         self.as_user("hh_state_tv")
         ts.cast_wait({"id": "tv-state-room", "name": "TV", "tv": "1", "open": "1", "remote": "1"})
@@ -6765,14 +6772,45 @@ class HouseholdAccounts(unittest.TestCase):
         rc = room["code"]
         try:
             old = time.time() - 120
+            expired = time.time() - 1900
             with ts.party_cond:
                 for i in range(19):
                     ts.parties[rc]["members"][f"stale{i:011d}"] = {"name": f"Gone{i}", "seen": old}
+                ts.parties[rc]["members"]["ancient000000001"] = {"name": "Ancient", "seen": expired}
             code, joined = ts.party_join({"code": rc, "name": "Newcomer"})
             self.assertEqual(code, 200)
             self.assertIn("Newcomer", joined["members"])
             self.assertIn("Host", joined["members"])
             self.assertEqual(len(joined["members"]), 2)
+            # members only away for a minute can still resume polling, while 30-minute idle entries are dropped
+            self.assertEqual(ts.party_wait({"code": rc, "me": "stale00000000000", "since": "0"})[0], 200)
+            self.assertEqual(ts.party_update({"code": rc, "me": "stale00000000001", "say": "back"})[0], 200)
+            with ts.party_cond:
+                self.assertNotIn("ancient000000001", ts.parties[rc]["members"])
+        finally:
+            with ts.party_cond:
+                ts.parties.pop(rc, None)
+
+    def test_party_join_limits_and_malformed_inputs(self):
+        code, room = ts.party_create({"v": "dQw4w9WgXcQ", "name": "Host"})
+        self.assertEqual(code, 200)
+        rc = room["code"]
+        try:
+            now = time.time()
+            with ts.party_cond:
+                for i in range(19):
+                    ts.parties[rc]["members"][f"actv{i:012d}"] = {"name": f"User{i}", "seen": now}
+            # 20 active members block a newcomer, but an existing member can rejoin
+            self.assertEqual(ts.party_join({"code": rc, "name": "Extra"})[0], 403)
+            self.assertEqual(ts.party_join({"code": rc, "me": [], "name": "Extra"})[0], 403)
+            code, rejoined = ts.party_join({"code": rc, "me": room["me"], "name": "Host"})
+            self.assertEqual(code, 200)
+            self.assertEqual(rejoined["me"], room["me"])
+            # huge integer t does not raise OverflowError in _party_state
+            code, _ = ts.party_update({"code": rc, "me": room["me"], "v": "dQw4w9WgXcQ", "t": 10**400, "playing": False})
+            self.assertEqual(code, 200)
+            with ts.party_cond:
+                self.assertEqual(ts.parties[rc]["state"]["t"], 0.0)
         finally:
             with ts.party_cond:
                 ts.parties.pop(rc, None)
