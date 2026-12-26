@@ -106,6 +106,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
+    /** Amazon's Fire TV sticks, boxes and sets, see [View] */
+    private val fireTv: Boolean by lazy { tv && android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) }
+
     private val dataSource = DefaultDataSource.Factory(ctx, QuickNet.factory(ctx, OkHttpDataSource.Factory(Net.client)))
 
     /**
@@ -850,8 +853,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             factory = { c ->
                 // Android 14+: a SurfaceView, which follows the page's moves and scale there (and is
                 // the lighter one); older: a TextureView, as a SurfaceView would stay put while the
-                // player folds into the mini player
-                val made = if (android.os.Build.VERSION.SDK_INT >= 34) PlayerView(c)
+                // player folds into the mini player. A Fire TV gets the SurfaceView too: with Fire OS 7 a
+                // TextureView there shows red and blue the wrong way round, whatever the codec
+                val made = if (android.os.Build.VERSION.SDK_INT >= 34 || fireTv) PlayerView(c)
                     else android.view.LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView
                 made.apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
