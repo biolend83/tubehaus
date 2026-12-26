@@ -1743,7 +1743,7 @@ class Player {
     if (a === "cc") {
       const c = val === "" ? null : this.captionList()[+val];
       settings.captions = !!c;
-      if (c && !c.poll) settings.capLang = c.lang.slice(0, 2);
+      if (c && !c.poll && !c.liveCc) settings.capLang = c.lang.split("-")[0];
       this.setCaption(c);
       return this.closeMenu();
     }

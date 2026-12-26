@@ -138,6 +138,7 @@ export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
     return true;
   },
 });
+if (settings.capLang === "au") settings.capLang = LANG;     // "auto" cut short, saved when a live transcript was picked (before 3.1.2)
 // the server reads this choice from a cookie: every request for a video carries it, the player's own too
 function serverCookie() {
   const v = /^(as|eu|na)$/.test(settings.streamServer) ? settings.streamServer : "";

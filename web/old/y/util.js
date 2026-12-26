@@ -171,6 +171,7 @@ const settings = new Proxy({ ...DEFAULTS, ...SET }, {
     return true;
   }
 });
+if (settings.capLang === "au") settings.capLang = LANG;
 function serverCookie() {
   const v = /^(as|eu|na)$/.test(settings.streamServer) ? settings.streamServer : "";
   if (!v && !document.cookie.includes("th_server=")) return;
