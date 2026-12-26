@@ -5,6 +5,13 @@
 	# inside the container only: a changed Caddyfile goes live with `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`,
 	# and the videos being watched keep playing (a restart cuts them)
 	admin localhost:2019
+	# errors are noted without the visitor: no address, no page, nothing of the request
+	log default {
+		format filter {
+			request delete
+			error regexp "->[^ ]+" "->visitor"
+		}
+	}
 }
 
 {$TUBEHAUS_WORKER_SITE} {
