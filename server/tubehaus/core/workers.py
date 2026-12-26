@@ -3,6 +3,7 @@ import bisect
 import concurrent.futures
 import gzip
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -11,10 +12,11 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 
-from .base import STATE, env, env_int
+from .base import STATE, TLS, env, env_int
 from ..streams.hls import _companion_url_plain, _qarg, _video_json_whole
 from .logs_caches import log
 from ..captions.ytdlp import jload, jsave
@@ -327,12 +329,81 @@ def group_full(g):
 workers_reload()
 
 
+# Connections to the workers are kept open and used again. A new one for each question cost this server's processor
+# 50 ms (mostly reading the list of certificates): with dozens of workers asked every 30 s the pages stood still for
+# seconds, and a viewer on another continent waited two round trips more for each video.
+_wk_idle = {}                                     # (scheme, host:port) -> [(when, connection)], the last used at the end
+_wk_lk = threading.Lock()
+WK_KEEP, WK_IDLE_S = 8, 60
+
+
+def _worker_conn(key, timeout):
+    """a connection to a worker's box, and whether it has been used before"""
+    now = time.time()
+    with _wk_lk:
+        pool = _wk_idle.get(key) or []
+        while pool:
+            when, c = pool.pop()
+            if now - when < WK_IDLE_S and c.sock is not None:
+                c.sock.settimeout(timeout)
+                return c, True
+            c.close()
+    c = http.client.HTTPSConnection(key[1], timeout=timeout, context=TLS) if key[0] == "https" else \
+        http.client.HTTPConnection(key[1], timeout=timeout)
+    try:
+        c.connect()
+    except Exception as ex:
+        c.close()
+        raise urllib.error.URLError(ex)
+    return c, False
+
+
+def _worker_ask(url, headers, timeout, limit=32 << 20):
+    """(status, headers, body) of a GET from a worker, an error's too. URLError: it can't be reached; TimeoutError: it
+    can, but doesn't answer in time"""
+    u = urllib.parse.urlsplit(url)
+    if urllib.request.getproxies().get(u.scheme) and not urllib.request.proxy_bypass(u.hostname or ""):
+        try:                                      # through the proxy of the environment, as urllib does it
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+                return r.status, r.headers, r.read(limit)
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read(limit)
+    key = u.scheme, u.netloc
+    while True:
+        c, used = _worker_conn(key, timeout)
+        try:
+            c.request("GET", (u.path or "/") + ("?" + u.query if u.query else ""), headers=headers)
+            r = c.getresponse()
+            body = r.read(limit)
+        except TimeoutError:
+            c.close()
+            with _wk_lk:                          # the network may have gone from under the others too
+                old = _wk_idle.pop(key, [])
+            for _, x in old:
+                x.close()
+            raise
+        except Exception as ex:
+            c.close()
+            if used and isinstance(ex, (OSError, http.client.RemoteDisconnected, http.client.BadStatusLine, http.client.CannotSendRequest)):
+                continue                          # the worker had closed it meanwhile: the next one, in the end a new one
+            raise
+        keep = r.isclosed() and not r.will_close
+        with _wk_lk:
+            pool = _wk_idle.setdefault(key, [])
+            if keep and len(pool) < WK_KEEP:
+                pool.append((time.time(), c))
+                c = None
+        if c is not None:
+            c.close()
+        return r.status, r.headers, body
+
+
 def _worker_ping(wid):
     try:
-        req = urllib.request.Request(WORKERS.get(wid, "") + "/api/p/health", headers={"X-TH-Key": WORKER_KEY})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            d = json.loads(r.read(65536))
-            ok = r.status == 200 and d.get("worker") == wid and d.get("egress") != "hard"   # its box's month is used up
+        code, _, body = _worker_ask(WORKERS.get(wid, "") + "/api/p/health", {"X-TH-Key": WORKER_KEY}, 8, 65536)
+        d = json.loads(body)
+        ok = code == 200 and d.get("worker") == wid and d.get("egress") != "hard"   # its box's month is used up
+        if code == 200:
             worker_load[wid] = d.get("load") if isinstance(d.get("load"), (int, float)) else None
     except Exception:
         ok = False
@@ -461,19 +532,16 @@ def worker_forward(h, p):
         if not base:                                # just taken off the list
             continue
         try:
-            req = urllib.request.Request(base + h.path, headers=hdr)
-            try:
-                with urllib.request.urlopen(req, timeout=20 if tried else 40) as r:
-                    code, ctype, body = r.status, r.headers.get("Content-Type") or "application/json", r.read(32 << 20)
-                    enc = r.headers.get("Content-Encoding")
-            except urllib.error.HTTPError as e:
-                code, ctype, body = e.code, e.headers.get("Content-Type") or "application/json", e.read(1 << 20)
+            code, got, body = _worker_ask(base + h.path, hdr, 20 if tried else 40)
+            ctype = got.get("Content-Type") or "application/json"
+            enc = got.get("Content-Encoding")
+            if code >= 300:
                 enc = None
                 # YouTube asking this worker's address to prove it's no bot: another worker has another address
                 wall = code == 403 and b"not a bot" in body
                 if wall or code >= 500 and code != 503:
                     if not _worker_said(ctype, body):
-                        raise
+                        raise urllib.error.HTTPError(base, code, http.client.responses.get(code, ""), got, None)
                     log("workers", "%s: %d for %s" % (w, code, p[-24:]), t0, every=60)
                     tried.append(w)
                     said = code, ctype, body

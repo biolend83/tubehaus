@@ -3,8 +3,10 @@
     python3 -m unittest discover -s tests
 """
 import base64
+import concurrent.futures
 import contextlib
 import gzip
+import http.server
 import importlib.util
 import io
 import json
@@ -13,6 +15,7 @@ import pathlib
 import platform
 import re
 import shutil
+import socket
 import tempfile
 import threading
 import time
@@ -9086,6 +9089,101 @@ class EndedLive(unittest.TestCase):
         self.assertEqual((mpd.count("SegmentBase indexRange"), "SegmentTemplate" in mpd, self.asked), (2, False, []))
 
 
+class WorkerConnections(unittest.TestCase):
+    """the main server keeps its connections to the workers and uses them again"""
+
+    def setUp(self):
+        self.opened, self.close_after, self.wait, self.size = [], False, 0, 0
+        test = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def setup(self):
+                super().setup()
+                test.opened.append(self.connection)
+
+            def do_GET(self):
+                time.sleep(test.wait)
+                body = b"x" * test.size or json.dumps({"path": self.path, "key": self.headers.get("X-TH-Key")}).encode()
+                self.send_response(404 if "/missing" in self.path else 200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+                if test.close_after:                # without saying so: as a worker that is started again
+                    self.close_connection = True
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = "http://127.0.0.1:%d" % self.srv.server_address[1]
+        self.key = "http", self.base[7:]
+
+    def tearDown(self):
+        for _, c in ts._wk_idle.pop(self.key, []):
+            c.close()
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def ask(self, path="/w1/api/p/health?a=1", timeout=5, **k):
+        return ts._worker_ask(self.base + path, {"X-TH-Key": "k"}, timeout, **k)
+
+    def test_one_connection_for_many_questions(self):
+        for i in range(5):
+            code, _, body = self.ask("/w%d/api/p/health?a=1" % i)
+            self.assertEqual((code, json.loads(body)), (200, {"path": "/w%d/api/p/health?a=1" % i, "key": "k"}))
+        self.assertEqual(self.ask("/missing")[0], 404)              # an error's answer too, and its connection stays
+        self.ask()
+        self.assertEqual(len(self.opened), 1)
+
+    def test_a_connection_closed_meanwhile_is_replaced(self):
+        self.close_after = True
+        for _ in range(3):
+            self.assertEqual(self.ask()[0], 200)
+            time.sleep(0.05)
+        self.assertEqual(len(self.opened), 3)
+
+    def test_old_ones_are_not_used(self):
+        self.ask()
+        ts._wk_idle[self.key][0] = (time.time() - ts.WK_IDLE_S - 1, ts._wk_idle[self.key][0][1])
+        self.ask()
+        self.assertEqual(len(self.opened), 2)
+
+    def test_no_answer_in_time(self):
+        self.ask()
+        self.wait = 0.6
+        with self.assertRaises(TimeoutError):                       # not asked twice
+            self.ask(timeout=0.2)
+        self.assertEqual(len(self.opened), 1)
+        self.assertFalse(ts._wk_idle.get(self.key))
+        self.wait = 0
+        self.assertEqual(self.ask()[0], 200)
+
+    def test_cannot_be_reached(self):
+        with socket.socket() as x:
+            x.bind(("127.0.0.1", 0))
+            port = x.getsockname()[1]
+        with self.assertRaises(urllib.error.URLError):
+            ts._worker_ask("http://127.0.0.1:%d/" % port, {}, 5)
+
+    def test_an_answer_cut_at_the_limit_is_not_kept(self):
+        self.size = 200000
+        self.assertEqual(len(self.ask(limit=1000)[2]), 1000)
+        self.assertFalse(ts._wk_idle.get(self.key))
+
+    def test_many_at_once(self):
+        with concurrent.futures.ThreadPoolExecutor(16) as ex:
+            got = list(ex.map(lambda i: json.loads(self.ask("/n%d" % i)[2])["path"], range(200)))
+        self.assertEqual(got, ["/n%d" % i for i in range(200)])     # nobody gets another one's answer
+        self.assertLessEqual(len(ts._wk_idle[self.key]), ts.WK_KEEP)
+
+
 class StreamWorkers(unittest.TestCase):
     """a public instance over several servers: the main one picks a worker by the viewer's country, passes the
     request for a video's formats on to it, and sends the apps' stream addresses over to it"""
@@ -9302,12 +9400,7 @@ class StreamWorkers(unittest.TestCase):
         ts.WORKER_ROUTES = ts._routes_parse("as=kr*,ca*")
         answer = {"worker": "kr1", "egress": "ok"}
 
-        class Resp:
-            status = 200
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
-            def read(self, n): return json.dumps(answer).encode()
-        with mock.patch.object(ts.urllib.request, "urlopen", lambda *a, **k: Resp()):
+        with mock.patch.object(ts, "_worker_ask", lambda *a, **k: (200, {}, json.dumps(answer).encode())):
             ts._worker_ping("kr1")
             self.assertTrue(ts.worker_up["kr1"])
             answer["egress"] = "hard"
