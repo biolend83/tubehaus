@@ -5876,6 +5876,11 @@ class Engine(unittest.TestCase):
                           ("قبل سنة واحدة", 365 * 86400), ("قبل سنتين", 2 * 365 * 86400), ("قبل 5 سنوات", 5 * 365 * 86400),
                           ("قبل عامين", 2 * 365 * 86400), ("تم البث المباشر قبل 3 ساعات", 3 * 3600)):
             self.assertEqual(now - ts.eng_ago(text, now), sec, text)
+        for text, sec in (("18\u00a0min ago", 18 * 60), ("20h ago", 20 * 3600), ("13d ago", 13 * 86400), ("2w ago", 14 * 86400),
+                          ("3mo ago", 90 * 86400), ("1y ago", 365 * 86400)):     # the short ages next to a video
+            self.assertEqual(now - ts.eng_ago(text, now), sec, text)
+        for text in ("297K", "310M", "1.2B", "7", "1D", "5W", "2Y"):             # the short view counts beside them, and channel names
+            self.assertEqual(ts.eng_ago(text, now), 0, text)
         self.assertEqual(ts.eng_ago("214M views"), 0)
         for text in ("3 settembre 2024", "1 settore", "2 giornali", "6.5 ألف مشاهدة", "قبل الظهر"):     # Italian words that start like a unit
             self.assertEqual(ts.eng_ago(text, now), 0, text)
@@ -6134,6 +6139,12 @@ class RelatedLists(unittest.TestCase):
 
     def video(self, vid, title):
         return self.lockup(vid, "LOCKUP_CONTENT_TYPE_VIDEO", title, [[("Beyoncé", None)], [("364M", None), ("10y ago", None)]], "4:26")
+
+    def test_channel_named_like_a_short_age(self):
+        # the channel's name comes first and has no link here: "1D" is it, not an age of one day
+        v = self.lockup("QxsmWxxouIM", "LOCKUP_CONTENT_TYPE_VIDEO", "Title", [[("1D", None)], [("364M", None), ("10y ago", None)]], "4:26")
+        got = ts.eng_related({"results": [v]})[0][0]
+        self.assertEqual((got["author"], got["publishedText"], got["viewCountText"]), ("1D", "10y ago", "364M"))
 
     @staticmethod
     def token(offset, vid="PeonBmeFR8o"):
