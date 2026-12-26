@@ -300,15 +300,7 @@ internal fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Boo
                 if (open) Text("TubeHaus", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))
             }
             Spacer(Modifier.height(16.dp))
-            // the tabs scroll on a short screen (a 720p TV), so Settings under them always stays on it
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                tabs.forEachIndexed { i, t ->
-                    RailItem(t.icon, t.label, i == selected, open, Modifier.focusRequester(pick[i]).let { if (i == 0) it.focusRequester(first) else it }) {
-                        app.goRoot(railTarget(t.screen, root)); toContent()
-                    }
-                }
-            }
-            // who uses the TV now, and switching to someone else (#671)
+            // who uses the TV now, and switching to someone else: at the top, one press up from Home (#671)
             val people by app.store.people.state.collectAsState()
             if (people.names.size > 1) {
                 val me = personLabel(app, people.names.firstOrNull { Store.personId(it) == people.current } ?: "")
@@ -317,6 +309,14 @@ internal fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Boo
                         LetterFace(me, Modifier.fillMaxSize(), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, 14.sp)
                     }
                 }) { app.whoAgain = true }
+            }
+            // the tabs scroll on a short screen (a 720p TV), so Settings under them always stays on it
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                tabs.forEachIndexed { i, t ->
+                    RailItem(t.icon, t.label, i == selected, open, Modifier.focusRequester(pick[i]).let { if (i == 0) it.focusRequester(first) else it }) {
+                        app.goRoot(railTarget(t.screen, root)); toContent()
+                    }
+                }
             }
             RailItem(Sym.Settings, tr("Settings"), selected == -2, open, Modifier.focusRequester(settingsReq)) {
                 app.goRoot(Screen.Settings); toContent()
