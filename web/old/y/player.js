@@ -392,6 +392,7 @@ class Player {
   // native path (see load): the browser's own player. VOD comes as the HLS the server builds from the MP4 streams
   // (/api/p/hls), live as the server's live HLS. Resolves false if superseded or if the stream would not start
   async loadNative(info, start) {
+    var _a2;
     const v = this.video;
     if (this.sp) await this.sp.unload().catch(() => {
     });
@@ -399,7 +400,7 @@ class Player {
     v.disableRemotePlayback = false;
     this.nativeSrc = true;
     this.nativeOk = false;
-    const h = this.capHeight();
+    const h = ((_a2 = this.nativePick) == null ? void 0 : _a2.id) === info.videoId ? this.nativePick.h : this.capHeight();
     v.src = this.keptFile || (this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : `/api/p/hls/${info.videoId}.m3u8?h=${Number.isFinite(h) ? h : 4320}`);
     try {
       await new Promise((ok, no) => {
@@ -556,10 +557,49 @@ class Player {
     if (!a || a.id !== t.id) this.sp.selectVariantTrack(t, true, 4);
     this.syncQualityLabel();
   }
+  // the device's own player (iPhone, iPad) gets one quality, so another one is another stream: the H.264 ones, which are
+  // all it plays. h: the height as the server counts it (a portrait video's long side)
+  nativeHeights() {
+    var _a2, _b;
+    if (!this.native || !(IPHONE || IPAD) || this.live || this.keptFile) return [];
+    const m = /* @__PURE__ */ new Map();
+    for (const f of ((_a2 = this.info) == null ? void 0 : _a2.adaptiveFormats) || []) {
+      const s = /^(\d+)x(\d+)$/.exec(f.size || "");
+      if (!s || !/^video\/mp4.*avc1/.test(f.type || "")) continue;
+      const q = Math.min(+s[1], +s[2]), fps = Math.round(f.fps || 0);
+      if (q <= SERVER_MAX_H && !(((_b = m.get(q)) == null ? void 0 : _b.fps) >= fps)) m.set(q, { q, h: +s[2], fps, label: `${q}p${fps > 30 ? fps : ""}` });
+    }
+    return [...m.values()].sort((a, b) => b.q - a.q);
+  }
+  nativeQ() {
+    return Math.min(this.video.videoWidth, this.video.videoHeight) || 0;
+  }
+  /** opened again in quality q where it is, with the same speed and sound; the one before comes back if it won't open */
+  async setNativeQuality(q) {
+    var _a2, _b, _c;
+    const info = this.info, v = this.video, list = this.nativeHeights(), x = list.find((o) => o.q === q);
+    if (!x || q === this.nativeQ()) return;
+    const at = v.currentTime, play = !v.paused, rate = v.playbackRate, snd = (_a2 = this.curAudio()) == null ? void 0 : _a2.key, before = this.nativePick;
+    const pick = this.nativePick = { id: info.videoId, h: x.h };
+    const mine = () => this.info === info && this.native && this.nativePick === pick;
+    this.root.classList.add("buffering");
+    const ok = await this.loadNative(info, at);
+    if (!mine()) return;
+    if (!ok) {
+      this.nativePick = before;
+      (_c = (_b = this.on).reload) == null ? void 0 : _c.call(_b, info.videoId, at);
+      return;
+    }
+    this.rememberQuality(q, list[0].q);
+    v.playbackRate = rate;
+    if (snd) this.pickAudio(snd);
+    if (play) this.play();
+    else this.root.classList.remove("buffering");
+  }
   // a quality picked in the player's menu becomes the preferred one (Settings), so the next videos keep it:
   // this video's best saves "best quality", a lower one is saved as the "up to" height of Settings' list
-  rememberQuality(h) {
-    const top = Q(this.heights()[0] || {}), cap = settings.quality === "auto" || settings.quality === "max" ? Infinity : +settings.quality;
+  rememberQuality(h, top = Q(this.heights()[0] || {})) {
+    const cap = settings.quality === "auto" || settings.quality === "max" ? Infinity : +settings.quality;
     if (h >= top) {
       if (top > cap) settings.quality = "auto";
       return;
@@ -1667,7 +1707,7 @@ class Player {
     if (!this.video.paused) this.autoHide();
   }
   menuHtml(page) {
-    var _a2, _b;
+    var _a2, _b, _c;
     const v = this.video;
     const row = (a, ic, label, val, vv = "") => `<div class="mi" data-a="${a}" data-v="${esc(vv)}">${icon(ic)}<span class="lb">${label}</span><span class="vl">${val}</span>${a.startsWith("go:") ? icon("right", "ar") : ""}</div>`;
     const tog = (a, ic, label, on) => `<div class="mi" data-a="${a}">${icon(ic)}<span class="lb">${label}</span><span class="tg ${on ? "on" : ""}"><i></i></span></div>`;
@@ -1682,8 +1722,8 @@ class Player {
         tog("ambient", "ambient", $t("앰비언트 모드"), settings.ambient),
         caps.length ? row("go:cc", "cc", `${$t("자막 ({0})", caps.length)}`, this.capTrack ? esc(this.capTrack.label) : $t("사용 안함")) : "",
         row("go:speed", "speed", $t("재생 속도"), v.playbackRate === 1 ? $t("표준") : v.playbackRate + ""),
-        this.native || this.live && !this.tracks().length ? "" : row("go:quality", "tune", $t("화질"), this.qLabel(t)),
-        auds.length > 1 ? row("go:audio", "audio", $t("오디오 트랙"), esc(((_a2 = this.curAudio()) == null ? void 0 : _a2.label) || "")) : "",
+        this.native ? this.nativeHeights().length > 1 ? row("go:quality", "tune", $t("화질"), ((_a2 = this.nativeHeights().find((x) => x.q === this.nativeQ())) == null ? void 0 : _a2.label) || "") : "" : this.live && !this.tracks().length ? "" : row("go:quality", "tune", $t("화질"), this.qLabel(t)),
+        auds.length > 1 ? row("go:audio", "audio", $t("오디오 트랙"), esc(((_b = this.curAudio()) == null ? void 0 : _b.label) || "")) : "",
         row("go:sleep", "timer", $t("수면 타이머"), sleepTxt),
         tog("loop", "loop", $t("반복 재생"), v.loop),
         tog("stats", "info", $t("전문가용 통계"), this.statsOn)
@@ -1691,6 +1731,9 @@ class Player {
     }
     if (page === "speed") {
       return head($t("재생 속도")) + `<div class="spd"><span class="spdv">${v.playbackRate.toFixed(2)}x</span><input type="range" min="0.25" max="4" step="0.05" value="${v.playbackRate}"></div>` + SPEEDS.map((s) => opt("speed", s, s === 1 ? $t("표준") : s, Math.abs(v.playbackRate - s) < 1e-3)).join("");
+    }
+    if (page === "quality" && this.native) {
+      return head($t("화질")) + this.nativeHeights().map((x) => opt("quality", x.q, x.label, x.q === this.nativeQ(), x.q >= 720 ? "HD" : "")).join("");
     }
     if (page === "quality") {
       const t = this.curTrack();
@@ -1703,7 +1746,7 @@ class Player {
       return `<div class="mh" data-a="go:cc">${icon("left")}<span>${$t("자막 옵션")}</span></div>` + [50, 75, 100, 150, 200].map((s) => opt("capsize", s, `${$t("글자 크기 {0}%", s)}`, settings.capSize === s)).join("") + [0, 50, 75, 100].map((s) => opt("capbg", s, `${$t("배경 불투명도 {0}%", s)}`, settings.capBg === s)).join("");
     }
     if (page === "audio") {
-      const cur = (_b = this.curAudio()) == null ? void 0 : _b.key;
+      const cur = (_c = this.curAudio()) == null ? void 0 : _c.key;
       return head($t("오디오 트랙")) + this.audioOpts().map((o) => opt("audio", esc(o.key), esc(o.label), o.key === cur)).join("");
     }
     if (page === "sleep") {
@@ -1733,6 +1776,10 @@ class Player {
     if (a === "speed") {
       v.playbackRate = +val;
       this.flash(val + "x");
+      return this.closeMenu();
+    }
+    if (a === "quality" && this.native) {
+      this.setNativeQuality(+val);
       return this.closeMenu();
     }
     if (a === "quality") {

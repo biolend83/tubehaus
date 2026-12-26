@@ -81,7 +81,7 @@ jobs:
         run: node tests/test_shorts_blocked.mjs && node tests/test_player_stop.mjs && node tests/test_chapter_keys.mjs
 
       - name: Mini player tests
-        run: node tests/test_mini_player.mjs && node tests/test_native_watch.mjs && node tests/test_start_sound.mjs && node tests/test_caption_language.mjs
+        run: node tests/test_mini_player.mjs && node tests/test_native_watch.mjs && node tests/test_start_sound.mjs && node tests/test_caption_language.mjs && node tests/test_native_quality.mjs
 
       - name: Python syntax
         run: python3 -m compileall -q server/tubehaus_server.py server/tubehaus
