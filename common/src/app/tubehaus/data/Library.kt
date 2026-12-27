@@ -379,6 +379,9 @@ data class Settings(
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */
     val ambient: Boolean = true,
+    /** the same on a computer, where it is off until it's switched on: the glow is one more thing to draw for every
+     *  frame, and older ones are busy enough with the video (#742) */
+    val ambientPc: Boolean = false,
     /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
     val noNeon: Boolean = false,
     /** Android: video bytes over Chrome's network stack (Cronet, QUIC) instead of OkHttp; off = OkHttp only */

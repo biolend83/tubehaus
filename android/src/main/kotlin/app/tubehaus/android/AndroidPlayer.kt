@@ -363,6 +363,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sync()
     }
 
+    override val canFrame: Boolean get() = true
+
     /** the picture copied off the video surface at 32×18 (the copy scales it), then blurred: scaled up it is a soft wash of colour */
     override suspend fun frame(): ImageBitmap? {
         val surface = view?.videoSurfaceView ?: return null
@@ -380,25 +382,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (!ok) return null
         val w = bmp.width
         val h = bmp.height
-        var px = IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
-        repeat(3) { px = blur(px, w, h, true); px = blur(px, w, h, false) }
-        bmp.setPixels(px, 0, w, 0, 0, w, h)
+        val px = IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
+        bmp.setPixels(app.tubehaus.ui.softened(px, w, h), 0, w, 0, 0, w, h)
         return bmp.asImageBitmap()
-    }
-
-    /** one pass of a box blur, across or down */
-    private fun blur(src: IntArray, w: Int, h: Int, across: Boolean, r: Int = 2): IntArray {
-        val out = IntArray(src.size)
-        for (y in 0 until h) for (x in 0 until w) {
-            var red = 0; var green = 0; var blue = 0
-            for (d in -r..r) {
-                val p = if (across) src[y * w + (x + d).coerceIn(0, w - 1)] else src[(y + d).coerceIn(0, h - 1) * w + x]
-                red += p shr 16 and 0xff; green += p shr 8 and 0xff; blue += p and 0xff
-            }
-            val n = 2 * r + 1
-            out[y * w + x] = (0xff shl 24) or (red / n shl 16) or (green / n shl 8) or (blue / n)
-        }
-        return out
     }
 
     /**
