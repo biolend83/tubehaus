@@ -666,6 +666,27 @@ export async function playlist(page, m, alive, restoring) {
     $(".pl-hero .s", page).textContent = heroLine();
     fillProgress(page);
   };
+  // a video taken out of it: the rows after it move up, with their numbers and places in the list
+  const unlisted = (e) => {
+    if (!alive() || e.detail.list !== $(".plpage", page)?.dataset.pl) return;
+    const i = p.videos.findIndex((v) => v.id === e.detail.id), at = document.activeElement;
+    if (i < 0) return;
+    const had = at === document.body || rows.contains(at), y = scrollY;
+    p.videos = p.videos.filter((v) => v.id !== e.detail.id);
+    if (p.count) p.count--;
+    if (!p.videos.length) return navigate(location.pathname + location.search, { replace: true });   // empty: the page says so
+    rows.innerHTML = p.videos.map(row).join("");
+    $(".pl-hero .s", page).textContent = heroLine();
+    const f = p.videos[0], img = thumb(f.id);
+    $$(".pl-cover, .pl-btns a.white", page).forEach((a) => (a.href = `/watch?v=${f.id}${ctxParam(f, 0)}`));
+    $(".pl-cover img", page).src = img;
+    $(".pl-hero", page).style.setProperty("--cover", `url('${img}')`);
+    fillProgress(page);
+    scrollTo(0, y);
+    if (had && document.documentElement.classList.contains("tv")) $$(".plrow .th", rows)[Math.min(i, p.videos.length - 1)].focus({ preventScroll: true });
+  };
+  addEventListener("unlisted", unlisted);
+  pageCleanup.push(() => removeEventListener("unlisted", unlisted));
   if (p.ready && p.videos.length) {
     p.ready.then(() => {
       if (!alive()) return;
