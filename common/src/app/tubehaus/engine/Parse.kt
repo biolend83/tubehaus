@@ -201,7 +201,9 @@ private fun shortsLockup(v: JsonElement): Video? {
         ?: return null
     // the newer layout keeps the views in a second row of parts
     val views = v.at("overlayMetadata.secondRow.metadataParts")?.arr?.firstOrNull()?.at("text")?.text ?: v.at("overlayMetadata.secondaryText").text ?: ""
-    return Video(id, v.at("overlayMetadata.primaryText").text ?: "", viewsText = views, views = countOf(views), short = true)
+    // (in search the age stands in the same text: "2.7M views · 1 day ago")
+    return Video(id, v.at("overlayMetadata.primaryText").text ?: "", viewsText = views.substringBefore(" · "), views = countOf(views),
+        publishedText = views.substringAfter(" · ", ""), short = true)
 }
 
 private fun channelRenderer(v: JsonElement): Channel? {
