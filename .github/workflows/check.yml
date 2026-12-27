@@ -77,6 +77,9 @@ jobs:
       - name: Mix seed tests
         run: node tests/test_mix_seed.mjs
 
+      - name: Watching and listening together
+        run: node tests/test_listen_together.mjs
+
       - name: Shorts skip hidden channels
         run: node tests/test_shorts_blocked.mjs && node tests/test_player_stop.mjs && node tests/test_chapter_keys.mjs
 

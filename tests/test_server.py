@@ -7167,6 +7167,37 @@ class HouseholdAccounts(unittest.TestCase):
         self.as_user(None)
         self.assertEqual(ts.screen_state_get({"id": "tv-state-room"})[0], 404)
 
+    def test_listening_room_shares_its_songs(self):
+        songs = [{"id": f"song{i:07d}", "title": f"Song {i}", "artist": "A", "len": 200, "art": "https://lh3.googleusercontent.com/x"} for i in range(3)]
+        code, a = ts.party_create({"kind": "music", "v": "song0000000", "playing": True, "name": "Ann", "queue": {"songs": songs, "rep": "all"}})
+        self.assertEqual((code, a["kind"], a["lead"]), (200, "music", True))
+        rc = a["code"]
+        try:
+            b = ts.party_join({"code": rc, "name": "Ben"})[1]
+            self.assertEqual([x["id"] for x in b["queue"]["songs"]], [x["id"] for x in songs])
+            self.assertEqual((b["queue"]["rep"], b["queue"]["from"], b["lead"]), ("all", a["me"], False))
+            # a message doesn't carry the songs again
+            ts.party_update({"code": rc, "me": b["me"], "say": "hi"})
+            self.assertNotIn("queue", ts.party_wait({"code": rc, "me": a["me"], "since": str(b["seq"])})[1])
+            # another song and a new list: both come together, cleaned
+            bad = [{"id": "nope"}, "x", {"id": "song0000009", "title": "T" * 999, "len": "abc", "art": "javascript:alert(1)", "artistId": "../x", "auto": 1}]
+            seq = ts.parties[rc]["seq"]
+            self.assertEqual(ts.party_update({"code": rc, "me": b["me"], "v": "song0000009", "i": 0, "playing": True, "queue": {"songs": bad, "rep": "?"}})[0], 200)
+            got = ts.party_wait({"code": rc, "me": a["me"], "since": str(seq)})[1]
+            self.assertEqual((got["state"]["v"], got["state"]["i"], got["lead"], got["queue"]["rep"]), ("song0000009", 0, False, "off"))
+            self.assertEqual(got["queue"]["songs"], [{"id": "song0000009", "len": 0, "art": "", "title": "T" * 200, "artist": "", "album": "", "artistId": "", "albumId": "", "auto": True}])
+            # Ben leaves: Ann adds the songs from now on
+            ts.party_update({"code": rc, "me": b["me"], "leave": True})
+            self.assertTrue(ts.party_wait({"code": rc, "me": a["me"], "since": "0"})[1]["lead"])
+        finally:
+            with ts.party_cond:
+                ts.parties.pop(rc, None)
+        # a room for videos has no songs
+        code, v = ts.party_create({"v": "dQw4w9WgXcQ", "name": "Host", "queue": {"songs": songs}})
+        self.assertEqual((v["kind"], "queue" in v), ("video", False))
+        with ts.party_cond:
+            ts.parties.pop(v["code"], None)
+
     def test_party_join_evicts_stale_members(self):
         code, room = ts.party_create({"v": "dQw4w9WgXcQ", "name": "Host"})
         self.assertEqual(code, 200)

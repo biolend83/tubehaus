@@ -149,9 +149,12 @@ def cast_wait(qs):
 # One person opens a room and gets a six-letter code (and a link); others join with it. Whoever plays,
 # pauses, seeks or picks another video moves everyone. A short chat sits beside it. Rooms live in memory
 # only and close 30 minutes after the last member left; nothing about them is written anywhere.
+# A room opened from the music player ("listen together") shares its list of songs too, so that when a song
+# ends everyone goes on to the same next one.
 party_cond = threading.Condition()
 parties = {}       # code -> {"seq", "state": {"v", "t", "playing", "at", "by"}, "members": {mid: {"name", "seen"}}, "chat": [...]}
 PARTY_CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+PARTY_SONGS = 200      # at most this many songs of a room's list
 PARTY_REACTS = ("❤️", "😂", "😮", "👏", "🔥")
 
 
@@ -173,12 +176,53 @@ def _party_state(b, old=None):
         t = max(0.0, min(float(b.get("t") or 0), 86400.0))
     except (TypeError, ValueError, OverflowError):
         t = 0.0
-    return {"v": v, "t": t, "playing": bool(b.get("playing")), "at": time.time()}
+    st = {"v": v, "t": t, "playing": bool(b.get("playing")), "at": time.time()}
+    if type(b.get("i")) is int and 0 <= b["i"] < PARTY_SONGS:      # which one of a listening room's songs
+        st["i"] = b["i"]
+    return st
 
 
-def _party_view(r, mid):
+def _party_song(x):
+    if not isinstance(x, dict) or not re.fullmatch(r"[\w-]{11}", str(x.get("id") or "")):
+        return None
+    try:
+        length = max(0, min(int(x.get("len") or 0), 86400))
+    except (TypeError, ValueError, OverflowError):
+        length = 0
+    art = str(x.get("art") or "")
+    song = {"id": x["id"], "len": length, "art": art if re.fullmatch(r"https://[^\s\"'<>\\]{1,500}", art) else ""}
+    for k in ("title", "artist", "album"):
+        song[k] = re.sub(r"[\x00-\x1f]", " ", str(x.get(k) or "")).strip()[:200]
+    for k in ("artistId", "albumId"):
+        v = str(x.get(k) or "")
+        song[k] = v if re.fullmatch(r"[\w-]{1,64}", v) else ""
+    if x.get("auto"):
+        song["auto"] = True
+    return song
+
+
+def _party_queue(b, mid):
+    """a listening room's songs, as the member who changed them has them; None when there are none in [b]"""
+    q = b.get("queue")
+    if not isinstance(q, dict) or not isinstance(q.get("songs"), list):
+        return None
+    songs = [x for x in map(_party_song, q["songs"][:PARTY_SONGS]) if x]
+    return {"songs": songs, "rep": q.get("rep") if q.get("rep") in ("all", "one") else "off", "from": mid} if songs else None
+
+
+def _party_lead(r):
+    """who adds songs when the list runs out: whoever moved the room last, or, once they're gone, the first one here"""
     now = time.time()
-    return {"seq": r["seq"], "state": r["state"], "me": mid, "now": now,
+    here = [k for k, m in r["members"].items() if now - m["seen"] < 60]
+    return r["state"].get("from") if r["state"].get("from") in here else here[0] if here else None
+
+
+def _party_view(r, mid, since=0):
+    now = time.time()
+    # the songs only when they changed since: a chat message needn't carry them
+    songs = {"queue": r["queue"]} if r.get("queue") and r["queue_at"] > since else {}
+    return {"seq": r["seq"], "state": r["state"], "me": mid, "now": now, **songs,
+            "kind": r.get("kind", "video"), "lead": _party_lead(r) == mid,
             "members": [m["name"] for k, m in r["members"].items() if now - m["seen"] < 60],
             "chat": r["chat"][-50:],
             "reacts": [x for x in r.get("reacts", []) if now - x["at"] < 10]}
@@ -196,8 +240,10 @@ def party_create(b):
         while code in parties:
             code = "".join(secrets.choice(PARTY_CODE) for _ in range(6))
         mid = secrets.token_hex(8)
-        st["by"] = _party_name(b.get("name"))
-        parties[code] = {"seq": 1, "state": st, "members": {mid: {"name": st["by"], "seen": time.time()}}, "chat": []}
+        st["by"], st["from"] = _party_name(b.get("name")), mid
+        r = parties[code] = {"seq": 1, "state": st, "members": {mid: {"name": st["by"], "seen": time.time()}}, "chat": []}
+        if b.get("kind") == "music":
+            r.update(kind="music", queue=_party_queue(b, mid), queue_at=1)
         log("party", f"open {code}", every=0)
         return 200, {"code": code, **_party_view(parties[code], mid)}
 
@@ -249,6 +295,9 @@ def party_update(b):
             st["by"] = m["name"]
             st["from"] = mid
             r["state"] = st
+            songs = _party_queue(b, mid) if r.get("kind") == "music" else None
+            if songs:
+                r["queue"], r["queue_at"] = songs, r["seq"] + 1
         r["seq"] += 1
         party_cond.notify_all()
         return 200, {"ok": True, "seq": r["seq"]}
@@ -271,5 +320,5 @@ def party_wait(qs):
             r["members"][mid]["seen"] = time.time()
             left = deadline - time.time()
             if r["seq"] > since or left <= 0:
-                return 200, _party_view(r, mid)
+                return 200, _party_view(r, mid, since)
             party_cond.wait(left)

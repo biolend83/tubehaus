@@ -25,7 +25,7 @@ YouTube has none. TubeHaus writes them on the fly with [whisper.cpp](https://git
 <td valign="top">
 
 **📺 Made for the TV, too**<br>
-A TV mode driven by the remote's arrows, OK and Back, and **Send to TV**: pick a video on the phone and it starts on the TV, no Chromecast needed. **Watch together** keeps everyone in a room on the same second.
+A TV mode driven by the remote's arrows, OK and Back, and **Send to TV**: pick a video on the phone and it starts on the TV, no Chromecast needed. **Watch together** keeps everyone in a room on the same second. **Listen together**, in the full music player, does it for songs: one list, and everyone goes on to the same next one.
 
 </td>
 </tr>

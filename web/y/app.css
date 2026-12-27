@@ -1879,6 +1879,16 @@ html.tv .sx-nav { display: none; }
   #party { left: 8px; right: 8px; width: auto; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); max-height: 50vh; }
 }
 
+/* listening together: over the full player too, clear of the music bar */
+#party.music { z-index: 560; }
+body.has-mbar #party.music { bottom: 92px; }
+html.mfull-open #party.music { bottom: 16px; }
+.mf-top .mf-party.on { color: var(--acc); }
+@media (max-width: 640px) {
+  body.has-mbar #party.music { bottom: calc(56px + 76px + env(safe-area-inset-bottom, 0px)); }
+  html.mfull-open #party.music { bottom: auto; top: calc(68px + env(safe-area-inset-top, 0px)); max-height: 44vh; }
+}
+
 /* watching together: reactions float up over the video */
 .py-react { display: flex; gap: 2px; }
 .py-react button { font-size: 18px; width: 38px; height: 34px; border-radius: 10px; }

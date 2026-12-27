@@ -76,6 +76,7 @@ const MP = {
 };
 const cur = () => MP.queue[MP.i];
 let seq = 0;
+let room = null;
 const snd = sound(audio, "music");
 const FX = {
   speed: +local.get("music.speed", 1) || 1,
@@ -86,8 +87,9 @@ const FX = {
   inFrom: 0,
   inNext: false
 };
+const speed = () => room ? 1 : FX.speed;
 function rate() {
-  audio.defaultPlaybackRate = audio.playbackRate = FX.speed;
+  audio.defaultPlaybackRate = audio.playbackRate = speed();
   audio.preservesPitch = audio.webkitPreservesPitch = FX.pitch;
 }
 rate();
@@ -131,6 +133,7 @@ function dur() {
 function sleepNow() {
   FX.sleepAt = 0;
   FX.sleepEnd = false;
+  room == null ? void 0 : room.away();
   audio.pause();
   snd.fade(1);
   toast($t("수면 타이머로 멈췄어요"));
@@ -191,6 +194,9 @@ async function engine() {
   });
   return MP.sp = sp;
 }
+const begin = () => audio.play().catch((e) => {
+  if ((e == null ? void 0 : e.name) === "NotAllowedError") room == null ? void 0 : room.blocked();
+});
 async function direct(s, at = 0) {
   if (!s || MP.direct === s.id) {
     if (s) failed(s);
@@ -203,8 +209,7 @@ async function direct(s, at = 0) {
   if (at) audio.addEventListener("loadedmetadata", () => {
     audio.currentTime = at;
   }, { once: true });
-  if (mine) audio.play().catch(() => {
-  });
+  if (mine) begin();
 }
 function failed(s) {
   var _a;
@@ -216,7 +221,7 @@ function failed(s) {
   (_a = $("#mbar")) == null ? void 0 : _a.classList.add("wait");
   clearTimeout(MP.retryT);
   MP.retryT = setTimeout(() => {
-    if (cur() === s && mine) start(MP.i, { at });
+    if (cur() === s && mine) start(MP.i, { at, told: true });
   }, Math.min(3e4, 1e3 * 2 ** Math.min(n, 5)));
 }
 async function dropEngine() {
@@ -258,7 +263,7 @@ const lenOf = (s) => s.len ? Promise.resolve() : videoInfoFast(s.id).then((d) =>
   if (!s.len) s.len = (d == null ? void 0 : d.lengthSeconds) || 0;
 }, () => {
 });
-async function start(i, { at = 0 } = {}) {
+async function start(i, { at = 0, auto = false, told = false } = {}) {
   let s = MP.queue[i];
   if (!s) return;
   MP.i = i;
@@ -275,7 +280,7 @@ async function start(i, { at = 0 } = {}) {
   paint();
   take(true);
   keep();
-  const r = await within(songOf(s), 4e3);
+  const r = room && auto ? null : await within(songOf(s), 4e3);
   if (my !== seq) return;
   if (swapTo(s, r)) {
     s = MP.queue[MP.i] = { ...r, mv: s.id, auto: s.auto };
@@ -284,6 +289,7 @@ async function start(i, { at = 0 } = {}) {
     paint();
     paintQueue();
   }
+  if (!auto && !told) room == null ? void 0 : room.chose(at);
   setTimeout(() => songOf(MP.queue[MP.i + 1]), 3e3);
   if (!incognito.on) store.push("recent", slim(s), 80);
   if (MP.tab === "lyrics" && MP.open) loadLyrics();
@@ -307,8 +313,7 @@ async function start(i, { at = 0 } = {}) {
     await sp.load(`/api/manifest/dash/id/${encodeURIComponent(s.id)}?local=true`, at || 0);
     if (my !== seq) return;
     MP.loaded = s.id;
-    if (mine) audio.play().catch(() => {
-    });
+    if (mine) begin();
   } catch (e) {
     if (my !== seq || (e == null ? void 0 : e.code) === 7e3) return;
     direct(s, at);
@@ -317,7 +322,7 @@ async function start(i, { at = 0 } = {}) {
 }
 async function extend() {
   const s = MP.queue[MP.queue.length - 1];
-  if (!s || MP.radioFor === s.id) return;
+  if (!s || MP.radioFor === s.id || room && !room.lead()) return;
   MP.radioFor = s.id;
   try {
     const d = await get("mix", { list: "RDAMVM" + s.id, v: s.id });
@@ -340,7 +345,7 @@ const chose = () => {
 function next(auto = false) {
   const go = (i) => {
     if (!auto) chose();
-    return start(i);
+    return start(i, { auto });
   };
   if (auto && FX.sleepEnd) {
     sleepNow();
@@ -348,6 +353,7 @@ function next(auto = false) {
   }
   if (auto && MP.repeat === "one") {
     audio.currentTime = 0;
+    room == null ? void 0 : room.moved();
     audio.play().catch(() => {
     });
     return;
@@ -406,6 +412,7 @@ function setRepeat() {
   local.set("music.repeat", MP.repeat);
   toast({ off: $t("반복 안 함"), all: $t("전체 반복"), one: $t("한 곡 반복") }[MP.repeat]);
   paint();
+  room == null ? void 0 : room.changed();
 }
 function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
   songs = (songs || []).filter((s) => s && s.id);
@@ -512,6 +519,7 @@ function addQueue(s) {
 }
 function stop() {
   var _a;
+  room == null ? void 0 : room.left();
   seq++;
   audio.pause();
   dropEngine().then(() => {
@@ -542,6 +550,7 @@ const pos = () => MP.held ? MP.held.at : audio.currentTime;
 function seekTo(t) {
   if (!MP.held) {
     audio.currentTime = t;
+    room == null ? void 0 : room.moved();
     return;
   }
   MP.held.at = t;
@@ -601,6 +610,99 @@ function restore() {
   paintPos(MP.held.at);
 }
 ready.then(restore, restore);
+const songsSig = () => MP.repeat + "|" + MP.queue.map((x) => x.id).join(",");
+const together = {
+  el: audio,
+  pos,
+  dur,
+  begin: () => toggle(),
+  id: () => {
+    var _a;
+    return ((_a = cur()) == null ? void 0 : _a.id) || "";
+  },
+  title: () => {
+    var _a;
+    return ((_a = cur()) == null ? void 0 : _a.title) || "";
+  },
+  sig: songsSig,
+  /** the song on is loaded here (not one still on its way, or kept from before a reload), and it is the music that plays */
+  ready: () => {
+    const s = cur();
+    return !!s && mine && !MP.held && (MP.loaded === s.id || MP.direct === s.id);
+  },
+  mine: () => mine,
+  busy: () => !!player.video && !player.video.paused,
+  /** the list for the others: at most 200 songs around this one, and which of them it is */
+  songs() {
+    const a = Math.max(0, Math.min(MP.i - 50, MP.queue.length - 200));
+    return { i: MP.i - a, queue: { songs: MP.queue.slice(a, a + 200).map(keepSong), rep: MP.repeat } };
+  },
+  /** the room's list; the song that is on goes on. mv: these are the songs the others hear, not looked up again */
+  setSongs(q, v, i) {
+    var _a;
+    const songs = q.songs.map((s) => ({ ...slim(s), mv: s.id, ...s.auto ? { auto: true } : {} }));
+    if (!songs.length) return;
+    MP.queue = songs;
+    MP.orig = null;
+    MP.shuffle = false;
+    MP.repeat = q.rep || "off";
+    MP.from = $t("같이 듣기");
+    MP.radioFor = "";
+    MP.i = ((_a = songs[i]) == null ? void 0 : _a.id) === v ? i : Math.max(0, songs.findIndex((s) => s.id === v));
+    paint();
+    paintQueue();
+  },
+  /** the room's song from this moment, playing or waiting there */
+  play(v, i, at, playing) {
+    var _a;
+    const k = ((_a = MP.queue[i]) == null ? void 0 : _a.id) === v ? i : MP.queue.findIndex((s) => s.id === v);
+    if (k < 0) MP.queue.push({ ...slim({ id: v }), mv: v });
+    const to = k < 0 ? MP.queue.length - 1 : k;
+    chose();
+    if (playing) return start(to, { at, told: true });
+    seq++;
+    audio.pause();
+    MP.i = to;
+    MP.held = { at };
+    MP.loaded = "";
+    MP.direct = "";
+    show();
+    take(true);
+    paint();
+    paintQueue();
+    paintPos(at);
+  },
+  /** the song after this one, as the list goes on by itself */
+  next: () => {
+    var _a;
+    return ((_a = MP.repeat === "one" ? cur() : MP.queue[MP.i + 1] || (MP.repeat === "all" ? MP.queue[0] : null)) == null ? void 0 : _a.id) || "";
+  },
+  more() {
+    if (MP.repeat === "off" && cur() && MP.i >= MP.queue.length - 2) extend();
+  },
+  /** into a room (its hooks) or out of it (null) */
+  join(hooks) {
+    room = hooks;
+    if (!hooks) MP.repeat = local.get("music.repeat", "off");
+    rate();
+    paint();
+  }
+};
+modeReady.then((pub) => {
+  if (pub) return;
+  const q = new URLSearchParams(location.search), code = location.pathname.startsWith("/feed/music") ? q.get("party") : "";
+  let was = null;
+  try {
+    was = JSON.parse(sessionStorage.getItem("party") || "null");
+  } catch (e) {
+  }
+  if (code) {
+    q.delete("party");
+    history.replaceState(history.state, "", location.pathname + (String(q) ? "?" + q : ""));
+  }
+  if (code || (was == null ? void 0 : was.kind) === "music") return ready.then(() => import("./party.js")).then((m) => m.join(String(code || was.code).toUpperCase()));
+}).catch(() => {
+});
 let mine = false;
 function take(on) {
   mine = player.musicOn = on;
@@ -635,13 +737,13 @@ function session() {
   on("previoustrack", () => prev());
   on("nexttrack", () => next());
   on("seekto", (d) => {
-    if (d.seekTime != null) audio.currentTime = d.seekTime;
+    if (d.seekTime != null) seekTo(d.seekTime);
   });
   on("seekbackward", (d) => {
-    audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10));
+    seekTo(Math.max(0, pos() - (d.seekOffset || 10)));
   });
   on("seekforward", (d) => {
-    audio.currentTime = Math.min(dur(), audio.currentTime + (d.seekOffset || 10));
+    seekTo(Math.min(dur(), pos() + (d.seekOffset || 10)));
   });
 }
 const eq = `<span class="m-eq" aria-hidden="true"><i></i><i></i><i></i></span>`;
@@ -707,7 +809,7 @@ function build() {
     <div class="mf-top">
       <button class="ib mf-down" data-mf="close" aria-label="${$t("닫기")}">${icon("down")}</button>
       <div class="mf-from"><small>${$t("재생 중")}</small><b></b></div>
-      <span class="mf-tr"><button class="ib" data-mf="sound" aria-label="${$t("소리")}">${icon("eq")}</button><button class="ib" data-mf="more" aria-label="${$t("작업 메뉴")}">${icon("more")}</button></span>
+      <span class="mf-tr"><button class="ib mf-party" data-mf="party" hidden aria-label="${$t("친구와 같이 듣기")}" title="${$t("친구와 같이 듣기")}">${icon("person")}</button><button class="ib" data-mf="sound" aria-label="${$t("소리")}">${icon("eq")}</button><button class="ib" data-mf="more" aria-label="${$t("작업 메뉴")}">${icon("more")}</button></span>
     </div>
     <div class="mf-body">
       <div class="mf-main">
@@ -788,6 +890,12 @@ function build() {
     else if (a === "like") toggleLike(cur());
     else if (a === "more" && cur()) songMenu(b, cur(), { playing: true });
     else if (a === "sound") openSound();
+    else if (a === "party") import("./party.js").then((m) => m.partyMenu(b, "music")).catch(() => {
+    });
+  });
+  modeReady.then((pub) => {
+    if (!pub) $(".mf-party", full).hidden = false;
+  }).catch(() => {
   });
   const range = $(".mf-seek input", full);
   range.addEventListener("input", () => {
@@ -925,6 +1033,7 @@ function paint() {
     $(".mf-play", f).innerHTML = icon(playing ? "pause" : "play");
     $(".mf-like", f).innerHTML = icon("heart", liked(s.id) ? "fill" : "");
     $(".mf-like", f).classList.toggle("on", liked(s.id));
+    $(".mf-party", f).classList.toggle("on", !!room);
     $(".mf-sh", f).classList.toggle("on", MP.shuffle);
     $(".mf-rp", f).classList.toggle("on", MP.repeat !== "off");
     $(".mf-rp", f).innerHTML = icon(MP.repeat === "one" ? "loop1" : "loop");
@@ -940,6 +1049,7 @@ function paint() {
 let queueSig = "";
 function paintQueue(force = false) {
   keep();
+  room == null ? void 0 : room.changed();
   const f = $("#mfull");
   if (!f || !MP.open || MP.tab !== "queue") return;
   const box = $(".mf-queue", f);
@@ -994,7 +1104,7 @@ function paintRange() {
 }
 for (const ev of ["play", "pause", "playing"]) audio.addEventListener(ev, () => paint());
 audio.addEventListener("loadedmetadata", () => {
-  if (audio.playbackRate !== FX.speed) rate();
+  if (audio.playbackRate !== speed()) rate();
 });
 audio.addEventListener("waiting", () => {
   var _a;
@@ -1499,5 +1609,6 @@ export {
   musicSearch,
   playList,
   playRadio,
-  playVideoMusic
+  playVideoMusic,
+  together
 };

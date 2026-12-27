@@ -59,12 +59,16 @@ const MP = { queue: [], i: -1, orig: null, shuffle: false, repeat: local.get("mu
   radioFor: "", lyrics: null, lyricsFor: "", tab: local.get("music.tab", "queue"), open: false };
 const cur = () => MP.queue[MP.i];
 let seq = 0;
+// "listen together" (party.js): the hooks of the room this player is in, or null
+let room = null;
 // the sound: this song's loudness, the effects, and a level for fading (between songs, the sleep timer)
 const snd = sound(audio, "music");
 const FX = { speed: +local.get("music.speed", 1) || 1, pitch: local.get("music.pitch", true) !== false, fade: +local.get("music.fade", 0) || 0,
   sleepAt: 0, sleepEnd: false, inFrom: 0, inNext: false };
+// (in a room everyone at the same speed, or they drift apart)
+const speed = () => (room ? 1 : FX.speed);
 function rate() {
-  audio.defaultPlaybackRate = audio.playbackRate = FX.speed;
+  audio.defaultPlaybackRate = audio.playbackRate = speed();
   audio.preservesPitch = audio.webkitPreservesPitch = FX.pitch;
 }
 rate();
@@ -98,6 +102,7 @@ function dur() {
 }
 function sleepNow() {
   FX.sleepAt = 0; FX.sleepEnd = false;
+  room?.away();      // the others in the room listen on
   audio.pause();
   snd.fade(1);
   toast($t("수면 타이머로 멈췄어요"));
@@ -136,6 +141,8 @@ async function engine() {
   sp.addEventListener("error", (e) => { const s = cur(); if (e.detail?.severity === 2 && s && MP.loaded === s.id && MP.direct !== s.id) direct(s, audio.currentTime); });
   return (MP.sp = sp);
 }
+// a browser may not let a song begin without a tap (someone who came in by a room's link)
+const begin = () => audio.play().catch((e) => { if (e?.name === "NotAllowedError") room?.blocked(); });
 // the plain way: the m4a sound track as a file (iPhone without MSE, or when the manifest fails)
 async function direct(s, at = 0) {
   if (!s || MP.direct === s.id) { if (s) failed(s); return; }
@@ -144,7 +151,7 @@ async function direct(s, at = 0) {
   if (cur() !== s) return;
   audio.src = `/latest_version?id=${encodeURIComponent(s.id)}&itag=140&local=true`;
   if (at) audio.addEventListener("loadedmetadata", () => { audio.currentTime = at; }, { once: true });
-  if (mine) audio.play().catch(() => { });
+  if (mine) begin();
 }
 // a song that won't play: the same song again, from where it was, with longer waits (at most 30 s), for as long as
 // it is the one on; told once, the bar shows it waiting meanwhile
@@ -156,7 +163,7 @@ function failed(s) {
   MP.retryAt = at;
   $("#mbar")?.classList.add("wait");
   clearTimeout(MP.retryT);
-  MP.retryT = setTimeout(() => { if (cur() === s && mine) start(MP.i, { at }); }, Math.min(30000, 1000 * 2 ** Math.min(n, 5)));
+  MP.retryT = setTimeout(() => { if (cur() === s && mine) start(MP.i, { at, told: true }); }, Math.min(30000, 1000 * 2 ** Math.min(n, 5)));
 }
 
 // Shaka lets go of the <audio> element (it would keep its own MediaSource on it)
@@ -197,7 +204,7 @@ const swapTo = (s, r) => r && r.id !== s.id && !(s.len && r.len && Math.abs(s.le
 // "Music in this video" doesn't say how long a song is: its own answer does
 const lenOf = (s) => (s.len ? Promise.resolve() : videoInfoFast(s.id).then((d) => { if (!s.len) s.len = d?.lengthSeconds || 0; }, () => { }));
 
-async function start(i, { at = 0 } = {}) {
+async function start(i, { at = 0, auto = false, told = false } = {}) {
   let s = MP.queue[i];
   if (!s) return;
   MP.i = i;
@@ -214,7 +221,8 @@ async function start(i, { at = 0 } = {}) {
   paint();
   take(true);
   keep();
-  const r = await within(songOf(s), 4000);
+  // (in a room the list's next song is everyone's: the same one, not each its own recording of it)
+  const r = room && auto ? null : await within(songOf(s), 4000);
   if (my !== seq) return;
   if (swapTo(s, r)) {
     s = MP.queue[MP.i] = { ...r, mv: s.id, auto: s.auto };   // MP.i: fillIn may have moved it since
@@ -223,6 +231,7 @@ async function start(i, { at = 0 } = {}) {
     paint();
     paintQueue();
   }
+  if (!auto && !told) room?.chose(at);
   // the next one, while this one plays
   setTimeout(() => songOf(MP.queue[MP.i + 1]), 3000);
   if (!incognito.on) store.push("recent", slim(s), 80);
@@ -243,7 +252,7 @@ async function start(i, { at = 0 } = {}) {
     await sp.load(`/api/manifest/dash/id/${encodeURIComponent(s.id)}?local=true`, at || 0);
     if (my !== seq) return;
     MP.loaded = s.id;
-    if (mine) audio.play().catch(() => { });   // not when the video was started meanwhile
+    if (mine) begin();   // not when the video was started meanwhile
   } catch (e) {
     if (my !== seq || e?.code === 7000) return;
     direct(s, at);
@@ -253,7 +262,7 @@ async function start(i, { at = 0 } = {}) {
 }
 async function extend() {
   const s = MP.queue[MP.queue.length - 1];
-  if (!s || MP.radioFor === s.id) return;
+  if (!s || MP.radioFor === s.id || (room && !room.lead())) return;   // in a room one member adds them for all
   MP.radioFor = s.id;
   try {
     const d = await get("mix", { list: "RDAMVM" + s.id, v: s.id });
@@ -266,9 +275,9 @@ async function extend() {
 // being looked up (playVideoMusic) is dropped
 const chose = () => { picked++; player.yielded = true; if (player.ended) player.hideEnd(); };
 function next(auto = false) {
-  const go = (i) => { if (!auto) chose(); return start(i); };
+  const go = (i) => { if (!auto) chose(); return start(i, { auto }); };
   if (auto && FX.sleepEnd) { sleepNow(); return; }
-  if (auto && MP.repeat === "one") { audio.currentTime = 0; audio.play().catch(() => { }); return; }
+  if (auto && MP.repeat === "one") { audio.currentTime = 0; room?.moved(); audio.play().catch(() => { }); return; }
   if (MP.i + 1 < MP.queue.length) return go(MP.i + 1);
   if (MP.repeat === "all" && MP.queue.length) return go(0);
   if (auto) paint();
@@ -307,6 +316,7 @@ function setRepeat() {
   local.set("music.repeat", MP.repeat);
   toast({ off: $t("반복 안 함"), all: $t("전체 반복"), one: $t("한 곡 반복") }[MP.repeat]);
   paint();
+  room?.changed();
 }
 /** play these songs from song i (shuffled, or followed by a radio when the list runs out) */
 export function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
@@ -406,6 +416,7 @@ function addQueue(s) {
   toast($t("대기열에 추가했어요"));
 }
 function stop() {
+  room?.left();
   seq++;
   audio.pause();
   dropEngine().then(() => { if (!cur()) { audio.removeAttribute("src"); audio.load(); } });
@@ -423,7 +434,7 @@ function stop() {
 // where the song is: a kept song not loaded yet has its place in MP.held (#491)
 const pos = () => (MP.held ? MP.held.at : audio.currentTime);
 function seekTo(t) {
-  if (!MP.held) { audio.currentTime = t; return; }
+  if (!MP.held) { audio.currentTime = t; room?.moved(); return; }
   MP.held.at = t;
   paintPos(t);
   if (MP.open && MP.tab === "lyrics") followLyrics(t, true);
@@ -481,6 +492,63 @@ function restore() {
 }
 ready.then(restore, restore);
 
+// ---------------------------------------------------------------- listen together: what party.js needs of this player
+const songsSig = () => MP.repeat + "|" + MP.queue.map((x) => x.id).join(",");
+export const together = {
+  el: audio, pos, dur, begin: () => toggle(),
+  id: () => cur()?.id || "",
+  title: () => cur()?.title || "",
+  sig: songsSig,
+  /** the song on is loaded here (not one still on its way, or kept from before a reload), and it is the music that plays */
+  ready: () => { const s = cur(); return !!s && mine && !MP.held && (MP.loaded === s.id || MP.direct === s.id); },
+  mine: () => mine,
+  busy: () => !!player.video && !player.video.paused,
+  /** the list for the others: at most 200 songs around this one, and which of them it is */
+  songs() {
+    const a = Math.max(0, Math.min(MP.i - 50, MP.queue.length - 200));
+    return { i: MP.i - a, queue: { songs: MP.queue.slice(a, a + 200).map(keepSong), rep: MP.repeat } };
+  },
+  /** the room's list; the song that is on goes on. mv: these are the songs the others hear, not looked up again */
+  setSongs(q, v, i) {
+    const songs = q.songs.map((s) => ({ ...slim(s), mv: s.id, ...(s.auto ? { auto: true } : {}) }));
+    if (!songs.length) return;
+    MP.queue = songs; MP.orig = null; MP.shuffle = false; MP.repeat = q.rep || "off"; MP.from = $t("같이 듣기"); MP.radioFor = "";
+    MP.i = songs[i]?.id === v ? i : Math.max(0, songs.findIndex((s) => s.id === v));
+    paint(); paintQueue();
+  },
+  /** the room's song from this moment, playing or waiting there */
+  play(v, i, at, playing) {
+    const k = MP.queue[i]?.id === v ? i : MP.queue.findIndex((s) => s.id === v);
+    if (k < 0) MP.queue.push({ ...slim({ id: v }), mv: v });
+    const to = k < 0 ? MP.queue.length - 1 : k;
+    chose();
+    if (playing) return start(to, { at, told: true });
+    seq++;
+    audio.pause();
+    MP.i = to; MP.held = { at }; MP.loaded = ""; MP.direct = "";
+    show(); take(true); paint(); paintQueue(); paintPos(at);
+  },
+  /** the song after this one, as the list goes on by itself */
+  next: () => (MP.repeat === "one" ? cur() : MP.queue[MP.i + 1] || (MP.repeat === "all" ? MP.queue[0] : null))?.id || "",
+  more() { if (MP.repeat === "off" && cur() && MP.i >= MP.queue.length - 2) extend(); },
+  /** into a room (its hooks) or out of it (null) */
+  join(hooks) {
+    room = hooks;
+    if (!hooks) MP.repeat = local.get("music.repeat", "off");
+    rate();
+    paint();
+  },
+};
+// a link into a listening room, or a reload while in one
+modeReady.then((pub) => {
+  if (pub) return;
+  const q = new URLSearchParams(location.search), code = location.pathname.startsWith("/feed/music") ? q.get("party") : "";
+  let was = null;
+  try { was = JSON.parse(sessionStorage.getItem("party") || "null"); } catch { }
+  if (code) { q.delete("party"); history.replaceState(history.state, "", location.pathname + (String(q) ? "?" + q : "")); }
+  if (code || was?.kind === "music") return ready.then(() => import("./party.js")).then((m) => m.join(String(code || was.code).toUpperCase()));
+}).catch(() => { });
+
 // a video starting stops the music, and the other way round (start() pauses the video). The one that played last has
 // the media keys, and on a video's page the bar is there only while that is the music
 let mine = false;
@@ -503,9 +571,9 @@ function session() {
   on("pause", () => audio.pause());
   on("previoustrack", () => prev());
   on("nexttrack", () => next());
-  on("seekto", (d) => { if (d.seekTime != null) audio.currentTime = d.seekTime; });
-  on("seekbackward", (d) => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); });
-  on("seekforward", (d) => { audio.currentTime = Math.min(dur(), audio.currentTime + (d.seekOffset || 10)); });
+  on("seekto", (d) => { if (d.seekTime != null) seekTo(d.seekTime); });
+  on("seekbackward", (d) => { seekTo(Math.max(0, pos() - (d.seekOffset || 10))); });
+  on("seekforward", (d) => { seekTo(Math.min(dur(), pos() + (d.seekOffset || 10))); });
 }
 
 // ---------------------------------------------------------------- the bar at the bottom and the full screen
@@ -561,7 +629,7 @@ function build() {
     <div class="mf-top">
       <button class="ib mf-down" data-mf="close" aria-label="${$t("닫기")}">${icon("down")}</button>
       <div class="mf-from"><small>${$t("재생 중")}</small><b></b></div>
-      <span class="mf-tr"><button class="ib" data-mf="sound" aria-label="${$t("소리")}">${icon("eq")}</button><button class="ib" data-mf="more" aria-label="${$t("작업 메뉴")}">${icon("more")}</button></span>
+      <span class="mf-tr"><button class="ib mf-party" data-mf="party" hidden aria-label="${$t("친구와 같이 듣기")}" title="${$t("친구와 같이 듣기")}">${icon("person")}</button><button class="ib" data-mf="sound" aria-label="${$t("소리")}">${icon("eq")}</button><button class="ib" data-mf="more" aria-label="${$t("작업 메뉴")}">${icon("more")}</button></span>
     </div>
     <div class="mf-body">
       <div class="mf-main">
@@ -613,7 +681,9 @@ function build() {
     else if (a === "like") toggleLike(cur());
     else if (a === "more" && cur()) songMenu(b, cur(), { playing: true });
     else if (a === "sound") openSound();
+    else if (a === "party") import("./party.js").then((m) => m.partyMenu(b, "music")).catch(() => { });
   });
+  modeReady.then((pub) => { if (!pub) $(".mf-party", full).hidden = false; }).catch(() => { });
   const range = $(".mf-seek input", full);
   range.addEventListener("input", () => { MP.seeking = true; $(".mf-times span", full).textContent = fmtTime((range.value / 1000) * dur()); paintRange(); });
   range.addEventListener("change", () => { if (dur()) seekTo((range.value / 1000) * dur()); MP.seeking = false; });
@@ -718,6 +788,7 @@ function paint() {
     $(".mf-play", f).innerHTML = icon(playing ? "pause" : "play");
     $(".mf-like", f).innerHTML = icon("heart", liked(s.id) ? "fill" : "");
     $(".mf-like", f).classList.toggle("on", liked(s.id));
+    $(".mf-party", f).classList.toggle("on", !!room);
     $(".mf-sh", f).classList.toggle("on", MP.shuffle);
     $(".mf-rp", f).classList.toggle("on", MP.repeat !== "off");
     $(".mf-rp", f).innerHTML = icon(MP.repeat === "one" ? "loop1" : "loop");
@@ -734,6 +805,7 @@ function paint() {
 let queueSig = "";
 function paintQueue(force = false) {
   keep();
+  room?.changed();
   const f = $("#mfull");
   if (!f || !MP.open || MP.tab !== "queue") return;
   const box = $(".mf-queue", f);
@@ -785,7 +857,7 @@ function paintRange() {
   if (r) r.style.setProperty("--p", r.value / 10 + "%");
 }
 for (const ev of ["play", "pause", "playing"]) audio.addEventListener(ev, () => paint());
-audio.addEventListener("loadedmetadata", () => { if (audio.playbackRate !== FX.speed) rate(); });
+audio.addEventListener("loadedmetadata", () => { if (audio.playbackRate !== speed()) rate(); });
 audio.addEventListener("waiting", () => $("#mbar")?.classList.add("wait"));
 audio.addEventListener("playing", () => { $("#mbar")?.classList.remove("wait"); MP.retryId = ""; MP.retryAt = 0; });
 audio.addEventListener("ended", () => next(true));
