@@ -14,7 +14,7 @@ use tokio::sync::Notify;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::sabr::{Event, FormatId, Parts, Piece, PlayerState, Session, Tracks};
-use crate::track::{Source, Start, Why, post};
+use crate::track::{HELD, Source, Start, Why, post};
 
 /// The moment that means "what is on air now", as YouTube's own player says it (JavaScript's biggest whole number).
 const ON_AIR: i64 = (1 << 53) - 1;
@@ -336,19 +336,22 @@ impl Talk<'_> {
             403 => return Ok(Some(Why::TurnedDown)),
             n => return Err(format!("YouTube answered {n}")),
         }
-        let begun = Instant::now();
+        let mut took = Duration::ZERO;
         self.session.begin();
         self.open.clear();
         let mut parts = Parts::default();
         let mut stream = r.bytes_stream();
-        while let Some(b) = timeout(SILENT, stream.next()).await.map_err(|_| "the answer stopped")? {
+        loop {
+            let asked = Instant::now();
+            let Some(b) = timeout(SILENT, stream.next()).await.map_err(|_| "the answer stopped")? else { break };
+            took += Some(asked.elapsed()).filter(|t| *t < HELD).unwrap_or_default();
             parts.push(&b.map_err(|e| e.without_url().to_string())?);
             while let Some((kind, p)) = parts.next() {
                 let Some(e) = self.session.part(kind, &p) else { continue };
                 if let Some(w) = self.hear(e).await? { return Ok(Some(w)); }
             }
         }
-        self.session.finish(begun.elapsed().as_millis() as i64);
+        self.session.finish(took);
         Ok(None)
     }
 

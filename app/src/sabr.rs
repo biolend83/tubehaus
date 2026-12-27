@@ -8,7 +8,7 @@
 //! 3. each next request repeats the formats, says what is buffered, returns the cookie and any SABR contexts (57);
 //! 4. an answer without media carries a backoff (35.4): wait at least that long before asking again.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bytes::{Buf, Bytes, BytesMut};
 
@@ -36,6 +36,12 @@ pub mod pb {
 
     impl<'a> V<'a> {
         pub fn int(&self) -> i64 { match *self { V::Int(v) | V::Fixed64(v) => v as i64, V::Fixed32(v) => v as i64, _ => 0 } }
+        /// numbers of a repeated field: one, or several packed together
+        pub fn ints(&self) -> Vec<i64> {
+            let V::Bytes(b) = *self else { return vec![self.int()] };
+            let mut i = 0;
+            std::iter::from_fn(|| if i < b.len() { varint(b, &mut i).map(|v| v as i64) } else { None }).collect()
+        }
         pub fn bytes(&self) -> &'a [u8] { match *self { V::Bytes(b) => b, _ => &[] } }
         pub fn str(&self) -> String { String::from_utf8_lossy(self.bytes()).into_owned() }
     }
@@ -131,7 +137,7 @@ pub mod part {
     pub const RELOAD_PLAYER_RESPONSE: u32 = 46;
     pub const SABR_CONTEXT_UPDATE: u32 = 57;
     pub const STREAM_PROTECTION_STATUS: u32 = 58;
-    pub const SABR_CONTEXT_SENDING_POLICY: u32 = 67;
+    pub const SABR_CONTEXT_SENDING_POLICY: u32 = 59;
 }
 
 // ------------------------------------------------------------------ what goes back and forth
@@ -181,6 +187,8 @@ pub struct Piece {
     pub duration_ms: i64,
     /// where it sits in the format's whole file (0 when not said)
     pub place: u64,
+    /// its version, which a live stream's pieces have
+    pub version: i64,
     /// how much of it an earlier, cut-off answer brought; then, how much has come
     pub got: u64,
     /// 0 or 1 plain; else packed
@@ -267,9 +275,6 @@ pub struct Setup {
 }
 
 #[derive(Clone, Debug, Default)]
-struct Context { value: Vec<u8>, send: bool }
-
-#[derive(Clone, Debug, Default)]
 struct Buffered { start_ms: i64, end_ms: i64, first: i64, last: i64 }
 
 /// a segment cut off by an aborted request: what of it came, to go on from (request field 6)
@@ -281,14 +286,16 @@ pub struct Session {
     pub setup: Setup,
     pub rn: u64,
     cookie: Option<Vec<u8>>,
-    contexts: BTreeMap<i32, Context>,
+    contexts: BTreeMap<i32, Vec<u8>>,
+    /// the contexts to send, by type; of the others it only says that it has them
+    sending: BTreeSet<i32>,
     buffered: BTreeMap<FormatId, Buffered>,
     inits: HashMap<FormatId, FormatInit>,
     /// formats pinned by the app (a quality picked by hand); else the server chooses
     pub audio: Vec<FormatId>,
     pub video: Vec<FormatId>,
     pub policy: Policy,
-    /// measured from the answers, bits a second (the web player starts at 655360)
+    /// measured from the answers, bytes a second (the web player starts at 655360)
     pub bandwidth: i64,
     /// how long a piece is taken to be when its header doesn't say, as a live stream's don't
     pub usual_ms: i64,
@@ -306,7 +313,7 @@ impl Session {
     pub fn new(setup: Setup) -> Session {
         let now = std::time::Instant::now();
         Session {
-            setup, rn: 1, cookie: None, contexts: BTreeMap::new(), buffered: BTreeMap::new(), inits: HashMap::new(),
+            setup, rn: 1, cookie: None, contexts: BTreeMap::new(), sending: BTreeSet::new(), buffered: BTreeMap::new(), inits: HashMap::new(),
             audio: Vec::new(), video: Vec::new(), policy: Policy::default(), bandwidth: 655_360, usual_ms: 0,
             started: now, last_seek: now, open: HashMap::new(), partial: None, media: 0, policy_seen: false,
         }
@@ -382,6 +389,7 @@ impl Session {
         if let Some(Partial { seg }) = &self.partial {
             w.msg(6, |r| {
                 r.msg(1, |f| seg.id.write(f));
+                if seg.version > 0 { r.int(2, seg.version); }
                 r.int(3, seg.number);
                 r.msg(4, |t| { t.int(1, seg.start_ms); t.int(2, seg.duration_ms); t.int(3, 1000); });
                 r.int(5, seg.got as i64);
@@ -398,10 +406,10 @@ impl Session {
             });
             if !self.setup.po_token.is_empty() { c.bytes(2, &self.setup.po_token); }
             if let Some(k) = &self.cookie { c.bytes(3, k); }
-            for (t, x) in self.contexts.iter().filter(|(_, x)| x.send) {
-                c.msg(5, |s| { s.int(1, *t as i64); s.bytes(2, &x.value); });
+            for (t, value) in self.contexts.iter().filter(|(t, _)| self.sending.contains(t)) {
+                c.msg(5, |s| { s.int(1, *t as i64); s.bytes(2, value); });
             }
-            for (t, _) in self.contexts.iter().filter(|(_, x)| !x.send) { c.int(6, *t as i64); }
+            for t in self.contexts.keys().filter(|t| !self.sending.contains(t)) { c.int(6, *t as i64); }
         });
         self.rn += 1;
         w.0
@@ -440,6 +448,7 @@ impl Session {
                     duration_ms: get(&f, 12).map_or(0, |v| v.int()),
                     place: get(&f, 6).map_or(0, |v| v.int().max(0) as u64),
                     compression: get(&f, 7).map_or(0, |v| v.int()),
+                    version: get(&f, 16).map_or(0, |v| v.int()),
                     got: 0,
                 };
                 if piece.duration_ms == 0 && !piece.init { piece.duration_ms = self.usual_ms; }
@@ -482,18 +491,21 @@ impl Session {
                 let keep = get(&f, 5).is_some_and(|v| v.int() == 2);
                 let t = t.int() as i32;
                 if keep && self.contexts.contains_key(&t) { return None; }
-                let send = get(&f, 4).is_some_and(|v| v.int() != 0);
-                self.contexts.insert(t, Context { value: v.bytes().to_vec(), send });
+                // (one that isn't to be sent by default doesn't end what was asked for before)
+                if get(&f, 4).is_some_and(|v| v.int() != 0) { self.sending.insert(t); }
+                self.contexts.insert(t, v.bytes().to_vec());
             }
             part::SABR_CONTEXT_SENDING_POLICY => {
-                let f = fields(p);
-                for (k, v) in f {
-                    let t = v.int() as i32;
-                    match k {
-                        1 => if let Some(c) = self.contexts.get_mut(&t) { c.send = true },
-                        2 => if let Some(c) = self.contexts.get_mut(&t) { c.send = false },
-                        3 => { self.contexts.remove(&t); }
-                        _ => {}
+                // start, stop, forget; a type can be named before its context comes
+                for (k, v) in fields(p) {
+                    for t in v.ints() {
+                        let t = t as i32;
+                        match k {
+                            1 => { self.sending.insert(t); }
+                            2 => { self.sending.remove(&t); }
+                            3 => { self.contexts.remove(&t); }
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -515,14 +527,15 @@ impl Session {
     /// an answer begins
     pub fn begin(&mut self) { self.media = 0; self.policy_seen = false; self.open.clear(); }
 
-    /// the answer came to its end; [took_ms]: how long it took, for the bandwidth estimate
-    pub fn finish(&mut self, took_ms: i64) {
+    /// the answer came to its end; [took]: how long the line was waited for, for the bandwidth estimate
+    pub fn finish(&mut self, took: std::time::Duration) {
         // the cut-off piece is either finished or no longer wanted
         if self.media > 0 { self.partial = None; }
         // an answer with media and no new policy: no backoff left over from the one before
         if !self.policy_seen { self.policy.backoff_ms = 0; }
-        if self.media > 64 << 10 && took_ms > 0 {
-            let bps = self.media as i64 * 8 * 1000 / took_ms;
+        let took = took.as_micros() as i64;
+        if self.media > 64 << 10 && took > 2000 {
+            let bps = self.media as i64 * 1_000_000 / took;
             self.bandwidth = if self.bandwidth == 655_360 { bps } else { (self.bandwidth * 7 + bps * 3) / 10 };
         }
     }
@@ -561,7 +574,7 @@ pub mod tests {
             parts.push(b);
             while let Some((t, p)) = parts.next() { out.extend(s.part(t, &p)); }
         }
-        s.finish(100);
+        s.finish(std::time::Duration::from_millis(100));
         out
     }
 
@@ -646,6 +659,37 @@ pub mod tests {
         assert_eq!(s.policy.backoff_ms, 2000);
         answer(&mut s, &[]);
         assert_eq!(s.policy.backoff_ms, 0);
+    }
+
+    #[test]
+    fn sends_the_contexts_it_is_told_to() {
+        let mut s = Session::new(Setup::default());
+        let ctx = |t: i64, send: i64| { let mut c = W::default(); c.int(1, t); c.bytes(3, b"x"); c.int(4, send); ump(part::SABR_CONTEXT_UPDATE, &c.0) };
+        let types = |s: &mut Session| {
+            let req = s.request(&PlayerState::default());
+            let f = fields(&req);
+            let st = fields(get(&f, 19).unwrap().bytes());
+            let sent: Vec<i64> = st.iter().filter(|(k, _)| *k == 5).map(|(_, v)| get(&fields(v.bytes()), 1).unwrap().int()).collect();
+            let kept: Vec<i64> = st.iter().filter(|(k, _)| *k == 6).map(|(_, v)| v.int()).collect();
+            (sent, kept)
+        };
+        // 7 is asked for before it comes; the types come one by one or packed
+        answer(&mut s, &ump(part::SABR_CONTEXT_SENDING_POLICY, &[8, 7]));
+        answer(&mut s, &[ctx(5, 1), ctx(6, 0), ctx(7, 0)].concat());
+        assert_eq!(types(&mut s), (vec![5, 7], vec![6]));
+        answer(&mut s, &ump(part::SABR_CONTEXT_SENDING_POLICY, &[10, 1, 6, 18, 2, 5, 7]));
+        assert_eq!(types(&mut s), (vec![6], vec![5, 7]));
+        answer(&mut s, &ump(part::SABR_CONTEXT_SENDING_POLICY, &[24, 5]));
+        assert_eq!(types(&mut s), (vec![6], vec![7]));
+    }
+
+    #[test]
+    fn speed_is_in_bytes() {
+        let mut s = Session::new(Setup::default());
+        s.begin();
+        s.media = 1_000_000;
+        s.finish(std::time::Duration::from_millis(500));
+        assert_eq!(s.bandwidth, 2_000_000);
     }
 
     pub fn init_part(itag: i64, mime: &str) -> Vec<u8> {

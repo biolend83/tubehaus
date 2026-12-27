@@ -31,6 +31,8 @@ const RUNS: usize = 2;
 const LEFT_ALONE: Duration = Duration::from_secs(30);
 /// A connection that says nothing.
 const SILENT: Duration = Duration::from_secs(10);
+/// A wait this long says nothing about the line's speed: the server had nothing yet.
+pub const HELD: Duration = Duration::from_secs(1);
 /// A read waits as long as something comes, up to the second.
 const WAIT_QUIET: Duration = Duration::from_secs(20);
 const WAIT: Duration = Duration::from_secs(80);
@@ -416,7 +418,7 @@ impl<'a> Talk<'a> {
             ..PlayerState::default()
         };
         let (url, body) = (session.url(), session.request(&state));
-        let begun = Instant::now();
+        let mut took = Duration::ZERO;
         let r = post(&t.http, url, body, &self.user_agent).await?;
         match r.status().as_u16() {
             200..=299 => {}
@@ -428,7 +430,9 @@ impl<'a> Talk<'a> {
         let mut parts = Parts::default();
         let mut stream = r.bytes_stream();
         loop {
+            let asked = Instant::now();
             let Some(b) = timeout(SILENT, stream.next()).await.map_err(|_| "the answer stopped")? else { break };
+            took += Some(asked.elapsed()).filter(|t| *t < HELD).unwrap_or_default();
             parts.push(&b.map_err(|e| e.without_url().to_string())?);
             while let Some((kind, p)) = parts.next() {
                 let Some(e) = self.session.as_mut().and_then(|s| s.part(kind, &p)) else { continue };
@@ -441,7 +445,7 @@ impl<'a> Talk<'a> {
             if !Self::wanted(t, self.n).await { return Ok(Next::Done); }
         }
         let Some(session) = &mut self.session else { return Err("no conversation".into()) };
-        session.finish(begun.elapsed().as_millis() as i64);
+        session.finish(took);
         if let Some((_, to)) = session.run_of(&self.id) { self.position = self.position.max(to); }
         let end = t.state().runs.iter().any(|r| r.n == self.n && r.head >= f.size);
         Ok(if end { Next::Done } else { Next::Go })
