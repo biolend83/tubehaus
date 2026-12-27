@@ -241,8 +241,7 @@ class Player {
         retryParameters: { maxAttempts: 10, baseDelay: 200, backoffFactor: 1.4, fuzzFactor: 0.3, timeout: 3e4, stallTimeout: 1e4, connectionTimeout: 1e4 }
       },
       manifest: {
-        retryParameters: { maxAttempts: 5, baseDelay: 500, backoffFactor: 2, timeout: 2e4 },
-        hls: { liveSegmentsDelay: 20 }
+        retryParameters: { maxAttempts: 5, baseDelay: 500, backoffFactor: 2, timeout: 2e4 }
       },
       // Never lower the quality on its own. Assume a huge bandwidth so the very first pick is the best quality
       abr: { enabled: false, defaultBandwidthEstimate: 1e9 }
@@ -320,6 +319,7 @@ class Player {
     }
     if (!native) {
       this.releaseNative();
+      this.sp.configure("manifest.defaultPresentationDelay", !this.live ? 0 : /_LATENCY_(ULTRA_)?LOW$/.test(info.latencyClass || "") ? 20 : 30);
       this.sp.configure("streaming.bufferingGoal", this.live ? 30 : +settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120));
       this.sp.configure("abr.restrictions.maxHeight", this.live ? Infinity : this.capHeight());
       if (TV_DEVICE) this.sp.configure({ streaming: { segmentPrefetchLimit: 2, bufferBehind: 10 } });

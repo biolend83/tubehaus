@@ -16,8 +16,8 @@ from ..captions.ytdlp import LIVE_WINDOW, live_back_lines, live_entry
 # opened a new TCP + CONNECT + TLS session, 0.45 s on a kept-alive one. So:
 #  - GV_POOL keeps HTTPS connections to googlevideo open (through YT_PROXY if set);
 #  - a LivePull per watched (video, itag) polls the playlist every second and pulls each
-#    new segment into memory with a few parallel workers. The player sits ~20 s behind
-#    the edge (the player's liveSegmentsDelay), so slow or failed segments are retried
+#    new segment into memory with a few parallel workers. The player sits 20-30 s behind
+#    the edge (web/y/player.js, defaultPresentationDelay), so slow or failed segments are retried
 #    here long before it needs them, and it is served from RAM at LAN speed.
 
 PULL_KEEP = 60        # segments kept per variant (~1 min, ~40 MB at 1080p)

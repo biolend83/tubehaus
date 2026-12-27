@@ -889,7 +889,7 @@ function atrack(f) {
   const t = f.audioTrack || {};
   const lang = x.lang || (t.id || "").split(".")[0];
   const kind = x.acont || (t.isDefault ? "original" : Object.keys(t).length ? "dubbed" : "");
-  return { id: t.id || (lang ? `${lang}.${kind}` : ""), lang, kind, orig: kind === "original" || !!t.isDefault || !lang, drc: x.drc === "1", name: t.displayName || "" };
+  return { id: t.id || (lang ? `${lang}.${kind}` : ""), lang, kind, orig: kind === "original" || !!t.isDefault || !lang, drc: x.drc === "1" || x.vb === "1", name: t.displayName || "" };
 }
 const dlJobs = /* @__PURE__ */ new Map();
 function dlPill() {

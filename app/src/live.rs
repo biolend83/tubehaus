@@ -25,7 +25,8 @@ const FEW: usize = 3;
 const LEFT_ALONE: Duration = Duration::from_secs(60);
 /// YouTube holds an answer back until the next piece is made.
 const SILENT: Duration = Duration::from_secs(25);
-/// Between two questions, at least.
+/// Between two questions, at least, when the last answer brought nothing new. Else straight on, as YouTube's own player:
+/// it holds the answer back until the next piece is made.
 const PACE: Duration = Duration::from_secs(1);
 /// Failures in a row before it is given up, and for how long.
 const TRIES: u32 = 6;
@@ -301,7 +302,8 @@ impl Talk<'_> {
         loop {
             if !self.show.wanted(self.line) { return Ok(None); }
             let pause = Duration::from_millis(self.session.policy.backoff_ms.clamp(0, 10_000) as u64);
-            sleep_until((last + PACE).max(Instant::now() + pause)).await;
+            let rest = if empty == 0 { Duration::ZERO } else { PACE };
+            sleep_until((last + rest).max(Instant::now() + pause)).await;
             last = Instant::now();
             let before = self.ends;
             match self.ask().await {

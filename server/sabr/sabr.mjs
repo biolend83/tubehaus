@@ -904,7 +904,7 @@ async function liveRun(L) {
       poToken: await m.m.mintAsWebsafeString(L.vid),
       callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(L.vid), onReloadPlayerResponse: () => reloaded(L.vid) },
       fetchFunction: async (u, o = {}) => {
-        // at the live edge the library asks again at once: at most one request a second
+        // straight on after an answer with a new piece, as YouTube's own player (it holds the next one back until it is made); else at most one request a second
         const gap = 1000 - (Date.now() - L.last);
         if (gap > 0) await new Promise((r) => setTimeout(r, gap));
         L.last = Date.now();
@@ -927,6 +927,7 @@ async function liveRun(L) {
     sb.finalizeSegment = (id) => {
       const p = sb.pendingSegments.get(id);
       cur = p ? { ...p.mediaHeader, num: p.segmentNumber, ms: p.durationMs, start: p.startTimeMs, type: p.type } : null;
+      if (p?.segmentNumber > 0) L.last = 0;   // a new piece: no pause before the next request (fetchFunction)
       try { return fin(id); } finally { cur = null; }
     };
     for (const kind of ["video", "audio"]) {
