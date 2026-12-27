@@ -257,7 +257,8 @@ function pick(s, itag, xtags) {
   if (exact) return exact;
   const same = [...s.formats.values()].filter((x) => String(x.itag) === String(itag));
   const original = (x) => { try { return /original/.test(atob(decodeURIComponent(x.xtags).replace(/-/g, "+").replace(/_/g, "/"))); } catch { return false; } };
-  return same.find((x) => x.audioTrack?.audioIsDefault) || same.find((x) => !x.xtags || original(x)) || same[0];
+  const plain = same.filter((x) => !x.isDrc && !x.isVb), of = plain.length ? plain : same;   // not the steady volume or voice boost copy
+  return of.find((x) => x.audioTrack?.audioIsDefault) || of.find((x) => !x.xtags || original(x)) || of[0];
 }
 // As YouTube's own page does when it moves to a video: one player request (a few kB) instead of the watch page (over
 // 1 MB), with the player script, its signature timestamp and the client version from the hourly warm-up, and a token

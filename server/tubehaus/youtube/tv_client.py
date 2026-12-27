@@ -264,20 +264,24 @@ def _fmt(f):
                                  "isDefault": bool(t.get("audioIsDefault"))}
     if f.get("quality") and kind == "video" and "audioQuality" in f:     # a muxed one (formatStreams)
         out["quality"] = f["quality"]
-    if f.get("isDrc") is True:     # a SABR URL (/companion/sabr) has no readable drc=1 tag
+    # a SABR URL (/companion/sabr) has no readable drc=1 tag; a "voice boost" copy (isVb) is no more the plain sound
+    if f.get("isDrc") is True or f.get("isVb") is True:
         out["isDrc"] = True
     return out
 
 
 def _non_drc_first(fs):
-    """the formats with a URL, without YouTube's "stable volume" (isDrc) copies, except a DRC copy whose itag and audio
-    track have no regular copy (some uploads have only DRC audio): hls.py and dash_mpd prefer the regular copies"""
+    """the formats with a URL, without YouTube's "stable volume" (isDrc) and "voice boost" (isVb) copies, except one whose
+    itag and audio track have no regular copy (some uploads have only DRC audio): hls.py and dash_mpd prefer the regular ones"""
     fs = [f for f in fs if f.get("url")]
 
     def key(f):     # the track from audioTrack, else from the xtags (lang=, acont=) of the URL or the format
         return f.get("itag"), _atrack(f)["id"]
-    plain = {key(f) for f in fs if not f.get("isDrc")}
-    return [f for f in fs if not f.get("isDrc") or key(f) not in plain]
+
+    def copy(f):
+        return f.get("isDrc") or f.get("isVb")
+    plain = {key(f) for f in fs if not copy(f)}
+    return [f for f in fs if not copy(f) or key(f) not in plain]
 
 
 def _storyboards(spec, vid):
@@ -586,7 +590,7 @@ def eng_caption(vid, label="", lang="", tlang=""):
     if tlang:
         qs.append(("tlang", tlang))
     u = urllib.parse.urlunsplit(sp._replace(query=urllib.parse.urlencode(qs)))
-    if re.search(r"[?&]exp=[^&]*xpe", u) and _sabr["ok"]:
+    if re.search(r"[?&]exp=[^&]*xp[ev]", u) and _sabr["ok"]:
         # a web caption address that wants a token (a video only SABR plays): the SABR helper fetches it with one
         try:
             with sabr_get("/caption?" + urllib.parse.urlencode({"u": u, "v": vid}), timeout=40) as r:
