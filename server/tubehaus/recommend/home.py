@@ -29,6 +29,10 @@ home_busy = {}               # pool key -> its running job, so a second request 
 home_lock = threading.Lock()
 HOME_TIRED = 0.9             # a liked channel's or word's score in Home's order, per video it had in a day's first 24
 HOME_TIRED_KEEP = 64         # accounts whose fatigue (home_tired, shorts_rec) is kept; a restart forgets it all
+HOME_DATE_CAP = 4            # at most this many uncached video lookups per Home load (#737)
+HOME_DATE_KEEP = 512         # remembered (video id, hl) -> (published, publishedText) entries
+HOME_DATE_WAIT = 1.5         # seconds the date lookups get, together; a slower one is cached for next time
+home_dates = {}              # (vid, hl) -> (published, publishedText), LRU order, under home_lock
 
 
 def _home_item(v, src, tag=None):
@@ -171,6 +175,86 @@ def _home_fill(key, ttl, fetch):
             home_busy.pop(key, None)
 
 
+def _home_date_one(vid, hl, region):
+    """Look up a video's upload date when a keyword search result omitted it (#737); None on error."""
+    from ..youtube.trending_cache import eng_api
+    code, v = eng_api("/api/v1/videos/" + vid, {}, hl, region)
+    if code != 200 or not isinstance(v, dict):
+        return None
+    try:
+        pub = max(0, int(v.get("published") or 0))
+    except (TypeError, ValueError, OverflowError):
+        pub = 0
+    text = v.get("publishedText") if isinstance(v.get("publishedText"), str) else ""
+    val = (pub, text)
+    ckey = (vid, hl)
+    with home_lock:
+        home_dates.pop(ckey, None)
+        home_dates[ckey] = val
+        while len(home_dates) > HOME_DATE_KEEP:
+            home_dates.pop(next(iter(home_dates)))
+    return val
+
+
+def _home_date_job(key, vid, hl, region):
+    try:
+        return _home_date_one(vid, hl, region)
+    finally:
+        with home_lock:
+            home_busy.pop(key, None)
+
+
+def _home_fill_dates(items, hl, region):
+    """Fill missing dates only on keyword-search videos that actually landed on Home (#737)."""
+    from ..youtube.client import VID_RE
+    by_vid, need = {}, []
+    for v in items:
+        if (v.get("src") != "kw" or v.get("published") or v.get("publishedText")
+                or v.get("live") or v.get("upcoming")):
+            continue
+        vid = v.get("id")
+        if not isinstance(vid, str) or not VID_RE.fullmatch(vid):
+            continue
+        ckey = (vid, hl)
+        with home_lock:
+            cached = home_dates.pop(ckey, None)
+            if cached is not None:
+                home_dates[ckey] = cached
+        if cached is not None:
+            pub, text = cached
+            if pub > 0:
+                v["published"] = pub
+            if text:
+                v["publishedText"] = text
+            continue
+        if vid not in by_vid:
+            if len(need) >= HOME_DATE_CAP:
+                continue
+            need.append(vid)
+        by_vid.setdefault(vid, []).append(v)
+    futs = []
+    for vid in need:
+        bkey = f"hdt:{hl}:{vid}"
+        with home_lock:
+            fut = home_busy.get(bkey)
+            if not fut:
+                fut = home_busy[bkey] = HOME_POOL.submit(_home_date_job, bkey, vid, hl, region)
+        futs.append((fut, vid))
+    done, _ = wait([f for f, _ in futs], timeout=HOME_DATE_WAIT) if futs else (set(), set())
+    for fut, vid in futs:
+        if fut not in done or fut.exception():
+            continue
+        res = fut.result()
+        if not res:
+            continue
+        pub, text = res
+        for v in by_vid[vid]:
+            if pub > 0:
+                v["published"] = pub
+            if text:
+                v["publishedText"] = text
+
+
 def home_rank(d, libv, pools, n, now=None, rnd=None):
     """Score, de-duplicate and interleave: two from subscriptions (what's live first, then this week's uploads, at most
     three per channel, then one in three; none ever dropped, even past n), then one of the rest (older uploads of
@@ -289,6 +373,7 @@ def home_next(qs):
         libv = dict(_home_view(lib), tired=tired)
         pools = home_candidates(d, libv, feed, region, hl, qs.get("rel") != "0", qs.get("trend") != "0")
         items = home_rank(d, libv, pools, n)
+        _home_fill_dates(items, hl, region)
         with sh_lock:                                       # (reset or switched meanwhile: m is no one's now)
             _home_tire(m, d, items, time.time())
     except Exception as ex:

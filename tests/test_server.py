@@ -2456,7 +2456,7 @@ class HomeEndpoint(unittest.TestCase):
         slow = threading.Event()
         ts._home_chan = lambda cid: self.calls.append(("chan", cid)) or slow.wait(5) and []
         item = lambda vid, ch, src, tag=None: ts._home_item({"videoId": vid, "title": "x", "authorId": ch,
-                                                             "lengthSeconds": 600}, src, tag)
+                                                             "lengthSeconds": 600, "published": 1}, src, tag)
         ts.sh_cand["hkw:US:pasta"] = (time.time(), [item("cachedkw001", "UC" + "k" * 22, "kw", "pasta")])
         ts.sh_cand["htr:US:"] = (time.time(), [item("cachedtr001", "UC" + "t" * 22, "trend")])
         ts.sh_cand["hch:" + liked[0]] = (time.time() - 7200, [item("oldchan0001", liked[0], "chan")])   # expired
@@ -2490,6 +2490,117 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual(search("pasta", "", "US"), [{"videoId": "found000001"}])
         answer[0] = (200, {"recommendedVideos": [{"videoId": "found000002"}]})
         self.assertEqual(rel("aaaaaaaaaaa", "", "US"), [{"videoId": "found000002"}])
+
+
+class HomeDates(unittest.TestCase):
+    """#737: only undated keyword-search items that land on Home get a capped, cached date lookup."""
+
+    def setUp(self):
+        self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None),
+                      ts.yt_feed["updated"], ts.eng_api, ts._home_rel, ts._home_chan,
+                      ts._home_search, ts._home_trend)
+        ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
+        ts.yt_feed["updated"] = time.time()
+        self.lookups = []
+        self.answers = {}
+
+        def fake_api(path, qs, hl="", gl=""):
+            self.lookups.append((path, hl, gl))
+            return self.answers.get(path, (502, {"error": "down"}))
+
+        ts.eng_api = fake_api
+        ts._home_rel = lambda vid, hl, region: []
+        ts._home_chan = lambda cid: []
+        ts._home_trend = lambda hl, region: []
+        ts.sh_cand.clear()
+        with ts.home_lock:
+            ts.home_dates.clear()
+            ts.home_busy.clear()
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+        ts.jsave(ts.YTLIB, {"subs": {}, "hist": []})
+        ts.rec_set({"home": True})
+
+    def tearDown(self):
+        (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts.yt_feed["updated"],
+         ts.eng_api, ts._home_rel, ts._home_chan, ts._home_search, ts._home_trend) = self.saved
+        ts.sh_cand.clear()
+        with ts.home_lock:
+            ts.home_dates.clear()
+            ts.home_busy.clear()
+        for f in (ts.SHORTS, ts.YTLIB):
+            if os.path.exists(f):
+                os.remove(f)
+
+    def _kw(self, vid, **extra):
+        v = {"id": vid, "src": "kw", "published": 0, "len": 200}
+        v.update(extra)
+        return v
+
+    def test_fills_undated_kw_item_and_skips_others(self):
+        self.answers["/api/v1/videos/htX9jiLG1qQ"] = (200, {"published": 1735226217, "publishedText": "2 years ago"})
+        items = [
+            self._kw("htX9jiLG1qQ"),
+            self._kw("dated000001", published=100, publishedText="1 day ago"),
+            self._kw("live0000001", live=True),
+            self._kw("upcom000001", upcoming=True),
+            {"id": "sub00000001", "src": "sub", "published": 0},
+            {"id": "rel00000001", "src": "rel", "published": 0},
+            {"id": "trend000001", "src": "trend", "published": 0},
+            {"id": "chan0000001", "src": "chan", "published": 0},
+        ]
+        ts._home_fill_dates(items, "en", "US")
+        self.assertEqual(self.lookups, [("/api/v1/videos/htX9jiLG1qQ", "en", "US")])
+        self.assertEqual((items[0]["published"], items[0]["publishedText"]), (1735226217, "2 years ago"))
+        for other in items[1:]:
+            if other["id"] != "dated000001":
+                self.assertEqual(other["published"], 0)
+                self.assertNotIn("publishedText", other)
+
+    def test_cap_and_cache_including_empty_and_error(self):
+        vids = ["captest000%d" % i for i in range(6)]
+        for vid in vids[:4]:
+            self.answers["/api/v1/videos/" + vid] = (200, {"published": 1700000000, "publishedText": "3 years ago"})
+        self.answers["/api/v1/videos/" + vids[4]] = (200, {"published": 0, "publishedText": ""})
+        # vids[5] stays 502 (not cached)
+
+        items = [self._kw(vid) for vid in vids]
+        ts._home_fill_dates(items, "en", "US")
+        self.assertEqual(len(self.lookups), ts.HOME_DATE_CAP)
+        for v in items[:4]:
+            self.assertEqual((v["published"], v["publishedText"]), (1700000000, "3 years ago"))
+        self.assertEqual(items[4]["published"], 0)
+
+        # Second pass: vids[0..3] come from cache (no lookup); vids[4] and vids[5] are now looked up
+        self.lookups.clear()
+        fresh = [self._kw(vid) for vid in vids]
+        ts._home_fill_dates(fresh, "en", "US")
+        self.assertEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + vids[4], "/api/v1/videos/" + vids[5]])
+        for v in fresh[:4]:
+            self.assertEqual((v["published"], v["publishedText"]), (1700000000, "3 years ago"))
+
+        # Third pass: vids[4]'s empty 200 is remembered; only vids[5]'s 502 is retried
+        self.lookups.clear()
+        again = [self._kw(vid) for vid in vids]
+        ts._home_fill_dates(again, "en", "US")
+        self.assertEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + vids[5]])
+
+    def test_home_next_only_looks_up_undated_kw_items_that_land_on_home(self):
+        ts.jsave(ts.YTLIB, {"subs": {}, "hist": [], "hidden": ["dropped0001"]})
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"music": 3.0}))
+        ts._home_search = lambda q, hl, region: [
+            {"videoId": "kept0000001", "title": "The Code", "author": "Nemo", "authorId": "UC" + "n" * 22,
+             "lengthSeconds": 200, "published": 0, "publishedText": ""},
+            {"videoId": "dropped0001", "title": "Hidden Track", "author": "X", "authorId": "UC" + "x" * 22,
+             "lengthSeconds": 200, "published": 0, "publishedText": ""},
+        ]
+        self.answers["/api/v1/videos/kept0000001"] = (200, {"published": 1735226217, "publishedText": "2 years ago"})
+        code, r = ts.home_next({"hl": "en", "region": "US"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.lookups, [("/api/v1/videos/kept0000001", "en", "US")])
+        kept = next(v for v in r["items"] if v["id"] == "kept0000001")
+        self.assertEqual((kept["published"], kept["publishedText"]), (1735226217, "2 years ago"))
 
 
 class RecHttp(unittest.TestCase):
