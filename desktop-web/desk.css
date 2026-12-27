@@ -34,3 +34,61 @@ html.desk #voice { display: none; }
 /* thin scroll bars, as the rest of the window */
 html.desk { scrollbar-width: thin; }
 html.desk .sbtn { height: 38px; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* ---- one search pill, its glass inside */
+html.desk .m-center { flex: 0 1 640px; }
+html.desk .sbtn { display: none; }
+html.desk #sform, html.desk .sbox { flex: 1; width: 100%; border-radius: 99px; }
+html.desk .sbox { padding-left: 40px; position: relative; }
+html.desk .sbox .sicon { display: block; position: absolute; left: 13px; top: 9px; width: 20px; height: 20px; color: var(--fg2); pointer-events: none; }
+html.desk .sbox input { padding-left: 4px; }
+html.desk[dir="rtl"] .sbox { padding: 0 40px 0 0; }
+html.desk[dir="rtl"] .sbox .sicon { left: auto; right: 13px; }
+html.desk .m-end { gap: 2px; }
+#desktools { display: contents; }
+#desktools .on { color: var(--acc); }
+
+/* ---- the watch page: the video close to the top, one line under the title */
+html.desk .w-cols { gap: 28px; padding: 10px 24px 0; }
+html.desk .w-playerbox, html.desk .w-playerbox .ytp { border-radius: 14px; }
+html.desk .w-secondary { width: 384px; flex: 0 0 384px; }
+html.desk .w-tags { display: none; }
+html.desk .w-title { font-size: 20px; line-height: 28px; margin: 16px 0 10px; }
+html.desk .w-row { flex-wrap: nowrap; padding-bottom: 14px; }
+html.desk .w-owner { flex: 0 1 auto; }
+html.desk .w-actions { flex: 0 1 auto; flex-wrap: nowrap; justify-content: flex-end; }
+html.desk .w-actions .pill { height: 38px; padding: 0 14px; white-space: nowrap; }
+html.desk .w-actions .pill.round { width: 38px; padding: 0; justify-content: center; }
+html.desk .w-actions .seg-btn button { height: 38px; }
+html.desk .w-owner .subbtn:not(.on):not(.sub-on) { background: var(--deskgo); color: #06201c; }
+html.desk { --deskgo: #2dd4bf; }
+@media (max-width: 1500px) { html.desk .w-actions :is(.cast, .party) { display: none; } }
+@media (max-width: 1240px) { html.desk .w-row { flex-wrap: wrap; } html.desk .w-secondary { width: 340px; flex-basis: 340px; } }
+
+/* up next: tight rows, the title in two lines */
+html.desk .rel-auto { margin-bottom: 10px; }
+html.desk .rel-auto b { font-size: 15px; font-weight: 700; }
+html.desk .w-related .card { gap: 10px; margin-bottom: 12px; }
+html.desk .w-related .thumb { border-radius: 10px; }
+
+/* ---- the player's buttons in two see-through pills */
+html.desk .ytp-bar { height: 44px; margin: 0 8px 10px; gap: 10px; }
+html.desk .ytp-r, html.desk .ytp-l { gap: 2px; }
+html.desk .ytp-r { height: 38px; padding: 0 6px; border-radius: 99px; background: rgba(0, 0, 0, .42); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+html.desk .ytp-r button { width: 36px; height: 36px; border-radius: 99px; }
+html.desk .ytp-r .ic { width: 22px; height: 22px; }
+html.desk .ytp-l button { width: 38px; height: 38px; border-radius: 99px; }
+html.desk .ytp-l .ic { width: 25px; height: 25px; }
+html.desk .ytp-l .b-play { width: 44px; height: 44px; background: rgba(0, 0, 0, .42); }
+html.desk .ytp-l .b-play .ic { width: 30px; height: 30px; }
+html.desk .ytp-bar button:hover { background: rgba(255, 255, 255, .14); }
+html.desk .ytp-time { height: 32px; display: flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 13px; border-radius: 99px; background: rgba(0, 0, 0, .42); text-shadow: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.desk-q { background: none; margin: 0 8px; padding: 0; }
+html.desk .ytp-r .b-auto { width: 46px; }
+
+/* ---- Home: the videos first, words small */
+html.desk .h2 { margin: 2px 0 10px; }
+html.desk .h2 h1, html.desk .h2 .h2-t { font-size: 24px; letter-spacing: -.3px; }
+html.desk .chips { padding-top: 10px; padding-bottom: 10px; }
+html.desk .chip { height: 32px; border-radius: 10px; font-size: 13px; }
+html.desk .card .thumb { border-radius: 12px; }

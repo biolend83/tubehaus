@@ -6,13 +6,17 @@ pages are web/, the server is server/, so what works on a server works here. Onl
 
     python app.py <port> <key> <folder for the library>
 """
+import hashlib
 import hmac
+import http.client
+import io
 import mimetypes
 import os
 import re
 import socket
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = HERE if os.path.isdir(os.path.join(HERE, "web")) else os.path.dirname(HERE)      # installed, or the repository
@@ -36,13 +40,80 @@ PAGE = re.compile(r"/(watch|results|shorts(/.*)?|(channel|c|user)/.*|@.*|playlis
 # here too). A browser opens only six connections to one address, and a page of thumbnails held them all while the
 # video waited
 PICTURE = re.compile(r"/vi(?:_webp)?/([\w-]{11})/(\w+)\.(jpg|webp)")
+# what Home is made of. Right after a start these answer with what they said last time, and ask YouTube beside it, so
+# Home is there at once instead of after several seconds
+FIRST = re.compile(r"/api/(?:v1/trending|p/yt/(?:feed|home|shorts/next|hist))")
+FIRST_S, FIRST_OLD = 25, 3 * 86400
+KEPT = os.path.join(DATA, "first")
+STARTED = time.time()
 NOT_PAGE = re.compile(r"/feed/(channel|playlist|private|webhook).*")
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
+def kept(path):
+    return os.path.join(KEPT, hashlib.sha256(path.encode()).hexdigest()[:24])
+
+
+class Both(io.RawIOBase):
+    """what is written goes to the page, and is kept as well"""
+    def __init__(self, to):
+        self.to, self.all = to, []
+
+    def write(self, b):
+        self.all.append(bytes(b))
+        return self.to.write(b)
+
+    def flush(self):
+        self.to.flush()
+
+    def writable(self):
+        return True
+
+
+def ask_again(path):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
+    try:
+        c.request("GET", path, headers={"Cookie": f"{COOKIE}={KEY}", "X-Desk": "fresh"})
+        c.getresponse().read()
+    except OSError:
+        pass
+    finally:
+        c.close()
+
+
 class Desk(H):
+    def first(self):
+        """one of Home's parts: last time's answer when TubeHaus has just been opened; always kept for the next time"""
+        f = kept(self.path)
+        if time.time() - STARTED < FIRST_S and not self.headers.get("X-Desk"):
+            try:
+                if time.time() - os.path.getmtime(f) < FIRST_OLD:
+                    with open(f, "rb") as h:
+                        b = h.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(b)))
+                    self.end_headers()
+                    self.wfile.write(b)
+                    threading.Thread(target=ask_again, args=(self.path,), daemon=True).start()
+                    return
+            except OSError:
+                pass
+        real = self.wfile
+        self.wfile = both = Both(real)
+        try:
+            super().do_GET()
+        finally:
+            self.wfile = real
+        head, _, body = b"".join(both.all).partition(b"\r\n\r\n")
+        if head.startswith(b"HTTP/1.1 200") and body[:1] in b"{[" and len(body) > 200:
+            os.makedirs(KEPT, exist_ok=True)
+            with open(f + ".new", "wb") as h:
+                h.write(body)
+            os.replace(f + ".new", f)
+
     def mine(self):
         """the window itself: it brings the key as a cookie, and asks for this computer by its number (another name
         that leads here, set up by a web site, is not it)"""
@@ -105,6 +176,8 @@ class Desk(H):
             return self.to(f"https://i.ytimg.com{path}")
         if PAGE.fullmatch(path) and not NOT_PAGE.fullmatch(path) and "text/html" in (self.headers.get("Accept") or ""):
             return self.file("/index.html")
+        if FIRST.fullmatch(path):
+            return self.first()
         return super().do_GET()
 
     def do_POST(self):

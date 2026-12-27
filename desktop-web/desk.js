@@ -29,10 +29,25 @@
     nav?.addEventListener("currententrychange", can);
     can();
 
+    // incognito and settings, one press away
+    const bell = document.querySelector("#bell");
+    if (bell) {
+      const t = document.createElement("div");
+      t.id = "desktools";
+      bell.after(t);
+      import("/y/util.js").then(({ icon: ic, incognito }) => {
+        t.innerHTML = `<button class="ib" aria-label="${ko ? "시크릿 모드" : "Incognito"}">${ic("incognito")}</button><a class="ib" href="/settings" data-nav aria-label="${ko ? "설정" : "Settings"}">${ic("gear")}</a>`;
+        const g = t.firstChild, show = () => g.classList.toggle("on", incognito.on);
+        g.onclick = () => { incognito.set(!incognito.on); show(); };
+        new MutationObserver(show).observe(root, { attributes: true, attributeFilter: ["class"] });
+        show();
+      });
+    }
+
     // what plays: "1080p60", counted from the pictures themselves
     let last = 0, frames = 0;
     setInterval(() => {
-      const v = document.querySelector(".ytp video, .w-playerbox video, #mini video"), at = document.querySelector(".ytp-right, .ytp-r");
+      const v = document.querySelector(".ytp video, .w-playerbox video, #mini video"), at = document.querySelector(".ytp-r");
       if (!v || !at) return;
       let q = at.querySelector(".desk-q");
       if (!q) { q = document.createElement("span"); q.className = "desk-q"; at.prepend(q); }
