@@ -9,7 +9,7 @@ import { watchState as W } from "./watch.js";
 import { $t } from "./i18n.js";
 
 const P = { code: "", me: "", seq: 0, state: null, members: [], chat: [], box: null, polling: false, applying: 0, skew: 0, bound: false, reactAt: 0,
-  kind: "video", lead: false, queue: null, sig: "", out: null, touched: false, hearing: false, starting: "" };
+  kind: "video", lead: false, queue: null, hostQueue: null, sig: "", out: null, touched: false, hearing: false, starting: "" };
 const music = () => P.kind === "music";
 let T = null;       // the music player's side (music.js), loaded with the first listening room
 const theMusic = async () => (T ||= (await import("./music.js")).together);
@@ -148,7 +148,9 @@ function send() {
   // already where the room is (a late echo of a change that came from the room): nothing to tell
   if (st && st.v === W.id && st.playing === !v.paused && Math.abs((v.currentTime || 0) - (st.t + (st.playing ? Math.max(0, now() - st.at) : 0))) < 1.5) return;
   api("/api/p/yt/party/update", { method: "POST", body: { code: P.code, me: P.me, v: W.id, t: v.currentTime || 0, playing: !v.paused }, quiet: true })
-    .catch(() => { });
+    .catch(err => {
+      if (err.status === 403 && P.state) {apply(P.state, true);toast("You'll need to sign in to participacte in the room")}
+    });
 }
 
 function bind() {
@@ -171,6 +173,7 @@ const inStep = () => P.state.playing && P.state.v === T.id() && roomAt() < (T.du
 /** the room's songs, when they changed */
 function songsHere(st) {
   if (P.queue) { T.setSongs(P.queue, st.v, st.i); P.queue = null; }
+  P.hostQueue = T.songs().queue;
   P.sig = T.sig();
 }
 /** someone else moved: the room's songs, the same one from the same moment, playing or paused */
@@ -209,9 +212,26 @@ function say(t, playing) {
   const { i, queue } = T.songs(), sig = T.sig();
   const body = { code: P.code, me: P.me, v: T.id(), t, playing, i };
   if (sig !== P.sig) body.queue = queue;
+
+  const prevState = P.state;
+  const prevSig = P.sig;
   P.sig = sig;
   P.state = { v: body.v, t: body.t, playing, i, at: now(), from: P.me };
-  api("/api/p/yt/party/update", { method: "POST", body, quiet: true }).catch(() => { P.sig = ""; });
+  api("/api/p/yt/party/update", { method: "POST", body, quiet: true })
+    .catch(err => {
+      P.state = prevState;
+      P.sig = prevSig;
+      if (err.status === 403 && P.state) {
+        P.out = null;
+        P.touched = false;
+        P.starting = "";
+        if (P.hostQueue) P.queue = P.hostQueue;
+        hear(P.state, true);
+        toast("You'll need to sign in to participacte in the room");
+      } else {
+        P.sig = "";
+      }
+    });
 }
 
 // what the music player says while it is in a room

@@ -5,7 +5,7 @@ import threading
 import time
 
 from ..core.logs_caches import log
-from ..library.library import _uid
+from ..library.library import _uid, guest
 
 # ---------- "send to TV": open screens long-poll for commands, a phone posts them ----------
 cast_cond = threading.Condition()
@@ -288,6 +288,8 @@ def party_update(b):
         elif b.get("react") in PARTY_REACTS:
             r.setdefault("reacts", []).append({"e": b["react"], "from": mid, "at": time.time()})
             del r["reacts"][:-20]
+        elif guest():
+            return 403, {"error": "You'll need to sign in to participate in room"}
         else:
             st = _party_state(b, r["state"])
             if not st:

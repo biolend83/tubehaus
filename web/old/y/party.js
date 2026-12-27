@@ -18,6 +18,7 @@ const P = {
   kind: "video",
   lead: false,
   queue: null,
+  hostQueue: null,
   sig: "",
   out: null,
   touched: false,
@@ -227,7 +228,11 @@ function send() {
   if (!P.code || music() || Date.now() - P.applying < 1200 || Date.now() < (P.quiet || 0) || !W.id) return;
   const v = player.video, st = P.state;
   if (st && st.v === W.id && st.playing === !v.paused && Math.abs((v.currentTime || 0) - (st.t + (st.playing ? Math.max(0, now() - st.at) : 0))) < 1.5) return;
-  api("/api/p/yt/party/update", { method: "POST", body: { code: P.code, me: P.me, v: W.id, t: v.currentTime || 0, playing: !v.paused }, quiet: true }).catch(() => {
+  api("/api/p/yt/party/update", { method: "POST", body: { code: P.code, me: P.me, v: W.id, t: v.currentTime || 0, playing: !v.paused }, quiet: true }).catch((err) => {
+    if (err.status === 403 && P.state) {
+      apply(P.state, true);
+      toast("You'll need to sign in to participacte in the room");
+    }
   });
 }
 function bind() {
@@ -250,6 +255,7 @@ function songsHere(st) {
     T.setSongs(P.queue, st.v, st.i);
     P.queue = null;
   }
+  P.hostQueue = T.songs().queue;
   P.sig = T.sig();
 }
 function hear(st, first = false) {
@@ -293,10 +299,23 @@ function say(t, playing) {
   const { i, queue } = T.songs(), sig = T.sig();
   const body = { code: P.code, me: P.me, v: T.id(), t, playing, i };
   if (sig !== P.sig) body.queue = queue;
+  const prevState = P.state;
+  const prevSig = P.sig;
   P.sig = sig;
   P.state = { v: body.v, t: body.t, playing, i, at: now(), from: P.me };
-  api("/api/p/yt/party/update", { method: "POST", body, quiet: true }).catch(() => {
-    P.sig = "";
+  api("/api/p/yt/party/update", { method: "POST", body, quiet: true }).catch((err) => {
+    P.state = prevState;
+    P.sig = prevSig;
+    if (err.status === 403 && P.state) {
+      P.out = null;
+      P.touched = false;
+      P.starting = "";
+      if (P.hostQueue) P.queue = P.hostQueue;
+      hear(P.state, true);
+      toast("You'll need to sign in to participacte in the room");
+    } else {
+      P.sig = "";
+    }
   });
 }
 const HOOKS = {

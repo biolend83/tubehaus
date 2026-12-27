@@ -302,7 +302,7 @@
     });
     ea("Symbol.iterator", function(a) {
       if (a) return a;
-      a = Symbol("Symbol.iterator");
+      a = /* @__PURE__ */ Symbol("Symbol.iterator");
       ba(Array.prototype, a, { configurable: true, writable: true, value: function() {
         return Ja(ma(this));
       } });
