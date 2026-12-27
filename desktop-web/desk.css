@@ -1,0 +1,36 @@
+/* TubeHaus in its own window (desktop-web): the page is the title bar too, calm and dark, with room for the video */
+html.desk { --mastc: 52px; }
+html.desk[data-theme="dark"], html.desk[data-look="2"][data-theme="dark"] {
+  --bg: #0f0f0f; --bg2: #0f0f0f; --box: #1a1a1a; --box2: #262626; --chip: #222; --chip-h: #303030; --hover: #1c1c1c; --line: #262626;
+  --fg2: #a3a3a3; --pop: #1b1b1b; --input: #171717; --glass: rgba(15, 15, 15, .86);
+}
+
+/* the bar moves the window; what is pressed in it does not */
+html.desk #mast { -webkit-app-region: drag; app-region: drag; padding-right: 146px; }
+html.desk #mast :is(a, button, input, form, .sbox, #sugg) { -webkit-app-region: no-drag; app-region: no-drag; }
+#deskbtns { position: fixed; z-index: 3000; top: 0; right: 0; height: 36px; display: flex; -webkit-app-region: no-drag; app-region: no-drag; }
+#deskbtns button { width: 46px; height: 36px; display: grid; place-items: center; color: var(--fg); opacity: .8; }
+#deskbtns button:hover { background: var(--hover); opacity: 1; }
+#deskbtns button:last-child:hover { background: #c42b1c; color: #fff; }
+#deskbtns svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+html.desk .mf-top, html.desk .dlg-full > header { padding-right: 160px; }
+
+/* back and forward beside the logo */
+#desknav { display: flex; margin-left: 6px; }
+#desknav button { width: 34px; height: 34px; }
+#desknav button:disabled { opacity: .28; pointer-events: none; }
+#desknav .fwd svg { transform: scaleX(-1); }
+html.desk #mback { display: none !important; }
+
+/* the search box: a quiet pill in the middle */
+html.desk .sbox { height: 38px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line); }
+html.desk .sbox:focus-within { box-shadow: inset 0 0 0 1px var(--fg2); }
+html.desk #voice { display: none; }
+
+/* the quality that plays, beside the player's own buttons */
+.desk-q { align-self: center; margin: 0 6px; padding: 3px 9px; border-radius: 99px; background: rgba(0, 0, 0, .35); color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+.desk-q:empty { display: none; }
+
+/* thin scroll bars, as the rest of the window */
+html.desk { scrollbar-width: thin; }
+html.desk .sbtn { height: 38px; box-shadow: inset 0 0 0 1px var(--line); }
