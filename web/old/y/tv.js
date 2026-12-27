@@ -47,6 +47,7 @@ function reachable() {
   return $$(FOCUSABLE, root).filter((el) => {
     if (root === document && el.closest("#guide, #modal, #popup, #mast, .ytp")) return false;
     if (root === document && el.closest(".post")) return el.matches(".post");
+    if (el.matches(".h2-c-x")) return false;
     const card = el.closest(".card");
     return !card || card.classList.contains("chan") || el.matches(".th");
   });
@@ -225,7 +226,7 @@ function openCardMenu(el) {
   const v = known.get(card.dataset.vid);
   if (!v) return false;
   const ctx = ((_b2 = card.closest("[data-ctx]")) == null ? void 0 : _b2.dataset) || {};
-  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
+  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null, cont: !!card.closest(".h2-ci") });
   return true;
 }
 window.__tvBack = back;

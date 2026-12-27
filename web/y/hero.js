@@ -1,7 +1,7 @@
 // The 2.0 home's top, as in the apps: a greeting for the time of day, then the videos left half-watched.
 import { el, esc, fmtTime, thumb, lib, icon, settings, normVideo } from "./util.js";
 import { $t } from "./i18n.js";
-import { dropPos, confirmDialog, card, remember, fillProgress } from "./core.js";
+import { dropPos, forgetPos, confirmDialog, card, remember, fillProgress } from "./core.js";
 
 function greeting() {
   const h = new Date().getHours();
@@ -28,31 +28,25 @@ export async function continueRow(before, tv = false) {
   try { pos = await lib("pos?ids=" + items.map((h) => h.id).join(","), { quiet: true }); } catch { return; }
   const left = items.map((h) => ({ h, p: pos[h.id] })).filter(({ p }) => p && p[1] && p[0] > 30 && p[0] / p[1] < 0.93).slice(0, 10);
   if (left.length < 1 || !before.isConnected) return;
+  const x = `<button class="h2-c-x" title="${$t("삭제")}" aria-label="${$t("삭제")}">${icon("close")}</button>`;
   const small = ({ h, p }) => `
     <div class="h2-ci" data-id="${esc(h.id)}"><a class="h2-c" href="/watch?v=${esc(h.id)}&t=${Math.floor(p[0])}" data-nav>
       <span class="h2-c-th"><img src="${thumb(h.id, "mqdefault")}" alt="" loading="lazy"><i style="width:${(p[0] / p[1]) * 100}%"></i></span>
       <b dir="auto">${esc(h.title)}</b><small>${$t("{0} 남음", fmtTime(p[1] - p[0]))}</small></a>
-      <button class="h2-c-x" title="${$t("삭제")}" aria-label="${$t("삭제")}">${icon("close")}</button></div>`;
+      ${x}</div>`;
   const large = ({ h, p }) => {
     const c = card(remember([normVideo(h)])[0], "grid", `&t=${Math.floor(p[0])}`);
-    return c && `<div class="h2-ci" data-id="${esc(h.id)}">${c}</div>`;      // none for a hidden one
+    return c && `<div class="h2-ci" data-id="${esc(h.id)}">${c}${x}</div>`;      // none for a hidden one
   };
   const cards = left.map(tv ? large : small).join("");
   if (!cards) return;
   const row = el(`<section class="h2-cont"><div class="shelf-h"><b>${$t("이어서 보기")}</b>
       <button class="h2-cont-clear">${icon("trash")}<span>${$t("지우기")}</span></button></div><div class="h2-cont-row">${cards}</div></section>`);
   // clearing drops only the resume points: the videos stay in the watch history
-  const forget = (body) => lib("pos/del", { method: "POST", body });
-  row.querySelectorAll(".h2-c-x").forEach((b) => b.onclick = async () => {
-    const it = b.closest(".h2-ci"), id = it.dataset.id;
-    try { await forget({ ids: [id] }); } catch { return; }
-    dropPos(id);
-    it.remove();
-    if (!row.querySelector(".h2-ci")) row.remove();
-  });
+  row.querySelectorAll(".h2-c-x").forEach((b) => b.onclick = () => forgetPos(b.closest(".h2-ci").dataset.id));
   row.querySelector(".h2-cont-clear").onclick = async () => {
     if (!(await confirmDialog($t("모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)"), $t("지우기")))) return;
-    try { await forget({ all: true }); } catch { return; }
+    try { await lib("pos/del", { method: "POST", body: { all: true } }); } catch { return; }
     dropPos();
     row.remove();
   };

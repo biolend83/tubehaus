@@ -473,6 +473,7 @@ var stdin_default = {
   "이번 달": "This month",
   "이번 주": "This week",
   "이어서 보기": "Resume playback",
+  "이어서 보기에서 삭제": "Remove from Resume playback",
   "이전 (Shift+P)": "Previous (Shift+P)",
   "인기 급상승": "Trending",
   "인기 댓글순": "Top comments",

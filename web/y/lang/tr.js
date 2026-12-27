@@ -471,6 +471,7 @@ export default {
  "이번 달": "Bu ay",
  "이번 주": "Bu hafta",
  "이어서 보기": "İzlemeye devam et",
+ "이어서 보기에서 삭제": "“İzlemeye devam et” listesinden kaldır",
  "이전 (Shift+P)": "Önceki (Shift+P)",
  "인기 급상승": "Trendler",
  "인기 댓글순": "En iyi yorumlar",

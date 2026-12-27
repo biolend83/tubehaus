@@ -470,6 +470,7 @@ var stdin_default = {
   "이번 달": "Bulan ini",
   "이번 주": "Minggu ini",
   "이어서 보기": "Lanjutkan pemutaran",
+  "이어서 보기에서 삭제": "Hapus dari “Lanjutkan pemutaran”",
   "이전 (Shift+P)": "Sebelumnya (Shift+P)",
   "인기 급상승": "Trending",
   "인기 댓글순": "Komentar teratas",

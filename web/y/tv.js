@@ -57,6 +57,7 @@ function reachable() {
     // one stop per card, on the thumbnail (stopping on title and channel links too means far too many presses)
     // a post of a channel is one stop too; OK opens what it links to (openPost)
     if (root === document && el.closest(".post")) return el.matches(".post");
+    if (el.matches(".h2-c-x")) return false;      // for the pointer; with the arrows it is in the menu (OK held)
     const card = el.closest(".card");
     return !card || card.classList.contains("chan") || el.matches(".th");
   });
@@ -162,7 +163,7 @@ function openCardMenu(el) {
   const v = known.get(card.dataset.vid);
   if (!v) return false;
   const ctx = card.closest("[data-ctx]")?.dataset || {};
-  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
+  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null, cont: !!card.closest(".h2-ci") });
   return true;
 }
 // the TubeHaus TV app (Android) calls this when the remote's Back is pressed

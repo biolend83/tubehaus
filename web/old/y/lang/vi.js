@@ -470,6 +470,7 @@ var stdin_default = {
   "이번 달": "Tháng này",
   "이번 주": "Tuần này",
   "이어서 보기": "Xem tiếp",
+  "이어서 보기에서 삭제": "Xóa khỏi “Xem tiếp”",
   "이전 (Shift+P)": "Trước (Shift+P)",
   "인기 급상승": "Thịnh hành",
   "인기 댓글순": "Bình luận hàng đầu",

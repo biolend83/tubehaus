@@ -471,6 +471,7 @@ export default {
  "이번 달": "Ce mois-ci",
  "이번 주": "Cette semaine",
  "이어서 보기": "Reprendre la lecture",
+ "이어서 보기에서 삭제": "Retirer de « Reprendre la lecture »",
  "이전 (Shift+P)": "Précédent (Maj+P)",
  "인기 급상승": "Tendances",
  "인기 댓글순": "Meilleurs commentaires",

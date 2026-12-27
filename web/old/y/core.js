@@ -255,10 +255,23 @@ function isWatched(id, inHist = false) {
 function removeContinueItem(id) {
   const sel = id ? `.h2-ci[data-id="${CSS.escape(id)}"]` : ".h2-ci";
   $$(sel).forEach((it) => {
-    const row = it.closest(".h2-cont");
+    var _a, _b;
+    const row = it.closest(".h2-cont"), at = document.activeElement, had = at === document.body || it.contains(at);
+    const to = (_a = it.nextElementSibling || it.previousElementSibling) == null ? void 0 : _a.querySelector(".th");
     it.remove();
     if (row && !row.querySelector(".h2-ci")) row.remove();
+    if (id && had && document.documentElement.classList.contains("tv")) (_b = to || $("#page .vgrid .card .th")) == null ? void 0 : _b.focus({ preventScroll: true });
   });
+}
+async function forgetPos(id) {
+  try {
+    await lib("pos/del", { method: "POST", body: { ids: [id] } });
+  } catch (e) {
+    return false;
+  }
+  dropPos(id);
+  removeContinueItem(id);
+  return true;
 }
 function paintCardProgress(c) {
   const id = c.dataset.vid;
@@ -612,6 +625,7 @@ function videoMenu(anchor, v, ctx = {}) {
     tv ? "" : mi("share", "share", $t("공유")),
     PUBLIC || tv ? "" : mi("cast", "tv", $t("TV로 보내기")),
     "<hr>",
+    ctx.cont ? mi("uncont", "trash", $t("이어서 보기에서 삭제")) : "",
     ctx.hist ? mi("unhist", "trash", $t("시청 기록에서 삭제")) : "",
     ctx.pl ? mi("unpl", "trash", $t("재생목록에서 삭제")) : "",
     ctx.home ? mi("hide", "close", $t("관심 없음")) : "",
@@ -648,6 +662,7 @@ function videoMenu(anchor, v, ctx = {}) {
         render();
       });
     }
+    if (a === "uncont") await forgetPos(v.id);
     if (a === "unhist") {
       await lib("hist/del", { method: "POST", body: { id: v.id } }).catch(() => {
       });
@@ -1239,6 +1254,7 @@ export {
   dropPos,
   ensurePos,
   fillProgress,
+  forgetPos,
   getPos,
   hasPos,
   hiddenSettled,
