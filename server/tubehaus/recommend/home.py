@@ -107,9 +107,11 @@ def _home_view(lib):
     pos = {k: v for k, v in (lib.get("pos") or {}).items()
            if isinstance(v, list) and len(v) >= 2 and num(v[0]) and num(v[1]) and v[1] > 0}
     hist = [h.get("id") for h in lib.get("hist") or [] if isinstance(h, dict)]       # newest first
+    # a history entry without a place to go on from came with an import (Google Takeout): watched before (#464)
+    before = {i for i in hist if isinstance(i, str) and i not in pos}
     return {"subs": set(lib.get("subs") or ()), "blocked": set(lib.get("blocked") or ()),
             "skip": (set(lib.get("dislikes") or ()) | set(lib.get("hidden") or ())
-                     | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | set(hist[:6])),
+                     | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | before | set(hist[:6])),
             "started": {k for k, v in pos.items() if 0.15 <= v[0] / v[1] <= 0.8}, "recent": hist[:2]}
 
 

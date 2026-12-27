@@ -2082,9 +2082,10 @@ class HomeRank(unittest.TestCase):
         return [v["id"] for v in out]
 
     def test_what_never_comes(self):
-        hist = [{"id": "hist%07d" % i} for i in range(7)]
+        hist = [{"id": "hist%07d" % i} for i in range(6)] + [{"id": "halfway0001"}, {"id": "abandoned01"}, {"id": "imported001"}]
         lib = {"subs": {self.SUB: {}}, "blocked": {self.BLOCK: "Blocked"}, "dislikes": ["disliked001"],
-               "hidden": ["notinterest"], "pos": {"watched0001": [570, 600, 0], "halfway0001": [300, 600, 0], "bad": "x", "zero0000001": [5, 0, 0]},
+               "hidden": ["notinterest"], "pos": {"watched0001": [570, 600, 0], "halfway0001": [300, 600, 0],
+                                                                           "abandoned01": [30, 600, 0], "bad": "x", "zero0000001": [5, 0, 0]},
                "hist": hist}
         libv = ts._home_view(lib)
         self.assertEqual(libv["recent"], ["hist0000000", "hist0000001"])
@@ -2092,7 +2093,7 @@ class HomeRank(unittest.TestCase):
         pool = [self.item(v, self.LIKED, "rel") for v in
                 ("disliked001", "notinterest", "watched0001", "halfway0001") + tuple(h["id"] for h in hist)]
         pool.append(self.item("blocked0001", self.BLOCK, "rel"))
-        self.assertEqual(set(self.ids(self.rank([pool], libv=libv))), {"halfway0001", "hist0000006"})
+        self.assertEqual(set(self.ids(self.rank([pool], libv=libv))), {"halfway0001", "abandoned01"})      # (an imported one, without a place: watched, #464)
         # Shorts never; streams and premieres only from subscriptions
         it = ts._home_item
         self.assertIsNone(it({"videoId": "short000001", "short": True}, "sub"))
