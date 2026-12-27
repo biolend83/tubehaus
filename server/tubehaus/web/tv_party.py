@@ -46,8 +46,8 @@ def cast_send(b):
             return 400, {"error": "Invalid video ID"}
         clean["id"] = cmd["id"]
         try:
-            clean["t"] = max(0, int(cmd.get("t") or 0))
-        except (TypeError, ValueError):
+            clean["t"] = max(0, min(86400, int(cmd.get("t") or 0)))
+        except (TypeError, ValueError, OverflowError):
             return 400, {"error": "Bad request"}
         if cmd.get("list") and re.fullmatch(r"[\w-]{2,64}", str(cmd["list"])):
             clean["list"] = cmd["list"]
@@ -57,7 +57,7 @@ def cast_send(b):
                 clean["to"] = max(0, min(86400, int(cmd.get("to") or 0)))
             else:
                 clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 400, {"error": "Bad request"}
     me = _uid()
     sender = str(b.get("from") or "")[:40]
@@ -86,7 +86,7 @@ def screen_state_post(b):
             return 400, {"error": "Invalid video ID"}
         try:
             pos, length = max(0, int(b.get("pos") or 0)), max(0, int(b.get("len") or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 400, {"error": "Bad request"}
         now = {"v": v, "pos": min(pos, 86400000), "len": min(length, 86400000),
                "playing": bool(b.get("playing")), "ended": bool(b.get("ended")), "title": str(b.get("title") or "")[:200]}
@@ -171,7 +171,7 @@ def _party_state(b, old=None):
         return None
     try:
         t = max(0.0, min(float(b.get("t") or 0), 86400.0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         t = 0.0
     return {"v": v, "t": t, "playing": bool(b.get("playing")), "at": time.time()}
 
@@ -209,10 +209,11 @@ def party_join(b):
         if not r:
             return 404, {"error": "That room is closed"}
         now = time.time()
-        me = b.get("me")
-        for k in [k for k, m in r["members"].items() if k != me and now - m["seen"] >= 60]:
+        me = str(b.get("me") or "")
+        for k in [k for k, m in r["members"].items() if k != me and now - m["seen"] >= 1800]:
             del r["members"][k]
-        if len(r["members"]) >= 20 and me not in r["members"]:
+        active = sum(1 for k, m in r["members"].items() if k != me and now - m["seen"] < 60)
+        if active >= 20 and me not in r["members"]:
             return 403, {"error": "That room is full"}
         mid = me if me in r["members"] else secrets.token_hex(8)
         r["members"][mid] = {"name": _party_name(b.get("name")), "seen": now}
