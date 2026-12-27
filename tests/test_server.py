@@ -6038,6 +6038,20 @@ class PlaylistPages(unittest.TestCase):
 class TopicPages(unittest.TestCase):
     """YouTube's topic pages (Music, Live, ...): shelves read from its browse answer."""
 
+    def test_a_number_in_the_channels_name_is_not_the_views(self):
+        # next to a video, December 2026: the channel's name is not linked
+        part = lambda *t: {"metadataParts": [{"text": {"content": x}} for x in t]}
+        v = {"lockupViewModel": {"contentId": "a" * 11, "contentType": "LOCKUP_CONTENT_TYPE_VIDEO", "metadata": {"lockupMetadataViewModel": {
+            "title": {"content": "Film"}, "metadata": {"contentMetadataViewModel": {"metadataRows": [part("Q36BN"), part("17만", "12년 전")]}}}}}}
+        it = ts.eng_items(v)[0]
+        self.assertEqual((it["author"], it["viewCount"], it["publishedText"]), ("Q36BN", 170000, "12년 전"))
+
+    def test_a_shorts_age_in_search(self):
+        v = {"shortsLockupViewModel": {"onTap": {"innertubeCommand": {"reelWatchEndpoint": {"videoId": "a" * 11}}},
+                                       "overlayMetadata": {"primaryText": {"content": "Short"}, "secondaryText": {"content": "2.7M views · 1 day ago"}}}}
+        it = ts.eng_items(v)[0]
+        self.assertEqual((it["viewCountText"], it["viewCount"], it["publishedText"]), ("2.7M views", 2700000, "1 day ago"))
+
     def test_members_only_lockup_is_left_out(self):
         # a channel page: the "Members only" badge sits in a metadata row of its own (#720)
         def lockup(style):

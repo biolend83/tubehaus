@@ -460,7 +460,8 @@ def eng_video(vid, hl="", gl="", fast=False):
         lang = t.get("languageCode") or ""
         label = _txt(t.get("name")) or lang
         if t.get("kind") == "asr" and "auto-generated" not in label:
-            label += " (auto-generated)"
+            # YouTube's own mark in the viewer's language ("영어 (자동 생성됨)") gives way to the one looked for by name
+            label = re.sub(r"\s*[(（][^()（）]*[)）]\s*$", "", label) + " (auto-generated)"
         caps.append({"label": label, "language_code": lang, "kind": t.get("kind") or "", "baseUrl": t["baseUrl"]})
     with eng_caps_lk:
         eng_caps[vid] = (time.time(), caps)

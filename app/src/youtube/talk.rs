@@ -89,7 +89,12 @@ fn how_many(d: &Value) -> Option<i64> { count(&txt(first(&d["onResponseReceivedE
 fn said(action: &Value, at: i64) -> Option<Value> {
     let item = &action["addChatItemAction"]["item"];
     let m = [&item["liveChatTextMessageRenderer"], &item["liveChatPaidMessageRenderer"]].into_iter().find(|m| !empty(m))?;
-    let text: String = list(&m["message"]["runs"]).iter().map(|r| match str(&r["text"]) { "" => str(&r["emoji"]["shortcuts"][0]), t => t }).collect();
+    // an ordinary emoji's id is the emoji itself; a channel's or YouTube's own is a picture: its short name
+    let text: String = list(&m["message"]["runs"]).iter().map(|r| match (str(&r["text"]), &r["emoji"]) {
+        ("", e) if e["isCustomEmoji"] != true && !empty(&e["emojiId"]) => str(&e["emojiId"]),
+        ("", e) => str(&e["shortcuts"][0]),
+        (t, _) => t,
+    }).collect();
     let photo = sizes(&m["authorPhoto"]).last().map_or_else(String::new, |s| str(&s["url"]).to_owned());
     Some(json!({ "id": str(&m["id"]), "author": txt(&m["authorName"]), "text": text, "photo": photo, "offsetMs": at, "paid": txt(&m["purchaseAmountText"]) }))
 }
@@ -189,11 +194,12 @@ mod tests {
     #[test]
     fn chat_lines_with_their_times() {
         let line = json!({ "addChatItemAction": { "item": { "liveChatTextMessageRenderer": { "id": "1", "authorName": { "simpleText": "me" },
-            "message": { "runs": [{ "text": "hi " }, { "emoji": { "shortcuts": [":wave:"] } }] } } } } });
+            "message": { "runs": [{ "text": "hi " }, { "emoji": { "emojiId": "🔥", "shortcuts": [":fire:"] } },
+                { "emoji": { "emojiId": "UCx/1", "shortcuts": [":wave:"], "isCustomEmoji": true } }] } } } } });
         let c = chat(&json!({ "continuationContents": { "liveChatContinuation": {
             "actions": [{ "replayChatItemAction": { "videoOffsetTimeMsec": "4200", "actions": [line] } }, { "somethingElse": {} }],
             "continuations": [{ "timedContinuationData": { "timeoutMs": 500, "continuation": "go" } }] } } }));
-        assert_eq!((str(&c["items"][0]["text"]), c["items"][0]["offsetMs"].as_i64(), list(&c["items"]).len()), ("hi :wave:", Some(4200), 1));
+        assert_eq!((str(&c["items"][0]["text"]), c["items"][0]["offsetMs"].as_i64(), list(&c["items"]).len()), ("hi 🔥:wave:", Some(4200), 1));
         assert_eq!((str(&c["next"]), c["waitMs"].as_i64()), ("go", Some(1000)));
     }
 }

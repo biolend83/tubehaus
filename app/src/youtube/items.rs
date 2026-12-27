@@ -154,7 +154,9 @@ fn lockup(v: &Value, way: Way) -> Option<Found> {
                 .filter(|r| list(&r["metadataParts"]).iter().any(|p| !txt(&p["text"]).is_empty())).count();
             if parts.len() >= 3 || rows > 1 { author = parts.first().map_or_else(String::new, |p| p.0.clone()); }
         }
-        let plain = || parts.iter().filter(|p| p.1.is_empty()).map(|p| p.0.as_str());
+        // the channel's name is not the views, whatever number is in it ("Q36BN"): looked at last, for a page that starts with the views
+        let name = usize::from(!author.is_empty() && parts.first().is_some_and(|p| p.1.is_empty() && p.0 == author));
+        let plain = || parts[name..].iter().chain(&parts[..name]).filter(|p| p.1.is_empty()).map(|p| p.0.as_str());
         let published = plain().find(|t| ago(t) != 0).unwrap_or("").to_owned();
         let views = plain().find(|t| *t != published && t.contains(char::is_numeric) && count(t).is_some()).unwrap_or("").to_owned();
         return Some(Found::Video(Video {
@@ -193,7 +195,9 @@ fn short(v: &Value) -> Option<Video> {
         .or_else(|| { let e = v["entityId"].as_str()?; e.get(e.len().checked_sub(11)?..) }).filter(|i| is_video(i))?;
     let over = &v["overlayMetadata"];
     let views = [&over["secondRow"]["metadataParts"][0]["text"], &over["secondaryText"]].into_iter().map(txt).find(|t| !t.is_empty()).unwrap_or_default();
-    Some(Video { id: id.to_owned(), title: txt(&over["primaryText"]), views, short: true, ..Video::default() })
+    // (in search the age stands in the same text: "2.7M views · 1 day ago")
+    let (views, published) = views.split_once(" · ").map_or((views.as_str(), ""), |x| x);
+    Some(Video { id: id.to_owned(), title: txt(&over["primaryText"]), views: views.to_owned(), published: published.to_owned(), short: true, ..Video::default() })
 }
 
 fn reel(v: &Value) -> Option<Video> {
@@ -391,6 +395,15 @@ mod tests {
         let i = &videos(&v, Way::default())[0];
         assert_eq!((str(&i["author"]), str(&i["authorId"])), ("1D", "UCabcdefghijklmnopqrstuv"));
         assert_eq!((i["viewCount"].as_i64(), str(&i["publishedText"]), i["lengthSeconds"].as_i64()), (Some(1_200_000), "3 days ago", Some(754)));
+    }
+
+    #[test]
+    fn a_number_in_the_channels_name_is_not_the_views() {
+        // next to a video, December 2026: the channel isn't linked
+        let v = card("ZSn3Tvc7jQU", "LOCKUP_CONTENT_TYPE_VIDEO", &json!([{ "metadataParts": [{ "text": { "content": "Q36BN" } }] },
+            { "metadataParts": [{ "text": { "content": "17만" } }, { "text": { "content": "12년 전" } }] }]));
+        let i = &videos(&v, Way::default())[0];
+        assert_eq!((str(&i["author"]), i["viewCount"].as_i64(), str(&i["publishedText"])), ("Q36BN", Some(170_000), "12년 전"));
     }
 
     #[test]

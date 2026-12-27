@@ -186,7 +186,9 @@ def topic_item(kind, v, lists=False):
             vid = ent.rsplit("-", 1)[-1] if isinstance(ent, str) else ""
         if not re.fullmatch(r"[\w-]{11}", vid or ""):
             return None
-        return _video(vid, _txt(_dig(v, "overlayMetadata", "primaryText")), views_text=_txt(_dig(v, "overlayMetadata", "secondRow", "metadataParts", 0, "text")) or _txt(_dig(v, "overlayMetadata", "secondaryText")), short=True)
+        # (in search the age stands in the same text: "2.7M views · 1 day ago")
+        views, _, ago = (_txt(_dig(v, "overlayMetadata", "secondRow", "metadataParts", 0, "text")) or _txt(_dig(v, "overlayMetadata", "secondaryText"))).partition(" · ")
+        return _video(vid, _txt(_dig(v, "overlayMetadata", "primaryText")), views_text=views, published_text=ago, short=True)
     if kind == "reelItemRenderer":
         vid = v.get("videoId")
         if not isinstance(vid, str) or not re.fullmatch(r"[\w-]{11}", vid):

@@ -185,7 +185,9 @@ def eng_chat(token, replay, offset_ms, hl, gl):
         r = item.get("liveChatTextMessageRenderer") or item.get("liveChatPaidMessageRenderer")
         if not r:
             return None
-        text = "".join(run.get("text") or ((_dig(run, "emoji", "shortcuts") or [""])[0]) for run in _dig(r, "message", "runs") or [])
+        # an ordinary emoji's id is the emoji itself; a channel's or YouTube's own is a picture: its short name
+        text = "".join(run.get("text") or (_dig(run, "emoji", "emojiId") if not _dig(run, "emoji", "isCustomEmoji") else "")
+                       or (_dig(run, "emoji", "shortcuts") or [""])[0] for run in _dig(r, "message", "runs") or [])
         th = _imgs(r.get("authorPhoto") or {})
         return {"id": r.get("id") or "", "author": _txt(r.get("authorName")), "text": text, "photo": _https(th[-1]["url"]) if th else "",
                 "offsetMs": off, "paid": _txt(r.get("purchaseAmountText"))}

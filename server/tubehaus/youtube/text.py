@@ -238,8 +238,13 @@ def _lockup_fix(it, v):
     if not parts:
         return it
     owner = next(((t, c) for t, c in parts if c), None)
-    ago = next((t for t, c in parts if not c and eng_ago(t)), "")
-    views = next((t for t, c in parts if not c and t != ago and re.search(r"\d", t) and eng_count(t) is not None), "")
+    plain = [t for t, c in parts if not c]
+    if not owner and (len(parts) >= 3 or it.get("author") == parts[0][0]):
+        # next to a video the channel is not linked any more (December 2026): its name comes first, and one with a
+        # number in it ("Q36BN", "14F") is not the views; looked at last, for a page that starts with the views
+        plain = plain[1:] + plain[:1]
+    ago = next((t for t in plain if eng_ago(t)), "")
+    views = next((t for t in plain if t != ago and re.search(r"\d", t) and eng_count(t) is not None), "")
     if owner:
         it["author"], it["authorId"] = owner
     elif len(parts) >= 3 and not it.get("author"):
