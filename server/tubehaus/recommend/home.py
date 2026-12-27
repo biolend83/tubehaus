@@ -234,11 +234,25 @@ def _home_fill_dates(items, hl, region):
         by_vid.setdefault(vid, []).append(v)
     futs = []
     for vid in need:
+        ckey = (vid, hl)
         bkey = f"hdt:{hl}:{vid}"
+        cached = None
         with home_lock:
-            fut = home_busy.get(bkey)
-            if not fut:
-                fut = home_busy[bkey] = HOME_POOL.submit(_home_date_job, bkey, vid, hl, region)
+            cached = home_dates.pop(ckey, None)
+            if cached is not None:
+                home_dates[ckey] = cached
+            else:
+                fut = home_busy.get(bkey)
+                if not fut:
+                    fut = home_busy[bkey] = HOME_POOL.submit(_home_date_job, bkey, vid, hl, region)
+        if cached is not None:
+            pub, text = cached
+            for v in by_vid[vid]:
+                if pub > 0:
+                    v["published"] = pub
+                if text:
+                    v["publishedText"] = text
+            continue
         futs.append((fut, vid))
     done, _ = wait([f for f, _ in futs], timeout=HOME_DATE_WAIT) if futs else (set(), set())
     for fut, vid in futs:

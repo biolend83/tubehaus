@@ -2576,7 +2576,7 @@ class HomeDates(unittest.TestCase):
         self.lookups.clear()
         fresh = [self._kw(vid) for vid in vids]
         ts._home_fill_dates(fresh, "en", "US")
-        self.assertEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + vids[4], "/api/v1/videos/" + vids[5]])
+        self.assertCountEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + vids[4], "/api/v1/videos/" + vids[5]])
         for v in fresh[:4]:
             self.assertEqual((v["published"], v["publishedText"]), (1700000000, "3 years ago"))
 
