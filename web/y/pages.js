@@ -67,6 +67,11 @@ export async function home(page, m, alive) {
   const later = [];   // parts filled in after the grid (the greeting's half-watched row, Shorts)
   let pool = [];
   let more = null;
+  // on a TV what was left half-watched comes first. Asked for along with the list and there before it, so that nothing
+  // moves down under the remote; a slow answer doesn't hold up the list
+  const tv = document.documentElement.classList.contains("tv");
+  const half = tv && chip === "all" && !settings.calm && settings.homeContinue !== false
+    ? import("./hero.js").then((h) => alive() && h.continueRow($(".shorts-shelf", page), true)).catch(() => { }) : null;
   // a topic: YouTube's shelves for it; when the region has none (News in some countries) or the
   // server can't reach YouTube, the search or trending list below as before
   if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
@@ -83,6 +88,7 @@ export async function home(page, m, alive) {
     pool = await next();
     if (chip !== "game") more = async () => { const r = await next(); append(box, r, "grid", ""); return r.length > 0; };
   }
+  if (half) await Promise.race([half, new Promise((r) => setTimeout(r, 1500))]);
   if (!alive()) return;
   box.innerHTML = "";
   if (!pool.length) {
@@ -96,7 +102,7 @@ export async function home(page, m, alive) {
     return;
   }
   // TubeHaus 1.5: today's picks large across the top, then the rest as before
-  if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
+  if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !tv) {
     const { hero } = await import("./hero.js");
     if (!alive()) return;
     later.push(hero($(".shorts-shelf", page)));

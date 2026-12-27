@@ -637,11 +637,14 @@ function initTV() {
       if (!inBar() && !inTvBar() && !detailsOpen() && !player.menuOpen) player.root.classList.remove("ctl");
     }, 1500);
   });
-  const left = /* @__PURE__ */ new Map();
+  const left = /* @__PURE__ */ new Map(), same = (a) => {
+    var _a2;
+    return (_a2 = a.getAttribute("href")) == null ? void 0 : _a2.replace(/&t=\d+$/, "");
+  };
   addEventListener("focusin", (e) => {
     var _a2, _b2, _c;
     const a = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "#page a[href]"), k = (_c = history.state) == null ? void 0 : _c.k;
-    if (a && k) left.set(k, a.getAttribute("href"));
+    if (a && k) left.set(k, same(a));
   });
   addEventListener("routed", () => {
     var _a2;
@@ -670,7 +673,7 @@ function initTV() {
       const back2 = (n) => {
         var _a3;
         if (((_a3 = history.state) == null ? void 0 : _a3.k) !== key || document.activeElement !== at && !none()) return;
-        const el = candidates().find((x) => x.closest("#page") && x.getAttribute("href") === was);
+        const el = candidates().find((x) => x.closest("#page") && same(x) === was);
         if (el) focusEl(el);
         else if (n) setTimeout(back2, 300, n - 1);
       };

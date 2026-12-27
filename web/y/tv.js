@@ -458,10 +458,11 @@ export function initTV() {
     player.__tvHide = setTimeout(() => { if (!inBar() && !inTvBar() && !detailsOpen() && !player.menuOpen) player.root.classList.remove("ctl"); }, 1500);
   });
   // the item each page was left from, so that Back stands on it again (#578); kept while the app is open
-  const left = new Map();
+  // (a half-watched video is the same one with another &t= by then)
+  const left = new Map(), same = (a) => a.getAttribute("href")?.replace(/&t=\d+$/, "");
   addEventListener("focusin", (e) => {
     const a = e.target.closest?.("#page a[href]"), k = history.state?.k;
-    if (a && k) left.set(k, a.getAttribute("href"));
+    if (a && k) left.set(k, same(a));
   });
   addEventListener("routed", () => {
     // read now: the first item, chosen below while the page still loads, takes its place
@@ -481,7 +482,7 @@ export function initTV() {
       const at = document.activeElement;
       const back = (n) => {
         if (history.state?.k !== key || (document.activeElement !== at && !none())) return;
-        const el = candidates().find((x) => x.closest("#page") && x.getAttribute("href") === was);
+        const el = candidates().find((x) => x.closest("#page") && same(x) === was);
         if (el) focusEl(el); else if (n) setTimeout(back, 300, n - 1);
       };
       back(10);

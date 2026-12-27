@@ -68,6 +68,9 @@ async function home(page, m, alive) {
   const later = [];
   let pool = [];
   let more = null;
+  const tv = document.documentElement.classList.contains("tv");
+  const half = tv && chip === "all" && !settings.calm && settings.homeContinue !== false ? import("./hero.js").then((h) => alive() && h.continueRow($(".shorts-shelf", page), true)).catch(() => {
+  }) : null;
   if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
   if (chip === "all") {
     pool = (await homeMix()).filter((v) => matchesLanguage(v, settings));
@@ -86,6 +89,7 @@ async function home(page, m, alive) {
       return r.length > 0;
     };
   }
+  if (half) await Promise.race([half, new Promise((r) => setTimeout(r, 1500))]);
   if (!alive()) return;
   box.innerHTML = "";
   if (!pool.length) {
@@ -96,7 +100,7 @@ async function home(page, m, alive) {
     box.outerHTML = chip === "recent" || chip === "all" && !settings.recLanguages.length ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`) : empty("info", $t("영상이 없어요"));
     return;
   }
-  if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
+  if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !tv) {
     const { hero } = await import("./hero.js");
     if (!alive()) return;
     later.push(hero($(".shorts-shelf", page)));
