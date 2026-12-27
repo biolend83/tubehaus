@@ -16,6 +16,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use sha2::{Digest, Sha256};
 
 use crate::deliver::{Deliver, Side};
+use crate::youtube::YouTube;
 
 pub type Body = BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
 pub type Answer = Response<Body>;
@@ -32,6 +33,7 @@ pub struct Server {
     pub old_port: u16,
     pub started: Instant,
     deliver: Arc<Deliver>,
+    youtube: Arc<YouTube>,
     old: Client<HttpConnector, BoxBody<Bytes, hyper::Error>>,
 }
 
@@ -47,6 +49,13 @@ fn plain(status: StatusCode) -> Answer {
     let mut r = Response::new(full(Bytes::new()));
     *r.status_mut() = status;
     r
+}
+
+fn json(status: StatusCode, b: impl Into<Bytes>) -> Answer {
+    let mut a = Response::new(full(b));
+    *a.status_mut() = status;
+    a.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+    a
 }
 
 fn to(place: &str, keep: &'static str) -> Answer {
@@ -105,9 +114,9 @@ fn is_first(p: &str) -> bool {
 }
 
 impl Server {
-    pub fn new(files: PathBuf, data: PathBuf, key: String, port: u16, old_port: u16, deliver: Arc<Deliver>) -> Self {
+    pub fn new(files: PathBuf, data: PathBuf, key: String, port: u16, old_port: u16, deliver: Arc<Deliver>, youtube: Arc<YouTube>) -> Self {
         let old = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(16).build_http();
-        Self { files, data, key, port, old_port, started: Instant::now(), deliver, old }
+        Self { files, data, key, port, old_port, started: Instant::now(), deliver, youtube, old }
     }
 
     pub async fn run(self: Arc<Self>, on: TcpListener) -> std::io::Result<()> {
@@ -174,7 +183,7 @@ impl Server {
                 return self.first(r).await;
             }
         }
-        self.pass_on(r).await
+        self.route(r.map(BodyExt::boxed)).await
     }
 
     async fn file(&self, folder: &Path, name: &str, keep: bool) -> Answer {
@@ -213,15 +222,13 @@ impl Server {
                 let me = self.clone();
                 tokio::spawn(async move {
                     if let Ok(q) = Request::get(&what).body(empty()) {
-                        me.keep(at, me.ask(q).await).await;
+                        me.keep(at, me.route(q).await).await;
                     }
                 });
-                let mut a = Response::new(full(b));
-                a.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
-                return a;
+                return json(StatusCode::OK, b);
             }
         }
-        let a = self.pass_on(r).await;
+        let a = self.route(r.map(BodyExt::boxed)).await;
         self.keep(at, a).await
     }
 
@@ -240,8 +247,34 @@ impl Server {
         Response::from_parts(head, full(b))
     }
 
-    async fn pass_on(&self, r: Request<Incoming>) -> Answer {
-        self.ask(r.map(BodyExt::boxed)).await
+    /// YouTube's lists are answered here, the rest by the engine until now. What is likely to be wanted next is asked for
+    /// beside it, so it is there by then.
+    async fn route(self: &Arc<Self>, r: Request<BoxBody<Bytes, hyper::Error>>) -> Answer {
+        if r.method() != Method::GET {
+            return self.ask(r).await;
+        }
+        let (path, query) = (r.uri().path().to_owned(), r.uri().query().unwrap_or("").to_owned());
+        let hl = url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "hl").map(|(_, v)| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>());
+        if let Some(a) = self.youtube.answer(&path, &query).await {
+            let likely = if a.fresh { YouTube::likely(&path, &a.body) } else { Vec::new() };
+            if !likely.is_empty() {
+                let (me, what) = (self.clone(), format!("/desk/warm?ids={}&hl={}", likely.join(","), hl.unwrap_or_default()));
+                tokio::spawn(async move {
+                    if let Ok(q) = Request::get(what).body(empty()) { me.ask(q).await; }
+                });
+            }
+            return json(StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_GATEWAY), a.body);
+        }
+        let a = self.ask(r).await;
+        // the comments are YouTube's slowest answer: asked for now, they are ready when the page is scrolled to them
+        if a.status() == StatusCode::OK
+            && let Some(id) = path.strip_prefix("/api/v1/videos/").filter(|id| id.len() == 11)
+        {
+            let (yt, what) = (self.youtube.clone(), format!("/api/v1/comments/{id}"));
+            let query = hl.map_or_else(|| "sort_by=top".to_owned(), |hl| format!("sort_by=top&hl={hl}"));
+            tokio::spawn(async move { yt.answer(&what, &query).await; });
+        }
+        a
     }
 
     /// Asks the engine until now. What it sends goes on as it comes: videos and long answers aren't held here.

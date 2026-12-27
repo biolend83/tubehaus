@@ -6250,6 +6250,13 @@ class RelatedLists(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertNotIn("continuation", d)                                          # the last page
 
+    def test_token_with_player_settings(self):
+        # since December 2026 the video's id is followed by the player's settings, short or long
+        for more in ([(24, 0), (25, 0)], [(24, 0), (6, "x" * 380)]):
+            tok = base64.urlsafe_b64encode(ts._pb([(1, 20), (2, [(2, self.VID)] + more), (3, 0), (5, "y" * 40)])).decode()
+            self.assertEqual(ts._related_token(tok, self.VID), 20)
+            self.assertIsNone(ts._related_token(tok, "aaaaaaaaaaa"))
+
     def test_wrong_tokens(self):
         self.answer(self.later_page())
         path = "/api/v1/videos/%s/related" % self.VID

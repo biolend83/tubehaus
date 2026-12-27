@@ -9,6 +9,7 @@ mod sabr;
 mod serve;
 mod token;
 mod track;
+mod youtube;
 
 use std::net::{Ipv4Addr, TcpListener};
 use std::sync::Arc;
@@ -82,7 +83,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let streams = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let old = old::Old::start(&place, &key, streams.local_addr()?.port())?;
     let deliver = deliver::Deliver::new(&place);
-    let server = Arc::new(serve::Server::new(place.files.clone(), place.data.clone(), key.clone(), port, old.port, deliver.clone()));
+    let youtube = Arc::new(youtube::YouTube::new(deliver.http.clone(), place.data.join("library/visitor.json")));
+    let server = Arc::new(serve::Server::new(place.files.clone(), place.data.clone(), key.clone(), port, old.port, deliver.clone(), youtube));
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build()?;
     rt.spawn(deliver.run(streams));
     rt.spawn(server.run(on));

@@ -18,6 +18,7 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = HERE if os.path.isdir(os.path.join(HERE, "web")) else os.path.dirname(HERE)      # installed, or the repository
@@ -28,12 +29,14 @@ with socket.socket() as _s:                                 # the SABR helper's 
 if os.environ.get("TUBEHAUS_SABR", "").isdigit():           # the window's program delivers SABR itself (app/src/deliver.rs)
     SABR_PORT = int(os.environ["TUBEHAUS_SABR"])
     os.environ["HT_SABR_READY"] = "1"
+    os.environ["HT_LISTS_ELSEWHERE"] = "1"                  # and answers YouTube's lists (app/src/youtube)
 os.makedirs(DATA, exist_ok=True)
 os.environ.update({"HT_BIND": "127.0.0.1", "HT_PORT": str(PORT), "HT_STATE": DATA, "HT_PUBLIC_MODE": "0", "HT_ACCOUNTS": "0",
                    "HT_YT_PROXY": "", "HT_WARP_ROTATE": "0", "HT_TRUST_PROXY": "0", "HT_SABR_PORT": str(SABR_PORT)})
 sys.path.insert(0, os.path.join(ROOT, "server"))
 
 from tubehaus import app                                    # noqa: E402
+from tubehaus.streams.video_cache import vid_bg             # noqa: E402
 from tubehaus.web.handler import H, Server                  # noqa: E402
 
 WEB = os.path.realpath(os.path.join(ROOT, "web"))
@@ -175,6 +178,13 @@ class Desk(H):
             return self.file(path, forever=path.startswith("/y/font/") or (path.startswith("/y/lib/") and "v=" in query))
         if path in ("/desk/desk.js", "/desk/desk.css"):
             return self.file(path[5:], folder=os.path.realpath(HERE))
+        if path == "/desk/warm":                            # a search's first videos, from the window's program: the likely clicks
+            q = dict(urllib.parse.parse_qsl(query))
+            videos = {"recommendedVideos": [{"videoId": v} for v in (q.get("ids") or "").split(",")]}
+            threading.Thread(target=vid_bg, args=(None, videos, q.get("hl", "")), name="vid-warm", daemon=True).start()
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         pic = PICTURE.fullmatch(path)
         if pic and pic[2] not in ("maxres", "maxresdefault"):     # (the biggest isn't there for every video: the server tries others)
             return self.to(f"https://i.ytimg.com{path}")

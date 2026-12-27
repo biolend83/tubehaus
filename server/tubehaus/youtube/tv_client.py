@@ -534,7 +534,8 @@ def _related_token(tok, vid=None):
         raw = base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))
     except ValueError:
         return None
-    m = re.match(rb"\x08([\x80-\xff]?[\x00-\x7f])\x12\r\x12\x0b([\w-]{11})", raw)
+    # (field 2 held the id alone until December 2026; now the player's settings come after it)
+    m = re.match(rb"\x08([\x80-\xff]?[\x00-\x7f])\x12[\x80-\xff]?[\x00-\x7f]\x12\x0b([\w-]{11})", raw)
     if not m or vid and m.group(2) != vid.encode():
         return None
     n = sum((b & 0x7F) << 7 * i for i, b in enumerate(m.group(1)))

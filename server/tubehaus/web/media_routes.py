@@ -6,7 +6,7 @@ import time
 import urllib.parse
 
 from ..core import base
-from ..core.base import PUBLIC
+from ..core.base import PUBLIC, env
 from ..streams.video_cache import (
     VID_FRESH, VID_PREFETCH, VID_STALE, vid_bg, vid_busy, vid_cache, vid_fetch_once, vid_lk
 )
@@ -109,7 +109,7 @@ class MediaRoutes:
             if VID_PREFETCH and not bot_walled() and isinstance(d, dict) and d.get("recommendedVideos"):
                 threading.Thread(target=vid_bg, args=(None, d, hl), name="vid-warm", daemon=True).start()
             m = re.match(r"/api/v1/videos/([\w-]{11})", key)
-            if m and code == 200:
+            if m and code == 200 and not env("HT_LISTS_ELSEWHERE", ""):       # (the desktop app asks for comments itself)
                 # the comments are YouTube's slowest answer (~0.8 s): asked for now, they're ready when the page scrolls there
                 threading.Thread(target=eng_api, args=("/api/v1/comments/" + m.group(1), dict({"sort_by": "top"}, **({"hl": hl} if hl else {}))),
                                  name="comments-warm", daemon=True).start()

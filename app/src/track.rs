@@ -584,7 +584,7 @@ mod tests {
         h.msg(13, |f| { f.int(1, 137); f.int(2, 5); });
         let end = if half { from + (to - from) / 2 } else { to };
         let mut out = ump(part::MEDIA_HEADER, &h.0);
-        out.extend(ump(part::MEDIA, &[&[3], &file()[from..end]].concat()));
+        out.extend(ump(part::MEDIA, &[&[3u8][..], &file()[from..end]].concat()));
         if !half { out.extend(ump(part::MEDIA_END, &[3])); }
         out
     }

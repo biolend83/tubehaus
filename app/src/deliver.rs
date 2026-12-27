@@ -58,7 +58,7 @@ struct Look {
 
 pub struct Deliver {
     tokens: Tokens,
-    http: reqwest::Client,
+    pub http: reqwest::Client,
     videos: Mutex<HashMap<String, (Instant, Arc<Look>)>>,
     /// the files being read: by video, format and reader
     tracks: Mutex<HashMap<(String, FormatId, Side), (Instant, Arc<Track>)>>,
@@ -293,7 +293,7 @@ impl Deliver {
                 if let Some(all) = sd.get_mut("adaptiveFormats").and_then(Value::as_array_mut) {
                     all.retain(|f| f["contentLength"].is_string());
                     for f in all {
-                        let mut at = url::form_urlencoded::Serializer::new(String::from("/companion/sabr?"));
+                        let mut at = url::form_urlencoded::Serializer::for_suffix(String::from("/companion/sabr?"), "/companion/sabr?".len());
                         at.append_pair("v", &id).append_pair("itag", &f["itag"].to_string());
                         if let Some(x) = f["xtags"].as_str() { at.append_pair("xtags", x); }
                         f["url"] = at.finish().into();
