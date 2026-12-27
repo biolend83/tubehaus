@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import http.client
 import io
+import json
 import mimetypes
 import os
 import re
@@ -187,6 +188,35 @@ class Desk(H):
         return super().do_HEAD() if self.mine() else self.refuse()
 
 
+def old_app():
+    """the folder of the TubeHaus app this one follows"""
+    home = os.path.expanduser("~")
+    return os.path.join(os.environ.get("APPDATA") or (os.path.join(home, "Library", "Application Support") if sys.platform == "darwin"
+                        else os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")), "TubeHaus")
+
+
+def bring_over(folder=None):
+    """the first start: the subscriptions, history, playlists and likes of the app until now are copied in. Its files
+    are only read, so it goes on as it was; asked once, whatever comes of it"""
+    done = os.path.join(DATA, "brought-over")
+    if os.path.exists(done):
+        return None
+    from tubehaus.library.import_export import ytlib_import
+    said = "nothing there"
+    try:
+        with open(os.path.join(folder or old_app(), "library.json"), encoding="utf-8") as f:
+            lib = json.load(f)
+        # added to what is here: nothing of either is lost
+        code, d = ytlib_import({"name": "library.json", "text": json.dumps({"format": "tubehaus-backup", "version": 1, **lib})})
+        said = json.dumps(d) if code == 200 else d.get("error", "")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        said = repr(e)[:200]
+    with open(done, "w", encoding="utf-8") as f:
+        f.write(said)
+    print("[desk] library of the app until now:", said, flush=True)
+    return said
+
+
 def gone_with_window():
     """the window holds the other end of stdin: when it closes, or crashes, this ends too"""
     try:
@@ -200,4 +230,5 @@ if __name__ == "__main__":
     if "--stay" not in sys.argv:
         threading.Thread(target=gone_with_window, daemon=True).start()
     app.H, app.Server = Desk, Server
+    bring_over()
     app.main()

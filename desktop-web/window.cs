@@ -28,6 +28,16 @@ class TubeHausWindow : Form {
     static readonly Color Back = Color.FromArgb(15, 15, 15);
     readonly WebView2 web = new WebView2();
     readonly string open;
+    Cover cover;
+    class Cover : Control {
+        readonly Icon icon;
+        public Cover(Icon i) { icon = new Icon(i, 256, 256); SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
+        protected override void OnPaint(PaintEventArgs e) {
+            int s = Math.Max(72, Height / 9);
+            e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            using (Bitmap b = icon.ToBitmap()) e.Graphics.DrawImage(b, (Width - s) / 2, (Height - s) / 2, s, s);
+        }
+    }
     Process server;
     int port;
     string key, origin;
@@ -46,6 +56,9 @@ class TubeHausWindow : Form {
         web.Dock = DockStyle.Fill;
         web.DefaultBackgroundColor = Back;
         Controls.Add(web);
+        cover = new Cover(Icon) { Dock = DockStyle.Fill, BackColor = Back };         // the house, until the page is there
+        Controls.Add(cover);
+        cover.BringToFront();
         int dark = 1;
         DwmSetWindowAttribute(Handle, 20, ref dark, 4);
         SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x37);       // the frame again, now without a title bar
@@ -169,7 +182,7 @@ class TubeHausWindow : Form {
             else if (w == "max") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
             else if (w == "close") Close();
         };
-        web.CoreWebView2.NavigationCompleted += (s, e) => { Tell(); };
+        web.CoreWebView2.NavigationCompleted += (s, e) => { Tell(); if (cover != null) { Controls.Remove(cover); cover.Dispose(); cover = null; } };
         st.IsPasswordAutosaveEnabled = st.IsGeneralAutofillEnabled = false;
         web.CoreWebView2.DocumentTitleChanged += (s, e) => { Text = web.CoreWebView2.DocumentTitle; };
         // links out of TubeHaus open in the browser, not in this window
