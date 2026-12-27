@@ -8461,6 +8461,14 @@ class DrcAudioFallbackTest(unittest.TestCase):
         self.assertTrue(ts._atrack(ts._fmt(raw))["drc"])
         self.assertFalse(ts._atrack(ts._fmt(dict(raw, isDrc=False)))["drc"])
 
+    def test_voice_boost_copy_is_not_the_plain_sound(self):
+        # YouTube lists a sound up to three times under one itag; the voice boost copy can have the highest bitrate
+        plain = {"itag": 140, "mimeType": 'audio/mp4; codecs="mp4a.40.2"', "bitrate": 130992, "url": "/companion/sabr?v=vb000000001&itag=140"}
+        boost = dict(plain, isVb=True, bitrate=131018, url=plain["url"] + "&xtags=" + self._b64_xtags(vb="1"))
+        self.assertEqual(ts._non_drc_first([boost, plain]), [plain])
+        self.assertEqual(ts._non_drc_first([boost]), [boost])
+        self.assertTrue(ts._atrack(ts._fmt(boost))["drc"])
+
     @staticmethod
     def _b64_xtags(**kv):
         # a format's xtags as YouTube sends them on SABR: url-safe base64 of {1: {1: key, 2: value}} entries

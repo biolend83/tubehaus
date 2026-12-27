@@ -138,7 +138,8 @@ fn formats(answer: &Value) -> Vec<Format> {
         let xtags = f["xtags"].as_str().unwrap_or_default().to_owned();
         Some(Format {
             sound: mime.starts_with("audio/"),
-            original: f["audioTrack"]["audioIsDefault"].as_bool().unwrap_or(xtags.is_empty()),
+            // (neither the steady volume nor the voice boost copy of a sound is it)
+            original: f["audioTrack"]["audioIsDefault"].as_bool().unwrap_or(xtags.is_empty()) && f["isDrc"] != true && f["isVb"] != true,
             hdr: f["qualityLabel"].as_str().is_some_and(|q| q.contains("HDR")),
             id: FormatId { itag: small(&f["itag"]), lmt: num(&f["lastModified"]).unwrap_or(0), xtags },
             mime,

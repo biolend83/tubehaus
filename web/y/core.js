@@ -799,14 +799,14 @@ export async function downloadDialog(v) {
   draw();
 }
 // an audio stream's track, as the server reads it (_atrack): from audioTrack, else from the address's xtags
-// (acont=dubbed:lang=ko, drc=1 = stable volume)
+// (acont=dubbed:lang=ko, drc=1 = stable volume, vb=1 = voice boost)
 export function atrack(f) {
   const x = {};
   try { for (const p of (new URL(f.url, location.href).searchParams.get("xtags") || "").split(":")) { const i = p.indexOf("="); if (i > 0) x[p.slice(0, i)] = p.slice(i + 1); } } catch { }
   const t = f.audioTrack || {};
   const lang = x.lang || (t.id || "").split(".")[0];
   const kind = x.acont || (t.isDefault ? "original" : Object.keys(t).length ? "dubbed" : "");
-  return { id: t.id || (lang ? `${lang}.${kind}` : ""), lang, kind, orig: kind === "original" || !!t.isDefault || !lang, drc: x.drc === "1", name: t.displayName || "" };
+  return { id: t.id || (lang ? `${lang}.${kind}` : ""), lang, kind, orig: kind === "original" || !!t.isDefault || !lang, drc: x.drc === "1" || x.vb === "1", name: t.displayName || "" };
 }
 // downloads the server is still getting, shown in a small bar at the bottom once their dialog is closed
 const dlJobs = new Map();
