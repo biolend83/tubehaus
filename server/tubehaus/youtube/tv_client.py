@@ -430,6 +430,10 @@ def eng_video(vid, hl="", gl="", fast=False):
     if likes is None:
         lb = _first(watch, "likeButtonViewModel") or {}
         likes = eng_count(_txt(_first(lb, "accessibilityText")) or _txt(_first(lb, "title")) or "") or 0
+    views = int(vd.get("viewCount") or 0)
+    if vd.get("isLive"):
+        # the player counts every view since the stream began; the watch page has who is watching now (0: not known yet)
+        views = eng_count(str(_dig(primary, "viewCount", "videoViewCountRenderer", "originalViewCount") or "")) or 0
     subs_text = _txt(owner.get("subscriberCountText"))
     caps = []
     cap_tracks = _dig(d, "captions", "playerCaptionsTracklistRenderer", "captionTracks") or []
@@ -471,7 +475,7 @@ def eng_video(vid, hl="", gl="", fast=False):
         "videoThumbnails": _vthumbs(vid), "storyboards": _storyboards(_dig(d, "storyboards", "playerStoryboardSpecRenderer", "spec"), vid),
         "description": desc, "descriptionHtml": eng_text_html(secondary.get("attributedDescription")) or html_escape(desc),
         "published": published, "publishedText": rel_text,
-        "keywords": vd.get("keywords") or [], "viewCount": int(vd.get("viewCount") or 0), "likeCount": likes, "dislikeCount": 0,
+        "keywords": vd.get("keywords") or [], "viewCount": views, "likeCount": likes, "dislikeCount": 0,
         "paid": False, "premium": False, "isFamilyFriendly": bool(meta.get("isFamilySafe", True)),
         "allowedRegions": meta.get("availableCountries") or [], "genre": meta.get("category") or "", "genreUrl": None,
         "author": vd.get("author") or _txt(owner.get("title")), "authorId": author_id, "authorUrl": "/channel/" + author_id,
@@ -534,7 +538,8 @@ def _related_token(tok, vid=None):
         raw = base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))
     except ValueError:
         return None
-    m = re.match(rb"\x08([\x80-\xff]?[\x00-\x7f])\x12\r\x12\x0b([\w-]{11})", raw)
+    # (field 2 held the id alone until December 2026; now the player's settings come after it)
+    m = re.match(rb"\x08([\x80-\xff]?[\x00-\x7f])\x12[\x80-\xff]?[\x00-\x7f]\x12\x0b([\w-]{11})", raw)
     if not m or vid and m.group(2) != vid.encode():
         return None
     n = sum((b & 0x7F) << 7 * i for i, b in enumerate(m.group(1)))
