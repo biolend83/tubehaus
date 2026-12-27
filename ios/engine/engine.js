@@ -378,7 +378,9 @@ function shortsLockup(v) {
   if (!id) return null;
   // the newer layout keeps the views in a second row of parts
   var views = text(at(v, "overlayMetadata.secondRow.metadataParts.0.text")) || text(at(v, "overlayMetadata.secondaryText")) || "";
-  return video({ id: id, title: text(at(v, "overlayMetadata.primaryText")) || "", viewsText: views, views: countOf(views), short: true });
+  // (in search the age stands in the same text: "2.7M views · 1 day ago")
+  return video({ id: id, title: text(at(v, "overlayMetadata.primaryText")) || "", viewsText: views.split(" · ")[0], views: countOf(views),
+    publishedText: views.split(" · ")[1] || "", short: true });
 }
 
 function channelRenderer(v) {
@@ -740,7 +742,8 @@ function chatLine(a, offsetMs) {
   var r = at(item, "liveChatTextMessageRenderer") || at(item, "liveChatPaidMessageRenderer");
   if (!r) return null;
   var t = arr(at(r, "message.runs")).map(function (run) {
-    return str(at(run, "text")) || str(arr(at(run, "emoji.shortcuts"))[0]) || "";
+    // an ordinary emoji's id is the emoji itself; a channel's or YouTube's own is a picture: its short name
+    return str(at(run, "text")) || (!at(run, "emoji.isCustomEmoji") && str(at(run, "emoji.emojiId"))) || str(arr(at(run, "emoji.shortcuts"))[0]) || "";
   }).join("");
   return { id: str(at(r, "id")) || "", author: text(at(r, "authorName")) || "", text: t, photo: bestImage(at(r, "authorPhoto")),
     offsetMs: offsetMs, paid: text(at(r, "purchaseAmountText")) || "" };
