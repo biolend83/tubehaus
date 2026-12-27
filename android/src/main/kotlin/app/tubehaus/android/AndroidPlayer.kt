@@ -66,6 +66,7 @@ import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.PlayOptions
 import app.tubehaus.ui.PlayerState
 import app.tubehaus.ui.VideoPlayer
+import app.tubehaus.ui.tr
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -269,31 +270,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private val decoders by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } }
 
-    /**
-     * The codecs for this video, the one whose pictures reach highest in hardware first (#712): some phones' VP9
-     * decoder stops at 480p for 60 fps video, where their H.264 one goes on to 1080p. A tie keeps [codecs]' order.
-     */
-    private fun codecsFor(video: List<Format>): List<String> = codecs.sortedByDescending { c ->
-        video.filter { it.codecFamily == c && smooth(it) }.maxOfOrNull { minOf(it.width, it.height) } ?: 0
-    }
-
-    /** a hardware decoder says it keeps up with this size at this frame rate: what ExoPlayer itself asks */
-    private fun smooth(f: Format): Boolean {
-        val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return false }
-        if (f.width <= 0 || f.height <= 0) return false
-        val fps = if (f.fps > 0) f.fps else 30
-        return decoders.any { c ->
-            isHardware(c) && c.supportedTypes.any { it.equals(type, ignoreCase = true) } && runCatching {
-                val v = c.getCapabilitiesForType(type).videoCapabilities ?: return@runCatching false
-                val points = if (Build.VERSION.SDK_INT >= 29) v.supportedPerformancePoints else null
-                if (Build.VERSION.SDK_INT >= 29 && !points.isNullOrEmpty()) {
-                    val want = MediaCodecInfo.VideoCapabilities.PerformancePoint(f.width, f.height, fps)
-                    points.any { it.covers(want) }
-                } else v.areSizeAndRateSupported(f.width, f.height, fps.toDouble())
-            }.getOrDefault(false)
-        }
-    }
-
     /** the screen in pixels (a TV's panel, not its smaller menu resolution) */
     private val screen by lazy { Util.getCurrentDisplayModeSize(ctx) }
 
@@ -488,7 +464,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun startFormats(s: Stream, o: PlayOptions): List<app.tubehaus.engine.Format> {
         if (s.live || s.video.isEmpty()) return emptyList()
         val audio = Dash.audioFor(s.audio, o.audioQuality).ifEmpty { s.audio }.filter { it.audioDefault }.ifEmpty { s.audio }.maxByOrNull { it.bitrate }
-        val order = if (o.codec.isNotEmpty()) listOf(o.codec) + codecs else if (tv || weak) codecs else codecsFor(s.video)
+        val order = if (o.codec.isNotEmpty()) listOf(o.codec) + codecs else codecs
         val family = order.firstOrNull { c -> s.video.any { it.codecFamily == c && it.indexRange != null } }
         val cap = minOf(o.maxHeight, maxOf(720, minOf(screen.x, screen.y)))
         // the player's first pick isn't known ahead (it goes by the connection): the two it is most likely to start on
@@ -570,7 +546,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun sabrPictures(s: Stream): List<Format> {
         val mine = s.video.filter { sabrIndex(it) != null }
         val all = if (tv) mine.filter { decodes(it) }.ifEmpty { mine.sortedBy { it.height }.take(1) } else mine
-        val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else if (tv || weak) codecs else codecsFor(mine)
+        val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
         val best = if (!tv || opts.codec.isNotEmpty() || weak || smallTv) order
             else codecs.sortedByDescending { c -> all.filter { it.codecFamily == c }.maxOfOrNull { it.height } ?: 0 }
         val family = best.firstOrNull { c -> all.any { it.codecFamily == c } } ?: return all
@@ -644,7 +620,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
         } else {
             // the codec chosen in Settings first, then the best this phone decodes
-            val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else if (tv || weak) codecs else codecsFor(s.video.filter { it.indexRange != null })
+            val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
             val s = s.copy(audio = Dash.audioFor(s.audio, opts.audioQuality).ifEmpty { s.audio })
             val mpd = if (!tv) Dash.manifest(s, order) else {
                 // on a TV the codec that reaches the highest quality there first (say VP9 at 4K over AV1 that stops at 1080p)
@@ -756,8 +732,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun stepDown() {
         val lower = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
             .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }.filter { it < forced }.maxOrNull() ?: 0
-        val to = if (lower > 0) "${lower}p" else "Auto"
-        android.widget.Toast.makeText(ctx, "This phone can't play ${forced}p well: switched to $to", android.widget.Toast.LENGTH_LONG).show()
+        val to = if (lower > 0) "${lower}p" else tr("Auto")
+        val text = tr("This phone can't play {q} well: switched to {to}").replace("{q}", "${forced}p").replace("{to}", to)
+        android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
         forced = 0; forcedTicks = 0; forcedBad = 0; forcedShown = -1
         setHeight(lower)
     }
