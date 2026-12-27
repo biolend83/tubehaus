@@ -23,7 +23,7 @@ for (let n = 0; n < tries; n++) {
   const got = await jsdomOnce(page).catch(() => null);
   if (!got) continue;
   got.size = bytes(got.t.integrityToken);
-  if (!best || got.size < best.size) best = got;
+  if (!best || got.size < best.size) { best?.close(); best = got; } else got.close();
   if (best.size <= want || (best.size <= 65 && Date.now() > until)) break;
 }
 if (!best) { out({ size: 0 }); Deno.exit(1); }

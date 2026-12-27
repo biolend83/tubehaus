@@ -176,6 +176,7 @@ function browserLike(w, UA, top = true) {
 // chrome-globals.json: taken from a fresh iframe in desktop Chrome (names, types, interfaces).
 const CHROME = JSON.parse(Deno.readTextFileSync(new URL("./chrome-globals.json", import.meta.url)));
 const chromeDone = new WeakSet();
+const plainNames = Object.getOwnPropertyNames;
 function chromeRealm(win, UA) {
   if (!win || chromeDone.has(win)) return; chromeDone.add(win);
   const D = CHROME, O = win.Object;
@@ -293,8 +294,14 @@ function chromeHeaders(UA) {
 const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 export async function jsdomBotGuard(UA, page) {
   UA = CHROME_UA;
+  // JSDOM's window shares this process's Object, and chromeRealm wraps its getOwnPropertyNames: without starting from
+  // the plain one, each try's held the one before it and so every window so far, 10 MB a try (#744)
+  Object.getOwnPropertyNames = plainNames;
   const dom = new JSDOM(`<!DOCTYPE html><html lang="${HL}"><head><title></title></head><body></body></html>`,
     { url: "https://www.youtube.com/", referrer: "https://www.youtube.com/", userAgent: UA, pretendToBeVisual: true });
+  // a try nobody needs any more: its window's timers stop, and it can be cleared away
+  const close = () => { try { dom.window.close(); } catch { /* closed already */ } };
+  try {
   const { html, R, js } = page || await fetchPage(UA);
   const i = html.indexOf("ytcfg.set({");
   if (i < 0) throw new Error("no ytcfg on YouTube's home page");
@@ -308,10 +315,16 @@ export async function jsdomBotGuard(UA, page) {
   browserLike(dom.window, UA);
   chromeRealm(dom.window, UA);
   pageLike(dom.window, html);
-  Object.assign(globalThis, { yt: dom.window.yt, window: dom.window, document: dom.window.document, location: dom.window.location, origin: dom.window.origin });
-  Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
-  // Deno has classes of its own by these names: BotGuard must see the page's (Navigator.prototype.plugins...)
-  for (const k of ["Navigator", "Window", "Location", "Storage"]) if (dom.window[k]) Object.defineProperty(globalThis, k, { value: dom.window[k], writable: true, configurable: true, enumerable: false });
+  // this process's globals are this try's page; again when its tokens are made, if others were tried after it
+  const w = dom.window, names = Object.getOwnPropertyNames;
+  const show = () => {
+    currentWin = w; Object.getOwnPropertyNames = names;
+    Object.assign(globalThis, { yt: w.yt, window: w, document: w.document, location: w.location, origin: w.origin });
+    Object.defineProperty(globalThis, "navigator", { value: w.navigator, configurable: true });
+    // Deno has classes of its own by these names: BotGuard must see the page's (Navigator.prototype.plugins...)
+    for (const k of ["Navigator", "Window", "Location", "Storage"]) if (w[k]) Object.defineProperty(globalThis, k, { value: w[k], writable: true, configurable: true, enumerable: false });
+  };
+  show();
   const ch = R.bgChallenge, challenge = String(R.challenge).split(String.fromCharCode(92) + "u0026").join("&");
   new Function(js)();
   const snap = await new Promise((ok) => globalThis[ch.globalName].a(ch.program, (f) => ok(f), true, undefined, () => {}, [[], []]));
@@ -325,7 +338,8 @@ export async function jsdomBotGuard(UA, page) {
       challenge, engagementType: "ENGAGEMENT_TYPE_INTEGRITY_GENERATION", webResponse: resp, returnIntegrityToken: true }) })).json();
   const t = j.integrityToken;
   if (!t || !t.integrityToken) throw new Error("no integrity token from att/log");
-  return { t, out };
+  return { t, out, close, show };
+  } catch (e) { close(); throw e; }
 }
 
 // a minter. att/log judges each BotGuard answer afresh, and its verdict shows in the integrity token's size:
@@ -335,7 +349,8 @@ export async function jsdomBotGuard(UA, page) {
 const bytes = (s) => atob(s.replace(/-/g, "+").replace(/_/g, "/")).length;
 // one run on a home page fetched before; for bgproc.mjs
 export const jsdomOnce = (page) => asX86(() => jsdomBotGuard(CHROME_UA, page));
-export async function mintFrom({ t, out }) {
+export async function mintFrom({ t, out, show }) {
+  show();
   const w = await asX86(() => WebPoMinter.create({ integrityToken: t.integrityToken, estimatedTtlSecs: t.estimatedTtlSecs, mintRefreshThreshold: t.mintRefreshThreshold }, out));
   return { mintAsWebsafeString: (id) => asX86(() => w.mintAsWebsafeString(id)), mint: (id) => asX86(() => w.mint(id)) };
 }
@@ -344,6 +359,8 @@ export { bytes };
 // A trusted token can take a dozen runs, one after another half a second each. Three processes try at once
 // (HT_SABR_PAR), the first trusted one is kept and mints; the others stop. Without them (no subprocesses
 // allowed), one run after another in this process as before.
+// (what a try leaves behind is cleared away in time, not when there's no memory left: #744)
+const HEAP = "--v8-flags=--max-old-space-size=256";
 const PAR = Math.max(1, +(Deno.env.get("HT_SABR_PAR") || 3));
 // The smaller the token, the more YouTube trusts it (a browser's is about 62): the processes go on for a
 // while for one this small (HT_SABR_WANT, e.g. 63; 64 by default: on 2026-12-13 three 65-byte ones in a row were kept
@@ -353,7 +370,7 @@ async function parallelMinter(log) {
   const page = await fetchPage(CHROME_UA);
   const me = new URL(import.meta.url), script = new URL("./bgproc.mjs", me);
   const procs = [...Array(PAR)].map(() => {
-    const c = new Deno.Command(Deno.execPath(), { args: ["run", "-A", "--quiet", script.href], stdin: "piped", stdout: "piped", stderr: "null" }).spawn();
+    const c = new Deno.Command(Deno.execPath(), { args: ["run", "-A", "--quiet", HEAP, script.href], stdin: "piped", stdout: "piped", stderr: "null" }).spawn();
     const w = c.stdin.getWriter(), enc = new TextEncoder();
     const send = (o) => w.write(enc.encode(JSON.stringify(o) + "\n"));
     const r = c.stdout.pipeThrough(new TextDecoderStream()).getReader();
@@ -396,7 +413,7 @@ export async function makeJsdomMinter(UA, log = () => {}) {
     if (n % 4 === 0) page = await fetchPage(UA).catch((e) => { if (!page) throw e; return page; });
     const got = await asX86(() => jsdomBotGuard(UA, page));
     got.size = bytes(got.t.integrityToken);
-    if (!best || got.size < best.size) best = got;
+    if (!best || got.size < best.size) { best?.close(); best = got; } else got.close();
     if (got.size <= 65) break;
   }
   if (best.size > 65) log("no trusted integrity token in " + n + " tries (" + best.size + " bytes)");
