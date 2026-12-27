@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.mandatorySystemGestures
@@ -836,8 +837,9 @@ private fun TouchOverlay(
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 // above the navigation bar, and above the phone's swipe-up area when the bar is hidden: the seek bar
-                // took the swipe for home or recent apps
-                .let { if (fullscreen) it.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)))
+                // took the swipe for home or recent apps. The buttons under it (48 dp and the 8 below them) already lift it
+                // that far; with the whole swipe-up area on top of that a fifth of the screen stayed empty (#738)
+                .let { if (fullscreen) it.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom).exclude(WindowInsets(bottom = 56.dp))))
                     .padding(horizontal = 16.dp, vertical = 8.dp) else it },
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
