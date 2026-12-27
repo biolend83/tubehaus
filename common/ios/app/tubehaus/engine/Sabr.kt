@@ -150,7 +150,7 @@ object Sabr {
             contentLength = f.at("contentLength").long ?: 0, initRange = range(f.at("initRange")), indexRange = range(f.at("indexRange")),
             qualityLabel = f.at("qualityLabel").str ?: "", sampleRate = f.at("audioSampleRate").int ?: 0, channels = f.at("audioChannels").int ?: 2,
             audioTrack = f.at("audioTrack.id").str, audioTrackName = f.at("audioTrack.displayName").str,
-            audioDefault = f.at("audioTrack.audioIsDefault").str?.let { it == "true" } ?: true, drc = f.at("isDrc").bool,
+            audioDefault = f.at("audioTrack.audioIsDefault").str?.let { it == "true" } ?: true, drc = f.at("isDrc").bool || f.at("isVb").bool,
         )
     }
 

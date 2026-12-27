@@ -307,7 +307,7 @@ final class Server {
         // lists them)
         let files = (o["adaptiveFormats"] as? [[String: Any]] ?? []).compactMap { f -> AudioStart.File? in
             let type = f["type"] as? String ?? ""
-            guard type.hasPrefix("audio"), f["isDrc"] as? Bool != true,
+            guard type.hasPrefix("audio"), f["isDrc"] as? Bool != true, f["isVb"] as? Bool != true,
                   let track = (f["audioTrack"] as? [String: Any])?["id"] as? String, !track.isEmpty else { return nil }
             return AudioStart.File(track: track, url: f["url"] as? String ?? "", opus: type.contains("opus"),
                                    itag: Int(f["itag"] as? String ?? "") ?? 0,

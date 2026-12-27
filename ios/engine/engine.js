@@ -556,7 +556,7 @@ function format(f, unlocked) {
     qualityLabel: str(at(f, "qualityLabel")) || "", sampleRate: num(at(f, "audioSampleRate")) || 0,
     channels: num(at(f, "audioChannels")) || 2,
     audioTrack: str(at(f, "audioTrack.id")), audioTrackName: str(at(f, "audioTrack.displayName")),
-    audioDefault: def === null ? true : def === "true", drc: bool(at(f, "isDrc")),
+    audioDefault: def === null ? true : def === "true", drc: bool(at(f, "isDrc")) || bool(at(f, "isVb")),
   };
 }
 

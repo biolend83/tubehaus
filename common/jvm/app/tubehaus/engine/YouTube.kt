@@ -239,7 +239,7 @@ object YouTube {
             audioTrack = f.at("audioTrack.id").str,
             audioTrackName = f.at("audioTrack.displayName").str,
             audioDefault = f.at("audioTrack.audioIsDefault").str?.let { it == "true" } ?: true,
-            drc = f.at("isDrc").bool,
+            drc = f.at("isDrc").bool || f.at("isVb").bool,     // steady volume and voice boost: neither is the plain sound
         )
     }
 
