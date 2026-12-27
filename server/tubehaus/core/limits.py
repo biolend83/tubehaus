@@ -159,7 +159,24 @@ def public_blocked(method, path):
     # front of it or behind it, can be one of the open parts (/api/p/x/yt/lib, /yt/dl, /api/p/auth/x/yt/saved: closed)
     if "/yt/" in path and not _only(path, "/api/p/yt/"):
         return True
-    allowed = {("GET", "/yt/feed"), ("GET", "/yt/shorts/next"), ("GET", "/yt/topic"), ("GET", "/yt/heat"), ("GET", "/yt/dathumb"), ("POST", "/yt/import"), ("POST", "/yt/export")}
+    allowed = (
+        ("GET", (
+            "/yt/feed", 
+            "/yt/shorts/next", 
+            "/yt/topic", 
+            "/yt/heat", 
+            "/yt/dathumb",
+            *(() if base.PUBLIC_MODE else ("/yt/party/wait",))  # guests who are not on a public instance should be able to join and use a room
+        )),
+        ("POST", (
+            "/yt/import",
+            "/yt/export",
+            *(() if base.PUBLIC_MODE else (
+                "/yt/party/join",
+                "/yt/party/update"
+            ))
+        ))
+    )
     # the music pages only look things up (YouTube Music, LRCLIB, covers); what was played stays in /yt/mstate.
     # The whole path: their handler takes any path holding /yt/music/ and reads only its last part
     if method == "GET" and path in {"/api/p/yt/music/" + w for w in ("search", "album", "artist", "mix", "lyrics", "song", "img")}:
