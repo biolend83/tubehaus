@@ -32,7 +32,9 @@ HOME_TIRED_KEEP = 64         # accounts whose fatigue (home_tired, shorts_rec) i
 HOME_DATE_CAP = 4            # at most this many uncached video lookups per Home load (#737)
 HOME_DATE_KEEP = 512         # remembered (video id, hl) -> (published, publishedText) entries
 HOME_DATE_WAIT = 1.5         # seconds the date lookups get, together; a slower one is cached for next time
+HOME_DATE_RETRY = 300        # seconds before retrying a failed date lookup so broken IDs don't starve others
 home_dates = {}              # (vid, hl) -> (published, publishedText), LRU order, under home_lock
+home_date_fail = {}          # (vid, hl) -> retry-after timestamp, bounded to HOME_DATE_KEEP, under home_lock
 
 
 def _home_item(v, src, tag=None):
@@ -179,7 +181,13 @@ def _home_date_one(vid, hl, region):
     """Look up a video's upload date when a keyword search result omitted it (#737); None on error."""
     from ..youtube.trending_cache import eng_api
     code, v = eng_api("/api/v1/videos/" + vid, {}, hl, region)
+    ckey = (vid, hl)
     if code != 200 or not isinstance(v, dict):
+        with home_lock:
+            home_date_fail.pop(ckey, None)
+            home_date_fail[ckey] = time.time() + HOME_DATE_RETRY
+            while len(home_date_fail) > HOME_DATE_KEEP:
+                home_date_fail.pop(next(iter(home_date_fail)))
         return None
     try:
         pub = max(0, int(v.get("published") or 0))
@@ -187,8 +195,8 @@ def _home_date_one(vid, hl, region):
         pub = 0
     text = v.get("publishedText") if isinstance(v.get("publishedText"), str) else ""
     val = (pub, text)
-    ckey = (vid, hl)
     with home_lock:
+        home_date_fail.pop(ckey, None)
         home_dates.pop(ckey, None)
         home_dates[ckey] = val
         while len(home_dates) > HOME_DATE_KEEP:
@@ -208,6 +216,7 @@ def _home_fill_dates(items, hl, region):
     """Fill missing dates only on keyword-search videos that actually landed on Home (#737)."""
     from ..youtube.client import VID_RE
     by_vid, need = {}, []
+    now = time.time()
     for v in items:
         if (v.get("src") != "kw" or v.get("published") or v.get("publishedText")
                 or v.get("live") or v.get("upcoming")):
@@ -220,6 +229,12 @@ def _home_fill_dates(items, hl, region):
             cached = home_dates.pop(ckey, None)
             if cached is not None:
                 home_dates[ckey] = cached
+            else:
+                until = home_date_fail.get(ckey)
+                if until is not None and now < until:
+                    continue
+                if until is not None:
+                    home_date_fail.pop(ckey, None)
         if cached is not None:
             pub, text = cached
             if pub > 0:
@@ -237,14 +252,21 @@ def _home_fill_dates(items, hl, region):
         ckey = (vid, hl)
         bkey = f"hdt:{hl}:{vid}"
         cached = None
+        skip = False
         with home_lock:
             cached = home_dates.pop(ckey, None)
             if cached is not None:
                 home_dates[ckey] = cached
             else:
-                fut = home_busy.get(bkey)
-                if not fut:
-                    fut = home_busy[bkey] = HOME_POOL.submit(_home_date_job, bkey, vid, hl, region)
+                until = home_date_fail.get(ckey)
+                if until is not None and time.time() < until:
+                    skip = True
+                else:
+                    if until is not None:
+                        home_date_fail.pop(ckey, None)
+                    fut = home_busy.get(bkey)
+                    if not fut:
+                        fut = home_busy[bkey] = HOME_POOL.submit(_home_date_job, bkey, vid, hl, region)
         if cached is not None:
             pub, text = cached
             for v in by_vid[vid]:
@@ -252,6 +274,8 @@ def _home_fill_dates(items, hl, region):
                     v["published"] = pub
                 if text:
                     v["publishedText"] = text
+            continue
+        if skip:
             continue
         futs.append((fut, vid))
     done, _ = wait([f for f, _ in futs], timeout=HOME_DATE_WAIT) if futs else (set(), set())

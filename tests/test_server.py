@@ -2515,6 +2515,7 @@ class HomeDates(unittest.TestCase):
         ts.sh_cand.clear()
         with ts.home_lock:
             ts.home_dates.clear()
+            ts.home_date_fail.clear()
             ts.home_busy.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
@@ -2528,6 +2529,7 @@ class HomeDates(unittest.TestCase):
         ts.sh_cand.clear()
         with ts.home_lock:
             ts.home_dates.clear()
+            ts.home_date_fail.clear()
             ts.home_busy.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
@@ -2580,11 +2582,61 @@ class HomeDates(unittest.TestCase):
         for v in fresh[:4]:
             self.assertEqual((v["published"], v["publishedText"]), (1700000000, "3 years ago"))
 
-        # Third pass: vids[4]'s empty 200 is remembered; only vids[5]'s 502 is retried
+        # Third pass: vids[4]'s empty 200 is remembered; vids[5]'s 502 is in cooldown
         self.lookups.clear()
         again = [self._kw(vid) for vid in vids]
         ts._home_fill_dates(again, "en", "US")
+        self.assertEqual(self.lookups, [])
+
+        # Fourth pass after cooldown expires: vids[4] stays cached; only vids[5] is retried
+        from unittest import mock
+        self.lookups.clear()
+        later = [self._kw(vid) for vid in vids]
+        with mock.patch.object(time, "time", return_value=time.time() + ts.HOME_DATE_RETRY + 1):
+            ts._home_fill_dates(later, "en", "US")
         self.assertEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + vids[5]])
+
+    def test_failed_lookups_cool_down_without_starving_later_items(self):
+        from unittest import mock
+        vids = ["failcd0000%d" % i for i in range(5)]
+        for vid in vids[:4]:
+            self.answers["/api/v1/videos/" + vid] = (503, {"error": "down"})
+        self.answers["/api/v1/videos/" + vids[4]] = (200, {"published": 1700000000, "publishedText": "3 years ago"})
+
+        clock = [1000.0]
+        with mock.patch.object(time, "time", lambda: clock[0]):
+            # Load 1: first four hit 503 and enter cooldown; fifth is beyond HOME_DATE_CAP
+            first = [self._kw(vid) for vid in vids]
+            ts._home_fill_dates(first, "en", "US")
+            self.assertCountEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + v for v in vids[:4]])
+            self.assertEqual(first[4]["published"], 0)
+
+            # Load 2 (within cooldown): failed IDs are skipped before counting toward HOME_DATE_CAP
+            self.lookups.clear()
+            clock[0] = 1001.0
+            second = [self._kw(vid) for vid in vids]
+            ts._home_fill_dates(second, "en", "US")
+            self.assertEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + vids[4]])
+            self.assertEqual((second[4]["published"], second[4]["publishedText"]), (1700000000, "3 years ago"))
+
+            # Load 3 (still within cooldown): no lookups; fifth is served from cache
+            self.lookups.clear()
+            clock[0] = 1002.0
+            third = [self._kw(vid) for vid in vids]
+            ts._home_fill_dates(third, "en", "US")
+            self.assertEqual(self.lookups, [])
+            self.assertEqual((third[4]["published"], third[4]["publishedText"]), (1700000000, "3 years ago"))
+
+            # Load 4 (after cooldown expires): the first four become eligible again
+            for vid in vids[:4]:
+                self.answers["/api/v1/videos/" + vid] = (200, {"published": 1710000000, "publishedText": "2 years ago"})
+            self.lookups.clear()
+            clock[0] = 1000.0 + ts.HOME_DATE_RETRY + 1
+            fourth = [self._kw(vid) for vid in vids]
+            ts._home_fill_dates(fourth, "en", "US")
+            self.assertCountEqual([c[0] for c in self.lookups], ["/api/v1/videos/" + v for v in vids[:4]])
+            for v in fourth[:4]:
+                self.assertEqual((v["published"], v["publishedText"]), (1710000000, "2 years ago"))
 
     def test_home_next_only_looks_up_undated_kw_items_that_land_on_home(self):
         ts.jsave(ts.YTLIB, {"subs": {}, "hist": [], "hidden": ["dropped0001"]})
