@@ -292,6 +292,8 @@ interface VideoPlayer {
      * in the dark theme (Ambient mode); null where the platform can't take one
      */
     suspend fun frame(): androidx.compose.ui.graphics.ImageBitmap? = null
+    /** [frame] works here, so Ambient mode is offered */
+    val canFrame: Boolean get() = false
     fun stop()
 
     /** players that apply a [SoundFx] (loudness matching, the equalizer and effects) */

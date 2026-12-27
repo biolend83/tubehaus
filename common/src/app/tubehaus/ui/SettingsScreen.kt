@@ -605,8 +605,8 @@ private fun SettingsRows(
             Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
                 progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
         }
-        if (android && !app.platform.tv) r.row("player", tr("Ambient mode")) {
-            Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
+        if (app.player.canFrame && !app.platform.tv) r.row("player", tr("Ambient mode")) {
+            Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambientOn(app)) { b -> set { it.withAmbient(app, b) } }
         }
         // a computer (#434): a row of its own; two switches in one row are drawn over each other (#483)
         if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Only the video") + " up next comments focus") {

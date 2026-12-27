@@ -140,7 +140,7 @@ fun WatchScreen(app: AppState) {
             // width it stood out of this box above and below, and the row under it took the clicks meant
             // for the lower half of the player's buttons
             if (theater) Box(Modifier.fillMaxWidth().heightIn(max = tallest).background(Color.Black), contentAlignment = Alignment.Center) {
-                PlayerBox(app, size = Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true))
+                PlayerBox(app, size = Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true), glowTop = 0.dp)
             }
             // tablets and the desktop: the video and its details on the left; up next or the comments on the right
             Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -167,7 +167,8 @@ fun WatchScreen(app: AppState) {
                         contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
                         // no taller than theater mode's: in a very wide window the full width at 16:9 was taller than the window,
                         // with the player's buttons below the bottom edge (#327)
-                        if (!theater) item { Box(Modifier.clip(Round(12.dp))) { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio)) } }
+                        // (the glow stays inside the list's padding and the 30 dp a list lets things stand out at its sides)
+                        if (!theater) item { PlayerBox(app, size = Modifier.widthIn(max = tallest * ratio).fillMaxWidth().aspectRatio(ratio), round = 12.dp, glowSide = 44.dp, glowTop = 16.dp) }
                         under(app, v, flush = true)
                         if (deskComments && token != null && focus && !commentsShown) item("cshow") {
                             Box(Modifier.fillMaxWidth().padding(top = 16.dp)) { TextButton(onClick = { commentsShown = true }) { Text(tr("Show comments")) } }
@@ -324,13 +325,15 @@ internal fun PlayerBox(
     sheet: Modifier? = null, controls: Boolean = true,
     // the box's size in place of the full width at the video's shape (theater mode fits it to a height)
     size: Modifier? = null,
+    // its corners, and how far Ambient mode's glow may reach beside and above it before something cuts it off
+    round: androidx.compose.ui.unit.Dp = 0.dp, glowSide: androidx.compose.ui.unit.Dp? = null, glowTop: androidx.compose.ui.unit.Dp? = null,
 ) {
     val pb = app.playback
     val st by app.player.state.calmState()
     val touch = app.platform.touch
     // Ambient mode: in the dark theme the video's colours glow around it, a fresh frame each second
     val showing = pb.error == null && !pb.loading && st.videoId == pb.playingId
-    val ambient = app.store.settings.state.collectAsState().value.ambient && MaterialTheme.colorScheme.background.luminance() < 0.3f
+    val ambient = app.store.settings.state.collectAsState().value.ambientOn(app) && MaterialTheme.colorScheme.background.luminance() < 0.3f
     var glow by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(ambient && showing, st.videoId) {
         glow = null
@@ -342,7 +345,8 @@ internal fun PlayerBox(
         }
     }
     Box(
-        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(streamRatio(pb.stream))).ambientGlow(glow).background(Color.Black)
+        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(streamRatio(pb.stream))).ambientGlow(glow, glowSide, glowTop)
+            .let { if (round > 0.dp) it.clip(Round(round)) else it }.background(Color.Black)
             // touch screens: swipe the video down to keep it playing in the mini player and go back,
             // up to watch it full screen (#64)
             .pointerInput(touch, sheet != null) {
@@ -420,11 +424,11 @@ internal fun PlayerNotes(app: AppState) {
 
 /**
  * Draws [frame] (a small blurred picture of the video) stretched past the edges of what follows,
- * fading out a little way above and to the sides and further below; each new frame fades in over
- * the last one.
+ * fading out a little way above and to the sides ([top], [side]: no further than that) and further below; each new
+ * frame fades in over the last one.
  */
 @Composable
-private fun Modifier.ambientGlow(frame: ImageBitmap?): Modifier {
+internal fun Modifier.ambientGlow(frame: ImageBitmap?, side: androidx.compose.ui.unit.Dp? = null, top: androidx.compose.ui.unit.Dp? = null): Modifier {
     var last by remember { mutableStateOf<ImageBitmap?>(null) }
     var now by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(1f) }
@@ -439,7 +443,8 @@ private fun Modifier.ambientGlow(frame: ImageBitmap?): Modifier {
     return drawBehind {
         val w = size.width
         val h = size.height
-        val area = Rect(-w * 0.12f, -h * 0.3f, w * 1.12f, h * 1.8f)
+        val dx = minOf(w * 0.12f, side?.toPx() ?: Float.MAX_VALUE)
+        val area = Rect(-dx, -minOf(h * 0.3f, top?.toPx() ?: Float.MAX_VALUE), w + dx, h * 1.8f)
         val p = fade.value
         drawIntoCanvas { c ->
             c.saveLayer(area, Paint())
