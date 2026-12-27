@@ -25,6 +25,9 @@ PORT, KEY, DATA = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 with socket.socket() as _s:                                 # the SABR helper's own port: a free one, not always 3033
     _s.bind(("127.0.0.1", 0))
     SABR_PORT = _s.getsockname()[1]
+if os.environ.get("TUBEHAUS_SABR", "").isdigit():           # the window's program delivers SABR itself (app/src/deliver.rs)
+    SABR_PORT = int(os.environ["TUBEHAUS_SABR"])
+    os.environ["HT_SABR_READY"] = "1"
 os.makedirs(DATA, exist_ok=True)
 os.environ.update({"HT_BIND": "127.0.0.1", "HT_PORT": str(PORT), "HT_STATE": DATA, "HT_PUBLIC_MODE": "0", "HT_ACCOUNTS": "0",
                    "HT_YT_PROXY": "", "HT_WARP_ROTATE": "0", "HT_TRUST_PROXY": "0", "HT_SABR_PORT": str(SABR_PORT)})

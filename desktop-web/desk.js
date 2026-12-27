@@ -1,10 +1,11 @@
 // TubeHaus in its own window (desktop-web/window.cs): the window's buttons, back and forward, and what a new library
 // starts with. Loaded first in the page's head, before the theme is read; web/ itself knows nothing of it.
 (() => {
-  const root = document.documentElement, host = window.chrome && chrome.webview;
+  // the window in Rust (app/) hears through ipc, and speaks by calling deskSays; the first one, in C#, through chrome.webview
+  const ipc = window.ipc, root = document.documentElement, host = !ipc && window.chrome && chrome.webview;
   root.classList.add("desk");
   try { if (!localStorage.getItem("yt.settings")) localStorage.setItem("yt.settings", JSON.stringify({ theme: "dark" })); } catch { }
-  const say = (w) => host && host.postMessage(w);
+  const say = (w) => (ipc || host)?.postMessage(w);
   const ko = (navigator.language || "").startsWith("ko");
   const icon = { min: "M0 5.5h10", max: "M.5.5h9v9h-9z", back: "M2.5 2.5v-2h7v7h-2M.5 2.5h7v7h-7z", close: "M0 0l10 10M10 0L0 10" };
   const svg = (p) => `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="${p}"/></svg>`;
@@ -16,7 +17,24 @@
     b.innerHTML = `<button data-w="min" aria-label="${ko ? "최소화" : "Minimize"}">${svg(icon.min)}</button><button data-w="max" aria-label="${ko ? "최대화" : "Maximize"}">${svg(icon.max)}</button><button data-w="close" aria-label="${ko ? "닫기" : "Close"}">${svg(icon.close)}</button>`;
     b.onclick = (e) => { const w = e.target.closest("[data-w]"); if (w) say(w.dataset.w); };
     document.body.append(b);
-    if (host) host.addEventListener("message", (e) => { if (e.data === "max" || e.data === "normal") b.children[1].innerHTML = svg(e.data === "max" ? icon.back : icon.max); });
+    let max = false;
+    window.deskSays = (w) => { max = w === "max"; b.children[1].innerHTML = svg(max ? icon.back : icon.max); };
+    host?.addEventListener("message", (e) => deskSays(e.data));
+    if (ipc) {
+      // the bar moves the window, twice pressed it fills the screen; its edges are pulled
+      const edge = (e) => { if (max || document.fullscreenElement) return ""; const k = 5; return (e.clientY < k ? "n" : e.clientY > innerHeight - k ? "s" : "") + (e.clientX < k ? "w" : e.clientX > innerWidth - k ? "e" : ""); };
+      const cur = { n: "ns", s: "ns", e: "ew", w: "ew", ne: "nesw", sw: "nesw", nw: "nwse", se: "nwse" };
+      let was = "";
+      addEventListener("mousemove", (e) => { const d = e.buttons ? was : edge(e); if (d !== was) { was = d; root.style.cursor = d ? cur[d] + "-resize" : ""; } }, { passive: true });
+      addEventListener("mousedown", (e) => {
+        if (e.button) return;
+        const d = edge(e);
+        if (d) { e.preventDefault(); e.stopPropagation(); return say(d); }
+        if (e.target.closest("#mast, .mf-top") && !e.target.closest("a, button, input, form, #sugg")) { e.preventDefault(); say(e.detail === 2 ? "max" : "drag"); }
+      }, true);
+      document.addEventListener("fullscreenchange", () => say(document.fullscreenElement ? "full" : "nofull"));
+      say("ready");
+    }
 
     const n = document.createElement("div");
     n.id = "desknav";
