@@ -198,8 +198,9 @@ export async function setList(list, v, on, quiet) {
       state.lib.dislikes = state.lib.dislikes.filter((x) => x !== v.id);
       if (on) state.lib.dislikes.push(v.id);
     } else if (r && r.playlist) state.lib.playlists[list] = r.playlist;
-    // the list's own page draws it again (numbers, count, "Play all"); not removed (the toast says why), it stays
-    if (!on) dispatchEvent(new CustomEvent("unlisted", { detail: { list, id: v.id } }));
+    dropCache("/yt/pl?");
+    // the list's own page draws it again (numbers, count, "Play all"); a failed change (the toast says why) leaves it as it is
+    dispatchEvent(new CustomEvent("listed", { detail: { list, v, on } }));
     if (!quiet) {
       const name = list === "wl" ? $t("나중에 볼 동영상") : list === "likes" ? $t("좋아요 표시한 동영상") : state.lib.playlists[list]?.title;
       if (list !== "dislikes") toast(on ? `${$t("{0}에 저장됨", name)}` : `${$t("{0}에서 삭제됨", name)}`);
@@ -570,7 +571,9 @@ export const mi = (a, ic, label) => `<div class="mi" data-a="${a}">${icon(ic)}<s
 function dropCard(c) {
   const row = c?.closest(".plrow, .rank") || c;
   if (!row) return;
-  const at = document.activeElement, to = (row.nextElementSibling || row.previousElementSibling)?.querySelector(".th");
+  // the nearest one that has a picture: a heading (a day in the history) can stand in between
+  const near = (step) => { for (let e = row[step]; e; e = e[step]) { const th = e.querySelector(".th"); if (th) return th; } };
+  const at = document.activeElement, to = near("nextElementSibling") || near("previousElementSibling");
   const had = at === document.body || row.contains(at);
   row.remove();
   if (had && to && document.documentElement.classList.contains("tv")) to.focus({ preventScroll: true });

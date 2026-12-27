@@ -666,15 +666,18 @@ export async function playlist(page, m, alive, restoring) {
     $(".pl-hero .s", page).textContent = heroLine();
     fillProgress(page);
   };
-  // a video taken out of it: the rows after it move up, with their numbers and places in the list
-  const unlisted = (e) => {
-    if (!alive() || e.detail.list !== $(".plpage", page)?.dataset.pl) return;
-    const i = p.videos.findIndex((v) => v.id === e.detail.id), at = document.activeElement;
-    if (i < 0) return;
+  // a video taken out of it, or put back in the save dialog: the rows move, with their numbers and places in the list
+  const listed = (e) => {
+    const { list, v: x, on } = e.detail;
+    if (!alive() || list !== $(".plpage", page)?.dataset.pl) return;
+    const i = p.videos.findIndex((v) => v.id === x.id), at = document.activeElement;
+    if (on ? i >= 0 : i < 0) return;
     const had = at === document.body || rows.contains(at), y = scrollY;
-    p.videos = p.videos.filter((v) => v.id !== e.detail.id);
-    if (p.count) p.count--;
-    if (!p.videos.length) return navigate(location.pathname + location.search, { replace: true });   // empty: the page says so
+    // put back where the server puts it: first in Watch later and the liked ones, last in a playlist
+    p.videos = !on ? p.videos.filter((v) => v.id !== x.id) : list === "wl" || list === "likes" ? [x, ...p.videos] : [...p.videos, x];
+    if (on && p.share) p.by[x.id] = p.share.me;
+    if (p.count) p.count += on ? 1 : -1;
+    if (!p.videos.length || !$(".pl-cover", page)) return navigate(location.pathname + location.search, { replace: true });   // empty (the page says so), or no longer
     rows.innerHTML = p.videos.map(row).join("");
     $(".pl-hero .s", page).textContent = heroLine();
     const f = p.videos[0], img = thumb(f.id);
@@ -683,10 +686,13 @@ export async function playlist(page, m, alive, restoring) {
     $(".pl-hero", page).style.setProperty("--cover", `url('${img}')`);
     fillProgress(page);
     scrollTo(0, y);
-    if (had && document.documentElement.classList.contains("tv")) $$(".plrow .th", rows)[Math.min(i, p.videos.length - 1)].focus({ preventScroll: true });
+    if (!on && had && document.documentElement.classList.contains("tv")) {
+      const all = $$(".plrow", rows), th = (r) => r.querySelector(".th");   // a hidden video's row has no picture
+      (all.slice(i).map(th).find(Boolean) || all.slice(0, i).reverse().map(th).find(Boolean))?.focus({ preventScroll: true });
+    }
   };
-  addEventListener("unlisted", unlisted);
-  pageCleanup.push(() => removeEventListener("unlisted", unlisted));
+  addEventListener("listed", listed);
+  pageCleanup.push(() => removeEventListener("listed", listed));
   if (p.ready && p.videos.length) {
     p.ready.then(() => {
       if (!alive()) return;

@@ -177,7 +177,8 @@ async function setList(list, v, on, quiet) {
       state.lib.dislikes = state.lib.dislikes.filter((x) => x !== v.id);
       if (on) state.lib.dislikes.push(v.id);
     } else if (r && r.playlist) state.lib.playlists[list] = r.playlist;
-    if (!on) dispatchEvent(new CustomEvent("unlisted", { detail: { list, id: v.id } }));
+    dropCache("/yt/pl?");
+    dispatchEvent(new CustomEvent("listed", { detail: { list, v, on } }));
     if (!quiet) {
       const name = list === "wl" ? $t("나중에 볼 동영상") : list === "likes" ? $t("좋아요 표시한 동영상") : (_a = state.lib.playlists[list]) == null ? void 0 : _a.title;
       if (list !== "dislikes") toast(on ? `${$t("{0}에 저장됨", name)}` : `${$t("{0}에서 삭제됨", name)}`);
@@ -589,10 +590,15 @@ function closePopup(restoreFocus = false) {
 }
 const mi = (a, ic, label) => `<div class="mi" data-a="${a}">${icon(ic)}<span>${label}</span></div>`;
 function dropCard(c) {
-  var _a;
   const row = (c == null ? void 0 : c.closest(".plrow, .rank")) || c;
   if (!row) return;
-  const at = document.activeElement, to = (_a = row.nextElementSibling || row.previousElementSibling) == null ? void 0 : _a.querySelector(".th");
+  const near = (step) => {
+    for (let e = row[step]; e; e = e[step]) {
+      const th = e.querySelector(".th");
+      if (th) return th;
+    }
+  };
+  const at = document.activeElement, to = near("nextElementSibling") || near("previousElementSibling");
   const had = at === document.body || row.contains(at);
   row.remove();
   if (had && to && document.documentElement.classList.contains("tv")) to.focus({ preventScroll: true });
