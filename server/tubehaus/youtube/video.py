@@ -282,6 +282,14 @@ def gv_cut_off(url, rng):
     return vid
 
 
+def _sabr_rotate(why, started):
+    try:
+        return bool(warp_rotate(why, started))
+    except Exception as ex:
+        log("warp", "rotate FAIL (%s): %s" % (why, repr(ex)[:120]), started, every=0)
+        return False
+
+
 def eng_sabr(vid, hl="", gl="", retry=False):
     """the watch page's player answer with its formats at /companion/sabr, or None"""
     if SABR == "0":
@@ -297,17 +305,22 @@ def eng_sabr(vid, hl="", gl="", retry=False):
             log("engine", "video %s SABR not ready yet" % vid, every=60)
             return None
     t0 = time.time()
+    q = {"v": vid, "hl": hl or "en", "gl": yt_region(gl)}
+    if retry:
+        q["fresh"] = "1"
     try:
-        with sabr_get("/prepare?" + urllib.parse.urlencode({"v": vid, "hl": hl or "en", "gl": yt_region(gl)}), timeout=40) as r:
+        with sabr_get("/prepare?" + urllib.parse.urlencode(q), timeout=40) as r:
             d = json.loads(r.read())
     except Exception as ex:
         log("engine", "video %s SABR FAIL %s" % (vid, repr(ex)[:120]), t0, every=0)
         # Google's "sorry" check in place of the watch page: the address is flagged
-        if isinstance(ex, urllib.error.HTTPError) and ex.code == 502 and not retry and warp_sorry() and warp_rotate("watch page sorry", t0):
+        if isinstance(ex, urllib.error.HTTPError) and ex.code == 502 and not retry and warp_sorry() and _sabr_rotate("watch page sorry", t0):
             return eng_sabr(vid, hl, gl, retry=True)
         return None
     ps = d.get("playabilityStatus") or {}
     if ps.get("status") != "OK" or not (d.get("streamingData") or {}).get("adaptiveFormats"):
         log("engine", "video %s SABR %s: %s" % (vid, ps.get("status") or "no formats", (ps.get("reason") or "")[:80]), t0, every=0)
+        if not retry and yt_blocked(d) and _sabr_rotate("SABR LOGIN_REQUIRED", t0):
+            return eng_sabr(vid, hl, gl, retry=True)
         return None
     return d

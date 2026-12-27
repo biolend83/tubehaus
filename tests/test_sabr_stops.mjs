@@ -116,5 +116,40 @@ mode = "quiet";
   await pause(50);
   assert.equal(running(), 0);
 }
+// 4. prepare() keeps a failed session for FAILED_SESSION_MS, unless asked for a fresh one after a new WARP address (#727)
+{
+  const prepCode = cut("const prepFailed = new Map();", "\nasync function answer(");
+  let calls = 0;
+  const fakeFetch = async () => {
+    calls++;
+    const payload = calls === 1
+      ? { playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you're not a bot" } }
+      : {
+          playabilityStatus: { status: "OK" },
+          streamingData: { serverAbrStreamingUrl: "https://x.googlevideo.com/videoplayback", adaptiveFormats: [{ itag: 140 }] },
+          playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: "cfg" } } },
+        };
+    return { status: 200, text: async () => `var ytInitialPlayerResponse = ${JSON.stringify(payload)};var x=1;` };
+  };
+  const buildPrep = new Function("sessions", "preparing", "fkey", "playerApi", "solveN", "forbidden", "fetch", "UA", "log", "SESSION_MS",
+    prepCode + "\nreturn { prepare };");
+  const prepSessions = new Map();
+  const { prepare } = buildPrep(prepSessions, new Map(), (f) => String(f.itag), async () => null, async (u) => u, new Map(), fakeFetch, "UA", () => {}, 4 * 3600e3);
+  const s1 = await prepare("dQw4w9WgXcQ", "en", "US", true, false);
+  assert.equal(s1.failed, true);
+  assert.equal(calls, 1);
+  // normal repeat keeps the cached failed session
+  const s2 = await prepare("dQw4w9WgXcQ", "en", "US", true, false);
+  assert.equal(s2.failed, true);
+  assert.equal(calls, 1);
+  // fresh=true bypasses the cached failed session and replaces it with the playable one
+  const s3 = await prepare("dQw4w9WgXcQ", "en", "US", true, true);
+  assert.ok(!s3.failed);
+  assert.equal(calls, 2);
+  // once playable, fresh=true still reuses the good cached session
+  const s4 = await prepare("dQw4w9WgXcQ", "en", "US", true, true);
+  assert.equal(s4, s3);
+  assert.equal(calls, 2);
+}
 console.log("SABR fetches stop: ok");
 process.exit(0);

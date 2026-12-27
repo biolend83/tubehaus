@@ -290,9 +290,9 @@ async function playerApi(vid, hl, gl) {
 const prepFailed = new Map();
 // a refused answer ("Sign in to confirm you're not a bot") is kept for 2 minutes, not the 4 hours of a good one
 const FAILED_SESSION_MS = 120e3;
-async function prepare(vid, hl = "en", gl = "US", lookup = false) {
+async function prepare(vid, hl = "en", gl = "US", lookup = false, fresh = false) {
   const s = sessions.get(vid);
-  if (s && Date.now() - s.at < (s.failed ? FAILED_SESSION_MS : SESSION_MS)) return s;
+  if (s && !(fresh && s.failed) && Date.now() - s.at < (s.failed ? FAILED_SESSION_MS : SESSION_MS)) return s;
   if (preparing.has(vid)) return preparing.get(vid);
   // not for the server's own lookup: it asks once per video, and again at once after a new WARP address
   const bad = prepFailed.get(vid);
@@ -1037,7 +1037,7 @@ Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => { log("listening
     if (url.pathname === "/prepare") {
       const vid = url.searchParams.get("v") || "";
       if (!/^[\w-]{11}$/.test(vid)) return new Response("bad id", { status: 400 });
-      const s = await prepare(vid, url.searchParams.get("hl") || "en", url.searchParams.get("gl") || "US", true);
+      const s = await prepare(vid, url.searchParams.get("hl") || "en", url.searchParams.get("gl") || "US", true, url.searchParams.get("fresh") === "1");
       if (s.failed) return Response.json({ playabilityStatus: s.d.playabilityStatus || { status: "ERROR" } });
       return Response.json(await answer(vid, s));
     }
