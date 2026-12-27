@@ -320,7 +320,7 @@ window.__thSabr = {
         clientInfo: { clientName: 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
         poToken: await m.m.mintAsWebsafeString(vid),
         callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(vid) },
-        // at the live edge the library asks again at once: at most one request a second
+        // straight on after an answer with a new piece, as YouTube's own player (it holds the next one back until it is made); else at most one request a second
         fetchFunction: async (u, o = {}) => {
           const gap = 1000 - (Date.now() - last);
           if (gap > 0) await new Promise((ok) => setTimeout(ok, gap));
@@ -344,6 +344,7 @@ window.__thSabr = {
       sb.finalizeSegment = (id) => {
         const p = sb.pendingSegments.get(id);
         cur = p ? { ...p.mediaHeader, num: p.segmentNumber, start: p.startTimeMs } : null;
+        if (p?.segmentNumber > 0) last = 0;   // a new piece: no pause before the next request (fetchFunction)
         try { return fin(id); } finally { cur = null; }
       };
       for (const kind of ["video", "audio"]) {
