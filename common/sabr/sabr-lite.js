@@ -227765,7 +227765,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
               return { serverAbrStreamingUrl: f3.sabrUrl, videoPlaybackUstreamerConfig: f3.ustreamer };
             }
           },
-          // at the live edge the library asks again at once: at most one request a second
+          // straight on after an answer with a new piece, as YouTube's own player (it holds the next one back until it is made); else at most one request a second
           fetchFunction: async (u2, o2 = {}) => {
             const gap = 1e3 - (Date.now() - last);
             if (gap > 0) await new Promise((ok) => setTimeout(ok, gap));
@@ -227799,6 +227799,7 @@ expected=${expectedLengthBytes}, received=${loadedLengthBytes}`);
         sb.finalizeSegment = (id) => {
           const p2 = sb.pendingSegments.get(id);
           cur = p2 ? { ...p2.mediaHeader, num: p2.segmentNumber, start: p2.startTimeMs } : null;
+          if (p2?.segmentNumber > 0) last = 0;
           try {
             return fin(id);
           } finally {
