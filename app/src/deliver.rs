@@ -1,5 +1,5 @@
 //! YouTube's SABR streams as plain files with byte ranges, for the page (`serve`) and for the engine until now, which asks
-//! at a port of its own as it asks server/sabr/sabr.mjs elsewhere: /prepare, /track, /caption.
+//! at a port of its own as it asks server/sabr/sabr.mjs elsewhere: /prepare, /track, /live, /caption.
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::TcpListener;
@@ -15,6 +15,7 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 
+use crate::live::{Show, is_live};
 use crate::place::Place;
 use crate::sabr::{FormatId, Setup};
 use crate::serve::{Answer, Body, full};
@@ -41,11 +42,13 @@ pub enum Side { Play, Save }
 struct Known {
     at: Instant,
     video: Video,
+    /// (none of a live stream's: it isn't a file)
     formats: Vec<Format>,
+    live: bool,
 }
 
 impl Known {
-    fn stale(&self) -> bool { self.at.elapsed() > if self.formats.is_empty() { BAD } else { GOOD } }
+    fn stale(&self) -> bool { self.at.elapsed() > if self.formats.is_empty() && !self.live { BAD } else { GOOD } }
 }
 
 /// One look-up at a time for each video; whoever else wants it waits for the same one.
@@ -62,6 +65,8 @@ pub struct Deliver {
     videos: Mutex<HashMap<String, (Instant, Arc<Look>)>>,
     /// the files being read: by video, format and reader
     tracks: Mutex<HashMap<(String, FormatId, Side), (Instant, Arc<Track>)>>,
+    /// live streams watched
+    shows: Mutex<HashMap<String, (Instant, Arc<Show>)>>,
 }
 
 /// What the files ask of the look-up. (Weak: they are held by it.)
@@ -74,7 +79,7 @@ impl Source for Page {
             let me = me.upgrade().ok_or("closing")?;
             let k = me.look(&video, None, why, &not).await?;
             let v = &k.video;
-            if k.formats.is_empty() { return Err("not playable".into()); }
+            if k.formats.is_empty() && !k.live { return Err("not playable".into()); }
             Ok(Start {
                 setup: Setup {
                     url: v.url.clone(),
@@ -214,6 +219,7 @@ impl Deliver {
             http,
             videos: Mutex::default(),
             tracks: Mutex::default(),
+            shows: Mutex::default(),
         })
     }
 
@@ -239,12 +245,12 @@ impl Deliver {
         let mut known = look.known.lock().await;
         let again = known.is_some();
         if let Some(k) = known.as_ref() {
-            let good = why == Why::First || (!k.formats.is_empty() && k.video.url != not);
+            let good = why == Why::First || ((k.live || !k.formats.is_empty()) && k.video.url != not);
             if good && !k.stale() { return Ok(k.clone()); }
         }
         let video = self.tokens.video(id, &hl, &gl, again, why == Why::TurnedDown).await?;
         let formats = if video.url.is_empty() { Vec::new() } else { formats(&video.answer) };
-        let k = Arc::new(Known { at: Instant::now(), video, formats });
+        let k = Arc::new(Known { at: Instant::now(), live: is_live(&video.url), video, formats });
         *known = Some(k.clone());
         Ok(k)
     }
@@ -262,6 +268,7 @@ impl Deliver {
 
     /// Gives back what nobody reads any more.
     fn sweep(&self) {
+        self.shows.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, (at, _)| at.elapsed() < IDLE);
         let mut all = self.tracks.lock().unwrap_or_else(PoisonError::into_inner);
         let mut by_age: Vec<_> = all.iter().map(|(k, (at, t))| (*at, k.clone(), t.size_held())).collect();
         by_age.sort_by_key(|x| x.0);
@@ -340,6 +347,28 @@ impl Deliver {
         a
     }
 
+    /// A live stream as HLS.
+    async fn live(self: &Arc<Self>, part: &str, q: &HashMap<String, String>) -> Answer {
+        let id = q.get("v").map_or("", String::as_str);
+        if !is_id(id) { return text(StatusCode::BAD_REQUEST, "bad id"); }
+        let had = self.shows.lock().unwrap_or_else(PoisonError::into_inner).get_mut(id).map(|(at, s)| { *at = Instant::now(); s.clone() });
+        let show = if let Some(s) = had { s } else {
+            let k = match self.look(id, None, Why::First, "").await {
+                Ok(k) if k.live => k,
+                Ok(_) => return text(StatusCode::NOT_FOUND, "not a live stream"),
+                Err(e) => return text(StatusCode::BAD_GATEWAY, e),
+            };
+            let Some(new) = Show::new(id, &k.video.answer, self.http.clone(), Arc::new(Page(Arc::downgrade(self)))) else { return text(StatusCode::NOT_FOUND, "no mp4 formats") };
+            // (two may have come here at once: the first one's stays)
+            self.shows.lock().unwrap_or_else(PoisonError::into_inner).entry(id.to_owned()).or_insert_with(|| (Instant::now(), new)).1.clone()
+        };
+        let (status, kind, b) = show.answer(part, q).await;
+        let mut a = text(StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY), b);
+        a.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(kind));
+        a.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static(if part == "seg.mp4" && status == 200 { "private, max-age=3600" } else { "no-cache" }));
+        a
+    }
+
     /// A caption file whose address wants a token. An empty answer: the token was turned down, so another one.
     async fn caption(&self, q: &HashMap<String, String>) -> Answer {
         let id = q.get("v").map_or("", String::as_str);
@@ -375,7 +404,10 @@ impl Deliver {
             "/prepare" => self.prepare(&params(query)).await,
             "/track" => self.track(query, r.headers().get(RANGE).and_then(|v| v.to_str().ok()), Side::Save).await,
             "/caption" => self.caption(&params(query)).await,
-            _ => text(StatusCode::NOT_FOUND, ""),
+            p => match p.strip_prefix("/live/") {
+                Some(part) => self.live(part, &params(query)).await,
+                None => text(StatusCode::NOT_FOUND, ""),
+            },
         }
     }
 

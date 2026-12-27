@@ -154,7 +154,8 @@ impl FormatId {
     }
     fn write(&self, w: &mut W) {
         w.int(1, self.itag as i64);
-        w.int(2, self.lmt as i64);
+        // (a live stream's formats have no version)
+        if self.lmt > 0 { w.int(2, self.lmt as i64); }
         if !self.xtags.is_empty() { w.str(3, &self.xtags); }
     }
 }
@@ -289,6 +290,8 @@ pub struct Session {
     pub policy: Policy,
     /// measured from the answers, bits a second (the web player starts at 655360)
     pub bandwidth: i64,
+    /// how long a piece is taken to be when its header doesn't say, as a live stream's don't
+    pub usual_ms: i64,
     started: std::time::Instant,
     last_seek: std::time::Instant,
     /// headers waiting for their MEDIA_END, by header id
@@ -304,7 +307,7 @@ impl Session {
         let now = std::time::Instant::now();
         Session {
             setup, rn: 1, cookie: None, contexts: BTreeMap::new(), buffered: BTreeMap::new(), inits: HashMap::new(),
-            audio: Vec::new(), video: Vec::new(), policy: Policy::default(), bandwidth: 655_360,
+            audio: Vec::new(), video: Vec::new(), policy: Policy::default(), bandwidth: 655_360, usual_ms: 0,
             started: now, last_seek: now, open: HashMap::new(), partial: None, media: 0, policy_seen: false,
         }
     }
@@ -410,7 +413,7 @@ impl Session {
         match kind {
             part::FORMAT_INITIALIZATION_METADATA => {
                 let f = fields(p);
-                let range = |n| get(&f, n).map(|v| { let r = fields(v.bytes()); (get(&r, 3).map_or(0, |x| x.int()), get(&r, 4).map_or(0, |x| x.int())) }).unwrap_or((0, 0));
+                let range = |n| get(&f, n).map(|v| { let r = fields(v.bytes()); (get(&r, 1).map_or(0, |x| x.int()), get(&r, 2).map_or(0, |x| x.int())) }).unwrap_or((0, 0));
                 let init = FormatInit {
                     id: get(&f, 2).map(|v| FormatId::parse(v.bytes())).unwrap_or_default(),
                     end_ms: get(&f, 3).map_or(0, |v| v.int()),
@@ -439,6 +442,7 @@ impl Session {
                     compression: get(&f, 7).map_or(0, |v| v.int()),
                     got: 0,
                 };
+                if piece.duration_ms == 0 && !piece.init { piece.duration_ms = self.usual_ms; }
                 // the rest of a cut-off piece: what came before is the caller's already
                 let offset = get(&f, 17).map_or(0, |v| v.int().max(0) as u64);
                 if offset > 0 {

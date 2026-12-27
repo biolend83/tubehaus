@@ -278,6 +278,18 @@ impl Track {
 /// The same format: its version isn't always said.
 fn is(a: &FormatId, b: &FormatId) -> bool { a.itag == b.itag && a.xtags == b.xtags && (a.lmt == b.lmt || a.lmt == 0) }
 
+/// One question of a conversation.
+pub async fn post(http: &reqwest::Client, url: String, body: Vec<u8>, user_agent: &str) -> Result<reqwest::Response, String> {
+    let r = http.post(url)
+        .header("User-Agent", user_agent)
+        .header("Content-Type", "application/x-protobuf")
+        .header("Accept-Encoding", "identity")
+        .header("Origin", "https://www.youtube.com")
+        .header("Referer", "https://www.youtube.com/")
+        .body(body);
+    timeout(2 * SILENT, r.send()).await.map_err(|_| "no answer")?.map_err(|e| e.without_url().to_string())
+}
+
 /// How an answer ended.
 enum Next { Go, Done, Again(Why) }
 
@@ -405,15 +417,7 @@ impl<'a> Talk<'a> {
         };
         let (url, body) = (session.url(), session.request(&state));
         let begun = Instant::now();
-        let post = t.http.post(url)
-            .header("User-Agent", &self.user_agent)
-            .header("Content-Type", "application/x-protobuf")
-            .header("Accept-Encoding", "identity")
-            .header("Origin", "https://www.youtube.com")
-            .header("Referer", "https://www.youtube.com/")
-            .body(body);
-        let lost = |e: reqwest::Error| e.without_url().to_string();
-        let r = timeout(2 * SILENT, post.send()).await.map_err(|_| "no answer")?.map_err(lost)?;
+        let r = post(&t.http, url, body, &self.user_agent).await?;
         match r.status().as_u16() {
             200..=299 => {}
             403 => return Ok(Next::Again(Why::TurnedDown)),
@@ -425,7 +429,7 @@ impl<'a> Talk<'a> {
         let mut stream = r.bytes_stream();
         loop {
             let Some(b) = timeout(SILENT, stream.next()).await.map_err(|_| "the answer stopped")? else { break };
-            parts.push(&b.map_err(lost)?);
+            parts.push(&b.map_err(|e| e.without_url().to_string())?);
             while let Some((kind, p)) = parts.next() {
                 let Some(e) = self.session.as_mut().and_then(|s| s.part(kind, &p)) else { continue };
                 match self.hear(e).await? {
