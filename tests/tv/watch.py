@@ -146,6 +146,8 @@ async def bar(r):
     ok("plays, with nothing over the video", await r.time() > 0 and not await r.bar())
     await r.key("Enter")
     ok("OK pauses and shows the bar", await r.player("player.video.paused") and await r.bar() and await r.focus() == "play", await r.focus())
+    label = "(() => { const b = document.querySelector('.tvb [data-b=play]'); return b.title + '/' + b.getAttribute('aria-label'); })()"
+    ok("the button says what it does: Play", await r.page.evaluate(label) == "Play/Play", await r.page.evaluate(label))
     await r.shot("bar")
     await r.key("ArrowUp")
     ok("up: the timeline", "ytp-prog" in await r.focus(), await r.focus())
@@ -162,6 +164,7 @@ async def bar(r):
     ok("Back hides the bar, still on the video", not await r.bar() and "/watch" in r.page.url and await r.focus() == "video")
     await r.key("Enter")
     ok("OK plays on", not await r.player("player.video.paused"))
+    ok("the button says Pause", await r.page.evaluate(label) == "Pause/Pause", await r.page.evaluate(label))
     await r.wait(3000)
     ok("the bar is there after 3 s", await r.bar())
     await r.wait(4500)
@@ -176,6 +179,11 @@ async def bar(r):
     ok("opens their menu", await r.player("player.menuOpen"))
     await r.key("Escape")
     ok("Back closes the menu, its button has the focus", not await r.player("player.menuOpen") and await r.focus() == "cc", await r.focus())
+    lit = lambda: r.count(".tvb [data-b=cc].on")
+    await r.key("Enter"); await r.page.locator(".ytp-menu [data-a=cc]").nth(1).click(); await r.wait(200)
+    ok("captions chosen: their button is lit", await lit() == 1 and not await r.player("player.menuOpen"))
+    await r.key("Enter"); await r.page.locator(".ytp-menu [data-a=cc]").nth(0).click(); await r.wait(200)
+    ok("captions off: it is not", await lit() == 0)
     await r.until("more"); await r.key("Enter")
     ok("autoplay and mute are in the menu", await r.count(".ytp-menu [data-a=autoplay]") == 1 and await r.count(".ytp-menu [data-a=mute]") == 1)
     await r.key("Escape")
@@ -195,11 +203,25 @@ async def details(r):
     for _ in range(14): await r.page.keyboard.down("ArrowUp"); await r.wait(50)
     await r.page.keyboard.up("ArrowUp")
     ok("holding up stops at the tabs", await r.count("#tvd") == 1 and await r.focus() == "info", await r.focus())
+    full = "(async () => { const { watchState: W } = await import('/y/watch.js'); W.info = { ...W.info, descriptionHtml: 'The whole text' }; dispatchEvent(new Event('watchinfo')); })()"
+    text = "document.querySelector('.tvd-p[data-p=info]').textContent.includes('The whole text')"
+    await r.key("ArrowDown"); await r.page.evaluate(full)
+    ok("the full answer leaves the text alone while the focus is in it", not await r.page.evaluate(text))
+    await r.page.evaluate("document.querySelector('.tvd-p[data-p=info]').scrollTop = 0")
+    await r.until("info", "ArrowUp")
+    ok("and is there once it has left", await r.page.evaluate(text))
     await r.key("ArrowRight"); await r.wait(900)
     ok("comments", await r.count("#tvd .cm") == 20, await r.count("#tvd .cm"))
     await r.key("ArrowDown", "Enter"); await r.wait(500)
     ok("OK opens the replies", await r.count("#tvd .replies .cm") == 3)
     await r.shot("comments")
+    who = "document.activeElement.querySelector('.cm-a a')?.textContent"
+    seen = []
+    for _ in range(4): await r.key("ArrowDown"); seen.append(await r.page.evaluate(who))
+    ok("down goes through the replies, then to the next comment", seen == ["Reply 0", "Reply 1", "Reply 2", "Guest 1"], seen)
+    seen = []
+    for _ in range(4): await r.key("ArrowUp"); seen.append(await r.page.evaluate(who))
+    ok("and up the same way", seen == ["Reply 2", "Reply 1", "Reply 0", "Guest 0"], seen)
     await r.key("Enter", "ArrowDown")
     h = await r.page.evaluate("document.activeElement.offsetHeight")
     await r.key("Enter")
@@ -231,11 +253,29 @@ async def details(r):
     ok("Back: the video before", "vid00000000" in r.page.url, r.page.url)
 
 
+async def change(r):
+    """another video comes while the mark is being moved, and while the details are open"""
+    go = "(async (id) => { const { navigate } = await import('/y/core.js'); navigate('/watch?v=' + id); return document.querySelectorAll('#tvd').length; })('%s')"
+    await r.key("ArrowDown", "ArrowUp", *["ArrowRight"] * 8)
+    await r.page.evaluate("(async () => { const { player } = await import('/y/core.js'); player.load({ ...player.info, videoId: 'vid00000002' }, { start: 0 }); })()")
+    await r.wait(1500)
+    ok("a mark set in one video does not move the next", await r.time() < 10, await r.time())
+    await r.page.evaluate(go % "vid00000000"); await r.wait(3500)
+    await r.key("ArrowDown", "ArrowDown"); await r.wait(300)
+    ok("the details are open", await r.count("#tvd") == 1)
+    ok("and gone as soon as another video is on its way", await r.page.evaluate(go % "vid00000002") == 0)
+    await r.wait(3500)
+
+
 async def end(r):
     await r.player("player.showEnd({ id: 'vid00000001', title: 'Next' }, 9, () => { window.went = 1; }, () => { window.left = 1; })")
     ok("the next video: Play now has the focus", "go" in await r.focus(), await r.focus())
     await r.shot("end")
     await r.key("ArrowLeft", "Enter")
+    await r.player("player.showErr('Oops', 'Again', () => {})")
+    look = "(() => { const b = document.querySelector('.ytp-err button'); b.blur(); const a = getComputedStyle(b).boxShadow; b.focus(); return a !== getComputedStyle(b).boxShadow; })()"
+    ok("the focus shows on the button of an error", await r.page.evaluate(look))
+    await r.player("player.hideErr()")
     ok("left and OK cancel it", await r.page.evaluate("window.left === 1 && !window.went"))
 
 
@@ -249,7 +289,7 @@ async def main():
         for name, ua in (("TV", TV), ("LG", LG)):
             print("==", name)
             r = await open_page(b, origin, ua, "/watch?v=vid00000000")
-            await bar(r); await details(r); await end(r)
+            await bar(r); await details(r); await change(r); await end(r)
         print("== not a TV")
         for name, ua, size in (("computer", None, (1440, 900)), ("phone", PHONE, (412, 915))):
             r = await open_page(b, origin, ua, "/watch?v=vid00000000", size)

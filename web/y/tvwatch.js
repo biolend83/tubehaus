@@ -4,7 +4,7 @@
 import { $t, LOCALE } from "./i18n.js";
 import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, pickThumb, safeHtml, linkify, parseT } from "./util.js";
 import { LG_TV } from "./player.js";
-import { player, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
+import { player, pageCleanup, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
 import { watchState as W, vote, fillOwner, renderComments, relatedCards } from "./watch.js";
 
 const STAY = 5000;             // how long the bar stays after the last key
@@ -67,7 +67,9 @@ function paint() {
   const set = (el, html) => { if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; } };
   const show = (id, on) => by(id).classList.toggle("off", !on);
   const held = document.activeElement;
-  set(by("play"), icon(player.ended ? "replay" : v.paused ? "play" : "pause"));
+  const [ic, does] = player.ended ? ["replay", $t("다시 보기")] : v.paused ? ["play", $t("재생")] : ["pause", $t("일시정지")];
+  set(by("play"), icon(ic));
+  if (by("play").title !== does) { by("play").title = does; by("play").setAttribute("aria-label", does); }
   show("prev", player.hasPrev);
   show("next", player.next);
   show("cc", i && player.captionList().length);
@@ -99,11 +101,12 @@ export function hideBar() {
 
 // ---------------------------------------------------------------- seeking on the timeline
 // each press moves the mark (faster while held); the video jumps there once it rests, not at every step
-let scrubTimer = 0, steps = 0;
+let scrubTimer = 0, steps = 0, scrubId = null;     // scrubId: the video the mark belongs to
 function scrubBy(dir, repeat) {
   const [lo, hi] = player.range();
   if (!(hi > lo)) return;
   steps = repeat ? steps + 1 : 0;
+  if (scrubId !== player.info.videoId) { scrubId = player.info.videoId; player.scrubT = null; }
   const by_ = steps > 20 ? 60 : steps > 6 ? 30 : 10;
   const t = Math.max(lo, Math.min(hi - 1, (player.scrubT ?? player.video.currentTime) + dir * by_));
   player.scrubbing = true;
@@ -127,7 +130,7 @@ export function scrubEnd(jump) {
   root().classList.remove("scrubbing");
   player.q(".ytp-scrubimg").style.display = "none";     // the large preview: shown by its own style, over the video
   player.q(".ytp-tip").classList.remove("show");
-  if (jump && t != null) player.seek(t);
+  if (jump && t != null && scrubId === player.info?.videoId) player.seek(t);     // not into the video that came meanwhile
   return true;
 }
 
@@ -180,6 +183,7 @@ export function openDetails() {
   document.body.append(el);
   D = { el, tab: "info", id: W.id, side: null, dis: "", at: -1 };
   document.body.classList.add("tvdet");
+  pageCleanup.push(() => closeDetails(true));  // gone as the next page starts to load: W is the next video's from then on
   player.closeMenu();
   player.showCtl(true);                       // keeps the thin line under the picture moving
   paintLeft();
@@ -241,6 +245,13 @@ function showTab(k) {
     fill(p, k);
   }
   $$(".tvd-p", D.el).forEach((x) => { x.hidden = x !== p; });
+  freshen(p);
+}
+/** the full answer came while the focus was in there, or another tab was open: drawn again once it can be */
+function freshen(p) {
+  if (!p?.dataset.stale || p.hidden || p.contains(document.activeElement)) return;
+  delete p.dataset.stale;
+  fill(p, p.dataset.p);
 }
 function fill(p, k) {
   const i = W.info;
@@ -276,7 +287,7 @@ addEventListener("watchinfo", () => {
   paintTabs();
   for (const k of ["info", "related"]) {
     const p = $(`.tvd-p[data-p="${k}"]`, D.el);
-    if (p && !p.contains(document.activeElement)) fill(p, k);
+    if (p) { p.dataset.stale = "1"; freshen(p); }
   }
 });
 
@@ -310,12 +321,15 @@ function textKey(txt, cur, dir, box, p, page) {
   p.scrollBy({ top: (up ? -1 : 1) * Math.min(page, more + 24) });
   return true;
 }
+const openReplies = (el) => (el.matches(".cm") ? [...el.querySelector(".cm-b").children].find((x) => x.matches(".replies:not([hidden])")) : null);
 function go(el) {
   if (!el) return;
   if (!el.matches("a, button")) el.tabIndex = -1;
   el.focus({ preventScroll: true });
-  if (el.closest(".tvd-p")) (el.closest(".card") || el).scrollIntoView({ block: "nearest" });
+  // a comment with its replies open can be taller than the panel: who wrote it is what has to be in sight
+  if (el.closest(".tvd-p")) (el.closest(".card") || (openReplies(el) && el.querySelector(".cm-a")) || el).scrollIntoView({ block: "nearest" });
   if (el.closest(".tvd-tabs")) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (D) freshen(pane());
 }
 let tabTimer = 0;
 function detailsKey(dir, ok, repeat) {
@@ -374,10 +388,11 @@ function detailsKey(dir, ok, repeat) {
   }
   // a text longer than the panel is read by scrolling, before the focus moves on
   const r = at.getBoundingClientRect(), box = p.getBoundingClientRect(), page = box.height * 0.6;
+  const bottom = openReplies(at)?.getBoundingClientRect().top ?? r.bottom;       // its replies are items of their own
   if (txt && textKey(txt, cur, dir, box, p, page)) return;
-  if (dir === "down" && r.bottom > box.bottom + 4) return p.scrollBy({ top: Math.min(page, r.bottom - box.bottom + 24) });
+  if (dir === "down" && bottom > box.bottom + 4) return p.scrollBy({ top: Math.min(page, bottom - box.bottom + 24) });
   if (dir === "up" && r.top < box.top - 4) return p.scrollBy({ top: -Math.min(page, box.top - r.top + 24) });
-  const n = step(I, at, dir);
+  const n = D.tab === "comments" ? I[I.indexOf(at) + (dir === "down" ? 1 : -1)] : step(I, at, dir);     // comments one after the other, replies inside theirs
   if (n?.matches(".txt")) D.at = dir === "down" ? -1 : 1e9;
   if (dir === "down") { if (n) go(n); else p.scrollTo({ top: p.scrollHeight }); return; }   // the end: the next page loads there
   if (n) go(n); else { p.scrollTo({ top: 0 }); go(tabBtn()); }
@@ -462,9 +477,9 @@ export function initTvWatch() {
     root().classList.remove("ctl");
     if (inTvBar()) root().focus({ preventScroll: true });
   };
-  for (const f of ["setIcons", "setVote"]) {
+  for (const f of ["setIcons", "setVote", "setCaption"]) {
     const own = player[f].bind(player);
-    player[f] = (...a) => { own(...a); paint(); };
+    player[f] = (...a) => { const r = own(...a); paint(); return r; };
   }
   // a menu closes by a choice, too: the button it came from has the focus again
   const close = player.closeMenu.bind(player);

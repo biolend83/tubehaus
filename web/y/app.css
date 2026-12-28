@@ -2299,7 +2299,7 @@ html.tv :is(.nx-b, .ytp-err) button:focus { outline: none; background: #fff; col
 html.tv .ytp-err p { font-size: calc(30 * var(--u)); line-height: calc(42 * var(--u)); }
 html.tv .ytp-err button { height: calc(76 * var(--u)); padding: 0 calc(38 * var(--u)); border-radius: calc(38 * var(--u)); font-size: calc(27 * var(--u)); background: #fff; color: #0f0f0f; }
 html.tv .ytp-err .ic { width: calc(72 * var(--u)); height: calc(72 * var(--u)); }
-html.tv .nx-b button:focus, html.tv .ytp-err button:focus { outline: none; }
+html.tv .ytp-err button:focus { box-shadow: 0 0 0 calc(5 * var(--u)) #0f0f0f, 0 0 0 calc(10 * var(--u)) #2dd4bf; }
 html.tv .ytp:not(.shorts) .tvb-tm { align-items: center; }
 html.tv .tvb-tm .ytp-chap { flex: 1; min-width: 0; margin: 0 calc(24 * var(--u)); padding: 0; background: none; border: 0; color: #cfd3d8; font: inherit; font-size: calc(24 * var(--u)); line-height: calc(32 * var(--u)); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: none; }
 html.tv .tvb-tm .ytp-chap .ic { display: none; }

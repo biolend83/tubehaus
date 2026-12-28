@@ -1,7 +1,7 @@
 import { $t, LOCALE } from "./i18n.js";
 import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, pickThumb, safeHtml, linkify, parseT } from "./util.js";
 import { LG_TV } from "./player.js";
-import { player, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
+import { player, pageCleanup, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
 import { watchState as W, vote, fillOwner, renderComments, relatedCards } from "./watch.js";
 const STAY = 5e3;
 const root = () => player.root;
@@ -69,7 +69,12 @@ function paint() {
   };
   const show = (id, on) => by(id).classList.toggle("off", !on);
   const held = document.activeElement;
-  set(by("play"), icon(player.ended ? "replay" : v.paused ? "play" : "pause"));
+  const [ic, does] = player.ended ? ["replay", $t("다시 보기")] : v.paused ? ["play", $t("재생")] : ["pause", $t("일시정지")];
+  set(by("play"), icon(ic));
+  if (by("play").title !== does) {
+    by("play").title = does;
+    by("play").setAttribute("aria-label", does);
+  }
   show("prev", player.hasPrev);
   show("next", player.next);
   show("cc", i && player.captionList().length);
@@ -101,12 +106,16 @@ function hideBar() {
   clearTimeout(player.hideT);
   root().classList.remove("ctl");
 }
-let scrubTimer = 0, steps = 0;
+let scrubTimer = 0, steps = 0, scrubId = null;
 function scrubBy(dir, repeat) {
   var _a;
   const [lo, hi] = player.range();
   if (!(hi > lo)) return;
   steps = repeat ? steps + 1 : 0;
+  if (scrubId !== player.info.videoId) {
+    scrubId = player.info.videoId;
+    player.scrubT = null;
+  }
   const by_ = steps > 20 ? 60 : steps > 6 ? 30 : 10;
   const t = Math.max(lo, Math.min(hi - 1, ((_a = player.scrubT) != null ? _a : player.video.currentTime) + dir * by_));
   player.scrubbing = true;
@@ -120,6 +129,7 @@ function scrubBy(dir, repeat) {
   scrubTimer = setTimeout(() => scrubEnd(true), 700);
 }
 function scrubEnd(jump) {
+  var _a;
   clearTimeout(scrubTimer);
   if (!player.scrubbing) return false;
   const t = player.scrubT;
@@ -129,7 +139,7 @@ function scrubEnd(jump) {
   root().classList.remove("scrubbing");
   player.q(".ytp-scrubimg").style.display = "none";
   player.q(".ytp-tip").classList.remove("show");
-  if (jump && t != null) player.seek(t);
+  if (jump && t != null && scrubId === ((_a = player.info) == null ? void 0 : _a.videoId)) player.seek(t);
   return true;
 }
 let D = null;
@@ -180,6 +190,7 @@ function openDetails() {
   document.body.append(el);
   D = { el, tab: "info", id: W.id, side: null, dis: "", at: -1 };
   document.body.classList.add("tvdet");
+  pageCleanup.push(() => closeDetails(true));
   player.closeMenu();
   player.showCtl(true);
   paintLeft();
@@ -257,6 +268,12 @@ function showTab(k) {
   $$(".tvd-p", D.el).forEach((x) => {
     x.hidden = x !== p;
   });
+  freshen(p);
+}
+function freshen(p) {
+  if (!(p == null ? void 0 : p.dataset.stale) || p.hidden || p.contains(document.activeElement)) return;
+  delete p.dataset.stale;
+  fill(p, p.dataset.p);
 }
 function fill(p, k) {
   const i = W.info;
@@ -299,7 +316,10 @@ addEventListener("watchinfo", () => {
   paintTabs();
   for (const k of ["info", "related"]) {
     const p = $(`.tvd-p[data-p="${k}"]`, D.el);
-    if (p && !p.contains(document.activeElement)) fill(p, k);
+    if (p) {
+      p.dataset.stale = "1";
+      freshen(p);
+    }
   }
 });
 const ITEMS = { comments: ".sortb, .cm", related: ".card .th", info: ".tg, .txt:not(.clamp), .txt-more" };
@@ -346,16 +366,18 @@ function textKey(txt, cur, dir, box, p, page) {
   p.scrollBy({ top: (up ? -1 : 1) * Math.min(page, more + 24) });
   return true;
 }
+const openReplies = (el) => el.matches(".cm") ? [...el.querySelector(".cm-b").children].find((x) => x.matches(".replies:not([hidden])")) : null;
 function go(el) {
   if (!el) return;
   if (!el.matches("a, button")) el.tabIndex = -1;
   el.focus({ preventScroll: true });
-  if (el.closest(".tvd-p")) (el.closest(".card") || el).scrollIntoView({ block: "nearest" });
+  if (el.closest(".tvd-p")) (el.closest(".card") || openReplies(el) && el.querySelector(".cm-a") || el).scrollIntoView({ block: "nearest" });
   if (el.closest(".tvd-tabs")) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (D) freshen(pane());
 }
 let tabTimer = 0;
 function detailsKey(dir, ok, repeat) {
-  var _a, _b;
+  var _a, _b, _c, _d;
   const cur = document.activeElement, L = $$(".tvd-l a[data-l], .tvd-l button", D.el).filter((b) => b.offsetParent), T = $$(".tvd-tabs button", D.el);
   const onVideo = cur === root();
   if (ok) {
@@ -422,10 +444,11 @@ function detailsKey(dir, ok, repeat) {
     return dir === "left" ? toLeft() : void 0;
   }
   const r = at.getBoundingClientRect(), box = p.getBoundingClientRect(), page = box.height * 0.6;
+  const bottom = (_d = (_c = openReplies(at)) == null ? void 0 : _c.getBoundingClientRect().top) != null ? _d : r.bottom;
   if (txt && textKey(txt, cur, dir, box, p, page)) return;
-  if (dir === "down" && r.bottom > box.bottom + 4) return p.scrollBy({ top: Math.min(page, r.bottom - box.bottom + 24) });
+  if (dir === "down" && bottom > box.bottom + 4) return p.scrollBy({ top: Math.min(page, bottom - box.bottom + 24) });
   if (dir === "up" && r.top < box.top - 4) return p.scrollBy({ top: -Math.min(page, box.top - r.top + 24) });
-  const n = step(I, at, dir);
+  const n = D.tab === "comments" ? I[I.indexOf(at) + (dir === "down" ? 1 : -1)] : step(I, at, dir);
   if (n == null ? void 0 : n.matches(".txt")) D.at = dir === "down" ? -1 : 1e9;
   if (dir === "down") {
     if (n) go(n);
@@ -540,11 +563,12 @@ function initTvWatch() {
     root().classList.remove("ctl");
     if (inTvBar()) root().focus({ preventScroll: true });
   };
-  for (const f of ["setIcons", "setVote"]) {
+  for (const f of ["setIcons", "setVote", "setCaption"]) {
     const own = player[f].bind(player);
     player[f] = (...a) => {
-      own(...a);
+      const r = own(...a);
       paint();
+      return r;
     };
   }
   const close = player.closeMenu.bind(player);
