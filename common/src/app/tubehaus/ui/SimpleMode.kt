@@ -67,7 +67,7 @@ fun SimpleApp(app: AppState) {
     var leaving by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Logo()
+            Logo(app = app)
             Spacer(Modifier.weight(1f))
             IconButton({ leaving = true }) { Icon(Sym.Close.outline, tr("Exit simple mode"), Modifier.size(26.dp)) }
         }
