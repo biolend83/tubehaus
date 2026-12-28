@@ -149,7 +149,7 @@ function send() {
   if (st && st.v === W.id && st.playing === !v.paused && Math.abs((v.currentTime || 0) - (st.t + (st.playing ? Math.max(0, now() - st.at) : 0))) < 1.5) return;
   api("/api/p/yt/party/update", { method: "POST", body: { code: P.code, me: P.me, v: W.id, t: v.currentTime || 0, playing: !v.paused }, quiet: true })
     .catch(err => {
-      if (err.status === 403 && P.state) {apply(P.state, true);toast("You'll need to sign in to participacte in the room")}
+      if (err.status === 403 && P.state) {apply(P.state, true);toast("You'll need to sign in to participate in the room")}
     });
 }
 
@@ -225,9 +225,9 @@ function say(t, playing) {
         P.out = null;
         P.touched = false;
         P.starting = "";
-        if (P.hostQueue) P.queue = P.hostQueue;
+        if (!P.queue && P.hostQueue) P.queue = P.hostQueue;
         hear(P.state, true);
-        toast("You'll need to sign in to participacte in the room");
+        toast("You'll need to sign in to participate in the room");
       } else {
         P.sig = "";
       }
