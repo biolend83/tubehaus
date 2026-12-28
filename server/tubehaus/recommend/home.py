@@ -185,7 +185,7 @@ def _home_fill_dates(items, hl, region, timeout=HOME_WAIT, deadline=None):
     if not futs:
         return
     rem = max(0.0, deadline - time.monotonic())
-    done, _ = wait(futs.values(), timeout=rem) if rem > 0 else (set(), set(futs.values()))
+    done, _ = wait(futs.values(), timeout=rem)
     for vid, fut in futs.items():
         if fut not in done or fut.exception():
             continue
