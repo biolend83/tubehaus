@@ -198,6 +198,9 @@ export async function setList(list, v, on, quiet) {
       state.lib.dislikes = state.lib.dislikes.filter((x) => x !== v.id);
       if (on) state.lib.dislikes.push(v.id);
     } else if (r && r.playlist) state.lib.playlists[list] = r.playlist;
+    dropCache("/yt/pl?");
+    // the list's own page draws it again (numbers, count, "Play all"); a failed change (the toast says why) leaves it as it is
+    dispatchEvent(new CustomEvent("listed", { detail: { list, v, on } }));
     if (!quiet) {
       const name = list === "wl" ? $t("나중에 볼 동영상") : list === "likes" ? $t("좋아요 표시한 동영상") : state.lib.playlists[list]?.title;
       if (list !== "dislikes") toast(on ? `${$t("{0}에 저장됨", name)}` : `${$t("{0}에서 삭제됨", name)}`);
@@ -564,6 +567,17 @@ export function closePopup(restoreFocus = false) {
 }
 export const mi = (a, ic, label) => `<div class="mi" data-a="${a}">${icon(ic)}<span>${label}</span></div>`;
 
+/** take a card away with the row it stands in (its number); with a remote the choice goes on to its neighbour */
+function dropCard(c) {
+  const row = c?.closest(".plrow, .rank") || c;
+  if (!row) return;
+  // the nearest one that has a picture: a heading (a day in the history) can stand in between
+  const near = (step) => { for (let e = row[step]; e; e = e[step]) { const th = e.querySelector(".th"); if (th) return th; } };
+  const at = document.activeElement, to = near("nextElementSibling") || near("previousElementSibling");
+  const had = at === document.body || row.contains(at);
+  row.remove();
+  if (had && to && document.documentElement.classList.contains("tv")) to.focus({ preventScroll: true });
+}
 export function videoMenu(anchor, v, ctx = {}) {
   const inHist = !!ctx.hist && !anchor.closest?.(".card")?.dataset.unwatched;
   let watched = isWatched(v.id, inHist);
@@ -595,24 +609,23 @@ export function videoMenu(anchor, v, ctx = {}) {
     if (a === "chan") navigate(`/channel/${v.authorId}`);
     if (a === "hide") {
       hideVideos([v.id]);
-      anchor.closest(".card")?.remove();
+      dropCard(anchor.closest(".card"));
       toast($t("동영상이 삭제됨"), $t("실행취소"), () => { hideVideos([v.id], false); render(); });
     }
     if (a === "block") {
       blockChannel(v.authorId, v.author);
       ctx.onBlock?.(v.authorId);
-      document.querySelectorAll(".card[data-vid]").forEach((c) => { if (c.querySelector(`a.by[href="/channel/${CSS.escape(v.authorId)}"]`)) c.remove(); });
+      document.querySelectorAll(".card[data-vid]").forEach((c) => { if (c.querySelector(`a.by[href="/channel/${CSS.escape(v.authorId)}"]`)) dropCard(c); });
       toast($t("이 채널 영상은 이제 보이지 않아요"), $t("실행취소"), () => { blockChannel(v.authorId, v.author, false); render(); });
     }
     if (a === "unhist") {
       await lib("hist/del", { method: "POST", body: { id: v.id } }).catch(() => { });
       clearWatchedCache(v.id);
-      anchor.closest(".card")?.remove();
+      dropCard(anchor.closest(".card"));
       toast($t("시청 기록에서 삭제됨"));
     }
     if (a === "unpl") {
       await setList(ctx.pl, v, false);
-      anchor.closest(".card")?.remove();
     }
   });
   if (!v.live && !hasPos(v.id)) {
