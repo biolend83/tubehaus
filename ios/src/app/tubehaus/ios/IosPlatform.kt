@@ -64,6 +64,7 @@ class IosPlatform : Platform {
             })
         }.getOrNull()
     }
+    override val inSight: Boolean get() = UIApplication.sharedApplication.applicationState != platform.UIKit.UIApplicationState.UIApplicationStateBackground
     override val player = IosPlayer()
     override val canPip: Boolean get() = platform.AVKit.AVPictureInPictureController.isPictureInPictureSupported()
     override fun startPip() = player.startPip()
