@@ -85,12 +85,27 @@ def _home_video_date(vid, hl, region):
     from ..youtube.trending_cache import eng_api
     code, v = eng_api("/api/v1/videos/" + vid, {}, hl, region)
     if code != 200 or not isinstance(v, dict):
-        return 0, ""
+        raise ValueError(code)
     try:
         pub = int(v.get("published") or 0)
     except (TypeError, ValueError, OverflowError):
         pub = 0
     return max(0, pub), str(v.get("publishedText") or "")
+
+
+def _home_date_fetch(cache_key, busy_key, vid, hl, region):
+    try:
+        pub, pub_text = _home_video_date(vid, hl, region)
+        now = time.time()
+        with home_lock:
+            home_pub.pop(cache_key, None)
+            home_pub[cache_key] = (now, pub, pub_text)
+            while len(home_pub) > HOME_PUB_KEEP:
+                home_pub.pop(next(iter(home_pub)))
+        return pub, pub_text
+    finally:
+        with home_lock:
+            home_busy.pop(busy_key, None)
 
 
 def _home_fill_dates(items, hl, region, timeout=HOME_WAIT):
@@ -104,13 +119,14 @@ def _home_fill_dates(items, hl, region, timeout=HOME_WAIT):
         vid = v.get("id")
         if not vid:
             continue
+        cache_key = (vid, hl)
         with home_lock:
-            cached = home_pub.get(vid)
+            cached = home_pub.get(cache_key)
             if cached:
                 ts, pub, pub_text = cached
                 ttl = HOME_PUB_TTL if (pub or pub_text) else HOME_PUB_MISS_TTL
                 if now - ts < ttl:
-                    home_pub[vid] = home_pub.pop(vid)
+                    home_pub[cache_key] = home_pub.pop(cache_key)
                     if pub:
                         v["published"] = pub
                     if pub_text:
@@ -120,16 +136,20 @@ def _home_fill_dates(items, hl, region, timeout=HOME_WAIT):
             need[vid] = v
     if not need or timeout <= 0:
         return
-    futs = {vid: HOME_POOL.submit(_home_video_date, vid, hl, region) for vid in need}
+    futs = {}
+    for vid in need:
+        cache_key = (vid, hl)
+        busy_key = ("hpub", vid, hl)
+        with home_lock:
+            fut = home_busy.get(busy_key)
+            if not fut:
+                fut = home_busy[busy_key] = HOME_POOL.submit(_home_date_fetch, cache_key, busy_key, vid, hl, region)
+        futs[vid] = fut
     done, _ = wait(futs.values(), timeout=timeout)
     for vid, fut in futs.items():
         if fut not in done or fut.exception():
             continue
         pub, pub_text = fut.result()
-        with home_lock:
-            home_pub[vid] = (now, pub, pub_text)
-            while len(home_pub) > HOME_PUB_KEEP:
-                home_pub.pop(next(iter(home_pub)))
         if pub:
             need[vid]["published"] = pub
         if pub_text:

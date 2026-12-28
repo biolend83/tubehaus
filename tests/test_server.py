@@ -2530,7 +2530,7 @@ class HomeEndpoint(unittest.TestCase):
             self.assertEqual(got[vid]["publishedText"], "2 years ago")
 
         # Second Home load reuses remembered dates without re-querying those same videos
-        remembered = {vid for vid, entry in ts.home_pub.items() if entry[1]}
+        remembered = {vid for (vid, _hl), entry in ts.home_pub.items() if entry[1]}
         self.assertEqual(len(remembered), ts.HOME_DATE_LOOKUPS)
         lookups.clear()
         code2, r2 = ts.home_next({"n": "10"})
@@ -2540,6 +2540,67 @@ class HomeEndpoint(unittest.TestCase):
             self.assertNotIn(vid, lookups)
             if vid in got2:
                 self.assertEqual(got2[vid]["published"], 1735226217)
+
+    def test_home_date_cache_errors_language_late_finish_and_lru(self):
+        old_api = ts.eng_api
+        old_keep = ts.HOME_PUB_KEEP
+        self.addCleanup(setattr, ts, "eng_api", old_api)
+        self.addCleanup(setattr, ts, "HOME_PUB_KEEP", old_keep)
+
+        # 1. Upstream 502 is not cached; next call retries and succeeds
+        responses = [(502, {}), (200, {"published": 1700000000, "publishedText": "3 years ago"})]
+        calls = []
+        ts.eng_api = lambda path, qs, hl="", gl="": (calls.append((path, hl)), responses.pop(0))[1]
+        item = lambda vid="late0000001": {"id": vid, "src": "kw", "published": 0, "publishedText": ""}
+        a = [item()]
+        ts._home_fill_dates(a, "en", "US", timeout=1.0)
+        self.assertEqual(a[0]["published"], 0)
+        self.assertNotIn(("late0000001", "en"), ts.home_pub)
+        b = [item()]
+        ts._home_fill_dates(b, "en", "US", timeout=1.0)
+        self.assertEqual((b[0]["published"], b[0]["publishedText"]), (1700000000, "3 years ago"))
+
+        # 2. Localized publishedText without timestamp is isolated by language (hl)
+        ts.home_pub.clear()
+        calls.clear()
+        ts.eng_api = lambda path, qs, hl="", gl="": (calls.append(hl), (200, {
+            "published": 0, "publishedText": "2 anni fa" if hl == "it" else "2 years ago"
+        }))[1]
+        en_item, it_item = [item("txt00000001")], [item("txt00000001")]
+        ts._home_fill_dates(en_item, "en", "US", timeout=1.0)
+        ts._home_fill_dates(it_item, "it", "US", timeout=1.0)
+        self.assertEqual(en_item[0]["publishedText"], "2 years ago")
+        self.assertEqual(it_item[0]["publishedText"], "2 anni fa")
+        self.assertEqual(calls, ["en", "it"])
+
+        # 3. Lookup finishing after the Home wait budget still populates home_pub
+        ts.home_pub.clear()
+        gate = threading.Event()
+        ts.eng_api = lambda path, qs, hl="", gl="": (gate.wait(2), (200, {"published": 1711111111, "publishedText": "1 year ago"}))[1]
+        slow_item = [item("slow0000001")]
+        ts._home_fill_dates(slow_item, "en", "US", timeout=0.01)
+        self.assertEqual(slow_item[0]["published"], 0)
+        gate.set()
+        for _ in range(100):
+            if ("slow0000001", "en") in ts.home_pub:
+                break
+            time.sleep(0.02)
+        self.assertIn(("slow0000001", "en"), ts.home_pub)
+        cached_item = [item("slow0000001")]
+        ts._home_fill_dates(cached_item, "en", "US", timeout=0.01)
+        self.assertEqual(cached_item[0]["published"], 1711111111)
+
+        # 4. Refreshing an expired entry moves it to the most-recent LRU slot
+        ts.home_pub.clear()
+        ts.HOME_PUB_KEEP = 2
+        ts.home_pub[("lru00000001", "en")] = (0, 100, "old")
+        ts.home_pub[("lru00000002", "en")] = (time.time(), 200, "keep")
+        ts.eng_api = lambda path, qs, hl="", gl="": (200, {"published": 101, "publishedText": "refreshed"})
+        ts._home_fill_dates([item("lru00000001")], "en", "US", timeout=1.0)
+        ts._home_fill_dates([item("lru00000003")], "en", "US", timeout=1.0)
+        self.assertIn(("lru00000001", "en"), ts.home_pub)
+        self.assertNotIn(("lru00000002", "en"), ts.home_pub)
+        self.assertIn(("lru00000003", "en"), ts.home_pub)
 
 
 class RecHttp(unittest.TestCase):
