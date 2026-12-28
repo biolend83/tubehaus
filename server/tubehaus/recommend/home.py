@@ -32,7 +32,7 @@ HOME_TIRED_KEEP = 64         # accounts whose fatigue (home_tired, shorts_rec) i
 HOME_DATE_LOOKUPS = 4        # max video lookups per Home load for undated keyword-search tracks (#737)
 HOME_PUB_KEEP = 500          # remembered (published, publishedText) pairs for undated search results
 HOME_PUB_TTL = 7 * 86400
-HOME_PUB_MISS_TTL = 6 * 3600
+HOME_PUB_MISS_TTL = 1800
 home_pub = {}                # vid -> (ts, published, publishedText)
 
 
@@ -90,7 +90,10 @@ def _home_video_date(vid, hl, region):
         pub = int(v.get("published") or 0)
     except (TypeError, ValueError, OverflowError):
         pub = 0
-    return max(0, pub), str(v.get("publishedText") or "")
+    pub_text = str(v.get("publishedText") or "")
+    if not pub and not pub_text and not v.get("title"):
+        raise ValueError("no metadata")
+    return max(0, pub), pub_text
 
 
 def _home_date_fetch(cache_key, busy_key, vid, hl, region):

@@ -2547,14 +2547,18 @@ class HomeEndpoint(unittest.TestCase):
         self.addCleanup(setattr, ts, "eng_api", old_api)
         self.addCleanup(setattr, ts, "HOME_PUB_KEEP", old_keep)
 
-        # 1. Upstream 502 is not cached; next call retries and succeeds
-        responses = [(502, {}), (200, {"published": 1700000000, "publishedText": "3 years ago"})]
+        # 1. Upstream 502 or empty-metadata 200 is not cached; next call retries and succeeds
+        responses = [(502, {}), (200, {"published": 0, "publishedText": "", "title": ""}),
+                     (200, {"published": 1700000000, "publishedText": "3 years ago"})]
         calls = []
         ts.eng_api = lambda path, qs, hl="", gl="": (calls.append((path, hl)), responses.pop(0))[1]
         item = lambda vid="late0000001": {"id": vid, "src": "kw", "published": 0, "publishedText": ""}
         a = [item()]
         ts._home_fill_dates(a, "en", "US", timeout=1.0)
         self.assertEqual(a[0]["published"], 0)
+        self.assertNotIn(("late0000001", "en"), ts.home_pub)
+        a2 = [item()]
+        ts._home_fill_dates(a2, "en", "US", timeout=1.0)
         self.assertNotIn(("late0000001", "en"), ts.home_pub)
         b = [item()]
         ts._home_fill_dates(b, "en", "US", timeout=1.0)
