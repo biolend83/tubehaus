@@ -2026,6 +2026,7 @@ class ShortsLibrary(unittest.TestCase):
         ts._sh_after = lambda seed: []
         ts.sh_cand.clear()
         ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         if os.path.exists(ts.SHORTS):
             os.remove(ts.SHORTS)
         ts.jsave(ts.YTLIB, self.LIB)
@@ -2036,6 +2037,7 @@ class ShortsLibrary(unittest.TestCase):
         ts.yt_feed["items"].pop(self.SUB, None)
         ts.sh_cand.clear()
         ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         os.remove(ts.YTLIB)
 
     def ids(self):
@@ -2334,6 +2336,7 @@ class HomeEndpoint(unittest.TestCase):
         ts._home_trend = lambda hl, region: self.calls.append(("trend", region)) or []
         ts.sh_cand.clear()
         ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
                 os.remove(f)
@@ -2350,6 +2353,7 @@ class HomeEndpoint(unittest.TestCase):
         ts.yt_feed["items"].pop(self.SUB, None)
         ts.sh_cand.clear()
         ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
                 os.remove(f)
@@ -2387,6 +2391,7 @@ class HomeEndpoint(unittest.TestCase):
         self.assertIn(("rel", "watched0001"), self.calls)
         ts.sh_cand.clear()
         ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         self.calls.clear()
         ts.home_next({"rel": "0", "trend": "0"})
         self.assertEqual({c[0] for c in self.calls}, {"chan", "kw"})
@@ -2547,7 +2552,7 @@ class HomeEndpoint(unittest.TestCase):
         self.addCleanup(setattr, ts, "eng_api", old_api)
         self.addCleanup(setattr, ts, "HOME_PUB_KEEP", old_keep)
 
-        # 1. Upstream 502 or empty-metadata 200 is not cached; next call retries and succeeds
+        # 1. Upstream 502 or empty-metadata 200 is not cached in home_pub; retried after cooldown
         responses = [(502, {}), (200, {"published": 0, "publishedText": "", "title": ""}),
                      (200, {"published": 1700000000, "publishedText": "3 years ago"})]
         calls = []
@@ -2557,15 +2562,18 @@ class HomeEndpoint(unittest.TestCase):
         ts._home_fill_dates(a, "en", "US", timeout=1.0)
         self.assertEqual(a[0]["published"], 0)
         self.assertNotIn(("late0000001", "en"), ts.home_pub)
+        ts.home_pub_fail[("late0000001", "en")] = time.time() - ts.HOME_PUB_FAIL_TTL - 1
         a2 = [item()]
         ts._home_fill_dates(a2, "en", "US", timeout=1.0)
         self.assertNotIn(("late0000001", "en"), ts.home_pub)
+        ts.home_pub_fail[("late0000001", "en")] = time.time() - ts.HOME_PUB_FAIL_TTL - 1
         b = [item()]
         ts._home_fill_dates(b, "en", "US", timeout=1.0)
         self.assertEqual((b[0]["published"], b[0]["publishedText"]), (1700000000, "3 years ago"))
 
         # 2. Localized publishedText without timestamp is isolated by language (hl)
         ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         calls.clear()
         ts.eng_api = lambda path, qs, hl="", gl="": (calls.append(hl), (200, {
             "published": 0, "publishedText": "2 anni fa" if hl == "it" else "2 years ago"
@@ -2605,6 +2613,18 @@ class HomeEndpoint(unittest.TestCase):
         self.assertIn(("lru00000001", "en"), ts.home_pub)
         self.assertNotIn(("lru00000002", "en"), ts.home_pub)
         self.assertIn(("lru00000003", "en"), ts.home_pub)
+
+        # 5. Repeated 503s on first 4 tracks don't starve the 5th track on the next load
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
+        five = [item(f"five000000{i}") for i in range(5)]
+        ts.eng_api = lambda path, qs, hl="", gl="": (503, {}) if not path.endswith("4") else (
+            200, {"published": 1722222222, "publishedText": "5 months ago"}
+        )
+        ts._home_fill_dates(five, "en", "US", timeout=1.0)
+        self.assertEqual(five[4]["published"], 0)
+        ts._home_fill_dates(five, "en", "US", timeout=1.0)
+        self.assertEqual((five[4]["published"], five[4]["publishedText"]), (1722222222, "5 months ago"))
 
 
 class RecHttp(unittest.TestCase):
