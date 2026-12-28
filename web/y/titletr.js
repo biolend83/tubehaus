@@ -4,7 +4,7 @@
 import { settings, api } from "./util.js";
 import { LANG } from "./i18n.js";
 
-const SEL = ".card[data-vid] a.t, .card.pl a.t, h1.w-title, .ytp-title, #mini .mp-t";
+const SEL = ".card[data-vid] a.t, .card.pl a.t, h1.w-title, .ytp-title, #mini .mp-t, .tvb-t > span, #tvd h1 > span";
 const OWN = { ko: /\p{Script=Hangul}/gu, ja: /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/gu, zh: /\p{Script=Han}/gu,
   ru: /\p{Script=Cyrillic}/gu, uk: /\p{Script=Cyrillic}/gu, hi: /\p{Script=Devanagari}/gu, bn: /\p{Script=Bengali}/gu, ar: /\p{Script=Arabic}/gu }[LANG];
 const LETTER = /\p{L}/gu, LATIN = /\p{Script=Latin}/gu;

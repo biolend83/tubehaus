@@ -1459,6 +1459,8 @@ export class Player {
           : this.live && !this.tracks().length ? "" : row("go:quality", "tune", $t("화질"), this.qLabel(t)),
         auds.length > 1 ? row("go:audio", "audio", $t("오디오 트랙"), esc(this.curAudio()?.label || "")) : "",
         row("go:sleep", "timer", $t("수면 타이머"), sleepTxt),
+        // the bar for a remote (tvwatch.js) has no room for these two
+        onTV() ? tog("autoplay", "next", $t("자동재생"), settings.autoplay) + tog("mute", "mute", $t("음소거"), v.muted) : "",
         tog("loop", "loop", $t("반복 재생"), v.loop),
         tog("stats", "info", $t("전문가용 통계"), this.statsOn),
       ].join("");
@@ -1502,6 +1504,8 @@ export class Player {
     const v = this.video;
     if (a.startsWith("go:")) return this.openMenu(a.slice(3));
     if (a === "ambient") { settings.ambient = !settings.ambient; this.on.ambient?.(); return this.openMenu("main"); }
+    if (a === "autoplay") { settings.autoplay = !settings.autoplay; this.setIcons(); return this.openMenu("main"); }
+    if (a === "mute") { if (v.muted) this.unmute(); else v.muted = true; return this.openMenu("main"); }
     if (a === "loop") { v.loop = !v.loop; this.flash(v.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐")); return this.openMenu("main"); }
     if (a === "stats") { this.statsOn = !this.statsOn; this.q(".ytp-stats").classList.toggle("show", this.statsOn); return this.closeMenu(); }
     if (a === "speed") { v.playbackRate = +val; this.flash(val + "x"); return this.closeMenu(); }
