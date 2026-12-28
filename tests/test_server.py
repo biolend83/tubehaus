@@ -5066,6 +5066,35 @@ class KeptOnServer(unittest.TestCase):
         v = ts._saved_index()["ccccccccccc"]
         self.assertEqual((v["title"], v["authorId"], v["len"], v["size"]), ("Skit", "UC" + "a" * 22, 61, 100))
 
+    def test_auto_save_waits_for_a_stream_to_become_a_video(self):
+        # #700: looked at while it was on, a stream counted as tried and was never saved
+        cid, now = "UC" + "l" * 22, time.time()
+        saved = {k: getattr(ts, k) for k in ("_lib_owners", "_yt_load", "_video_json", "ytdl_start")}
+        state, started = {"liveNow": True}, []
+        fmts = [{"type": 'video/mp4; codecs="avc1"', "resolution": "720p", "itag": "136"}, {"type": 'audio/mp4; codecs="mp4a"', "itag": "140"}]
+        ts._lib_owners, ts._yt_load = lambda: [None], lambda u=None: {"subs": {cid: {}}}
+        ts._video_json = lambda vid: dict(state, adaptiveFormats=fmts, lengthSeconds=600)
+        ts.ytdl_start = lambda b: (started.append(b["id"]), (200, {"job": "x"}))[1]
+        ts.yt_feed["items"][cid] = [{"id": "livestream1", "published": now - 3600, "title": "Live"}]
+        ts.autosave_waiting.clear()
+        try:
+            self.assertTrue(ts.autosave_once())                          # on: later
+            self.assertFalse(ts.autosave_once())                         # not again at once
+            due = lambda: ts.autosave_waiting.update(livestream1=(0, now))
+            state.clear(); state["isPostLiveDvr"] = True; due()
+            ts.yt_feed["items"][cid][0]["published"] = now - 3 * 86400   # set up days before it ended
+            ts.autosave_once()
+            self.assertEqual(started, [])
+            state.clear(); due()
+            ts.autosave_once()
+            self.assertEqual(started, ["livestream1"])
+            self.assertFalse(ts.autosave_once())                         # tried, once
+        finally:
+            for k, v in saved.items():
+                setattr(ts, k, v)
+            ts.yt_feed["items"].pop(cid, None)
+            ts.autosave_waiting.clear()
+
     def test_ranges(self):
         ts.saved_add("ddddddddddd", self.file(), "webm", {})
         path, ctype = ts.saved_file("ddddddddddd")
