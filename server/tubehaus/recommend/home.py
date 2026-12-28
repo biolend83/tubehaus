@@ -134,9 +134,11 @@ def _home_date_fetch(cache_key, busy_key, vid, hl, region):
             home_busy.pop(busy_key, None)
 
 
-def _home_fill_dates(items, hl, region, timeout=HOME_WAIT):
+def _home_fill_dates(items, hl, region, timeout=HOME_WAIT, deadline=None):
     """Fill missing upload dates on keyword-search tracks that actually landed on Home (#737)."""
     now = time.time()
+    if deadline is None:
+        deadline = time.monotonic() + timeout
     need = {}
     for v in items:
         if (v.get("src") != "kw" or v.get("published") or v.get("publishedText")
@@ -159,7 +161,7 @@ def _home_fill_dates(items, hl, region, timeout=HOME_WAIT):
                 continue
         if vid not in need and len(need) < HOME_DATE_LOOKUPS:
             need[vid] = v
-    if not need or timeout <= 0:
+    if not need or deadline <= time.monotonic():
         return
     futs = {}
     for vid in need:
@@ -173,13 +175,17 @@ def _home_fill_dates(items, hl, region, timeout=HOME_WAIT):
                 if pub_text:
                     need[vid]["publishedText"] = pub_text
                 continue
+            fail_ts = home_pub_fail.get(cache_key)
+            if fail_ts and now - fail_ts < HOME_PUB_FAIL_TTL:
+                continue
             fut = home_busy.get(busy_key)
             if not fut:
                 fut = home_busy[busy_key] = HOME_POOL.submit(_home_date_fetch, cache_key, busy_key, vid, hl, region)
         futs[vid] = fut
     if not futs:
         return
-    done, _ = wait(futs.values(), timeout=timeout)
+    rem = max(0.0, deadline - time.monotonic())
+    done, _ = wait(futs.values(), timeout=rem) if rem > 0 else (set(), set(futs.values()))
     for vid, fut in futs.items():
         if fut not in done or fut.exception():
             continue
@@ -404,7 +410,7 @@ def home_next(qs):
         t0 = time.monotonic()
         pools = home_candidates(d, libv, feed, region, hl, qs.get("rel") != "0", qs.get("trend") != "0")
         items = home_rank(d, libv, pools, n)
-        _home_fill_dates(items, hl, region, timeout=HOME_WAIT - (time.monotonic() - t0))
+        _home_fill_dates(items, hl, region, deadline=t0 + HOME_WAIT)
         with sh_lock:                                       # (reset or switched meanwhile: m is no one's now)
             _home_tire(m, d, items, time.time())
     except Exception as ex:

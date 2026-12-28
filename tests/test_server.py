@@ -2615,6 +2615,7 @@ class HomeEndpoint(unittest.TestCase):
         self.assertIn(("lru00000003", "en"), ts.home_pub)
 
         # 5. Repeated 503s on first 4 tracks don't starve the 5th track on the next load
+        ts.HOME_PUB_KEEP = old_keep
         ts.home_pub.clear()
         ts.home_pub_fail.clear()
         five = [item(f"five000000{i}") for i in range(5)]
@@ -2623,6 +2624,7 @@ class HomeEndpoint(unittest.TestCase):
         )
         ts._home_fill_dates(five, "en", "US", timeout=1.0)
         self.assertEqual(five[4]["published"], 0)
+        self.assertEqual({k[0] for k in ts.home_pub_fail}, {f"five000000{i}" for i in range(4)})
         ts._home_fill_dates(five, "en", "US", timeout=1.0)
         self.assertEqual((five[4]["published"], five[4]["publishedText"]), (1722222222, "5 months ago"))
 
