@@ -54,6 +54,7 @@ async function create(kind) {
     const d = await api("/api/p/yt/party/create", { method: "POST", body: at || { v: W.id, t: v.currentTime || 0, playing: !v.paused, name: await myName() } });
     P.sig = sig;
     await took(d);
+    if (kind === "music") P.hostQueue = T.songs().queue;
     toast($t("방을 만들었어요. 링크를 보내 친구를 초대하세요"), $t("링크 복사"), copyLink, kind === "music" ? 4000 : 8000);
   } catch (e) { toast(e.message); }
 }
@@ -178,8 +179,11 @@ const inStep = () => P.state.playing && P.state.v === T.id() && roomAt() < (T.du
 
 /** the room's songs, when they changed */
 function songsHere(st) {
-  if (P.queue) { T.setSongs(P.queue, st.v, st.i); P.queue = null; }
-  P.hostQueue = T.songs().queue;
+  if (P.queue) {
+    T.setSongs(P.queue, st.v, st.i);
+    P.hostQueue = T.songs().queue;
+    P.queue = null;
+  }
   P.sig = T.sig();
 }
 /** someone else moved: the room's songs, the same one from the same moment, playing or paused */
@@ -227,11 +231,16 @@ function say(t, playing) {
   P.state = nextState;
 
   api("/api/p/yt/party/update", { method: "POST", body, quiet: true })
+    .then(() => {
+      if (P.code === code && P.me === me && body.queue && P.sig === sig) {
+        P.hostQueue = body.queue;
+      }
+    })
     .catch(err => {
       if (P.code !== code || P.me !== me) return;
       if (P.state === nextState) {
         P.state = prevState;
-        P.sig = prevSig;
+        if (err.status === 403) P.sig = prevSig;
       }
       if (err.status === 403 && P.state) {
         P.out = null;
@@ -240,7 +249,7 @@ function say(t, playing) {
         if (!P.queue && P.hostQueue) P.queue = P.hostQueue;
         hear(P.state, true);
         toast("You'll need to sign in to participate in the room");
-      } else if (P.state === prevState) {
+      } else if (body.queue && P.sig === sig) {
         P.sig = "";
       }
     });
