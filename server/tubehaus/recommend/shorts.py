@@ -5,6 +5,7 @@ import re
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from ..core.base import STATE
 from ..core.logs_caches import log
@@ -28,6 +29,9 @@ SH_DECAY = 0.97              # per day: old tastes fade
 SH_CAP = 10.0                # an affinity never goes beyond +-10
 SH_SEEN_DAYS = 30            # a Short you've seen doesn't come back for this long
 SH_MAX_LEN = 180             # what counts as a Short among search results (seconds)
+SH_NAME_WAIT = 2.5           # seconds the titles of YouTube's next Shorts get, together; late ones are there next time
+SH_NAME_POOL = ThreadPoolExecutor(8, "shname")
+sh_served = {}               # account's profile file -> channel and topics of the Shorts it was given last (in memory only)
 REC_SKEW = 600               # seconds a device's clock may be behind: an event sent as it happens
 REC_SKEW_QUEUED = 120        # the same for events a page sends later from its queue
 
@@ -151,10 +155,10 @@ def _rec_apply(d, x, now):
         d["names"][x["cid"]] = x["author"]
     for t in toks:
         d["kw"][t] = max(-SH_CAP, min(SH_CAP, d["kw"].get(t, 0) + e * 0.5))
-    if x["kind"] == "long":                           # a regular video: its title says more than its tags
-        for w in _rec_words(x["title"]):
-            if w not in toks:
-                d["kw"][w] = max(-SH_CAP, min(SH_CAP, d["kw"].get(w, 0) + e * 0.2))
+    for w in _rec_words(x["title"]):                  # the title's own words, below the tags: many Shorts have no tags (#576)
+        if w not in toks:
+            d["kw"][w] = max(-SH_CAP, min(SH_CAP, d["kw"].get(w, 0) + e * 0.2))
+    if x["kind"] == "long":
         return e
     d["seen"][x["id"]] = int(now)
     if e >= 1.0:                                  # watched to the end or liked: YouTube's next Shorts after it
@@ -345,6 +349,24 @@ def _sh_after(seed):
     return [_sh_item({"videoId": v}, "reel") for v in out]
 
 
+def _sh_named(items, channels):
+    """YouTube's next Shorts come as ids only, so nothing learned could judge them (#576): their titles and channel
+    names, from the public lookup the link previews use (kept a day). channels: name -> id of the channels this
+    account's profile or block list knows (the lookup has no ids)."""
+    from ..web.link_preview import preview_info
+    jobs = {v["id"]: SH_NAME_POOL.submit(preview_info, v["id"]) for v in items if v.get("src") == "reel" and not v.get("title")}
+    if not jobs:
+        return items
+    done, _ = wait(jobs.values(), timeout=SH_NAME_WAIT)
+    out = []
+    for v in items:
+        f = jobs.get(v["id"])
+        info = f.result() if f in done and not f.exception() else None
+        out.append(dict(v, title=info["title"], author=info["author"], by=channels.get(info["author"]) or "name:" + info["author"])
+                   if info and v.get("src") == "reel" else v)
+    return out
+
+
 def shorts_candidates(d, region, seeds=(), subs=()):
     """Candidate pools: YouTube's next Shorts after ones you finished or liked, subscriptions, channels you
     like, words you like, what's popular."""
@@ -363,8 +385,17 @@ def shorts_candidates(d, region, seeds=(), subs=()):
     return pools
 
 
-def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
-    """Score, de-duplicate and diversify; skip: ids never to show, blocked: channels. Pure function so it can be tested."""
+def _sh_channel_key(v):
+    return v.get("authorId") or v.get("by") or v["id"]
+
+
+def _sh_topics(v):
+    return [t for t in _sh_tokens(v.get("title", ""), v.get("tags") or ()) if not t.startswith("genre:")]
+
+
+def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=(), before=()):
+    """Score, de-duplicate and diversify; skip: ids never to show, blocked: channels, before: [channel, topics] of the
+    Shorts given just before this batch. Pure function so it can be tested."""
     import math
     import random
     rnd = rnd or random.Random()
@@ -378,14 +409,18 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
             continue
         toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
         kw = sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) if toks else 0
-        channel = d["ch"].get(v.get("authorId") or "", 0)
+        words = [w for w in _rec_words(v.get("title", "")) if w not in toks]
+        title = sum(d["kw"].get(w, 0) for w in words) / math.sqrt(len(words)) if words else 0
+        who = v.get("authorId") or v.get("by") or ""
+        channel = d["ch"].get(who, 0)
         # #576: reject the ID across pools. A reel without metadata can arrive before or after
         # the search result that identifies its blocked channel or unwanted topic.
-        if v.get("authorId") in blocked or channel <= -3 or kw <= -1.0:
+        # (title: nearly the words of one that was disliked, a copy of it)
+        if who in blocked or channel <= -3 or kw <= -1.0 or title <= -1.0:
             skip.add(v["id"])
             best.pop(v["id"], None)
             continue
-        s = (channel + 0.6 * kw + src_bonus.get(v.get("src"), 0)
+        s = (channel + 0.6 * kw + 0.3 * title + src_bonus.get(v.get("src"), 0)
              + 0.1 * math.log10(1 + (v.get("views") or 0)) / 7
              + (0.2 if v.get("published") and now - v["published"] < 3 * 86400 else 0)
              + rnd.gauss(0, 0.15))
@@ -394,28 +429,31 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
     ranked = sorted(best.values(), key=lambda sv: -sv[0])
 
     out, per_ch, per_kw, held = [], {}, {}, []
-    reel_max = max(2, n // 2)        # YouTube's next Shorts (no channel, no tags to judge them by): half the batch
+    reel_max = max(2, n // 2)        # YouTube's next Shorts (no tags, and not always a title to judge them by): half the batch
+    old_ch, old_kw = {}, {}          # what the last batch ended with counts too: no more of one channel or topic in a row (#576)
+    for ch, topics in before:
+        old_ch[ch] = old_ch.get(ch, 0) + 1
+        for t in topics:
+            old_kw[t] = old_kw.get(t, 0) + 1
     explore = [v for s, v in ranked if v.get("src") == "pop"]
     rnd.shuffle(explore)
 
-    def topics(v):
-        return [t for t in _sh_tokens(v.get("title", ""), v.get("tags") or ()) if not t.startswith("genre:")]
-
     def add(v, why):
-        ch = v.get("authorId") or v["id"]
+        ch = _sh_channel_key(v)
         out.append(dict(v, why=why))
         per_ch[ch] = per_ch.get(ch, 0) + 1
-        for t in topics(v):
+        for t in _sh_topics(v):
             per_kw[t] = per_kw.get(t, 0) + 1
 
     def fits(v, loose=False):
-        ch = v.get("authorId") or v["id"]                 # YouTube's next Shorts come without their channel
+        ch = _sh_channel_key(v)
         if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2:
             return False
-        if v.get("src") == "reel" and not v.get("authorId") and sum(x.get("src") == "reel" for x in out) >= reel_max:
+        if v.get("src") == "reel" and sum(x.get("src") == "reel" for x in out) >= reel_max:
             return False
         # variety: not more than 3 on one topic in a batch, as long as there is something else to show
-        return loose or all(per_kw.get(t, 0) < 3 for t in topics(v))
+        return loose or (per_ch.get(ch, 0) + old_ch.get(ch, 0) < 2
+                         and all(per_kw.get(t, 0) + old_kw.get(t, 0) < 3 for t in _sh_topics(v)))
 
     for s, v in ranked:
         if len(out) >= n:
@@ -430,7 +468,7 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
             add(v, v.get("src"))
         elif fits(v, loose=True):
             held.append(v)
-    for v in held:                                  # too few without them: the same topic again rather than nothing
+    for v in held:                                  # too few without them: the same topic or channel again rather than nothing
         if len(out) >= n:
             break
         if fits(v, loose=True):
@@ -459,5 +497,24 @@ def shorts_next(qs):
     seeds = [qs.get("seed", "")] if qs.get("seq") == "1" else []
     pools = shorts_candidates(d, region, seeds, subs) if qs.get("seq") == "1" else shorts_candidates(dict(d, seeds=[]), region, (), subs)
     items = [v for pool in pools for v in pool]
-    return {"items": shorts_rank(d, items, n, skip, blocked=lib.get("blocked", ())),
+    before, me = (), _shorts_file() if own_lib() and qs.get("seq") == "1" else None
+    if me:
+        blocked = lib.get("blocked") or {}
+        if d["ch"] or d["kw"] or blocked:         # (nothing learned yet: nothing to judge them by)
+            known = {name: c for c, name in d["names"].items()}
+            known.update({x: c for c, x in blocked.items() if isinstance(x, str) and x} if isinstance(blocked, dict) else {})
+            left = set(skip)
+            items = _sh_named([v for v in items if v and v["id"] not in left], known)
+        with sh_lock:
+            before = list(sh_served.get(me, ()))
+    out = shorts_rank(d, items, n, skip, blocked=lib.get("blocked", ()), before=before[-max(5, 15 - n):])
+    if me and out:
+        with sh_lock:
+            sh_served.pop(me, None)
+            sh_served[me] = (before + [[_sh_channel_key(v), _sh_topics(v)] for v in out])[-15:]
+            while len(sh_served) > 64:
+                sh_served.pop(next(iter(sh_served)))
+    for v in out:
+        v.pop("by", None)
+    return {"items": out,
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]), "keywords": len(d["kw"])}}

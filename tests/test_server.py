@@ -1575,6 +1575,42 @@ class ShortsRecommender(unittest.TestCase):
                     out = ts.shorts_rank(d, pair + [other], 5, blocked=[self.CAT], rnd=random.Random(1))
                     self.assertEqual([v["id"] for v in out], [other["id"]])
 
+    def test_next_shorts_are_judged_by_title_and_channel_name(self):
+        # #576: YouTube's next Shorts come as ids; their names are looked up, then the same filters apply to them
+        import random
+        from tubehaus.web import link_preview
+        names = {"aaaaaaaaaaa": ("Something", "Dog Shorts"), "bbbbbbbbbbb": ("Volcano erupts", "Earth"), "ccccccccccc": None}
+        saved, link_preview.preview_info = link_preview.preview_info, \
+            lambda vid: names[vid] and {"title": names[vid][0], "author": names[vid][1]}
+        try:
+            items = ts._sh_named([{"id": v, "src": "reel", "title": "", "authorId": ""} for v in names], {"Dog Shorts": self.DOG})
+        finally:
+            link_preview.preview_info = saved
+        self.assertEqual([v.get("by") for v in items], [self.DOG, "name:Earth", None])
+        d = {"seen": {}, "ch": {self.DOG: -3}, "kw": {}}
+        self.assertEqual({v["id"] for v in ts.shorts_rank(d, items, 5, rnd=random.Random(1))}, {"bbbbbbbbbbb", "ccccccccccc"})
+        self.assertEqual({v["id"] for v in ts.shorts_rank(d, items, 5, rnd=random.Random(1), blocked=["name:Earth"])}, {"ccccccccccc"})
+
+    def test_a_copy_of_a_disliked_short_stays_away(self):
+        import random
+        ts.shorts_signal({"id": "aaaaaaaaaaa", "authorId": self.CAT, "author": "x", "title": "Cheap jacket market prices haul",
+                          "watched": 1, "len": 30, "disliked": True})
+        d = ts._sh_load()
+        items = [{"id": "ddddddddddd", "title": "Cheap jacket market prices haul 2", "authorId": self.DOG, "src": "pop"},
+                 {"id": "eeeeeeeeeee", "title": "Volcano market", "authorId": self.DOG, "src": "pop"}]
+        self.assertEqual([v["id"] for v in ts.shorts_rank(d, items, 5, rnd=random.Random(1))], ["eeeeeeeeeee"])
+
+    def test_one_channel_or_topic_doesnt_go_on_in_the_next_batch(self):
+        import random
+        d = {"seen": {}, "ch": {self.CAT: 5}, "kw": {}}
+        cats = [{"id": "c%010d" % i, "title": "#homelander", "authorId": self.CAT, "src": "chan"} for i in range(4)]
+        rest = [{"id": "o%010d" % i, "title": "", "authorId": "UC%022d" % i, "src": "kw"} for i in range(5)]
+        before = [[self.CAT, ["homelander"]]] * 2
+        out = ts.shorts_rank(d, cats + rest, 5, rnd=random.Random(1), before=before)
+        self.assertEqual({v["id"] for v in out}, {v["id"] for v in rest})
+        # nothing else to show: the same channel again rather than an empty page
+        self.assertEqual(len(ts.shorts_rank(d, cats, 5, rnd=random.Random(1), before=before)), 2)
+
     def test_learned_filters_every_source_and_topics_vary(self):
         # #576: a swiped-away channel's popular Shorts don't come back in the "new" slots, YouTube's next Shorts are
         # half a batch at most, and one topic fills 3 places of a batch while there are others
