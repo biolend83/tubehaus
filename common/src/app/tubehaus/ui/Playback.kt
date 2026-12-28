@@ -665,7 +665,7 @@ class Playback(private val app: AppState) {
                 audioOnly = (music && set.musicAudioOnly && !withVideo) || (!music && soundOnly),
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
                 audioQuality = set.audioQuality,
-                captions = choice?.first?.takeIf { set.captions || s.client == "offline" },
+                captions = choice?.first?.takeIf { set.captions || (s.client == "offline" && !it.quiet) },
                 captionLang = set.captionLang.ifEmpty { lang() },
                 standbyCaption = choice?.first,
                 standbyTranslate = choice?.second,
