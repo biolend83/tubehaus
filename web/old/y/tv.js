@@ -2,7 +2,7 @@ var _a, _b;
 import { $t } from "./i18n.js";
 import { $, $$, settings, toast, icon } from "./util.js";
 import { player, state, prefetch, closePopup, known, videoMenu } from "./core.js";
-import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails } from "./tvwatch.js";
+import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext } from "./tvwatch.js";
 const UA = navigator.userAgent;
 function isTV() {
   const s = settings.tv || "auto";
@@ -122,7 +122,7 @@ function back() {
     return "ok";
   }
   if (detailsOpen() && !player.menuOpen) {
-    closeDetails();
+    if (!stopNext()) closeDetails();
     return "ok";
   }
   if (player.menuOpen && player.mode !== "shorts") {

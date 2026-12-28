@@ -4,7 +4,7 @@
 import { $t } from "./i18n.js";
 import { $, $$, settings, toast, icon } from "./util.js";
 import { player, state, prefetch, closePopup, known, videoMenu } from "./core.js";
-import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails } from "./tvwatch.js";
+import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext } from "./tvwatch.js";
 
 const UA = navigator.userAgent;
 export function isTV() {
@@ -103,7 +103,7 @@ function focusEl(el) {
 function back() {
   if ($("#modal")?.classList.contains("show")) { const m = $("#modal"); if (m.dismiss) m.dismiss(); else { m.className = ""; m.innerHTML = ""; } return "ok"; }
   if ($("#popup")?.classList.contains("show")) { closePopup(true); return "ok"; }
-  if (detailsOpen() && !player.menuOpen) { closeDetails(); return "ok"; }
+  if (detailsOpen() && !player.menuOpen) { if (!stopNext()) closeDetails(); return "ok"; }
   if (player.menuOpen && player.mode !== "shorts") { player.closeMenu(); player.showCtl(detailsOpen()); return "ok"; }
   if (inTvBar()) { if (!scrubEnd(false)) hideBar(); return "ok"; }
   if (player.root.querySelector(".ytp-menu.show")) { player.closeMenu(); (player.root.querySelector(".b-set") || player.root).focus(); stayCtl(); return "ok"; }

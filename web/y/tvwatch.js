@@ -84,6 +84,11 @@ function paint() {
     set(root().querySelector(".tvb-t"), titleHtml(i));
     set(root().querySelector(".tvb-by"), [esc(i.author || ""), i.liveNow ? "" : fmtViews(i.viewCount), epoch(i.published) && !i.liveNow ? esc(ago(i.published)) : ""].filter(Boolean).join(" · "));
   }
+  if (D?.vote && voted) {                          // pressed before the library was there: now it is known what to take back
+    const list = D.vote;
+    D.vote = "";
+    if (W.vote !== list) return vote(W.v, list);     // draws all this again
+  }
   if (D) $$("[data-vote]", D.el).forEach((b) => { b.classList.toggle("on", b.dataset.vote === W.vote); b.setAttribute("aria-pressed", b.dataset.vote === W.vote); });
 }
 function showBar(focus = "play") {
@@ -206,7 +211,7 @@ export function openDetails() {
       return;
     }
     const v = e.target.closest("[data-vote]");
-    if (v) { vote(W.v, v.dataset.vote); return; }
+    if (v) { if (root().classList.contains("vote")) vote(W.v, v.dataset.vote); else D.vote = v.dataset.vote; return; }
     if (e.target.closest("[data-save]")) { saveDialog(W.v); return; }
     const c = e.target.closest(".cm");             // the pointer of an LG remote
     if (c && !e.target.closest("button")) openComment(c);
@@ -223,6 +228,12 @@ function dislikes() {
     const l = $("[data-vote=likes] span", d.el);
     if (l && !l.textContent && x.likes) l.textContent = fmtCount(x.likes);
   }).catch(() => { });
+}
+/** Back while the next video counts down beside the details: it does not come, the details stay. True when there was one */
+export function stopNext() {
+  const b = root().querySelector(".ytp-end.show .cancel");
+  b?.click();
+  return !!b;
 }
 export function closeDetails(gone) {
   if (!D) return;
@@ -469,7 +480,7 @@ export function initTvWatch() {
   player.on.chapters = () => { openDetails(); if (D && player.chapters.length) { showTab("chapters"); go(tabBtn()); } };
   const showEnd = player.showEnd.bind(player);
   player.showEnd = (next, s, onGo, onCancel) => {
-    showEnd(next, s, onGo, () => { onCancel?.(); showBar(); });
+    showEnd(next, s, onGo, () => { onCancel?.(); if (!D) showBar(); });
     if (!D) root().querySelector(".ytp-end.show .go")?.focus({ preventScroll: true });
   };
   // the bar goes away a while after the last key, wherever the focus is in it; the video has the keys again

@@ -89,6 +89,11 @@ function paint() {
     set(root().querySelector(".tvb-t"), titleHtml(i));
     set(root().querySelector(".tvb-by"), [esc(i.author || ""), i.liveNow ? "" : fmtViews(i.viewCount), epoch(i.published) && !i.liveNow ? esc(ago(i.published)) : ""].filter(Boolean).join(" · "));
   }
+  if ((D == null ? void 0 : D.vote) && voted) {
+    const list = D.vote;
+    D.vote = "";
+    if (W.vote !== list) return vote(W.v, list);
+  }
   if (D) $$("[data-vote]", D.el).forEach((b) => {
     b.classList.toggle("on", b.dataset.vote === W.vote);
     b.setAttribute("aria-pressed", b.dataset.vote === W.vote);
@@ -221,7 +226,8 @@ function openDetails() {
     }
     const v = e.target.closest("[data-vote]");
     if (v) {
-      vote(W.v, v.dataset.vote);
+      if (root().classList.contains("vote")) vote(W.v, v.dataset.vote);
+      else D.vote = v.dataset.vote;
       return;
     }
     if (e.target.closest("[data-save]")) {
@@ -243,6 +249,11 @@ function dislikes() {
     if (l && !l.textContent && x.likes) l.textContent = fmtCount(x.likes);
   }).catch(() => {
   });
+}
+function stopNext() {
+  const b = root().querySelector(".ytp-end.show .cancel");
+  b == null ? void 0 : b.click();
+  return !!b;
 }
 function closeDetails(gone) {
   var _a;
@@ -554,7 +565,7 @@ function initTvWatch() {
     var _a;
     showEnd(next, s, onGo, () => {
       onCancel == null ? void 0 : onCancel();
-      showBar();
+      if (!D) showBar();
     });
     if (!D) (_a = root().querySelector(".ytp-end.show .go")) == null ? void 0 : _a.focus({ preventScroll: true });
   };
@@ -591,5 +602,6 @@ export {
   initTvWatch,
   openDetails,
   scrubEnd,
+  stopNext,
   watchKey
 };

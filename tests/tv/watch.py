@@ -267,6 +267,23 @@ async def change(r):
     await r.wait(3500)
 
 
+async def beside(r):
+    """what happens to the video while the details are open"""
+    await r.key("ArrowDown", "ArrowDown"); await r.wait(300)
+    votes = lambda: r.page.evaluate("(async () => { const { inList } = await import('/y/core.js'); const { watchState: W } = await import('/y/watch.js'); return [W.vote, !!inList('likes', W.id), !!inList('dislikes', W.id)]; })()")
+    await r.page.evaluate("(async () => { const { player, setList } = await import('/y/core.js'); const { watchState: W } = await import('/y/watch.js'); await setList('likes', W.v, false, true); await setList('dislikes', W.v, true, true); W.vote = ''; player.setVote(null); })()")
+    await r.page.locator("#tvd [data-vote=likes]").click(); await r.wait(200)
+    ok("like, before the library is there: waits", await votes() == ["", False, True], await votes())
+    await r.page.evaluate("(async () => { const { player } = await import('/y/core.js'); const { watchState: W } = await import('/y/watch.js'); W.vote = 'dislikes'; player.setVote('dislikes'); })()"); await r.wait(400)
+    ok("then likes, and takes the dislike back", await votes() == ["likes", True, False], await votes())
+    await r.page.focus("#tvd [data-tab=info]")
+    await r.player("player.showEnd({ id: 'vid00000001', title: 'Next' }, 9, () => { window.went2 = 1; }, () => { window.left2 = 1; })")
+    await r.key("Escape")
+    ok("Back stops the next video, the details stay", await r.page.evaluate("window.left2 === 1 && !window.went2 && !document.querySelector('.ytp-end.show')") and await r.count("#tvd") == 1 and await r.focus() == "info", await r.focus())
+    await r.key("Escape")
+    ok("Back again closes them", await r.count("#tvd") == 0)
+
+
 async def arabic(r):
     """the rows run from right to left there, and left on the remote is still left on the screen"""
     await r.key("ArrowDown", "ArrowDown"); await r.wait(400)
@@ -307,7 +324,7 @@ async def main():
         for name, ua in (("TV", TV), ("LG", LG)):
             print("==", name)
             r = await open_page(b, origin, ua, "/watch?v=vid00000000")
-            await bar(r); await details(r); await change(r); await end(r)
+            await bar(r); await details(r); await change(r); await beside(r); await end(r)
         r = await open_page(b, origin, TV, "/watch?v=vid00000000", settings={"lang": "ar"})
         await arabic(r)
         print("== not a TV")
