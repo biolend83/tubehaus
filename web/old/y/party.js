@@ -268,6 +268,24 @@ function songsHere(st) {
   P.sig = T.sig();
   P.roomSig = P.sig;
 }
+function playbackHere(st) {
+  if (!st || !P.code) return;
+  if (P.out || T.busy()) {
+    P.out || (P.out = { id: T.id() });
+    return;
+  }
+  P.hearing = true;
+  P.touched = false;
+  P.starting = "";
+  const at = roomAt();
+  if (T.id() !== st.v || !T.ready()) T.play(st.v, st.i, at, st.playing);
+  else {
+    if (Math.abs((T.pos() || 0) - at) > 1.5) T.el.currentTime = at;
+    if (st.playing && T.el.paused) T.begin();
+    else if (!st.playing && !T.el.paused) T.el.pause();
+  }
+  P.hearing = false;
+}
 function hear(st, first = false) {
   if (!st || !P.code) return;
   if (P.out || T.busy()) {
@@ -308,6 +326,7 @@ function say(t, playing) {
   P.touched = false;
   const { code, me } = P;
   const { i, queue } = T.songs(), sig = T.sig();
+  const pendingQueue = P.queue;
   const body = { code, me, v: T.id(), t, playing, i };
   if (sig !== P.sig) body.queue = queue;
   const nextState = { v: body.v, t: body.t, playing, i, at: now(), from: me };
@@ -315,14 +334,18 @@ function say(t, playing) {
   P.state = nextState;
   api("/api/p/yt/party/update", { method: "POST", body, quiet: true }).then(() => {
     if (P.code !== code || P.me !== me) return;
-    if (P.state === nextState) P.roomState = nextState;
+    if (!P.roomState || nextState.at >= P.roomState.at) P.roomState = nextState;
     if (body.queue && P.sig === sig) {
       P.hostQueue = body.queue;
       P.roomSig = sig;
+      if (P.queue === pendingQueue) P.queue = null;
     }
   }).catch((err) => {
     if (P.code !== code || P.me !== me) return;
-    if (P.state === nextState) P.state = P.roomState;
+    if (P.state === nextState) {
+      P.state = P.roomState;
+      if (err.status !== 403 && P.state) playbackHere(P.state);
+    }
     if (err.status === 403) {
       if (P.sig === sig) P.sig = P.roomSig;
       if (P.state) {
