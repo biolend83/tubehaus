@@ -10,7 +10,7 @@ use bytes::Bytes;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use super::ask::{Ask, BROWSER, Got, Place, Trouble};
+use super::ask::{Ask, BROWSER, Client, Got, Place, Trouble, WEB};
 use super::items::{Way, items, pieces, post, videos};
 use super::tree::{NONE, all, byline, either, empty, escape, faces_of, first, is_channel, is_video, list, more, picture, str, txt};
 use super::words::count;
@@ -412,7 +412,7 @@ impl Lists {
     // ------------------------------------------------------------------ popular, and what an address is
 
     async fn topic(&self, (_, id, words): (&str, &str, &str), at: &Place) -> Vec<Value> {
-        let page = self.ask.call_as("browse", json!({ "browseId": id }), at, "2.20251101.00.00").await;
+        let page = self.ask.call_as("browse", json!({ "browseId": id }), at, &Client { version: "2.20251101.00.00", ..WEB }).await;
         let got = page.map(|d| {
             let open = open_tab(&d);
             let on = |kind| all(open, kind).into_iter().flat_map(|s| videos(either(&[&s["contents"], &s["content"]]), Way::default())).collect::<Vec<_>>();

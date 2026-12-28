@@ -16,6 +16,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use sha2::{Digest, Sha256};
 
 use crate::deliver::{Deliver, Side};
+use crate::pipe::{Pipe, address};
 use crate::youtube::YouTube;
 
 pub type Body = BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
@@ -33,6 +34,7 @@ pub struct Server {
     pub old_port: u16,
     pub started: Instant,
     deliver: Arc<Deliver>,
+    pipe: Arc<Pipe>,
     youtube: Arc<YouTube>,
     old: Client<HttpConnector, BoxBody<Bytes, hyper::Error>>,
 }
@@ -114,9 +116,10 @@ fn is_first(p: &str) -> bool {
 }
 
 impl Server {
-    pub fn new(files: PathBuf, data: PathBuf, key: String, port: u16, old_port: u16, deliver: Arc<Deliver>, youtube: Arc<YouTube>) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(files: PathBuf, data: PathBuf, key: String, port: u16, old_port: u16, deliver: Arc<Deliver>, pipe: Arc<Pipe>, youtube: Arc<YouTube>) -> Self {
         let old = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(16).build_http();
-        Self { files, data, key, port, old_port, started: Instant::now(), deliver, youtube, old }
+        Self { files, data, key, port, old_port, started: Instant::now(), deliver, pipe, youtube, old }
     }
 
     pub async fn run(self: Arc<Self>, on: TcpListener) -> std::io::Result<()> {
@@ -166,6 +169,10 @@ impl Server {
                 let keep = p.starts_with("font/") || (p.starts_with("lib/") && query.contains("v="));
                 return self.file(&self.files.join("web/y"), p, keep).await;
             }
+            if path == "/desk/video" {
+                let a = self.youtube.for_old(&query).await;
+                return json(StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_GATEWAY), a.body);
+            }
             if let Some(p) = path.strip_prefix("/desk/") {
                 return if matches!(p, "desk.js" | "desk.css") { self.file(&self.files, p, false).await } else { plain(StatusCode::NOT_FOUND) };
             }
@@ -174,6 +181,13 @@ impl Server {
             }
             if path == "/companion/sabr" {
                 return self.deliver.track(&query, r.headers().get(RANGE).and_then(|v| v.to_str().ok()), Side::Play).await;
+            }
+            if path == "/companion/videoplayback" {
+                let Some(url) = address(&query) else { return json(StatusCode::BAD_REQUEST, "{\"error\":\"Not a stream address\"}") };
+                return self.pipe.send(url, r.headers().get(RANGE).and_then(|v| v.to_str().ok()), self.youtube.refused()).await;
+            }
+            if let Some(a) = self.beside(&path, &query).await {
+                return a;
             }
             let html = r.headers().get(ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|a| a.contains("text/html"));
             if html && is_page(&path) {
@@ -184,6 +198,24 @@ impl Server {
             }
         }
         self.route(r.map(BodyExt::boxed)).await
+    }
+
+    /// What the player asks for beside a video's answer. None: the engine until now is asked.
+    async fn beside(&self, path: &str, query: &str) -> Option<Answer> {
+        let (b, kind): (Bytes, &'static str) = if let Some(id) = path.strip_prefix("/api/p/dash/").and_then(|p| p.strip_suffix(".mpd")).or_else(|| path.strip_prefix("/api/manifest/dash/id/")) {
+            (self.youtube.dash(id).await?.into(), "application/dash+xml")
+        } else if let Some(id) = path.strip_prefix("/companion").unwrap_or(path).strip_prefix("/api/v1/captions/") {
+            (self.youtube.caption(id, query).await?.into(), "text/vtt; charset=utf-8")
+        } else if path == "/api/p/yt/heat" {
+            let id = url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "v")?.1.into_owned();
+            (self.youtube.heat(&id).await?, "application/json; charset=utf-8")
+        } else {
+            return None;
+        };
+        let mut a = Response::new(full(b));
+        a.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(kind));
+        a.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static(if kind.starts_with("text/vtt") { "private, max-age=3600" } else { "no-cache" }));
+        Some(a)
     }
 
     async fn file(&self, folder: &Path, name: &str, keep: bool) -> Answer {
@@ -247,29 +279,25 @@ impl Server {
         Response::from_parts(head, full(b))
     }
 
-    /// YouTube's lists are answered here, the rest by the engine until now. What is likely to be wanted next is asked for
-    /// beside it, so it is there by then.
+    /// What YouTube says is answered here, the rest by the engine until now: also a video refused here, which that one may
+    /// know another way to, or have kept. What is likely to be wanted next is asked for beside it, so it is there by then.
     async fn route(self: &Arc<Self>, r: Request<BoxBody<Bytes, hyper::Error>>) -> Answer {
         if r.method() != Method::GET {
             return self.ask(r).await;
         }
         let (path, query) = (r.uri().path().to_owned(), r.uri().query().unwrap_or("").to_owned());
         let hl = url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "hl").map(|(_, v)| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>());
-        if let Some(a) = self.youtube.answer(&path, &query).await {
-            let likely = if a.fresh { YouTube::likely(&path, &a.body) } else { Vec::new() };
-            if !likely.is_empty() {
-                let (me, what) = (self.clone(), format!("/desk/warm?ids={}&hl={}", likely.join(","), hl.unwrap_or_default()));
-                tokio::spawn(async move {
-                    if let Ok(q) = Request::get(what).body(empty()) { me.ask(q).await; }
-                });
+        let video = path.strip_prefix("/api/v1/videos/").filter(|id| id.len() == 11);
+        let a = match self.youtube.answer(&path, &query).await {
+            Some(a) if a.status == 200 || video.is_none() => {
+                let likely = if a.fresh { YouTube::likely(&path, &a.body) } else { Vec::new() };
+                if !likely.is_empty() { self.youtube.warm(likely, &query); }
+                json(StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_GATEWAY), a.body)
             }
-            return json(StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_GATEWAY), a.body);
-        }
-        let a = self.ask(r).await;
+            _ => self.ask(r).await,
+        };
         // the comments are YouTube's slowest answer: asked for now, they are ready when the page is scrolled to them
-        if a.status() == StatusCode::OK
-            && let Some(id) = path.strip_prefix("/api/v1/videos/").filter(|id| id.len() == 11)
-        {
+        if a.status() == StatusCode::OK && let Some(id) = video {
             let (yt, what) = (self.youtube.clone(), format!("/api/v1/comments/{id}"));
             let query = hl.map_or_else(|| "sort_by=top".to_owned(), |hl| format!("sort_by=top&hl={hl}"));
             tokio::spawn(async move { yt.answer(&what, &query).await; });

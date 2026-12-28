@@ -11,14 +11,14 @@ pub struct Old {
 }
 
 impl Old {
-    /// `deliver`: the port where it asks for SABR streams.
-    pub fn start(place: &Place, key: &str, deliver: u16) -> std::io::Result<Self> {
+    /// `window`: the port this program answers at, where it asks for videos; `deliver`: the one for SABR streams.
+    pub fn start(place: &Place, key: &str, window: u16, deliver: u16) -> std::io::Result<Self> {
         let port = crate::serve::free_port()?;
         let beside = place.files.join(if cfg!(windows) { "py/python.exe" } else { "py/bin/python3" });
         let python = if beside.is_file() { beside } else { if cfg!(windows) { "python" } else { "python3" }.into() };
         let mut c = Command::new(python);
         c.arg(place.files.join("app.py")).arg(port.to_string()).arg(key).arg(place.data.join("library"));
-        c.env("PYTHONUTF8", "1").env("PYTHONUNBUFFERED", "1").env("TUBEHAUS_SABR", deliver.to_string());
+        c.env("PYTHONUTF8", "1").env("PYTHONUNBUFFERED", "1").env("TUBEHAUS_WINDOW", window.to_string()).env("TUBEHAUS_SABR", deliver.to_string());
         // its end of stdin is held open here: when this program ends, however it ends, so does it
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]

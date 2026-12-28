@@ -1,10 +1,13 @@
 //! TubeHaus for the desktop: a window (the browser engine the system has) around the web app, and the engine behind it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// (a video's answer is one long json!)
+#![recursion_limit = "512"]
 
 mod deliver;
 mod index;
 mod live;
 mod old;
+mod pipe;
 mod place;
 mod sabr;
 mod serve;
@@ -82,10 +85,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port = on.local_addr()?.port();
     let origin = format!("http://127.0.0.1:{port}");
     let streams = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let old = old::Old::start(&place, &key, streams.local_addr()?.port())?;
+    let old = old::Old::start(&place, &key, port, streams.local_addr()?.port())?;
     let deliver = deliver::Deliver::new(&place);
-    let youtube = Arc::new(youtube::YouTube::new(deliver.http.clone(), place.data.join("library/visitor.json")));
-    let server = Arc::new(serve::Server::new(place.files.clone(), place.data.clone(), key.clone(), port, old.port, deliver.clone(), youtube));
+    let pipe = pipe::Pipe::new();
+    let youtube = Arc::new(youtube::YouTube::new(deliver.clone(), pipe.clone(), place.data.join("library/visitor.json")));
+    let server = Arc::new(serve::Server::new(place.files.clone(), place.data.clone(), key.clone(), port, old.port, deliver.clone(), pipe, youtube));
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build()?;
     rt.spawn(deliver.run(streams));
     rt.spawn(server.run(on));

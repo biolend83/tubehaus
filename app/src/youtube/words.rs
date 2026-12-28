@@ -92,6 +92,20 @@ pub fn age(text: &str) -> Option<i64> {
 /// The second it means; 0 when it can't be read.
 pub fn ago(text: &str) -> i64 { age(text).map_or(0, |s| now() - s) }
 
+/// The second a date names, as YouTube writes them: "2026-12-01T03:00:05-08:00", "2026-12-01T11:00:05Z", "2026-12-01".
+pub fn when(text: &str) -> Option<i64> {
+    static DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:[T ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.[0-9]+)?)?(?:Z|([+-])([0-9]{2}):?([0-9]{2}))?)?$").expect("a pattern"));
+    let m = DATE.captures(text.trim())?;
+    let n = |i: usize| m.get(i).and_then(|x| x.as_str().parse::<i64>().ok()).unwrap_or(0);
+    let (year, month, day) = (n(1), n(2), n(3));
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) { return None; }
+    // days since 1970, the year beginning in March so that a leap day is its last
+    let year = if month <= 2 { year - 1 } else { year };
+    let days = 365 * year + year / 4 - year / 100 + year / 400 + (153 * ((month + 9) % 12) + 2) / 5 + day - 1 - 719_468;
+    let ahead = (n(8) * 60 + n(9)) * if m.get(7).is_some_and(|s| s.as_str() == "-") { -60 } else { 60 };
+    Some(days * 86_400 + n(4) * 3600 + n(5) * 60 + n(6) - ahead)
+}
+
 /// "1:02:03" in seconds; anything else is 0.
 pub fn clock(text: &str) -> i64 {
     let parts: Vec<&str> = text.trim().split(':').collect();
@@ -156,6 +170,17 @@ mod tests {
         for text in ["297K", "310M", "1.2B", "7", "1D", "5W", "2Y", "3 settembre 2024", "1 settore", "2 giornali", "6.5 ألف مشاهدة", "قبل الظهر", "214M views"] {
             assert_eq!(age(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn dates() {
+        for (text, at) in [
+            ("1970-01-01", 0), ("2024-02-29", 1_709_164_800), ("2024-03-01T00:00:00Z", 1_709_251_200),
+            ("2026-12-01T03:00:05-08:00", 1_796_122_805), ("2026-12-01T11:00:05+00:00", 1_796_122_805), ("2026-12-01T20:00:05+09:00", 1_796_122_805),
+        ] {
+            assert_eq!(when(text), Some(at), "{text}");
+        }
+        for text in ["", "None", "2026-13-01", "yesterday"] { assert_eq!(when(text), None, "{text}"); }
     }
 
     #[test]

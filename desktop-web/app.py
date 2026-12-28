@@ -18,7 +18,9 @@ import socket
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = HERE if os.path.isdir(os.path.join(HERE, "web")) else os.path.dirname(HERE)      # installed, or the repository
@@ -36,8 +38,34 @@ os.environ.update({"HT_BIND": "127.0.0.1", "HT_PORT": str(PORT), "HT_STATE": DAT
 sys.path.insert(0, os.path.join(ROOT, "server"))
 
 from tubehaus import app                                    # noqa: E402
-from tubehaus.streams.video_cache import vid_bg             # noqa: E402
 from tubehaus.web.handler import H, Server                  # noqa: E402
+from tubehaus.youtube import trending_cache, tv_client      # noqa: E402
+from tubehaus.youtube.client import EngError                # noqa: E402
+
+WINDOW = os.environ.get("TUBEHAUS_WINDOW", "")              # the port of the window's program: it knows videos (app/src/youtube)
+eng_video = tv_client.eng_video
+
+
+def window_video(vid, hl="", gl="", fast=False):
+    """a video from the window's program, so YouTube is asked once for both. What it may not play (made for some of
+    YouTube's own programs, or for adults) is looked up here, with the TV's and the embedded player"""
+    q = urllib.parse.urlencode({"v": vid, "hl": hl, "region": gl, "fast": "1" if fast else ""})
+    r = urllib.request.Request("http://127.0.0.1:%s/desk/video?%s" % (WINDOW, q), headers={"Cookie": "thkey=" + KEY})
+    try:
+        with urllib.request.urlopen(r, timeout=90) as a:
+            d = json.load(a)
+    except urllib.error.HTTPError as e:
+        said = json.load(e)
+        if said.get("shut"):
+            return eng_video(vid, hl, gl, fast)
+        raise EngError(said.get("error") or "This video is unavailable", e.code)
+    with tv_client.eng_caps_lk:
+        tv_client.eng_caps[vid] = (time.time(), d.pop("captionAddresses", []))
+    return d
+
+
+if WINDOW:
+    tv_client.eng_video = trending_cache.eng_video = window_video
 
 WEB = os.path.realpath(os.path.join(ROOT, "web"))
 COOKIE = "thkey"
@@ -178,13 +206,6 @@ class Desk(H):
             return self.file(path, forever=path.startswith("/y/font/") or (path.startswith("/y/lib/") and "v=" in query))
         if path in ("/desk/desk.js", "/desk/desk.css"):
             return self.file(path[5:], folder=os.path.realpath(HERE))
-        if path == "/desk/warm":                            # a search's first videos, from the window's program: the likely clicks
-            q = dict(urllib.parse.parse_qsl(query))
-            videos = {"recommendedVideos": [{"videoId": v} for v in (q.get("ids") or "").split(",")]}
-            threading.Thread(target=vid_bg, args=(None, videos, q.get("hl", "")), name="vid-warm", daemon=True).start()
-            self.send_response(204)
-            self.send_header("Content-Length", "0")
-            return self.end_headers()
         pic = PICTURE.fullmatch(path)
         if pic and pic[2] not in ("maxres", "maxresdefault"):     # (the biggest isn't there for every video: the server tries others)
             return self.to(f"https://i.ytimg.com{path}")

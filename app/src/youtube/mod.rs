@@ -1,11 +1,17 @@
-//! YouTube's lists, at the addresses the pages ask (`/api/v1/…`, Invidious' ones): search, channels, playlists, mixes,
-//! comments, chat, what is popular and what comes next.
+//! What YouTube says, at the addresses the pages ask (`/api/v1/…`, Invidious' ones): videos, search, channels, playlists,
+//! mixes, comments, chat, what is popular and what comes next.
 mod ask;
+mod beside;
 mod cache;
+mod captions;
+mod dash;
+mod formats;
 mod items;
 mod lists;
+mod players;
 mod talk;
 mod tree;
+mod video;
 mod words;
 
 use std::path::PathBuf;
@@ -15,15 +21,23 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde_json::{Value, json};
 
-use ask::{Ask, Got, Place, Trouble};
+use ask::{Ask, Got, Kind, Place, Trouble};
 use cache::Cache;
 use lists::{Asked, Lists, asked};
+pub use players::agent;
 use tree::{is_name, is_video};
+use video::Videos;
+
+use crate::deliver::Deliver;
+use crate::pipe::Pipe;
 
 /// Past its time an answer is still shown this long, while YouTube is asked again.
 const STALE: Duration = Duration::from_secs(6 * 3600);
 
-pub struct YouTube { lists: Arc<Lists>, kept: Arc<Cache> }
+/// Looked up before anyone clicks: this many of a search's results, or of what comes next to a video.
+const AHEAD: usize = 4;
+
+pub struct YouTube { lists: Arc<Lists>, kept: Arc<Cache>, videos: Arc<Videos> }
 
 /// What goes back: the status, the JSON, and whether YouTube was asked for it just now.
 pub struct Said { pub status: u16, pub body: Bytes, pub fresh: bool }
@@ -33,7 +47,7 @@ pub struct Said { pub status: u16, pub body: Bytes, pub fresh: bool }
 enum What {
     Search, Suggest, Popular, Chat, Resolve, Stats,
     Channel(String), Tab(String, &'static str), Posts(String), Within(String),
-    Playlist(String), Mix(String), Comments(String), Related(String),
+    Playlist(String), Mix(String), Comments(String), Related(String), Video(String),
 }
 
 /// A channel's id, @handle (in any script) or name.
@@ -63,6 +77,7 @@ fn read(path: &str) -> Option<What> {
         ["mixes", m] if is_name(m) => What::Mix(m.into()),
         ["comments", v] if is_video(v) => What::Comments(v.into()),
         ["videos", v, "related"] if is_video(v) => What::Related(v.into()),
+        ["videos", v] if is_video(v) => What::Video(v.into()),
         _ => return None,
     })
 }
@@ -71,7 +86,8 @@ impl What {
     /// How long its answer is good; None: asked anew every time.
     fn good(&self) -> Option<Duration> {
         Some(Duration::from_secs(match self {
-            Self::Chat | Self::Stats => return None,
+            // (a video has its own ways: `Videos`)
+            Self::Chat | Self::Stats | Self::Video(_) => return None,
             Self::Resolve => 86_400,
             Self::Suggest => 3600,
             Self::Popular | Self::Mix(_) => 1800,
@@ -100,7 +116,15 @@ impl What {
             Self::Mix(m) => l.mix(m, asked(q, "seed"), at).await,
             Self::Comments(v) => l.comments(v, q, at).await,
             Self::Related(v) => l.related_more(v, q, at).await,
+            Self::Video(_) => Err(Trouble::gone("Not found")),
         }
+    }
+}
+
+fn said(got: Got<(Bytes, bool)>) -> Said {
+    match got {
+        Ok((body, fresh)) => Said { status: 200, body, fresh },
+        Err(t) => Said { status: t.status, body: Bytes::from(json!({ "error": t.says, "shut": t.kind == Kind::Shut }).to_string()), fresh: false },
     }
 }
 
@@ -115,8 +139,64 @@ fn place(q: &Asked) -> Place {
 
 impl YouTube {
     /// `kept`: where the visitor identity is.
-    pub fn new(http: reqwest::Client, kept: PathBuf) -> Self {
-        Self { lists: Arc::new(Lists::new(Ask::new(http, kept))), kept: Cache::new(48 << 20, STALE) }
+    pub fn new(deliver: Arc<Deliver>, pipe: Arc<Pipe>, kept: PathBuf) -> Self {
+        let lists = Arc::new(Lists::new(Ask::new(deliver.http.clone(), kept)));
+        Self { videos: Videos::new(lists.clone(), deliver, pipe), lists, kept: Cache::new(48 << 20, STALE) }
+    }
+
+    /// A video: `?fast=1` for what is there first, `?local=true` with its streams at this program's addresses, `?fields=`.
+    async fn video(&self, id: &str, q: &Asked, at: &Place) -> Got<(Bytes, bool)> {
+        let (b, fresh) = self.videos.answer(id, at, asked(q, "fast") == "1").await?;
+        let home = matches!(asked(q, "local").to_lowercase().as_str(), "true" | "1");
+        if !home && asked(q, "fields").is_empty() { return Ok((b, fresh)); }
+        let mut v: Value = serde_json::from_slice(&b).unwrap_or_default();
+        if home {
+            for k in ["adaptiveFormats", "formatStreams"] {
+                for f in v[k].as_array_mut().into_iter().flatten() { f["url"] = crate::pipe::at_home(tree::str(&f["url"])).into(); }
+            }
+        }
+        Ok((Bytes::from(items::only(v, asked(q, "fields")).to_string()), fresh))
+    }
+
+    /// A video for the engine until now, with its captions' addresses at YouTube.
+    pub async fn for_old(&self, query: &str) -> Said {
+        let q: Asked = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+        let id = asked(&q, "v");
+        let got = async {
+            if !is_video(id) { return Err(Trouble::new(400, "bad id")); }
+            let (b, _) = self.videos.answer(id, &place(&q), asked(&q, "fast") == "1").await?;
+            let held = self.videos.held(id).await?;
+            let mut v: Value = serde_json::from_slice(&b).unwrap_or_default();
+            v["captionAddresses"] = held.captions.iter().map(|c| json!({ "label": c.label, "language_code": c.lang, "kind": c.kind, "baseUrl": c.at })).collect();
+            Ok(Bytes::from(v.to_string()))
+        }.await;
+        said(got.map(|b| (b, false)))
+    }
+
+    /// The list of a video's qualities. None: it can't be made from what is known here.
+    pub async fn dash(&self, id: &str) -> Option<String> {
+        if !is_video(id) { return None; }
+        self.videos.dash(id).await.map_err(|e| eprintln!("[dash] {id}: {}", e.says)).ok()
+    }
+
+    /// One of a video's caption files; None as above. (Translated ones are the engine's until now.)
+    pub async fn caption(&self, id: &str, query: &str) -> Option<String> {
+        let q: Asked = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+        let (label, lang) = (asked(&q, "label"), asked(&q, "lang"));
+        if !is_video(id) || !asked(&q, "tlang").is_empty() || (label.is_empty() && lang.is_empty()) { return None; }
+        self.videos.caption(id, label, lang).await.map_err(|e| eprintln!("[captions] {id}: {}", e.says)).ok()
+    }
+
+    pub async fn heat(&self, id: &str) -> Option<Bytes> { if is_video(id) { Some(self.videos.heat(id).await) } else { None } }
+
+    pub fn warm(&self, ids: Vec<String>, query: &str) {
+        self.videos.warm(ids, place(&url::form_urlencoded::parse(query.as_bytes()).into_owned().collect()));
+    }
+
+    /// Who is told of a stream that YouTube refused.
+    pub fn refused(&self) -> crate::pipe::Refused {
+        let videos = self.videos.clone();
+        Arc::new(move |url: &str, from: u64| videos.refused(url, from))
     }
 
     /// The answer for an address, or None when it isn't one of these.
@@ -124,6 +204,7 @@ impl YouTube {
         let what = read(path)?;
         let q: Asked = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
         let at = place(&q);
+        if let What::Video(id) = &what { return Some(said(self.video(id, &q, &at).await)); }
         let mut fresh = true;
         let got = if let Some(good) = what.good() {
             let mut key: Vec<_> = q.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -135,17 +216,15 @@ impl YouTube {
         } else {
             what.ask(&self.lists, &q, &at).await.map(|v| Bytes::from(v.to_string()))
         };
-        Some(match got {
-            Ok(body) => Said { status: 200, body, fresh },
-            Err(Trouble { status, says }) => Said { status, body: Bytes::from(json!({ "error": says }).to_string()), fresh: false },
-        })
+        Some(said(got.map(|b| (b, fresh))))
     }
 
-    /// The first videos in a search's answer: the likely clicks.
+    /// The first videos in a search's answer, or next to a video: the likely clicks.
     pub fn likely(path: &str, body: &[u8]) -> Vec<String> {
-        if read(path) != Some(What::Search) { return Vec::new(); }
+        let what = read(path);
+        if !matches!(what, Some(What::Search | What::Video(_))) { return Vec::new(); }
         let v: Value = serde_json::from_slice(body).unwrap_or_default();
-        tree::list(&v).iter().filter(|i| i["type"] == "video").filter_map(|i| i["videoId"].as_str()).take(4).map(str::to_owned).collect()
+        tree::list(if what == Some(What::Search) { &v } else { &v["recommendedVideos"] }).iter().filter(|i| i["type"] == "video").filter_map(|i| i["videoId"].as_str()).take(AHEAD).map(str::to_owned).collect()
     }
 }
 
@@ -161,8 +240,9 @@ mod tests {
         assert_eq!(read("/api/v1/channels/UCabcdefghijklmnopqrstuv/latest/"), Some(What::Tab(c(), "videos")));
         assert_eq!(read("/api/v1/channels/%40%ED%99%88/posts"), Some(What::Posts("@홈".into())));
         assert_eq!(read("/api/v1/videos/dQw4w9WgXcQ/related"), Some(What::Related("dQw4w9WgXcQ".into())));
-        // a video itself, accounts and anything odd go on to the engine until now
-        for p in ["/api/v1/videos/dQw4w9WgXcQ", "/api/v1/auth/feed", "/api/v1/channels/a%2Fb", "/api/v1/comments/short", "/api/p/yt/feed", "/api/v1/captions/dQw4w9WgXcQ"] {
+        assert_eq!(read("/api/v1/videos/dQw4w9WgXcQ"), Some(What::Video("dQw4w9WgXcQ".into())));
+        // accounts and anything odd go on to the engine until now
+        for p in ["/api/v1/videos/dQw4w9WgXcQ/other", "/api/v1/auth/feed", "/api/v1/channels/a%2Fb", "/api/v1/comments/short", "/api/p/yt/feed", "/api/v1/captions/dQw4w9WgXcQ"] {
             assert_eq!(read(p), None, "{p}");
         }
     }
@@ -180,5 +260,7 @@ mod tests {
         let b = br#"[{"type":"channel"},{"type":"video","videoId":"a"},{"type":"video","videoId":"b"}]"#;
         assert_eq!(YouTube::likely("/api/v1/search", b), ["a", "b"]);
         assert!(YouTube::likely("/api/v1/trending", b).is_empty());
+        let next = br#"{"recommendedVideos":[{"type":"video","videoId":"c"}]}"#;
+        assert_eq!(YouTube::likely("/api/v1/videos/dQw4w9WgXcQ", next), ["c"]);
     }
 }

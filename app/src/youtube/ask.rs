@@ -1,6 +1,6 @@
 //! Asking YouTube: its own JSON API, as its web page does, with the identity a browser's visitor would have.
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -22,19 +22,44 @@ pub fn region(gl: &str) -> String {
     if gl.len() == 2 && REGIONS.split(' ').any(|r| r == gl) { gl } else { "US".into() }
 }
 
+/// Which of YouTube's own programs asks: each is answered its own way.
+#[derive(Debug)]
+pub struct Client {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub id: u8,
+    pub agent: &'static str,
+    /// what else it says about the device it runs on
+    pub device: &'static [(&'static str, &'static str)],
+    pub sdk: Option<u32>,
+}
+
+/// The web page.
+pub const WEB: Client = Client { name: "WEB", version: VERSION, id: 1, agent: BROWSER, device: &[], sdk: None };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Plain,
+    /// a bare refusal (403, 429): this address, not what was asked
+    Refused,
+    /// a video for some of YouTube's programs only: one of those not asked here may have it
+    Shut,
+}
+
 /// YouTube refused or failed: the status to answer with, and what to say.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Trouble { pub status: u16, pub says: String }
+pub struct Trouble { pub status: u16, pub says: String, pub kind: Kind }
 
 impl Trouble {
-    pub fn new(status: u16, says: impl Into<String>) -> Self { Self { status, says: says.into() } }
+    pub fn new(status: u16, says: impl Into<String>) -> Self { Self { status, says: says.into(), kind: Kind::Plain } }
     pub fn gone(says: impl Into<String>) -> Self { Self::new(404, says) }
 }
 
 pub type Got<T> = Result<T, Trouble>;
 
 /// The language and country texts and lists are asked for in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Place { pub hl: String, pub gl: String }
 
 /// An identity from YouTube (None: there was none to get), and until when it is used.
@@ -45,6 +70,8 @@ pub struct Ask {
     /// where the identity is kept between starts (shared with the engine until now, so there is one)
     kept: PathBuf,
     visitor: tokio::sync::Mutex<Option<Visitor>>,
+    /// when a walled identity was given up for a new one
+    renewed: Mutex<Vec<Instant>>,
 }
 
 /// A signed identity (from the home page) serves for a week. A short one, all there is when that page fails, for an hour:
@@ -58,7 +85,7 @@ async fn pause(from_ms: u64, to_ms: u64) {
 }
 
 impl Ask {
-    pub fn new(http: reqwest::Client, kept: PathBuf) -> Self { Self { http, kept, visitor: tokio::sync::Mutex::new(None) } }
+    pub fn new(http: reqwest::Client, kept: PathBuf) -> Self { Self { http, kept, visitor: tokio::sync::Mutex::new(None), renewed: Mutex::default() } }
 
     async fn new_visitor(&self) -> Option<String> {
         static SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""VISITOR_DATA":"([^"]{20,})""#).expect("a pattern"));
@@ -103,21 +130,38 @@ impl Ask {
         id
     }
 
-    pub async fn call(&self, what: &str, body: Value, at: &Place) -> Got<Value> { self.call_as(what, body, at, VERSION).await }
+    /// A new identity for one YouTube has walled. At most twice in six hours: a walled network can't go round in circles.
+    pub async fn renew(&self) -> bool {
+        let often = || {
+            let mut r = self.renewed.lock().unwrap_or_else(PoisonError::into_inner);
+            r.retain(|t| t.elapsed() < Duration::from_secs(6 * 3600));
+            r.len() >= 2
+        };
+        let mut v = self.visitor.lock().await;
+        if often() { return false; }
+        let Some(id) = self.new_visitor().await else { return false };
+        self.renewed.lock().unwrap_or_else(PoisonError::into_inner).push(Instant::now());
+        *v = Some(Visitor { until: Instant::now() + Duration::from_secs(serves(&id)), id: Some(id) });
+        true
+    }
+
+    pub async fn call(&self, what: &str, body: Value, at: &Place) -> Got<Value> { self.call_as(what, body, at, &WEB).await }
 
     /// One question. `body`: what is asked beside who asks; an empty (null) entry isn't sent.
-    pub async fn call_as(&self, what: &str, body: Value, at: &Place, version: &str) -> Got<Value> {
+    pub async fn call_as(&self, what: &str, body: Value, at: &Place, who: &Client) -> Got<Value> {
         let visitor = self.visitor().await;
-        let mut client = json!({ "clientName": "WEB", "clientVersion": version, "hl": at.hl, "gl": region(&at.gl), "userAgent": BROWSER });
+        let mut client = json!({ "clientName": who.name, "clientVersion": who.version, "hl": at.hl, "gl": region(&at.gl), "userAgent": who.agent });
+        for (k, v) in who.device { client[*k] = (*v).into(); }
+        if let Some(n) = who.sdk { client["androidSdkVersion"] = n.into(); }
         if let Some(v) = &visitor { client["visitorData"] = v.clone().into(); }
         let mut all = Map::new();
         all.insert("context".into(), json!({ "client": client }));
         if let Value::Object(o) = body { all.extend(o.into_iter().filter(|(_, v)| !v.is_null())); }
         let all = Value::Object(all).to_string();
         for tried in 0..3 {
-            let mut r = self.http.post(format!("{HOME}/youtubei/v1/{what}?prettyPrint=false")).timeout(Duration::from_secs(15))
-                .header("Content-Type", "application/json").header("User-Agent", BROWSER).header("X-YouTube-Client-Name", "1")
-                .header("X-YouTube-Client-Version", version).header("Origin", HOME).header("Referer", format!("{HOME}/")).header("Accept-Language", &at.hl);
+            let mut r = self.http.post(format!("{HOME}/youtubei/v1/{what}?prettyPrint=false")).timeout(Duration::from_secs(20))
+                .header("Content-Type", "application/json").header("User-Agent", who.agent).header("X-YouTube-Client-Name", who.id.to_string())
+                .header("X-YouTube-Client-Version", who.version).header("Origin", HOME).header("Referer", format!("{HOME}/")).header("Accept-Language", &at.hl);
             if let Some(v) = &visitor { r = r.header("X-Goog-Visitor-Id", v); }
             let r = match r.body(all.clone()).send().await {
                 Ok(r) => r,
@@ -130,7 +174,7 @@ impl Ask {
                 // a hiccup that a second try usually gets past
                 500 | 502 | 504 if tried < 1 => { pause(400, 800).await; continue; }
                 400 | 404 => return Err(Trouble::gone("YouTube didn't find that")),
-                n => return Err(Trouble::new(502, format!("YouTube answered {n}"))),
+                n => return Err(Trouble { kind: if matches!(n, 403 | 429) { Kind::Refused } else { Kind::Plain }, ..Trouble::new(502, format!("YouTube answered {n}")) }),
             }
             // an answer cut off on the way is asked for once more
             if let Ok(b) = r.bytes().await && let Ok(j) = serde_json::from_slice(&b) { return Ok(j); }

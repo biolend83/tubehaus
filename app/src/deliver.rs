@@ -195,6 +195,11 @@ fn stream(track: Arc<Track>, first: Bytes, start: u64, end: u64) -> Body {
             Some((Ok(Frame::data(b)), Some((None, next))))
         }
     });
+    flow(parts)
+}
+
+/// A body of parts that come one after another.
+pub fn flow(parts: impl futures_util::Stream<Item = Result<Frame<Bytes>, Failure>> + Send + 'static) -> Body {
     BodyExt::boxed(StreamBody::new(Shared(Mutex::new(Box::pin(parts)))))
 }
 
@@ -284,15 +289,9 @@ impl Deliver {
     }
 
     /// The player answer, its formats' addresses on this server.
-    async fn prepare(self: &Arc<Self>, q: &HashMap<String, String>) -> Answer {
-        let get = |k: &str, or: &str| q.get(k).filter(|v| !v.is_empty()).map_or(or.to_owned(), Clone::clone);
-        let id = get("v", "");
-        if !is_id(&id) { return text(StatusCode::BAD_REQUEST, "bad id"); }
-        let k = match self.look(&id, Some((&get("hl", "en"), &get("gl", "US"))), if get("fresh", "") == "1" { Why::Aged } else { Why::First }, "").await {
-            Ok(k) => k,
-            Err(e) => return text(StatusCode::BAD_GATEWAY, e),
-        };
-        let answer = if k.formats.is_empty() {
+    pub async fn page(&self, id: &str, hl: &str, gl: &str, fresh: bool) -> Result<Value, String> {
+        let k = self.look(id, Some((hl, gl)), if fresh { Why::Aged } else { Why::First }, "").await?;
+        Ok(if k.formats.is_empty() {
             json!({ "playabilityStatus": k.video.answer.get("playabilityStatus").cloned().unwrap_or_else(|| json!({ "status": "ERROR" })) })
         } else {
             let mut a = k.video.answer.clone();
@@ -302,13 +301,23 @@ impl Deliver {
                     all.retain(|f| f["contentLength"].is_string());
                     for f in all {
                         let mut at = url::form_urlencoded::Serializer::for_suffix(String::from("/companion/sabr?"), "/companion/sabr?".len());
-                        at.append_pair("v", &id).append_pair("itag", &f["itag"].to_string());
+                        at.append_pair("v", id).append_pair("itag", &f["itag"].to_string());
                         if let Some(x) = f["xtags"].as_str() { at.append_pair("xtags", x); }
                         f["url"] = at.finish().into();
                     }
                 }
             }
             a
+        })
+    }
+
+    async fn prepare(&self, q: &HashMap<String, String>) -> Answer {
+        let get = |k: &str, or: &str| q.get(k).filter(|v| !v.is_empty()).map_or(or.to_owned(), Clone::clone);
+        let id = get("v", "");
+        if !is_id(&id) { return text(StatusCode::BAD_REQUEST, "bad id"); }
+        let answer = match self.page(&id, &get("hl", "en"), &get("gl", "US"), get("fresh", "") == "1").await {
+            Ok(a) => a,
+            Err(e) => return text(StatusCode::BAD_GATEWAY, e),
         };
         let mut a = text(StatusCode::OK, answer.to_string());
         a.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -370,30 +379,35 @@ impl Deliver {
         a
     }
 
-    /// A caption file whose address wants a token. An empty answer: the token was turned down, so another one.
     async fn caption(&self, q: &HashMap<String, String>) -> Answer {
-        let id = q.get("v").map_or("", String::as_str);
-        let at = q.get("u").and_then(|u| url::Url::parse(u).ok());
-        let Some(at) = at.filter(|u| u.scheme() == "https" && u.host_str() == Some("www.youtube.com") && u.path() == "/api/timedtext" && is_id(id)) else {
-            return text(StatusCode::BAD_REQUEST, "bad address");
-        };
+        let at = |k| q.get(k).map_or("", String::as_str);
+        match self.words(at("v"), at("u")).await {
+            Ok((kind, b)) => {
+                let mut a = text(StatusCode::OK, b);
+                a.headers_mut().insert(CONTENT_TYPE, kind.unwrap_or_else(|| HeaderValue::from_static("text/plain")));
+                a
+            }
+            Err(e) => text(StatusCode::BAD_GATEWAY, e),
+        }
+    }
+
+    /// A caption file whose address wants a token. An empty answer: the token was turned down, so another one.
+    pub async fn words(&self, id: &str, at: &str) -> Result<(Option<HeaderValue>, Bytes), String> {
+        let at = url::Url::parse(at).ok()
+            .filter(|u| u.scheme() == "https" && u.host_str() == Some("www.youtube.com") && u.path() == "/api/timedtext" && is_id(id)).ok_or("bad address")?;
         for _ in 0..4 {
-            let token = match self.tokens.mint(id).await { Ok(t) => t, Err(e) => return text(StatusCode::BAD_GATEWAY, e) };
+            let token = self.tokens.mint(id).await?;
             let mut u = at.clone();
             u.query_pairs_mut().append_pair("potc", "1").append_pair("pot", &token).append_pair("c", "WEB").append_pair("cver", "2.20261119.01.00");
             let r = self.http.get(u).header("Origin", "https://www.youtube.com").header("Referer", format!("https://www.youtube.com/watch?v={id}"));
-            let Ok(r) = r.timeout(Duration::from_secs(20)).send().await else { return text(StatusCode::BAD_GATEWAY, "no answer") };
-            if !r.status().is_success() { return text(StatusCode::BAD_GATEWAY, format!("YouTube answered {}", r.status().as_u16())); }
+            let r = r.timeout(Duration::from_secs(20)).send().await.map_err(|_| "no answer")?;
+            if !r.status().is_success() { return Err(format!("YouTube answered {}", r.status().as_u16())); }
             let kind = r.headers().get(CONTENT_TYPE).cloned();
             let b = r.bytes().await.unwrap_or_default();
-            if b.len() > 60 {
-                let mut a = text(StatusCode::OK, b);
-                a.headers_mut().insert(CONTENT_TYPE, kind.unwrap_or_else(|| HeaderValue::from_static("text/plain")));
-                return a;
-            }
+            if b.len() > 60 { return Ok((kind, b)); }
             self.tokens.refused().await;
         }
-        text(StatusCode::BAD_GATEWAY, "captions turned down")
+        Err("captions turned down".into())
     }
 
     async fn answer(self: Arc<Self>, r: Request<Incoming>, host: &str) -> Answer {
