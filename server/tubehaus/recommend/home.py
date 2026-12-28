@@ -29,6 +29,11 @@ home_busy = {}               # pool key -> its running job, so a second request 
 home_lock = threading.Lock()
 HOME_TIRED = 0.9             # a liked channel's or word's score in Home's order, per video it had in a day's first 24
 HOME_TIRED_KEEP = 64         # accounts whose fatigue (home_tired, shorts_rec) is kept; a restart forgets it all
+HOME_DATE_LOOKUPS = 4        # max video lookups per Home load for undated keyword-search tracks (#737)
+HOME_PUB_KEEP = 500          # remembered (published, publishedText) pairs for undated search results
+HOME_PUB_TTL = 7 * 86400
+HOME_PUB_MISS_TTL = 6 * 3600
+home_pub = {}                # vid -> (ts, published, publishedText)
 
 
 def _home_item(v, src, tag=None):
@@ -74,6 +79,61 @@ def _home_rel(vid, hl, region):
     if code != 200:
         raise ValueError(code)          # (_sh_pool keeps what it had)
     return (v.get("recommendedVideos") or []) if isinstance(v, dict) else []
+
+
+def _home_video_date(vid, hl, region):
+    from ..youtube.trending_cache import eng_api
+    code, v = eng_api("/api/v1/videos/" + vid, {}, hl, region)
+    if code != 200 or not isinstance(v, dict):
+        return 0, ""
+    try:
+        pub = int(v.get("published") or 0)
+    except (TypeError, ValueError, OverflowError):
+        pub = 0
+    return max(0, pub), str(v.get("publishedText") or "")
+
+
+def _home_fill_dates(items, hl, region, timeout=HOME_WAIT):
+    """Fill missing upload dates on keyword-search tracks that actually landed on Home (#737)."""
+    now = time.time()
+    need = {}
+    for v in items:
+        if (v.get("src") != "kw" or v.get("published") or v.get("publishedText")
+                or v.get("live") or v.get("upcoming") or v.get("short")):
+            continue
+        vid = v.get("id")
+        if not vid:
+            continue
+        with home_lock:
+            cached = home_pub.get(vid)
+            if cached:
+                ts, pub, pub_text = cached
+                ttl = HOME_PUB_TTL if (pub or pub_text) else HOME_PUB_MISS_TTL
+                if now - ts < ttl:
+                    home_pub[vid] = home_pub.pop(vid)
+                    if pub:
+                        v["published"] = pub
+                    if pub_text:
+                        v["publishedText"] = pub_text
+                    continue
+        if vid not in need and len(need) < HOME_DATE_LOOKUPS:
+            need[vid] = v
+    if not need or timeout <= 0:
+        return
+    futs = {vid: HOME_POOL.submit(_home_video_date, vid, hl, region) for vid in need}
+    done, _ = wait(futs.values(), timeout=timeout)
+    for vid, fut in futs.items():
+        if fut not in done or fut.exception():
+            continue
+        pub, pub_text = fut.result()
+        with home_lock:
+            home_pub[vid] = (now, pub, pub_text)
+            while len(home_pub) > HOME_PUB_KEEP:
+                home_pub.pop(next(iter(home_pub)))
+        if pub:
+            need[vid]["published"] = pub
+        if pub_text:
+            need[vid]["publishedText"] = pub_text
 
 
 def _home_chan(cid):
@@ -287,8 +347,10 @@ def home_next(qs):
     try:
         feed = ytlib_query("/yt/feed", {})["items"]          # here: the request's own account (_req is per thread)
         libv = dict(_home_view(lib), tired=tired)
+        t0 = time.monotonic()
         pools = home_candidates(d, libv, feed, region, hl, qs.get("rel") != "0", qs.get("trend") != "0")
         items = home_rank(d, libv, pools, n)
+        _home_fill_dates(items, hl, region, timeout=HOME_WAIT - (time.monotonic() - t0))
         with sh_lock:                                       # (reset or switched meanwhile: m is no one's now)
             _home_tire(m, d, items, time.time())
     except Exception as ex:

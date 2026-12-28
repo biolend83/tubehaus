@@ -2025,6 +2025,7 @@ class ShortsLibrary(unittest.TestCase):
         ts._sh_search = lambda q, region, src, tag=None: [ts._sh_item(v, src) for v in pop]   # no network here
         ts._sh_after = lambda seed: []
         ts.sh_cand.clear()
+        ts.home_pub.clear()
         if os.path.exists(ts.SHORTS):
             os.remove(ts.SHORTS)
         ts.jsave(ts.YTLIB, self.LIB)
@@ -2034,6 +2035,7 @@ class ShortsLibrary(unittest.TestCase):
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts._sh_search, ts._sh_after = self.saved
         ts.yt_feed["items"].pop(self.SUB, None)
         ts.sh_cand.clear()
+        ts.home_pub.clear()
         os.remove(ts.YTLIB)
 
     def ids(self):
@@ -2331,6 +2333,7 @@ class HomeEndpoint(unittest.TestCase):
         ts._home_search = lambda q, hl, region: self.calls.append(("kw", q, region)) or [found]
         ts._home_trend = lambda hl, region: self.calls.append(("trend", region)) or []
         ts.sh_cand.clear()
+        ts.home_pub.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
                 os.remove(f)
@@ -2346,6 +2349,7 @@ class HomeEndpoint(unittest.TestCase):
             setattr(ts, h, f)
         ts.yt_feed["items"].pop(self.SUB, None)
         ts.sh_cand.clear()
+        ts.home_pub.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
                 os.remove(f)
@@ -2382,6 +2386,7 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual({c[0] for c in self.calls}, {"rel", "chan", "kw", "trend"})
         self.assertIn(("rel", "watched0001"), self.calls)
         ts.sh_cand.clear()
+        ts.home_pub.clear()
         self.calls.clear()
         ts.home_next({"rel": "0", "trend": "0"})
         self.assertEqual({c[0] for c in self.calls}, {"chan", "kw"})
@@ -2490,6 +2495,51 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual(search("pasta", "", "US"), [{"videoId": "found000001"}])
         answer[0] = (200, {"recommendedVideos": [{"videoId": "found000002"}]})
         self.assertEqual(rel("aaaaaaaaaaa", "", "US"), [{"videoId": "found000002"}])
+
+    def test_undated_keyword_tracks_get_dates_once_when_on_home(self):
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"code": 5.0}))
+        # 6 undated keyword tracks + 1 dated + 1 skipped (already watched), with n=6 so not all candidates land on Home
+        ts.yt_feed["items"][self.SUB] = ts.yt_feed["items"][self.SUB][:2]
+        undated = [{"videoId": "undated%04d" % i, "title": "The Code %d" % i, "author": "A",
+                    "authorId": "UC%022d" % i, "lengthSeconds": 240, "published": 0, "publishedText": ""}
+                   for i in range(6)]
+        skipped = {"videoId": "watched0001", "title": "Watched", "author": "A",
+                   "authorId": "UC" + "w" * 22, "lengthSeconds": 240, "published": 0, "publishedText": ""}
+        ts._home_search = lambda q, hl, region: [skipped] + undated
+        lookups = []
+        old_api = ts.eng_api
+        self.addCleanup(setattr, ts, "eng_api", old_api)
+
+        def fake_api(path, qs, hl="", gl=""):
+            if path.startswith("/api/v1/videos/"):
+                vid = path.rsplit("/", 1)[-1]
+                lookups.append(vid)
+                return 200, {"published": 1735226217, "publishedText": "2 years ago"}
+            return 404, {}
+
+        ts.eng_api = fake_api
+        code, r = ts.home_next({"n": "10"})
+        self.assertEqual(code, 200)
+        # Never looks up skipped/off-Home videos, and caps at HOME_DATE_LOOKUPS (4) per Home load
+        self.assertNotIn("watched0001", lookups)
+        self.assertEqual(len(lookups), ts.HOME_DATE_LOOKUPS)
+        got = {v["id"]: v for v in r["items"] if v["id"].startswith("undated")}
+        self.assertGreaterEqual(len(got), ts.HOME_DATE_LOOKUPS)
+        for vid in lookups:
+            self.assertEqual(got[vid]["published"], 1735226217)
+            self.assertEqual(got[vid]["publishedText"], "2 years ago")
+
+        # Second Home load reuses remembered dates without re-querying those same videos
+        remembered = {vid for vid, entry in ts.home_pub.items() if entry[1]}
+        self.assertEqual(len(remembered), ts.HOME_DATE_LOOKUPS)
+        lookups.clear()
+        code2, r2 = ts.home_next({"n": "10"})
+        self.assertEqual(code2, 200)
+        got2 = {v["id"]: v for v in r2["items"] if v["id"].startswith("undated")}
+        for vid in remembered:
+            self.assertNotIn(vid, lookups)
+            if vid in got2:
+                self.assertEqual(got2[vid]["published"], 1735226217)
 
 
 class RecHttp(unittest.TestCase):
