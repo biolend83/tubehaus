@@ -8,8 +8,8 @@ import { player, navigate, popup, mi } from "./core.js";
 import { watchState as W } from "./watch.js";
 import { $t } from "./i18n.js";
 
-const P = { code: "", me: "", seq: 0, state: null, members: [], chat: [], box: null, polling: false, applying: 0, skew: 0, bound: false, reactAt: 0,
-  kind: "video", lead: false, queue: null, hostQueue: null, sig: "", out: null, touched: false, hearing: false, starting: "" };
+const P = { code: "", me: "", seq: 0, state: null, roomState: null, members: [], chat: [], box: null, polling: false, applying: 0, skew: 0, bound: false, reactAt: 0,
+  kind: "video", lead: false, queue: null, hostQueue: null, sig: "", roomSig: "", out: null, touched: false, hearing: false, starting: "" };
 const music = () => P.kind === "music";
 let T = null;       // the music player's side (music.js), loaded with the first listening room
 const theMusic = async () => (T ||= (await import("./music.js")).together);
@@ -81,8 +81,11 @@ async function took(d) {
   if (d.kind === "music") await theMusic();
   const kind = d.kind || "video";
   if (kind !== P.kind) { P.box?.remove(); P.box = null; }
-  P.kind = kind; P.lead = !!d.lead; P.out = null; P.touched = false;
-  P.code = d.code; P.me = d.me; P.seq = d.seq; P.state = d.state; P.members = d.members; P.chat = d.chat;
+  P.kind = kind; P.lead = !!d.lead; P.out = null; P.touched = false; P.hostQueue = null;
+  P.code = d.code; P.me = d.me; P.seq = d.seq;
+  P.state = d.state; P.roomState = d.state;
+  P.roomSig = P.sig;
+  P.members = d.members; P.chat = d.chat;
   if (d.now) P.skew = d.now - Date.now() / 1000;
   P.reactAt = d.now || Date.now() / 1000;
   keep();
@@ -117,7 +120,11 @@ async function poll() {
       P.seq = d.seq; P.members = d.members; P.chat = d.chat; P.lead = !!d.lead;
       if (d.queue && d.queue.from !== P.me) P.queue = d.queue;
       for (const x of d.reacts || []) if (x.at > P.reactAt) { P.reactAt = x.at; if (x.from !== P.me) float(x.e); }
-      if (moved) { P.state = d.state; if (d.state.from !== P.me) (music() ? hear : apply)(d.state); }
+      if (moved) {
+        P.state = d.state;
+        P.roomState = d.state;
+        if (d.state.from !== P.me) (music() ? hear : apply)(d.state);
+      }
       if (music()) { catchUp(); if (P.lead) T.more(); }
       paint();
     } catch (e) {
@@ -154,7 +161,7 @@ function send() {
       if (P.code !== code || P.me !== me) return;
       if (err.status === 403 && P.state) {
         apply(P.state, true);
-        toast("You'll need to sign in to participate in the room");
+        toast($t("방에 참여하려면 로그인이 필요해요"));
       }
     });
 }
@@ -185,6 +192,7 @@ function songsHere(st) {
     P.queue = null;
   }
   P.sig = T.sig();
+  P.roomSig = P.sig;
 }
 /** someone else moved: the room's songs, the same one from the same moment, playing or paused */
 function hear(st, first = false) {
@@ -224,31 +232,32 @@ function say(t, playing) {
   const body = { code, me, v: T.id(), t, playing, i };
   if (sig !== P.sig) body.queue = queue;
 
-  const prevState = P.state;
-  const prevSig = P.sig;
   const nextState = { v: body.v, t: body.t, playing, i, at: now(), from: me };
   P.sig = sig;
   P.state = nextState;
 
   api("/api/p/yt/party/update", { method: "POST", body, quiet: true })
     .then(() => {
-      if (P.code === code && P.me === me && body.queue && P.sig === sig) {
+      if (P.code !== code || P.me !== me) return;
+      if (P.state === nextState) P.roomState = nextState;
+      if (body.queue && P.sig === sig) {
         P.hostQueue = body.queue;
+        P.roomSig = sig;
       }
     })
     .catch(err => {
       if (P.code !== code || P.me !== me) return;
-      if (P.state === nextState) {
-        P.state = prevState;
-        if (err.status === 403) P.sig = prevSig;
-      }
-      if (err.status === 403 && P.state) {
-        P.out = null;
-        P.touched = false;
-        P.starting = "";
-        if (!P.queue && P.hostQueue) P.queue = P.hostQueue;
-        hear(P.state, true);
-        toast("You'll need to sign in to participate in the room");
+      if (P.state === nextState) P.state = P.roomState;
+      if (err.status === 403) {
+        if (P.sig === sig) P.sig = P.roomSig;
+        if (P.state) {
+          P.out = null;
+          P.touched = false;
+          P.starting = "";
+          if (!P.queue && P.hostQueue) P.queue = P.hostQueue;
+          hear(P.state, true);
+          toast($t("방에 참여하려면 로그인이 필요해요"));
+        }
       } else if (body.queue && P.sig === sig) {
         P.sig = "";
       }

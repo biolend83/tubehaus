@@ -1,6 +1,7 @@
 // TubeHaus interface text: ar. Key = the Korean original.
 // \u2066…\u2069 (left-to-right isolate) keeps a name like .env whole in right-to-left text, else it shows as env.
 export default {
+ "방에 참여하려면 로그인이 필요해요": "ستحتاج إلى تسجيل الدخول للمشاركة في الغرفة",
  "추천 영상 언어": "لغات الاقتراحات",
  "모든 언어": "كل اللغات",
  "언어를 알 수 없는 영상 숨기기": "إخفاء الفيديوهات مجهولة اللغة",

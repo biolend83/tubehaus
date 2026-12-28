@@ -1,5 +1,6 @@
 // TubeHaus interface text: pl. Key = the Korean original.
 export default {
+ "방에 참여하려면 로그인이 필요해요": "Musisz się zalogować, aby wziąć udział w pokoju",
  "추천 영상 언어": "Języki rekomendacji",
  "모든 언어": "Wszystkie języki",
  "언어를 알 수 없는 영상 숨기기": "Ukryj filmy o nieznanym języku",

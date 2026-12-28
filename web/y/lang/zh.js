@@ -1,5 +1,6 @@
 // TubeHaus interface text: zh. Key = the Korean original.
 export default {
+ "방에 참여하려면 로그인이 필요해요": "你需要登录才能参与房间",
  "추천 영상 언어": "推荐视频语言",
  "모든 언어": "所有语言",
  "언어를 알 수 없는 영상 숨기기": "隐藏语言不明的视频",
