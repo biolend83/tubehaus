@@ -27,6 +27,7 @@ pub use captions::{Caption, cues, unescape};
 use lists::Lists;
 pub use lists::{Asked, asked};
 pub use players::agent;
+use crate::pipe::Addresses;
 use tree::{is_name, is_video};
 use tv::Tv;
 use video::Videos;
@@ -195,11 +196,14 @@ impl YouTube {
         self.videos.warm(ids, place(&url::form_urlencoded::parse(query.as_bytes()).into_owned().collect()));
     }
 
-    /// Who is told of a stream that YouTube refused.
-    pub fn refused(&self) -> crate::pipe::Refused {
-        let videos = self.videos.clone();
-        Arc::new(move |url: &str, from: u64| videos.refused(url, from))
-    }
+    /// Who knows where a stream is to be had when YouTube refuses it.
+    pub fn addresses(&self) -> Arc<dyn Addresses> { self.videos.clone() }
+
+    /// A stream refused at `url` from byte `from` on: the same file at another address.
+    pub async fn elsewhere(&self, url: &str, from: u64) -> Option<String> { self.videos.clone().refused(url, from).await }
+
+    /// YouTube has stopped answering this address for now: only what someone is waiting for is asked.
+    pub fn turned_away(&self) -> bool { self.lists.ask.turned_away() }
 
     /// The answer for an address, or None when it isn't one of these.
     pub async fn answer(&self, path: &str, query: &str) -> Option<Said> {

@@ -2328,6 +2328,8 @@ dependencies = [
  "sha2 0.10.9",
  "tao",
  "tokio",
+ "webkit2gtk",
+ "webview2-com",
  "wry",
 ]
 

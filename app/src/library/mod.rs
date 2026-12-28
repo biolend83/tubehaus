@@ -225,22 +225,43 @@ pub fn write(at: &Path, b: &[u8]) -> std::io::Result<()> {
     std::fs::rename(new, at)
 }
 
-/// A file's JSON. One that can't be read is put aside, not written over: it may still be saved by hand.
+/// A file's bytes. One that is there but can't be read is tried again for a second: a virus scanner may be holding it.
+fn bytes(at: &Path) -> std::io::Result<Vec<u8>> {
+    let mut tried = 0;
+    loop {
+        match std::fs::read(at) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && tried < 5 => { tried += 1; std::thread::sleep(std::time::Duration::from_millis(200)); }
+            r => return r,
+        }
+    }
+}
+
+/// A file's JSON, Null when there is none. One that can't be read is put aside, not written over: it may still be saved by hand.
 pub fn read(at: &Path) -> Value {
-    let Ok(b) = std::fs::read(at) else { return Value::Null };
-    serde_json::from_slice(&b).unwrap_or_else(|e| {
-        let aside = at.with_extension(format!("broken-{}", now()));
-        log!("[library] {}: {e}; kept as {}", at.display(), aside.display());
-        let _ = std::fs::rename(at, aside);
-        Value::Null
-    })
+    let why = match bytes(at) {
+        Ok(b) => match serde_json::from_slice(&b) { Ok(v) => return v, Err(e) => e.to_string() },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Value::Null,
+        Err(e) => e.to_string(),
+    };
+    let aside = at.with_extension(format!("broken-{}", now()));
+    log!("[library] {}: {why}; kept as {}", at.display(), aside.display());
+    let _ = std::fs::rename(at, aside);
+    Value::Null
 }
 
 impl Library {
     pub fn open(folder: &Path) -> Self {
-        let file = folder.join("ytlib.json");
-        let state = complete(read(&file));
-        Self { file, state: Mutex::new(state) }
+        let (file, last, new) = (folder.join("ytlib.json"), folder.join("ytlib.last.json"), folder.join("ytlib.last.new"));
+        let was = file.exists();
+        let mut v = read(&file);
+        if v.is_object() {
+            // as it was at this start, for when it can't be read at a later one
+            if std::fs::copy(&file, &new).is_ok() { let _ = std::fs::rename(&new, &last); }
+        } else if was {
+            v = read(&last);
+            log!("[library] {}", if v.is_object() { "as it was at the start before" } else { "begun anew" });
+        }
+        Self { file, state: Mutex::new(complete(v)) }
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) }

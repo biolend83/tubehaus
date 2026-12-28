@@ -16,6 +16,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::deliver::{Deliver, Side};
+use crate::log::log;
 use crate::own::Own;
 use crate::pipe::{Pipe, address};
 use crate::youtube::YouTube;
@@ -110,7 +111,11 @@ impl Server {
         on.set_nonblocking(true)?;
         let on = tokio::net::TcpListener::from_std(on)?;
         loop {
-            let (socket, from): (_, SocketAddr) = on.accept().await?;
+            let (socket, from): (_, SocketAddr) = match on.accept().await {
+                Ok(x) => x,
+                // (one that was gone again, or too many open at once: the next one may do)
+                Err(e) => { log!("[serve] {e}"); tokio::time::sleep(Duration::from_millis(100)).await; continue; }
+            };
             if !from.ip().is_loopback() {
                 continue;
             }
@@ -169,7 +174,7 @@ impl Server {
             }
             if path == "/companion/videoplayback" {
                 let Some(url) = address(&query) else { return json(StatusCode::BAD_REQUEST, "{\"error\":\"Not a stream address\"}") };
-                return self.pipe.send(url, range.as_deref(), self.youtube.refused()).await;
+                return self.pipe.send(url, range.as_deref(), self.youtube.addresses()).await;
             }
             let html = r.headers().get(ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|a| a.contains("text/html"));
             if html && is_page(&path) {
@@ -261,7 +266,7 @@ impl Server {
         let likely = if a.fresh { YouTube::likely(path, &a.body) } else { Vec::new() };
         if !likely.is_empty() { self.youtube.warm(likely, query); }
         // the comments are YouTube's slowest answer: asked for now, they are ready when the page is scrolled to them
-        if let Some(id) = video {
+        if let Some(id) = video && !self.youtube.turned_away() {
             let hl = url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "hl").map(|(_, v)| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>());
             let (yt, what) = (self.youtube.clone(), format!("/api/v1/comments/{id}"));
             let query = hl.map_or_else(|| "sort_by=top".to_owned(), |hl| format!("sort_by=top&hl={hl}"));

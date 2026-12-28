@@ -222,7 +222,7 @@ impl Own {
         if title.is_empty() { return to(&at_home(&at), "no-store"); }
         let a = match at.strip_prefix("/companion/sabr?") {
             Some(s) => self.deliver.track(s, range, Side::Save).await,
-            None => self.pipe.send(at, range, self.youtube.refused()).await,
+            None => self.pipe.send(at, range, self.youtube.addresses()).await,
         };
         if a.status().is_success() { with(attached(a, title), &[(CONTENT_TYPE, "application/octet-stream")]) } else { a }
     }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use futures_util::future::BoxFuture;
 use hyper::StatusCode;
 use hyper::body::Frame;
 use hyper::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HeaderMap, HeaderValue, RANGE};
@@ -21,7 +22,7 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 const PIECE: u64 = 10 << 20;
 /// A server that can't be reached is given up on after this, one that has gone quiet after that.
 const REACH: Duration = Duration::from_secs(8);
-const QUIET: Duration = Duration::from_secs(60);
+const QUIET: Duration = Duration::from_secs(20);
 /// How long a connection is watched before it is called slow, and how little is left when it no longer matters.
 const WATCH: Duration = Duration::from_secs(3);
 const SLOW_LEFT: u64 = 1 << 20;
@@ -32,8 +33,30 @@ const SLOW_MOST: f64 = 3e6;
 /// New connections for one answer, at most.
 const AGAIN: u32 = 8;
 
-/// Told of an address that was refused, and from which byte.
-pub type Refused = Arc<dyn Fn(&str, u64) + Send + Sync>;
+/// New addresses for one question, at most.
+const MOVES: u32 = 2;
+
+/// Who knows where a stream is to be had. YouTube's addresses run out, and some are refused before that; the same file at
+/// another address goes on at the same byte, so the player never hears of it.
+pub trait Addresses: Send + Sync {
+    /// Where this file is now, when something newer than `url` is known.
+    fn current(&self, url: &str) -> Option<String>;
+    /// `url` was refused from byte `from` on: the same file elsewhere. None: the player has to open the video again.
+    fn refused(self: Arc<Self>, url: &str, from: u64) -> BoxFuture<'static, Option<String>>;
+}
+
+/// Which file is at an address, whoever it was given to: its format, when it was made, its length and its track. None: a
+/// part of one.
+pub fn file(url: &str) -> Option<[String; 4]> {
+    if ["sq", "range"].iter().any(|k| arg(url, k).is_some()) { return None; }
+    Some([arg(url, "itag")?, arg(url, "lmt")?, arg(url, "clen").unwrap_or_default(), arg(url, "xtags").unwrap_or_default()])
+}
+
+/// The same address, also when the page has written it anew.
+pub fn same(a: &str, b: &str) -> bool {
+    let plain = |u: &str| at_home(u).split_once('?').and_then(|(_, q)| address(q));
+    a == b || plain(a).is_some_and(|x| Some(x) == plain(b))
+}
 
 pub struct Pipe { http: reqwest::Client }
 
@@ -108,7 +131,7 @@ fn says(status: StatusCode, what: &str) -> Answer {
 struct Run {
     pipe: Arc<Pipe>,
     url: String,
-    refused: Refused,
+    home: Arc<dyn Addresses>,
     now: Option<Response>,
     /// the next byte the player is owed, the last one, and the last one of the piece being read
     at: u64,
@@ -128,15 +151,18 @@ impl Run {
     /// The bytes from `at` on, over a new request.
     async fn more(&mut self) -> Result<Response, Failure> {
         self.piece = self.end.min(self.at + PIECE - 1);
-        let mut tried = 0;
+        let (mut tried, mut moved) = (0, 0);
         let r = loop {
             match self.pipe.open(&self.url, Some(&format!("bytes={}-{}", self.at, self.piece))).await {
+                Ok(r) if r.status() == StatusCode::FORBIDDEN && moved < MOVES => {
+                    moved += 1;
+                    match self.home.clone().refused(&self.url, self.at).await { Some(u) => self.url = u, None => break r }
+                }
                 Ok(r) => break r,
                 Err(e) if tried == 2 => return Err(e.into()),
                 Err(_) => { tried += 1; tokio::time::sleep(Duration::from_millis(300 * tried)).await; }
             }
         };
-        if r.status() == StatusCode::FORBIDDEN { (self.refused)(&self.url, self.at); }
         // only what starts where the player's bytes stopped goes on
         if r.status() == StatusCode::PARTIAL_CONTENT && held(&r).is_some_and(|h| h.0 == self.at) { return Ok(r); }
         Err(format!("answered {}, not bytes from {}", r.status().as_u16(), self.at).into())
@@ -215,19 +241,25 @@ impl Pipe {
     }
 
     /// The answer to the player. `url`: at YouTube.
-    pub async fn send(self: &Arc<Self>, url: String, asked: Option<&str>, refused: Refused) -> Answer {
+    pub async fn send(self: &Arc<Self>, url: String, asked: Option<&str>, home: Arc<dyn Addresses>) -> Answer {
         // (with the range in the address itself there is nothing to go on with, nor to divide)
         let fixed = arg(&url, "range").is_some();
         let wants = asked.and_then(ends).filter(|_| !fixed);
         let long = wants.filter(|(a, b)| b.is_none_or(|b| b - a >= PIECE));
         let first = long.map(|(a, _)| format!("bytes={a}-{}", a.saturating_add(PIECE - 1)));
-        let r = match self.open(&url, first.as_deref().or(asked)).await {
-            Ok(r) => r,
-            Err(_) => return says(StatusCode::BAD_GATEWAY, "No connection to YouTube"),
+        let (mut url, mut moved) = (home.current(&url).unwrap_or(url), 0);
+        let r = loop {
+            match self.open(&url, first.as_deref().or(asked)).await {
+                Ok(r) if r.status() == StatusCode::FORBIDDEN && moved < MOVES => {
+                    moved += 1;
+                    match home.clone().refused(&url, wants.map_or(0, |w| w.0)).await { Some(u) => url = u, None => break r }
+                }
+                Ok(r) => break r,
+                Err(_) => return says(StatusCode::BAD_GATEWAY, "No connection to YouTube"),
+            }
         };
         let status = r.status();
         if !status.is_success() {
-            if status == StatusCode::FORBIDDEN { refused(&url, wants.map_or(0, |w| w.0)); }
             return says(status, &format!("YouTube answered {} for the stream", status.as_u16()));
         }
         let head = r.headers().clone();
@@ -235,7 +267,7 @@ impl Pipe {
         let known = r.content_length();
         let mut a = if let Some((start, last, all)) = has {
             let end = if status == StatusCode::PARTIAL_CONTENT { long.map_or(last, |(_, b)| b.unwrap_or(u64::MAX).min(all - 1)) } else { last };
-            let run = Run { pipe: self.clone(), slow: slow(&url), url, refused, now: Some(r), at: start, end, piece: last, got: 0, waited: Duration::ZERO, again: 0 };
+            let run = Run { pipe: self.clone(), slow: slow(&url), url, home, now: Some(r), at: start, end, piece: last, got: 0, waited: Duration::ZERO, again: 0 };
             let parts = futures_util::stream::unfold(Some(run), |run| async move {
                 let mut run = run?;
                 // (after a failure nothing more: the player sees it cut short, and asks again)
@@ -286,6 +318,16 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert!(all[1].starts_with("https://rr3---sn-def.googlevideo.com/videoplayback?expire=9"));
         assert_eq!(mirrors("https://manifest.googlevideo.com/x?mn=sn-a").len(), 1);
+    }
+
+    #[test]
+    fn the_same_file_elsewhere() {
+        let one = "https://a.googlevideo.com/videoplayback?itag=137&lmt=5&clen=9&c=VISIONOS&sig=a%2Cb";
+        let two = "https://b.googlevideo.com/videoplayback?c=IOS&clen=9&itag=137&lmt=5&sig=c";
+        assert!(file(one).is_some() && file(one) == file(two) && !same(one, two));
+        assert!(same(one, &one.replace("%2C", ",")) && same(one, one));
+        assert_ne!(file(one), file(&two.replace("lmt=5", "lmt=6")));
+        assert_eq!(file(&format!("{one}&sq=3")), None);
     }
 
     #[test]

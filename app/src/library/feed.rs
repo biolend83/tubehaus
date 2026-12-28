@@ -182,7 +182,8 @@ impl Feed {
     }
 
     pub async fn refresh(self: &Arc<Self>) {
-        if self.running.swap(true, Ordering::AcqRel) { return; }
+        // (while YouTube turns this address away, asking on only makes that last)
+        if self.youtube.turned_away() || self.running.swap(true, Ordering::AcqRel) { return; }
         let t = Instant::now();
         let subs = self.library.following();
         self.state().lengths = LENGTHS;
@@ -206,6 +207,7 @@ impl Feed {
     }
 
     async fn one(&self, channel: String) {
+        if self.youtube.turned_away() { return; }
         let Some(found) = self.newest(&channel).await else { return };
         // (it may have been left meanwhile)
         if self.library.follows(&channel) { self.state().items.insert(channel, found); }
@@ -314,6 +316,7 @@ impl Feed {
     }
 
     async fn live(&self, channel: String) {
+        if self.youtube.turned_away() { return; }
         // (asked anew: what was kept may be from before it began)
         let (status, d) = self.youtube.anew(&format!("/api/v1/channels/{channel}/streams"), "").await;
         let at = now();

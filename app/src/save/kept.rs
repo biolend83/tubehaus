@@ -2,7 +2,7 @@
 //! the watch page shows of one is kept beside it, so it opens when YouTube no longer has it, or can't be reached.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bytes::Bytes;
 use serde_json::{Map, Value, json};
@@ -27,11 +27,31 @@ const BESIDE: [&str; 3] = ["json", "jpg", "ch.jpg"];
 
 pub struct Kept { folder: PathBuf, index: Mutex<Map<String, Value>>, new: Notify, youtube: Arc<YouTube>, http: reqwest::Client }
 
+/// The list, from what lies in the folder: for when the list itself can't be read.
+fn found(folder: &Path) -> Map<String, Value> {
+    let mut all = Map::new();
+    for f in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let Some((id, "mp4" | "webm")) = name.split_once('.') else { continue };
+        let Some(m) = f.metadata().ok().filter(|_| is_video(id)) else { continue };
+        let d = read(&folder.join(format!("{id}.json")));
+        let title = Some(str(&d["title"])).filter(|t| !t.is_empty()).unwrap_or(id);
+        let at = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        all.insert(id.to_owned(), json!({
+            "title": title, "author": str(&d["author"]), "authorId": str(&d["authorId"]), "len": whole(&d["lengthSeconds"]), "height": 0, "by": "",
+            "id": id, "file": name, "size": m.len(), "at": at,
+        }));
+    }
+    all
+}
+
 fn size_of(all: &Map<String, Value>) -> i64 { all.values().map(|v| whole(&v["size"])).sum() }
 
 impl Kept {
     pub fn new(folder: PathBuf, youtube: Arc<YouTube>, http: reqwest::Client) -> Arc<Self> {
-        let index = read(&folder.join("index.json")).as_object().cloned().unwrap_or_default();
+        let list = folder.join("index.json");
+        let was = list.exists();
+        let index = read(&list).as_object().cloned().unwrap_or_else(|| if was { found(&folder) } else { Map::new() });
         Arc::new(Self { folder, index: Mutex::new(index), new: Notify::new(), youtube, http })
     }
 

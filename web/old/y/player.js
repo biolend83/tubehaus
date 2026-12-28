@@ -1991,7 +1991,7 @@ class Player {
     this.q(".ytp-end").classList.remove("show");
   }
   onError(err) {
-    var _a2, _b, _c, _d;
+    var _a2, _b, _c, _d, _e;
     const d = err || {};
     console.warn("player error", d);
     const status = d.data && d.data[1];
@@ -2009,8 +2009,10 @@ class Player {
     if (this.info && this.retried < 2 && (d.code === 1001 || d.code === 1002 || d.code === 3016 || d.category === 3)) {
       this.retried++;
       this.retriedAt = Date.now();
+      const bad = d.category === 3 && this.retried === 2 && ((_c = this.curTrack()) == null ? void 0 : _c.videoCodec);
+      if (bad) this.badCodec.add(bad);
       const t = this.video.currentTime, info = this.info;
-      (_d = (_c = this.on).reload) == null ? void 0 : _d.call(_c, info.videoId, t);
+      (_e = (_d = this.on).reload) == null ? void 0 : _e.call(_d, info.videoId, t);
       return;
     }
     if (d.severity === 1) return;
@@ -2025,11 +2027,16 @@ class Player {
     e.innerHTML = `<div>${icon("info")}<p>${esc(msg)}</p>${btn ? `<button>${esc(btn)}</button>` : ""}</div>`;
     e.classList.add("show");
     this.root.classList.remove("buffering");
-    if (btn) e.querySelector("button").onclick = (ev) => {
+    const b = e.querySelector("button");
+    if (b) b.onclick = (ev) => {
       ev.stopPropagation();
       this.hideErr();
       fn();
     };
+    if (b && btn === $t("다시 시도") && !navigator.onLine)
+      addEventListener("online", () => {
+        if (b.isConnected && e.classList.contains("show")) b.click();
+      }, { once: true });
   }
   hideErr() {
     this.q(".ytp-err").classList.remove("show");

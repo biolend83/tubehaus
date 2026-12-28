@@ -6,6 +6,8 @@
 mod crew;
 mod deliver;
 mod disk;
+#[cfg(target_os = "linux")]
+mod graphics;
 mod index;
 mod library;
 mod live;
@@ -27,6 +29,7 @@ mod youtube;
 
 use std::net::{Ipv4Addr, TcpListener};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
@@ -40,13 +43,23 @@ enum Say {
     Title(String),
     /// started once more: this window comes to the front, with the video that was asked for
     Open(String),
+    /// the page's process ended by itself; true: the whole browser engine did
+    Broken(bool),
 }
 
 /// One program for one library: two would write over each other. The file stays locked while this one runs; None: another
 /// does, and has been told what was asked for.
 fn only_one(data: &std::path::Path, asked: Option<&str>) -> std::io::Result<Option<std::fs::File>> {
     let f = std::fs::File::options().create(true).truncate(false).write(true).open(data.join("lock"))?;
-    match f.try_lock() {
+    // (started by one that is about to end: that takes a moment)
+    let mut wait = if std::env::var_os(AGAIN).is_some() { 50 } else { 0 };
+    let locked = loop {
+        match f.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) if wait > 0 => { wait -= 1; std::thread::sleep(Duration::from_millis(100)); }
+            r => break r,
+        }
+    };
+    match locked {
         Ok(()) => { let _ = std::fs::remove_file(data.join("open.txt")); Ok(Some(f)) }
         Err(std::fs::TryLockError::WouldBlock) => {
             std::fs::write(data.join("open.new"), asked.unwrap_or_default())?;
@@ -55,6 +68,44 @@ fn only_one(data: &std::path::Path, asked: Option<&str>) -> std::io::Result<Opti
         }
         Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
+}
+
+/// Set for a program that takes the place of this one.
+const AGAIN: &str = "TUBEHAUS_AGAIN";
+
+/// The browser engine is gone, and this window with it: a new one.
+fn anew() {
+    if let Err(e) = std::env::current_exe().and_then(|p| std::process::Command::new(p).env(AGAIN, "1").spawn()) { log::log!("[window] not started again: {e}"); }
+}
+
+/// The page lives in a process of its own. When that ends, the window stays as it was and answers nothing.
+#[cfg(windows)]
+fn watch(view: &wry::WebView, tell: tao::event_loop::EventLoopProxy<Say>) {
+    use webview2_com::Microsoft::Web::WebView2::Win32 as w;
+    use wry::WebViewExtWindows;
+    let heard = webview2_com::ProcessFailedEventHandler::create(Box::new(move |_, e| {
+        let mut kind = w::COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        if let Some(e) = e { unsafe { e.ProcessFailedKind(&mut kind)?; } }
+        // (the others it starts again by itself)
+        match kind {
+            w::COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => { let _ = tell.send_event(Say::Broken(true)); }
+            w::COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => { let _ = tell.send_event(Say::Broken(false)); }
+            _ => log::log!("[window] a part of the browser engine failed ({})", kind.0),
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    if let Err(e) = unsafe { view.webview().add_ProcessFailed(&heard, &mut token) } { log::log!("[window] {e}"); }
+}
+
+#[cfg(target_os = "linux")]
+fn watch(view: &wry::WebView, tell: tao::event_loop::EventLoopProxy<Say>) {
+    use webkit2gtk::WebViewExt;
+    use wry::WebViewExtUnix;
+    view.webview().connect_web_process_terminated(move |_, why| {
+        log::log!("[window] {why:?}");
+        let _ = tell.send_event(Say::Broken(false));
+    });
 }
 
 /// Hears of the others.
@@ -120,6 +171,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let asked = link(std::env::args());
     let Some(_only) = only_one(&place.data, asked.as_deref())? else { return Ok(()) };
     log::open(&place.data.join("log.txt"));
+    #[cfg(target_os = "linux")]
+    let graphics = graphics::Graphics::choose(&place.data);
     let test = std::env::var_os("TUBEHAUS_TEST").is_some();       // beside the screen, for measuring while someone uses it
     let key = key();
     let on = listen(&place.data)?;
@@ -182,6 +235,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (Windows' own shows what is being saved, and where; the others have none, and save nothing without this)
     #[cfg(not(windows))]
     let view = view.with_download_started_handler(|_, _| true);
+    #[cfg(target_os = "macos")]
+    let view = {
+        use wry::WebViewBuilderExtDarwin;
+        let tell = events.create_proxy();
+        view.with_on_web_content_process_terminate_handler(move || { let _ = tell.send_event(Say::Broken(false)); })
+    };
     #[cfg(target_os = "linux")]
     let view = {
         use tao::platform::unix::WindowExtUnix;
@@ -190,12 +249,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(not(target_os = "linux"))]
     let view = view.build(&window)?;
+    #[cfg(any(windows, target_os = "linux"))]
+    watch(&view, events.create_proxy());
     if let Some(p) = asked {
         let _ = view.load_url(&format!("{here}{p}"));
     }
     window.set_visible(true);
 
-    let (data, mut rt, mut size) = (place.data, Some(rt), (0, 0, 0u32, 0u32));
+    let (data, mut rt, mut size, mut broken) = (place.data, Some(rt), (0, 0, 0u32, 0u32), Vec::<Instant>::new());
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         let tell = |s: &str| { let _ = view.evaluate_script(&format!("window.deskSays&&deskSays('{s}')")); };
@@ -207,6 +268,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // (read as a link once more: a file is only a file)
                 if let Some(p) = link([String::new(), s].into_iter()) { let _ = view.load_url(&format!("{here}{p}")); }
             }
+            Event::UserEvent(Say::Broken(all)) => {
+                broken.retain(|t| t.elapsed() < Duration::from_secs(60));
+                broken.push(Instant::now());
+                log::log!("[window] the page's process ended ({} in a minute)", broken.len());
+                // one that keeps ending isn't helped by the same page again
+                if broken.len() > 3 {
+                    #[cfg(target_os = "linux")]
+                    graphics.badly();
+                    *flow = ControlFlow::Exit;
+                } else if all {
+                    anew();
+                    *flow = ControlFlow::Exit;
+                } else {
+                    let _ = view.reload();
+                }
+            }
             Event::UserEvent(Say::Window(w)) => match w.as_str() {
                 "min" => window.set_minimized(true),
                 "max" => window.set_maximized(!window.is_maximized()),
@@ -214,7 +291,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "full" => window.set_fullscreen(Some(Fullscreen::Borderless(None))),
                 "nofull" => window.set_fullscreen(None),
                 "close" => *flow = ControlFlow::Exit,
-                "ready" => tell(if window.is_maximized() { "max" } else { "normal" }),
+                "ready" => {
+                    #[cfg(target_os = "linux")]
+                    graphics.well();
+                    tell(if window.is_maximized() { "max" } else { "normal" });
+                }
                 e => {
                     use ResizeDirection as D;
                     let d = match e { "n" => D::North, "s" => D::South, "e" => D::East, "w" => D::West, "ne" => D::NorthEast, "nw" => D::NorthWest, "se" => D::SouthEast, "sw" => D::SouthWest, _ => return };
@@ -232,6 +313,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             Event::LoopDestroyed => {
+                #[cfg(target_os = "linux")]
+                graphics.closed();
                 if !test && size.2 > 0 {
                     let _ = std::fs::write(data.join("place.txt"), format!("{} {} {} {} {}", size.0, size.1, size.2, size.3, u8::from(window.is_maximized())));
                 }

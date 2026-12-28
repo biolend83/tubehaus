@@ -23,7 +23,7 @@ use super::tv::{TV, Tv};
 use super::words::{ago, count, now, when};
 use crate::deliver::Deliver;
 use crate::log::log;
-use crate::pipe::{Pipe, arg};
+use crate::pipe::{Addresses, Pipe, arg, file, same};
 
 /// An answer younger than this is given as it is; an older one is given too, while YouTube is asked again; and from the
 /// two together on it no longer holds, for its addresses do for only six hours.
@@ -33,6 +33,10 @@ const STALE: Duration = Duration::from_secs(6300);
 const SHARED: Duration = Duration::from_secs(30);
 /// A video whose plain streams were cut off is had another way for this long.
 const CUT: Duration = Duration::from_secs(6 * 3600);
+/// New addresses are looked up for a video this often within that time, and waited for this long: the player gives up soon
+/// after.
+const LOOKED: (u32, Duration) = (3, Duration::from_secs(600));
+const LOOK: Duration = Duration::from_secs(9);
 /// Behind YouTube's bot wall the same refusal is told again for this long instead of asking.
 const REFUSED: Duration = Duration::from_secs(90);
 const HEAT: Duration = Duration::from_secs(6 * 3600);
@@ -71,6 +75,10 @@ pub struct Held {
 #[derive(Default)]
 struct Wall { until: Option<Instant>, times: u32, refused: HashMap<String, (Instant, Value)> }
 
+/// A video whose addresses were refused: how often they were looked up again, and since when that is counted; how often its
+/// streams were cut off, and when last.
+struct Lost { looked: u32, since: Instant, cut: u32, at: Instant }
+
 pub struct Videos {
     lists: Arc<Lists>,
     deliver: Arc<Deliver>,
@@ -81,8 +89,9 @@ pub struct Videos {
     asking: Mutex<HashMap<(String, Place), Asking>>,
     held: Mutex<HashMap<String, Arc<Held>>>,
     wall: Mutex<Wall>,
-    /// videos whose plain streams were cut off
-    cut: Mutex<HashMap<String, Instant>>,
+    lost: Mutex<HashMap<String, Lost>>,
+    /// one look-up at a time: picture and sound are refused together
+    anew: tokio::sync::Mutex<()>,
     /// a stream's own name (id= in its address), and the video it is of
     streams: Mutex<HashMap<String, (Instant, String)>>,
     warming: AtomicU64,
@@ -167,16 +176,16 @@ impl Videos {
     pub fn new(lists: Arc<Lists>, deliver: Arc<Deliver>, pipe: Arc<Pipe>, tv: Tv) -> Arc<Self> {
         Arc::new(Self {
             lists, deliver, pipe, tv, kept: Cache::new(96 << 20, STALE), heat: Cache::new(6 << 20, Duration::from_secs(7 * 86_400)),
-            asking: Mutex::default(), held: Mutex::default(), wall: Mutex::default(), cut: Mutex::default(), streams: Mutex::default(), warming: AtomicU64::new(0),
+            asking: Mutex::default(), held: Mutex::default(), wall: Mutex::default(), lost: Mutex::default(), anew: tokio::sync::Mutex::new(()), streams: Mutex::default(), warming: AtomicU64::new(0),
         })
     }
 
     fn ask(&self) -> &Ask { &self.lists.ask }
 
     /// While YouTube asks everyone to sign in, nothing is asked for that nobody has clicked on: that keeps the wall up.
-    fn at_wall(&self) -> bool { open(&self.wall).until.is_some_and(|t| t > Instant::now()) }
+    fn at_wall(&self) -> bool { self.ask().turned_away() || open(&self.wall).until.is_some_and(|t| t > Instant::now()) }
 
-    fn is_cut(&self, id: &str) -> bool { open(&self.cut).get(id).is_some_and(|t| t.elapsed() < CUT) }
+    fn is_cut(&self, id: &str) -> bool { open(&self.lost).get(id).is_some_and(|l| l.cut > 1 && l.at.elapsed() < CUT) }
 
     // ------------------------------------------------------------------ who plays it
 
@@ -196,8 +205,11 @@ impl Videos {
                     Ok(d) => d,
                     Err(t) if t.status == 404 => return Err(t),
                     Err(t) => {
+                        let away = t.kind == Kind::Refused && self.ask().turned_away();
                         if t.kind == Kind::Refused { refused += 1 } else { all_walled = false }
                         said.get_or_insert_with(|| json!({ "playabilityStatus": { "status": "FAILED", "reason": t.says } }));
+                        // (the others would be told the same)
+                        if away { break; }
                         continue;
                     }
                 };
@@ -217,7 +229,7 @@ impl Videos {
                 if said.as_ref().is_none_or(|s| !wall && walled(s)) { said = Some(d); }
             }
             // the wall goes with the identity: once more with a new one. (Refused as an address, that changes nothing.)
-            if !all_walled || refused == PLAYERS.len() || !again || !self.ask().renew().await { break; }
+            if !all_walled || refused == PLAYERS.len() || !again || self.ask().turned_away() || !self.ask().renew().await { break; }
         }
         let d = said.unwrap_or_default();
         if walled(&d) {
@@ -425,24 +437,50 @@ impl Videos {
         });
     }
 
-    /// A stream was refused past its start: YouTube has cut it off, so the video is had another way from now on. Its answer
-    /// is let go, and the player, which opens it again once, gets the new one.
-    pub fn refused(self: &Arc<Self>, url: &str, from: u64) {
-        // (refused from the start on is an address that no longer holds: opened again, it is a new one anyway)
-        if from == 0 { return; }
-        let Some(id) = arg(url, "id").and_then(|s| open(&self.streams).get(&s).map(|x| x.1.clone())) else { return };
-        // one paused for hours has only run out
-        let ran_out = arg(url, "expire").and_then(|e| e.parse::<i64>().ok()).is_some_and(|e| e <= now() + 30);
-        if !ran_out {
-            let new = { let mut c = open(&self.cut); trim(&mut c, 4 * MANY, |t| *t); c.insert(id.clone(), Instant::now()).is_none() };
-            if new {
-                log!("[video] {id}: its stream was cut off at {from}");
-                // that comes with the identity
-                let me = self.clone();
-                tokio::spawn(async move { me.ask().renew().await });
+    /// The video a stream's address is of.
+    fn whose(&self, url: &str) -> Option<String> { open(&self.streams).get(&arg(url, "id")?).map(|x| x.1.clone()) }
+}
+
+impl Addresses for Videos {
+    fn current(&self, url: &str) -> Option<String> {
+        let (mine, id) = (file(url)?, self.whose(url)?);
+        let held = open(&self.held).get(&id).cloned()?;
+        held.adaptive.iter().chain(&held.whole).map(|f| str(&f["url"])).find(|u| file(u).is_some_and(|f| f == mine) && !same(u, url)).map(str::to_owned)
+    }
+
+    /// An address runs out after six hours, and holds only for the connection it was given to: a new one goes on where it
+    /// stopped. A stream that is cut off on the way is so for the identity it was given to, mostly: once more with a new
+    /// one, and if that is cut off too, the video is had another way from then on, which the player has to open anew.
+    fn refused(self: Arc<Self>, url: &str, from: u64) -> BoxFuture<'static, Option<String>> {
+        let url = url.to_owned();
+        async move {
+            let id = self.whose(&url)?;
+            let _turn = self.anew.lock().await;
+            // (looked up just now, for the sound of this picture)
+            if let Some(u) = self.current(&url) { return Some(u); }
+            let ran_out = arg(&url, "expire").and_then(|e| e.parse::<i64>().ok()).is_some_and(|e| e <= now() + 30);
+            let cut_off = from > 0 && !ran_out;
+            let (looked, cut) = {
+                let (mut all, t) = (open(&self.lost), Instant::now());
+                trim(&mut all, 4 * MANY, |l| l.since);
+                let l = all.entry(id.clone()).or_insert(Lost { looked: 0, since: t, cut: 0, at: t });
+                if l.since.elapsed() > LOOKED.1 { (l.looked, l.since) = (0, t); }
+                l.looked += 1;
+                if cut_off {
+                    if l.at.elapsed() > CUT { l.cut = 0; }
+                    (l.cut, l.at) = (l.cut + 1, t);
+                }
+                (l.looked, l.cut)
+            };
+            if cut_off {
+                log!("[video] {id}: its stream was cut off at {from} ({cut})");
+                if cut == 1 && !self.ask().renew().await && let Some(l) = open(&self.lost).get_mut(&id) { l.cut = 2; }
             }
-        }
-        self.forget(&id);
+            self.forget(&id);
+            if looked > LOOKED.0 { return None; }
+            tokio::time::timeout(LOOK, self.held(&id)).await.ok()?.ok()?;
+            self.current(&url)
+        }.boxed()
     }
 }
 

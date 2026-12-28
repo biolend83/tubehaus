@@ -7,6 +7,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use super::words::now;
+use crate::log::log;
 
 pub const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36";
 const VERSION: &str = "2.20261210.10.00";
@@ -67,6 +68,21 @@ pub struct Place { pub hl: String, pub gl: String }
 /// An identity from YouTube (None: there was none to get), and until when it is used.
 struct Visitor { id: Option<String>, until: Instant }
 
+/// Google's page for an address that asks too much. Everything asked from there gets it, for a while, and asking on can
+/// keep it there.
+fn is_sorry(status: u16, url: &str, body: &[u8]) -> bool {
+    let page = url.split_once("://").and_then(|(_, r)| r.split_once('/'));
+    if page.is_some_and(|(host, path)| (host == "google.com" || host.ends_with(".google.com")) && path.starts_with("sorry")) { return true; }
+    let says = || String::from_utf8_lossy(&body[..body.len().min(20_000)]).to_lowercase();
+    matches!(status, 403 | 429) && { let s = says(); s.contains("/sorry/") || s.contains("unusual traffic") }
+}
+
+/// Minutes without asking for what nobody waits for: the first time, the second in a row, and from then on.
+const AWAY: [u64; 3] = [15, 30, 60];
+
+#[derive(Default)]
+struct Away { until: Option<Instant>, times: usize }
+
 pub struct Ask {
     pub http: reqwest::Client,
     /// where the identity is kept between starts (one for the whole program)
@@ -74,6 +90,7 @@ pub struct Ask {
     visitor: tokio::sync::Mutex<Option<Visitor>>,
     /// when a walled identity was given up for a new one
     renewed: Mutex<Vec<Instant>>,
+    away: Mutex<Away>,
 }
 
 /// A signed identity (from the home page) serves for a week. A short one, all there is when that page fails, for an hour:
@@ -87,7 +104,22 @@ async fn pause(from_ms: u64, to_ms: u64) {
 }
 
 impl Ask {
-    pub fn new(http: reqwest::Client, kept: PathBuf) -> Self { Self { http, kept, visitor: tokio::sync::Mutex::new(None), renewed: Mutex::default() } }
+    pub fn new(http: reqwest::Client, kept: PathBuf) -> Self { Self { http, kept, visitor: tokio::sync::Mutex::new(None), renewed: Mutex::default(), away: Mutex::default() } }
+
+    fn away(&self) -> std::sync::MutexGuard<'_, Away> { self.away.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    /// YouTube doesn't answer this address for now.
+    pub fn turned_away(&self) -> bool { self.away().until.is_some_and(|t| t > Instant::now()) }
+
+    fn sent_away(&self) {
+        let mut a = self.away();
+        // (questions asked together are turned away together: that is once)
+        if a.until.is_some_and(|t| t > Instant::now()) { return; }
+        let minutes = AWAY[a.times.min(AWAY.len() - 1)];
+        a.times += 1;
+        a.until = Some(Instant::now() + Duration::from_secs(minutes * 60));
+        log!("[youtube] too many questions from this address, it says: only what is clicked on is asked for {minutes} minutes");
+    }
 
     async fn new_visitor(&self) -> Option<String> {
         static SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""VISITOR_DATA":"([^"]{20,})""#).expect("a pattern"));
@@ -171,16 +203,31 @@ impl Ask {
                 Err(_) if tried < 2 => { pause(500 * (tried + 1), 1000 * (tried + 1)).await; continue; }
                 Err(e) => return Err(Trouble::new(502, format!("No connection to YouTube ({})", e.without_url()))),
             };
-            match r.status().as_u16() {
+            let (status, url) = (r.status().as_u16(), r.url().to_string());
+            let wait = r.headers().get("Retry-After").and_then(|v| v.to_str().ok()?.trim().parse::<u64>().ok());
+            let b = r.bytes().await;
+            if is_sorry(status, &url, b.as_deref().unwrap_or_default()) {
+                self.sent_away();
+                return Err(Trouble { kind: Kind::Refused, ..Trouble::new(502, "YouTube answered 429") });
+            }
+            match status {
                 200..=299 => {}
-                429 | 503 if tried < 2 => { if tried == 0 { pause(1000, 2000).await } else { pause(3000, 6000).await } continue; }
+                // (asked to come back later than anyone waits: no more now)
+                429 | 503 if tried < 2 && wait.is_none_or(|s| s <= 10) => {
+                    let first = wait.map_or(if tried == 0 { 1000 } else { 3000 }, |s| (s * 1000).max(500));
+                    pause(first, first * 2).await;
+                    continue;
+                }
                 // a hiccup that a second try usually gets past
                 500 | 502 | 504 if tried < 1 => { pause(400, 800).await; continue; }
                 400 | 404 => return Err(Trouble::gone("YouTube didn't find that")),
-                n => return Err(Trouble { kind: if matches!(n, 403 | 429) { Kind::Refused } else { Kind::Plain }, ..Trouble::new(502, format!("YouTube answered {n}")) }),
+                n => {
+                    if n == 429 { self.sent_away(); }
+                    return Err(Trouble { kind: if matches!(n, 403 | 429) { Kind::Refused } else { Kind::Plain }, ..Trouble::new(502, format!("YouTube answered {n}")) });
+                }
             }
             // an answer cut off on the way is asked for once more
-            if let Ok(b) = r.bytes().await && let Ok(j) = serde_json::from_slice(&b) { return Ok(j); }
+            if let Ok(b) = b && let Ok(j) = serde_json::from_slice(&b) { *self.away() = Away::default(); return Ok(j); }
         }
         Err(Trouble::new(502, "YouTube sent something that isn't JSON"))
     }
@@ -189,6 +236,20 @@ impl Ask {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_that_asks_too_much() {
+        assert!(is_sorry(200, "https://www.google.com/sorry/index?continue=x", b""));
+        assert!(is_sorry(429, "https://www.youtube.com/youtubei/v1/next", b"<html>Our systems have detected Unusual Traffic from"));
+        assert!(!is_sorry(429, "https://www.youtube.com/youtubei/v1/next", b"{\"error\":{}}"));
+        // (a video about it)
+        assert!(!is_sorry(200, "https://www.youtube.com/youtubei/v1/next", b"unusual traffic") && !is_sorry(403, "https://evilgoogle.com/sorry/", b""));
+        let ask = Ask::new(reqwest::Client::new(), PathBuf::new());
+        assert!(!ask.turned_away());
+        ask.sent_away();
+        ask.sent_away();
+        assert!(ask.turned_away() && ask.away().times == 1);
+    }
 
     #[test]
     fn only_regions_youtube_knows() {

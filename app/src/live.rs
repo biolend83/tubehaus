@@ -15,7 +15,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::log::log;
 use crate::sabr::{Event, FormatId, Parts, Piece, PlayerState, Session, Tracks};
-use crate::track::{HELD, Source, Start, Why, post};
+use crate::track::{HELD, SELDOM, Source, Start, Why, post};
 
 /// The moment that means "what is on air now", as YouTube's own player says it (JavaScript's biggest whole number).
 const ON_AIR: i64 = (1 << 53) - 1;
@@ -31,7 +31,7 @@ const SILENT: Duration = Duration::from_secs(25);
 const PACE: Duration = Duration::from_secs(1);
 /// Failures in a row before it is given up, and for how long.
 const TRIES: u32 = 6;
-const GIVEN_UP: Duration = Duration::from_secs(120);
+const GIVEN_UP: Duration = Duration::from_secs(30);
 
 /// Whether a streaming address is a live stream's.
 pub fn is_live(url: &str) -> bool { url.contains("source=yt_live_broadcast") || url.contains("source=yt_premiere_broadcast") }
@@ -266,7 +266,7 @@ impl Show {
     /// One conversation, until nobody watches.
     async fn talk(&self, at: usize) -> Result<(), String> {
         let line = &self.pictures[at];
-        let (mut address, mut why, mut again) = (String::new(), Why::First, 0);
+        let (mut address, mut why, mut again, mut since) = (String::new(), Why::First, 0, Instant::now());
         loop {
             let Start { setup, user_agent } = self.source.setup(&self.video, why, &address).await?;
             address.clone_from(&setup.url);
@@ -278,7 +278,8 @@ impl Show {
                 Some(w) => why = w,
                 None => return Ok(()),
             }
-            again += 1;
+            if since.elapsed() > SELDOM { again = 0; }
+            (again, since) = (again + 1, Instant::now());
             if again > 4 { return Err("YouTube turned it down".into()); }
         }
     }

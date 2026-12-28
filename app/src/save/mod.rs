@@ -34,10 +34,11 @@ pub struct Tags { pub sound: String, pub words: Option<Words> }
 /// Captions: from and to (thousandths of a second) and the text; their name, and their language.
 pub struct Words { pub cues: Vec<(u64, u64, String)>, pub name: String, pub lang: String }
 
-/// Fetched at a time (YouTube slows down for more than 10 MiB), this many at once, and tries for each.
+/// Fetched at a time (YouTube slows down for more than 10 MiB), this many at once, and tries for each: a connection that is
+/// gone has about two minutes to come back.
 const PIECE: u64 = 8_000_000;
 const AT_ONCE: usize = 4;
-const TRIES: u32 = 5;
+const TRIES: u32 = 9;
 /// New addresses for one stream, at most.
 const ANEW: u32 = 3;
 /// Files being saved at once, and how long one stays here after it is done.
@@ -277,7 +278,7 @@ impl Saver {
             while now.len() < most && let Some((from, tried)) = left.pop_front() {
                 let url = url.clone();
                 now.push(async move {
-                    if tried > 0 { tokio::time::sleep(Duration::from_secs(u64::from(tried) * 2 - 1)).await; }
+                    if tried > 0 { tokio::time::sleep(Duration::from_secs((1u64 << (tried - 1)).min(30))).await; }
                     let got = self.piece(&url, from, from + PIECE - 1).await;
                     (from, tried, url, got)
                 });
@@ -305,9 +306,10 @@ impl Saver {
                     if asked == url {
                         anew += 1;
                         if anew > ANEW { return Err("YouTube refused the stream (403)".into()); }
-                        (self.youtube.refused())(&url, from);
-                        self.youtube.forget(id);
-                        url = self.youtube.stream(id, itag, track).await?;
+                        url = match self.youtube.elsewhere(&url, from).await {
+                            Some(u) => u,
+                            None => { self.youtube.forget(id); self.youtube.stream(id, itag, track).await? }
+                        };
                     }
                     left.push_front((from, tried + 1));
                 }

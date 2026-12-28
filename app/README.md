@@ -20,6 +20,6 @@ Rust 1.92 or newer, and Node for the last step. On Linux also `libwebkit2gtk-4.1
     cargo build --release --manifest-path app/Cargo.toml
     node app/pack.mjs
 
-The library is in `%LOCALAPPDATA%\TubeHaus Next`, `~/Library/Application Support/TubeHaus Next` or `~/.local/share/TubeHaus Next`, with a `log.txt` of the last run. `TUBEHAUS_DATA` names another folder, `TUBEHAUS_DEV=1` opens the page's developer tools.
+The library is in `%LOCALAPPDATA%\TubeHaus Next`, `~/Library/Application Support/TubeHaus Next` or `~/.local/share/TubeHaus Next`, with a `log.txt` of this run and a `log-before.txt` of the one before it. `TUBEHAUS_DATA` names another folder, `TUBEHAUS_DEV=1` opens the page's developer tools. On Linux a start that never shows a page makes the next one ask less of the graphics driver; `TUBEHAUS_GRAPHICS=0` to `3` picks a step by hand.
 
 Not there yet: updating itself, a tray icon, an installer, and videos with an age limit.

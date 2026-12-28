@@ -39,9 +39,11 @@ const WAIT_QUIET: Duration = Duration::from_secs(20);
 const WAIT: Duration = Duration::from_secs(80);
 /// Answers in a row with nothing for this file.
 const BARREN: u32 = 20;
-/// Tries in a row before the format counts as failed, and for how long it does.
+/// A conversation that has to be started again this seldom is a long one, not one that is refused.
+pub const SELDOM: Duration = Duration::from_secs(600);
+/// Tries in a row before the format counts as failed, and for how long it does (not long: the connection may be back).
 const TRIES: u32 = 6;
-const FAILED_FOR: Duration = Duration::from_secs(120);
+const FAILED_FOR: Duration = Duration::from_secs(30);
 
 /// A format, as the player answer lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -328,7 +330,7 @@ impl<'a> Talk<'a> {
 
     /// Until the file's end, or nobody reads on.
     async fn run(mut self) -> Result<(), String> {
-        let (mut barren, mut lost, mut again) = (0, 0, 0);
+        let (mut barren, mut lost, mut again, mut since) = (0, 0, 0, Instant::now());
         self.start(Why::First).await?;
         loop {
             if !Self::wanted(self.track, self.n).await { return Ok(()); }
@@ -344,7 +346,9 @@ impl<'a> Talk<'a> {
                 Ok(Next::Done) => return Ok(()),
                 Ok(Next::Go) => lost = 0,
                 Ok(Next::Again(why)) => {
-                    again += 1;
+                    // (now and then is how it goes in a stream of many hours)
+                    if since.elapsed() > SELDOM { again = 0; }
+                    (again, since) = (again + 1, Instant::now());
                     if again > 4 { return Err("YouTube turned it down".into()); }
                     self.start(why).await?;
                 }

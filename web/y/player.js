@@ -1686,6 +1686,9 @@ export class Player {
     if (this.info && this.retried < 2 && (d.code === 1001 || d.code === 1002 || d.code === 3016 || d.category === 3)) {
       this.retried++;
       this.retriedAt = Date.now();
+      // not decoded the second time either: another codec at this height, where there is one
+      const bad = d.category === 3 && this.retried === 2 && this.curTrack()?.videoCodec;
+      if (bad) this.badCodec.add(bad);
       const t = this.video.currentTime, info = this.info;
       this.on.reload?.(info.videoId, t);
       return;
@@ -1698,7 +1701,11 @@ export class Player {
     e.innerHTML = `<div>${icon("info")}<p>${esc(msg)}</p>${btn ? `<button>${esc(btn)}</button>` : ""}</div>`;
     e.classList.add("show");
     this.root.classList.remove("buffering");
-    if (btn) e.querySelector("button").onclick = (ev) => { ev.stopPropagation(); this.hideErr(); fn(); };
+    const b = e.querySelector("button");
+    if (b) b.onclick = (ev) => { ev.stopPropagation(); this.hideErr(); fn(); };
+    // no network: tried again by itself once it is back
+    if (b && btn === $t("다시 시도") && !navigator.onLine)
+      addEventListener("online", () => { if (b.isConnected && e.classList.contains("show")) b.click(); }, { once: true });
   }
   hideErr() { this.q(".ytp-err").classList.remove("show"); }
 
