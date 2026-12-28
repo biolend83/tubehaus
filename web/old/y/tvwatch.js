@@ -1,7 +1,7 @@
 import { $t, LOCALE } from "./i18n.js";
 import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, pickThumb, safeHtml, linkify, parseT } from "./util.js";
 import { LG_TV } from "./player.js";
-import { player, pageCleanup, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
+import { player, state, pageCleanup, inList, setList, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
 import { watchState as W, vote, fillOwner, renderComments, relatedCards } from "./watch.js";
 const STAY = 5e3;
 const root = () => player.root;
@@ -89,11 +89,7 @@ function paint() {
     set(root().querySelector(".tvb-t"), titleHtml(i));
     set(root().querySelector(".tvb-by"), [esc(i.author || ""), i.liveNow ? "" : fmtViews(i.viewCount), epoch(i.published) && !i.liveNow ? esc(ago(i.published)) : ""].filter(Boolean).join(" · "));
   }
-  if ((D == null ? void 0 : D.vote) && voted) {
-    const list = D.vote;
-    D.vote = "";
-    if (W.vote !== list) return vote(W.v, list);
-  }
+  if (early && voted) settle();
   if (D) $$("[data-vote]", D.el).forEach((b) => {
     b.classList.toggle("on", b.dataset.vote === W.vote);
     b.setAttribute("aria-pressed", b.dataset.vote === W.vote);
@@ -227,7 +223,7 @@ function openDetails() {
     const v = e.target.closest("[data-vote]");
     if (v) {
       if (root().classList.contains("vote")) vote(W.v, v.dataset.vote);
-      else D.vote = v.dataset.vote;
+      else early = { v: W.v, list: v.dataset.vote };
       return;
     }
     if (e.target.closest("[data-save]")) {
@@ -249,6 +245,20 @@ function dislikes() {
     if (l && !l.textContent && x.likes) l.textContent = fmtCount(x.likes);
   }).catch(() => {
   });
+}
+let early = null;
+function settle() {
+  if (!early) return;
+  const { v, list } = early, other = list === "likes" ? "dislikes" : "likes";
+  if (state.route === "watch" && W.id === v.id) {
+    if (!root().classList.contains("vote")) return;
+    early = null;
+    if (W.vote !== list) vote(W.v, list);
+    return;
+  }
+  early = null;
+  if (inList(other, v.id)) setList(other, v, false, true);
+  if (!inList(list, v.id)) setList(list, v, true, list === "dislikes");
 }
 function stopNext() {
   const b = root().querySelector(".ytp-end.show .cancel");
@@ -590,8 +600,10 @@ function initTvWatch() {
     if (was && player.mode !== "shorts") menuClosed();
   };
   addEventListener("routed", () => {
+    var _a;
     closeDetails(true);
     paint();
+    if (early) (_a = state.libReady) == null ? void 0 : _a.then(settle);
   });
 }
 export {

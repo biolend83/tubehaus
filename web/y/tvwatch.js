@@ -4,7 +4,7 @@
 import { $t, LOCALE } from "./i18n.js";
 import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, pickThumb, safeHtml, linkify, parseT } from "./util.js";
 import { LG_TV } from "./player.js";
-import { player, pageCleanup, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
+import { player, state, pageCleanup, inList, setList, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
 import { watchState as W, vote, fillOwner, renderComments, relatedCards } from "./watch.js";
 
 const STAY = 5000;             // how long the bar stays after the last key
@@ -84,11 +84,7 @@ function paint() {
     set(root().querySelector(".tvb-t"), titleHtml(i));
     set(root().querySelector(".tvb-by"), [esc(i.author || ""), i.liveNow ? "" : fmtViews(i.viewCount), epoch(i.published) && !i.liveNow ? esc(ago(i.published)) : ""].filter(Boolean).join(" · "));
   }
-  if (D?.vote && voted) {                          // pressed before the library was there: now it is known what to take back
-    const list = D.vote;
-    D.vote = "";
-    if (W.vote !== list) return vote(W.v, list);     // draws all this again
-  }
+  if (early && voted) settle();
   if (D) $$("[data-vote]", D.el).forEach((b) => { b.classList.toggle("on", b.dataset.vote === W.vote); b.setAttribute("aria-pressed", b.dataset.vote === W.vote); });
 }
 function showBar(focus = "play") {
@@ -211,7 +207,7 @@ export function openDetails() {
       return;
     }
     const v = e.target.closest("[data-vote]");
-    if (v) { if (root().classList.contains("vote")) vote(W.v, v.dataset.vote); else D.vote = v.dataset.vote; return; }
+    if (v) { if (root().classList.contains("vote")) vote(W.v, v.dataset.vote); else early = { v: W.v, list: v.dataset.vote }; return; }
     if (e.target.closest("[data-save]")) { saveDialog(W.v); return; }
     const c = e.target.closest(".cm");             // the pointer of an LG remote
     if (c && !e.target.closest("button")) openComment(c);
@@ -228,6 +224,22 @@ function dislikes() {
     const l = $("[data-vote=likes] span", d.el);
     if (l && !l.textContent && x.likes) l.textContent = fmtCount(x.likes);
   }).catch(() => { });
+}
+// like or dislike pressed before the library was there: only then is it known what to take back. It belongs to its
+// video, whether the details are still open or not
+let early = null;
+function settle() {
+  if (!early) return;
+  const { v, list } = early, other = list === "likes" ? "dislikes" : "likes";
+  if (state.route === "watch" && W.id === v.id) {
+    if (!root().classList.contains("vote")) return;      // watch.js is about to say how it stands (paint)
+    early = null;
+    if (W.vote !== list) vote(W.v, list);
+    return;
+  }
+  early = null;                                          // another page or video since: only the library
+  if (inList(other, v.id)) setList(other, v, false, true);
+  if (!inList(list, v.id)) setList(list, v, true, list === "dislikes");
 }
 /** Back while the next video counts down beside the details: it does not come, the details stay. True when there was one */
 export function stopNext() {
@@ -497,5 +509,5 @@ export function initTvWatch() {
   // a menu closes by a choice, too: the button it came from has the focus again
   const close = player.closeMenu.bind(player);
   player.closeMenu = () => { const was = player.menuOpen; close(); if (was && player.mode !== "shorts") menuClosed(); };
-  addEventListener("routed", () => { closeDetails(true); paint(); });
+  addEventListener("routed", () => { closeDetails(true); paint(); if (early) state.libReady?.then(settle); });
 }
