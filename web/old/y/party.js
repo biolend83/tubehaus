@@ -228,7 +228,9 @@ function send() {
   if (!P.code || music() || Date.now() - P.applying < 1200 || Date.now() < (P.quiet || 0) || !W.id) return;
   const v = player.video, st = P.state;
   if (st && st.v === W.id && st.playing === !v.paused && Math.abs((v.currentTime || 0) - (st.t + (st.playing ? Math.max(0, now() - st.at) : 0))) < 1.5) return;
-  api("/api/p/yt/party/update", { method: "POST", body: { code: P.code, me: P.me, v: W.id, t: v.currentTime || 0, playing: !v.paused }, quiet: true }).catch((err) => {
+  const { code, me } = P;
+  api("/api/p/yt/party/update", { method: "POST", body: { code, me, v: W.id, t: v.currentTime || 0, playing: !v.paused }, quiet: true }).catch((err) => {
+    if (P.code !== code || P.me !== me) return;
     if (err.status === 403 && P.state) {
       apply(P.state, true);
       toast("You'll need to sign in to participate in the room");
@@ -296,16 +298,21 @@ function tellNow() {
 function say(t, playing) {
   clearTimeout(tellT);
   P.touched = false;
+  const { code, me } = P;
   const { i, queue } = T.songs(), sig = T.sig();
-  const body = { code: P.code, me: P.me, v: T.id(), t, playing, i };
+  const body = { code, me, v: T.id(), t, playing, i };
   if (sig !== P.sig) body.queue = queue;
   const prevState = P.state;
   const prevSig = P.sig;
+  const nextState = { v: body.v, t: body.t, playing, i, at: now(), from: me };
   P.sig = sig;
-  P.state = { v: body.v, t: body.t, playing, i, at: now(), from: P.me };
+  P.state = nextState;
   api("/api/p/yt/party/update", { method: "POST", body, quiet: true }).catch((err) => {
-    P.state = prevState;
-    P.sig = prevSig;
+    if (P.code !== code || P.me !== me) return;
+    if (P.state === nextState) {
+      P.state = prevState;
+      P.sig = prevSig;
+    }
     if (err.status === 403 && P.state) {
       P.out = null;
       P.touched = false;
@@ -313,7 +320,7 @@ function say(t, playing) {
       if (!P.queue && P.hostQueue) P.queue = P.hostQueue;
       hear(P.state, true);
       toast("You'll need to sign in to participate in the room");
-    } else {
+    } else if (P.state === prevState) {
       P.sig = "";
     }
   });
