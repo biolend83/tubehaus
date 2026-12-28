@@ -5197,6 +5197,22 @@ class SharedPlaylists(unittest.TestCase):
         self.assertEqual(self.lib("sh_anna")["playlists"][self.hp]["count"], 1)
         self.assertEqual(ts._yt_load("sh_ben")["playlists"], {})              # nothing of it in the other library
 
+    def test_the_bell_tells_of_invitations_and_additions(self):
+        news = lambda user: (setattr(ts._req, "user", user), ts.ytlib_query("/api/p/yt/pl/news", {}))[1]
+        self.post("sh_anna", "pl/invite", id=self.hp, user="sh_ben")
+        self.assertEqual(news("sh_ben"), {"invites": [{"id": self.sh, "title": "Family", "owner": "sh_anna"}], "added": []})
+        self.post("sh_ben", "pl/join", id=self.sh, on=True)
+        self.assertEqual(news("sh_ben"), {"invites": [], "added": []})        # (what was in it before isn't news)
+        self.post("sh_ben", "list", list=self.sh, video=self.W, on=True)
+        self.assertEqual([(x["list"], x["by"], x["id"], x["title"], x["video"]) for x in news("sh_anna")["added"]],
+                         [(self.hp, "sh_ben", self.W["id"], "Family", "Song")])
+        self.assertEqual(news("sh_ben")["added"], [])                          # not one's own
+        self.assertEqual(news("sh_eve"), {"invites": [], "added": []})
+        lib = ts._yt_load("sh_anna")
+        lib["playlists"][self.hp]["items"][1]["added"] -= 15 * 86400
+        ts.lib_save(ts._ytlib_file("sh_anna"), lib)
+        self.assertEqual(news("sh_anna")["added"], [])                         # two weeks old
+
     def test_the_owner_decides(self):
         self.join()
         for path, b in (("pl/rename", {"title": "Mine"}), ("pl/del", {})):

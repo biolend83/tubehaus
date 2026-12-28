@@ -932,6 +932,7 @@ export default {
  "빼기": "Remover",
  "{0} 님의 공유 재생목록": "Compartilhada por {0}",
  "{0} 님이 \"{1}\" 재생목록에 초대했어요": "{0} convidou você para a playlist \"{1}\"",
+ "{0} 님이 \"{1}\" 재생목록에 추가했어요: {2}": "{0} adicionou à playlist \"{1}\": {2}",
  "수락": "Aceitar",
  "거절": "Recusar",
  "화면에 맞는 화질까지만": "Só até o que a tela mostra",

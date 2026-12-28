@@ -522,6 +522,7 @@ html.public .w-actions .cast { display: none !important; }
 .nt-av img { width: 48px; height: 48px; border-radius: 50%; background: var(--chip); object-fit: cover; }
 .nt-tx { flex: 1; font-size: 14px; line-height: 20px; min-width: 0; }
 .nt-tx span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nt-tx .nt-ans { display: flex; gap: 8px; margin-top: 10px; }
 .nt-tx em { font-style: normal; font-size: 12px; color: var(--fg2); }
 .nt-th { width: 86px; aspect-ratio: 16/9; object-fit: cover; flex: none; }
 #modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 700; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; padding: 16px; }

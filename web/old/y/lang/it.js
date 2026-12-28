@@ -931,6 +931,7 @@ var stdin_default = {
   "빼기": "Rimuovi",
   "{0} 님의 공유 재생목록": "Condivisa da {0}",
   '{0} 님이 "{1}" 재생목록에 초대했어요': '{0} ti ha invitato alla playlist "{1}"',
+  '{0} 님이 "{1}" 재생목록에 추가했어요: {2}': '{0} ha aggiunto alla playlist "{1}": {2}',
   "수락": "Accetta",
   "거절": "Rifiuta",
   "화면에 맞는 화질까지만": "Non più di quanto mostra lo schermo",

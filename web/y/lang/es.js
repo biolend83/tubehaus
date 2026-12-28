@@ -932,6 +932,7 @@ export default {
  "빼기": "Quitar",
  "{0} 님의 공유 재생목록": "Compartida por {0}",
  "{0} 님이 \"{1}\" 재생목록에 초대했어요": "{0} te ha invitado a la lista «{1}»",
+ "{0} 님이 \"{1}\" 재생목록에 추가했어요: {2}": "{0} ha añadido a la lista «{1}»: {2}",
  "수락": "Aceptar",
  "거절": "Rechazar",
  "화면에 맞는 화질까지만": "Solo la calidad que muestra la pantalla",

@@ -931,6 +931,7 @@ var stdin_default = {
   "빼기": "Xóa khỏi danh sách",
   "{0} 님의 공유 재생목록": "{0} chia sẻ",
   '{0} 님이 "{1}" 재생목록에 초대했어요': '{0} đã mời bạn vào danh sách phát "{1}"',
+  '{0} 님이 "{1}" 재생목록에 추가했어요: {2}': '{0} đã thêm vào danh sách phát "{1}": {2}',
   "수락": "Chấp nhận",
   "거절": "Từ chối",
   "화면에 맞는 화질까지만": "Không vượt quá màn hình",

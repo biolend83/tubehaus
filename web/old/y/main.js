@@ -1,7 +1,7 @@
 import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { dialog } from "./core.js";
 import { libAll, musicLists } from "./locallib.js";
-import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, remember, videoMenu, pageCleanup } from "./core.js";
+import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, closePopup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, remember, videoMenu, pageCleanup } from "./core.js";
 import { matchesLanguage } from "./recommendation-language.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
@@ -329,38 +329,64 @@ $("#scrim").onclick = () => document.body.classList.remove("guide-open");
 addEventListener("click", (e) => {
   if (e.target.closest("#guide a[data-nav]")) document.body.classList.remove("guide-open");
 });
+const noNews = { invites: [], added: [] };
 async function bell() {
-  try {
-    const f = await lib("feed", { ttl: 12e4, quiet: true });
-    await knowWatched(f.items);
-    const fresh = f.items.filter((x) => !x.short && unread(x));
-    const b = $("#bell .badge");
-    b.textContent = fresh.length > 9 ? "9+" : fresh.length;
-    b.hidden = !fresh.length;
-    dispatchEvent(new Event("bellcount"));
-    return f.items.filter((x) => !x.short).slice(0, 25);
-  } catch (e) {
-    return [];
-  }
+  var _a;
+  const tv = document.documentElement.classList.contains("tv");
+  const [items, news] = await Promise.all([
+    lib("feed", { ttl: 12e4, quiet: true }).then((f) => f.items.filter((x) => !x.short)).catch(() => []),
+    // (only a server with accounts tells of invitations; the list on a TV has the videos alone, so they aren't counted there)
+    ((_a = state.lib) == null ? void 0 : _a.playlistInvites) && !tv ? lib("pl/news", { quiet: true }).catch(() => noNews) : noNews
+  ]);
+  await knowWatched(items);
+  const seen = local.get("bellSeen", 0);
+  const fresh = items.filter(unread).length + news.added.filter((x) => x.at > seen).length + news.invites.length;
+  const b = $("#bell .badge");
+  b.textContent = fresh > 9 ? "9+" : fresh;
+  b.hidden = !fresh;
+  dispatchEvent(new Event("bellcount"));
+  return { items: items.slice(0, 25), news };
 }
 $("#bell").onclick = async (e) => {
   const anchor = e.currentTarget;
-  const items = await bell();
+  const { items, news } = await bell();
   const seen = local.get("bellSeen", 0);
   local.set("bellSeen", Math.floor(Date.now() / 1e3));
-  $("#bell .badge").hidden = true;
-  popup(
-    anchor,
-    `<div class="notif"><div class="nt-h"><b>${$t("알림")}</b><a href="/settings" data-nav>${icon("gear")}</a></div>` + (items.length ? items.map((x) => {
-      var _a;
-      return `<a class="nt ${x.published > seen ? "new" : ""}" href="/watch?v=${esc(x.id)}" data-nav>
+  const badge = $("#bell .badge");
+  badge.textContent = news.invites.length;
+  badge.hidden = !news.invites.length;
+  const invites = news.invites.map((x) => `<div class="nt nt-inv" data-id="${esc(x.id)}"><span class="nt-tx"><span>${$t('{0} 님이 "{1}" 재생목록에 초대했어요', `<bdi>${esc(x.owner)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`)}</span>
+      <span class="nt-ans"><button class="pill blue" data-on="1">${$t("수락")}</button><button class="pill ghost" data-on="">${$t("거절")}</button></span></span></div>`);
+  const uploads = items.map((x) => {
+    var _a;
+    return { at: x.published, html: `<a class="nt ${x.published > seen ? "new" : ""}" href="/watch?v=${esc(x.id)}" data-nav>
       <span class="nt-av"><img src="${esc(((_a = state.lib.subs[x.authorId]) == null ? void 0 : _a.thumb) || "")}" alt=""></span>
       <span class="nt-tx"><span>${$t("{0}에서 업로드한 동영상: {1}", `<bdi>${esc(x.author)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`)}</span><em>${ago(x.published)}</em></span>
-      <img class="nt-th" src="${thumb(x.id, "mqdefault")}" alt=""></a>`;
-    }).join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",
+      <img class="nt-th" src="${thumb(x.id, "mqdefault")}" alt=""></a>` };
+  });
+  const added = news.added.map((x) => ({ at: x.at, html: `<a class="nt ${x.at > seen ? "new" : ""}" href="/playlist?list=${encodeURIComponent(x.list)}" data-nav>
+      <span class="nt-tx"><span>${$t('{0} 님이 "{1}" 재생목록에 추가했어요: {2}', `<bdi>${esc(x.by)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`, `<bdi>${esc(x.video)}</bdi>`)}</span><em>${ago(x.at)}</em></span>
+      <img class="nt-th" src="${thumb(x.id, "mqdefault")}" alt=""></a>` }));
+  const rows = [...invites, ...[...uploads, ...added].sort((a, b) => b.at - a.at).map((x) => x.html)];
+  popup(
+    anchor,
+    `<div class="notif"><div class="nt-h"><b>${$t("알림")}</b><a href="/settings" data-nav>${icon("gear")}</a></div>` + (rows.length ? rows.join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",
     () => {
     }
   );
+  document.querySelectorAll("#popup .nt-inv button").forEach((b) => b.onclick = async () => {
+    const id = b.closest(".nt-inv").dataset.id, on = !!b.dataset.on;
+    try {
+      await lib("pl/join", { method: "POST", body: { id, on } });
+      await loadLib();
+    } catch (err) {
+      return toast(err.message);
+    }
+    closePopup();
+    bell();
+    if (on) navigate(`/playlist?list=${encodeURIComponent(id)}`);
+    else if (state.route === "playlists") render();
+  });
 };
 setInterval(bell, 10 * 6e4);
 addEventListener("bellread", bell);

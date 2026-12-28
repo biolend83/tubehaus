@@ -1,5 +1,6 @@
 """Playlists shared between the accounts of a server."""
 import re
+import time
 
 from ..core import base
 from ..core.base import STATE
@@ -13,6 +14,7 @@ from .library import _pl_summary, _req, _udir, _yt_load, yt_lock
 # Only between accounts, and not on a public instance (anyone could send strangers invitations there).
 SHARED = f"{STATE}/shared_lists.json"
 SHARED_MAX = 50                   # people in one playlist
+NEWS_DAYS, NEWS_MAX = 14, 20      # what the bell tells of them
 SHARED_ID = re.compile(r"SH([0-9a-f]{16})-([a-z0-9_]{3,24})")
 
 
@@ -69,6 +71,28 @@ def shared_lib(out):
         else:
             invites.append({"id": sid, "title": pl.get("title", ""), "owner": own})
     out["playlistInvites"] = invites
+
+
+def shared_news():
+    """for the bell: the invitations waiting for an answer, and what others added to the playlists this account shares
+    in the last two weeks, newest first"""
+    me, since = _req.user, time.time() - NEWS_DAYS * 86400
+    invites, added = [], []
+    with yt_lock:
+        for key, e in _shared_load().items():
+            own, hp = key.split("/", 1)
+            if me != own and me not in e["members"] and me not in e["invited"]:
+                continue
+            pl = _yt_load(own)["playlists"].get(hp)
+            if not pl:
+                continue
+            pid, title = hp if own == me else f"SH{hp[2:]}-{own}", pl.get("title", "")
+            if me in e["invited"]:
+                invites.append({"id": pid, "title": title, "owner": own})
+                continue
+            added += [{"list": pid, "title": title, "by": x["by"], "at": x["added"], "id": x["id"], "video": x.get("title", "")}
+                      for x in pl["items"] if x.get("by") and x["by"] != me and x.get("added", 0) > since]
+    return {"invites": invites, "added": sorted(added, key=lambda x: -x["at"])[:NEWS_MAX]}
 
 
 def shared_get(pid):

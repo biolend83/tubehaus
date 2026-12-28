@@ -931,6 +931,7 @@ var stdin_default = {
   "빼기": "Çıkar",
   "{0} 님의 공유 재생목록": "Paylaşan: {0}",
   '{0} 님이 "{1}" 재생목록에 초대했어요': '{0} sizi "{1}" oynatma listesine davet etti',
+  '{0} 님이 "{1}" 재생목록에 추가했어요: {2}': '{0}, "{1}" oynatma listesine ekledi: {2}',
   "수락": "Kabul et",
   "거절": "Reddet",
   "화면에 맞는 화질까지만": "Ekranın gösterdiğinden fazlası yok",

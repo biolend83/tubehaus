@@ -407,7 +407,8 @@ def ytlib_post(path, b):
                 pl["items"] = [x for x in pl["items"] if x["id"] != meta["id"]]
                 if on:
                     if by:
-                        meta["by"] = by           # who added it, in a shared playlist
+                        meta["by"] = by           # who added it, in a shared playlist, and when (the bell: shared_news)
+                        meta["added"] = now
                     pl["items"].append(meta)
                 pl["updated"] = now
                 res["playlist"] = _pl_summary(pl)
@@ -523,8 +524,10 @@ def ytlib_post(path, b):
 
 
 def ytlib_query(path, qs):
-    from .shared_lists import shared_get, shared_on
+    from .shared_lists import shared_get, shared_news, shared_on
     from .feed import with_live, yt_feed_refresh
+    if path.endswith("/yt/pl/news"):
+        return shared_news() if shared_on() else {"invites": [], "added": []}
     with yt_lock:
         d = _yt_load()
         if path.endswith("/yt/pl") and shared_on():
