@@ -25,7 +25,7 @@ VIDEOS = [{"type": "video", "videoId": "vid%08d" % i, "title": t, "author": "Nig
 
 
 def media():
-    if os.path.exists(CACHE + "/dash/m.mpd"):
+    if os.path.exists(CACHE + "/dash/m.mpd") and os.path.exists(CACHE + "/v.mp4"):
         return
     os.makedirs(CACHE + "/dash", exist_ok=True)
     run = lambda *a: subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *a], check=True)
@@ -267,6 +267,24 @@ async def change(r):
     await r.wait(3500)
 
 
+async def arabic(r):
+    """the rows run from right to left there, and left on the remote is still left on the screen"""
+    await r.key("ArrowDown", "ArrowDown"); await r.wait(400)
+    ok("Arabic: the page runs from right to left", await r.page.evaluate("document.documentElement.dir") == "rtl")
+    await r.shot("arabic")
+    x = "(() => { const b = document.activeElement.getBoundingClientRect(); return b.left + b.width / 2; })()"
+    wrong, seen = [], []
+    for key, sign, times in (("ArrowLeft", -1, 9), ("ArrowRight", 1, 9)):
+        for _ in range(times):
+            a, f = await r.page.evaluate(x), await r.focus()
+            await r.key(key)
+            b, g = await r.page.evaluate(x), await r.focus()
+            if f != g: seen.append(g)
+            if f != g and (b - a) * sign <= 0: wrong.append(f"{f} {key} {g}")
+    ok("Arabic: left goes left and right goes right", not wrong, wrong)
+    ok("Arabic: every tab and button on the way", {"info", "comments", "chapters", "related", "likes", "dislikes", "save"} <= set(seen), seen)
+
+
 async def end(r):
     await r.player("player.showEnd({ id: 'vid00000001', title: 'Next' }, 9, () => { window.went = 1; }, () => { window.left = 1; })")
     ok("the next video: Play now has the focus", "go" in await r.focus(), await r.focus())
@@ -290,6 +308,8 @@ async def main():
             print("==", name)
             r = await open_page(b, origin, ua, "/watch?v=vid00000000")
             await bar(r); await details(r); await change(r); await end(r)
+        r = await open_page(b, origin, TV, "/watch?v=vid00000000", settings={"lang": "ar"})
+        await arabic(r)
         print("== not a TV")
         for name, ua, size in (("computer", None, (1440, 900)), ("phone", PHONE, (412, 915))):
             r = await open_page(b, origin, ua, "/watch?v=vid00000000", size)

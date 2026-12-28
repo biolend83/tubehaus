@@ -376,10 +376,11 @@ function go(el) {
   if (D) freshen(pane());
 }
 let tabTimer = 0;
+const onScreen = (row) => document.documentElement.dir === "rtl" ? [...row].reverse() : row;
 function detailsKey(dir, ok, repeat) {
-  var _a, _b, _c, _d;
+  var _a, _b, _c, _d, _e;
   const cur = document.activeElement, L = $$(".tvd-l a[data-l], .tvd-l button", D.el).filter((b) => b.offsetParent), T = $$(".tvd-tabs button", D.el);
-  const onVideo = cur === root();
+  const onVideo = cur === root(), first = ((_a = L[0]) == null ? void 0 : _a.matches("[data-l]")) ? 1 : 0, B = onScreen(L.slice(first));
   if (ok) {
     if (repeat) return;
     if (onVideo) closeDetails();
@@ -396,9 +397,9 @@ function detailsKey(dir, ok, repeat) {
   const li = L.indexOf(cur);
   if (li >= 0) {
     D.side = cur;
-    const ch = cur.matches("[data-l]"), first = L[0].matches("[data-l]") ? 1 : 0;
-    if (dir === "left" && li > first) go(L[li - 1]);
-    if (dir === "right") go(!ch && L[li + 1] || tabBtn());
+    const ch = cur.matches("[data-l]"), bi = B.indexOf(cur);
+    if (dir === "left" && bi > 0) go(B[bi - 1]);
+    if (dir === "right") go(!ch && B[bi + 1] || tabBtn());
     if (dir === "down" && ch) go(L[1]);
     if (dir === "up") {
       if (!ch && first) go(L[0]);
@@ -406,8 +407,8 @@ function detailsKey(dir, ok, repeat) {
     }
     return;
   }
-  const toLeft = () => go(D.side && L.includes(D.side) ? D.side : L[L.length - 1]);
-  const ti = T.indexOf(cur);
+  const toLeft = () => go(D.side && L.includes(D.side) ? D.side : B[B.length - 1]);
+  const ti = onScreen(T).indexOf(cur);
   if (ti >= 0) {
     if (dir === "down") {
       clearTimeout(tabTimer);
@@ -422,7 +423,7 @@ function detailsKey(dir, ok, repeat) {
       return;
     }
     if (dir === "left" && !ti) return toLeft();
-    const n2 = dir === "left" ? T[ti - 1] : dir === "right" ? T[ti + 1] : null;
+    const n2 = onScreen(T)[ti + (dir === "left" ? -1 : 1)];
     if (!n2) return;
     go(n2);
     clearTimeout(tabTimer);
@@ -431,7 +432,7 @@ function detailsKey(dir, ok, repeat) {
     }, 180);
     return;
   }
-  const p = pane(), I = p ? items() : [], cm = (_a = cur.closest) == null ? void 0 : _a.call(cur, ".cm"), txt = (_b = cur.closest) == null ? void 0 : _b.call(cur, ".txt");
+  const p = pane(), I = p ? items() : [], cm = (_b = cur.closest) == null ? void 0 : _b.call(cur, ".cm"), txt = (_c = cur.closest) == null ? void 0 : _c.call(cur, ".txt");
   const at = I.includes(cur) ? cur : txt || cm;
   if (!at || !I.includes(at)) return go(tabBtn());
   if (dir === "left" || dir === "right") {
@@ -444,7 +445,7 @@ function detailsKey(dir, ok, repeat) {
     return dir === "left" ? toLeft() : void 0;
   }
   const r = at.getBoundingClientRect(), box = p.getBoundingClientRect(), page = box.height * 0.6;
-  const bottom = (_d = (_c = openReplies(at)) == null ? void 0 : _c.getBoundingClientRect().top) != null ? _d : r.bottom;
+  const bottom = (_e = (_d = openReplies(at)) == null ? void 0 : _d.getBoundingClientRect().top) != null ? _e : r.bottom;
   if (txt && textKey(txt, cur, dir, box, p, page)) return;
   if (dir === "down" && bottom > box.bottom + 4) return p.scrollBy({ top: Math.min(page, bottom - box.bottom + 24) });
   if (dir === "up" && r.top < box.top - 4) return p.scrollBy({ top: -Math.min(page, box.top - r.top + 24) });

@@ -2334,3 +2334,17 @@ html.tv .ytp-end.show ~ .ytp-bottom { visibility: hidden; }
 #tvd .txt-more:hover:not(:focus) { background: var(--chip-h); }
 #tvd .tvd-p > .txt-more { display: inline-flex; align-items: center; width: auto; }
 html.tv .ytp.shorts .tvb-h, html.tv .ytp.shorts .tvb-tm { display: none; }
+/* the details in Arabic: the gaps on the other side */
+[dir="rtl"] .tvd-l button { margin: 0 calc(14 * var(--u)) 0 0 !important; }
+[dir="rtl"] #tvd .tvd-b > :first-child { margin-right: 0 !important; }
+[dir="rtl"] .tvd-l button .ic + span:not(:empty) { margin-left: 0; margin-right: calc(12 * var(--u)); }
+[dir="rtl"] .tvd-l .subbtn .ic { margin-right: 0; margin-left: calc(10 * var(--u)); }
+[dir="rtl"] .tvd-l .ch { margin-left: 0; margin-right: calc(-10 * var(--u)); padding-left: calc(28 * var(--u)); padding-right: calc(10 * var(--u)); }
+[dir="rtl"] .tvd-l .w-ch { margin: 0 calc(18 * var(--u)) 0 0; }
+[dir="rtl"] .tvd-l .m .ic { margin-right: 0; margin-left: calc(6 * var(--u)); }
+[dir="rtl"] .tvd-tabs button { margin-right: 0; margin-left: calc(4 * var(--u)); }
+[dir="rtl"] #tvd .cm > a { margin-right: 0; margin-left: calc(16 * var(--u)); }
+[dir="rtl"] #tvd .card .tx { margin-left: 0; margin-right: calc(20 * var(--u)); }
+[dir="rtl"] #tvd .card .dur { right: auto; left: calc(8 * var(--u)); }
+[dir="rtl"] #tvd .tvd-p .pic { margin-right: 0; margin-left: calc(20 * var(--u)); }
+.tvd-p .txt { unicode-bidi: plaintext; }
