@@ -305,6 +305,9 @@ data class Settings(
     val serverPlayback: Boolean = true,
     /** the server is a public instance (tube.haus): its account only lets videos through, the library stays here */
     val serverPublic: Boolean = false,
+    /** the name and picture its owner gave the server (HT_NAME, HT_LOGO): shown in place of TubeHaus' own, as on its website */
+    val serverName: String = "",
+    val serverLogo: String = "",
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
     val recHome: Boolean = false,
     val recLearn: Boolean = true,

@@ -297,7 +297,9 @@ internal fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Boo
         Column(Modifier.fillMaxHeight().padding(vertical = 20.dp, horizontal = 14.dp)) {
             Row(Modifier.height(48.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 HouseMark(Modifier.size(30.dp))
-                if (open) Text("TubeHaus", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))
+                val set by app.store.settings.state.collectAsState()
+                if (open) Text(set.serverName.takeIf { it.isNotEmpty() && set.server.isNotEmpty() } ?: "TubeHaus", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
             }
             Spacer(Modifier.height(16.dp))
             // who uses the TV now, and switching to someone else: at the top, one press up from Home (#671)
