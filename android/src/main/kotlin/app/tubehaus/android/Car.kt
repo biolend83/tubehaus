@@ -931,14 +931,15 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
     override fun getRepeatMode(): Int = if (app.playback.music) toMedia3RepeatMode(app.playback.repeat) else super.getRepeatMode()
 
     override fun setRepeatMode(repeatMode: Int) {
-        if (app.playback.music) app.playback.repeat = fromMedia3RepeatMode(repeatMode) else super.setRepeatMode(repeatMode)
+        // a car sends its own "repeat all" along; the player holds one video at a time, so that repeated it for ever (#752)
+        if (app.playback.music) app.playback.repeat = fromMedia3RepeatMode(repeatMode)
     }
 
     private fun withNext(c: Player.Commands): Player.Commands =
         if (wrappedPlayer.mediaItemCount == 0) c
         else c.buildUpon().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             .let { if (app.playback.music || app.playback.byChapters) it.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) else it }
-            .let { if (app.playback.music) it.addAll(Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_REPEAT_MODE) else it }
+            .let { if (app.playback.music) it.addAll(Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_REPEAT_MODE) else it.remove(Player.COMMAND_SET_REPEAT_MODE) }
             .build()
 
     override fun getAvailableCommands(): Player.Commands = withNext(super.getAvailableCommands())

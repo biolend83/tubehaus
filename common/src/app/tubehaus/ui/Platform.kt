@@ -37,6 +37,10 @@ interface Platform {
     fun setAutostart(on: Boolean): Boolean = false
     /** new video notifications come while TubeHaus is closed: Android's job scheduler (android/UploadAlerts.kt) */
     val notifiesUploads: Boolean get() = false
+    /** someone can see the app: not with the phone locked or another app in front (Android) */
+    val inSight: Boolean get() = true
+    /** the TV's keyboard covers the top of the screen, search box and all, and not the bottom (Fire TV) */
+    val keyboardOnTop: Boolean get() = false
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b

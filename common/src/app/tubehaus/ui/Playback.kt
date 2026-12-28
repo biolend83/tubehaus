@@ -788,7 +788,7 @@ class Playback(private val app: AppState) {
         if (!app.store.settings.value.autoplay && queue.isEmpty() && !(loopList && round.size > 1)) return
         val n = next ?: return
         // a playlist goes straight on; a suggestion is counted down first, so it can be stopped
-        val wait = if (queue.isNotEmpty() || app.platform.tv) 800L else UP_NEXT_MS
+        val wait = upNextWait(queue.isNotEmpty(), app.platform.tv, app.platform.inSight)
         upNextJob?.cancel()
         upNextJob = app.scope.launch {
             if (wait > 800L) upNext = n
@@ -1300,6 +1300,10 @@ fun SongMeta.song() = Song(id, title, artist, artistId, album, albumId, len, art
 
 /** how long a suggested next video is counted down on the player before it starts */
 const val UP_NEXT_MS = 5000L
+
+/** how long after a video's end the next one starts. The countdown is there to be stopped, so it needs someone who sees
+ *  it: with the phone locked a car's radio took the silence for a stop, and its Play began the same video again (#752) */
+fun upNextWait(inList: Boolean, tv: Boolean, inSight: Boolean): Long = if (inList || tv || !inSight) 800L else UP_NEXT_MS
 
 internal fun shouldSavePlaybackPosition(
     watchedLocked: Boolean,

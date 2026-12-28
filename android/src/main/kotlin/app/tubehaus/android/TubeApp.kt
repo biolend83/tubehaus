@@ -155,6 +155,8 @@ class AndroidPlatform(private val app: Application) : Platform {
     /** the app is on the phone's screen (#129: the picture with Android Auto connected); never makes the player itself */
     var appOnScreen = true
         set(v) { field = v; if (playerLazy.isInitialized()) androidPlayer.onScreen(v) }
+    override val inSight: Boolean get() = appOnScreen
+    override val keyboardOnTop: Boolean by lazy { isTv && android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) }
     override val player: VideoPlayer get() = androidPlayer
 
     /** lets multicast packets in while looking for Cast devices (Android drops them otherwise) */
