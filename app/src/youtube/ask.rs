@@ -37,14 +37,16 @@ pub struct Client {
 /// The web page.
 pub const WEB: Client = Client { name: "WEB", version: VERSION, id: 1, agent: BROWSER, device: &[], sdk: None };
 
+/// YouTube Music's page; it asks its own address.
+pub const REMIX: Client = Client { name: "WEB_REMIX", version: "1.20261104.00.00", id: 67, agent: BROWSER, device: &[], sdk: None };
+const MUSIC: &str = "https://music.youtube.com";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
     #[default]
     Plain,
     /// a bare refusal (403, 429): this address, not what was asked
     Refused,
-    /// a video for some of YouTube's programs only: one of those not asked here may have it
-    Shut,
 }
 
 /// YouTube refused or failed: the status to answer with, and what to say.
@@ -67,7 +69,7 @@ struct Visitor { id: Option<String>, until: Instant }
 
 pub struct Ask {
     pub http: reqwest::Client,
-    /// where the identity is kept between starts (shared with the engine until now, so there is one)
+    /// where the identity is kept between starts (one for the whole program)
     kept: PathBuf,
     visitor: tokio::sync::Mutex<Option<Visitor>>,
     /// when a walled identity was given up for a new one
@@ -158,10 +160,11 @@ impl Ask {
         all.insert("context".into(), json!({ "client": client }));
         if let Value::Object(o) = body { all.extend(o.into_iter().filter(|(_, v)| !v.is_null())); }
         let all = Value::Object(all).to_string();
+        let home = if who.id == REMIX.id { MUSIC } else { HOME };
         for tried in 0..3 {
-            let mut r = self.http.post(format!("{HOME}/youtubei/v1/{what}?prettyPrint=false")).timeout(Duration::from_secs(20))
+            let mut r = self.http.post(format!("{home}/youtubei/v1/{what}?prettyPrint=false")).timeout(Duration::from_secs(20))
                 .header("Content-Type", "application/json").header("User-Agent", who.agent).header("X-YouTube-Client-Name", who.id.to_string())
-                .header("X-YouTube-Client-Version", who.version).header("Origin", HOME).header("Referer", format!("{HOME}/")).header("Accept-Language", &at.hl);
+                .header("X-YouTube-Client-Version", who.version).header("Origin", home).header("Referer", format!("{home}/")).header("Accept-Language", &at.hl);
             if let Some(v) = &visitor { r = r.header("X-Goog-Visitor-Id", v); }
             let r = match r.body(all.clone()).send().await {
                 Ok(r) => r,

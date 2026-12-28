@@ -2,6 +2,7 @@
 name = "tubehaus"
 version = "4.0.0-dev"
 edition = "2024"
+rust-version = "1.92"
 license = "GPL-3.0-only"
 description = "TubeHaus for the desktop"
 
@@ -11,8 +12,8 @@ bytes = "1.9"
 getrandom = "0.2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
-hyper = { version = "1", features = ["http1", "server", "client"] }
-hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http1"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "http1"] }
 percent-encoding = "2.3"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "gzip", "stream", "charset"] }
@@ -21,7 +22,7 @@ rquickjs = "0.9"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 tao = "0.38"
-tokio = { version = "1", features = ["rt-multi-thread", "net", "fs", "io-util", "time", "process", "macros", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "fs", "io-util", "time", "macros", "sync"] }
 url = "2"
 wry = "0.58"
 

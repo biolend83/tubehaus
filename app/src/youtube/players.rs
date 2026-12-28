@@ -37,7 +37,7 @@ pub const KIDS: Client = Client {
 };
 
 /// Who a stream's address was made for (its c=) is who asks for it: YouTube may refuse another.
-pub fn agent(name: &str) -> &'static str { PLAYERS.iter().chain([&VR, &KIDS]).find(|c| c.name == name).unwrap_or(&PLAYERS[0]).agent }
+pub fn agent(name: &str) -> &'static str { PLAYERS.iter().chain([&VR, &KIDS, &super::tv::TV]).find(|c| c.name == name).unwrap_or(&PLAYERS[0]).agent }
 
 fn status(answer: &Value) -> &str { str(&answer["playabilityStatus"]["status"]) }
 

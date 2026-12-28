@@ -14,13 +14,16 @@ pub fn points(head: &[u8]) -> Option<Vec<Point>> {
 }
 
 /// Reads on through a header, number by number.
-struct Cursor<'a> {
+pub struct Cursor<'a> {
     b: &'a [u8],
     i: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn new(b: &'a [u8]) -> Self { Self { b, i: 0 } }
+    pub fn new(b: &'a [u8]) -> Self { Self { b, i: 0 } }
+
+    /// How far it has read.
+    pub fn place(&self) -> usize { self.i }
 
     fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         let s = self.b.get(self.i..self.i.checked_add(n)?)?;
@@ -32,7 +35,7 @@ impl<'a> Cursor<'a> {
     fn num(&mut self, n: usize) -> Option<u64> { self.take(n).map(whole) }
 
     /// EBML's variable-length number: how many zero bits it starts with says how long it is
-    fn vint(&mut self, most: usize, keep_mark: bool) -> Option<(u64, bool)> {
+    pub fn vint(&mut self, most: usize, keep_mark: bool) -> Option<(u64, bool)> {
         let len = self.b.get(self.i)?.leading_zeros() as usize + 1;
         if len > most { return None; }
         let v = self.num(len)?;
@@ -41,7 +44,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// the next EBML element: its id and what is in it (all that follows, when its size isn't said)
-    fn element(&mut self) -> Option<(u64, &'a [u8])> {
+    pub fn element(&mut self) -> Option<(u64, &'a [u8])> {
         let (id, _) = self.vint(4, true)?;
         let (size, unsaid) = self.vint(8, false)?;
         let left = self.b.len() - self.i;
@@ -50,10 +53,10 @@ impl<'a> Cursor<'a> {
     }
 }
 
-fn whole(b: &[u8]) -> u64 { b.iter().fold(0, |v, x| v << 8 | u64::from(*x)) }
+pub fn whole(b: &[u8]) -> u64 { b.iter().fold(0, |v, x| v << 8 | u64::from(*x)) }
 
 /// the first element `id` in `b`
-fn child(b: &[u8], id: u64) -> Option<&[u8]> {
+pub fn child(b: &[u8], id: u64) -> Option<&[u8]> {
     let mut c = Cursor::new(b);
     std::iter::from_fn(|| c.element()).find(|e| e.0 == id).map(|e| e.1)
 }

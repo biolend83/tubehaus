@@ -60,7 +60,7 @@ pub fn pick<'a>(all: &'a [Caption], label: &str, lang: &str) -> Option<&'a Capti
 }
 
 /// &amp; and the like as what they stand for.
-fn unescape(s: &str) -> String {
+pub fn unescape(s: &str) -> String {
     static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-z]{2,5});").expect("a pattern"));
     ENTITY.replace_all(s, |m: &regex::Captures| {
         let number = |n: u32| char::from_u32(n).map(String::from);
@@ -84,6 +84,16 @@ fn unescape(s: &str) -> String {
 
 /// "00:01:02.345" in seconds.
 fn seconds(t: &str) -> Option<f64> { t.trim().replace(',', ".").split(':').try_fold(0.0, |n, p| Some(n * 60.0 + p.parse::<f64>().ok()?)) }
+
+/// A plain caption file's cues: from and to (thousandths of a second), and what is said.
+pub fn cues(vtt: &str) -> Vec<(u64, u64, String)> {
+    vtt.split("\n\n").filter_map(|c| {
+        let (time, text) = c.trim_matches('\n').split_once('\n')?;
+        let (a, b) = time.split_once("-->")?;
+        let ms = |t: &str| seconds(t).map(|s| (s * 1000.0).round() as u64);
+        Some((ms(a)?, ms(b)?, text.to_owned()))
+    }).collect()
+}
 
 /// A caption file as plain WebVTT. YouTube's automatic ones have a time before every word, and roll: each cue repeats the
 /// one before, with cues of 10 ms between them.
@@ -157,5 +167,10 @@ mod tests {
     #[test]
     fn entities() {
         assert_eq!(unescape("a &lt;b&gt; &#x41;&#66; &unknown; &amp;lt;"), "a <b> AB &unknown; &lt;");
+    }
+
+    #[test]
+    fn cues_with_their_times() {
+        assert_eq!(cues("WEBVTT\n\n00:00:01.500 --> 00:00:02.000\nHi\nyou\n\n01:00.000 --> 01:01.000\nBye\n"), [(1500, 2000, "Hi\nyou".to_owned()), (60_000, 61_000, "Bye".to_owned())]);
     }
 }

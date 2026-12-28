@@ -15,6 +15,8 @@ use rquickjs::function::Rest;
 use rquickjs::{CatchResultExt, Context, Function, Persistent, Runtime, Value};
 use tokio::sync::oneshot;
 
+use crate::log::log;
+
 /// This long without a question and the thread ends.
 const REST: Duration = Duration::from_secs(40 * 60);
 
@@ -37,12 +39,18 @@ struct Sources {
     cache: PathBuf,
 }
 
+/// yt-dlp's solver of the puzzles in YouTube's addresses, as one script: it is `jsc` once that has run.
+pub fn solver(files: &Path) -> std::io::Result<String> {
+    let js = |p: &str| std::fs::read_to_string(files.join("server/ejs").join(p));
+    Ok(js("yt.solver.lib.min.js")?
+        + "\n;var meriyah=lib.meriyah,astring={generate:function(a,o){var w={p:[],write:function(s){this.p.push(s)}};lib.astring.generate(a,Object.assign({},o,{output:w}));return w.p.join(\"\")}};\n"
+        + &js("yt.solver.core.min.js")?)
+}
+
 impl Sources {
     fn read(files: &Path, cache: PathBuf) -> std::io::Result<Self> {
         let js = |p: &str| std::fs::read_to_string(files.join(p));
-        let solver = js("server/ejs/yt.solver.lib.min.js")?
-            + "\n;var meriyah=lib.meriyah,astring={generate:function(a,o){var w={p:[],write:function(s){this.p.push(s)}};lib.astring.generate(a,Object.assign({},o,{output:w}));return w.p.join(\"\")}};\n"
-            + &js("server/ejs/yt.solver.core.min.js")?;
+        let solver = solver(files)?;
         Ok(Self { polyfill: js("js/sabr-lite-polyfill.js")?, bundle: js("js/sabr-lite.js")?, solver, cache })
     }
 }
@@ -83,7 +91,7 @@ impl Tokens {
             .stack_size(256 << 20) // jsdom and BotGuard go deep
             .spawn(move || {
                 let r = Sources::read(&files, cache).map_err(|e| e.to_string()).and_then(|src| Host::run(&src, &back, &heard, http, net));
-                if let Err(e) = r { eprintln!("js: {e}"); }
+                if let Err(e) = r { log!("js: {e}"); }
             })
             .map_err(|e| e.to_string())?;
         Ok(tell)
@@ -159,7 +167,7 @@ impl Host {
             macro_rules! set { ($n:expr, $f:expr) => { g.set($n, $f.map_err(|e| e.to_string())?).map_err(|e| e.to_string()) }; }
             set!("__log", Function::new(ctx.clone(), move |a: Rest<Coerced<String>>| {
                 if log {
-                    eprintln!("[js {:.2}s] {}", t0.elapsed().as_secs_f64(), a.0.into_iter().map(|c| c.0).collect::<Vec<_>>().join(" "));
+                    log!("[js {:.2}s] {}", t0.elapsed().as_secs_f64(), a.0.into_iter().map(|c| c.0).collect::<Vec<_>>().join(" "));
                 }
             }))?;
             let tm = timers.clone();
@@ -192,7 +200,7 @@ impl Host {
                 ab.borrow_mut().insert(id, going.abort_handle());
             }))?;
             set!("__thHost", Function::new(ctx.clone(), move |s: String| {
-                if log { eprintln!("[page {:.2}s] {}", t0.elapsed().as_secs_f64(), s.chars().take(200).collect::<String>()); }
+                if log { log!("[page {:.2}s] {}", t0.elapsed().as_secs_f64(), s.chars().take(200).collect::<String>()); }
             }))?;
             // the page's disk cache (the worked-out player per version): keys are letters, digits and _ only
             let file = |dir: &Path, k: &str| dir.join(k.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>() + ".js");
@@ -226,7 +234,7 @@ impl Host {
                 match rt.execute_pending_job() {
                     Ok(true) => {}
                     Ok(false) => break,
-                    Err(e) => eprintln!("js: job: {e:?}"),
+                    Err(e) => log!("js: job: {e:?}"),
                 }
             }
             let due = {
@@ -236,7 +244,7 @@ impl Host {
             };
             if let Some(f) = due {
                 ctx.with(|ctx| {
-                    if let Err(e) = f.restore(&ctx).and_then(|f| f.call::<_, ()>(())).catch(&ctx) { eprintln!("js: timer: {e}"); }
+                    if let Err(e) = f.restore(&ctx).and_then(|f| f.call::<_, ()>(())).catch(&ctx) { log!("js: timer: {e}"); }
                 });
             }
             for (id, ok, v) in done.borrow_mut().drain(..) {
@@ -254,7 +262,7 @@ impl Host {
             };
             let from_net = |name: &str, call: &dyn Fn(Function) -> rquickjs::Result<()>| {
                 ctx.with(|ctx| {
-                    if let Err(e) = ctx.globals().get::<_, Function>(name).and_then(call).catch(&ctx) { eprintln!("js: {name}: {e}"); }
+                    if let Err(e) = ctx.globals().get::<_, Function>(name).and_then(call).catch(&ctx) { log!("js: {name}: {e}"); }
                 });
             };
             match said {

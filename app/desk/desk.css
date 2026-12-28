@@ -1,4 +1,4 @@
-/* TubeHaus in its own window (desktop-web): the page is the title bar too, calm and dark, with room for the video */
+/* TubeHaus in its own window (app/): the page is the title bar too, calm and dark, with room for the video */
 html.desk { --mastc: 52px; }
 html.desk[data-theme="dark"], html.desk[data-look="2"][data-theme="dark"] {
   --bg: #0f0f0f; --bg2: #0f0f0f; --box: #1a1a1a; --box2: #262626; --chip: #222; --chip-h: #303030; --hover: #1c1c1c; --line: #262626;

@@ -146,9 +146,6 @@ def _deno():
 def sabr_loop():
     """keeps the SABR helper running (deno with the npm packages it names, cached under STATE/deno)"""
     import subprocess
-    if SABR != "0" and env("HT_SABR_READY", ""):       # something else answers at SABR_PORT already
-        _sabr["ok"] = True
-        return
     rt = _deno()
     if SABR == "0" or not rt:
         log("sabr", "off" if SABR == "0" else "no deno: SABR off", every=0)

@@ -10,25 +10,29 @@ mod items;
 mod lists;
 mod players;
 mod talk;
-mod tree;
+pub mod tree;
+mod tv;
 mod video;
-mod words;
+pub mod words;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use serde_json::{Value, json};
 
-use ask::{Ask, Got, Kind, Place, Trouble};
+use ask::{Ask, Got, Place, Trouble};
 use cache::Cache;
-use lists::{Asked, Lists, asked};
+pub use captions::{Caption, cues, unescape};
+use lists::Lists;
+pub use lists::{Asked, asked};
 pub use players::agent;
 use tree::{is_name, is_video};
+use tv::Tv;
 use video::Videos;
 
 use crate::deliver::Deliver;
+use crate::log::log;
 use crate::pipe::Pipe;
 
 /// Past its time an answer is still shown this long, while YouTube is asked again.
@@ -124,7 +128,7 @@ impl What {
 fn said(got: Got<(Bytes, bool)>) -> Said {
     match got {
         Ok((body, fresh)) => Said { status: 200, body, fresh },
-        Err(t) => Said { status: t.status, body: Bytes::from(json!({ "error": t.says, "shut": t.kind == Kind::Shut }).to_string()), fresh: false },
+        Err(t) => Said { status: t.status, body: Bytes::from(json!({ "error": t.says }).to_string()), fresh: false },
     }
 }
 
@@ -138,10 +142,11 @@ fn place(q: &Asked) -> Place {
 }
 
 impl YouTube {
-    /// `kept`: where the visitor identity is.
-    pub fn new(deliver: Arc<Deliver>, pipe: Arc<Pipe>, kept: PathBuf) -> Self {
-        let lists = Arc::new(Lists::new(Ask::new(deliver.http.clone(), kept)));
-        Self { videos: Videos::new(lists.clone(), deliver, pipe), lists, kept: Cache::new(48 << 20, STALE) }
+    pub fn new(deliver: Arc<Deliver>, pipe: Arc<Pipe>, place: &crate::place::Place) -> Self {
+        let http = deliver.http.clone();
+        let tv = Tv::new(place.files.clone(), place.data.join("player/tv"), http.clone());
+        let lists = Arc::new(Lists::new(Ask::new(http, place.data.join("library/visitor.json"))));
+        Self { videos: Videos::new(lists.clone(), deliver, pipe, tv), lists, kept: Cache::new(48 << 20, STALE) }
     }
 
     /// A video: `?fast=1` for what is there first, `?local=true` with its streams at this program's addresses, `?fields=`.
@@ -158,33 +163,30 @@ impl YouTube {
         Ok((Bytes::from(items::only(v, asked(q, "fields")).to_string()), fresh))
     }
 
-    /// A video for the engine until now, with its captions' addresses at YouTube.
-    pub async fn for_old(&self, query: &str) -> Said {
-        let q: Asked = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
-        let id = asked(&q, "v");
-        let got = async {
-            if !is_video(id) { return Err(Trouble::new(400, "bad id")); }
-            let (b, _) = self.videos.answer(id, &place(&q), asked(&q, "fast") == "1").await?;
-            let held = self.videos.held(id).await?;
-            let mut v: Value = serde_json::from_slice(&b).unwrap_or_default();
-            v["captionAddresses"] = held.captions.iter().map(|c| json!({ "label": c.label, "language_code": c.lang, "kind": c.kind, "baseUrl": c.at })).collect();
-            Ok(Bytes::from(v.to_string()))
-        }.await;
-        said(got.map(|b| (b, false)))
+    /// The address of one of a video's streams, at YouTube or (one that comes over SABR) at this program.
+    pub async fn stream(&self, id: &str, itag: &str, track: &str) -> Result<String, String> {
+        if !is_video(id) { return Err("Invalid video ID".into()); }
+        self.videos.stream(id, itag, track).await.map_err(|t| t.says)
     }
+
+    pub fn forget(&self, id: &str) { self.videos.forget(id); }
 
     /// The list of a video's qualities. None: it can't be made from what is known here.
     pub async fn dash(&self, id: &str) -> Option<String> {
         if !is_video(id) { return None; }
-        self.videos.dash(id).await.map_err(|e| eprintln!("[dash] {id}: {}", e.says)).ok()
+        self.videos.dash(id).await.map_err(|e| log!("[dash] {id}: {}", e.says)).ok()
     }
 
-    /// One of a video's caption files; None as above. (Translated ones are the engine's until now.)
-    pub async fn caption(&self, id: &str, query: &str) -> Option<String> {
-        let q: Asked = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
-        let (label, lang) = (asked(&q, "label"), asked(&q, "lang"));
-        if !is_video(id) || !asked(&q, "tlang").is_empty() || (label.is_empty() && lang.is_empty()) { return None; }
-        self.videos.caption(id, label, lang).await.map_err(|e| eprintln!("[captions] {id}: {}", e.says)).ok()
+    /// Which captions a video has.
+    pub async fn tracks(&self, id: &str) -> Result<Vec<Caption>, String> {
+        if !is_video(id) { return Err("Invalid video ID".into()); }
+        self.videos.held(id).await.map(|h| h.captions.clone()).map_err(|t| t.says)
+    }
+
+    /// One of them as plain WebVTT, by its label or language.
+    pub async fn caption(&self, id: &str, label: &str, lang: &str) -> Result<String, String> {
+        if !is_video(id) { return Err("Invalid video ID".into()); }
+        self.videos.caption(id, label, lang).await.map_err(|t| t.says)
     }
 
     pub async fn heat(&self, id: &str) -> Option<Bytes> { if is_video(id) { Some(self.videos.heat(id).await) } else { None } }
@@ -219,6 +221,65 @@ impl YouTube {
         Some(said(got.map(|b| (b, fresh))))
     }
 
+    /// The same for the rest of this program: the status, and the JSON.
+    pub async fn read(&self, path: &str, query: &str) -> (u16, Value) {
+        match self.answer(path, query).await {
+            Some(a) => (a.status, serde_json::from_slice(&a.body).unwrap_or_default()),
+            None => (404, Value::Null),
+        }
+    }
+
+    /// As `read`, but never what was kept.
+    pub async fn anew(&self, path: &str, query: &str) -> (u16, Value) {
+        let Some(what) = read(path) else { return (404, Value::Null) };
+        let q: Asked = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+        match what.ask(&self.lists, &q, &place(&q)).await {
+            Ok(v) => (200, v),
+            Err(t) => (t.status, json!({ "error": t.says })),
+        }
+    }
+
+    /// A question as YouTube Music's page asks it. None: no answer.
+    pub async fn music(&self, what: &str, body: Value, hl: &str, gl: &str) -> Option<Value> {
+        self.lists.ask.call_as(what, body, &Place { hl: hl.into(), gl: gl.into() }, &ask::REMIX).await.map_err(|e| log!("[music] {what}: {}", e.says)).ok()
+    }
+
+    /// The songs of a mix or a playlist, as next to `video`.
+    pub async fn beside(&self, list: &str, video: &str, hl: &str, gl: &str) -> Option<Vec<Value>> {
+        let body = json!({ "playlistId": list, "videoId": (!video.is_empty()).then_some(video) });
+        let d = self.lists.ask.call("next", body, &Place { hl: hl.into(), gl: gl.into() }).await.map_err(|e| log!("[music] mix: {}", e.says)).ok()?;
+        Some(items::videos(&d["contents"]["twoColumnWatchNextResults"]["playlist"]["playlist"]["contents"], items::Way::default()))
+    }
+
+    /// The Shorts YouTube plays after one: their ids.
+    pub async fn shorts_after(&self, id: &str) -> Option<Vec<String>> {
+        use base64::Engine;
+        // what the Shorts page carries: {1: id, 5: {3: 12}}
+        let key = base64::engine::general_purpose::STANDARD.encode([b"\x0a\x0b", id.as_bytes(), b"\x2a\x02\x18\x0c"].concat());
+        let key: String = url::form_urlencoded::byte_serialize(key.as_bytes()).collect();
+        let at = Place { hl: "en".into(), gl: "US".into() };
+        let d = self.lists.ask.call_as("reel/reel_watch_sequence", json!({ "sequenceParams": key }), &at, &players::PLAYERS[0]).await.ok()?;
+        let mut out: Vec<String> = Vec::new();
+        for e in tree::list(&d["entries"]) {
+            let v = tree::str(&e["command"]["reelWatchEndpoint"]["videoId"]);
+            if is_video(v) && v != id && !out.iter().any(|o| o == v) { out.push(v.to_owned()); }
+        }
+        Some(out)
+    }
+
+    /// GET /api/p/yt/topic?key=music&region=&hl=
+    pub async fn topic(&self, q: &Asked) -> Said {
+        let (key, at) = (asked(q, "key").to_lowercase(), place(q));
+        let l = self.lists.clone();
+        let named = format!("topic {key} {at:?}");
+        let got = self.kept.or(named, Duration::from_secs(1800), move || async move {
+            let shelves = l.shelves(&key, &at).await?;
+            Ok(Bytes::from(json!({ "key": key, "region": at.gl, "shelves": shelves }).to_string()))
+        }).await;
+        // (the page searches instead when it reads an error)
+        Said { status: 200, ..said(got.map(|b| (b, false))) }
+    }
+
     /// The first videos in a search's answer, or next to a video: the likely clicks.
     pub fn likely(path: &str, body: &[u8]) -> Vec<String> {
         let what = read(path);
@@ -241,7 +302,7 @@ mod tests {
         assert_eq!(read("/api/v1/channels/%40%ED%99%88/posts"), Some(What::Posts("@홈".into())));
         assert_eq!(read("/api/v1/videos/dQw4w9WgXcQ/related"), Some(What::Related("dQw4w9WgXcQ".into())));
         assert_eq!(read("/api/v1/videos/dQw4w9WgXcQ"), Some(What::Video("dQw4w9WgXcQ".into())));
-        // accounts and anything odd go on to the engine until now
+        // accounts and anything odd aren't here
         for p in ["/api/v1/videos/dQw4w9WgXcQ/other", "/api/v1/auth/feed", "/api/v1/channels/a%2Fb", "/api/v1/comments/short", "/api/p/yt/feed", "/api/v1/captions/dQw4w9WgXcQ"] {
             assert_eq!(read(p), None, "{p}");
         }

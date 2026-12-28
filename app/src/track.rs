@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::index::{self, Point};
+use crate::log::log;
 use crate::sabr::{Event, FormatId, Parts, Piece, PlayerState, Session, Setup, Tracks};
 
 /// Fetched past what the player has read, at most: it may never want the rest.
@@ -251,7 +252,7 @@ impl Track {
         let Some(i) = s.runs.iter().position(|r| r.n == n) else { return };
         s.runs.remove(i);
         if let Err(why) = r {
-            eprintln!("[sabr] {} {}: {why}", self.video, self.format.id.itag);
+            log!("[sabr] {} {}: {why}", self.video, self.format.id.itag);
             s.tries += 1;
             s.not_before = Some(Instant::now() + Duration::from_secs(1 << s.tries.min(5)));
             if s.tries >= TRIES { s.failed = Some((Instant::now(), why)); }
@@ -496,7 +497,7 @@ impl<'a> Talk<'a> {
             }
             Event::Reload => return Ok(Next::Again(Why::Aged)),
             Event::Error(what, code) => {
-                eprintln!("[sabr] {} {}: {what} ({code})", t.video, t.format.id.itag);
+                log!("[sabr] {} {}: {what} ({code})", t.video, t.format.id.itag);
                 return Ok(Next::Again(Why::Aged));
             }
             _ => {}

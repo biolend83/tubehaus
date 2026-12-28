@@ -13,6 +13,7 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
+use crate::log::log;
 use crate::sabr::{Event, FormatId, Parts, Piece, PlayerState, Session, Tracks};
 use crate::track::{HELD, Source, Start, Why, post};
 
@@ -168,11 +169,12 @@ impl Show {
         }
     }
 
+    /// (asked for at the video's own address: the others are named in full)
     fn master(&self) -> String {
         let (v, a) = (&self.video, &self.sound);
-        let mut out = format!("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"media.m3u8?v={v}&itag={}\"\n", a.id.itag);
+        let mut out = format!("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"/api/p/live/sabr/media.m3u8?v={v}&itag={}\"\n", a.id.itag);
         for l in &self.pictures {
-            let _ = write!(out, "#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={}x{},FRAME-RATE={},CODECS=\"{},{}\",AUDIO=\"a\"\nmedia.m3u8?v={v}&itag={}\n",
+            let _ = write!(out, "#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={}x{},FRAME-RATE={},CODECS=\"{},{}\",AUDIO=\"a\"\n/api/p/live/sabr/media.m3u8?v={v}&itag={}\n",
                 l.bitrate + a.bitrate, l.width, l.height, l.fps, l.codecs, a.codecs, l.id.itag);
         }
         out
@@ -241,7 +243,7 @@ impl Show {
                 let mut s = line.state();
                 match r {
                     Err(why) if watched => {
-                        eprintln!("[live] {} {}: {why}", self.video, line.id.itag);
+                        log!("[live] {} {}: {why}", self.video, line.id.itag);
                         s.fails += 1;
                         if s.fails >= TRIES { s.failed = Some(Instant::now()); }
                         s.failed.is_none().then_some(s.fails)
@@ -413,8 +415,8 @@ mod tests {
     #[test]
     fn the_pictures_a_player_can_choose_from() {
         let m = show().master();
-        assert!(m.contains("BANDWIDTH=2144000,RESOLUTION=1280x720,FRAME-RATE=30,CODECS=\"avc1.4D401F,mp4a.40.2\",AUDIO=\"a\"\nmedia.m3u8?v=dQw4w9WgXcQ&itag=136\n"));
-        assert!(m.contains("itag=137") && m.contains("URI=\"media.m3u8?v=dQw4w9WgXcQ&itag=140\"") && !m.contains("248"));
+        assert!(m.contains("BANDWIDTH=2144000,RESOLUTION=1280x720,FRAME-RATE=30,CODECS=\"avc1.4D401F,mp4a.40.2\",AUDIO=\"a\"\n/api/p/live/sabr/media.m3u8?v=dQw4w9WgXcQ&itag=136\n"));
+        assert!(m.contains("itag=137") && m.contains("URI=\"/api/p/live/sabr/media.m3u8?v=dQw4w9WgXcQ&itag=140\"") && !m.contains("248"));
     }
 
     #[test]

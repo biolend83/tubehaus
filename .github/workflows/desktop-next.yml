@@ -1,0 +1,57 @@
+name: Desktop (Rust)
+
+# The desktop app in app/: its tests, and the program for each system. By hand, or by a push to ci/desktop-next.
+on:
+  push:
+    branches: [ci/desktop-next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-next-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What the window needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: desktop-next-${{ matrix.name }}-${{ hashFiles('app/Cargo.lock') }}
+      - name: Does it compile
+        run: cargo check --release --all-targets --manifest-path app/Cargo.toml
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --release --manifest-path app/Cargo.toml
+      - name: The program
+        run: cargo build --release --manifest-path app/Cargo.toml && node app/pack.mjs pack
+      # (a tar keeps the program runnable; an artifact's zip doesn't)
+      - name: As one file
+        if: runner.os != 'Windows'
+        run: tar -C pack -czf TubeHaus-${{ matrix.name }}.tar.gz --exclude .tubehaus-pack .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TubeHaus-${{ matrix.name }}
+          path: ${{ runner.os == 'Windows' && 'pack/TubeHaus' || format('TubeHaus-{0}.tar.gz', matrix.name) }}

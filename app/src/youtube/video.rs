@@ -14,13 +14,15 @@ use super::beside::{heat, music};
 use super::cache::Cache;
 use super::captions::{self, Caption};
 use super::dash;
-use super::formats::{formats, loudness, storyboards};
+use super::formats::{formats, loudness, sound, storyboards};
 use super::items::{html, pictures};
 use super::lists::{Lists, related};
 use super::players::{KIDS, PLAYERS, VR, aged, code, gone, plays, reason, shut, walled, why};
 use super::tree::{empty, escape, faces_of, first, list, num, str, txt};
+use super::tv::{TV, Tv};
 use super::words::{ago, count, now, when};
 use crate::deliver::Deliver;
+use crate::log::log;
 use crate::pipe::{Pipe, arg};
 
 /// An answer younger than this is given as it is; an older one is given too, while YouTube is asked again; and from the
@@ -57,6 +59,8 @@ struct Asking { at: Instant, played: Later<Got<Arc<Played>>>, web: Later<Arc<Val
 pub struct Held {
     at: Instant,
     adaptive: Vec<Value>,
+    /// the ones with picture and sound together
+    whole: Vec<Value>,
     seconds: i64,
     ended: bool,
     pub captions: Vec<Caption>,
@@ -71,6 +75,7 @@ pub struct Videos {
     lists: Arc<Lists>,
     deliver: Arc<Deliver>,
     pipe: Arc<Pipe>,
+    tv: Tv,
     kept: Arc<Cache>,
     heat: Arc<Cache>,
     asking: Mutex<HashMap<(String, Place), Asking>>,
@@ -159,9 +164,9 @@ fn subscribers(text: &str) -> String {
 }
 
 impl Videos {
-    pub fn new(lists: Arc<Lists>, deliver: Arc<Deliver>, pipe: Arc<Pipe>) -> Arc<Self> {
+    pub fn new(lists: Arc<Lists>, deliver: Arc<Deliver>, pipe: Arc<Pipe>, tv: Tv) -> Arc<Self> {
         Arc::new(Self {
-            lists, deliver, pipe, kept: Cache::new(96 << 20, STALE), heat: Cache::new(6 << 20, Duration::from_secs(7 * 86_400)),
+            lists, deliver, pipe, tv, kept: Cache::new(96 << 20, STALE), heat: Cache::new(6 << 20, Duration::from_secs(7 * 86_400)),
             asking: Mutex::default(), held: Mutex::default(), wall: Mutex::default(), cut: Mutex::default(), streams: Mutex::default(), warming: AtomicU64::new(0),
         })
     }
@@ -229,7 +234,7 @@ impl Videos {
     async fn sabr(&self, id: &str, at: &Place) -> Option<Played> {
         let d = match self.deliver.page(id, &at.hl, &at.gl, false).await {
             Ok(d) => d,
-            Err(e) => { eprintln!("[video] {id}: no page: {e}"); return None; }
+            Err(e) => { log!("[video] {id}: no page: {e}"); return None; }
         };
         (d["playabilityStatus"]["status"] == "OK" && !empty(&d["streamingData"]["adaptiveFormats"])).then_some(Played { answer: d, by: "WEB_SABR" })
     }
@@ -244,9 +249,15 @@ impl Videos {
         let d = match self.plain(&id).await? { Ok(p) => return Ok(Arc::new(p)), Err(d) => d };
         if shut(&d) && let Ok(k) = self.player(&id, &KIDS, &at).await && plays(&k) { return Ok(Arc::new(Played { answer: k, by: KIDS.name })); }
         if !cut && !aged(&d) && let Some(p) = self.sabr(&id, &at).await { return Ok(Arc::new(p)); }
-        // the TV, and the player other sites embed, are asked by the engine until now
-        let kind = if shut(&d) || aged(&d) { Kind::Shut } else { Kind::Plain };
-        Err(Trouble { kind, ..Trouble::new(code(&d), why(&d)) })
+        // (what is for adults it isn't given either)
+        if shut(&d) {
+            match self.tv.answer(self.ask(), &id, &at).await {
+                Ok(a) if plays(&a) => return Ok(Arc::new(Played { answer: a, by: TV.name })),
+                Ok(_) => {}
+                Err(e) => log!("[video] {id}: the TV's: {e}"),
+            }
+        }
+        Err(Trouble::new(code(&d), why(&d)))
     }
 
     // ------------------------------------------------------------------ its answer
@@ -303,7 +314,7 @@ impl Videos {
             for name in adaptive.iter().chain(list(&v["formatStreams"])).filter_map(|f| arg(str(&f["url"]), "id")) { s.insert(name, (Instant::now(), id.to_owned())); }
             trim(&mut s, 4 * MANY, |s| s.0);
         }
-        let new = Held { at: Instant::now(), adaptive, seconds: num(&v["lengthSeconds"]).unwrap_or(0), ended: v["isPostLiveDvr"] == true, captions, dash: tokio::sync::OnceCell::new() };
+        let new = Held { at: Instant::now(), adaptive, whole: list(&v["formatStreams"]).to_vec(), seconds: num(&v["lengthSeconds"]).unwrap_or(0), ended: v["isPostLiveDvr"] == true, captions, dash: tokio::sync::OnceCell::new() };
         let mut all = open(&self.held);
         all.insert(id.to_owned(), Arc::new(new));
         trim(&mut all, MANY, |h| h.at);
@@ -329,6 +340,24 @@ impl Videos {
         known().ok_or_else(|| Trouble::new(500, "Something went wrong asking YouTube"))
     }
 
+    /// The address of one of its streams: its itag, and the id of its sound track ("": the video's own). A sound's evened-out
+    /// copy only when there is no other.
+    pub async fn stream(self: &Arc<Self>, id: &str, itag: &str, track: &str) -> Got<String> {
+        let h = self.held(id).await?;
+        let sounds = || h.adaptive.iter().chain(&h.whole).filter(|f| str(&f["itag"]) == itag).map(|f| (f, sound(f)));
+        let of = |copy: bool| sounds().find(|(_, s)| s.copy == copy && if track.is_empty() { s.original } else { s.id == track });
+        let found = of(false).or_else(|| of(true)).or_else(|| sounds().next().filter(|_| track.is_empty()));
+        let no = if track.is_empty() { "That quality isn't there any more" } else { "That audio track isn't there any more" };
+        found.map(|(f, _)| str(&f["url"]).to_owned()).filter(|u| !u.is_empty()).ok_or_else(|| Trouble::gone(no))
+    }
+
+    /// An address that no longer serves: the video is looked up again.
+    pub fn forget(&self, id: &str) {
+        self.kept.forget(|k| k.starts_with(id));
+        open(&self.held).remove(id);
+        open(&self.asking).retain(|(v, _), _| v != id);
+    }
+
     pub async fn dash(self: &Arc<Self>, id: &str) -> Got<String> {
         let h = self.held(id).await?;
         let made = h.dash.get_or_try_init(|| dash::list(&self.pipe, &h.adaptive, h.seconds, h.ended)).await;
@@ -342,7 +371,7 @@ impl Videos {
         let no = |e: String| Trouble::new(502, format!("No captions ({e})"));
         let at = c.file().ok_or_else(|| no("no address".into()))?;
         let b = if c.locked() {
-            self.deliver.words(id, &at).await.map_err(no)?.1
+            self.deliver.words(id, &at).await.map_err(no)?
         } else {
             let r = self.ask().http.get(at).header("User-Agent", BROWSER).timeout(Duration::from_secs(30)).send().await.map_err(|e| no(e.without_url().to_string()))?;
             if !r.status().is_success() { return Err(no(format!("YouTube answered {}", r.status().as_u16()))); }
@@ -407,15 +436,13 @@ impl Videos {
         if !ran_out {
             let new = { let mut c = open(&self.cut); trim(&mut c, 4 * MANY, |t| *t); c.insert(id.clone(), Instant::now()).is_none() };
             if new {
-                eprintln!("[video] {id}: its stream was cut off at {from}");
+                log!("[video] {id}: its stream was cut off at {from}");
                 // that comes with the identity
                 let me = self.clone();
                 tokio::spawn(async move { me.ask().renew().await });
             }
         }
-        self.kept.forget(|k| k.starts_with(&id));
-        open(&self.held).remove(&id);
-        open(&self.asking).retain(|(v, _), _| *v != id);
+        self.forget(&id);
     }
 }
 

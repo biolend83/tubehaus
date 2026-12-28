@@ -411,6 +411,22 @@ impl Lists {
 
     // ------------------------------------------------------------------ popular, and what an address is
 
+    /// One of YouTube's own pages (Music, Live, News, …): its shelves, [{title, items}], in its order. Some are empty in
+    /// some regions.
+    pub async fn shelves(&self, key: &str, at: &Place) -> Got<Vec<Value>> {
+        let id = match key {
+            "live" => "UC4R8DWoMoI7CAwX8_LjQHig",
+            "fashion" => "UCrpQ4p1Ql_hG8rKXIKM1MOQ",
+            _ => TOPICS.iter().find(|t| t.0 == key).ok_or_else(|| Trouble::gone("unknown topic"))?.1,
+        };
+        let page = self.ask.call_as("browse", json!({ "browseId": id }), at, &Client { version: "2.20251101.00.00", ..WEB }).await?;
+        let open = open_tab(&page);
+        let read = |v: &Value| { let mut all = items(v, Way::default()); all.retain(|i| i["type"] != "channel"); all };
+        let shelf = |title: String, items: Vec<Value>| (!items.is_empty()).then(|| json!({ "title": title, "items": items }));
+        let on = |kind| all(open, kind).into_iter().filter_map(|s| shelf(txt(&s["title"]), read(either(&[&s["contents"], &s["content"]])))).collect::<Vec<_>>();
+        Ok(["richShelfRenderer", "shelfRenderer"].into_iter().map(on).find(|s| !s.is_empty()).unwrap_or_else(|| shelf(String::new(), read(open)).into_iter().collect()))
+    }
+
     async fn topic(&self, (_, id, words): (&str, &str, &str), at: &Place) -> Vec<Value> {
         let page = self.ask.call_as("browse", json!({ "browseId": id }), at, &Client { version: "2.20251101.00.00", ..WEB }).await;
         let got = page.map(|d| {

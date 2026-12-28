@@ -3,14 +3,24 @@
 // (a video's answer is one long json!)
 #![recursion_limit = "512"]
 
+mod crew;
 mod deliver;
+mod disk;
 mod index;
+mod library;
 mod live;
-mod old;
+mod log;
+mod music;
+mod own;
+mod pictures;
 mod pipe;
 mod place;
+mod rooms;
 mod sabr;
+mod save;
+mod say;
 mod serve;
+mod taste;
 mod token;
 mod track;
 mod youtube;
@@ -28,6 +38,34 @@ enum Say {
     /// the page's own buttons and edges (desk.js)
     Window(String),
     Title(String),
+    /// started once more: this window comes to the front, with the video that was asked for
+    Open(String),
+}
+
+/// One program for one library: two would write over each other. The file stays locked while this one runs; None: another
+/// does, and has been told what was asked for.
+fn only_one(data: &std::path::Path, asked: Option<&str>) -> std::io::Result<Option<std::fs::File>> {
+    let f = std::fs::File::options().create(true).truncate(false).write(true).open(data.join("lock"))?;
+    match f.try_lock() {
+        Ok(()) => { let _ = std::fs::remove_file(data.join("open.txt")); Ok(Some(f)) }
+        Err(std::fs::TryLockError::WouldBlock) => {
+            std::fs::write(data.join("open.new"), asked.unwrap_or_default())?;
+            std::fs::rename(data.join("open.new"), data.join("open.txt"))?;
+            Ok(None)
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// Hears of the others.
+async fn started_again(data: std::path::PathBuf, tell: tao::event_loop::EventLoopProxy<Say>) {
+    let at = data.join("open.txt");
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let Ok(s) = tokio::fs::read_to_string(&at).await else { continue };
+        let _ = tokio::fs::remove_file(&at).await;
+        if tell.send_event(Say::Open(s)).is_err() { return; }
+    }
 }
 
 fn key() -> String {
@@ -78,23 +116,27 @@ fn place_window(w: &Window, data: &std::path::Path) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let place = place::Place::find();
-    std::fs::create_dir_all(&place.data)?;
+    std::fs::create_dir_all(place.data.join("library"))?;
+    let asked = link(std::env::args());
+    let Some(_only) = only_one(&place.data, asked.as_deref())? else { return Ok(()) };
+    log::open(&place.data.join("log.txt"));
     let test = std::env::var_os("TUBEHAUS_TEST").is_some();       // beside the screen, for measuring while someone uses it
     let key = key();
     let on = listen(&place.data)?;
     let port = on.local_addr()?.port();
     let origin = format!("http://127.0.0.1:{port}");
-    let streams = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let old = old::Old::start(&place, &key, port, streams.local_addr()?.port())?;
     let deliver = deliver::Deliver::new(&place);
     let pipe = pipe::Pipe::new();
-    let youtube = Arc::new(youtube::YouTube::new(deliver.clone(), pipe.clone(), place.data.join("library/visitor.json")));
-    let server = Arc::new(serve::Server::new(place.files.clone(), place.data.clone(), key.clone(), port, old.port, deliver.clone(), pipe, youtube));
+    let youtube = Arc::new(youtube::YouTube::new(deliver.clone(), pipe.clone(), &place));
+    let own = own::Own::new(&place, deliver.clone(), pipe.clone(), youtube.clone());
+    let server = Arc::new(serve::Server::new(place.files.clone(), place.data.clone(), key.clone(), port, deliver.clone(), pipe, youtube, own.clone()));
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build()?;
-    rt.spawn(deliver.run(streams));
+    rt.spawn(deliver.run());
+    rt.spawn(own.run());
     rt.spawn(server.run(on));
 
     let events = EventLoopBuilder::<Say>::with_user_event().build();
+    rt.spawn(started_again(place.data.clone(), events.create_proxy()));
     let window = WindowBuilder::new()
         .with_title("TubeHaus")
         .with_decorations(false)
@@ -137,18 +179,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if test { a = a.replace("--disable-features=", "--remote-debugging-port=9333 --disable-features=CalculateNativeWinOcclusion,"); }
         view.with_additional_browser_args(a).with_scroll_bar_style(wry::ScrollBarStyle::Default)
     };
+    // (Windows' own shows what is being saved, and where; the others have none, and save nothing without this)
+    #[cfg(not(windows))]
+    let view = view.with_download_started_handler(|_, _| true);
+    #[cfg(target_os = "linux")]
+    let view = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        view.build_gtk(window.default_vbox().ok_or("the window has no room for the page")?)?
+    };
+    #[cfg(not(target_os = "linux"))]
     let view = view.build(&window)?;
-    if let Some(p) = link(std::env::args()) {
+    if let Some(p) = asked {
         let _ = view.load_url(&format!("{here}{p}"));
     }
     window.set_visible(true);
 
-    let (data, mut old, mut rt, mut size) = (place.data, Some(old), Some(rt), (0, 0, 0u32, 0u32));
+    let (data, mut rt, mut size) = (place.data, Some(rt), (0, 0, 0u32, 0u32));
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         let tell = |s: &str| { let _ = view.evaluate_script(&format!("window.deskSays&&deskSays('{s}')")); };
         match event {
             Event::UserEvent(Say::Title(t)) => window.set_title(&t),
+            Event::UserEvent(Say::Open(s)) => {
+                window.set_minimized(false);
+                window.set_focus();
+                // (read as a link once more: a file is only a file)
+                if let Some(p) = link([String::new(), s].into_iter()) { let _ = view.load_url(&format!("{here}{p}")); }
+            }
             Event::UserEvent(Say::Window(w)) => match w.as_str() {
                 "min" => window.set_minimized(true),
                 "max" => window.set_maximized(!window.is_maximized()),
@@ -177,7 +235,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if !test && size.2 > 0 {
                     let _ = std::fs::write(data.join("place.txt"), format!("{} {} {} {} {}", size.0, size.1, size.2, size.3, u8::from(window.is_maximized())));
                 }
-                drop(old.take());
                 if let Some(r) = rt.take() { r.shutdown_background(); }
             }
             _ => {}

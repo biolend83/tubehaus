@@ -106,6 +106,18 @@ pub fn when(text: &str) -> Option<i64> {
     Some(days * 86_400 + n(4) * 3600 + n(5) * 60 + n(6) - ahead)
 }
 
+/// The day of a second, as "2026-12-01" (UTC).
+pub fn date(at: i64) -> String {
+    let days = at.div_euclid(86_400) + 719_468;
+    let era = days.div_euclid(146_097);
+    let of_era = days.rem_euclid(146_097);
+    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let m = (5 * of_year + 2) / 153;                 // (from March)
+    let month = if m < 10 { m + 3 } else { m - 9 };
+    format!("{:04}-{month:02}-{:02}", year + era * 400 + i64::from(month <= 2), of_year - (153 * m + 2) / 5 + 1)
+}
+
 /// "1:02:03" in seconds; anything else is 0.
 pub fn clock(text: &str) -> i64 {
     let parts: Vec<&str> = text.trim().split(':').collect();
@@ -186,5 +198,10 @@ mod tests {
     #[test]
     fn lengths() {
         assert_eq!((clock("1:02:03"), clock(" 4:05"), clock("LIVE"), clock("12"), clock("1:234")), (3723, 245, 0, 0, 0));
+    }
+
+    #[test]
+    fn days() {
+        for d in ["1970-01-01", "2000-02-29", "2026-12-28", "2100-03-01"] { assert_eq!(when(d).map(date).as_deref(), Some(d)); }
     }
 }

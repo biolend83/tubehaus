@@ -1,21 +1,18 @@
-//! YouTube's SABR streams as plain files with byte ranges, for the page (`serve`) and for the engine until now, which asks
-//! at a port of its own as it asks server/sabr/sabr.mjs elsewhere: /prepare, /track, /live, /caption.
+//! YouTube's SABR streams as plain files with byte ranges, and live ones as HLS, for the page and for saving.
 use std::collections::HashMap;
-use std::convert::Infallible;
-use std::net::TcpListener;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use http_body_util::{BodyExt, StreamBody};
-use hyper::body::{Frame, Incoming};
-use hyper::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HOST, HeaderValue, RANGE};
-use hyper::{Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper::body::Frame;
+use hyper::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HeaderValue};
+use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use crate::live::{Show, is_live};
+use crate::log::log;
 use crate::place::Place;
 use crate::sabr::{FormatId, Setup};
 use crate::serve::{Answer, Body, full};
@@ -104,7 +101,7 @@ impl Source for Page {
             if refused { me.tokens.refused().await; }
             match me.tokens.mint(&video).await {
                 Ok(t) => Some(unbase64(&t)).filter(|t| !t.is_empty()),
-                Err(e) => { eprintln!("[sabr] {video}: no token: {e}"); None }
+                Err(e) => { log!("[sabr] {video}: no token: {e}"); None }
             }
         })
     }
@@ -165,7 +162,7 @@ fn thinnest(formats: &[Format], sound: bool) -> Option<FormatId> {
 }
 
 /// `bytes=a-b` of a file of `size` bytes: the first and the last byte. None: past the end.
-fn range(asked: Option<&str>, size: u64) -> Option<(u64, u64)> {
+pub fn range(asked: Option<&str>, size: u64) -> Option<(u64, u64)> {
     let last = size.checked_sub(1)?;
     let Some((a, b)) = asked.and_then(|r| r.trim().strip_prefix("bytes=")).and_then(|r| r.split_once('-')) else { return Some((0, last)) };
     match (a.parse::<u64>(), b.parse::<u64>()) {
@@ -311,19 +308,6 @@ impl Deliver {
         })
     }
 
-    async fn prepare(&self, q: &HashMap<String, String>) -> Answer {
-        let get = |k: &str, or: &str| q.get(k).filter(|v| !v.is_empty()).map_or(or.to_owned(), Clone::clone);
-        let id = get("v", "");
-        if !is_id(&id) { return text(StatusCode::BAD_REQUEST, "bad id"); }
-        let answer = match self.page(&id, &get("hl", "en"), &get("gl", "US"), get("fresh", "") == "1").await {
-            Ok(a) => a,
-            Err(e) => return text(StatusCode::BAD_GATEWAY, e),
-        };
-        let mut a = text(StatusCode::OK, answer.to_string());
-        a.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        a
-    }
-
     /// A range of a format.
     pub async fn track(self: &Arc<Self>, query: &str, asked: Option<&str>, side: Side) -> Answer {
         let q = params(query);
@@ -358,7 +342,7 @@ impl Deliver {
     }
 
     /// A live stream as HLS.
-    async fn live(self: &Arc<Self>, part: &str, q: &HashMap<String, String>) -> Answer {
+    pub async fn live(self: &Arc<Self>, part: &str, q: &HashMap<String, String>) -> Answer {
         let id = q.get("v").map_or("", String::as_str);
         if !is_id(id) { return text(StatusCode::BAD_REQUEST, "bad id"); }
         let had = self.shows.lock().unwrap_or_else(PoisonError::into_inner).get_mut(id).map(|(at, s)| { *at = Instant::now(); s.clone() });
@@ -379,20 +363,8 @@ impl Deliver {
         a
     }
 
-    async fn caption(&self, q: &HashMap<String, String>) -> Answer {
-        let at = |k| q.get(k).map_or("", String::as_str);
-        match self.words(at("v"), at("u")).await {
-            Ok((kind, b)) => {
-                let mut a = text(StatusCode::OK, b);
-                a.headers_mut().insert(CONTENT_TYPE, kind.unwrap_or_else(|| HeaderValue::from_static("text/plain")));
-                a
-            }
-            Err(e) => text(StatusCode::BAD_GATEWAY, e),
-        }
-    }
-
     /// A caption file whose address wants a token. An empty answer: the token was turned down, so another one.
-    pub async fn words(&self, id: &str, at: &str) -> Result<(Option<HeaderValue>, Bytes), String> {
+    pub async fn words(&self, id: &str, at: &str) -> Result<Bytes, String> {
         let at = url::Url::parse(at).ok()
             .filter(|u| u.scheme() == "https" && u.host_str() == Some("www.youtube.com") && u.path() == "/api/timedtext" && is_id(id)).ok_or("bad address")?;
         for _ in 0..4 {
@@ -402,52 +374,18 @@ impl Deliver {
             let r = self.http.get(u).header("Origin", "https://www.youtube.com").header("Referer", format!("https://www.youtube.com/watch?v={id}"));
             let r = r.timeout(Duration::from_secs(20)).send().await.map_err(|_| "no answer")?;
             if !r.status().is_success() { return Err(format!("YouTube answered {}", r.status().as_u16())); }
-            let kind = r.headers().get(CONTENT_TYPE).cloned();
             let b = r.bytes().await.unwrap_or_default();
-            if b.len() > 60 { return Ok((kind, b)); }
+            if b.len() > 60 { return Ok(b); }
             self.tokens.refused().await;
         }
         Err("captions turned down".into())
     }
 
-    async fn answer(self: Arc<Self>, r: Request<Incoming>, host: &str) -> Answer {
-        // by its number only: a web site's name made to lead here is another host
-        if r.headers().get(HOST).and_then(|v| v.to_str().ok()) != Some(host) { return text(StatusCode::FORBIDDEN, ""); }
-        let query = r.uri().query().unwrap_or("");
-        match r.uri().path() {
-            "/health" => text(StatusCode::OK, "{\"ok\":true}"),
-            "/prepare" => self.prepare(&params(query)).await,
-            "/track" => self.track(query, r.headers().get(RANGE).and_then(|v| v.to_str().ok()), Side::Save).await,
-            "/caption" => self.caption(&params(query)).await,
-            p => match p.strip_prefix("/live/") {
-                Some(part) => self.live(part, &params(query)).await,
-                None => text(StatusCode::NOT_FOUND, ""),
-            },
-        }
-    }
-
-    /// For the engine until now, at a port of its own.
-    pub async fn run(self: Arc<Self>, on: TcpListener) -> std::io::Result<()> {
-        on.set_nonblocking(true)?;
-        let on = tokio::net::TcpListener::from_std(on)?;
-        let host: Arc<str> = on.local_addr()?.to_string().into();
-        let me = self.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_secs(60)).await;
-                me.sweep();
-            }
-        });
+    /// Gives back what nobody reads, for as long as the program runs.
+    pub async fn run(self: Arc<Self>) {
         loop {
-            let (socket, _) = on.accept().await?;
-            let (me, host) = (self.clone(), host.clone());
-            tokio::spawn(async move {
-                let answer = hyper::service::service_fn(move |r| {
-                    let (me, host) = (me.clone(), host.clone());
-                    async move { Ok::<_, Infallible>(me.answer(r, &host).await) }
-                });
-                let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(socket), answer).await;
-            });
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            self.sweep();
         }
     }
 }
