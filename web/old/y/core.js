@@ -1,4 +1,5 @@
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, fmtViews, ago, exactTime, thumb, normVideo, metaOf, pickThumb, dropCache, PUBLIC, INSTANCE_PUBLIC, siteName, KEEP, kept } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, fmtViews, ago, exactTime, thumb, normVideo, metaOf, pickThumb, dropCache, PUBLIC, INSTANCE_PUBLIC, siteName, KEEP, kept, DESK } from "./util.js";
+import { CHANGE, change, pressed } from "./keys.js";
 import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
@@ -799,7 +800,7 @@ async function downloadDialog(v) {
   const af = info.adaptiveFormats || [];
   const audAll = af.filter((f) => /^audio/.test(f.type));
   const aud = audAll.filter((f) => !atrack(f).drc).length ? audAll.filter((f) => !atrack(f).drc) : audAll;
-  const best = (list) => list.sort((a, b) => b.bitrate - a.bitrate)[0];
+  const best = (list2) => list2.sort((a, b) => b.bitrate - a.bitrate)[0];
   const tracks = [];
   for (const f of aud) {
     const t = atrack(f);
@@ -814,8 +815,10 @@ async function downloadDialog(v) {
   const body = box.querySelector(".dlbody");
   let tr = tracks[0], hd = [], direct = [];
   const picks = (tracks.length > 1 ? `<label>${$t("오디오 트랙")}<select class="dl-at">${tracks.map((t, i) => `<option value="${i}">${esc(t.label)}</option>`).join("")}</select></label>` : "") + (caps.length ? `<label>${$t("자막")}<select class="dl-cc"><option value="">${$t("넣지 않음")}</option>${caps.map((c, i) => `<option value="${i}">${esc(c.label)}</option>`).join("")}</select></label>` : "");
-  const keepBox = KEEP && !PUBLIC ? `<label class="dlkeep"><input type="checkbox" class="dl-keep">${$t("서버에 보관 (모든 기기에서 서버 파일로 재생)")}</label>` : "";
-  body.innerHTML = (picks ? `<div class="dlpick">${picks}</div>` : "") + keepBox + `<div class="dlopts"></div><div class="dlprog" hidden><div class="dlbar"><i></i></div><div class="dltxt"></div></div><p class="hint">${$t("영상과 소리를 서버가 받아서 한 파일로 합친 다음 내려줘요. 창을 닫아도 서버에서 계속 준비하고, 다 되면 알려줘요.")}</p>`;
+  const keepBox = KEEP && !PUBLIC ? `<label class="dlkeep"><input type="checkbox" class="dl-keep">${DESK ? $t("앱 안에 보관 (유튜브에서 사라져도 볼 수 있어요)") : $t("서버에 보관 (모든 기기에서 서버 파일로 재생)")}</label>` : "";
+  body.innerHTML = (picks ? `<div class="dlpick">${picks}</div>` : "") + keepBox + `<div class="dlopts"></div><div class="dlprog" hidden><div class="dlbar"><i></i></div><div class="dltxt"></div></div>` + (DESK ? `<p class="hint">${$t("영상과 소리를 받아서 한 파일로 합쳐요. 앱을 껐다 켜도 이어서 받아요.")} <button class="dl-list">${$t("저장 목록")}</button></p>` : `<p class="hint">${$t("영상과 소리를 서버가 받아서 한 파일로 합친 다음 내려줘요. 창을 닫아도 서버에서 계속 준비하고, 다 되면 알려줘요.")}</p>`);
+  const list = body.querySelector(".dl-list");
+  if (list) list.onclick = () => import("./desktop.js").then((m) => m.savesDialog());
   const opts = body.querySelector(".dlopts");
   const draw = () => {
     const mine = aud.filter((f) => !tr || atrack(f).id === tr.id);
@@ -836,7 +839,7 @@ async function downloadDialog(v) {
     direct = [];
     if (m4a) direct.push({ itag: m4a.itag, label: `${$t("음악만 · M4A {0}kbps", Math.round(m4a.bitrate / 1e3))}`, ext: "m4a", size: m4a.clen });
     if (opus) direct.push({ itag: opus.itag, label: `${$t("음악만 · Opus {0}kbps", Math.round(opus.bitrate / 1e3))}`, ext: "webm", size: opus.clen });
-    opts.innerHTML = (hd.length ? `<div class="dlsec">${$t("동영상 (소리 포함)")}</div>` + hd.map((o, i) => `<button class="dlopt" data-i="${i}">${icon("download")}<span><b>${esc(o.label)}</b> <small>${esc(o.sub)}</small></span><em>${mb(o.size)}</em></button>`).join("") : "") + (direct.length ? `<div class="dlsec">${$t("음악")}</div>` + direct.map((o, i) => !tr || tr.orig ? `<a class="dlopt" href="/latest_version?id=${esc(v.id)}&itag=${o.itag}&local=true&title=${encodeURIComponent(name + "." + o.ext)}" download="${esc(name + "." + o.ext)}">${icon("audio")}<span>${esc(o.label)}</span>${o.size ? `<em>${mb(+o.size)}</em>` : ""}</a>` : `<button class="dlopt" data-m="${i}">${icon("audio")}<span>${esc(o.label)}</span>${o.size ? `<em>${mb(+o.size)}</em>` : ""}</button>`).join("") : "");
+    opts.innerHTML = (hd.length ? `<div class="dlsec">${$t("동영상 (소리 포함)")}</div>` + hd.map((o, i) => `<button class="dlopt" data-i="${i}">${icon("download")}<span><b>${esc(o.label)}</b> <small>${esc(o.sub)}</small></span><em>${mb(o.size)}</em></button>`).join("") : "") + (direct.length ? `<div class="dlsec">${$t("음악")}</div>` + direct.map((o, i) => !DESK && (!tr || tr.orig) ? `<a class="dlopt" href="/latest_version?id=${esc(v.id)}&itag=${o.itag}&local=true&title=${encodeURIComponent(name + "." + o.ext)}" download="${esc(name + "." + o.ext)}">${icon("audio")}<span>${esc(o.label)}</span>${o.size ? `<em>${mb(+o.size)}</em>` : ""}</a>` : `<button class="dlopt" data-m="${i}">${icon("audio")}<span>${esc(o.label)}</span>${o.size ? `<em>${mb(+o.size)}</em>` : ""}</button>`).join("") : "");
     opts.querySelectorAll("a.dlopt").forEach((a) => a.onclick = () => {
       toast($t("다운로드를 시작했어요"));
       setTimeout(close, 300);
@@ -865,7 +868,8 @@ async function downloadDialog(v) {
         sl: o.v && cc ? cc.language_code : "",
         ...keep ? { keep: true, meta: { title: info.title, author: info.author, authorId: info.authorId, len: info.lengthSeconds, height: o.h } } : {}
       } });
-      watchDl(r.job, box, keep);
+      if (DESK) (await import("./desktop.js")).follow(r.job, box);
+      else watchDl(r.job, box, keep);
     } catch (err) {
       toast(err.message);
       btns().forEach((x) => x.disabled = false);
@@ -952,27 +956,71 @@ function watchDl(job, box, keep) {
   tick();
 }
 function keysDialog() {
+  const mod = /Mac/.test(navigator.platform) ? "⌥" : "Ctrl", space = $t("k / 스페이스").split(" / ").pop();
   const k = [
-    [$t("k / 스페이스"), $t("재생 / 일시중지")],
-    ["j / l", $t("10초 뒤로 / 앞으로")],
-    ["← / →", $t("5초 뒤로 / 앞으로")],
-    ["↑ / ↓", $t("볼륨 5% 올리기 / 내리기")],
-    ["m", $t("음소거")],
-    ["f", $t("전체 화면")],
-    ["t", $t("영화관 모드")],
-    ["i", $t("미니 플레이어")],
-    ["c", $t("자막 켜기 / 끄기")],
-    ["0 … 9", $t("영상의 0% … 90% 지점으로")],
-    [", / .", $t("(일시중지 중) 한 프레임 뒤 / 앞")],
-    ["< / >", $t("재생 속도 느리게 / 빠르게")],
-    ["Shift + N / P", $t("다음 / 이전 동영상")],
-    [`${/Mac/.test(navigator.platform) ? "⌥" : "Ctrl"} + → / ←`, $t("다음 / 이전 챕터")],
-    ["Home / End", $t("처음 / 끝으로")],
-    ["/", $t("검색창으로")],
-    ["?", $t("이 단축키 목록")]
+    [["k", space], $t("재생 / 일시중지")],
+    [["j", "l"], $t("10초 뒤로 / 앞으로")],
+    [["←", "→"], $t("5초 뒤로 / 앞으로")],
+    [["↑", "↓"], $t("볼륨 5% 올리기 / 내리기")],
+    [["m"], $t("음소거")],
+    [["f"], $t("전체 화면")],
+    [["t"], $t("영화관 모드")],
+    [["i"], $t("미니 플레이어")],
+    [["c"], $t("자막 켜기 / 끄기")],
+    [["0 … 9"], $t("영상의 0% … 90% 지점으로")],
+    [[",", "."], $t("(일시중지 중) 한 프레임 뒤 / 앞")],
+    [["<", ">"], $t("재생 속도 느리게 / 빠르게")],
+    [["Shift+N", "Shift+P"], $t("다음 / 이전 동영상")],
+    [[`${mod} + →`, `${mod} + ←`], $t("다음 / 이전 챕터")],
+    [["Home", "End"], $t("처음 / 끝으로")],
+    [["/"], $t("검색창으로")],
+    [["?"], $t("이 단축키 목록")]
   ];
-  const kbd = (a) => document.documentElement.dir === "rtl" ? a.split(" / ").map((x) => `<kbd dir="ltr">${esc(x)}</kbd>`).join(" / ") : `<kbd>${esc(a)}</kbd>`;
-  dialog(`<div class="dh"><b>${$t("단축키")}</b><button data-close>${icon("close")}</button></div><table class="keys">${k.map(([a, b]) => `<tr><td>${kbd(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>`);
+  let wait = null;
+  const name = (x) => x.replace("Shift+", "Shift + ");
+  const kbd = (x) => {
+    var _a, _b;
+    return CHANGE.includes(x) ? `<button class="kb${wait === x ? " on" : ""}${((_a = settings.keys) == null ? void 0 : _a[x]) ? " own" : ""}" dir="ltr" data-key="${esc(x)}">${wait === x ? "…" : esc(name(((_b = settings.keys) == null ? void 0 : _b[x]) || x))}</button>` : `<kbd dir="ltr">${esc(x)}</kbd>`;
+  };
+  const { box } = dialog(`<div class="dh"><b>${$t("단축키")}</b><button data-close>${icon("close")}</button></div><table class="keys"></table>
+    <p class="hint" role="status"></p><button class="pill ghost kb-first">${$t("처음 단축키로")}</button>`, { onClose: () => removeEventListener("keydown", hear, true) });
+  const says = box.querySelector(".hint");
+  const draw = (text) => {
+    box.querySelector(".keys").innerHTML = k.map(([a, b]) => `<tr><td>${a.map(kbd).join(" / ")}</td><td>${esc(b)}</td></tr>`).join("");
+    box.querySelector(".kb-first").hidden = !Object.keys(settings.keys || {}).length;
+    says.textContent = text || (wait ? $t("새 키를 누르세요. Esc는 취소예요") : $t("네모난 단추로 된 키는 눌러서 바꿀 수 있어요"));
+  };
+  const hear = (e) => {
+    if (!wait) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.key === "Escape") {
+      wait = null;
+      return draw();
+    }
+    const p = pressed(e);
+    if (!p) return;
+    const r = change(settings.keys, wait, p);
+    if (r.no) return draw(r.no === "fixed" ? $t("{0} 키는 바꿀 수 없어요", p === " " ? space : p) : $t("{0} 키는 이미 쓰고 있어요", name(p)));
+    settings.keys = r.map;
+    wait = null;
+    draw();
+  };
+  addEventListener("keydown", hear, true);
+  box.querySelector(".keys").onclick = (e) => {
+    const b = e.target.closest("[data-key]");
+    if (b) {
+      b.blur();
+      wait = wait === b.dataset.key ? null : b.dataset.key;
+      draw();
+    }
+  };
+  box.querySelector(".kb-first").onclick = () => {
+    settings.keys = {};
+    wait = null;
+    draw();
+  };
+  draw();
 }
 function renderGuideSubs() {
   const box = $("#guide .g-subs");

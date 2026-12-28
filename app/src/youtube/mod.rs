@@ -225,6 +225,16 @@ impl YouTube {
         Some(said(got.map(|b| (b, fresh))))
     }
 
+    /// When a stream or premiere begins, and its title and channel. None: it isn't one, or YouTube doesn't say.
+    pub async fn begins(&self, id: &str) -> Option<(i64, String, String)> {
+        let d = self.lists.ask.call("player", json!({ "videoId": id, "contentCheckOk": true, "racyCheckOk": true }), &place(&Asked::default())).await.ok()?;
+        let slate = &d["playabilityStatus"]["liveStreamability"]["liveStreamabilityRenderer"]["offlineSlate"]["liveStreamOfflineSlateRenderer"]["scheduledStartTime"];
+        let at = tree::str(slate).parse::<i64>().ok()
+            .or_else(|| words::when(tree::str(&d["microformat"]["playerMicroformatRenderer"]["liveBroadcastDetails"]["startTimestamp"])))?;
+        let of = |k: &str| tree::str(&d["videoDetails"][k]).to_owned();
+        Some((at, of("title"), of("author")))
+    }
+
     /// The same for the rest of this program: the status, and the JSON.
     pub async fn read(&self, path: &str, query: &str) -> (u16, Value) {
         match self.answer(path, query).await {

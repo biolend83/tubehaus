@@ -2144,3 +2144,26 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 /* text from YouTube and from people (descriptions, comments, posts) is laid out paragraph by paragraph in its own
    direction: an English comment under an Arabic interface (or an Arabic one under an English) reads as written */
 .w-dtext, .cm-text, .post .pc, .about, .pl-desc { unicode-bidi: plaintext; text-align: start; }
+
+/* ---- the list of shortcuts: a key that can be changed */
+.keys .kb { min-width: 28px; height: 26px; padding: 0 8px; border-radius: 6px; background: var(--chip); font: 600 13px/26px ui-monospace, Consolas, monospace; }
+.keys .kb:hover { background: var(--chip-h, var(--hover)); }
+.keys .kb.on { box-shadow: 0 0 0 2px var(--acc, var(--blue)); }
+.keys .kb.own { color: var(--acc, var(--blue)); }
+
+/* ---- marking a part for SponsorBlock, over the video */
+.sbs { position: absolute; z-index: 21; top: 12px; right: 12px; width: 300px; max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; padding: 12px 14px; border-radius: 14px; background: rgba(28,28,28,.94); color: #fff; font-size: 13px; text-align: start; cursor: default; }
+.sbs-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 14px; }
+.sbs-h button { width: 28px; height: 28px; color: #fff; }
+.sbs-c, .sbs-t { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.sbs-t[hidden] { display: none; }
+.sbs-c span, .sbs-t span { flex: 0 0 52px; color: #bbb; }
+.sbs select, .sbs input { flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 8px; border: 0; border-radius: 8px; background: rgba(255,255,255,.12); color: #fff; font: inherit; }
+.sbs select option { background: #222; }
+.sbs-t button, .sbs-b button { height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(255,255,255,.14); color: #fff; font: inherit; font-weight: 600; white-space: nowrap; }
+.sbs-b { display: flex; gap: 8px; }
+.sbs-b button { flex: 1; }
+.sbs-b .go { background: #fff; color: #0f0f0f; }
+.sbs-b button:disabled { opacity: .5; }
+.sbs-e { min-height: 18px; margin: 8px 0; color: #ff9d9d; }
+.sbs-n { margin: 8px 0 0; color: #aaa; font-size: 11px; line-height: 1.4; }

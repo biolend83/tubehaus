@@ -5,6 +5,7 @@
 
 mod crew;
 mod deliver;
+mod desk;
 mod disk;
 #[cfg(target_os = "linux")]
 mod graphics;
@@ -13,6 +14,7 @@ mod library;
 mod live;
 mod log;
 mod music;
+mod net;
 mod own;
 mod pictures;
 mod pipe;
@@ -25,17 +27,22 @@ mod serve;
 mod taste;
 mod token;
 mod track;
+mod tray;
+mod update;
 mod youtube;
 
 use std::net::{Ipv4Addr, TcpListener};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Fullscreen, ResizeDirection, Window, WindowBuilder};
-use wry::{NewWindowResponse, WebContext, WebViewBuilder};
+use wry::{NewWindowResponse, PermissionKind, PermissionResponse, WebContext, WebViewBuilder};
+
+use desk::Word;
 
 enum Say {
     /// the page's own buttons and edges (desk.js)
@@ -45,6 +52,10 @@ enum Say {
     Open(String),
     /// the page's process ended by itself; true: the whole browser engine did
     Broken(bool),
+    /// from the engine: what an app does beside its pages
+    Desk(Word),
+    /// a line of the menu beside the clock
+    Tray(String),
 }
 
 /// One program for one library: two would write over each other. The file stays locked while this one runs; None: another
@@ -73,9 +84,46 @@ fn only_one(data: &std::path::Path, asked: Option<&str>) -> std::io::Result<Opti
 /// Set for a program that takes the place of this one.
 const AGAIN: &str = "TUBEHAUS_AGAIN";
 
-/// The browser engine is gone, and this window with it: a new one.
+/// This program. (Asked at the start: after an update Linux names the file that was replaced.)
+static ME: LazyLock<std::io::Result<PathBuf>> = LazyLock::new(std::env::current_exe);
+
+/// A new window in the place of this one: the browser engine is gone, or something it can only be told at its start changed.
 fn anew() {
-    if let Err(e) = std::env::current_exe().and_then(|p| std::process::Command::new(p).env(AGAIN, "1").spawn()) { log::log!("[window] not started again: {e}"); }
+    let started = match &*ME { Ok(p) => std::process::Command::new(p).env(AGAIN, "1").spawn().map_err(|e| e.to_string()), Err(e) => Err(e.to_string()) };
+    if let Err(e) = started { log::log!("[window] not started again: {e}"); }
+}
+
+/// A Mac takes copy, paste and quit from the bar at the top: without these lines the keys do nothing.
+#[cfg(target_os = "macos")]
+fn bar() -> tray_icon::menu::Result<tray_icon::menu::Menu> {
+    use tray_icon::menu::{Menu, PredefinedMenuItem as P, Submenu};
+    let app = Submenu::with_items("TubeHaus", true, &[&P::hide(None), &P::hide_others(None), &P::show_all(None), &P::separator(), &P::quit(None)])?;
+    let edit = Submenu::with_items("Edit", true, &[&P::undo(None), &P::redo(None), &P::separator(), &P::cut(None), &P::copy(None), &P::paste(None), &P::select_all(None)])?;
+    let window = Submenu::with_items("Window", true, &[&P::minimize(None), &P::fullscreen(None)])?;
+    let bar = Menu::with_items(&[&app, &edit, &window])?;
+    bar.init_for_nsapp();
+    Ok(bar)
+}
+
+/// A word beside the clock on a Mac, whose engine has no notifications for a page. (Its words are given apart from the
+/// script: they are other people's titles.)
+#[cfg(target_os = "macos")]
+fn note(title: &str, text: &str) {
+    let script = ["on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run"];
+    let mut c = std::process::Command::new("/usr/bin/osascript");
+    for s in script { c.args(["-e", s]); }
+    if let Err(e) = c.arg("--").arg(title).arg(text).spawn() { log::log!("[note] {e}"); }
+}
+
+/// The icon beside the clock. (On Linux the library for it may be missing, which it says by falling over.)
+fn icon(words: &[String], tell: &tao::event_loop::EventLoopProxy<Say>) -> Option<tray::Tray> {
+    let tell = tell.clone();
+    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || tray::Tray::new(words, move |w| { let _ = tell.send_event(Say::Tray(w.to_owned())); })));
+    match made {
+        Ok(Ok(t)) => Some(t),
+        Ok(Err(e)) => { log::log!("[tray] {e}"); None }
+        Err(_) => { log::log!("[tray] there is no place for it on this system"); None }
+    }
 }
 
 /// The page lives in a process of its own. When that ends, the window stays as it was and answers nothing.
@@ -171,6 +219,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let asked = link(std::env::args());
     let Some(_only) = only_one(&place.data, asked.as_deref())? else { return Ok(()) };
     log::open(&place.data.join("log.txt"));
+    LazyLock::force(&ME);
+    #[cfg(windows)]
+    if wry::webview_version().is_err() {
+        rfd::MessageDialog::new().set_title("TubeHaus")
+            .set_description("TubeHaus needs Microsoft Edge WebView2, which this computer doesn't have. Its download page opens now: install it, then start TubeHaus again.").show();
+        outside("https://developer.microsoft.com/microsoft-edge/webview2/");
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     let graphics = graphics::Graphics::choose(&place.data);
     let test = std::env::var_os("TUBEHAUS_TEST").is_some();       // beside the screen, for measuring while someone uses it
@@ -178,10 +234,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let on = listen(&place.data)?;
     let port = on.local_addr()?.port();
     let origin = format!("http://127.0.0.1:{port}");
+    let desk = desk::Desk::open(&place.data);
+    let way = desk.way();
+    net::set(way.clone());
     let deliver = deliver::Deliver::new(&place);
     let pipe = pipe::Pipe::new();
     let youtube = Arc::new(youtube::YouTube::new(deliver.clone(), pipe.clone(), &place));
-    let own = own::Own::new(&place, deliver.clone(), pipe.clone(), youtube.clone());
+    let own = own::Own::new(&place, deliver.clone(), pipe.clone(), youtube.clone(), desk.clone());
     let server = Arc::new(serve::Server::new(place.files.clone(), place.data.clone(), key.clone(), port, deliver.clone(), pipe, youtube, own.clone()));
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build()?;
     rt.spawn(deliver.run());
@@ -190,6 +249,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let events = EventLoopBuilder::<Say>::with_user_event().build();
     rt.spawn(started_again(place.data.clone(), events.create_proxy()));
+    // (behind a lock: whether it may be used from several threads at once differs from system to system)
+    let words = std::sync::Mutex::new(events.create_proxy());
+    desk.hears(Box::new(move |w| { let _ = words.lock().unwrap_or_else(std::sync::PoisonError::into_inner).send_event(Say::Desk(w)); }));
     let window = WindowBuilder::new()
         .with_title("TubeHaus")
         .with_decorations(false)
@@ -211,6 +273,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut context = WebContext::new(Some(place.data.join("webview")));
+    // (what the page asks others for itself goes the same way; this program's own address doesn't)
+    #[cfg(target_os = "linux")]
+    if let Some(p) = &way.proxy {
+        use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebContextExt as _, WebsiteDataManagerExt};
+        use wry::WebContextExt as _;
+        let mut s = NetworkProxySettings::new(Some(&p.said()), &["127.0.0.1"]);
+        if let Some(m) = context.context().website_data_manager() { m.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut s)); }
+    }
     let (say, title) = (events.create_proxy(), events.create_proxy());
     let (mine, here) = (origin.clone(), origin.clone());
     let own = move |u: &str| u.starts_with(&format!("{mine}/")) || u.starts_with(&format!("blob:{mine}")) || u == "about:blank";
@@ -222,6 +292,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_autoplay(true)
         .with_ipc_handler(move |r| { let _ = say.send_event(Say::Window(r.body().clone())); })
         .with_document_title_changed_handler(move |t| { let _ = title.send_event(Say::Title(t)); })
+        // (it asks only once the person has turned something on that says so)
+        .with_permission_handler(|k| if matches!(k, PermissionKind::Notifications) { PermissionResponse::Allow } else { PermissionResponse::Default })
         // links out of TubeHaus open in the browser, not in this window
         .with_navigation_handler(move |u| { let ok = own(&u); if !ok { outside(&u); } ok })
         .with_new_window_req_handler(move |u, _| { outside(&u); NewWindowResponse::Deny });
@@ -229,6 +301,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let view = {
         use wry::WebViewBuilderExtWindows;
         let mut a = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_owned();
+        if let Some(p) = &way.proxy { a = format!("{a} --proxy-server={}", p.said()); }
         if test { a = a.replace("--disable-features=", "--remote-debugging-port=9333 --disable-features=CalculateNativeWinOcclusion,"); }
         view.with_additional_browser_args(a).with_scroll_bar_style(wry::ScrollBarStyle::Default)
     };
@@ -257,14 +330,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     window.set_visible(true);
 
     let (data, mut rt, mut size, mut broken) = (place.data, Some(rt), (0, 0, 0u32, 0u32), Vec::<Instant>::new());
+    // the icon beside the clock, and its words in the person's language
+    let (mut tray, mut words, mine) = (None::<tray::Tray>, Vec::<String>::new(), events.create_proxy());
+    #[cfg(target_os = "macos")]
+    let mut _bar = None;
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         let tell = |s: &str| { let _ = view.evaluate_script(&format!("window.deskSays&&deskSays('{s}')")); };
+        let page = |v: &serde_json::Value| { let _ = view.evaluate_script(&format!("window.deskHears&&deskHears({v})")); };
+        let show = || { window.set_visible(true); window.set_minimized(false); window.set_focus(); };
         match event {
+            #[cfg(target_os = "macos")]
+            Event::NewEvents(tao::event::StartCause::Init) => _bar = bar().map_err(|e| log::log!("[window] {e}")).ok(),
+            #[cfg(target_os = "macos")]
+            Event::Reopen { .. } => show(),
+            Event::UserEvent(Say::Desk(w)) => match w {
+                Word::Page(v) => page(&v),
+                Word::Tray(true) => if tray.is_none() { tray = icon(&words, &mine); if tray.is_none() { page(&serde_json::json!({ "notray": true })); } },
+                Word::Tray(false) => tray = None,
+                Word::Folder => {
+                    // (asked for here, answered elsewhere: the window goes on meanwhile)
+                    let asked = rfd::AsyncFileDialog::new().set_directory(desk.folder()).set_parent(&window).pick_folder();
+                    let desk = desk.clone();
+                    if let Some(rt) = &rt { rt.spawn(async move { if let Some(f) = asked.await { desk.choose(f.path()); } }); }
+                }
+                Word::Again(by_me) => { if by_me { anew(); } *flow = ControlFlow::Exit; }
+            },
+            Event::UserEvent(Say::Tray(w)) => match w.as_str() {
+                "show" => show(),
+                "quit" => *flow = ControlFlow::Exit,
+                w => page(&serde_json::json!({ "do": w })),
+            },
             Event::UserEvent(Say::Title(t)) => window.set_title(&t),
             Event::UserEvent(Say::Open(s)) => {
-                window.set_minimized(false);
-                window.set_focus();
+                show();
                 // (read as a link once more: a file is only a file)
                 if let Some(p) = link([String::new(), s].into_iter()) { let _ = view.load_url(&format!("{here}{p}")); }
             }
@@ -290,19 +389,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "drag" => { let _ = window.drag_window(); }
                 "full" => window.set_fullscreen(Some(Fullscreen::Borderless(None))),
                 "nofull" => window.set_fullscreen(None),
+                "close" if tray.is_some() => window.set_visible(false),
                 "close" => *flow = ControlFlow::Exit,
+                "show" => show(),
                 "ready" => {
                     #[cfg(target_os = "linux")]
                     graphics.well();
                     tell(if window.is_maximized() { "max" } else { "normal" });
                 }
+                // the menu's words, one on a line: the page has come up
+                w if w.starts_with("words\n") => {
+                    words = w.lines().skip(1).take(tray::LINES.len()).map(|l| l.chars().take(60).collect()).collect();
+                    match &tray { Some(t) => t.words(&words), None if desk.on("tray") => tray = icon(&words, &mine), None => {} }
+                }
+                #[cfg(target_os = "macos")]
+                w if w.starts_with("note\n") => { let mut l = w.lines().skip(1); note(l.next().unwrap_or("TubeHaus"), l.next().unwrap_or_default()); }
                 e => {
                     use ResizeDirection as D;
                     let d = match e { "n" => D::North, "s" => D::South, "e" => D::East, "w" => D::West, "ne" => D::NorthEast, "nw" => D::NorthWest, "se" => D::SouthEast, "sw" => D::SouthWest, _ => return };
                     let _ = window.drag_resize_window(d);
                 }
             },
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => if tray.is_some() { window.set_visible(false) } else { *flow = ControlFlow::Exit },
             Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::Moved(_), .. } => {
                 tell(if window.is_maximized() { "max" } else { "normal" });
                 if !window.is_maximized() && !window.is_minimized() && window.fullscreen().is_none()
@@ -313,6 +421,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             Event::LoopDestroyed => {
+                // (Windows leaves an icon whose program is gone until the mouse passes over it)
+                tray = None;
                 #[cfg(target_os = "linux")]
                 graphics.closed();
                 if !test && size.2 > 0 {

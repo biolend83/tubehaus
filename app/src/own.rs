@@ -10,6 +10,7 @@ use hyper::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, HeaderName
 use serde_json::{Value, json};
 
 use crate::deliver::{Deliver, Side};
+use crate::desk::Desk;
 use crate::disk;
 use crate::library::bring::{Found, MOST, join};
 use crate::library::feed::Feed;
@@ -45,6 +46,7 @@ pub struct Own {
     youtube: Arc<YouTube>,
     pipe: Arc<Pipe>,
     deliver: Arc<Deliver>,
+    desk: Arc<Desk>,
 }
 
 fn value((status, v): (u16, Value)) -> Answer { answer(StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY), v.to_string()) }
@@ -79,25 +81,28 @@ const WEEK: &str = "public, max-age=604800";
 const DAY: &str = "private, max-age=86400";
 
 impl Own {
-    pub fn new(place: &Place, deliver: Arc<Deliver>, pipe: Arc<Pipe>, youtube: Arc<YouTube>) -> Arc<Self> {
+    pub fn new(place: &Place, deliver: Arc<Deliver>, pipe: Arc<Pipe>, youtube: Arc<YouTube>, desk: Arc<Desk>) -> Arc<Self> {
         let (folder, http) = (place.data.join("library"), deliver.http.clone());
         let library = Arc::new(Library::open(&folder));
-        let feed = Feed::new(&folder, library.clone(), youtube.clone(), http.clone());
+        let feed = Feed::new(&folder, library.clone(), youtube.clone(), http.clone(), desk.clone());
         let kept = Kept::new(folder.join("saved"), youtube.clone(), http.clone());
         Arc::new(Self {
             taste: Taste::new(&folder, library.clone(), feed.clone(), youtube.clone()),
             music: Music::new(youtube.clone(), http.clone()),
             say: Say::new(&folder, http.clone(), youtube.clone()),
-            saver: Saver::new(place.data.join("saves"), kept, youtube.clone(), pipe.clone(), deliver.clone()),
+            saver: Saver::new(place.data.join("saves"), kept, youtube.clone(), pipe.clone(), deliver.clone(), desk.clone()),
             rooms: Rooms::default(),
             pictures: Pictures::new(http),
-            folder, library, feed, youtube, pipe, deliver,
+            folder, library, feed, youtube, pipe, deliver, desk,
         })
     }
 
     /// What goes on beside the window, for as long as it is open.
     pub async fn run(self: Arc<Self>) {
         self.bring_over(place_until_now()).await;
+        tokio::spawn(self.desk.clone().run(self.youtube.clone()));
+        // what the last run didn't get done
+        self.saver.next();
         tokio::spawn(self.saver.clone().sweep());
         tokio::spawn(self.saver.kept.clone().run());
         self.feed.clone().run().await;
@@ -118,6 +123,7 @@ impl Own {
         if let Some(what) = what.strip_prefix("yt/") { return self.library_get(what, &q, range).await; }
         Some(match what {
             "health" => value((200, health())),
+            "desk" => value((200, self.desk.said())),
             "auth/me" => value((200, json!({
                 "accounts": false, "user": null, "guests": false, "sso_linked": false, "sso": null, "passwords": true, "invite_only": false, "code_sign_in": false,
                 "library_on_server": false, "library_locked": false, "settings": null,
@@ -153,6 +159,7 @@ impl Own {
             "saved/file" => match kept.file(asked(q, "id")) { Some((at, kind)) => sent(&at, kind, range).await, None => no(404, "Not kept on this computer") },
             "saved/avatar" => match kept.picture(asked(q, "id"), true) { Some(at) => sent(&at, "image/jpeg", None).await, None => plain(StatusCode::NOT_FOUND) },
             "dl" => value((200, self.saver.status(asked(q, "job")))),
+            "dl/all" => value((200, self.saver.all())),
             "dl/file" => match self.saver.file(asked(q, "job")) { Some((at, name)) => attached(sent(&at, kind(&at), range).await, &name), None => no(404, "Not ready yet") },
             _ => return self.library.get(what, q).map(value),
         })
@@ -168,7 +175,8 @@ impl Own {
         let mut parts = path.split('/').skip(1);
         if let (Some("vi" | "vi_webp"), Some(id), Some(name)) = (parts.next(), parts.next(), parts.next()) {
             if let Some(at) = self.saver.kept.picture(id, false) { return with(sent(&at, "image/jpeg", None).await, &[(CACHE_CONTROL, DAY)]); }
-            if small(id, name) { return to(&format!("https://i.ytimg.com{path}"), DAY); }
+            // (through a proxy everything goes the same way, which the engine's own requests don't on every system)
+            if small(id, name) && crate::net::way().proxy.is_none() { return to(&format!("https://i.ytimg.com{path}"), DAY); }
         }
         let whole = if query.is_empty() { path.to_owned() } else { format!("{path}?{query}") };
         match self.pictures.youtube(&whole).await { Some(p) => picture(p, DAY), None => plain(StatusCode::NOT_FOUND) }
@@ -256,8 +264,12 @@ impl Own {
         if !b.is_object() { b = json!({}); }
         if what == "/api/p/plog" { return plain(StatusCode::NO_CONTENT); }
         if what == "/api/p/stat/play" { return value((200, json!({ "ok": true }))); }
+        if let Some(d) = what.strip_prefix("/api/p/").filter(|w| *w == "desk" || w.starts_with("desk/")) {
+            return self.desk.post(d, &b, &self.youtube).await.map_or_else(|| no(404, "not found"), value);
+        }
         let Some(what) = what.strip_prefix("/api/p/yt/") else { return no(404, "not found") };
         if let Some(a) = self.rooms.post(what, &b) { return value(a); }
+        if let Some(a) = self.saver.told(what, &b) { return value(a); }
         if let Some(d) = self.library.post(what, &b) {
             self.feed.after(d.then);
             return value((d.status, d.body));

@@ -1889,6 +1889,11 @@ class Player {
     const want = lang && opts.find((o) => o.lang.split("-")[0] === lang.split("-")[0] && !o.desc && !o.orig) || opts.find((o) => o.orig);
     if (want && ((_a2 = this.curAudio()) == null ? void 0 : _a2.key) !== want.key) this.pickAudio(want.key);
   }
+  /** a part this person has just marked: skipped here from now on, as if it had come with the video */
+  addPart(s) {
+    this.segments = [...this.segments, s];
+    this.drawSegs();
+  }
   // ------------------------------------------------------------ context menu
   openCtx(e) {
     const c = this.q(".ytp-ctx");
@@ -1900,6 +1905,7 @@ class Player {
       ["yt", "open", $t("YouTube 에서 열기")],
       ["pip", "pip", $t("PIP 모드")],
       ["stats", "info", $t("전문가용 통계")],
+      ...settings.sponsor && !this.live && !this.root.classList.contains("shorts") ? [["sb", "flag", $t("SponsorBlock에 구간 알리기")]] : [],
       ["keys", "keyboard", $t("단축키")]
     ];
     c.innerHTML = items.map(([a, ic, l, on]) => `<div class="mi" data-a="${a}">${icon(ic)}<span class="lb">${l}</span>${on ? icon("check") : ""}</div>`).join("");
@@ -1926,6 +1932,7 @@ class Player {
         this.statsOn = !this.statsOn;
         this.q(".ytp-stats").classList.toggle("show", this.statsOn);
       }
+      if (a === "sb") import("./sbsubmit.js").then((m) => m.submitPart(this));
       if (a === "keys") (_d = (_c = this.on).keys) == null ? void 0 : _d.call(_c);
     };
   }

@@ -1,5 +1,6 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
-import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
+import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito, DESK } from "./util.js";
+import { keyOf } from "./keys.js";
 import { dialog } from "./core.js";
 import { libAll, musicLists } from "./locallib.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, remember, videoMenu, pageCleanup } from "./core.js";
@@ -359,8 +360,9 @@ import("./kofi.js").then((m) => m.kofiMaybe()).catch(() => {});
 addEventListener("keydown", (e) => {
   if (e.target.closest("input,textarea,select,[contenteditable]")) return;
   if (document.documentElement.classList.contains("mfull-open")) return;   // the music's full screen has its own keys
+  e = keyOf(e, settings.keys);
   if (e.key === "/" ) { e.preventDefault(); q.focus(); return; }
-  if (e.key === "?") { keysDialog(); return; }
+  if (e.key === "?") { if ($("#modal").className !== "show") keysDialog(); return; }
   if (!player.info || $("#modal").className === "show") return;
   if (state.route === "watch" || player.mode === "mini" || state.route === "shorts") {
     if (state.route === "shorts" && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
@@ -389,6 +391,7 @@ step("imgfx", () => {
 });
 step("cast", () => modeReady.then((pub) => { if (!pub) startReceiver(); }));   // no send-to-TV on public instances
 addEventListener("settings", (e) => { if (e.detail === "castReceive") startReceiver(); });
+if (DESK) step("desk", () => { import("./desktop.js").then((m) => m.start()); });
 loadLib().then(() => bell());
 if (!history.state) history.replaceState({ k: "first" }, "");
 // a server's own add-on, if it has one (web/y/local.js is not part of TubeHaus and updates leave it alone)

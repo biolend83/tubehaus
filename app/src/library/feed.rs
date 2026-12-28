@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Library, Then, read, whole, write, yes};
 use crate::crew::each;
+use crate::desk::Desk;
 use crate::log::log;
 use crate::youtube::tree::{is_channel, is_video, list, str};
 use crate::youtube::words::{now, when};
@@ -62,6 +63,7 @@ pub struct Feed {
     library: Arc<Library>,
     youtube: Arc<YouTube>,
     http: reqwest::Client,
+    desk: Arc<Desk>,
     state: Mutex<State>,
     running: AtomicBool,
 }
@@ -100,6 +102,16 @@ fn live_in(channel: &str, tab: &Value, at: i64) -> (Vec<Value>, bool) {
     (on, streamed)
 }
 
+/// What is new since `had`, the newest first: no Shorts, nothing older than a day, and nothing of a channel that wasn't
+/// followed yet.
+fn fresh(items: &HashMap<String, Vec<Value>>, had: &HashMap<String, HashSet<String>>, at: i64) -> Vec<Value> {
+    let mut new: Vec<Value> = items.iter().filter_map(|(c, es)| Some((had.get(c)?, es))).flat_map(|(old, es)| es.iter().filter(move |e| !old.contains(str(&e["id"]))))
+        .filter(|e| !yes(&e["short"]) && at - whole(&e["published"]) < DAY).map(|e| json!({ "id": e["id"], "title": e["title"], "author": e["author"], "published": e["published"] })).collect();
+    new.sort_by_key(|e| -whole(&e["published"]));
+    new.truncate(50);
+    new
+}
+
 /// The feed with what is live on top: the channel that began last first. An upload the feeds have too is moved up, not
 /// shown twice, or marked where it is.
 fn with_live(items: Vec<Value>, mut live: Vec<Live>) -> Vec<Value> {
@@ -121,7 +133,7 @@ pub fn face(sizes: &Value) -> String {
 }
 
 impl Feed {
-    pub fn new(folder: &Path, library: Arc<Library>, youtube: Arc<YouTube>, http: reqwest::Client) -> Arc<Self> {
+    pub fn new(folder: &Path, library: Arc<Library>, youtube: Arc<YouTube>, http: reqwest::Client, desk: Arc<Desk>) -> Arc<Self> {
         let file = folder.join("feed.json");
         let mut state = State::default();
         let (kept, at) = (read(&file), now());
@@ -132,7 +144,7 @@ impl Feed {
                 (c.clone(), list(es).iter().filter(|e| e["id"].is_string() && e["published"].is_i64()).cloned().collect::<Vec<_>>())
             }).filter(|(_, es)| !es.is_empty()).collect();
         }
-        Arc::new(Self { file, library, youtube, http, state: Mutex::new(state), running: AtomicBool::new(false) })
+        Arc::new(Self { file, library, youtube, http, desk, state: Mutex::new(state), running: AtomicBool::new(false) })
     }
 
     fn state(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) }
@@ -186,10 +198,15 @@ impl Feed {
         if self.youtube.turned_away() || self.running.swap(true, Ordering::AcqRel) { return; }
         let t = Instant::now();
         let subs = self.library.following();
-        self.state().lengths = LENGTHS;
+        let had: HashMap<String, HashSet<String>> = {
+            let mut s = self.state();
+            s.lengths = LENGTHS;
+            s.items.iter().map(|(c, es)| (c.clone(), es.iter().map(|e| str(&e["id"]).to_owned()).collect())).collect()
+        };
         each(6, subs.clone(), |c| { let me = self.clone(); async move { me.one(c).await; } }).await;
         self.lives(subs.clone()).await;
         self.state().updated = now();
+        self.desk.news(fresh(&self.state().items, &had, now()));
         self.keep();                                // before the pictures: those are slow, and may fail
         self.running.store(false, Ordering::Release);
         if !subs.is_empty() { log!("[feed] {} channels in {:.1} s", subs.len(), t.elapsed().as_secs_f64()); }
@@ -366,6 +383,18 @@ mod tests {
     use super::*;
 
     const C: &str = "UCabcdefghijklmnopqrstuv";
+
+    #[test]
+    fn only_what_is_new_is_told() {
+        let v = |id: &str, at: i64, short: bool| json!({ "id": id, "title": id, "author": "a", "published": at, "short": short });
+        let at = 10 * DAY;
+        let items = HashMap::from([
+            ("a".to_owned(), vec![v("old", at - 5, false), v("one", at - 60, false), v("two", at - 9, false), v("short", at - 1, true), v("late", at - 2 * DAY, false)]),
+            ("just followed".to_owned(), vec![v("x", at - 1, false)]),
+        ]);
+        let had = HashMap::from([("a".to_owned(), HashSet::from(["old".to_owned()]))]);
+        assert_eq!(fresh(&items, &had, at).iter().map(|e| str(&e["id"])).collect::<Vec<_>>(), ["two", "one"]);
+    }
 
     #[test]
     fn a_channels_feed() {

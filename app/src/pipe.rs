@@ -208,7 +208,7 @@ impl Run {
 impl Pipe {
     pub fn new() -> Arc<Self> {
         // (HTTP/1: a slow connection is left by asking again, which over HTTP/2 would be the same connection)
-        let http = reqwest::Client::builder().http1_only().no_gzip().connect_timeout(REACH)
+        let http = crate::net::client().http1_only().no_gzip().connect_timeout(REACH)
             .pool_idle_timeout(Duration::from_secs(50)).pool_max_idle_per_host(6).build().unwrap_or_default();
         Arc::new(Self { http })
     }

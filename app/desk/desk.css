@@ -92,3 +92,17 @@ html.desk .h2 h1, html.desk .h2 .h2-t { font-size: 24px; letter-spacing: -.3px; 
 html.desk .chips { padding-top: 10px; padding-bottom: 10px; }
 html.desk .chip { height: 32px; border-radius: 10px; font-size: 13px; }
 html.desk .card .thumb { border-radius: 12px; }
+
+/* ---- the app's own part of Settings, and its saves */
+.desk-two { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.desk-again { background: var(--acc-soft, var(--chip)); border-radius: 12px; padding-inline: 12px; }
+.desk-set small { overflow-wrap: anywhere; }
+.dlact { display: flex; justify-content: flex-end; gap: 4px; margin-top: 4px; }
+.dl-list { color: var(--acc, var(--blue)); font: inherit; font-weight: 600; }
+.dlg.dlsaves { max-width: 560px; }
+.save { display: flex; align-items: center; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.save-t { flex: 1; min-width: 0; margin-inline-end: 8px; }
+.save-t b, .save-t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save-t b { font-size: 14px; font-weight: 600; }
+.save-t small { margin: 2px 0 6px; color: var(--fg2); font-size: 12px; }
+#dlpill { cursor: pointer; }

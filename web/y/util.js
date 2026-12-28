@@ -60,6 +60,9 @@ export const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 // iPad (newer ones report themselves as a Mac with a touch screen): the device's own player too, see player.js load()
 export const IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
+/** inside the desktop app's own window (app/desk/desk.js marks it) */
+export const DESK = document.documentElement.classList.contains("desk");
+
 const DEFAULTS = {
   lang: "auto",           // interface language: auto = the browser's
   look: "2",              // design: 2 = TubeHaus 2.0 (as in the apps), 1 = the Flow look before it
@@ -91,6 +94,7 @@ const DEFAULTS = {
   ambient: true,
   theater: false,
   resume: true,
+  keys: {},               // shortcuts given another key (keys.js): YouTube's key -> the chosen one
   sponsor: true,
   sponsorCats: ["sponsor", "selfpromo", "interaction"],
   sponsorIgnore: [],       // kinds not shown at all: no skip button, no mark on the seek bar (as in the apps, #460)

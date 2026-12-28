@@ -1,5 +1,5 @@
 // Watch page, Shorts, mini player
-import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito, DESK } from "./util.js";
 import { matchesLanguage } from "./recommendation-language.js";
 import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, videoVisible, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
@@ -395,6 +395,8 @@ export async function watch(page, m, alive, inMini) {
         player.showErr(msg, $t("YouTube에서 보기"), () => window.open(`https://www.youtube.com/watch?v=${id}`, "_blank", "noopener"));
         return;
       }
+      // the desktop app says when it begins
+      if (up && DESK) { import("./desktop.js").then((m) => alive() && m.upcoming(id, msg)); return; }
       player.showErr(msg, $t("다시 시도"), () => (inMini ? navigate(inMini) : navigate(location.pathname + location.search, { replace: true })));
       return;
     }
@@ -536,12 +538,6 @@ export async function watch(page, m, alive, inMini) {
   if (!$(".w-chat", page)?.firstChild) renderChat(page, info);
   const nx = nextItem();
   if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
-  const onKey = (e) => {
-    if (e.target.closest("input,textarea,select,[contenteditable]")) return;
-    if (e.key === "?" ) { keysDialog(); return; }
-  };
-  addEventListener("keydown", onKey);
-  pageCleanup.push(() => removeEventListener("keydown", onKey));
 }
 
 // Invidious sometimes loses a video's channel picture and subscriber count (YouTube's newer page layout

@@ -502,6 +502,7 @@ export const together = {
   /** the song on is loaded here (not one still on its way, or kept from before a reload), and it is the music that plays */
   ready: () => { const s = cur(); return !!s && mine && !MP.held && (MP.loaded === s.id || MP.direct === s.id); },
   mine: () => mine,
+  next: () => next(),
   busy: () => !!player.video && !player.video.paused,
   /** the list for the others: at most 200 songs around this one, and which of them it is */
   songs() {

@@ -212,7 +212,7 @@ impl<S: futures_util::Stream> futures_util::Stream for Shared<S> {
 
 impl Deliver {
     pub fn new(place: &Place) -> Arc<Self> {
-        let http = reqwest::Client::builder()
+        let http = crate::net::client()
             .connect_timeout(Duration::from_secs(10))
             .pool_idle_timeout(Duration::from_secs(60))
             .build()
@@ -300,6 +300,8 @@ impl Deliver {
                         let mut at = url::form_urlencoded::Serializer::for_suffix(String::from("/companion/sabr?"), "/companion/sabr?".len());
                         at.append_pair("v", id).append_pair("itag", &f["itag"].to_string());
                         if let Some(x) = f["xtags"].as_str() { at.append_pair("xtags", x); }
+                        // (which file it is: `pipe::file`)
+                        if let Some(l) = f["lastModified"].as_str() { at.append_pair("lmt", l); }
                         f["url"] = at.finish().into();
                     }
                 }

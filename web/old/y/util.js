@@ -43,6 +43,7 @@ function parseT(t) {
 }
 const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 const IPAD = /iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+const DESK = document.documentElement.classList.contains("desk");
 const DEFAULTS = {
   lang: "auto",
   // interface language: auto = the browser's
@@ -95,6 +96,8 @@ const DEFAULTS = {
   ambient: true,
   theater: false,
   resume: true,
+  keys: {},
+  // shortcuts given another key (keys.js): YouTube's key -> the chosen one
   sponsor: true,
   sponsorCats: ["sponsor", "selfpromo", "interaction"],
   sponsorIgnore: [],
@@ -724,6 +727,7 @@ const icon = (n, cls = "") => {
 export {
   $,
   $$,
+  DESK,
   GUEST,
   HttpError,
   INSTANCE_PUBLIC,
