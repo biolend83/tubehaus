@@ -62,15 +62,16 @@ struct ImportView: View {
             Text(how).font(.system(size: 24)).foregroundStyle(.secondary)
         }
     }
+}
 
-    private func qrCode(_ text: String) -> UIImage? {
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(text.utf8)
-        f.correctionLevel = "M"
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)),
-              let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
-        return UIImage(cgImage: cg)
-    }
+/// a QR code of an address, to scan with a phone
+func qrCode(_ text: String) -> UIImage? {
+    let f = CIFilter.qrCodeGenerator()
+    f.message = Data(text.utf8)
+    f.correctionLevel = "M"
+    guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)),
+          let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
+    return UIImage(cgImage: cg)
 }
 
 /// The page on the home network: GET / is the form, POST /import takes the file as text.

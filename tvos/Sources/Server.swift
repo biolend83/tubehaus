@@ -17,6 +17,8 @@ final class Server {
     private(set) var base = ""
     private(set) var user = ""
     @ObservationIgnored private(set) var pass = ""
+    /// signed in with a code (`signIn`): this TV's own sign-in on the server, in place of a user name and password
+    @ObservationIgnored private(set) var token = ""
     /// nil fine, else why the last sync failed: "login", "network", "notTubeHaus", "public"
     private(set) var problem: String?
     private(set) var syncedAt: Date?
@@ -40,6 +42,7 @@ final class Server {
         base = store.string(forKey: "server") ?? ""
         user = store.string(forKey: "serverUser") ?? ""
         pass = store.string(forKey: "serverPass") ?? ""
+        token = store.string(forKey: "serverToken") ?? ""
         problem = nil
         syncedAt = nil
         version = nil
@@ -57,7 +60,8 @@ final class Server {
     // MARK: talking to it
 
     var authHeader: String? {
-        user.isEmpty ? nil : "Basic " + Data("\(user):\(pass)".utf8).base64EncodedString()
+        if !token.isEmpty { return "Bearer " + token }
+        return user.isEmpty ? nil : "Basic " + Data("\(user):\(pass)".utf8).base64EncodedString()
     }
 
     private func request(_ path: String, method: String = "GET", body: Any? = nil, base b: String? = nil, auth: String? = nil) async throws -> Data {
@@ -65,7 +69,8 @@ final class Server {
         var r = URLRequest(url: url, timeoutInterval: 30)
         r.httpMethod = method
         r.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let a = auth ?? authHeader { r.setValue(a, forHTTPHeaderField: "Authorization") }
+        // a server being connected to gets only the login typed for it, never the one of the server in use
+        if let a = b == nil ? authHeader : auth { r.setValue(a, forHTTPHeaderField: "Authorization") }
         if let body {
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -77,7 +82,7 @@ final class Server {
             do {
                 let (d, resp) = try await URLSession.shared.data(for: r)
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                if code == 401 || code == 403 { throw ServerError.login }
+                if code == 401 || code == 403 { throw b == nil && !token.isEmpty ? ServerError.signedOut : ServerError.login }
                 // the server's own 404 says why (a members-only or removed video: YouTube's words); any other
                 // 404 means no TubeHaus server is there
                 if code == 404 { throw Self.reason(d).map(ServerError.said) ?? ServerError.notTubeHaus }
@@ -113,11 +118,12 @@ final class Server {
     /// `said`: a 404 with the server's reason, shown as it is; its code stays "notTubeHaus", so connecting
     /// and the sync's problem read the same as before (a change it refuses this way is dropped, see `flush`)
     enum ServerError: Error, LocalizedError {
-        case address, login, notTubeHaus, network, isPublic, http(Int), said(String)
+        case address, login, signedOut, notTubeHaus, network, isPublic, http(Int), said(String)
         var code: String {
             switch self {
             case .address: return "address"
             case .login: return "login"
+            case .signedOut: return "signedOut"
             case .notTubeHaus, .said: return "notTubeHaus"
             case .isPublic: return "public"
             default: return "network"
@@ -133,6 +139,9 @@ final class Server {
         switch code {
         case "address": return "That doesn't look like a web address"
         case "login": return "The user name or password is wrong"
+        case "signedOut": return "This Apple TV was signed out of the server. Please connect again"
+        case "noCode": return "This server has no sign-in with a code: it needs accounts and a newer version"
+        case "expired": return "The code has run out. Please try again"
         case "public": return "This is a public instance: it keeps libraries in each browser, so there is nothing to sync"
         case "notTubeHaus": return "No TubeHaus server answered there"
         default: return "Couldn't reach the server"
@@ -155,7 +164,49 @@ final class Server {
     func connect(_ address: String, user u: String, pass p: String) async -> String? {
         guard let b = Self.normalize(address) else { return "address" }
         let auth = u.isEmpty ? nil : "Basic " + Data("\(u):\(p)".utf8).base64EncodedString()
+        return await connect(b, auth: auth, login: ["serverUser": u, "serverPass": p], for: run)
+    }
+
+    /// signing in with a code, for a server with single sign-on (no password to type) or simply without the remote's
+    /// keyboard (#755): `show` gets the page to open on a phone and the code to check there; whoever is signed in on
+    /// it presses Allow, and this TV gets a sign-in of its own. As the other apps' "Sign in with the browser"
+    func signIn(_ address: String, show: (_ page: String, _ code: String) -> Void) async -> String? {
+        guard let b = Self.normalize(address) else { return "address" }
         let mine = run
+        func ask(_ path: String, _ body: Any? = nil) async throws -> [String: Any] {
+            let d = try await request(path, method: body == nil ? "GET" : "POST", body: body, base: b)
+            guard let o = try JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw ServerError.notTubeHaus }
+            return o
+        }
+        do {
+            let h = try await ask("/api/p/health")
+            guard h["ok"] as? Bool == true else { return "notTubeHaus" }
+            guard h["app_sign_in"] as? Bool == true else { return "noCode" }
+            let start = try await ask("/api/p/auth/app/start", ["name": "Apple TV"])
+            guard let code = start["code"] as? String, let path = start["path"] as? String, !code.isEmpty else { return "noCode" }
+            show(b + path, "\(code.prefix(4))-\(code.dropFirst(4))")
+            let until = Date().addingTimeInterval(600)
+            while Date() < until {
+                try await Task.sleep(nanoseconds: 2_500_000_000)
+                do {
+                    let r = try await ask("/api/p/auth/app/poll?c=\(code)")
+                    guard let t = r["token"] as? String, !t.isEmpty else { continue }
+                    return await connect(b, auth: "Bearer " + t, login: ["serverToken": t], for: mine)
+                } catch ServerError.said, ServerError.notTubeHaus {
+                    return "expired"              // refused on the phone, or the ten minutes are over
+                } catch let e as ServerError where e.code == "network" {
+                    continue                      // out of reach for a moment: the code is still good
+                }
+            }
+            return "expired"
+        } catch let e as ServerError {
+            return e.code
+        } catch {
+            return "network"
+        }
+    }
+
+    private func connect(_ b: String, auth: String?, login: [String: String], for mine: Int) async -> String? {
         do {
             let d = try await request("/api/p/health", base: b, auth: auth)
             guard let h = try JSONSerialization.jsonObject(with: d) as? [String: Any], h["ok"] as? Bool == true else { return "notTubeHaus" }
@@ -170,7 +221,10 @@ final class Server {
         // someone else uses the TV now (the sheet was left and the person switched while the server answered):
         // this login was entered for the last person, and is saved for no one
         guard run == mine, !Task.isCancelled else { return "network" }
-        store.set(b, forKey: "server"); store.set(u, forKey: "serverUser"); store.set(p, forKey: "serverPass")
+        store.set(b, forKey: "server")
+        for k in ["serverUser", "serverPass", "serverToken"] {
+            if let v = login[k] { store.set(v, forKey: k) } else { store.removeObject(forKey: k) }
+        }
         reload()
         let now = run
         await pushAll()
@@ -180,7 +234,7 @@ final class Server {
     }
 
     func disconnect() {
-        for k in ["server", "serverUser", "serverPass", "serverQueue"] { store.removeObject(forKey: k) }
+        for k in ["server", "serverUser", "serverPass", "serverToken", "serverQueue"] { store.removeObject(forKey: k) }
         reload()
     }
 
@@ -446,7 +500,8 @@ struct MusicPage {
     var shelves: [(String, [MusicCard])]
 }
 
-/// the address of a TubeHaus server and, when it has accounts, a user name and password
+/// the address of a TubeHaus server and, when it has accounts, a user name and password or a code to allow on a phone
+@MainActor
 struct ConnectServer: View {
     @State private var address = ""
     @State private var user = ""
@@ -454,9 +509,56 @@ struct ConnectServer: View {
     @State private var busy = false
     @State private var problem: String?
     @State private var attempt: Task<Void, Never>?
+    /// signing in with a code: the page to open, and the code it shows too
+    @State private var page: String?
+    @State private var code = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        Group {
+            if let page { allow(page) } else { form }
+        }
+        .padding(80)
+        // Cancel or Menu ends the attempt too, rather than leaving it to finish (and sign in) after the sheet is gone
+        .onDisappear { attempt?.cancel() }
+    }
+
+    private func start(_ run: @escaping @MainActor () async -> String?) {
+        busy = true; problem = nil
+        attempt = Task {
+            let r = await run()
+            guard !Task.isCancelled else { return }
+            busy = false; page = nil
+            if let r { problem = r } else { dismiss() }
+        }
+    }
+
+    private func allow(_ page: String) -> some View {
+        HStack(spacing: 80) {
+            VStack(alignment: .leading, spacing: 32) {
+                Text("Sign in with a code").font(Fonts.titleLarge)
+                Text("Scan this with your phone, or open the address on any device where you can sign in to your server. Check that it shows the same code, then press Allow.")
+                    .font(Fonts.bodySmall).foregroundStyle(Theme.sub).frame(maxWidth: 800, alignment: .leading)
+                Text(String(page.split(separator: "?").first ?? "")).font(Fonts.bodyLarge).foregroundStyle(Theme.teal)
+                Text(code).font(.system(size: 72, weight: .bold, design: .monospaced))
+                HStack(spacing: 24) {
+                    ProgressView()
+                    Text("Waiting for you to allow it…").font(Fonts.bodySmall).foregroundStyle(Theme.sub)
+                }
+                TextButton("Cancel") {
+                    attempt?.cancel()
+                    busy = false; self.page = nil
+                }
+            }
+            if let qr = qrCode(page) {
+                Image(uiImage: qr).interpolation(.none).resizable().scaledToFit()
+                    .padding(30).background(.white, in: RoundedRectangle(cornerRadius: 24))
+                    .frame(width: 480, height: 480)
+            }
+        }
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 32) {
             Text("Connect to a TubeHaus server").font(Fonts.titleLarge)
             Text("Your library is shared with the server and your other devices, videos play through it, and the Music tab opens.")
@@ -469,18 +571,16 @@ struct ConnectServer: View {
             if let p = problem { Text(Server.say(p)).font(Fonts.bodySmall).foregroundStyle(Theme.error) }
             HStack(spacing: 24) {
                 FilledButton(busy ? "Connecting…" : "Connect", enabled: !busy && !address.isEmpty) {
-                    busy = true; problem = nil
-                    attempt = Task {
-                        let r = await Server.shared.connect(address, user: user, pass: pass)
-                        busy = false
-                        if let r { problem = r } else { dismiss() }
-                    }
+                    start { await Server.shared.connect(address, user: user, pass: pass) }
+                }
+                TextButton("Sign in with a code") {
+                    guard !busy, !address.isEmpty else { return }
+                    start { await Server.shared.signIn(address) { page = $0; code = $1 } }
                 }
                 TextButton("Cancel") { dismiss() }
             }
+            Text("With a code there is nothing more to type here: you allow this Apple TV on your phone. It also works with single sign-on.")
+                .font(Fonts.bodySmall).foregroundStyle(Theme.sub).frame(maxWidth: 1100, alignment: .leading)
         }
-        .padding(80)
-        // Cancel or Menu ends the attempt too, rather than leaving it to finish (and sign in) after the sheet is gone
-        .onDisappear { attempt?.cancel() }
     }
 }
