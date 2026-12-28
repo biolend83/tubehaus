@@ -145,7 +145,8 @@ fun loudnessIn(d: kotlinx.serialization.json.JsonElement?): Float? {
 
 fun latencyClass(s: String?): String? = s?.substringAfter("LATENCY_", "")?.takeIf { it.isNotEmpty() }
 
-data class Caption(val lang: String, val name: String, val url: String, val auto: Boolean)
+/** [quiet]: kept with a saved video by itself, so not shown until captions are turned on (one picked for it is) */
+data class Caption(val lang: String, val name: String, val url: String, val auto: Boolean, val quiet: Boolean = false)
 
 /** What the player needs. URLs expire after a few hours ([expiresAt], epoch seconds). */
 data class Stream(

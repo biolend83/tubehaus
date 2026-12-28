@@ -101,6 +101,8 @@ data class SavedVideo(
     /** the audio track's name when it isn't the original (a dub, audio description) */
     val audioName: String = "",
     val caption: SavedCaption? = null,
+    /** captions kept with one saved by itself, where nobody was asked ([SavedCaption.file] in the app's own folder, not among the user's files) */
+    val ownCaption: SavedCaption? = null,
     /** the folder it is in when that isn't the one downloads are kept in now (as [OfflineIndex.dir]) */
     val dir: String? = null,
 ) {
@@ -119,7 +121,7 @@ data class OfflineIndex(
 /** a download not finished yet, kept so it starts again after the app was closed (discussion #455) */
 @Serializable
 data class QueuedDownload(val v: app.tubehaus.data.Meta, val height: Int, val track: String? = null, val audioOnly: Boolean = false,
-                          val h264: Boolean = false, val kbps: Int = 0)
+                          val h264: Boolean = false, val kbps: Int = 0, val byItself: Boolean = false)
 
 @Serializable
 data class DownloadQueue(val items: Map<String, QueuedDownload> = emptyMap())
