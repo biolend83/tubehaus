@@ -620,30 +620,34 @@ mod tests {
         let on = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/v?x=1", on.local_addr().unwrap());
         tokio::spawn(async move {
+            // (each by itself: a conversation that is stopped leaves its connection without a question)
             loop {
                 let (mut socket, _) = on.accept().await.unwrap();
-                let mut got = Vec::new();
-                let body = loop {
-                    let mut b = [0; 4096];
-                    let n = socket.read(&mut b).await.unwrap();
-                    got.extend_from_slice(&b[..n]);
-                    let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
-                    let head = String::from_utf8_lossy(&got[..i]).to_lowercase();
-                    let len: usize = head.split("content-length: ").nth(1).unwrap().split("\r\n").next().unwrap().parse().unwrap();
-                    if got.len() >= i + 4 + len { break got[i + 4..i + 4 + len].to_vec(); }
-                };
-                let f = fields(&body);
-                let ms = get(&fields(get(&f, 1).unwrap().bytes()), 28).unwrap().int();
-                let token = get(&fields(get(&f, 19).unwrap().bytes()), 2).map(|t| t.bytes().to_vec());
-                asked.lock().unwrap().push(ms);
-                let at = (ms / 5000) as usize;
-                let answer = if want_token.is_some_and(|w| token != Some(vec![w])) {
-                    ump(part::STREAM_PROTECTION_STATUS, &[8, 3])
-                } else {
-                    (at..(at + 2).min(20)).fold(piece(None, false), |a, n| [a, piece(Some(n), false)].concat())
-                };
-                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len());
-                let _ = socket.write_all(&[head.as_bytes(), &answer].concat()).await;
+                let asked = asked.clone();
+                tokio::spawn(async move {
+                    let mut got = Vec::new();
+                    let body = loop {
+                        let mut b = [0; 4096];
+                        let Ok(n @ 1..) = socket.read(&mut b).await else { return };
+                        got.extend_from_slice(&b[..n]);
+                        let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                        let head = String::from_utf8_lossy(&got[..i]).to_lowercase();
+                        let len: usize = head.split("content-length: ").nth(1).unwrap().split("\r\n").next().unwrap().parse().unwrap();
+                        if got.len() >= i + 4 + len { break got[i + 4..i + 4 + len].to_vec(); }
+                    };
+                    let f = fields(&body);
+                    let ms = get(&fields(get(&f, 1).unwrap().bytes()), 28).unwrap().int();
+                    let token = get(&fields(get(&f, 19).unwrap().bytes()), 2).map(|t| t.bytes().to_vec());
+                    asked.lock().unwrap().push(ms);
+                    let at = (ms / 5000) as usize;
+                    let answer = if want_token.is_some_and(|w| token != Some(vec![w])) {
+                        ump(part::STREAM_PROTECTION_STATUS, &[8, 3])
+                    } else {
+                        (at..(at + 2).min(20)).fold(piece(None, false), |a, n| [a, piece(Some(n), false)].concat())
+                    };
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len());
+                    let _ = socket.write_all(&[head.as_bytes(), &answer].concat()).await;
+                });
             }
         });
         Arc::new(Fake { url, tokens: AtomicU64::new(0) })

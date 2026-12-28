@@ -273,14 +273,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut context = WebContext::new(Some(place.data.join("webview")));
-    // (what the page asks others for itself goes the same way; this program's own address doesn't)
-    #[cfg(target_os = "linux")]
-    if let Some(p) = &way.proxy {
-        use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebContextExt as _, WebsiteDataManagerExt};
-        use wry::WebContextExt as _;
-        let mut s = NetworkProxySettings::new(Some(&p.said()), &["127.0.0.1"]);
-        if let Some(m) = context.context().website_data_manager() { m.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut s)); }
-    }
     let (say, title) = (events.create_proxy(), events.create_proxy());
     let (mine, here) = (origin.clone(), origin.clone());
     let own = move |u: &str| u.starts_with(&format!("{mine}/")) || u.starts_with(&format!("blob:{mine}")) || u == "about:blank";
@@ -324,6 +316,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let view = view.build(&window)?;
     #[cfg(any(windows, target_os = "linux"))]
     watch(&view, events.create_proxy());
+    // (what the page asks others for itself goes the same way; this program's own address, all it has asked so far, doesn't)
+    #[cfg(target_os = "linux")]
+    if let Some(p) = &way.proxy {
+        use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebContextExt, WebViewExt, WebsiteDataManagerExt};
+        use wry::WebViewExtUnix;
+        let mut s = NetworkProxySettings::new(Some(&p.said()), &["127.0.0.1"]);
+        if let Some(m) = view.webview().context().and_then(|c| c.website_data_manager()) { m.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut s)); }
+    }
     if let Some(p) = asked {
         let _ = view.load_url(&format!("{here}{p}"));
     }

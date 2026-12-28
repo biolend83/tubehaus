@@ -10,7 +10,7 @@ use bytes::Bytes;
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 
-use crate::youtube::tree::{all, biggest, https, is_channel, is_name, is_video, list, str, txt};
+use crate::youtube::tree::{all, biggest, https, is_name, is_video, list, str, txt};
 use crate::youtube::words::clock;
 use crate::youtube::{Asked, YouTube, agent, asked};
 use titles::{flat, keeps, parts, plain};
@@ -351,6 +351,7 @@ impl Songs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::youtube::tree::is_channel;
 
     const C: &str = "UCabcdefghijklmnopqrstuv";
 

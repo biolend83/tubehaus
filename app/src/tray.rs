@@ -26,7 +26,7 @@ impl Tray {
         }
         let tell = Arc::new(Mutex::new(tell));
         let also = tell.clone();
-        MenuEvent::set_event_handler(Some(move |e: MenuEvent| (also.lock().unwrap_or_else(PoisonError::into_inner))(&e.id().0)));
+        MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| (also.lock().unwrap_or_else(PoisonError::into_inner))(&e.id().0))));
         TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { (tell.lock().unwrap_or_else(PoisonError::into_inner))("show"); }
         }));

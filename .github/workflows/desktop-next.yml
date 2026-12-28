@@ -34,26 +34,42 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libayatana-appindicator3-dev
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             app/target
-          key: desktop-next-${{ matrix.name }}-${{ hashFiles('app/Cargo.lock') }}
-      - name: Does it compile
-        run: cargo check --release --all-targets --manifest-path app/Cargo.toml
+          key: desktop-next-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: desktop-next-${{ matrix.name }}-
       - name: Tests
-        if: ${{ !cancelled() }}
         run: cargo test --release --manifest-path app/Cargo.toml
+      # (also after a failure: what others wrote needn't be compiled again)
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() }}
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: desktop-next-${{ matrix.name }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        with:
+          name: Cargo.lock
+          path: app/Cargo.lock
+      # (a program to try is worth having also when a test fails)
       - name: The program
+        id: program
+        if: ${{ !cancelled() }}
         run: cargo build --release --manifest-path app/Cargo.toml && node app/pack.mjs pack
       - name: What makes Windows' setup
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
       - name: To install
+        if: ${{ !cancelled() && steps.program.outcome == 'success' }}
         run: node app/install.mjs pack dist
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.program.outcome == 'success' }}
         with:
           name: TubeHaus-${{ matrix.name }}
           path: dist

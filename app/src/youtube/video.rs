@@ -17,7 +17,7 @@ use super::dash;
 use super::formats::{formats, loudness, sound, storyboards};
 use super::items::{html, pictures};
 use super::lists::{Lists, related};
-use super::players::{KIDS, PLAYERS, VR, aged, code, gone, plays, reason, shut, walled, why};
+use super::players::{KIDS, PLAYERS, VR, aged, code, gone, plays, shut, walled, why};
 use super::tree::{empty, escape, faces_of, first, list, num, str, txt};
 use super::tv::{TV, Tv};
 use super::words::{ago, count, now, when};

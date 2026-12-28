@@ -82,7 +82,7 @@ struct Want {
 impl Want {
     fn read(b: &Value) -> Option<Self> {
         static LANG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]{0,3}(-[A-Za-z0-9]{1,8})*$").expect("a pattern"));
-        static BAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[\\/:*?"<>|\x00-\x1f]+"#).expect("a pattern"));
+        static BAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[\\/:*?"<>|\x00-\x1f\s]+"#).expect("a pattern"));
         let of = |k: &str| text(&b[k], 200);
         let number = |s: &str| s.len() < 6 && s.bytes().all(|b| b.is_ascii_digit());
         let (id, picture, sound, track) = (of("id"), of("v"), of("a"), of("at"));
@@ -541,7 +541,7 @@ mod tests {
     fn what_is_asked_for() {
         let of = |b: Value| Want::read(&b);
         let w = of(json!({ "id": "dQw4w9WgXcQ", "v": 137, "a": "140", "ext": "mp4", "name": "A/B: \"c\".", "sub": "English", "sl": "en-US" })).unwrap();
-        assert_eq!((w.picture.as_str(), w.name.as_str(), w.ext, three(&w.words_lang)), ("137", "A B  c.mp4", "mp4", "eng"));
+        assert_eq!((w.picture.as_str(), w.name.as_str(), w.ext, three(&w.words_lang)), ("137", "A B c.mp4", "mp4", "eng"));
         // the sound only: no captions
         let w = of(json!({ "id": "dQw4w9WgXcQ", "a": "140", "ext": "mp4", "sub": "English" })).unwrap();
         assert_eq!((w.ext, w.words.as_str(), w.name.as_str()), ("m4a", "", "dQw4w9WgXcQ.m4a"));
