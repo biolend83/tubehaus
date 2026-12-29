@@ -15,6 +15,7 @@ import urllib.request
 from ..core.base import PUBLIC, SABR, SERVER_DIR, STATE, YT, YTDLP, YT_PROXY, env
 from ..streams.hls import _atrack
 from ..core.logs_caches import log
+from ..core.warp import warp_rotate
 from ..captions.ytdlp import get
 from ..recommend.topics import BROWSER_UA, _dig, _txt
 from .client import ENG_HL, ENG_POOL, ENG_REGION, ENG_VR, EngError, _first, it_call
@@ -560,6 +561,18 @@ def eng_related_more(vid, qs, hl, gl):
     return out
 
 
+def _caption_get(u):
+    """a caption file from YouTube. 429: the WARP address is rate-limited for captions, which can happen while
+    playback and search still work, so nothing else would change it: a new address and the same request once more"""
+    sent = time.time()
+    try:
+        return YT.open(urllib.request.Request(u, headers={"User-Agent": BROWSER_UA}), timeout=30).read()
+    except urllib.error.HTTPError as e:
+        if e.code != 429 or not warp_rotate("captions 429", sent):
+            raise
+    return YT.open(urllib.request.Request(u, headers={"User-Agent": BROWSER_UA}), timeout=30).read()
+
+
 def eng_caption(vid, label="", lang="", tlang=""):
     """one caption track as WebVTT (label as /api/v1/videos lists it, or a language), optionally machine-translated by YouTube"""
     with eng_caps_lk:
@@ -588,16 +601,16 @@ def eng_caption(vid, label="", lang="", tlang=""):
                 return r.read()
         except Exception as ex:
             raise EngError("No captions (%s)" % repr(ex)[:80], 502)
-    req = urllib.request.Request(u, headers={"User-Agent": BROWSER_UA})
     try:
-        return YT.open(req, timeout=30).read()
+        # a translation's 429 is no sign of a flagged address (see below), so only the track itself gets a new one
+        return YT.open(urllib.request.Request(u, headers={"User-Agent": BROWSER_UA}), timeout=30).read() if tlang else _caption_get(u)
     except urllib.error.HTTPError as e:
         if not tlang:
             raise EngError("YouTube answered %d for the captions" % e.code, 502)
     # YouTube turns down its own translations (tlang) now (429): the track as it is, translated here
     plain = urllib.parse.urlunsplit(sp._replace(query=urllib.parse.urlencode([(k, v) for k, v in qs if k != "tlang"])))
     try:
-        raw = YT.open(urllib.request.Request(plain, headers={"User-Agent": BROWSER_UA}), timeout=30).read()
+        raw = _caption_get(plain)
     except urllib.error.HTTPError as e:
         raise EngError("YouTube answered %d for the captions" % e.code, 502)
     return translate_vtt(raw.decode("utf-8", "replace"), tlang).encode("utf-8")

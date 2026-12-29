@@ -8769,6 +8769,53 @@ class CaptionsExtractionTest(unittest.TestCase):
         self.assertEqual(qs["fmt"], ["vtt"])
         self.assertEqual(qs["tlang"], ["es"])
 
+    def _caption_429(self, vid, refused, rotates=True, tlang=""):
+        """asks for a caption track YouTube refuses with a 429 [refused] times: (the track or the error, addresses asked, rotations)"""
+        asked, rotations = [], []
+
+        class Resp:
+            def read(self):
+                return b"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHi\n"
+
+        class FakeYT:
+            def open(self, req, timeout=None):
+                asked.append(req.full_url)
+                if len(asked) <= refused:
+                    raise ts.urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+                return Resp()
+
+        saved = ts.YT, ts.warp_rotate, ts.translate_vtt
+        self.addCleanup(lambda: [setattr(ts, k, v) for k, v in zip(("YT", "warp_rotate", "translate_vtt"), saved)])
+        ts.YT = FakeYT()
+        ts.warp_rotate = lambda why, started, gap=0: (rotations.append(why), rotates)[1]
+        ts.translate_vtt = lambda vtt, to: vtt
+        ts.eng_caps[vid] = (time.time(), [{"label": "English", "language_code": "en", "kind": "",
+                                           "baseUrl": "https://www.youtube.com/api/timedtext?v=%s&lang=en" % vid}])
+        try:
+            out = ts.eng_caption(vid, label="English", tlang=tlang)
+        except ts.EngError as e:
+            out = e
+        return out, asked, rotations
+
+    def test_eng_caption_429_gets_a_new_address_and_asks_again(self):
+        out, asked, rotations = self._caption_429("YeBP6qAIUa6", refused=1)
+        self.assertIn(b"WEBVTT", out)
+        self.assertEqual((len(asked), rotations), (2, ["captions 429"]))
+
+    def test_eng_caption_429_asks_again_only_once(self):
+        out, asked, rotations = self._caption_429("YeBP6qAIUa7", refused=9)
+        self.assertEqual((out.code, len(asked), rotations), (502, 2, ["captions 429"]))
+
+    def test_eng_caption_429_without_a_new_address_is_not_repeated(self):
+        out, asked, _ = self._caption_429("YeBP6qAIUa8", refused=9, rotates=False)
+        self.assertEqual((out.code, len(asked)), (502, 1))
+
+    def test_eng_caption_429_for_a_translation_keeps_the_address(self):
+        out, asked, rotations = self._caption_429("YeBP6qAIUa9", refused=1, tlang="es")
+        self.assertIn(b"WEBVTT", out)
+        self.assertEqual((len(asked), rotations), (2, []))
+        self.assertNotIn("tlang", asked[1])
+
 
 class CodeSignIn(unittest.TestCase):
     """Signing a TV (or any browser) in with a code: it waits, a phone that is signed in allows it (signin_codes)."""
