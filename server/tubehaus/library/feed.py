@@ -111,6 +111,15 @@ def yt_feed_live(cid, gen=None):
         if live_gen.get(cid, 0) != gen or seq < live_done.get(cid, 0):   # unsubscribed, or a later read is in
             return
         live_done[cid] = seq
+        # RSS may have asked for a stream's length while it was live. Reuse this tab
+        # once it ends rather than asking for each video again (#764).
+        lengths = {v["videoId"]: v["lengthSeconds"] for v in d.get("videos") or []
+                   if isinstance(v, dict) and isinstance(v.get("videoId"), str)
+                   and not v.get("liveNow") and not v.get("isUpcoming")
+                   and type(v.get("lengthSeconds")) is int and v["lengthSeconds"] > 0}
+        for e in yt_feed["items"].get(cid) or []:
+            if not e.get("len") and e["id"] in lengths:
+                e["len"] = lengths[e["id"]]
         # a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
         old = (feed_live.get(cid) or {}).get("seen") or {}
         seen = {e["id"]: old.get(e["id"], e["published"]) for e in live}

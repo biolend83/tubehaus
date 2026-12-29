@@ -5758,6 +5758,25 @@ class FeedLive(unittest.TestCase):
         self.assertTrue(got[0]["live"])
         self.assertEqual(ts.with_live(rss, []), rss)      # not subscribed: not added
 
+    def test_ended_stream_gets_its_length_from_the_live_tab(self):
+        rss = [{"id": "past0000001", "len": 0, "lenAsked": True},
+               {"id": "live0000001", "len": 0}, {"id": "soon0000001", "len": 0},
+               {"id": "old00000001", "len": 90}]
+        self.addCleanup(ts.yt_feed.__setitem__, "items", ts.yt_feed["items"])
+        ts.yt_feed["items"] = {self.CID: rss}
+        self.fake([{"videoId": "past0000001", "lengthSeconds": 11560},
+                   {"videoId": "live0000001", "lengthSeconds": 100, "liveNow": True},
+                   {"videoId": "soon0000001", "lengthSeconds": 120, "isUpcoming": True},
+                   {"videoId": "old00000001", "lengthSeconds": 180}])
+        ts.yt_feed_live(self.CID)
+        self.assertEqual([e["len"] for e in rss], [11560, 0, 0, 90])
+        self.addCleanup(setattr, ts, "_inv", ts._inv)
+        ts._inv = lambda path, *a, **k: self.calls.append(path)
+        refreshed = [{"id": "past0000001", "short": False}]
+        ts._feed_lengths(self.CID, refreshed)
+        self.assertEqual(refreshed[0]["len"], 11560)
+        self.assertEqual(self.calls, [self.CID])
+
     def test_a_channel_with_many_streams_shows_its_most_watched_on_top(self):
         self.fake([{"videoId": "radio%07d" % i, "liveNow": True, "viewCount": i * 100} for i in range(1, 6)])
         ts.yt_feed_live(self.CID)
