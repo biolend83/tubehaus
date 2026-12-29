@@ -3,7 +3,7 @@
 // video moves everyone, and there is a short chat beside it. The server keeps rooms in memory only.
 // Listen together is the same room opened from the music player: its songs are shared too, so everyone goes on to
 // the same next one. A room is for videos or for music, as it was opened.
-import { $, esc, icon, api, local, toast, el } from "./util.js";
+import { $, esc, icon, api, local, toast, el, GUEST } from "./util.js";
 import { player, navigate, popup, mi } from "./core.js";
 import { watchState as W } from "./watch.js";
 import { $t } from "./i18n.js";
@@ -151,7 +151,7 @@ function apply(st, first = false) {
 
 /** what this player did, for the others (not what it did because of them) */
 function send() {
-  if (!P.code || music() || Date.now() - P.applying < 1200 || Date.now() < (P.quiet || 0) || !W.id) return;
+  if (GUEST || !P.code || music() || Date.now() - P.applying < 1200 || Date.now() < (P.quiet || 0) || !W.id) return;
   const v = player.video, st = P.state;
   // already where the room is (a late echo of a change that came from the room): nothing to tell
   if (st && st.v === W.id && st.playing === !v.paused && Math.abs((v.currentTime || 0) - (st.t + (st.playing ? Math.max(0, now() - st.at) : 0))) < 1.5) return;
@@ -173,7 +173,11 @@ function bind() {
   const v = player.video;
   let timer = 0;
   const soon = () => { clearTimeout(timer); timer = setTimeout(send, 250); };
-  v.addEventListener("play", soon);
+  // a guest can't move the room (the server says no): theirs is said to nobody, and Play goes to where the room is
+  v.addEventListener("play", () => {
+    if (!GUEST) soon();
+    else if (P.code && !music() && P.state?.playing && P.state.v === W.id && Date.now() - P.applying > 1200) apply(P.state, true);
+  });
   v.addEventListener("pause", soon);
   v.addEventListener("seeked", soon);
 }
@@ -241,6 +245,7 @@ function tellNow() {
 function say(t, playing) {
   clearTimeout(tellT);
   P.touched = false;
+  if (GUEST) { P.starting = ""; return; }      // follows the room, whatever plays on here by itself
   const { code, me } = P;
   const { i, queue } = T.songs(), sig = T.sig();
   const pendingQueue = P.queue;
