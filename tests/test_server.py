@@ -2025,6 +2025,8 @@ class ShortsLibrary(unittest.TestCase):
         ts._sh_search = lambda q, region, src, tag=None: [ts._sh_item(v, src) for v in pop]   # no network here
         ts._sh_after = lambda seed: []
         ts.sh_cand.clear()
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         if os.path.exists(ts.SHORTS):
             os.remove(ts.SHORTS)
         ts.jsave(ts.YTLIB, self.LIB)
@@ -2034,6 +2036,8 @@ class ShortsLibrary(unittest.TestCase):
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user, ts._sh_search, ts._sh_after = self.saved
         ts.yt_feed["items"].pop(self.SUB, None)
         ts.sh_cand.clear()
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         os.remove(ts.YTLIB)
 
     def ids(self):
@@ -2331,6 +2335,8 @@ class HomeEndpoint(unittest.TestCase):
         ts._home_search = lambda q, hl, region: self.calls.append(("kw", q, region)) or [found]
         ts._home_trend = lambda hl, region: self.calls.append(("trend", region)) or []
         ts.sh_cand.clear()
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
                 os.remove(f)
@@ -2346,6 +2352,8 @@ class HomeEndpoint(unittest.TestCase):
             setattr(ts, h, f)
         ts.yt_feed["items"].pop(self.SUB, None)
         ts.sh_cand.clear()
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         for f in (ts.SHORTS, ts.YTLIB):
             if os.path.exists(f):
                 os.remove(f)
@@ -2382,6 +2390,8 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual({c[0] for c in self.calls}, {"rel", "chan", "kw", "trend"})
         self.assertIn(("rel", "watched0001"), self.calls)
         ts.sh_cand.clear()
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
         self.calls.clear()
         ts.home_next({"rel": "0", "trend": "0"})
         self.assertEqual({c[0] for c in self.calls}, {"chan", "kw"})
@@ -2490,6 +2500,133 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual(search("pasta", "", "US"), [{"videoId": "found000001"}])
         answer[0] = (200, {"recommendedVideos": [{"videoId": "found000002"}]})
         self.assertEqual(rel("aaaaaaaaaaa", "", "US"), [{"videoId": "found000002"}])
+
+    def test_undated_keyword_tracks_get_dates_once_when_on_home(self):
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"code": 5.0}))
+        # 6 undated keyword tracks + 1 dated + 1 skipped (already watched), with n=6 so not all candidates land on Home
+        ts.yt_feed["items"][self.SUB] = ts.yt_feed["items"][self.SUB][:2]
+        undated = [{"videoId": "undated%04d" % i, "title": "The Code %d" % i, "author": "A",
+                    "authorId": "UC%022d" % i, "lengthSeconds": 240, "published": 0, "publishedText": ""}
+                   for i in range(6)]
+        skipped = {"videoId": "watched0001", "title": "Watched", "author": "A",
+                   "authorId": "UC" + "w" * 22, "lengthSeconds": 240, "published": 0, "publishedText": ""}
+        ts._home_search = lambda q, hl, region: [skipped] + undated
+        lookups = []
+        old_api = ts.eng_api
+        self.addCleanup(setattr, ts, "eng_api", old_api)
+
+        def fake_api(path, qs, hl="", gl=""):
+            if path.startswith("/api/v1/videos/"):
+                vid = path.rsplit("/", 1)[-1]
+                lookups.append(vid)
+                return 200, {"published": 1735226217, "publishedText": "2 years ago"}
+            return 404, {}
+
+        ts.eng_api = fake_api
+        code, r = ts.home_next({"n": "10"})
+        self.assertEqual(code, 200)
+        # Never looks up skipped/off-Home videos, and caps at HOME_DATE_LOOKUPS (4) per Home load
+        self.assertNotIn("watched0001", lookups)
+        self.assertEqual(len(lookups), ts.HOME_DATE_LOOKUPS)
+        got = {v["id"]: v for v in r["items"] if v["id"].startswith("undated")}
+        self.assertGreaterEqual(len(got), ts.HOME_DATE_LOOKUPS)
+        for vid in lookups:
+            self.assertEqual(got[vid]["published"], 1735226217)
+            self.assertEqual(got[vid]["publishedText"], "2 years ago")
+
+        # Second Home load reuses remembered dates without re-querying those same videos
+        remembered = {vid for (vid, _hl), entry in ts.home_pub.items() if entry[1]}
+        self.assertEqual(len(remembered), ts.HOME_DATE_LOOKUPS)
+        lookups.clear()
+        code2, r2 = ts.home_next({"n": "10"})
+        self.assertEqual(code2, 200)
+        got2 = {v["id"]: v for v in r2["items"] if v["id"].startswith("undated")}
+        for vid in remembered:
+            self.assertNotIn(vid, lookups)
+            if vid in got2:
+                self.assertEqual(got2[vid]["published"], 1735226217)
+
+    def test_home_date_cache_errors_language_late_finish_and_lru(self):
+        old_api = ts.eng_api
+        old_keep = ts.HOME_PUB_KEEP
+        self.addCleanup(setattr, ts, "eng_api", old_api)
+        self.addCleanup(setattr, ts, "HOME_PUB_KEEP", old_keep)
+
+        # 1. Upstream 502 or empty-metadata 200 is not cached in home_pub; retried after cooldown
+        responses = [(502, {}), (200, {"published": 0, "publishedText": "", "title": ""}),
+                     (200, {"published": 1700000000, "publishedText": "3 years ago"})]
+        calls = []
+        ts.eng_api = lambda path, qs, hl="", gl="": (calls.append((path, hl)), responses.pop(0))[1]
+        item = lambda vid="late0000001": {"id": vid, "src": "kw", "published": 0, "publishedText": ""}
+        a = [item()]
+        ts._home_fill_dates(a, "en", "US", timeout=1.0)
+        self.assertEqual(a[0]["published"], 0)
+        self.assertNotIn(("late0000001", "en"), ts.home_pub)
+        ts.home_pub_fail[("late0000001", "en")] = time.time() - ts.HOME_PUB_FAIL_TTL - 1
+        a2 = [item()]
+        ts._home_fill_dates(a2, "en", "US", timeout=1.0)
+        self.assertNotIn(("late0000001", "en"), ts.home_pub)
+        ts.home_pub_fail[("late0000001", "en")] = time.time() - ts.HOME_PUB_FAIL_TTL - 1
+        b = [item()]
+        ts._home_fill_dates(b, "en", "US", timeout=1.0)
+        self.assertEqual((b[0]["published"], b[0]["publishedText"]), (1700000000, "3 years ago"))
+
+        # 2. Localized publishedText without timestamp is isolated by language (hl)
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
+        calls.clear()
+        ts.eng_api = lambda path, qs, hl="", gl="": (calls.append(hl), (200, {
+            "published": 0, "publishedText": "2 anni fa" if hl == "it" else "2 years ago"
+        }))[1]
+        en_item, it_item = [item("txt00000001")], [item("txt00000001")]
+        ts._home_fill_dates(en_item, "en", "US", timeout=1.0)
+        ts._home_fill_dates(it_item, "it", "US", timeout=1.0)
+        self.assertEqual(en_item[0]["publishedText"], "2 years ago")
+        self.assertEqual(it_item[0]["publishedText"], "2 anni fa")
+        self.assertEqual(calls, ["en", "it"])
+
+        # 3. Lookup finishing after the Home wait budget still populates home_pub
+        ts.home_pub.clear()
+        gate = threading.Event()
+        ts.eng_api = lambda path, qs, hl="", gl="": (gate.wait(2), (200, {"published": 1711111111, "publishedText": "1 year ago"}))[1]
+        slow_item = [item("slow0000001")]
+        ts._home_fill_dates(slow_item, "en", "US", timeout=0.01)
+        self.assertEqual(slow_item[0]["published"], 0)
+        gate.set()
+        for _ in range(100):
+            if ("slow0000001", "en") in ts.home_pub:
+                break
+            time.sleep(0.02)
+        self.assertIn(("slow0000001", "en"), ts.home_pub)
+        cached_item = [item("slow0000001")]
+        ts._home_fill_dates(cached_item, "en", "US", timeout=0.01)
+        self.assertEqual(cached_item[0]["published"], 1711111111)
+
+        # 4. Refreshing an expired entry moves it to the most-recent LRU slot
+        ts.home_pub.clear()
+        ts.HOME_PUB_KEEP = 2
+        ts.home_pub[("lru00000001", "en")] = (0, 100, "old")
+        ts.home_pub[("lru00000002", "en")] = (time.time(), 200, "keep")
+        ts.eng_api = lambda path, qs, hl="", gl="": (200, {"published": 101, "publishedText": "refreshed"})
+        ts._home_fill_dates([item("lru00000001")], "en", "US", timeout=1.0)
+        ts._home_fill_dates([item("lru00000003")], "en", "US", timeout=1.0)
+        self.assertIn(("lru00000001", "en"), ts.home_pub)
+        self.assertNotIn(("lru00000002", "en"), ts.home_pub)
+        self.assertIn(("lru00000003", "en"), ts.home_pub)
+
+        # 5. Repeated 503s on first 4 tracks don't starve the 5th track on the next load
+        ts.HOME_PUB_KEEP = old_keep
+        ts.home_pub.clear()
+        ts.home_pub_fail.clear()
+        five = [item(f"five000000{i}") for i in range(5)]
+        ts.eng_api = lambda path, qs, hl="", gl="": (503, {}) if not path.endswith("4") else (
+            200, {"published": 1722222222, "publishedText": "5 months ago"}
+        )
+        ts._home_fill_dates(five, "en", "US", timeout=1.0)
+        self.assertEqual(five[4]["published"], 0)
+        self.assertEqual({k[0] for k in ts.home_pub_fail}, {f"five000000{i}" for i in range(4)})
+        ts._home_fill_dates(five, "en", "US", timeout=1.0)
+        self.assertEqual((five[4]["published"], five[4]["publishedText"]), (1722222222, "5 months ago"))
 
 
 class RecHttp(unittest.TestCase):
