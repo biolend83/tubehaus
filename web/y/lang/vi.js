@@ -1,5 +1,6 @@
 // TubeHaus interface text: vi (Tiếng Việt). Key = the Korean original.
 export default {
+ "방에 참여하려면 로그인이 필요해요": "Bạn cần đăng nhập để tham gia phòng",
  "추천 영상 언어": "Ngôn ngữ đề xuất",
  "모든 언어": "Tất cả ngôn ngữ",
  "언어를 알 수 없는 영상 숨기기": "Ẩn video không xác định được ngôn ngữ",

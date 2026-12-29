@@ -1,4 +1,5 @@
 var stdin_default = {
+  "방에 참여하려면 로그인이 필요해요": "Vous devez vous connecter pour participer à la salle",
   "추천 영상 언어": "Langues des recommandations",
   "모든 언어": "Toutes les langues",
   "언어를 알 수 없는 영상 숨기기": "Masquer les vidéos dont la langue est inconnue",

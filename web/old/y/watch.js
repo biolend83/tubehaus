@@ -1,4 +1,4 @@
-import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito, modeReady, GUEST } from "./util.js";
 import { matchesLanguage } from "./recommendation-language.js";
 import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, videoVisible, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
@@ -595,7 +595,10 @@ async function watch(page, m, alive, inMini) {
     if (settings.smart !== false && !info.liveNow) import("./glance.js").then((m2) => m2.glance(gl, info)).catch(() => {
     });
   }
-  if (!PUBLIC) import("./party.js").then((m2) => m2.onWatch(id, sp.get("party"))).catch(() => {
+  modeReady.then((pub) => {
+    if (pub && !GUEST) return;
+    import("./party.js").then((m2) => m2.onWatch(id, sp.get("party"))).catch(() => {
+    });
   });
   renderRelated(page);
   renderPlaylistPanel(page);
@@ -1283,18 +1286,22 @@ async function shorts(page, first, alive, automatic = false) {
     const { id, info } = cur;
     cur = null;
     if (incognito.on) return;
-    lib("shorts/sig", { method: "POST", quiet: true, body: {
-      id,
-      authorId: info.authorId,
-      author: info.author,
-      title: info.title,
-      keywords: info.keywords || [],
-      genre: info.genre || "",
-      watched: Math.round(watched * 10) / 10,
-      len: info.lengthSeconds || 0,
-      liked: inList("likes", id),
-      disliked: inList("dislikes", id)
-    } }).catch(() => {
+    lib("shorts/sig", {
+      method: "POST",
+      quiet: true,
+      body: {
+        id,
+        authorId: info.authorId,
+        author: info.author,
+        title: info.title,
+        keywords: info.keywords || [],
+        genre: info.genre || "",
+        watched: Math.round(watched * 10) / 10,
+        len: info.lengthSeconds || 0,
+        liked: inList("likes", id),
+        disliked: inList("dislikes", id)
+      }
+    }).catch(() => {
     });
   };
   const blocked = (v, id) => (v == null ? void 0 : v.authorId) && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];

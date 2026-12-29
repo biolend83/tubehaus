@@ -1,7 +1,7 @@
 // Music: the apps' Music tab on the web. Albums and artists from YouTube Music, songs from YouTube,
 // lyrics from LRCLIB, all through this server (/api/p/yt/music/*). Sound only: an <audio> element with
 // Shaka leaving the video streams out, so a song plays like in a music app and keeps going on a locked phone.
-import { $, $$, esc, icon, api, lib, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito, MUSIC_LIKES_MAX } from "./util.js";
+import { $, $$, esc, icon, api, lib, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito, MUSIC_LIKES_MAX, GUEST } from "./util.js";
 import { player, navigate, popup, mi, videoInfoFast, state } from "./core.js";
 import { sound } from "./sound.js";
 import { loadShaka } from "./player.js";
@@ -541,7 +541,7 @@ export const together = {
 };
 // a link into a listening room, or a reload while in one
 modeReady.then((pub) => {
-  if (pub) return;
+  if (pub && !GUEST) return;
   const q = new URLSearchParams(location.search), code = location.pathname.startsWith("/feed/music") ? q.get("party") : "";
   let was = null;
   try { was = JSON.parse(sessionStorage.getItem("party") || "null"); } catch { }

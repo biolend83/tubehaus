@@ -1,5 +1,5 @@
 // Watch page, Shorts, mini player
-import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito, modeReady, GUEST } from "./util.js";
 import { matchesLanguage } from "./recommendation-language.js";
 import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, videoVisible, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
@@ -291,7 +291,8 @@ export function initMini() {
   m.querySelector(".mp-close").onclick = () => stopPlayer();
   m.querySelector(".mp-exp").onclick = () => expandMini();
   m.querySelector(".mp-info").onclick = () => expandMini();
-  m.querySelector(".mp-video").addEventListener("click", (e) => { if (e.target.closest(".ytp-bottom,.ytp-unmute,.ytp-skipbtn")) return;
+  m.querySelector(".mp-video").addEventListener("click", (e) => {
+    if (e.target.closest(".ytp-bottom,.ytp-unmute,.ytp-skipbtn")) return;
     e.stopPropagation();   // only this: the click went on to the player, by then the watch page's, and paused it (#688)
     expandMini();
   }, true);
@@ -372,7 +373,7 @@ export async function watch(page, m, alive, inMini) {
       const soon = /begin in a few moments/i.test(e.message || "");
       const msg = up ? $t("예정된 라이브 방송이에요. {0} 시작해요", new Intl.RelativeTimeFormat(LOCALE).format(+up[1], up[2].toLowerCase()))
         : soon ? $t("곧 시작하는 라이브 방송이에요")
-        : e.status === 500 || e.status === 502 ? $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.") : e.message;
+          : e.status === 500 || e.status === 502 ? $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.") : e.message;
       $(".w-info", page).innerHTML = "";
       // in a playlist (or the queue): one video that won't play (age-restricted, removed, private) doesn't stop the
       // rest; the next one starts after a moment (#138)
@@ -528,7 +529,10 @@ export async function watch(page, m, alive, inMini) {
   renderInfo(page, info);
   const gl = $(".w-glance", page);
   if (gl) { gl.innerHTML = ""; if (settings.smart !== false && !info.liveNow) import("./glance.js").then((m) => m.glance(gl, info)).catch(() => { }); }
-  if (!PUBLIC) import("./party.js").then((m) => m.onWatch(id, sp.get("party"))).catch(() => { });
+  modeReady.then((pub) => {
+    if (pub && !GUEST) return;
+    import("./party.js").then((m) => m.onWatch(id, sp.get("party"))).catch(() => { });
+  })
   renderRelated(page);
   renderPlaylistPanel(page);
   renderComments(page, info);
@@ -538,7 +542,7 @@ export async function watch(page, m, alive, inMini) {
   if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
   const onKey = (e) => {
     if (e.target.closest("input,textarea,select,[contenteditable]")) return;
-    if (e.key === "?" ) { keysDialog(); return; }
+    if (e.key === "?") { keysDialog(); return; }
   };
   addEventListener("keydown", onKey);
   pageCleanup.push(() => removeEventListener("keydown", onKey));
@@ -834,8 +838,8 @@ const stamp = (t, sep) => {
 function saveTranscript(cues, fmt, title, lang) {
   const body = fmt === "txt" ? cues.map((c) => c.text).join("\n")
     : fmt === "tt" ? cues.map((c) => `[${fmtTime(c.s)}] ${c.text}`).join("\n")
-    : fmt === "srt" ? cues.map((c, i) => `${i + 1}\n${stamp(c.s, ",")} --> ${stamp(c.e, ",")}\n${c.text}\n`).join("\n")
-    : "WEBVTT\n\n" + cues.map((c) => `${stamp(c.s, ".")} --> ${stamp(c.e, ".")}\n${c.text}\n`).join("\n");
+      : fmt === "srt" ? cues.map((c, i) => `${i + 1}\n${stamp(c.s, ",")} --> ${stamp(c.e, ",")}\n${c.text}\n`).join("\n")
+        : "WEBVTT\n\n" + cues.map((c) => `${stamp(c.s, ".")} --> ${stamp(c.e, ".")}\n${c.text}\n`).join("\n");
   const name = String(title || "transcript").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "transcript";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([body.trimEnd() + "\n"], { type: "text/plain;charset=utf-8" }));
@@ -1118,10 +1122,12 @@ export async function shorts(page, first, alive, automatic = false) {
     const { id, info } = cur;
     cur = null;
     if (incognito.on) return;
-    lib("shorts/sig", { method: "POST", quiet: true, body: {
-      id, authorId: info.authorId, author: info.author, title: info.title, keywords: info.keywords || [], genre: info.genre || "",
-      watched: Math.round(watched * 10) / 10, len: info.lengthSeconds || 0, liked: inList("likes", id), disliked: inList("dislikes", id),
-    } }).catch(() => { });
+    lib("shorts/sig", {
+      method: "POST", quiet: true, body: {
+        id, authorId: info.authorId, author: info.author, title: info.title, keywords: info.keywords || [], genre: info.genre || "",
+        watched: Math.round(watched * 10) / 10, len: info.lengthSeconds || 0, liked: inList("likes", id), disliked: inList("dislikes", id),
+      }
+    }).catch(() => { });
   };
   const blocked = (v, id) => v?.authorId && id !== openedId && v.authorId !== allowCh && state.blockedCh[v.authorId];
   const skipped = new Set();
@@ -1278,8 +1284,10 @@ export async function shorts(page, first, alive, automatic = false) {
     const queued = known.get(id);
     if (filterLanguage()) {
       const original = (info.adaptiveFormats || []).filter((f) => /^audio/.test(f.type)).map(atrack).find((t) => t.orig && t.lang && !/^und(?:[-_]|$)/i.test(t.lang));
-      const video = { ...queued, ...info, title: info.title || queued?.title,
-        defaultAudioLanguage: original?.lang || info.defaultAudioLanguage || queued?.defaultAudioLanguage };
+      const video = {
+        ...queued, ...info, title: info.title || queued?.title,
+        defaultAudioLanguage: original?.lang || info.defaultAudioLanguage || queued?.defaultAudioLanguage
+      };
       if (!matchesLanguage(video, settings)) return skipBlocked(s);
     }
     if (blocked(info, id) || blocked(queued, id)) return skipBlocked(s);
