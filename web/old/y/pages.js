@@ -709,6 +709,32 @@ async function playlist(page, m, alive, restoring) {
     $(".pl-hero .s", page).textContent = heroLine();
     fillProgress(page);
   };
+  const listed = (e) => {
+    var _a2, _b2;
+    const { list, v: x, on } = e.detail;
+    if (!alive() || list !== ((_a2 = $(".plpage", page)) == null ? void 0 : _a2.dataset.pl)) return;
+    const i = p.videos.findIndex((v) => v.id === x.id), at = document.activeElement;
+    if (on ? i >= 0 : i < 0) return;
+    const had = at === document.body || rows.contains(at), y = scrollY;
+    p.videos = !on ? p.videos.filter((v) => v.id !== x.id) : list === "wl" || list === "likes" ? [x, ...p.videos] : [...p.videos, x];
+    if (on && p.share) p.by[x.id] = p.share.me;
+    if (p.count) p.count += on ? 1 : -1;
+    if (!p.videos.length || !$(".pl-cover", page)) return navigate(location.pathname + location.search, { replace: true });
+    rows.innerHTML = p.videos.map(row).join("");
+    $(".pl-hero .s", page).textContent = heroLine();
+    const f = p.videos[0], img = thumb(f.id);
+    $$(".pl-cover, .pl-btns a.white", page).forEach((a) => a.href = `/watch?v=${f.id}${ctxParam(f, 0)}`);
+    $(".pl-cover img", page).src = img;
+    $(".pl-hero", page).style.setProperty("--cover", `url('${img}')`);
+    fillProgress(page);
+    scrollTo(0, y);
+    if (!on && had && document.documentElement.classList.contains("tv")) {
+      const all = $$(".plrow", rows), th = (r) => r.querySelector(".th");
+      (_b2 = all.slice(i).map(th).find(Boolean) || all.slice(0, i).reverse().map(th).find(Boolean)) == null ? void 0 : _b2.focus({ preventScroll: true });
+    }
+  };
+  addEventListener("listed", listed);
+  pageCleanup.push(() => removeEventListener("listed", listed));
   if (p.ready && p.videos.length) {
     p.ready.then(() => {
       var _a2;
