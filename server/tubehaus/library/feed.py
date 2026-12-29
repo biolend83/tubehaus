@@ -21,7 +21,7 @@ from ..youtube.search_channels import CH_TTL, ch_unkept, eng_ch_cache, eng_ch_ch
 from ..youtube.playlists_comments import eng_pl_heads, eng_trend
 from ..youtube.trending_cache import eng_api_now
 from ..streams.googlevideo import _gv_idle
-from ..youtube.replayed_dearrow import CH_GONE, _FEED_ASK, yt_feed_one
+from ..youtube.replayed_dearrow import CH_GONE, _FEED_ASK, feed_items_lk, yt_feed_one
 
 # ---------- live now: RSS lists a channel's 15 newest uploads, so a stream that began hours or days ago
 # (a 24/7 radio, a news channel's live desk) is not in it, and one that is shows as a plain upload (#237).
@@ -117,9 +117,10 @@ def yt_feed_live(cid, gen=None):
                    if isinstance(v, dict) and isinstance(v.get("videoId"), str)
                    and not v.get("liveNow") and not v.get("isUpcoming")
                    and type(v.get("lengthSeconds")) is int and v["lengthSeconds"] > 0}
-        for e in yt_feed["items"].get(cid) or []:
-            if not e.get("len") and e["id"] in lengths:
-                e["len"] = lengths[e["id"]]
+        with feed_items_lk:
+            for e in yt_feed["items"].get(cid) or []:
+                if not e.get("len") and e["id"] in lengths:
+                    e["len"] = lengths[e["id"]]
         # a stream already seen live keeps the time it was first seen, so the order doesn't shuffle each refresh
         old = (feed_live.get(cid) or {}).get("seen") or {}
         seen = {e["id"]: old.get(e["id"], e["published"]) for e in live}

@@ -2,6 +2,7 @@
 import datetime
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -155,8 +156,7 @@ def yt_feed_one(cid):
     if root is None:
         got = yt_feed_channel_page(cid)
         if got is not None:
-            _feed_lengths(cid, got)
-            yt_feed["items"][cid] = got
+            _store_feed_items(cid, got)
         elif gone:
             # a deleted or closed channel: asked again in a day, not every 15 minutes
             CH_GONE[cid] = time.time() + 86400
@@ -176,8 +176,21 @@ def yt_feed_one(cid):
         out.append({"id": vid, "title": e.findtext("a:title", "", ns), "author": e.findtext("a:author/a:name", "", ns),
                     "authorId": cid, "published": pub, "views": int(st.get("views", 0)) if st is not None else None,
                     "short": "/shorts/" in href})
+    _store_feed_items(cid, out)
+
+
+feed_items_lk = threading.Lock()
+
+
+def _store_feed_items(cid, out):
     _feed_lengths(cid, out)
-    yt_feed["items"][cid] = out
+    with feed_items_lk:
+        # The Live tab may have found an archive's length while we asked about new uploads.
+        known = {e["id"]: e["len"] for e in yt_feed["items"].get(cid) or [] if e.get("len")}
+        for e in out:
+            if not e.get("len") and e["id"] in known:
+                e["len"] = known[e["id"]]
+        yt_feed["items"][cid] = out
 
 
 def _feed_lengths(cid, out):
