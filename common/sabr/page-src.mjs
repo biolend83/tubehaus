@@ -13,6 +13,7 @@ import { BotGuardClient } from "bgutils-js/botguard";
 import { WebPoMinter } from "bgutils-js/webpo";
 import { getHeaders, buildURL, parseLooseJSON } from "bgutils-js/utils";
 import { SabrStream } from "googlevideo/sabr-stream";
+import { resumable } from "./resume.mjs";
 import { buildSabrFormat } from "googlevideo/utils";
 
 const send = (o) => { try { window.__thHost(JSON.stringify(o)); } catch (e) { /* host gone */ } };
@@ -265,6 +266,7 @@ window.__thSabr = {
         if (refused >= 3) { r.bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
       });
       stream.on("error", (e) => send({ t: "log", run, msg: "error " + String(e?.message || e).slice(0, 200) }));
+      resumable(stream, (h, n) => send({ t: "log", run, msg: "segment " + h.segmentNum + " went on after " + n + " of " + h.segmentLengthBytes + " bytes" }));
       const kind = video ? "video" : "audio";
       const heads = [];
       const sb = stream.segmentBuffer, fin = sb.finalizeSegment.bind(sb);
