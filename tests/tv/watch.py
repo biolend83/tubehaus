@@ -347,5 +347,6 @@ async def main():
         await b.close()
     print("failed: " + ", ".join(bad) if bad else "all good")
 
-asyncio.run(main())
-sys.exit(bool(bad))
+if __name__ == "__main__":
+    asyncio.run(main())
+    sys.exit(bool(bad))

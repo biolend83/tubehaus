@@ -972,7 +972,7 @@ body[data-route="shorts"] { overflow: hidden; }
 }
 
 /* ================================================= TV mode (Android TV remote) */
-html.tv { --mastc: 64px; }
+html.tv { --mastc: 0px; --mg: calc(112 * var(--u)); }
 html.tv body { font-size: 17px; }
 html.tv :focus { outline: none; }
 html.tv a:focus, html.tv button:focus, html.tv input:focus, html.tv select:focus, html.tv [data-tvfocus]:focus {
@@ -980,18 +980,11 @@ html.tv a:focus, html.tv button:focus, html.tv input:focus, html.tv select:focus
 html.tv .card .th:focus { outline: 4px solid #fff; outline-offset: 4px; border-radius: 6px; transform: scale(1.05); z-index: 2;
   box-shadow: 0 10px 34px rgba(0,0,0,.55); transition: transform .12s; }
 html.tv .card .th { transition: transform .12s; }
-html.tv .vgrid { grid-template-columns: repeat(4, 1fr); column-gap: 30px; row-gap: 48px; }
 html.tv .card .t { font-size: 18px; line-height: 25px; max-height: 50px; }
 html.tv .card .by, html.tv .card .s { font-size: 14px; line-height: 20px; }
 html.tv .card.row > .th { width: 420px; }
 html.tv .card.row .t { font-size: 22px; line-height: 30px; max-height: 60px; }
 html.tv .dots, html.tv .sbprev, html.tv #voice { display: none !important; }
-html.tv #mguide { width: 88px; }
-html.tv body { padding-left: 88px; }
-html.tv body[data-route="watch"] { padding-left: 0; }
-html.tv #mguide a { height: 96px; font-size: 13px; }
-html.tv #mguide a .ic { width: 30px; height: 30px; }
-html.tv .chips .chip { height: 42px; font-size: 17px; padding: 0 20px; }
 html.tv .ctabs a { height: 56px; font-size: 17px; }
 html.tv .watch.theater .w-full { height: calc(100vh - var(--mast)); min-height: 0; }
 html.tv .ytp:focus { outline: none; }
@@ -1007,10 +1000,9 @@ html.tv #popup .mi { height: 48px; font-size: 17px; }
 html.tv #popup .mi:focus { background: var(--hover); outline: none; }
 html.tv .watched-badge { font-size: 14px; padding: 4px 9px 4px 7px; border-radius: 8px; }
 html.tv .watched-badge .ic { width: 16px; height: 16px; }
-html.tv #q { font-size: 20px; }
 
-/* TV, full page: hide header and menu, show remote focus in the control bar, hide buttons useless on a TV */
-html.tv body.tvfull #mast, html.tv body.tvfull #mguide { visibility: hidden; }
+/* TV, full page: hide the menu, show remote focus in the control bar, hide buttons useless on a TV */
+html.tv body.tvfull #mguide { visibility: hidden; }
 html.tv .ytp-bar button:focus { outline: 3px solid #fff; outline-offset: -3px; border-radius: 50%; background: rgba(255,255,255,.18); }
 html.tv .ytp-bar .ytp-chap:focus, html.tv .ytp-bar .ytp-livebadge:focus { border-radius: 18px; }
 html.tv .b-mini, html.tv .b-theater, html.tv .b-pip { display: none !important; }
@@ -2088,8 +2080,6 @@ html[dir="rtl"].tv .ytp.ctl .ytp-tvhint { right: auto; left: 24px; }
 /* the side rail and the drawer come from the right */
 [dir="rtl"] body { padding-left: 0; padding-right: var(--mg); }
 [dir="rtl"] body[data-route="watch"] { padding-right: 0; }
-html[dir="rtl"].tv body { padding-left: 0; padding-right: 88px; }
-html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 [dir="rtl"] #mguide { left: auto; right: 0; }
 [dir="rtl"] #guide { left: auto; right: 0; transform: translateX(100%); border-radius: 24px 0 0 24px; }
 /* cards: the duration, the menu dots and the badges in the mirrored corners */
@@ -2348,3 +2338,65 @@ html.tv .ytp.shorts .tvb-h, html.tv .ytp.shorts .tvb-tm { display: none; }
 [dir="rtl"] #tvd .card .dur { right: auto; left: calc(8 * var(--u)); }
 [dir="rtl"] #tvd .tvd-p .pic { margin-right: 0; margin-left: calc(20 * var(--u)); }
 .tvd-p .txt { unicode-bidi: plaintext; }
+
+/* ================================================= the pages on a TV (y/tvhome.js): no header, a menu that opens, three videos in a row */
+html.tv #mast { display: none; }
+html.tv #page { max-width: none; padding: calc(40 * var(--u)) calc(64 * var(--u)) calc(80 * var(--u)) calc(32 * var(--u)); }
+html.tv body[data-route="watch"] #page, html.tv body[data-route="shorts"] #page { padding: 0; }
+html.tv #mguide { width: var(--mg); z-index: 320; padding: calc(36 * var(--u)) calc(16 * var(--u)); display: flex; flex-direction: column; overflow: hidden; }
+html.tv body[data-route="watch"] #mguide { display: none; }
+html.tv body.has-mbar #mguide { bottom: 76px; }
+html.tv #mguide a, html.tv #mguide button { position: relative; flex: none; width: 100%; height: calc(76 * var(--u)); margin: 0 0 calc(8 * var(--u)); padding: 0 calc(22 * var(--u)); display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 0; border: 0; border-radius: calc(20 * var(--u)); background: none; color: var(--fg2); font: inherit; font-size: calc(27 * var(--u)); font-weight: 500; white-space: nowrap; cursor: pointer; transition: none; }
+html.tv #mguide button[hidden] { display: none; }
+html.tv #mguide .end { margin-top: auto; }
+html.tv #mguide .ic { flex: none; width: calc(36 * var(--u)); height: calc(36 * var(--u)); padding: 0; background: none !important; animation: none; }
+/* closed the names are not drawn but still there, for a screen reader too */
+html.tv #mguide span { margin-left: calc(26 * var(--u)); opacity: 0; overflow: hidden; text-overflow: ellipsis; }
+html.tv #mguide a.act { color: var(--acc); font-weight: 600; }
+html.tv #mguide a.act .ic { color: inherit; }
+html.tv #mguide a:hover, html.tv #mguide button:hover { background: var(--chip); color: var(--fg); }
+html.tv #mguide a:focus, html.tv #mguide button:focus { outline: none; border-radius: calc(20 * var(--u)); background: #fff; color: #0f0f0f; }
+html.tv[data-theme="light"] #mguide a:focus, html.tv[data-theme="light"] #mguide button:focus { background: #0f0f0f; color: #fff; }
+html.tv body.railopen #mguide, html.tv #mguide:hover { width: calc(430 * var(--u)); background: var(--box); box-shadow: 0 0 0 100vw rgba(0,0,0,.6); }
+html.tv body.railopen #mguide span, html.tv #mguide:hover span { opacity: 1; }
+html.tv .tv-bell i { position: absolute; left: calc(44 * var(--u)); top: calc(10 * var(--u)); min-width: calc(26 * var(--u)); padding: 0 calc(6 * var(--u)); border-radius: calc(14 * var(--u)); background: #2dd4bf; color: #0f0f0f; font-style: normal; font-size: calc(17 * var(--u)); line-height: calc(26 * var(--u)); font-weight: 700; text-align: center; }
+html.tv .tv-bell i:empty { display: none; }
+html.tv #mguide .tv-incog:not(:focus) { color: var(--acc); }
+html.tv.calm #mguide a[data-r="trending"] { display: none; }
+html.tv #toast { left: auto; right: calc(64 * var(--u)); }
+/* the lists */
+html.tv .vgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: calc(36 * var(--u)); row-gap: calc(44 * var(--u)); }
+html.tv .card.grid .th { border-radius: calc(18 * var(--u)); }
+html.tv .card.grid .meta { margin-top: calc(16 * var(--u)); }
+html.tv .card.grid .t { font-size: calc(28 * var(--u)); line-height: calc(36 * var(--u)); max-height: calc(72 * var(--u)); }
+html.tv .card.grid .by, html.tv .card.grid .s { font-size: calc(22 * var(--u)); line-height: calc(31 * var(--u)); }
+html.tv .card.grid .dur { font-size: calc(21 * var(--u)); line-height: calc(26 * var(--u)); }
+html.tv #page .card.grid .th:focus, html.tv #page .card.short .th:focus { outline: calc(5 * var(--u)) solid var(--acc); outline-offset: calc(5 * var(--u)); border-radius: calc(18 * var(--u)); transform: scale(1.02); box-shadow: none; }
+/* a row of videos, and of Shorts: room for the ring */
+html.tv .hrow { grid-auto-columns: calc(400 * var(--u)); gap: calc(30 * var(--u)); margin: calc(-18 * var(--u)); padding: calc(18 * var(--u)); scroll-padding: calc(18 * var(--u)); }
+html.tv .shorts-row { grid-auto-columns: calc(270 * var(--u)); gap: calc(30 * var(--u)); margin: calc(-18 * var(--u)); padding: calc(18 * var(--u)); scroll-padding: calc(18 * var(--u)); }
+html.tv .chips { position: static; margin: 0 0 calc(26 * var(--u)); padding: calc(8 * var(--u)); background: none; }
+html.tv .chips .chip { height: calc(56 * var(--u)); padding: 0 calc(28 * var(--u)); border-radius: calc(28 * var(--u)); font-size: calc(24 * var(--u)); }
+html.tv .chips .chip:focus { outline: calc(4 * var(--u)) solid var(--acc); outline-offset: calc(3 * var(--u)); border-radius: calc(28 * var(--u)); }
+/* search: the header's box alone, large, at the top */
+html.tv body.tvsearch #mast { display: block; bottom: 0; height: auto; z-index: 900; background: var(--bg); padding: calc(90 * var(--u)) calc(360 * var(--u)) 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.tv body.tvsearch .m-start, html.tv body.tvsearch .m-end, html.tv body.tvsearch #mback { display: none; }
+html.tv body.tvsearch .m-center { max-width: none; width: 100%; margin: 0; }
+html.tv body.tvsearch #sform { height: calc(88 * var(--u)); max-width: none; border-radius: calc(44 * var(--u)); }
+html.tv body.tvsearch .sbox, html.tv body.tvsearch .sbtn { height: 100%; }
+html.tv body.tvsearch .sbox { border-radius: calc(44 * var(--u)) 0 0 calc(44 * var(--u)); padding-left: calc(26 * var(--u)); }
+html.tv body.tvsearch .sbtn { width: calc(100 * var(--u)); border-radius: 0 calc(44 * var(--u)) calc(44 * var(--u)) 0; }
+html.tv body.tvsearch #mast .ic { width: calc(32 * var(--u)); height: calc(32 * var(--u)); }
+html.tv body.tvsearch #q { height: 100%; font-size: calc(34 * var(--u)); outline: none; }
+html.tv body.tvsearch #sugg { top: calc(100% + 16px); left: 0; right: 0; box-shadow: none; background: none; }
+html.tv body.tvsearch .sg { height: calc(72 * var(--u)); padding: 0 calc(26 * var(--u)); border-radius: calc(16 * var(--u)); font-size: calc(28 * var(--u)); }
+html.tv body.tvsearch .sg.on { background: #fff; color: #0f0f0f; }
+html.tv[data-theme="light"] body.tvsearch .sg.on { background: #0f0f0f; color: #fff; }
+/* right to left (Arabic) */
+html[dir="rtl"].tv #page { padding-left: calc(64 * var(--u)); padding-right: calc(32 * var(--u)); }
+html[dir="rtl"].tv body[data-route="watch"] #page, html[dir="rtl"].tv body[data-route="shorts"] #page { padding: 0; }
+html[dir="rtl"].tv body.tvsearch .sbox { border-radius: 0 calc(44 * var(--u)) calc(44 * var(--u)) 0; padding-left: 0; padding-right: calc(26 * var(--u)); }
+html[dir="rtl"].tv body.tvsearch .sbtn { border-radius: calc(44 * var(--u)) 0 0 calc(44 * var(--u)); }
+html[dir="rtl"].tv #mguide span { margin-left: 0; margin-right: calc(26 * var(--u)); }
+html[dir="rtl"].tv .tv-bell i { left: auto; right: calc(44 * var(--u)); }
+html[dir="rtl"].tv #toast { right: auto; left: calc(64 * var(--u)); }

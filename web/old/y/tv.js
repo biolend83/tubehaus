@@ -2,6 +2,7 @@ var _a, _b;
 import { $t } from "./i18n.js";
 import { $, $$, settings, toast, icon } from "./util.js";
 import { player, state, prefetch, closePopup, known, videoMenu } from "./core.js";
+import { initTvHome, toMenu, fromMenu, searchOpen, closeSearch } from "./tvhome.js";
 import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext } from "./tvwatch.js";
 const UA = navigator.userAgent;
 function isTV() {
@@ -44,13 +45,14 @@ function candidates() {
   const root = scope();
   return $$(FOCUSABLE, root).filter((el) => {
     if (!visible(el)) return false;
-    if (root === document && el.closest("#guide, #modal, #popup")) return false;
+    if (root === document && el.closest("#guide, #modal, #popup, #mast")) return false;
     const card = el.closest(".card");
     if (card && !card.classList.contains("chan") && !el.matches(".th")) return false;
     if (el.closest(".ytp") && root === document) return false;
     return true;
   });
 }
+const STRIPS = ".chips, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 function move(dir, from) {
   const list = candidates();
@@ -65,11 +67,18 @@ function move(dir, from) {
     focusEl(first);
     return true;
   }
-  const a = rectOf(cur), ac = mid(a);
+  const menu = $("#mguide"), inside = menu.contains(cur), sideways = dir === "left" || dir === "right";
+  const out = document.documentElement.dir === "rtl" ? "right" : "left";
+  if (inside && sideways) {
+    if (dir === out || fromMenu()) return true;
+  }
+  const a = rectOf(cur), ac = mid(a), inRow = sideways && !!cur.closest(`.vgrid, ${STRIPS}`);
   let best = null, bestScore = Infinity;
   for (const el of list) {
-    if (el === cur) continue;
+    if (el === cur || menu.contains(el) !== (inside && !sideways)) continue;
     const b = rectOf(el), bc = mid(b);
+    if (inside && sideways && (b.top < 0 || b.bottom > innerHeight)) continue;
+    if (inRow && (b.bottom <= a.top || b.top >= a.bottom)) continue;
     let along, across;
     if (dir === "right") {
       if (b.left < a.right - 8) continue;
@@ -94,20 +103,29 @@ function move(dir, from) {
       best = el;
     }
   }
+  if (!best && dir === out && !inside && scope() === document && state.route !== "watch") {
+    toMenu();
+    return true;
+  }
   if (!best) return false;
   focusEl(best);
   return true;
 }
 function focusEl(el) {
-  var _a2;
+  var _a2, _b2;
   el.focus({ preventScroll: true });
-  const r = rectOf(el);
-  if (r.top < 80 || r.bottom > innerHeight - 40) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-  const id = (_a2 = el.closest("[data-vid]")) == null ? void 0 : _a2.dataset.vid;
+  if (el.closest("#mguide")) return;
+  const r = rectOf(el), row = (_a2 = el.closest(STRIPS)) == null ? void 0 : _a2.getBoundingClientRect();
+  if (r.top < 80 || r.bottom > innerHeight - 40 || row && (r.left < row.left + 8 || r.right > row.right - 8)) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  const id = (_b2 = el.closest("[data-vid]")) == null ? void 0 : _b2.dataset.vid;
   if (id) prefetch(id);
 }
 function back() {
   var _a2, _b2, _c;
+  if (searchOpen()) {
+    closeSearch();
+    return "ok";
+  }
   if ((_a2 = $("#modal")) == null ? void 0 : _a2.classList.contains("show")) {
     const m = $("#modal");
     if (m.dismiss) m.dismiss();
@@ -274,6 +292,11 @@ function playerKey(e) {
 function initTV() {
   const on = isTV();
   document.documentElement.classList.toggle("tv", on);
+  try {
+    if (on) localStorage.setItem("yt.isTV", "1");
+    else localStorage.removeItem("yt.isTV");
+  } catch (e) {
+  }
   if (!on) return;
   if (/web0s|webos/i.test(navigator.userAgent)) addEventListener("wheel", (e) => {
     if (e.defaultPrevented || e.ctrlKey) return;
@@ -287,6 +310,7 @@ function initTV() {
   player.root.setAttribute("tabindex", "0");
   player.root.insertAdjacentHTML("beforeend", `<div class="ytp-tvhint">${$t("↑ 설정 · ↓ 버튼 · ←/→ 10초 · 확인 재생/정지")}</div>`);
   initTvWatch();
+  initTvHome();
   new MutationObserver(tvifyMenu).observe(player.root.querySelector(".ytp-menu"), { childList: true, attributes: true, attributeFilter: ["class"] });
   if (!settings.tvThemed) {
     settings.tvThemed = true;
@@ -353,6 +377,7 @@ function initTV() {
     }
     const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
     if (field && (typing || field.matches("select, input[type=range]"))) {
+      if (searchOpen()) return;
       if (k === "ArrowDown" || k === "ArrowUp") {
         e.preventDefault();
         e.stopImmediatePropagation();

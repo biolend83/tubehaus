@@ -133,7 +133,7 @@ async function topicShelves(box, key, alive, chip = "") {
     return { title: s.title, list: items.map((x) => x.type === "playlist" ? { pl: x } : byId.get(x.videoId)).filter(Boolean) };
   }).filter((s) => s.list.length);
   if (!shelves.length) return false;
-  const SHOW = 8;
+  const SHOW = document.documentElement.classList.contains("tv") ? 6 : 8;
   if (hidden) {
     const ids = new Set(shelves.flatMap((s) => s.list.map((x) => x.id)).filter(Boolean));
     if (ids.size < SHOW && hidden >= ids.size) {

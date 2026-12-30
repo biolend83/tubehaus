@@ -130,7 +130,7 @@ export async function topicShelves(box, key, alive, chip = "") {
     return { title: s.title, list: items.map((x) => (x.type === "playlist" ? { pl: x } : byId.get(x.videoId))).filter(Boolean) };
   }).filter((s) => s.list.length);
   if (!shelves.length) return false;
-  const SHOW = 8;   // two rows of a wide window; the rest behind "N more"
+  const SHOW = document.documentElement.classList.contains("tv") ? 6 : 8;   // two rows of a wide window (a TV has three videos in one); the rest behind "N more"
   // Topic shelves have no continuation. Top up with the same fallback as an empty topic.
   if (hidden) {
     const ids = new Set(shelves.flatMap((s) => s.list.map((x) => x.id)).filter(Boolean));

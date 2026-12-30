@@ -1,0 +1,108 @@
+import { $t } from "./i18n.js";
+import { $, icon } from "./util.js";
+import { closePopup } from "./core.js";
+const menu = () => $("#mguide");
+const open = (on) => document.body.classList.toggle("railopen", on);
+const popupShown = () => {
+  var _a;
+  return !!((_a = $("#popup")) == null ? void 0 : _a.classList.contains("show"));
+};
+let from = null;
+function toMenu() {
+  from = document.activeElement;
+  ($("a.act", menu()) || $("a", menu())).focus({ preventScroll: true });
+}
+function fromMenu() {
+  const r = (from == null ? void 0 : from.isConnected) && from.getBoundingClientRect();
+  if (!r || !r.width || r.bottom <= 0 || r.top >= innerHeight) return false;
+  from.focus({ preventScroll: true });
+  return true;
+}
+const searchOpen = () => document.body.classList.contains("tvsearch");
+function openSearch() {
+  document.body.classList.add("tvsearch");
+  const q = $("#q");
+  q.focus();
+  q.setSelectionRange(q.value.length, q.value.length);
+}
+function closeSearch() {
+  document.body.classList.remove("tvsearch");
+  $("#q").value = new URLSearchParams(location.search).get("search_query") || "";
+  $(".tv-search", menu()).focus({ preventScroll: true });
+}
+function item(tag, cls, ic, label) {
+  const b = document.createElement(tag);
+  b.className = cls;
+  b.innerHTML = `${icon(ic, ic === "gear" || ic === "trending" ? "duo" : "")}<span>${label}</span>`;
+  return b;
+}
+function link(route, href, ic, label) {
+  const a = item("a", "", ic, label);
+  a.href = href;
+  a.dataset.nav = "";
+  a.dataset.r = route;
+  return a;
+}
+async function headerPopup(button, id) {
+  var _a;
+  await $(id).onclick({ currentTarget: button });
+  if (!popupShown()) return;
+  if (!menu().contains(document.activeElement) && !$("#popup").contains(document.activeElement)) return closePopup();
+  const p = $("#popup"), m = menu().getBoundingClientRect(), b = button.getBoundingClientRect();
+  p.style.left = (document.documentElement.dir === "rtl" ? m.left - p.offsetWidth - 12 : m.right + 12) + "px";
+  p.style.top = Math.max(12, b.bottom - p.offsetHeight) + "px";
+  (_a = $(".mi[data-a]", p) || $("a.nt", p) || $("a", p)) == null ? void 0 : _a.focus({ preventScroll: true });
+}
+function initTvHome() {
+  const m = menu();
+  const search = item("button", "tv-search", "search", $t("검색"));
+  search.onclick = openSearch;
+  m.prepend(search);
+  $('a[data-r="you"]', m).before(link("trending", "/feed/trending", "trending", $t("인기 급상승")));
+  const bell = item("button", "end tv-bell", "bell", $t("알림")), count = document.createElement("i");
+  bell.append(count);
+  bell.onclick = () => headerPopup(bell, "#bell");
+  const incog = item("button", "tv-incog", "incognito", $t("시크릿 모드 끄기"));
+  incog.onclick = () => {
+    $("#incog").onclick();
+    bell.focus({ preventScroll: true });
+  };
+  const acct = item("button", "tv-acct", "account", $t("계정"));
+  acct.onclick = () => headerPopup(acct, "#acct");
+  m.append(bell, incog, link("settings", "/settings", "gear", $t("설정")), acct);
+  const num = $("#bell .badge"), on = $("#incog");
+  const same = () => {
+    count.textContent = num.hidden ? "" : num.textContent;
+    incog.hidden = on.hidden;
+  };
+  const watch = new MutationObserver(same);
+  watch.observe(num, { attributes: true, childList: true, characterData: true, subtree: true });
+  watch.observe(on, { attributes: true, attributeFilter: ["hidden"] });
+  same();
+  addEventListener("focusin", (e) => {
+    if (!$("#popup").contains(e.target)) open(m.contains(e.target));
+  });
+  m.addEventListener("focusout", (e) => {
+    if (!e.relatedTarget && !popupShown()) open(false);
+  });
+  m.addEventListener("click", (e) => {
+    const a = e.target.closest("a");
+    if (!a) return;
+    if (a.pathname + a.search === location.pathname + location.search && fromMenu()) return;
+    document.activeElement.blur();
+  });
+  $("#sform").addEventListener("focusout", () => setTimeout(() => {
+    if (!$("#sform").contains(document.activeElement)) document.body.classList.remove("tvsearch");
+  }, 0));
+  addEventListener("routed", () => {
+    from = null;
+    open(m.contains(document.activeElement));
+  });
+}
+export {
+  closeSearch,
+  fromMenu,
+  initTvHome,
+  searchOpen,
+  toMenu
+};

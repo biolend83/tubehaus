@@ -1,9 +1,11 @@
 // TV mode: use it with nothing but an Android TV remote (arrows, OK, back)
 // Arrows = move to the nearest item (spatial navigation), OK = click, Back = previous screen.
+// The menu at the side and the search are in tvhome.js.
 // On the watch page the player fills the screen and has keys of its own (tvwatch.js); its first bar is still the one in Shorts.
 import { $t } from "./i18n.js";
 import { $, $$, settings, toast, icon } from "./util.js";
 import { player, state, prefetch, closePopup, known, videoMenu } from "./core.js";
+import { initTvHome, toMenu, fromMenu, searchOpen, closeSearch } from "./tvhome.js";
 import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext } from "./tvwatch.js";
 
 const UA = navigator.userAgent;
@@ -50,7 +52,7 @@ function candidates() {
   const root = scope();
   return $$(FOCUSABLE, root).filter((el) => {
     if (!visible(el)) return false;
-    if (root === document && el.closest("#guide, #modal, #popup")) return false;
+    if (root === document && el.closest("#guide, #modal, #popup, #mast")) return false;   // the header is not shown
     // one stop per card, on the thumbnail (stopping on title and channel links too means far too many presses)
     const card = el.closest(".card");
     if (card && !card.classList.contains("chan") && !el.matches(".th")) return false;
@@ -59,6 +61,7 @@ function candidates() {
     return true;
   });
 }
+const STRIPS = ".chips, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";    // rows that may go on beyond the screen
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 function move(dir, from) {
   const list = candidates();
@@ -67,16 +70,26 @@ function move(dir, from) {
   let cur = from || document.activeElement;
   if (!cur || cur === document.body || !list.includes(cur)) {
     const inView = (el) => { const r = rectOf(el); return r.top >= 0 && r.bottom <= innerHeight; };
-    // nothing focused yet: start in the page itself (settings, lists), not on the header's search box
+    // nothing focused yet: start in the page itself (settings, lists), not in the menu
     const first = list.find((el) => el.closest("#page") && inView(el)) || list.find(inView) || list[0];
     focusEl(first);
     return true;
   }
-  const a = rectOf(cur), ac = mid(a);
+  // the menu at the side is a place of its own: up and down stay in it, and only the way back leads into the page.
+  // Right to left (Arabic) it is on the right
+  const menu = $("#mguide"), inside = menu.contains(cur), sideways = dir === "left" || dir === "right";
+  const out = document.documentElement.dir === "rtl" ? "right" : "left";
+  if (inside && sideways) {
+    if (dir === out || fromMenu()) return true;
+  }
+  const a = rectOf(cur), ac = mid(a), inRow = sideways && !!cur.closest(`.vgrid, ${STRIPS}`);
   let best = null, bestScore = Infinity;
   for (const el of list) {
-    if (el === cur) continue;
+    if (el === cur || menu.contains(el) !== (inside && !sideways)) continue;
     const b = rectOf(el), bc = mid(b);
+    // out of the menu: to something that is on the screen; from a list of rows left and right stay in the row
+    if (inside && sideways && (b.top < 0 || b.bottom > innerHeight)) continue;
+    if (inRow && (b.bottom <= a.top || b.top >= a.bottom)) continue;
     let along, across;
     if (dir === "right") { if (b.left < a.right - 8) continue; along = b.left - a.right; across = Math.abs(bc.y - ac.y); }
     else if (dir === "left") { if (b.right > a.left + 8) continue; along = a.left - b.right; across = Math.abs(bc.y - ac.y); }
@@ -86,21 +99,24 @@ function move(dir, from) {
     const score = Math.max(0, along) + across * (dir === "left" || dir === "right" ? 3 : 1.2);
     if (score < bestScore) { bestScore = score; best = el; }
   }
+  if (!best && dir === out && !inside && scope() === document && state.route !== "watch") { toMenu(); return true; }
   if (!best) return false;
   focusEl(best);
   return true;
 }
 function focusEl(el) {
   el.focus({ preventScroll: true });
-  const r = rectOf(el);
-  // scroll it to about the middle (so the header does not cover it)
-  if (r.top < 80 || r.bottom > innerHeight - 40) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  if (el.closest("#mguide")) return;
+  const r = rectOf(el), row = el.closest(STRIPS)?.getBoundingClientRect();
+  // scroll it to about the middle, and a row that goes on beyond the screen along with it
+  if (r.top < 80 || r.bottom > innerHeight - 40 || (row && (r.left < row.left + 8 || r.right > row.right - 8))) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
   const id = el.closest("[data-vid]")?.dataset.vid;
   if (id) prefetch(id);
 }
 
 // close the top layer first; with nothing left to close go back. On the first screen return "exit" (the TV app quits)
 function back() {
+  if (searchOpen()) { closeSearch(); return "ok"; }
   if ($("#modal")?.classList.contains("show")) { const m = $("#modal"); if (m.dismiss) m.dismiss(); else { m.className = ""; m.innerHTML = ""; } return "ok"; }
   if ($("#popup")?.classList.contains("show")) { closePopup(true); return "ok"; }
   if (detailsOpen() && !player.menuOpen) { if (!stopNext()) closeDetails(); return "ok"; }
@@ -196,6 +212,8 @@ function playerKey(e) {
 export function initTV() {
   const on = isTV();
   document.documentElement.classList.toggle("tv", on);
+  // index.html reads it: from the next start on the header is not even there for a moment
+  try { if (on) localStorage.setItem("yt.isTV", "1"); else localStorage.removeItem("yt.isTV"); } catch { }
   if (!on) return;
   // LG's Magic Remote: webOS hands its wheel to the page but doesn't scroll by itself (#578); every other TV does
   if (/web0s|webos/i.test(navigator.userAgent)) addEventListener("wheel", (e) => {
@@ -210,6 +228,7 @@ export function initTV() {
   player.root.setAttribute("tabindex", "0");
   player.root.insertAdjacentHTML("beforeend", `<div class="ytp-tvhint">${$t("↑ 설정 · ↓ 버튼 · ←/→ 10초 · 확인 재생/정지")}</div>`);
   initTvWatch();
+  initTvHome();
   // make the items of the player's settings menu reachable by remote whenever it opens or changes
   new MutationObserver(tvifyMenu).observe(player.root.querySelector(".ytp-menu"), { childList: true, attributes: true, attributeFilter: ["class"] });
   // TVs default to the dark theme (once; after that the setting wins)
@@ -258,6 +277,7 @@ export function initTV() {
     const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
     if (field && (typing || field.matches("select, input[type=range]"))) {
       // text box, drop-down, slider: left/right stay with the field (caret, value); up/down walk on from this very field
+      if (searchOpen()) return;                            // up and down go through the suggestions (main.js)
       if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); move(arrows[k], field); }
       return;
     }

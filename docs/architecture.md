@@ -41,6 +41,7 @@ browser ──► Caddy ─┬─ /y/*, page navigations ──► web/         
 | `y/locallib.js` | The library kept in the browser (used on public instances, where the server stores nothing) |
 | `y/cast.js` | "Send to TV" |
 | `y/tv.js` | TV mode: spatial navigation with a remote |
+| `y/tvhome.js` | TV mode: the menu at the side with search, notifications, settings and the account in it |
 | `y/tvwatch.js` | TV mode: the player's bar for a remote, and the details beside the video |
 | `y/app.css` | All styles |
 | `y/lib/` | Shaka Player, vendored. Don't edit |

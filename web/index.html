@@ -41,6 +41,7 @@
 <link rel="modulepreload" href="/y/video-aspect.js">
 <link rel="modulepreload" href="/y/tv.js">
 <link rel="modulepreload" href="/y/tvwatch.js">
+<link rel="modulepreload" href="/y/tvhome.js">
 <link rel="modulepreload" href="/y/dearrow.js">
 <link rel="modulepreload" href="/y/cast.js">
 <link rel="modulepreload" href="/y/lang/en.js">
@@ -61,6 +62,8 @@
     if (s.hideMusic) document.documentElement.classList.add("no-music");
     if (s.hideShorts) document.documentElement.classList.add("no-shorts");
     if (s.hideLogo) document.documentElement.classList.add("no-logo");
+    // a TV (y/tv.js noted it): its page has no header, from the first picture on
+    if (s.tv !== "off" && localStorage.getItem("yt.isTV")) document.documentElement.classList.add("tv");
     // Arabic reads right to left: set before the first paint, as y/i18n.js does
     if (s.lang === "ar") document.documentElement.dir = "rtl"; } catch (e) { }
 </script>
