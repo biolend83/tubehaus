@@ -28,7 +28,7 @@ from .video import _sabr, age_gated, eng_player, eng_sabr, gv_remember, sabr_get
 # id is checked every six hours and a new one is read once (a second or two) and kept in STATE/ejs.
 EJS_DIR = os.path.join(SERVER_DIR, "ejs")
 TV_UA = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
-ENG_TV = ({"clientName": "TVHTML5", "clientVersion": "5.20260707", "deviceMake": "Samsung", "deviceModel": "SmartTV",
+ENG_TV = ({"clientName": "TVHTML5", "clientVersion": "5.20260707", "deviceMake": "Samsung", "deviceModel": "UKS9800",
            "osName": "Tizen", "osVersion": "2.4.0"}, 7, TV_UA)
 _ejs = {"player": None, "sts": 0, "at": 0, "pre": None}
 _ejs_lk = threading.Lock()
