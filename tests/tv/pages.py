@@ -205,6 +205,16 @@ async def end(r):
     ok("the next of the list is in focus", await cls(r) == "on", await cls(r))
     await r.key("ArrowLeft", "Enter"); await r.wait(900); ok("Watch again", not await showing() and await r.time() < 5, await r.time())
     await over("/watch?v=vid00000003&list=HP1&index=4"); await r.key("Enter"); await r.wait(2500); ok("on with the list", "vid00000004" in r.page.url, r.page.url)
+    # the next one is on a page of the list that comes later, and one from the queue without a list
+    await go(r, "/watch?v=vid00000003&list=HP1&index=4", 3500)
+    await r.page.evaluate("""async () => { const { watchState: W } = await import('/y/watch.js'), { player } = await import('/y/core.js'), pl = W.pl, all = pl.videos;
+        pl.videos = all.slice(0, W.plIndex + 1); pl.next = 'x'; player.next = null;
+        pl.more = async () => { await new Promise((f) => setTimeout(f, 3000)); pl.videos = all; pl.next = null; dispatchEvent(new CustomEvent('plmore', { detail: pl })); return true; }; }""")
+    await r.player("(player.play(), player.video.currentTime = player.video.duration - 1)"); await r.wait(2200); ok("the next one is not known yet", await showing() and await r.count(".ytp-end .on") == 0)
+    await r.wait(3000); ok("then it is offered, and in focus", await cls(r) == "on", await cls(r)); await r.key("Enter"); await r.wait(2500); ok("and played", "vid00000004" in r.page.url, r.page.url)
+    await r.page.evaluate("sessionStorage.setItem('yt.queue', JSON.stringify([{ id: 'vid00000009', title: 'Queued' }]))"); await over("/watch?v=vid00000003")
+    ok("Autoplay off: the next of the queue is offered", await cls(r) == "on", await cls(r)); await r.page.evaluate("async () => (await import('/y/core.js')).queue.set([])"); await r.wait(300)
+    ok("taken out of the queue: not any more", await showing() and await r.count(".ytp-end .on") == 0 and (await at(r))["vid"], await cls(r))
     # opened on a video: one chosen at its end takes its place, and there is only Home to go back to.
     await setting(r, "autoplay", True); u = urllib.parse.urlparse(r.page.url); f = await watch.open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/watch?v=vid00000003")
     await f.player("(player.play(), player.video.currentTime = player.video.duration - 1)"); await f.wait(2800); await f.key("ArrowDown"); v = (await at(f))["vid"]

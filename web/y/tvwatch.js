@@ -508,10 +508,12 @@ function recs(n, but) {
   const html = [...L.filter((v) => !seen(v)), ...L.filter(seen)].slice(0, n).map((v) => card(v, "grid")).join("");
   return html && `<div class="tve"><h3>${$t("관련 콘텐츠")}</h3><div class="tve-g">${html}</div></div>`;
 }
+/** the next one of the list or the queue; not a suggestion, those are shown as pictures */
+const upNext = () => (W.pl || queue.get().some((x) => x.id === player.next?.id)) && player.next;
 /** nothing plays on by itself: this one again, the next of the list, and what else there is */
 function showRecs() {
   if (D || !player.ended || state.route !== "watch" || W.id !== player.info?.videoId) return false;
-  const html = recs(8), next = W.pl && player.next;
+  const html = recs(8), next = upNext();
   if (!html && !next) return false;
   const e = root().querySelector(".ytp-end");
   clearInterval(player.endT);
@@ -524,6 +526,15 @@ function showRecs() {
   (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
+// its next one became known, or left the queue, while this is on the screen (not during a countdown)
+function endChanged() {
+  const e = root().querySelector(".ytp-end.show");
+  if (!e || !e.querySelector(".again") || !e.querySelector(".nx-b .on") === !upNext()) return;
+  const at = document.activeElement.closest?.(".tve a[href]")?.getAttribute("href"), moved = at && at !== e.querySelector(".card .th")?.getAttribute("href");
+  if (showRecs() && moved) $$(".card .th", e).find((x) => x.getAttribute("href") === at)?.focus({ preventScroll: true });
+}
+addEventListener("watchlist", endChanged);
+addEventListener("queuechange", endChanged);
 /** Back at the end leaves the video at once, for the page it was opened from; true when there was an end to leave */
 export function endBack() {
   if (!root().querySelector(".ytp-end.show") || D) return false;

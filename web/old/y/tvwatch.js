@@ -592,10 +592,14 @@ function recs(n, but) {
   const html = [...L.filter((v) => !seen(v)), ...L.filter(seen)].slice(0, n).map((v) => card(v, "grid")).join("");
   return html && `<div class="tve"><h3>${$t("관련 콘텐츠")}</h3><div class="tve-g">${html}</div></div>`;
 }
+const upNext = () => (W.pl || queue.get().some((x) => {
+  var _a;
+  return x.id === ((_a = player.next) == null ? void 0 : _a.id);
+})) && player.next;
 function showRecs() {
   var _a;
   if (D || !player.ended || state.route !== "watch" || W.id !== ((_a = player.info) == null ? void 0 : _a.videoId)) return false;
-  const html = recs(8), next = W.pl && player.next;
+  const html = recs(8), next = upNext();
   if (!html && !next) return false;
   const e = root().querySelector(".ytp-end");
   clearInterval(player.endT);
@@ -616,6 +620,15 @@ function showRecs() {
   (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
+function endChanged() {
+  var _a, _b, _c, _d, _e;
+  const e = root().querySelector(".ytp-end.show");
+  if (!e || !e.querySelector(".again") || !e.querySelector(".nx-b .on") === !upNext()) return;
+  const at = (_c = (_b = (_a = document.activeElement).closest) == null ? void 0 : _b.call(_a, ".tve a[href]")) == null ? void 0 : _c.getAttribute("href"), moved = at && at !== ((_d = e.querySelector(".card .th")) == null ? void 0 : _d.getAttribute("href"));
+  if (showRecs() && moved) (_e = $$(".card .th", e).find((x) => x.getAttribute("href") === at)) == null ? void 0 : _e.focus({ preventScroll: true });
+}
+addEventListener("watchlist", endChanged);
+addEventListener("queuechange", endChanged);
 function endBack() {
   var _a;
   if (!root().querySelector(".ytp-end.show") || D) return false;

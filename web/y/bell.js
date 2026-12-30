@@ -28,6 +28,7 @@ export async function bellDialog() {
       feed = (await lib("feed", { ttl: 120000, quiet: true })).items.filter((v) => !v.short);
       await knowWatched(feed);
     } catch { }
+    if (feed) changed();      // what was learnt here counts at the bell too
     if (!box.isConnected) return;
     const waiting = box.contains(document.activeElement);
     if (!feed) {

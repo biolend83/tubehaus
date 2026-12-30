@@ -35,6 +35,7 @@ async function bellDialog() {
       await knowWatched(feed);
     } catch (e) {
     }
+    if (feed) changed();
     if (!box.isConnected) return;
     const waiting = box.contains(document.activeElement);
     if (!feed) {

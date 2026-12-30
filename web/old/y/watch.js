@@ -192,12 +192,16 @@ player.on.prev = () => {
 };
 const stopsHere = () => !settings.autoplay && document.documentElement.classList.contains("tv");
 player.on.ended = () => {
-  var _a;
+  var _a, _b;
   W.watchedSession.add(W.id);
   saveProgress(true);
   flushRecSig();
-  if (stopsHere()) return;
-  if (W.plWait || ((_a = W.pl) == null ? void 0 : _a.more) && W.pl.next && !nextItem()) {
+  if (stopsHere()) {
+    if (((_a = W.pl) == null ? void 0 : _a.more) && W.pl.next && !nextItem()) W.pl.more().catch(() => {
+    });
+    return;
+  }
+  if (W.plWait || ((_b = W.pl) == null ? void 0 : _b.more) && W.pl.next && !nextItem()) {
     W.plEnded = W.id;
     if (!W.plWait) W.pl.more().catch(() => {
     });
@@ -492,6 +496,7 @@ async function watch(page, m, alive, inMini) {
           const n = nextItem();
           if (stopsHere()) {
             W.plEnded = null;
+            player.next = (n == null ? void 0 : n.v) || null;
             player.on.ended();
           } else if (n) {
             W.plEnded = null;
@@ -859,6 +864,11 @@ addEventListener("queuechange", () => {
   if (((_c = W.pl) == null ? void 0 : _c.id) === "QUEUE" && $(".w-plpanel") && !document.documentElement.classList.contains("tv")) renderPlaylistPanel(document);
 });
 addEventListener("plmore", (e) => {
+  var _a, _b;
+  if (e.detail === W.pl && !W.plWait && !player.next && ((_a = player.info) == null ? void 0 : _a.videoId) === W.id && document.documentElement.classList.contains("tv")) {
+    setNext(((_b = nextItem()) == null ? void 0 : _b.v) || null);
+    dispatchEvent(new Event("watchlist"));
+  }
   if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended || player.yielded) return;
   const n = nextItem();
   if (stopsHere()) {
