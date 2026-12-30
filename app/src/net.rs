@@ -33,6 +33,16 @@ pub fn set(way: Way) { let _ = WAY.set(way); }
 
 pub fn way() -> Way { WAY.get().cloned().unwrap_or_default() }
 
+/// A computer in the same home (or this one): a proxy out there doesn't lead to it.
+pub fn near(host: &str) -> bool {
+    let h = host.trim_start_matches('[').trim_end_matches(']');
+    match h.parse::<IpAddr>() {
+        Ok(IpAddr::V4(a)) => a.is_loopback() || a.is_private() || a.is_link_local(),
+        Ok(IpAddr::V6(a)) => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80,
+        Err(_) => !h.contains('.') || [".local", ".lan", ".home", ".internal", ".home.arpa"].iter().any(|e| h.ends_with(e)),
+    }
+}
+
 /// Every question of this program goes out through one of these.
 pub fn client() -> reqwest::ClientBuilder {
     let way = way();
@@ -46,7 +56,13 @@ pub fn client() -> reqwest::ClientBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::Proxy;
+    use super::{Proxy, near};
+
+    #[test]
+    fn what_is_at_home() {
+        for h in ["192.168.0.5", "10.1.2.3", "127.0.0.1", "[fd00::1]", "[::1]", "nas", "tube.local", "tube.home.arpa"] { assert!(near(h), "{h}"); }
+        for h in ["tube.example.com", "8.8.8.8", "[2606:4700::1]"] { assert!(!near(h), "{h}"); }
+    }
 
     #[test]
     fn a_proxy_as_people_write_it() {

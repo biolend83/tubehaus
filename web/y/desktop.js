@@ -1,4 +1,4 @@
-// What only the desktop app has (app/src/desk.rs): where saves go and how they stand, the icon beside the clock, what it
+// What only the desktop app has (app/src/desk.rs): where saves go and how they stand, a server of one's own, the icon beside the clock, what it
 // says by itself, the way out, its updates. Loaded only in its own window (DESK in util.js).
 import { $, el, esc, icon, api, local, toast, kept } from "./util.js";
 import { dialog, navigate, player } from "./core.js";
@@ -190,6 +190,8 @@ export function settings(page, row) {
     at.innerHTML = [
       d.again ? row($t("다시 시작해야 적용돼요"), `<button class="pill blue" data-a="again">${$t("다시 시작")}</button>`, "", "desk-again") : "",
       row($t("저장 폴더"), `<span class="desk-two">${btn("folder", $t("바꾸기"))}${btn("saves", $t("저장 목록"))}</span>`, `<span dir="ltr">${esc(d.folder)}</span>`),
+      row($t("내 서버"), `<span class="desk-two"><input class="sx-in" data-server dir="ltr" spellcheck="false" autocomplete="off" placeholder="https://tube.example.com" value="${esc(d.server)}">${btn("server", $t("열기"))}</span>`,
+        $t("내 TubeHaus 서버를 이 창에서 열어요. 라이브러리와 재생은 그 서버 것이 되고, 창 위의 컴퓨터 버튼으로 돌아와요")),
       sw("tray", $t("창을 닫아도 계속 켜 두기"), $t("시계 옆 아이콘으로 남아서 소리와 저장, 알림이 이어져요")),
       sw("news", $t("새 영상 알림"), $t("구독한 채널에 새 영상이 올라오면 알려 줘요. 쇼츠는 빼고요")),
       row($t("프록시"), `<input class="sx-in" data-d="proxy" dir="ltr" spellcheck="false" autocomplete="off" placeholder="socks5://127.0.0.1:1080" value="${esc(d.proxy)}">`,
@@ -219,12 +221,14 @@ export function settings(page, row) {
     if (a === "update") return update(d.updated);
     b.disabled = true;
     try {
+      if (a === "server") { await post("desk/server", { address: at.querySelector("[data-server]").value.trim() }); return; }     // (the window goes there)
       if (a === "folder") await post("desk/folder");
       if (a === "again") await post("desk/again");
       if (a === "look") { const r = await post("desk/update", { go: "look" }); if (!r.updated.looked) toast($t("새 버전을 확인하지 못했어요")); }
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message); if (a === "server") { b.disabled = false; return; } }     // (what was typed stays)
     draw();
   });
+  at.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-server]")) at.querySelector('[data-a="server"]').click(); });
   addEventListener("desk", draw);
   draw();
 }
@@ -233,6 +237,12 @@ export function settings(page, row) {
 export function start() {
   window.deskHears = (m) => { for (const [k, v] of Object.entries(m)) HEARS[k]?.(v); };
   say("words\n" + [$t("TubeHaus 열기"), $t("재생 / 일시중지"), $t("다음 동영상"), $t("끝내기")].map(line).join("\n"));
+  // the window was to open the person's server, and it didn't answer (desk.rs)
+  if (location.hash === "#noserver") {
+    history.replaceState(history.state, "", location.pathname + location.search);
+    toast($t("내 서버가 응답하지 않아서 이 컴퓨터로 열었어요"), $t("다시 시도"),
+      async () => { try { await post("desk/server", { address: (await api("/api/p/desk", { quiet: true })).server }); } catch (e) { toast(e.message); } }, 15000);
+  }
   // what the last run didn't finish goes on by itself, and is shown
   pulse();
 }

@@ -1042,4 +1042,10 @@ export default {
  "파일이 그 자리에 없어요": "Die Datei ist nicht mehr da",
  "저장할 것이 너무 많아요. 몇 개가 끝난 다음 다시 해 주세요": "Zu viele Downloads warten. Versuch es noch einmal, wenn einige fertig sind",
  "저장 폴더에 넣지 못했어요": "Konnte nicht in den Ordner für gespeicherte Dateien gelegt werden",
+ "내 서버": "Mein Server",
+ "내 TubeHaus 서버를 이 창에서 열어요. 라이브러리와 재생은 그 서버 것이 되고, 창 위의 컴퓨터 버튼으로 돌아와요": "Öffnet deinen eigenen TubeHaus-Server in diesem Fenster. Bibliothek und Videos kommen dann von dort, und der Computer-Knopf oben bringt dich zurück",
+ "내 서버가 응답하지 않아서 이 컴퓨터로 열었어요": "Dein Server hat nicht geantwortet, darum wurde dieser Computer geöffnet",
+ "크기 바꾸기": "Größe ändern",
+ "그 주소에 TubeHaus 서버가 없어요. 주소를 확인하고, https라면 인증서도 확인해 주세요": "Dort hat kein TubeHaus-Server geantwortet. Prüfe die Adresse und bei https auch das Zertifikat",
+ "웹 주소가 아닌 것 같아요": "Das sieht nicht wie eine Webadresse aus",
 };

@@ -46,7 +46,7 @@ pub struct Own {
     youtube: Arc<YouTube>,
     pipe: Arc<Pipe>,
     deliver: Arc<Deliver>,
-    desk: Arc<Desk>,
+    pub desk: Arc<Desk>,
 }
 
 fn value((status, v): (u16, Value)) -> Answer { answer(StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY), v.to_string()) }

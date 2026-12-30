@@ -1,5 +1,5 @@
 // Watch page, Shorts, mini player
-import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito, DESK } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito, DESK } from "./util.js";
 import { matchesLanguage } from "./recommendation-language.js";
 import { atrack, videoInfo, videoInfoFast, prefetch, player, state, card, videoVisible, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, closePopup, syncWatchedMenuItem, mi } from "./core.js";
 import { loadPlaylist, plFill, plTotal } from "./pages.js";
@@ -295,6 +295,51 @@ export function initMini() {
     e.stopPropagation();   // only this: the click went on to the player, by then the watch page's, and paused it (#688)
     expandMini();
   }, true);
+  sizeMini(m);
+}
+
+/** Its size: pulled at the free corner, two fingers on a screen or a touchpad (which a page hears as Ctrl and the wheel),
+ *  the arrow keys on the corner; twice pressed it is as at first. Kept in this browser. On a phone it is a bar. */
+const MINI = 400;
+function sizeMini(m) {
+  const grip = el(`<button class="mp-size" title="${$t("크기 바꾸기")}" aria-label="${$t("크기 바꾸기")}"></button>`);
+  m.append(grip);
+  const bar = () => getComputedStyle(grip).display === "none";
+  const most = () => Math.max(240, Math.min(innerWidth - 24, (innerHeight - 150) * 16 / 9));
+  let w = +local.get("miniW", 0) || MINI;
+  const show = () => m.style.setProperty("--mini-w", Math.round(Math.min(w, most())) + "px");
+  const size = (to) => { w = Math.max(240, Math.min(most(), to)); show(); };
+  let keepT;
+  const keep = () => { clearTimeout(keepT); keepT = setTimeout(() => local.set("miniW", Math.round(w)), 300); };
+  show();
+  addEventListener("resize", show);
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    const x = e.clientX, from = m.offsetWidth, way = document.documentElement.dir === "rtl" ? 1 : -1;
+    grip.setPointerCapture(e.pointerId);
+    const move = (ev) => size(from + (ev.clientX - x) * way);
+    const up = () => { grip.removeEventListener("pointermove", move); for (const n of ["pointerup", "pointercancel"]) grip.removeEventListener(n, up); keep(); };
+    grip.addEventListener("pointermove", move);
+    for (const n of ["pointerup", "pointercancel"]) grip.addEventListener(n, up);
+  });
+  grip.addEventListener("dblclick", () => { size(MINI); keep(); });
+  grip.addEventListener("keydown", (e) => {
+    const by = { ArrowUp: 40, ArrowDown: -40 }[e.key];
+    if (!by) return;
+    e.preventDefault(); e.stopPropagation();
+    size(m.offsetWidth + by); keep();
+  });
+  m.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey || bar()) return;
+    e.preventDefault();
+    size(m.offsetWidth * Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * .01)); keep();
+  }, { passive: false });
+  const apart = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  let two = null;
+  m.addEventListener("touchstart", (e) => { two = e.touches.length === 2 && !bar() ? { d: Math.max(1, apart(e.touches)), w: m.offsetWidth } : null; }, { passive: true });
+  m.addEventListener("touchmove", (e) => { if (!two || e.touches.length !== 2) return; e.preventDefault(); size(two.w * apart(e.touches) / two.d); }, { passive: false });
+  for (const n of ["touchend", "touchcancel"]) m.addEventListener(n, () => { if (two) { two = null; keep(); } });
 }
 
 // ---------------------------------------------------------------- watch page

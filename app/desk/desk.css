@@ -9,10 +9,11 @@ html.desk[data-theme="dark"], html.desk[data-look="2"][data-theme="dark"] {
 html.desk #mast { -webkit-app-region: drag; app-region: drag; padding-right: 146px; }
 html.desk #mast :is(a, button, input, form, .sbox, #sugg) { -webkit-app-region: no-drag; app-region: no-drag; }
 #deskbtns { position: fixed; z-index: 3000; top: 0; right: 0; height: 36px; display: flex; -webkit-app-region: no-drag; app-region: no-drag; }
-#deskbtns button { width: 46px; height: 36px; display: grid; place-items: center; color: var(--fg); opacity: .8; }
+#deskbtns button { width: 46px; height: 36px; display: grid; place-items: center; color: var(--fg, #888); opacity: .8; }
 #deskbtns button:hover { background: var(--hover); opacity: 1; }
 #deskbtns button:last-child:hover { background: #c42b1c; color: #fff; }
 #deskbtns svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+html.deskaway #mast { padding-right: 192px; }
 html.desk .mf-top, html.desk .dlg-full > header { padding-right: 160px; }
 
 /* back and forward beside the logo */

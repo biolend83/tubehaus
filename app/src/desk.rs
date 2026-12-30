@@ -1,5 +1,5 @@
 //! What only an app on a computer has: where files are saved, whether it stays beside the clock when its window is
-//! closed, the way out, what it says by itself (new videos, a stream about to begin), and its own updates. Kept in
+//! closed, a TubeHaus server of one's own, the way out, what it says by itself (new videos, a stream about to begin), and its own updates. Kept in
 //! desk.json; the page's part is web/y/desktop.js.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::library::{read, text, whole, write, yes};
 use crate::log::log;
-use crate::net::{Proxy, Way};
+use crate::net::{Proxy, Way, near};
 use crate::update::Update;
 use crate::youtube::YouTube;
 use crate::youtube::tree::{is_video, list, str};
@@ -23,6 +23,8 @@ pub enum Word {
     Tray(bool),
     /// a folder is to be chosen
     Folder,
+    /// the window's first page once more: this computer's, or the person's own server's
+    Enter,
     /// started anew; false: it ends, and something else starts it
     Again(bool),
 }
@@ -34,6 +36,8 @@ const WAITED: usize = 100;
 /// Told this long before it begins.
 const BEFORE: i64 = 60;
 
+const NO_ANSWER: &str = "No TubeHaus server answered there. Check the address, and its certificate if it is https";
+
 type Tell = Box<dyn Fn(Word) + Send + Sync>;
 
 pub struct Desk {
@@ -41,6 +45,32 @@ pub struct Desk {
     state: Mutex<Map<String, Value>>,
     tell: OnceLock<Tell>,
     pub update: Arc<Update>,
+}
+
+/// A server's address as people write it: `tube.example.com`, `192.168.0.5:3010`, or all of it. Only its origin is kept.
+pub fn server(s: &str) -> Option<url::Url> {
+    let s = s.trim();
+    let whole = if s.contains("://") { s.to_owned() } else {
+        let host = url::Url::parse(&format!("http://{s}")).ok()?.host_str()?.to_owned();
+        format!("{}://{s}", if near(&host) { "http" } else { "https" })
+    };
+    let u = url::Url::parse(&whole).ok()?;
+    (matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none() && u.host_str().is_some_and(|h| !h.is_empty())).then_some(u)
+}
+
+fn origin(u: &url::Url) -> String { u.origin().ascii_serialization() }
+
+/// Asks a server whether it is there. Its address, after what it leads to (http to https). Err: nothing there, or something else.
+async fn there(u: &url::Url) -> Result<String, &'static str> {
+    let c = if near(u.host_str().unwrap_or_default()) { reqwest::Client::builder().no_proxy() } else { crate::net::client() };
+    let c = c.timeout(Duration::from_secs(6)).build().map_err(|_| NO_ANSWER)?;
+    let r = c.get(format!("{}/api/p/health", origin(u))).send().await.map_err(|_| NO_ANSWER)?;
+    // (a login in front of it: the window shows that)
+    if matches!(r.status().as_u16(), 401 | 403) { return Ok(origin(u)); }
+    let at = origin(r.url());
+    let b: Value = r.bytes().await.ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // (one that only streams for another says whose it is)
+    if b["ok"].is_boolean() && b.get("worker").is_some_and(Value::is_null) { Ok(at) } else { Err(NO_ANSWER) }
 }
 
 fn no(says: &str) -> (u16, Value) { (400, json!({ "error": says })) }
@@ -76,6 +106,28 @@ impl Desk {
         Way { proxy, v4: self.on("v4") }
     }
 
+    /// The person's own server, while the window is to show that one.
+    pub fn away(&self) -> Option<url::Url> {
+        let s = self.state();
+        if s.get("away").is_some_and(yes) { s.get("server").and_then(|a| server(str(a))) } else { None }
+    }
+
+    /// Where the window goes first, for a page of this app. A server that doesn't answer isn't waited for: this computer
+    /// does it alone, and says so (web/y/desktop.js).
+    pub async fn enter(&self, page: &str) -> String {
+        let Some(u) = self.away() else { return page.to_owned() };
+        match there(&u).await {
+            Ok(_) => format!("{}{page}", origin(&u)),
+            Err(e) => { log!("[server] {e}"); format!("{page}#noserver") }
+        }
+    }
+
+    /// Back to this computer. The address is kept, for another time.
+    pub fn home(&self) {
+        self.change(|s| { s.insert("away".into(), false.into()); });
+        self.tell(Word::Enter);
+    }
+
     /// Where saved files go: the folder that was chosen, else the system's for downloads.
     pub fn folder(&self) -> PathBuf {
         let chosen = self.state().get("folder").map(|f| PathBuf::from(str(f))).filter(|f| f.is_absolute() && f.is_dir());
@@ -91,6 +143,7 @@ impl Desk {
     pub fn said(&self) -> Value {
         let mut out = json!({
             "folder": self.folder().to_string_lossy(), "proxy": self.state().get("proxy").cloned().unwrap_or_else(|| "".into()),
+            "server": self.state().get("server").cloned().unwrap_or_else(|| "".into()),
             "again": self.way() != crate::net::way(), "updated": self.update.said(),
             "remind": self.state().get("remind").map(|r| list(r).iter().map(|x| x["id"].clone()).collect::<Vec<_>>()).unwrap_or_default(),
         });
@@ -116,6 +169,14 @@ impl Desk {
                 }
             }
             "desk/folder" => self.tell(Word::Folder),
+            "desk/server" => {
+                let Some(u) = server(str(&b["address"])) else { return Some(no("That doesn't look like a web address")) };
+                match there(&u).await {
+                    Ok(at) => self.change(|s| { s.insert("server".into(), at.into()); s.insert("away".into(), true.into()); }),
+                    Err(e) => return Some((502, json!({ "error": e }))),
+                }
+                self.tell(Word::Enter);
+            }
             "desk/again" => self.tell(Word::Again(true)),
             "desk/update" => {
                 if str(&b["go"]) == "install" {
@@ -219,6 +280,28 @@ mod tests {
         d.change(|s| { s.insert("tray".into(), true.into()); s.insert("proxy".into(), "socks5://a:1".into()); });
         let d = Desk::open(&at);
         assert!(d.on("tray") && d.way().proxy.is_some_and(|p| p.socks));
+        std::fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_server_as_people_write_it() {
+        let of = |s: &str| server(s).map(|u| origin(&u));
+        assert_eq!(of("tube.example.com").as_deref(), Some("https://tube.example.com"));
+        assert_eq!(of(" 192.168.0.5:3010 ").as_deref(), Some("http://192.168.0.5:3010"));
+        assert_eq!(of("nas:3010/watch?v=x").as_deref(), Some("http://nas:3010"));
+        assert_eq!(of("http://tube.example.com/").as_deref(), Some("http://tube.example.com"));
+        for bad in ["", "   ", "ftp://nas", "javascript:alert(1)", "https://me:pw@nas", "http://"] { assert_eq!(of(bad), None, "{bad}"); }
+    }
+
+    #[test]
+    fn the_server_is_kept_when_left() {
+        let (d, at) = desk("server");
+        assert!(d.away().is_none());
+        d.change(|s| { s.insert("server".into(), "http://nas:3010".into()); s.insert("away".into(), true.into()); });
+        assert_eq!(d.away().map(|u| origin(&u)).as_deref(), Some("http://nas:3010"));
+        d.home();
+        assert!(d.away().is_none());
+        assert_eq!(d.said()["server"], json!("http://nas:3010"));
         std::fs::remove_dir_all(at).unwrap();
     }
 

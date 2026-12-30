@@ -150,8 +150,11 @@ impl Server {
         let path = r.uri().path().to_owned();
         let query = r.uri().query().unwrap_or("").to_owned();
         let host = r.headers().get(HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
-        if path == "/desk/open" && same(&query, &self.key) && host == format!("127.0.0.1:{}", self.port) {
-            let mut a = to("/", "no-store");
+        // (the key, and after it the page that was asked for)
+        let (brought, page) = query.split_once('&').unwrap_or((&query, "/"));
+        if path == "/desk/open" && same(brought, &self.key) && host == format!("127.0.0.1:{}", self.port) {
+            let page = if page.starts_with("/watch?v=") { page } else { "/" };
+            let mut a = to(&self.own.desk.enter(page).await, "no-store");
             if let Ok(v) = HeaderValue::from_str(&format!("thkey={}; Path=/; HttpOnly; SameSite=Strict", self.key)) {
                 a.headers_mut().insert(SET_COOKIE, v);
             }

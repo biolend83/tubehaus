@@ -26,6 +26,8 @@ The last line makes what people download: a setup and a zip (Windows, with [Inno
 
 The library is in `%LOCALAPPDATA%\TubeHaus Next`, `~/Library/Application Support/TubeHaus Next` or `~/.local/share/TubeHaus Next`, with a `log.txt` of this run and a `log-before.txt` of the one before it. `TUBEHAUS_DATA` names another folder, `TUBEHAUS_DEV=1` opens the page's developer tools. On Linux a start that never shows a page makes the next one ask less of the graphics driver; `TUBEHAUS_GRAPHICS=0` to `3` picks a step by hand.
 
+Under Settings, App, "My server" opens a TubeHaus server of your own in this window: its library, its videos, its accounts. The window remembers it for the next start, the button with the little computer leads back, and when the server doesn't answer the app opens as usual. A page of the server can only move the window; what is on this computer stays closed to it.
+
 With "keep running when the window is closed" on, TubeHaus stays as an icon by the clock. On Linux that needs `libayatana-appindicator3-1`, and on GNOME the AppIndicator extension; where the icon doesn't show, starting TubeHaus again brings the window back. A save goes on where it was after a pause or a restart, unless YouTube has changed the file in the meantime.
 
 Through a proxy (HTTP or SOCKS5, without a password) goes everything the engine asks for. On a Mac the few things the page asks for itself, SponsorBlock and DeArrow, go straight.

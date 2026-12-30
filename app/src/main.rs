@@ -33,6 +33,7 @@ mod youtube;
 
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -191,6 +192,19 @@ fn link(args: impl Iterator<Item = String>) -> Option<String> {
     args.skip(1).find_map(|a| ["?v=", "&v=", "youtu.be/", "/shorts/", "tubehaus://", "tubehaus:"].iter().find_map(|m| a.split_once(m).and_then(|(_, r)| id_at(r))))
 }
 
+/// The window's own script and look, for the pages of the person's server: those know nothing of this program. (Its own
+/// pages have them already, from serve.rs.)
+fn abroad(origin: &str) -> String {
+    let look = include_str!("../desk/desk.css").replace("html.desk", "html.deskaway");
+    format!("if (location.origin !== {} && /^https?:$/.test(location.protocol)) {{ window.deskAway = {};\n{}\n}}",
+        serde_json::json!(origin), serde_json::json!(look), include_str!("../desk/desk.js"))
+}
+
+/// What a page that isn't this program's may ask of the window: only what its frame does.
+fn frame(w: &str) -> bool {
+    matches!(w, "min" | "max" | "drag" | "full" | "nofull" | "close" | "ready" | "here" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw") || w.starts_with("words\n")
+}
+
 fn outside(url: &str) {
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains(['"', '\'', ' ', '\n']) {
         return;
@@ -275,14 +289,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut context = WebContext::new(Some(place.data.join("webview")));
     let (say, title) = (events.create_proxy(), events.create_proxy());
     let (mine, here) = (origin.clone(), origin.clone());
-    let own = move |u: &str| u.starts_with(&format!("{mine}/")) || u.starts_with(&format!("blob:{mine}")) || u == "about:blank";
+    // whether the window shows the person's own server
+    let out = Arc::new(AtomicBool::new(false));
+    let (going, theirs, asks) = (out.clone(), desk.clone(), origin.clone());
+    let own = move |u: &str| {
+        if u.starts_with(&format!("{mine}/")) || u.starts_with(&format!("blob:{mine}")) { going.store(false, Ordering::Relaxed); return true; }
+        if u == "about:blank" { return true; }
+        if let Some(s) = theirs.away().map(|s| s.origin().ascii_serialization()) {
+            if u.starts_with(&format!("{s}/")) || u.starts_with(&format!("blob:{s}")) { going.store(true, Ordering::Relaxed); return true; }
+            // (from there a sign-in elsewhere, and back; the window's button for this computer is on every page)
+            return going.load(Ordering::Relaxed) && u.starts_with("https://");
+        }
+        false
+    };
     let first = format!("{origin}/desk/open?{key}");
+    let begin = asked.as_ref().map_or_else(|| first.clone(), |p| format!("{first}&{p}"));
+    // a server at home isn't reached through a proxy
+    #[cfg(not(target_os = "macos"))]
+    let beside = desk.away().and_then(|s| s.host_str().filter(|h| net::near(h)).map(str::to_owned));
     let view = WebViewBuilder::new_with_web_context(&mut context)
-        .with_url(first)
+        .with_url(begin)
+        .with_initialization_script(abroad(&origin))
         .with_background_color((15, 15, 15, 255))
         .with_devtools(std::env::var_os("TUBEHAUS_DEV").is_some())
         .with_autoplay(true)
-        .with_ipc_handler(move |r| { let _ = say.send_event(Say::Window(r.body().clone())); })
+        .with_ipc_handler(move |r| {
+            let mine = r.uri().scheme_str().zip(r.uri().authority()).is_some_and(|(s, a)| format!("{s}://{a}") == asks);
+            if mine || frame(r.body()) { let _ = say.send_event(Say::Window(r.body().clone())); }
+        })
         .with_document_title_changed_handler(move |t| { let _ = title.send_event(Say::Title(t)); })
         // (it asks only once the person has turned something on that says so)
         .with_permission_handler(|k| if matches!(k, PermissionKind::Notifications) { PermissionResponse::Allow } else { PermissionResponse::Default })
@@ -293,7 +327,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let view = {
         use wry::WebViewBuilderExtWindows;
         let mut a = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_owned();
-        if let Some(p) = &way.proxy { a = format!("{a} --proxy-server={}", p.said()); }
+        if let Some(p) = &way.proxy {
+            a = format!("{a} --proxy-server={}", p.said());
+            if let Some(h) = &beside { a = format!("{a} --proxy-bypass-list={h}"); }
+        }
         if test { a = a.replace("--disable-features=", "--remote-debugging-port=9333 --disable-features=CalculateNativeWinOcclusion,"); }
         view.with_additional_browser_args(a).with_scroll_bar_style(wry::ScrollBarStyle::Default)
     };
@@ -321,11 +358,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = &way.proxy {
         use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebContextExt, WebViewExt, WebsiteDataManagerExt};
         use wry::WebViewExtUnix;
-        let mut s = NetworkProxySettings::new(Some(&p.said()), &["127.0.0.1"]);
+        let mut s = NetworkProxySettings::new(Some(&p.said()), &["127.0.0.1", beside.as_deref().unwrap_or("localhost")]);
         if let Some(m) = view.webview().context().and_then(|c| c.website_data_manager()) { m.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut s)); }
-    }
-    if let Some(p) = asked {
-        let _ = view.load_url(&format!("{here}{p}"));
     }
     window.set_visible(true);
 
@@ -337,7 +371,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         let tell = |s: &str| { let _ = view.evaluate_script(&format!("window.deskSays&&deskSays('{s}')")); };
-        let page = |v: &serde_json::Value| { let _ = view.evaluate_script(&format!("window.deskHears&&deskHears({v})")); };
+        // (what is in this computer's library is not for the server's page)
+        let page = |v: &serde_json::Value| if !out.load(Ordering::Relaxed) || v.get("do").is_some() { let _ = view.evaluate_script(&format!("window.deskHears&&deskHears({v})")); };
         let show = || { window.set_visible(true); window.set_minimized(false); window.set_focus(); };
         match event {
             #[cfg(target_os = "macos")]
@@ -354,6 +389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let desk = desk.clone();
                     if let Some(rt) = &rt { rt.spawn(async move { if let Some(f) = asked.await { desk.choose(f.path()); } }); }
                 }
+                Word::Enter => { let _ = view.load_url(&first); }
                 Word::Again(by_me) => { if by_me { anew(); } *flow = ControlFlow::Exit; }
             },
             Event::UserEvent(Say::Tray(w)) => match w.as_str() {
@@ -365,7 +401,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::UserEvent(Say::Open(s)) => {
                 show();
                 // (read as a link once more: a file is only a file)
-                if let Some(p) = link([String::new(), s].into_iter()) { let _ = view.load_url(&format!("{here}{p}")); }
+                if let Some(p) = link([String::new(), s].into_iter()) {
+                    let at = desk.away().filter(|_| out.load(Ordering::Relaxed)).map_or_else(|| here.clone(), |s| s.origin().ascii_serialization());
+                    let _ = view.load_url(&format!("{at}{p}"));
+                }
             }
             Event::UserEvent(Say::Broken(all)) => {
                 broken.retain(|t| t.elapsed() < Duration::from_secs(60));
@@ -392,6 +431,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "close" if tray.is_some() => window.set_visible(false),
                 "close" => *flow = ControlFlow::Exit,
                 "show" => show(),
+                "here" => desk.home(),
                 "ready" => {
                     #[cfg(target_os = "linux")]
                     graphics.well();
@@ -437,7 +477,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::link;
+    use super::{frame, link};
+
+    #[test]
+    fn another_page_only_moves_the_window() {
+        for w in ["min", "drag", "nw", "here", "words\na\nb"] { assert!(frame(w), "{w}"); }
+        for w in ["show", "note\nhello\nthere", "", "quit"] { assert!(!frame(w), "{w}"); }
+    }
 
     #[test]
     fn links_to_a_video_open_it() {

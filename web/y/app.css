@@ -589,8 +589,13 @@ kbd { background: var(--chip); padding: 2px 8px; border-radius: 4px; font-family
 #toast button { color: #3ea6ff; font-weight: 500; text-transform: uppercase; }
 
 /* ------------------------------------------------ mini player */
-#mini { position: fixed; z-index: 500; right: 12px; bottom: 12px; width: 400px; background: var(--bg2); box-shadow: var(--shadow); display: none; }
+#mini { position: fixed; z-index: 500; right: 12px; bottom: 12px; width: var(--mini-w, 400px); max-width: calc(100vw - 24px); touch-action: none; background: var(--bg2); box-shadow: var(--shadow); display: none; }
 #mini.show { display: block; }
+.mp-size { position: absolute; z-index: 2; top: 0; left: 0; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity .15s; }
+.mp-size::before { content: ""; position: absolute; top: 9px; left: 9px; width: 9px; height: 9px; border: solid #fff; border-width: 2px 0 0 2px; border-radius: 3px 0 0 0; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .8)); }
+#mini:hover .mp-size, .mp-size:focus-visible { opacity: 1; }
+@media (hover: none) { .mp-size { opacity: .7; } }
+[dir="rtl"] .mp-size { left: auto; right: 0; transform: scaleX(-1); cursor: nesw-resize; }
 .mp-video { position: relative; aspect-ratio: 16/9; background: #000; cursor: pointer; }
 .mp-video .ytp { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .mp-row { display: flex; align-items: center; gap: 4px; padding: 8px 4px 8px 12px; }
@@ -914,7 +919,8 @@ body[data-route="shorts"] { overflow: hidden; }
   .w-owner { justify-content: space-between; }
   .w-owner .w-ch { flex: 1; }
   .w-title { font-size: 16px; line-height: 22px; }
-  #mini { left: 0; right: 0; bottom: 48px; width: auto; display: none; box-shadow: 0 -1px 0 var(--line); }
+  .mp-size { display: none; }
+  #mini { left: 0; right: 0; bottom: 48px; width: auto; max-width: none; touch-action: auto; display: none; box-shadow: 0 -1px 0 var(--line); }
   #mini.show { display: flex; align-items: center; }
   .mp-video { width: 160px; flex: none; }
   .mp-row { flex: 1; min-width: 0; }
