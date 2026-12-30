@@ -7,7 +7,7 @@ import threading
 import time
 import urllib.request
 
-from .base import WARP_ROTATE, YT, YT_FROM, YT_PROXY, YT_WAY, env
+from .base import STATE, WARP_ROTATE, YT, YT_FROM, YT_PROXY, YT_WAY, env
 from .logs_caches import log
 
 # ---------- self-healing egress: new WARP address when YouTube starts refusing ----------
@@ -19,6 +19,14 @@ ROTATE_GAP = 45            # seconds between two rotations
 ROTATE_BURST = (6, 1800)   # at most 6 rotations per 30 min, then pause and log
 WARP_CTL = env("HT_WARP_CTL", "")          # a box's worker: where server/ways.py takes orders for its tunnel (http://...?x=<n>)
 rot_lock, rot_hist = threading.Lock(), []
+# a box's worker begins anew each time its viewers have left: what it changed before that counts on, or each beginning
+# would allow six more
+_ROT_FILE = os.path.join(STATE, "rotated.json") if YT_FROM else ""
+try:
+    with open(_ROT_FILE) as _fh:
+        rot_hist += [float(t) for t in json.load(_fh)][-20:]
+except (OSError, ValueError, TypeError):
+    pass
 # a box's worker: False while videos don't come over its address (warp_settle); the main server then sends nobody
 settled = {"ok": not (YT_FROM and WARP_ROTATE)}
 
@@ -112,5 +120,11 @@ def warp_rotate(why, started, gap=ROTATE_GAP):
             new = wait()
         rot_hist.append(time.time())
         del rot_hist[:-20]
+        if _ROT_FILE:
+            try:
+                with open(_ROT_FILE, "w") as fh:
+                    json.dump(rot_hist, fh)
+            except OSError:
+                pass
         log("warp", f"rotated {old} -> {new} ({why}) in {time.time() - now:.1f}s", every=0)
         return True

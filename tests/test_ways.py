@@ -128,9 +128,12 @@ class Ways(unittest.TestCase):
 
     def file(self, n):
         try:
-            return open(self.tmp + "/ways/from/w%d" % n).read()
+            return open(self.tmp + "/ways/from/w%d" % n).read().split()[0]
         except OSError:
             return None
+
+    def number(self, n):
+        return int(open(self.tmp + "/ways/from/w%d" % n).read().split()[1])
 
     def test_first_start_registers_each_once(self):
         ways = self.m.Ways(range(1, 31))
@@ -243,9 +246,12 @@ class Ways(unittest.TestCase):
         a = ways.all[1]
         self.assertIsNone(a.order("again"))                             # before it has keys
         a.look()
-        before, frm = a.ip, self.file(1)
+        before, frm, no = a.ip, self.file(1), self.number(1)
+        a.look()
+        self.assertEqual(self.number(1), no)                            # the same tunnel: its connections are good
         self.assertNotEqual(a.order("again"), before)
-        self.assertEqual(self.file(1), frm)
+        self.assertEqual(self.file(1), frm)                             # the address here stays; that the connections of
+        self.assertGreater(self.number(1), no)                          # before are dead shows in the number
         self.now += 1000
         self.assertTrue(a.order("new"))
         self.assertNotEqual(self.file(1), frm)

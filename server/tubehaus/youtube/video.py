@@ -152,7 +152,8 @@ def warp_settle(tries=6):
             if not bad or not warp_rotate("refused at the start", time.time(), gap=0):
                 break
         if not bad or not YT_FROM:
-            del rot_hist[:]          # these don't count against the ones a viewer's video may need
+            if not YT_FROM:
+                del rot_hist[:]      # these don't count against the ones a viewer's video may need
             settled["ok"] = True
             return
         settled["ok"] = False

@@ -269,16 +269,27 @@ TLS.set_alpn_protocols(["http/1.1"])
 
 
 
-def way_from():
-    """the address of this worker's tunnel; OSError while it has none"""
+def _way():
+    """[the address of this worker's tunnel, a number that is another one each time the tunnel is made]; [] while it has none"""
     try:
         with open(YT_FROM) as fh:
-            a = fh.read().strip()
+            return fh.read().split()
     except OSError:
-        a = ""
+        return []
+
+
+def way_from():
+    """the address of this worker's tunnel; OSError while it has none"""
+    a = _way()
     if not a:
         raise OSError("no way out just now")
-    return a
+    return a[0]
+
+
+def way_gone(c):
+    """was this kept-open connection made through a tunnel that has been made anew since? Then it is dead, and only a
+    timeout would say so"""
+    return bool(YT_FROM) and getattr(c, "way", None) != _way()
 
 
 def _connect_from(address, timeout=None, source_address=None):
@@ -304,6 +315,10 @@ class _FromWay(http.client.HTTPSConnection):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self._create_connection = _connect_from
+
+    def connect(self):
+        self.way = _way()                    # (before it: should the tunnel change meanwhile, it counts as gone)
+        super().connect()
 
 
 class _WayHandler(urllib.request.HTTPSHandler):

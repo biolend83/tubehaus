@@ -6,7 +6,8 @@ it together again: more processor time than all else a stream worker does. Here 
 few seconds, one at a time, and leaves a WireGuard key. The kernel's own WireGuard carries the traffic: no program in the
 way, no memory to speak of, and nothing that could crash. The tunnels go on also while this program begins again.
 
-A worker chooses its tunnel by the address it connects from (HT_YT_FROM names the file that holds it):
+A worker chooses its tunnel by the address it connects from (HT_YT_FROM names the file that holds it; the number below it
+changes when the tunnel is made anew: the address stays, but the connections of before are dead then):
 
     worker 3 --from 2606:4700:...--> rule 1003 --> table 51003 --> w3 --> Cloudflare
 
@@ -202,6 +203,7 @@ class Way:
         self.files, self.file = os.path.join(DIR, "w%d" % n), os.path.join(DIR, "from", "w%d" % n)
         self.lk, self.keys, self.ip = threading.Lock(), None, None
         self.turn, self.bad, self.traced, self.made = n, 0, 0.0, []
+        self.no = 0                                  # another one each time the tunnel is made
 
     # -- what the workers see
     def tell(self, ip):
@@ -213,8 +215,11 @@ class Way:
             except OSError:
                 pass
             return
+        self.write()
+
+    def write(self):
         with open(self.file + ".new", "w") as fh:
-            fh.write(self.keys["from"])
+            fh.write("%s\n%d\n" % (self.keys["from"], self.no))
         os.replace(self.file + ".new", self.file)
 
     # -- the kernel's side
@@ -240,6 +245,9 @@ class Way:
         run("ip", "link", "set", self.dev, "mtu", str(MTU), "up")
         run("ip", "-6", "addr", "add", src + "/128", "dev", self.dev, "nodad", "preferred_lft", "0")      # (only for who asks for it: NOBODY)
         run("ip", "-6", "route", "replace", "default", "dev", self.dev, "metric", "10", "table", table)
+        self.no = max(self.no + 1, int(time.time()))
+        if os.path.exists(self.file):                # who uses it lets go of the old connections at once
+            self.write()
 
     def down(self):
         run("ip", "link", "del", self.dev, check=False)

@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from ..core.base import STATE, YT, env, yt_conn
+from ..core.base import STATE, YT, env, way_gone, yt_conn
 from ..core.logs_caches import log
 from ..captions.ytdlp import jload, jsave
 from ..core.warp import ROTATE_GAP, rot_lock, warp_rotate, yt_sorry
@@ -229,6 +229,9 @@ def _it_conn(timeout, fresh=False):
     if not fresh:
         try:
             c = _it_idle.get_nowait()
+            while way_gone(c):
+                c.close()
+                c = _it_idle.get_nowait()
             c.timeout = timeout
             if c.sock:
                 c.sock.settimeout(timeout)

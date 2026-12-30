@@ -6,7 +6,7 @@ import threading
 import time
 import urllib.parse
 
-from ..core.base import LIVE_BASE, yt_conn
+from ..core.base import LIVE_BASE, way_gone, yt_conn
 from ..core.logs_caches import log
 from ..captions.ytdlp import LIVE_WINDOW, live_back_lines, live_entry
 
@@ -37,6 +37,9 @@ class GVPool:
             with self.lock:
                 lst = self.idle.get(host)
                 c = lst.pop() if lst else None
+                while c and way_gone(c):
+                    c.close()
+                    c = lst.pop() if lst else None
             fresh = c is None
             if fresh:
                 c = yt_conn(host, timeout)

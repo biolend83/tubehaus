@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..core.base import YT, env_int, yt_conn
+from ..core.base import YT, env_int, way_gone, yt_conn
 from .video_cache import vid_cache, vid_lk
 from .hls import _atrack, _qarg, hls_cache, hls_lk
 from ..core.logs_caches import log
@@ -92,7 +92,7 @@ def _gv_conn(host, timeout):
         kept = _gv_idle.get(host) or []
         while kept:
             at, c = kept.pop()
-            if now - at < GV_IDLE_S and c.sock:
+            if now - at < GV_IDLE_S and c.sock and not way_gone(c):
                 c.timeout = timeout
                 c.sock.settimeout(timeout)
                 return c, True
