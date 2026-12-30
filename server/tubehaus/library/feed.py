@@ -277,9 +277,11 @@ def mem_gc():
     """Drops the cache entries too old to be served again (their readers ask YouTube anew past these ages;
     the caches only dropped entries by count, so dead ones stayed until 300 or 3000 had piled up), then
     hands the memory glibc keeps free back to the system. Each Cache logs its numbers now and then."""
+    from ..core.workers import WORKER_ID
     now = time.time()
+    # (a stream worker's viewer has the addresses: its copy of the answer only serves a reload)
     for cache, lock, max_age in ((eng_ch_cache, eng_ch_lk, CH_TTL), (eng_ch_chips, eng_ch_lk, CH_TTL),
-                                 (vid_cache, vid_lk, VID_STALE), (eng_pl_heads, eng_pages_lk, 900)):
+                                 (vid_cache, vid_lk, 900 if WORKER_ID else VID_STALE), (eng_pl_heads, eng_pages_lk, 900)):
         with lock:
             for k in [k for k, v in cache.items() if now - v[0] > max_age]:
                 del cache[k]

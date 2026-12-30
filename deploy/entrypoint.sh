@@ -14,7 +14,9 @@ fi
 
 W="warp-cli --accept-tos"
 
-warp-svc >/var/log/warp-svc.log 2>&1 &
+# WARP's threads each got a memory pool of their own and kept what was freed in it (about 100 MB after three days): two
+# pools, and big pieces go straight back to the system. Its messages (50 MB a day) are in its own log files as well
+MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TRIM_THRESHOLD_=131072 warp-svc >/dev/null 2>&1 &
 for i in $(seq 1 30); do $W status >/dev/null 2>&1 && break; sleep 1; done
 
 # the registration is kept in the /var/lib/cloudflare-warp volume

@@ -155,8 +155,21 @@ def sabr_loop():
     if YT_PROXY:
         px = YT_PROXY if "://" in YT_PROXY else "http://" + YT_PROXY
         e.update(HTTPS_PROXY=px, HTTP_PROXY=px, NO_PROXY=",".join(["127.0.0.1", "localhost"] + re.findall(r"//([^:/,]+)", env("HT_SABR_MINTER", ""))))
+    from ..core.workers import WORKER_ID
+    if WORKER_ID:                    # a viewer who has left leaves nothing behind for long
+        e.setdefault("HT_SABR_IDLE_SEC", "120")
+    # glibc gives what is freed back to the system, not only to the next video
+    e.setdefault("MALLOC_ARENA_MAX", "2")
+    e.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
     # one that borrows its tokens has no heavy JavaScript: 70 MB instead of 220
-    small = ["--v8-flags=--optimize-for-size,--max-semi-space-size=2"] if env("HT_SABR_MINTER", "") else []
+    small = ["--v8-flags=--expose-gc" + (",--optimize-for-size,--max-semi-space-size=2" if env("HT_SABR_MINTER", "") else "")]
+    # deno reads every script once and notes in DENO_DIR what it found, also in the 9 MB library that only a token maker
+    # loads. The helper doing that itself held 150 MB more for as long as it ran: a deno that ends does it first
+    try:
+        subprocess.run([rt, "cache", "--quiet", "--no-lock"] + [os.path.join(SABR_DIR, f) for f in ("sabr.mjs", "bgproc.mjs")],
+                       env=e, timeout=300, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as ex:
+        log("sabr", "deno cache FAIL " + repr(ex)[:120], every=0)
     while True:
         t0 = time.time()
         try:

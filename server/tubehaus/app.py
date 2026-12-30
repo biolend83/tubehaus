@@ -12,7 +12,7 @@ from .library.autosave import autosave_loop
 from .core.doctor import doctor
 from .accounts.server_settings import setup_init
 from .core.limits import stats_loop
-from .core.workers import workers_loop
+from .core.workers import WORKER_ID, workers_loop
 from .web.handler import H, Server
 
 # every module of the server, each after the ones its top imports from. (A module that needs a later one imports it
@@ -36,13 +36,12 @@ def main():
         sys.exit(1 if doctor() else 0)
     os.makedirs(STATE, exist_ok=True)
     setup_init()
-    feed_load()
-    threading.Thread(target=yt_feed_loop, daemon=True).start()
+    if not WORKER_ID:                # a stream worker has no library, feed or saved videos to look after
+        feed_load()
+        for loop in (yt_feed_loop, ytdl_gc_loop, autosave_loop, saved_info_loop):
+            threading.Thread(target=loop, name=loop.__name__, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
     threading.Thread(target=warp_settle, name="warp-settle", daemon=True).start()
-    threading.Thread(target=ytdl_gc_loop, daemon=True).start()
-    threading.Thread(target=autosave_loop, name="autosave", daemon=True).start()
-    threading.Thread(target=saved_info_loop, name="saved-info", daemon=True).start()
     threading.Thread(target=mem_gc_loop, name="mem-gc", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     threading.Thread(target=workers_loop, name="workers", daemon=True).start()

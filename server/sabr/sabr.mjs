@@ -29,8 +29,12 @@ const EJS = new URL("../ejs/", import.meta.url);
 const DISK_MAX = +(Deno.env.get("HT_SABR_DISK_MB") || 3000) * 1e6;
 const AHEAD = 24e6;                 // read at most this far past what a player has asked for (it may never want the rest)
 const NEAR = 6e6;                   // a byte this close ahead of where a fetch is will come from it: no new fetch
-const IDLE_MS = 20 * 60e3;          // a format not asked for in 20 minutes is deleted
+const OPEN_IDLE_MS = 20 * 60e3;     // a format not asked for in 20 minutes is deleted
+// HT_SABR_IDLE_SEC: sooner once no player has it open. A stream worker takes 2 minutes: its viewer has left (one who only
+// paused has that much in the player, and the rest is fetched again)
+const IDLE_MS = Math.min(OPEN_IDLE_MS, +(Deno.env.get("HT_SABR_IDLE_SEC") || 1200) * 1000);
 const SESSION_MS = 4 * 3600e3;      // the watch page's answer is used for 4 hours (YouTube gives 6)
+const SESSION_IDLE_MS = Math.min(3600e3, IDLE_MS * 3);   // and dropped after a while in which nobody asked for the video (a megabyte or more each)
 const UA = USER_AGENT;
 const log = (...a) => console.log("[sabr]", ...a);
 await Deno.mkdir(DIR, { recursive: true });
@@ -244,7 +248,10 @@ async function warmPlayer() {
     const sts = +((html.match(/"STS":(\d+)/) || [])[1] || 0), ver = (html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1];
     if (js && sts && ver) fast = { js, sts, ver };
   } catch (e) { log("player warm-up:", String(e?.message || e).slice(0, 120)); }
-  finally { setTimeout(warmPlayer, 3600e3); }
+  finally {
+    setTimeout(warmPlayer, 3600e3);
+    setTimeout(() => globalThis.gc?.(), 1000);      // reading a new player script leaves a few hundred MB
+  }
 }
 
 // ---------------------------------------------------------------- the watch page's answer
@@ -293,7 +300,7 @@ const prepFailed = new Map();
 const FAILED_SESSION_MS = 120e3;
 async function prepare(vid, hl = "en", gl = "US", lookup = false, fresh = false) {
   const s = sessions.get(vid);
-  if (s && !(fresh && s.failed) && Date.now() - s.at < (s.failed ? FAILED_SESSION_MS : SESSION_MS)) return s;
+  if (s && !(fresh && s.failed) && Date.now() - s.at < (s.failed ? FAILED_SESSION_MS : SESSION_MS)) { s.used = Date.now(); return s; }
   if (preparing.has(vid)) return preparing.get(vid);
   // not for the server's own lookup: it asks once per video, and again at once after a new WARP address
   const bad = prepFailed.get(vid);
@@ -693,7 +700,7 @@ function track(vid, f) {
   let t = tracks.get(id);
   if (t) { t.used = Date.now(); return t; }
   t = { id, vid, key, f, length: +f.contentLength || 0, ranges: [], points: [], headEnd: 0, run: null, want: 0, wantWaiters: [], waiters: [],
-    fails: 0, retryAt: 0, failedAt: 0, wantRq: 0, done: false, failed: false, dead: false, used: Date.now(), path: `${DIR}/${vid}-${key.replace(/[^\w]/g, "_").slice(0, 60)}` };
+    fails: 0, retryAt: 0, failedAt: 0, wantRq: 0, done: false, failed: false, dead: false, open: 0, used: Date.now(), path: `${DIR}/${vid}-${key.replace(/[^\w]/g, "_").slice(0, 60)}` };
   tracks.set(id, t);
   return t;
 }
@@ -724,11 +731,12 @@ async function until(t, n, rq = 0) {
 async function sweep() {
   const now = Date.now();
   const size = (t) => t.ranges.reduce((a, [x, y]) => a + y - x, 0);
-  let total = 0;
+  let total = 0, left = false;
   const all = [...tracks.values()].sort((a, b) => a.used - b.used);
   for (const t of all) total += size(t);
   for (const t of all) {
-    if (t.waiters.length === 0 && (now - t.used > IDLE_MS || total > DISK_MAX)) {
+    if (t.waiters.length === 0 && (now - t.used > (t.open > 0 ? OPEN_IDLE_MS : IDLE_MS) || total > DISK_MAX)) {
+      left = true;
       total -= size(t);
       tracks.delete(t.id);
       t.dead = true;
@@ -739,9 +747,11 @@ async function sweep() {
       await Deno.remove(t.path).catch(() => {});
     }
   }
-  for (const [k, s] of sessions) if (now - s.at > SESSION_MS) sessions.delete(k);
+  const playing = new Set([...tracks.values(), ...lives.values()].map((t) => t.vid));
+  for (const [k, s] of sessions) if (now - s.at > SESSION_MS || (!playing.has(k) && now - (s.used || s.at) > SESSION_IDLE_MS)) { sessions.delete(k); left = true; }
+  if (left && !tracks.size && !lives.size) globalThis.gc?.();      // the last viewer has gone: the memory goes back now (--expose-gc)
 }
-setInterval(() => sweep().catch(() => {}), 60e3);
+setInterval(() => sweep().catch(() => {}), Math.min(60e3, IDLE_MS / 4));
 
 // a caption file whose address wants a token (exp=xpe): with one bound to the video, as the web player sends it.
 // An empty answer means YouTube turned the token down: again with a new minter.
@@ -781,10 +791,13 @@ async function serveTrack(req, url) {
   const rq = ++reqSeq;
   want(t, start, rq);
   try { await until(t, start, rq); } catch (e) { return new Response(String(e.message), { status: 502 }); }
+  let open = true;
+  t.open++;
+  const shut = () => { if (open) { open = false; t.open--; fh?.close(); fh = null; } };
   const body = new ReadableStream({
     async pull(c) {
       try {
-        if (pos > end) { c.close(); fh?.close(); return; }
+        if (pos > end) { c.close(); shut(); return; }
         t.used = Date.now();
         want(t, pos, rq);
         await until(t, pos, rq);
@@ -796,9 +809,9 @@ async function serveTrack(req, url) {
         if (!got) return;
         pos += got;
         c.enqueue(buf.subarray(0, got));
-      } catch (e) { fh?.close(); c.error(e); }
+      } catch (e) { shut(); c.error(e); }
     },
-    cancel() { fh?.close(); },
+    cancel() { shut(); },
   });
   const h = { "Content-Type": mime, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600" };
   if (length) {

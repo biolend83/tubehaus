@@ -38,7 +38,7 @@ class SabrStream {
   async abort() { this.dead = true; for (const k of ["video", "audio"]) try { this.trackCollection[k].output.controller.error(new Error("Stream aborted")); } catch { } }
 }
 const build = new Function("SabrStream", "buildSabrFormat", "prepare", "fetch", "Deno", "tracks", "sessions", "forbidden", "fkey", "log", "wake", "timeOf", "learnIndex",
-  "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "IDLE_MS", "DISK_MAX", "SESSION_MS", "setInterval", "lives", "liveSweep",
+  "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "OPEN_IDLE_MS", "IDLE_MS", "DISK_MAX", "SESSION_MS", "SESSION_IDLE_MS", "setInterval", "lives", "liveSweep",
   code + "\nreturn { ensure, until, sweep, track, want };");
 const tracks = new Map(), logs = [];
 const written = [];      // (what was written to the disk, and whether anything still holds it)
@@ -47,7 +47,7 @@ const wake = (t) => { const w = t.waiters; t.waiters = []; for (const f of w) f(
 const S = build(SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
   async () => ({ status: 200 }), { open: async () => fh, SeekMode: { Start: 0 }, remove: async () => { } }, tracks, new Map(), new Map(), (f) => String(f.itag),
   (...a) => logs.push(a.join(" ")), wake, (t, n) => Math.max(0, (n - 1000) / PIECE) * 1000, () => { },
-  async () => null, () => { }, async () => ({}), null, "", "", 24e6, 6e6, 20 * 60e3, 3e9, 4 * 3600e3, () => { }, new Map(), () => { });
+  async () => null, () => { }, async () => ({}), null, "", "", 24e6, 6e6, 20 * 60e3, 2 * 60e3, 3e9, 4 * 3600e3, 6 * 60e3, () => { }, new Map(), () => { });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const running = () => streams.filter((s) => !s.dead).length;
 const fresh = (vid) => { streams = []; const t = S.track(vid, { itag: 1, mimeType: "video/mp4", contentLength: 1e9 }); t.headEnd = 1000; return t; };
@@ -101,6 +101,17 @@ mode = "quiet";
   await S.sweep();
   await pause(50);
   assert.equal(running(), 0, "a swept format's fetch goes on");
+}
+// a stream worker's viewer who left: gone after two minutes, but not while a player still has the file open
+{
+  const t = fresh("left"), u = fresh("open");
+  t.used = u.used = Date.now() - 3 * 60e3;
+  u.open = 1;
+  await S.sweep();
+  assert.deepEqual([t.dead, u.dead], [true, false]);
+  u.open = 0;
+  await S.sweep();
+  assert.equal(u.dead, true);
 }
 // 3. taken over by a request for another place: the old one ends, and says nothing about the format
 {
