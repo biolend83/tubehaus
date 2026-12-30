@@ -620,12 +620,21 @@ function showRecs() {
   (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
-function endChanged() {
+function endChanged(ev) {
   var _a, _b, _c, _d, _e;
   const e = root().querySelector(".ytp-end.show");
-  if (!e || !e.querySelector(".again") || !e.querySelector(".nx-b .on") === !upNext()) return;
+  if (!e) {
+    if (ev.type === "watchlist" && player.ended && !player.yielded && !player.menuOpen && !W.plEnded && upNext()) showRecs();
+    return;
+  }
+  if (!e.querySelector(".again") || !e.querySelector(".nx-b .on") === !upNext()) return;
   const at = (_c = (_b = (_a = document.activeElement).closest) == null ? void 0 : _b.call(_a, ".tve a[href]")) == null ? void 0 : _c.getAttribute("href"), moved = at && at !== ((_d = e.querySelector(".card .th")) == null ? void 0 : _d.getAttribute("href"));
-  if (showRecs() && moved) (_e = $$(".card .th", e).find((x) => x.getAttribute("href") === at)) == null ? void 0 : _e.focus({ preventScroll: true });
+  if (!showRecs()) {
+    player.hideEnd();
+    root().focus({ preventScroll: true });
+    return;
+  }
+  if (moved) (_e = $$(".card .th", e).find((x) => x.getAttribute("href") === at)) == null ? void 0 : _e.focus({ preventScroll: true });
 }
 addEventListener("watchlist", endChanged);
 addEventListener("queuechange", endChanged);

@@ -337,6 +337,7 @@ async function bell() {
     const b = $("#bell .badge");
     b.textContent = fresh.length > 9 ? "9+" : fresh.length;
     b.hidden = !fresh.length;
+    dispatchEvent(new Event("bellcount"));
     return f.items.filter((x) => !x.short).slice(0, 25);
   } catch (e) {
     return [];

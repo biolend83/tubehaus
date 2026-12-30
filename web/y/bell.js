@@ -19,8 +19,11 @@ export async function bellDialog() {
   // there at once, so that a slow answer never closes something opened meanwhile, and Back has something to close
   const { box, close } = dialog(`<div class="dlg-h"><b>${$t("알림")}</b><button class="x" data-close aria-label="${$t("닫기")}">${icon("close")}</button></div>
     <div class="bl"><div class="spinner"></div></div>`,
-  { cls: "tvwide bell", onClose: () => { if (back?.isConnected) back.focus({ preventScroll: true }); } });
+  { cls: "tvwide bell", onClose: () => { removeEventListener("bellcount", same); if (back?.isConnected) back.focus({ preventScroll: true }); } });
   const list = $(".bl", box), x = $(".x", box);
+  // the bell has counted again and may know more of what was watched: the list shows the same
+  const at = new Map(), same = () => $$(".bl-it", list).forEach((a) => a.classList.toggle("new", unread(at.get(a.dataset.id))));
+  addEventListener("bellcount", same);
   x.focus({ preventScroll: true });
   const load = async () => {
     let feed;
@@ -38,6 +41,7 @@ export async function bellDialog() {
       if (waiting) again.focus({ preventScroll: true });
       return;
     }
+    feed.forEach((v) => at.set(v.id, v));
     list.innerHTML = feed.slice(0, 25).map((v) => `<a class="bl-it${unread(v) ? " new" : ""}" href="/watch?v=${esc(v.id)}" data-nav data-id="${esc(v.id)}">
       <img class="bl-th" src="${esc(thumb(v.id, "mqdefault"))}" alt=""><span class="bl-tx"><b dir="auto">${esc(v.title)}</b>
       <span class="bl-by"><img src="${esc(state.lib.subs[v.authorId]?.thumb || "")}" alt=""><span><bdi>${esc(v.author)}</bdi> · ${ago(v.published)}</span></span></span><i class="dot"></i></a>`).join("") || `<p class="sub">${$t("새 소식이 없어요")}</p>`;

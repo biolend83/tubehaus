@@ -23,10 +23,13 @@ async function bellDialog() {
     `<div class="dlg-h"><b>${$t("알림")}</b><button class="x" data-close aria-label="${$t("닫기")}">${icon("close")}</button></div>
     <div class="bl"><div class="spinner"></div></div>`,
     { cls: "tvwide bell", onClose: () => {
+      removeEventListener("bellcount", same);
       if (back == null ? void 0 : back.isConnected) back.focus({ preventScroll: true });
     } }
   );
   const list = $(".bl", box), x = $(".x", box);
+  const at = /* @__PURE__ */ new Map(), same = () => $$(".bl-it", list).forEach((a) => a.classList.toggle("new", unread(at.get(a.dataset.id))));
+  addEventListener("bellcount", same);
   x.focus({ preventScroll: true });
   const load = async () => {
     let feed;
@@ -49,6 +52,7 @@ async function bellDialog() {
       if (waiting) again.focus({ preventScroll: true });
       return;
     }
+    feed.forEach((v) => at.set(v.id, v));
     list.innerHTML = feed.slice(0, 25).map((v) => {
       var _a;
       return `<a class="bl-it${unread(v) ? " new" : ""}" href="/watch?v=${esc(v.id)}" data-nav data-id="${esc(v.id)}">

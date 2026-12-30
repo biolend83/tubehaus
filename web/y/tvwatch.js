@@ -527,11 +527,14 @@ function showRecs() {
   return true;
 }
 // its next one became known, or left the queue, while this is on the screen (not during a countdown)
-function endChanged() {
+function endChanged(ev) {
   const e = root().querySelector(".ytp-end.show");
-  if (!e || !e.querySelector(".again") || !e.querySelector(".nx-b .on") === !upNext()) return;
+  // nothing was there to show when it ended, and now there is
+  if (!e) { if (ev.type === "watchlist" && player.ended && !player.yielded && !player.menuOpen && !W.plEnded && upNext()) showRecs(); return; }
+  if (!e.querySelector(".again") || !e.querySelector(".nx-b .on") === !upNext()) return;
   const at = document.activeElement.closest?.(".tve a[href]")?.getAttribute("href"), moved = at && at !== e.querySelector(".card .th")?.getAttribute("href");
-  if (showRecs() && moved) $$(".card .th", e).find((x) => x.getAttribute("href") === at)?.focus({ preventScroll: true });
+  if (!showRecs()) { player.hideEnd(); root().focus({ preventScroll: true }); return; }      // nothing left to offer
+  if (moved) $$(".card .th", e).find((x) => x.getAttribute("href") === at)?.focus({ preventScroll: true });
 }
 addEventListener("watchlist", endChanged);
 addEventListener("queuechange", endChanged);
