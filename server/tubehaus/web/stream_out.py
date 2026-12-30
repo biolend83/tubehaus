@@ -9,7 +9,7 @@ import urllib.request
 from ..core import base
 from ..core.logs_caches import log
 from ..youtube.client import VIS_UA
-from ..youtube.video import gv_cut_off
+from ..youtube.video import gv_cut_off, warp_doubt
 from ..streams.googlevideo import (
     GV_SLOW_LEFT, GV_SLOW_S, RA_AHEAD_S, eng_format_size, eng_format_url, gv_current, gv_fetch, gv_open, gv_slow_bps,
     gv_url, ra_serve
@@ -195,6 +195,7 @@ class StreamOut:
             log("stream", "%d %s" % (e.code, url.split("?")[0][:60]), t0)
             if e.code == 403:
                 gv_cut_off(url, h.get("Range"))
+                warp_doubt()
             return self.send(e.code, {"error": "YouTube answered %d for the stream" % e.code})
         except Exception as ex:
             log("stream", "FAIL %s" % repr(ex)[:80], t0)
@@ -213,6 +214,8 @@ class StreamOut:
             r = SabrFile(q, self.headers.get("Range"))
         except urllib.error.HTTPError as e:
             log("stream", "SABR %d" % e.code, t0, every=0)
+            if e.code >= 500:
+                warp_doubt()
             return self.send(e.code if e.code in (400, 404, 416) else 502, {"error": "No SABR stream"})
         except Exception as ex:
             log("stream", "SABR FAIL %s" % repr(ex)[:80], t0, every=0)

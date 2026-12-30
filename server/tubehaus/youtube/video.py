@@ -8,11 +8,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..core.base import SABR, SABR_PORT, SERVER_DIR, STATE, WARP_ROTATE, YT, YT_PROXY, YT_WAY, env
+from ..core.base import SABR, SABR_PORT, SERVER_DIR, STATE, WARP_ROTATE, YT, YT_FROM, YT_PROXY, YT_WAY, env
 from ..streams.video_cache import vid_cache, vid_lk
 from ..streams.hls import _qarg, hls_cache, hls_lk
 from ..core.logs_caches import log
-from ..core.warp import rot_hist, warp_missing, warp_rotate, yt_blocked
+from ..core.warp import rot_hist, settled, warp_rotate, yt_blocked
 from ..recommend.topics import BROWSER_UA
 from .client import ENG_PLAYERS, EngError, eng_reroll, it_call, yt_region
 
@@ -108,27 +108,76 @@ def _eng_player(vid, tries):
     return first or {}, None
 
 
+def address_refused():
+    """does YouTube refuse this server's address? For a box's worker also when it answers, but its video servers
+    don't give the video itself (some WARP ranges)"""
+    client, cid, ua = ENG_PLAYERS[0]
+    try:
+        d = it_call("player", {"videoId": "jNQXAC9IVRw", "contentCheckOk": True, "racyCheckOk": True},
+                    client, cid, ua, timeout=20)
+        if yt_blocked(d):
+            return True
+        if YT_FROM:
+            urls = [f["url"] for f in (d.get("streamingData") or {}).get("adaptiveFormats") or [] if f.get("url")]
+            if not urls:
+                return True
+            with yt_open(urls[-1], {"User-Agent": ua, "Range": "bytes=0-65535"}, 20) as r:
+                return not r.read()
+    except EngError as e:
+        return e.refused
+    except urllib.error.HTTPError as e:
+        return e.code == 403
+    except OSError:
+        return bool(YT_FROM)
+    return False
+
+
+def yt_open(url, headers, timeout):
+    return YT.open(urllib.request.Request(url, headers=headers), timeout=timeout)
+
+
 def warp_settle(tries=6):
     """at the start: an address YouTube refuses (some WARP ranges get 403 for every video) is changed before a viewer
-    meets it"""
+    meets it. A box's worker that has none that works says so (warp_missing) and looks again later, and later each
+    time; it asks for no more new addresses than any other worker (ROTATE_BURST)"""
     if not (WARP_ROTATE and YT_WAY):
         return
-    client, cid, ua = ENG_PLAYERS[0]
-    for _ in range(600):                             # a box's worker is up before its tunnel
-        if not warp_missing():
-            break
-        time.sleep(1)
-    for _ in range(tries):
-        try:
-            bad = yt_blocked(it_call("player", {"videoId": "jNQXAC9IVRw", "contentCheckOk": True, "racyCheckOk": True},
-                                     client, cid, ua, timeout=20))
-        except EngError as e:
-            bad = e.refused
-        if not bad:
-            break
-        if not warp_rotate("refused at the start", time.time(), gap=0):
-            break
-    del rot_hist[:]                  # these don't count against the ones a viewer's video may need
+    wait = 60
+    while True:
+        while YT_FROM and not os.path.exists(YT_FROM):       # its tunnel isn't up yet
+            time.sleep(1)
+        bad = True
+        for _ in range(tries):
+            bad = address_refused()
+            if not bad or not warp_rotate("refused at the start", time.time(), gap=0):
+                break
+        if not bad or not YT_FROM:
+            del rot_hist[:]          # these don't count against the ones a viewer's video may need
+            settled["ok"] = True
+            return
+        settled["ok"] = False
+        time.sleep(wait)
+        wait = min(1800, wait * 2)
+
+
+_doubt = {"at": 0.0, "lk": threading.Lock()}
+
+
+def warp_doubt():
+    """a video didn't come: is it the address? A box's worker looks (at most every 5 min) and says so if it is"""
+    if not (YT_FROM and WARP_ROTATE and settled["ok"]):
+        return
+    with _doubt["lk"]:
+        if time.time() - _doubt["at"] < 300:
+            return
+        _doubt["at"] = time.time()
+
+    def look():
+        if address_refused():
+            settled["ok"] = False
+            log("warp", "no video comes over this address: no viewers until one does", every=0)
+            warp_settle()
+    threading.Thread(target=look, name="warp-doubt", daemon=True).start()
 
 
 # ---- SABR: what YouTube's own web player gets ----

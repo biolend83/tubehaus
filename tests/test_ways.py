@@ -75,8 +75,16 @@ class World:
         if a[:2] == ["registration", "new"]:
             self.registered += 1
             i = self.registered
-            json.dump({"secret_key": key(i) if self.wg else "A" * 184}, open(self.client + "/reg.json", "w"))
-            json.dump({"public_key": key(99), "interface": {"v6": "2606:4700:110::%x" % i}, "endpoints": []}, open(self.client + "/conf.json", "w"))
+            self.i = i
+            json.dump({"secret_key": "A" * 184}, open(self.client + "/reg.json", "w"))
+            json.dump({"public_key": "PEM", "interface": {"v6": "2606:4700:110::%x" % i}, "endpoints": []}, open(self.client + "/conf.json", "w"))
+        if a[:2] == ["tunnel", "protocol"]:
+            if not os.path.exists(self.client + "/reg.json"):
+                raise RuntimeError("Missing registration")
+            if self.wg:
+                conf = json.load(open(self.client + "/conf.json"))
+                json.dump({"secret_key": key(self.i)}, open(self.client + "/reg.json", "w"))
+                json.dump(dict(conf, public_key=key(99)), open(self.client + "/conf.json", "w"))
         if a[:2] == ["registration", "delete"]:
             assert os.path.exists(self.client + "/reg.json")
             self.given += 1
@@ -136,13 +144,25 @@ class Ways(unittest.TestCase):
     def test_a_first_start_without_a_network(self):
         ways = self.m.Ways([1, 2])
         self.w.net = False
-        for _ in range(9):
+        asked = lambda: sum("registration new" in x for x in self.w.log)
+        with self.assertRaises(RuntimeError):
+            ways.all[1].look()
+        for _ in range(9):                                              # one was told no: the others don't ask either
             for w in ways.all.values():
-                with self.assertRaises(RuntimeError):
+                self.assertLessEqual(w.look(), 120)
+        self.assertEqual(asked(), 1)
+        for i in range(200):                                            # and later each time: 20 h, and few questions
+            self.now += 360
+            for w in ways.all.values():
+                try:
                     w.look()
-        self.w.net = True                                               # and as soon as it is there, it goes on
+                except RuntimeError:
+                    pass
+        self.assertLess(asked(), 50)
+        self.w.net = True
+        self.now += 1801
         self.assertEqual([w.look() for w in ways.all.values()], [self.m.LOOK] * 2)
-        self.assertEqual(self.w.registered, 2)
+        self.assertEqual((self.w.registered, ways.pause), (2, 0))
 
     def test_registrations_of_no_use_are_given_back_and_few(self):
         w = self.m.Ways([1]).all[1]

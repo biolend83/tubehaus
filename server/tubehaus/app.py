@@ -82,7 +82,7 @@ def main():
         for loop in (yt_feed_loop, ytdl_gc_loop, autosave_loop, saved_info_loop):
             threading.Thread(target=loop, name=loop.__name__, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
-    if not os.environ.get("HT_AGAIN"):       # (a box's worker begun anew: its address was looked at the first time)
+    if YT_FROM or not os.environ.get("HT_AGAIN"):       # (behind a tunnel always: it is ready only after this look)
         threading.Thread(target=warp_settle, name="warp-settle", daemon=True).start()
     threading.Thread(target=mem_gc_loop, name="mem-gc", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()

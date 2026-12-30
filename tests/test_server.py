@@ -10389,6 +10389,46 @@ class RefusedAddress(unittest.TestCase):
         self.assertIsNone(ts._eng_player("dQw4w9WgXcQ", 3)[1])
         self.assertEqual(self.rotated, [])
 
+    def test_a_box_worker_is_ready_only_when_videos_come(self):
+        import io
+        from tubehaus.core import warp
+        from tubehaus.youtube import video
+        way = os.path.join(STATE, "tunnel-settle")
+        open(way, "w").close()
+        turns, slept, ready, works = [], [], [], [9]
+        left = [6, 0, 3]                                    # how many new addresses each round may ask for
+
+        def rotate(why, started, gap=0):
+            if not left[min(len(slept), 2)]:
+                return False
+            left[min(len(slept), 2)] -= 1
+            turns.append(why)
+            return True
+
+        def opened(url, headers, timeout):
+            ready.append(warp.settled["ok"])
+            if len(turns) < works[0]:                       # the player answers, the video servers don't
+                raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+            return io.BytesIO(b"video")
+        answer = {"playabilityStatus": {"status": "OK"}, "streamingData": {"adaptiveFormats": [{"url": "https://x/"}]}}
+        with mock.patch.multiple(video, YT_FROM=way, YT_WAY=True, WARP_ROTATE=True, warp_rotate=rotate, yt_open=opened,
+                                 it_call=lambda *a, **k: answer, _doubt={"at": 0.0, "lk": threading.Lock()}), \
+                mock.patch.object(warp, "YT_FROM", way), mock.patch.dict(warp.settled, ok=False), \
+                mock.patch.object(video.time, "sleep", slept.append):
+            self.assertTrue(warp.warp_missing())
+            video.warp_settle()
+            self.assertFalse(warp.warp_missing())
+            self.assertEqual((len(turns), slept, set(ready)), (9, [60, 120], {False}))
+            seen = []
+            with mock.patch.object(video, "warp_settle", lambda: seen.append(warp.settled["ok"])):
+                video.warp_doubt()                          # it still works: nothing changes
+                [t.join(5) for t in threading.enumerate() if t.name == "warp-doubt"]
+                self.assertEqual((seen, warp.settled["ok"]), ([], True))
+                works[0], video._doubt["at"] = 99, 0.0
+                video.warp_doubt()
+                [t.join(5) for t in threading.enumerate() if t.name == "warp-doubt"]
+                self.assertEqual(seen, [False])
+
     def test_checked_at_the_start(self):
         ts.it_call = self.answer
         ts.warp_settle()

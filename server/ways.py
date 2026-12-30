@@ -38,6 +38,9 @@ PORT = int(os.environ.get("HT_WAYS_PORT") or 3520)
 # where Cloudflare's WireGuard listens: the client's own list when it gives one, else these. Each try takes the next
 ENTRIES = ["%s:%d" % (h, p) for p in (2408, 500, 1701, 4500) for h in ("162.159.192.1", "162.159.193.1")]
 MTU = 1280
+# For a connection that chose no address the kernel would take a tunnel's, any one's, and so its way. The tunnels' addresses
+# are "deprecated" to it and this one isn't: it takes this one, which has no way out, and the connection goes over IPv4 as it should
+NOBODY = "fd74:6862::1"
 LOOK = 15                                          # seconds between two looks at a tunnel
 SILENT = 200                                       # WireGuard shakes hands every two minutes: later than this, it is dead
 TRACE = 300                                        # and this often a real request goes through it
@@ -134,15 +137,15 @@ class Client:
     def register(self, to, count):
         """a new registration for WireGuard, into the folder to; never connected here. count(): Cloudflare has made one"""
         self.start()
-        self.cli("tunnel", "protocol", "set", "WireGuard")
-        self.cli("registration", "new")
+        self.cli("registration", "new")              # (its key is for MASQUE; the client has another made for WireGuard)
         count()
+        self.cli("tunnel", "protocol", "set", "WireGuard")
         err = None
         for _ in range(30):
             try:
                 keys = self.keys(CLIENT)
                 break
-            except (OSError, ValueError) as ex:      # (written a moment after the command is over)
+            except (OSError, ValueError) as ex:      # (the new key comes a moment after the command is over)
                 err = ex
                 time.sleep(0.5)
         else:
@@ -235,7 +238,7 @@ class Way:
         run("wg", "set", self.dev, "private-key", "/dev/stdin", "peer", self.keys["peer"], "endpoint", self.entry(),
             "persistent-keepalive", "25", "allowed-ips", "::/0", feed=self.keys["key"] + "\n")
         run("ip", "link", "set", self.dev, "mtu", str(MTU), "up")
-        run("ip", "-6", "addr", "add", src + "/128", "dev", self.dev, "nodad")
+        run("ip", "-6", "addr", "add", src + "/128", "dev", self.dev, "nodad", "preferred_lft", "0")      # (only for who asks for it: NOBODY)
         run("ip", "-6", "route", "replace", "default", "dev", self.dev, "metric", "10", "table", table)
 
     def down(self):
@@ -271,11 +274,11 @@ class Way:
     def may_register(self):
         now = time.monotonic()
         self.made = [t for t in self.made if now - t < 6 * 3600]
-        return (not self.made or now - self.made[-1] > NEW_GAP) and len(self.made) < NEW_MOST and \
+        return now >= self.ways.closed and (not self.made or now - self.made[-1] > NEW_GAP) and len(self.made) < NEW_MOST and \
             (self.keys is None or self.ways.may_register(now))
 
     def register(self):
-        """new keys; the old registration is given back, so that none is left behind at Cloudflare"""
+        """new keys (one worker at a time asks for them); the old registration is given back, so that none is left behind at Cloudflare"""
         first = self.keys is None
 
         def count():
@@ -288,7 +291,14 @@ class Way:
                     c.give_back(self.files)
                 except (RuntimeError, OSError, subprocess.TimeoutExpired) as ex:
                     say("w%d: the old registration stays: %s" % (self.n, str(ex)[:120]))
-            self.keys = c.register(self.files, count)
+            made = len(self.made)
+            try:
+                self.keys = c.register(self.files, count)
+                self.ways.pause = 0
+            except Exception:
+                if len(self.made) == made:           # Cloudflare made none (it takes a few at a time from one machine)
+                    self.ways.refused()
+                raise
 
     # -- the steps
     def begin(self):
@@ -372,7 +382,7 @@ class Way:
 
 class Ways:
     def __init__(self, ns):
-        self.made = []
+        self.made, self.pause, self.closed = [], 0, 0.0      # closed: no registration before then, for none of them
         self.all = {n: Way(n, self) for n in ns}
         self.threads = {}
 
@@ -380,6 +390,12 @@ class Ways:
         # (what each needs at its first start doesn't count)
         self.made = [t for t in self.made if now - t < 3600]
         return len(self.made) < ALL_MOST
+
+    def refused(self):
+        """Cloudflare doesn't register any more just now: all of them wait, longer each time"""
+        self.pause = min(1800, max(60, self.pause * 2))
+        self.closed = time.monotonic() + self.pause
+        say("no registrations for %d s" % self.pause)
 
     def others_work(self, me):
         return len(self.all) == 1 or any(w.ip for w in self.all.values() if w is not me)
@@ -428,6 +444,7 @@ def main():
     os.makedirs(os.path.join(DIR, "from"), mode=0o755, exist_ok=True)
     os.chmod(DIR, 0o711)                           # (the workers read from/ and nothing else)
     os.umask(0o022)
+    run("ip", "-6", "addr", "replace", NOBODY + "/128", "dev", "lo")
     ways = Ways(ns)
     # what a container before this one said is no longer true; the tunnels this program itself left behind are
     for w in ways.all.values():

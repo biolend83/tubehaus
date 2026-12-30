@@ -19,6 +19,8 @@ ROTATE_GAP = 45            # seconds between two rotations
 ROTATE_BURST = (6, 1800)   # at most 6 rotations per 30 min, then pause and log
 WARP_CTL = env("HT_WARP_CTL", "")          # a box's worker: where server/ways.py takes orders for its tunnel (http://...?x=<n>)
 rot_lock, rot_hist = threading.Lock(), []
+# a box's worker: False while videos don't come over its address (warp_settle); the main server then sends nobody
+settled = {"ok": not (YT_FROM and WARP_ROTATE)}
 
 
 def warp_ip():
@@ -47,8 +49,8 @@ def yt_sorry(body):
 
 
 def warp_missing():
-    """a box's worker whose tunnel isn't up (yet): it can't play anything"""
-    return bool(YT_FROM) and not os.path.exists(YT_FROM)
+    """a box's worker whose tunnel isn't up, or over whose address no video comes: it can't play anything"""
+    return bool(YT_FROM) and not (settled["ok"] and os.path.exists(YT_FROM))
 
 
 def warp_order(what):
