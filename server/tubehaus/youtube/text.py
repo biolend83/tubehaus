@@ -41,11 +41,11 @@ def eng_count(text):
 
 
 _AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye|सेकंड|সেকেন্ড|giây|sekund|ثاني|ثوان", 1),
-              (r"minute|min|분|分|minuto|минут|хв|menit|dakika|मिनट|মিনিট|phút|دقيق|دقائق", 60),
+              (r"minute|min(?!ggu)|분|分|minuto|минут|хв|menit|dakika|मिनट|মিনিট|phút|دقيق|دقائق", 60),
               (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat|घंट|ঘণ্টা|giờ|godz|ساع|or[ae]$|h$", 3600),
               (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün|दिन|দিন|ngày|dzie|dni|giorn[oi]|يوم|أيام|ايام|gg?$", 86400),
               (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|सप्ताह|हफ़्त|সপ্তাহ|tuần|tydz|tygod|settiman|أسبوع|أسابيع|اسبوع|اسابيع|sett$", 7 * 86400),
-              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi|شهر|أشهر|اشهر", 30 * 86400),
+              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mês|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi|شهر|أشهر|اشهر", 30 * 86400),
               (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl|वर्ष|साल|বছর|năm|rok|lat|سن|عام|أعوام|اعوام", 365 * 86400)]
 # YouTube's short English ages, next to a video since December 2026: "13d ago", "2w ago", "3mo ago", "1y ago".
 # Only with the "ago": "1D" alone can be a channel's name
