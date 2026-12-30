@@ -1,5 +1,5 @@
 // Puts the desktop app together after `cargo build --release`: node app/pack.mjs [out folder]
-// The program, the web app's pages, the scripts the engine runs, and the licences. On a Mac as TubeHaus.app.
+// The program, the scripts the engine runs, and the licences. On a Mac as TubeHaus.app.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -24,16 +24,10 @@ for (const d of [files, bin]) mkdirSync(d, { recursive: true });
 cpSync(exe, join(bin, win ? "TubeHaus.exe" : "tubehaus"));
 if (!win) chmodSync(join(bin, "tubehaus"), 0o755);
 
-// (web/old is written for TV browsers from 2019)
-cpSync(join(root, "web"), join(files, "web"), { recursive: true, filter: (f) => f !== join(root, "web/old") });
-for (const d of ["js", "desk"]) cpSync(join(app, d), join(files, d), { recursive: true });
+cpSync(join(app, "js"), join(files, "js"), { recursive: true });
 cpSync(join(root, "server/ejs"), join(files, "server/ejs"), { recursive: true, filter: (f) => !f.endsWith("solve.js") });
 cpSync(join(app, "THIRD-PARTY.md"), join(files, "THIRD-PARTY.md"));
 cpSync(join(root, "LICENSE"), join(files, "LICENSE"));
-
-// the pages' files are asked for by version, so an update isn't shown with an older one's
-const page = join(files, "web/index.html");
-writeFileSync(page, readFileSync(page, "utf8").replaceAll("__V__", version));
 
 const icon = join(root, "web/y/icon-512.png");
 if (mac) {

@@ -39,6 +39,37 @@ fn tabs(d: &Value) -> Vec<(String, &Value)> {
     }).collect()
 }
 
+/// Where a row of a channel's front page goes on: the playlist it is, or the channel's tab.
+fn row_goes(s: &Value) -> (String, String) {
+    let to = &s["endpoint"];
+    let list = str(&to["browseEndpoint"]["browseId"]).strip_prefix("VL").map_or_else(|| str(first(s, "playlistId")), |l| l).to_owned();
+    let tab = str(&to["commandMetadata"]["webCommandMetadata"]["url"]).split('?').next().and_then(|u| u.rsplit('/').next()).unwrap_or("").to_lowercase();
+    (list, if ["videos", "shorts", "streams", "playlists", "releases", "podcasts", "courses"].contains(&tab.as_str()) { tab } else { String::new() })
+}
+
+/// The rows of a channel's front page, in its order: [{title, items, playlistId, tab}].
+fn rows(home: &Value, by: Way) -> Vec<Value> {
+    all(home, "itemSectionRenderer").into_iter().flat_map(|s| list(&s["contents"])).filter_map(|c| {
+        let kind = ["shelfRenderer", "reelShelfRenderer", "richShelfRenderer"].into_iter().find(|k| c[*k].is_object())?;
+        let s = &c[kind];
+        let mut found = items(either(&[&s["content"], &s["items"], &s["contents"]]), by);
+        if kind == "reelShelfRenderer" { for i in &mut found { i["short"] = true.into(); } }
+        let (list, tab) = row_goes(s);
+        (!found.is_empty()).then(|| json!({ "title": txt(&s["title"]), "items": found, "playlistId": list, "tab": tab }))
+    }).collect()
+}
+
+/// The video a channel plays at the top of its front page.
+fn trailer(home: &Value, by: Way) -> Value {
+    let p = first(home, "channelVideoPlayerRenderer");
+    if !is_video(str(&p["videoId"])) { return Value::Null; }
+    let views = txt(&p["viewCountText"]);
+    json!({
+        "type": "video", "videoId": p["videoId"], "title": txt(&p["title"]), "author": by.author, "authorId": by.author_id, "viewCount": count(&views).unwrap_or(0),
+        "viewCountText": views, "publishedText": txt(&p["publishedTimeText"]), "description": txt(&p["description"]), "lengthSeconds": 0,
+    })
+}
+
 /// A channel's name, as its page says it.
 fn name_of(d: &Value) -> &str { str(&d["metadata"]["channelMetadataRenderer"]["title"]) }
 
@@ -87,7 +118,7 @@ fn filters(q: &Asked) -> Option<String> {
         f.push(v);
     };
     field(1, of("date", &[("hour", 1), ("today", 2), ("week", 3), ("month", 4), ("year", 5)]));
-    field(2, of("type", &[("video", 1), ("channel", 2), ("playlist", 3), ("movie", 4)]));
+    field(2, of("type", &[("video", 1), ("channel", 2), ("playlist", 3), ("movie", 4), ("short", 9)]));
     field(3, of("duration", &[("short", 1), ("long", 2), ("medium", 3)]));
     for name in asked(q, "features").split(',').map(str::trim) {
         if let Some((_, n)) = FEATURES.iter().find(|(f, _)| *f == name) { field(*n, 1); }
@@ -236,7 +267,12 @@ impl Lists {
         others.retain(|i| i["type"] == "channel");
         others.truncate(12);
         let about = str(&meta["description"]);
+        let by = Way { author: str(&meta["title"]), author_id: id, ..Way::default() };
+        let links = first(head, "attributionViewModel");
+        let said = |v: &Value| str(&v["content"]).trim().to_owned();
         Ok(json!({
+            "rows": rows(home, by), "trailer": trailer(home, by), "linkText": said(&links["text"]), "linkMore": said(&links["suffix"]),
+            "searchable": !empty(first(&d["contents"], "expandableTabRenderer")),
             "author": title, "authorId": id, "authorUrl": format!("https://www.youtube.com/channel/{id}"),
             "authorBanners": picture(either(&[&head["banner"], &old["banner"]])),
             "authorThumbnails": faces_of(either(&[&head["image"], &old["avatar"], &meta["avatar"]])),
@@ -249,6 +285,31 @@ impl Lists {
     }
 
     /// A channel's videos, shorts, streams or playlists.
+    /// What "more" beside a channel's description opens: its links, country, and since when.
+    pub async fn channel_about(&self, id: &str, at: &Place) -> Got<Value> {
+        let d = self.browse(id, at, None, None).await?;
+        let head = first(&d["header"], "pageHeaderViewModel");
+        let more = str(&first(either(&[first(head, "descriptionPreviewViewModel"), head]), "continuationCommand")["token"]);
+        if more.is_empty() { return Err(Trouble::gone("This channel has no details")); }
+        let d = self.ask.call("browse", json!({ "continuation": more }), at).await?;
+        let a = first(&d, "aboutChannelViewModel");
+        if empty(a) { return Err(Trouble::gone("This channel has no details")); }
+        let said = |k: &str| [str(&a[k]).to_owned(), str(&a[k]["content"]).to_owned(), txt(&a[k])].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
+        let links: Vec<Value> = list(&a["links"]).iter().filter_map(|l| {
+            let l = &l["channelExternalLinkViewModel"];
+            let shown = l["link"]["content"].as_str()?;
+            // (YouTube's own page in between carries the address in q=)
+            let to = str(&first(l, "urlEndpoint")["url"]);
+            let to = url::Url::parse(to).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "q").map(|(_, v)| v.into_owned()))
+                .filter(|u| u.starts_with("https://") || u.starts_with("http://")).unwrap_or_else(|| format!("https://{}", shown.trim_start_matches("https://").trim_start_matches("http://")));
+            Some(json!({ "title": either(&[&l["title"]["content"], &l["link"]["content"]]), "text": shown, "url": to, "icon": list(&l["favicon"]["sources"]).last().map_or("", |s| str(&s["url"])) }))
+        }).collect();
+        Ok(json!({
+            "description": said("description"), "links": links, "url": either(&[&a["displayCanonicalChannelUrl"], &a["canonicalChannelUrl"]]), "country": said("country"),
+            "joinedText": said("joinedDateText"), "viewsText": said("viewCountText"), "subsText": said("subscriberCountText"), "videoCountText": said("videoCountText"),
+        }))
+    }
+
     pub async fn channel_tab(&self, id: &str, tab: &str, q: &Asked, at: &Place) -> Got<Value> {
         const OPENS: &[(&str, &str)] = &[("videos", "EgZ2aWRlb3PyBgQKAjoA"), ("shorts", "EgZzaG9ydHPyBgUKA5oBAA%3D%3D"), ("streams", "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"), ("playlists", "EglwbGF5bGlzdHPyBgQKAkIA")];
         let go_on = |t: String| async move { self.ask.call("browse", json!({ "continuation": t }), at).await };

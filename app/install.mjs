@@ -44,8 +44,8 @@ Maintainer: TubeHaus <hello@tube.haus>
 Section: video
 Priority: optional
 Homepage: https://github.com/biolend83/tubehaus
-Depends: libwebkit2gtk-4.1-0, libgtk-3-0 | libgtk-3-0t64, libssl3 | libssl3t64, gstreamer1.0-plugins-good, gstreamer1.0-libav
-Recommends: gstreamer1.0-plugins-bad, libayatana-appindicator3-1
+Depends: libssl3 | libssl3t64, libfontconfig1, libasound2 | libasound2t64, libxkbcommon0, libxkbcommon-x11-0
+Recommends: libegl1, xdg-desktop-portal, libnotify-bin
 Description: YouTube without ads or an account
 `);
   // (whoever unpacks it: folders are to be read by everyone)

@@ -1,0 +1,28 @@
+[package]
+name = "tubehaus-window"
+version = "4.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "TubeHaus's screens, drawn by Slint, and its player"
+
+[features]
+default = ["player"]
+# the video player (needs FFmpeg, see ../player); without it the screens build anywhere and show no picture
+player = ["dep:thplay", "thplay/ffmpeg"]
+# FFmpeg inside the program (the release builds)
+static = ["player", "thplay/static"]
+
+[dependencies]
+slint = { version = "1", features = ["raw-window-handle-06", "unstable-winit-030"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+ureq = { version = "2.12", default-features = false, features = ["tls", "gzip", "socks-proxy"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp", "png"] }
+# the clipboard, and the system's own boxes for files
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+rfd = "0.18"
+thplay = { path = "../player", default-features = false, optional = true }
+
+[build-dependencies]
+slint-build = "1"

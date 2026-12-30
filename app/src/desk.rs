@@ -1,6 +1,6 @@
 //! What only an app on a computer has: where files are saved, whether it stays beside the clock when its window is
 //! closed, a TubeHaus server of one's own, the way out, what it says by itself (new videos, a stream about to begin), and its own updates. Kept in
-//! desk.json; the page's part is web/y/desktop.js.
+//! desk.json; the window's part is window/src/extra.rs.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -17,14 +17,10 @@ use crate::youtube::words::now;
 
 /// What the window is asked to do.
 pub enum Word {
-    /// for the page (deskHears)
-    Page(Value),
+    /// something it shows, or says: news, a stream about to begin, an update
+    Said(Value),
     /// the icon beside the clock comes, or goes
     Tray(bool),
-    /// a folder is to be chosen
-    Folder,
-    /// the window's first page once more: this computer's, or the person's own server's
-    Enter,
     /// started anew; false: it ends, and something else starts it
     Again(bool),
 }
@@ -65,7 +61,7 @@ async fn there(u: &url::Url) -> Result<String, &'static str> {
     let c = if near(u.host_str().unwrap_or_default()) { reqwest::Client::builder().no_proxy() } else { crate::net::client() };
     let c = c.timeout(Duration::from_secs(6)).build().map_err(|_| NO_ANSWER)?;
     let r = c.get(format!("{}/api/p/health", origin(u))).send().await.map_err(|_| NO_ANSWER)?;
-    // (a login in front of it: the window shows that)
+    // (a login in front of it: the window asks for one)
     if matches!(r.status().as_u16(), 401 | 403) { return Ok(origin(u)); }
     let at = origin(r.url());
     let b: Value = r.bytes().await.ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -112,20 +108,9 @@ impl Desk {
         if s.get("away").is_some_and(yes) { s.get("server").and_then(|a| server(str(a))) } else { None }
     }
 
-    /// Where the window goes first, for a page of this app. A server that doesn't answer isn't waited for: this computer
-    /// does it alone, and says so (web/y/desktop.js).
-    pub async fn enter(&self, page: &str) -> String {
-        let Some(u) = self.away() else { return page.to_owned() };
-        match there(&u).await {
-            Ok(_) => format!("{}{page}", origin(&u)),
-            Err(e) => { log!("[server] {e}"); format!("{page}#noserver") }
-        }
-    }
-
     /// Back to this computer. The address is kept, for another time.
     pub fn home(&self) {
         self.change(|s| { s.insert("away".into(), false.into()); });
-        self.tell(Word::Enter);
     }
 
     /// Where saved files go: the folder that was chosen, else the system's for downloads.
@@ -134,17 +119,12 @@ impl Desk {
         chosen.or_else(dirs::download_dir).or_else(dirs::home_dir).unwrap_or_default()
     }
 
-    pub fn choose(&self, folder: &Path) {
-        self.change(|s| { s.insert("folder".into(), folder.to_string_lossy().into()); });
-        self.tell(Word::Page(json!({ "folder": folder.to_string_lossy() })));
-    }
-
     /// /api/p/desk
     pub fn said(&self) -> Value {
         let mut out = json!({
             "folder": self.folder().to_string_lossy(), "proxy": self.state().get("proxy").cloned().unwrap_or_else(|| "".into()),
             "server": self.state().get("server").cloned().unwrap_or_else(|| "".into()),
-            "again": self.way() != crate::net::way(), "updated": self.update.said(),
+            "away": self.away().is_some(), "again": self.way() != crate::net::way(), "updated": self.update.said(),
             "remind": self.state().get("remind").map(|r| list(r).iter().map(|x| x["id"].clone()).collect::<Vec<_>>()).unwrap_or_default(),
         });
         for (k, _) in SWITCHES { out[k] = self.on(k).into(); }
@@ -162,20 +142,24 @@ impl Desk {
                     };
                     self.change(|s| { s.insert("proxy".into(), p.into()); });
                 }
+                if let Some(f) = b["folder"].as_str() {
+                    let f = Path::new(f);
+                    if !f.is_absolute() || !f.is_dir() { return Some(no("That folder isn't there")); }
+                    self.change(|s| { s.insert("folder".into(), f.to_string_lossy().into()); });
+                }
                 for (k, _) in SWITCHES {
                     let Some(on) = b[k].as_bool() else { continue };
                     self.change(|s| { s.insert(k.into(), on.into()); });
                     if k == "tray" { self.tell(Word::Tray(on)); }
                 }
             }
-            "desk/folder" => self.tell(Word::Folder),
+            "desk/home" => self.home(),
             "desk/server" => {
                 let Some(u) = server(str(&b["address"])) else { return Some(no("That doesn't look like a web address")) };
                 match there(&u).await {
                     Ok(at) => self.change(|s| { s.insert("server".into(), at.into()); s.insert("away".into(), true.into()); }),
                     Err(e) => return Some((502, json!({ "error": e }))),
                 }
-                self.tell(Word::Enter);
             }
             "desk/again" => self.tell(Word::Again(true)),
             "desk/update" => {
@@ -196,7 +180,7 @@ impl Desk {
     /// The videos the followed channels have put out since the last look.
     pub fn news(&self, new: Vec<Value>) {
         if new.is_empty() || !self.on("news") { return; }
-        self.tell(Word::Page(json!({ "news": new })));
+        self.tell(Word::Said(json!({ "news": new })));
     }
 
     /// {id, on}: a stream or premiere is waited for, or no longer.
@@ -236,14 +220,14 @@ impl Desk {
                 continue;
             }
             self.keep(&id, None);
-            self.tell(Word::Page(json!({ "soon": x })));
+            self.tell(Word::Said(json!({ "soon": x })));
         }
     }
 
     /// Whether there is a newer TubeHaus. `asked`: by the person, who wants to hear either way.
     async fn look(&self, asked: bool) {
         self.update.look(asked).await;
-        self.tell(Word::Page(json!({ "updated": self.update.said() })));
+        self.tell(Word::Said(json!({ "updated": self.update.said() })));
     }
 
     pub async fn run(self: Arc<Self>, youtube: Arc<YouTube>) {
@@ -301,7 +285,7 @@ mod tests {
         assert_eq!(d.away().map(|u| origin(&u)).as_deref(), Some("http://nas:3010"));
         d.home();
         assert!(d.away().is_none());
-        assert_eq!(d.said()["server"], json!("http://nas:3010"));
+        assert_eq!((&d.said()["server"], &d.said()["away"]), (&json!("http://nas:3010"), &json!(false)));
         std::fs::remove_dir_all(at).unwrap();
     }
 

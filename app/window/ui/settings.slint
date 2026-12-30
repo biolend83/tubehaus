@@ -1,0 +1,492 @@
+// Settings, after SettingsScreen.kt and SettingsWidgets.kt: the categories down the left (a row of pills on a
+// narrow window), the chosen one's rows on the right as Material 3's segmented lists: each row its own rounded
+// piece, the group's outer corners large and the inner ones small, 2px between them, a title over each group.
+// The rows themselves come from Rust (src/prefs.rs), which mirrors the Kotlin list row for row.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, Icon, Switch, PillButton } from "parts.slint";
+
+// kind: "toggle", "choice", "seg", "item", "note", "heading", "text", "secret", "keys"
+export struct PrefOption { key: string, label: string, on: bool, sub: string }
+export struct PrefRow {
+    key: string, kind: string, title: string, sub: string, on: bool, value: string, hint: string,
+    enabled: bool, danger: bool, indent: bool, first: bool, last: bool,
+    // a segmented row's choices, or the keyboard shortcuts (key, what it does)
+    opts: [PrefOption],
+}
+export struct PrefCat { key: string, title: string, sub: string, icon: string }
+
+export global Prefs {
+    in-out property <[PrefCat]> cats;
+    in-out property <string> cat: "display";
+    in-out property <string> cat-title;
+    in-out property <string> cat-icon;
+    in-out property <[PrefRow]> rows;
+    in-out property <string> query;
+    // the list of choices open for a row, or a dialog of actions (plain: no round marks)
+    in-out property <string> picking;
+    in-out property <string> picking-title;
+    in-out property <bool> picking-plain;
+    in-out property <[PrefOption]> options;
+    callback open-cat(string);
+    callback toggled(string, bool);
+    callback pick(string);              // opens the choices of a row (or runs an "item")
+    callback chose(string, string);     // row, option
+    callback edited(string, string);    // a text box: row, its text
+    callback searched(string);
+}
+
+/** a setting's name in bold and what it does in grey under it (the web's .sx-tx) */
+component Words inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> danger;
+    in property <bool> bold: true;
+    alignment: center;
+    spacing: 3px;
+    Text {
+        text: root.title;
+        font-size: Theme.title-small - 1px;
+        font-weight: root.bold ? 600 : 500;
+        color: root.danger ? Theme.error : Theme.on-surface;
+        wrap: word-wrap;
+        visible: root.title != "";
+    }
+    if root.sub != "": Text { text: root.sub; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; }
+}
+
+/** one row: a piece of its group's card (SettingsWidgets.kt Toggle, Choice, Seg, SItem, Note) */
+component PrefLine inherits Rectangle {
+    in property <PrefRow> r;
+    in property <length> avail;
+    property <bool> heading: r.kind == "heading";
+    property <bool> stacked: root.avail < 560px;
+    property <length> big: 24px * Theme.corners;
+    property <length> small: 6px * Theme.corners;
+    property <bool> wash-on;
+    height: heading ? head.preferred-height + 28px : piece.y + piece.height;
+
+    // a group's title, outside the cards (Components.kt SectionLabel)
+    head := Text {
+        visible: root.heading;
+        x: 24px;
+        y: 20px;
+        text: r.title;
+        font-size: Theme.label-large;
+        font-weight: 600;
+        color: Theme.accent;
+    }
+
+    piece := Rectangle {
+        visible: !root.heading;
+        x: 16px;
+        y: r.first ? 0 : 2px;
+        width: parent.width - 32px;
+        height: root.heading ? 0 : max(r.kind == "note" || r.kind == "keys" ? 0 : 60px, lay.preferred-height);
+        border-top-left-radius: r.first ? root.big : root.small;
+        border-top-right-radius: r.first ? root.big : root.small;
+        border-bottom-left-radius: r.last ? root.big : root.small;
+        border-bottom-right-radius: r.last ? root.big : root.small;
+        background: Theme.surface-container;
+        clip: true;
+        // a switch turned: the row washes over in the accent for a moment, so the change is felt
+        wash := Rectangle { background: transparent; }
+        Rectangle {
+            background: ta.has-hover && r.enabled && (r.kind == "toggle" || r.kind == "choice" || r.kind == "item") ? Theme.hover : transparent;
+        }
+        ta := TouchArea {
+            enabled: r.enabled && (r.kind == "toggle" || r.kind == "choice" || r.kind == "item");
+            mouse-cursor: self.enabled ? pointer : default;
+            clicked => {
+                if r.kind == "toggle" { root.wash-on = true; Prefs.toggled(r.key, !r.on); } else { Prefs.pick(r.key); }
+            }
+        }
+        Timer { interval: 40ms; running: root.wash-on; triggered => { root.wash-on = false; } }
+
+        Rectangle {
+          opacity: r.enabled ? 1 : 0.4;
+          lay := HorizontalLayout {
+            padding-left: (r.indent ? 40px : 16px);
+            padding-right: 16px;
+            padding-top: r.kind == "note" ? 8px : r.kind == "keys" ? 10px : 10px;
+            padding-bottom: r.kind == "note" ? 8px : 10px;
+            spacing: 12px;
+
+            // the web's .sx-note: a lighter box inside the card
+            if r.kind == "note": Rectangle {
+                horizontal-stretch: 1;
+                height: nt.preferred-height + 24px;
+                border-radius: 14px * Theme.corners;
+                background: Theme.surface-high;
+                nt := Text {
+                    x: 14px; y: 12px;
+                    width: parent.width - 28px;
+                    text: r.sub;
+                    font-size: Theme.body-small;
+                    color: Theme.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+
+            // the keyboard shortcuts: the key, then what it does
+            if r.kind == "keys": VerticalLayout {
+                horizontal-stretch: 1;
+                for k in r.opts: HorizontalLayout {
+                    padding-top: 3px; padding-bottom: 3px;
+                    Text { text: k.key; width: 150px; font-size: Theme.body-medium; font-weight: 600; color: Theme.on-surface; }
+                    Text { text: k.label; font-size: Theme.body-medium; color: Theme.on-surface; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+            }
+
+            // a text box with its name and what it does (blockWords, the AI assistant's fields)
+            if r.kind == "text" || r.kind == "secret": VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text { text: r.title; font-size: Theme.body-large; color: Theme.on-surface; }
+                if r.sub != "": Text { text: r.sub; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; }
+                Rectangle {
+                    height: 48px;
+                    border-radius: 8px;
+                    border-width: tin.has-focus ? 2px : 1px;
+                    border-color: tin.has-focus ? Theme.accent : Theme.on-surface-variant.with-alpha(0.6);
+                    if tin.text == "" && r.hint != "": Text {
+                        x: 14px; height: 100%; width: parent.width - 28px;
+                        vertical-alignment: center;
+                        text: r.hint;
+                        color: Theme.on-surface-variant;
+                        font-size: Theme.body-large;
+                        overflow: elide;
+                    }
+                    tin := TextInput {
+                        x: 14px; width: parent.width - 28px; height: 100%;
+                        vertical-alignment: center;
+                        single-line: true;
+                        text: r.value;
+                        input-type: r.kind == "secret" ? InputType.password : InputType.text;
+                        font-size: Theme.body-large;
+                        color: Theme.on-surface;
+                        edited => { Prefs.edited(r.key, self.text); }
+                    }
+                }
+            }
+
+            if r.kind == "toggle" || r.kind == "item": Words {
+                horizontal-stretch: 1;
+                title: r.title;
+                sub: r.sub;
+                danger: r.danger;
+            }
+            if r.kind == "toggle": VerticalLayout {
+                alignment: center;
+                Switch { checked: r.on; enabled: r.enabled; toggled(b) => { root.wash-on = true; Prefs.toggled(r.key, b); } }
+            }
+            if r.kind == "item": VerticalLayout {
+                alignment: center;
+                Icon { d: Sym.chevron-right; size: 20px; color: Theme.on-surface-variant; }
+            }
+
+            // the web's .sx-sel: the name on the left, the value in a box on the right with a small arrow
+            if r.kind == "choice": Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: r.title;
+                font-size: Theme.title-small - 1px;
+                font-weight: 500;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+            if r.kind == "choice": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 40px;
+                    min-width: root.stacked ? 0 : 180px;
+                    max-width: root.stacked ? 170px : 260px;
+                    preferred-width: vrow.preferred-width;
+                    border-radius: 12px * Theme.corners;
+                    background: Theme.surface-high;
+                    border-width: 1px;
+                    border-color: Theme.outline;
+                    vrow := HorizontalLayout {
+                        padding-left: 14px; padding-right: 10px; spacing: 6px;
+                        Text { text: r.value; font-size: Theme.body-medium; font-weight: 600; color: Theme.on-surface; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        VerticalLayout { alignment: center; Icon { d: Sym.keyboard-arrow-down; size: 18px; color: Theme.on-surface-variant; } }
+                    }
+                }
+            }
+
+            // a choice of a few, as the web's .sx-seg: side by side in a grey groove, the chosen one raised
+            if r.kind == "seg": VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+                if root.stacked: Text { text: r.title; font-size: Theme.title-small - 1px; font-weight: 500; color: Theme.on-surface; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    if !root.stacked: Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: r.title;
+                        font-size: Theme.title-small - 1px;
+                        font-weight: 500;
+                        color: Theme.on-surface;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        horizontal-stretch: root.stacked ? 1 : 0;
+                        border-radius: 14px * Theme.corners;
+                        background: Theme.on-surface.with-alpha(0.07);
+                        HorizontalLayout {
+                            padding: 4px;
+                            spacing: 2px;
+                            for o in r.opts: Rectangle {
+                                horizontal-stretch: root.stacked ? 1 : 0;
+                                min-height: 34px;
+                                preferred-width: ot.preferred-width + (root.stacked ? 8px : 28px);
+                                border-radius: 10px * Theme.corners;
+                                background: o.on ? (Theme.dark ? #FFFFFF21 : Theme.surface-high) : sta.has-hover ? Theme.hover : transparent;
+                                drop-shadow-blur: o.on && !Theme.dark ? 2px : 0;
+                                drop-shadow-offset-y: 1px;
+                                drop-shadow-color: #00000026;
+                                animate background { duration: 150ms * Theme.motion; }
+                                sta := TouchArea { mouse-cursor: pointer; clicked => { Prefs.chose(r.key, o.key); } }
+                                ot := Text {
+                                    text: o.label;
+                                    font-size: root.stacked ? 12px : 13px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    color: o.on ? Theme.on-surface : Theme.on-surface-variant;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+          }
+        }
+    }
+    states [
+        lit when root.wash-on: {
+            wash.background: Theme.accent.with-alpha(0.14);
+            in { animate wash.background { duration: 0ms; } }
+            out { animate wash.background { duration: 700ms * Theme.motion; easing: cubic-bezier(0.2, 0, 0, 1); } }
+        }
+    ]
+}
+
+/** a category in the menu: on the left of a wide window a full-width row, on a narrow one a pill */
+component NavButton inherits Rectangle {
+    in property <PrefCat> c;
+    in property <bool> on;
+    in property <bool> pill;
+    callback clicked();
+    height: pill ? 36px : 44px;
+    preferred-width: nrow.preferred-width;
+    border-radius: (pill ? 18px : 12px) * Theme.corners;
+    background: on ? Theme.accent-soft : pill ? Theme.surface-container : nta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 150ms * Theme.motion; }
+    nta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    nrow := HorizontalLayout {
+        padding-left: pill ? 11px : 12px;
+        padding-right: pill ? 14px : 12px;
+        spacing: pill ? 7px : 12px;
+        VerticalLayout { alignment: center; Icon { d: c.icon; size: pill ? 17px : 20px; color: root.on ? Theme.accent : Theme.on-surface-variant; } }
+        Text {
+            text: c.title;
+            font-size: pill ? 13px : 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            color: root.on ? Theme.on-surface : Theme.on-surface-variant;
+        }
+    }
+}
+
+/** the search box (Layout.kt SearchField): a pill, the icon before it, a cross to clear it */
+component SearchBox inherits Rectangle {
+    height: 52px;
+    border-radius: 26px;
+    background: Theme.surface-highest;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 8px; spacing: 12px;
+        VerticalLayout { alignment: center; Icon { d: Sym.search; size: 24px; color: Theme.on-surface-variant; } }
+        Rectangle {
+            horizontal-stretch: 1;
+            if qin.text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Search settings..."); color: Theme.on-surface-variant; font-size: Theme.body-large; overflow: elide; width: parent.width; }
+            qin := TextInput {
+                text <=> Prefs.query;
+                color: Theme.on-surface;
+                font-size: Theme.body-large;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { Prefs.searched(self.text); }
+            }
+        }
+        if Prefs.query != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px; height: 40px; border-radius: 20px;
+                background: xta.has-hover ? Theme.hover : transparent;
+                xta := TouchArea { mouse-cursor: pointer; clicked => { Prefs.query = ""; Prefs.searched(""); } }
+                Icon { d: Sym.close; size: 22px; color: Theme.on-surface-variant; }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    property <bool> wide: root.width >= 860px;
+    // the whole page is at most 1080 wide, in the middle
+    Rectangle {
+        x: max(0, (parent.width - self.width) / 2);
+        width: min(parent.width, 1080px);
+        HorizontalLayout {
+            padding-left: root.wide ? 24px : 0;
+            padding-right: root.wide ? 24px : 0;
+            spacing: 16px;
+            // the categories (SettingsScreen.kt SettingsHome, wide)
+            if root.wide: Flickable {
+                width: 240px;
+                content-height: ccol.preferred-height;
+                ccol := VerticalLayout {
+                    padding-top: 16px;
+                    padding-bottom: 24px;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        Text {
+                            text: T.tr("Settings");
+                            font-size: 30px;
+                            font-weight: 800;
+                            letter-spacing: -0.8px;
+                            color: Theme.on-surface;
+                            height: 56px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    SearchBox { }
+                    Rectangle { height: 12px; }
+                    for c in Prefs.cats: NavButton {
+                        c: c;
+                        on: Prefs.cat == c.key && Prefs.query == "";
+                        pill: false;
+                        clicked => { Prefs.query = ""; Prefs.open-cat(c.key); }
+                    }
+                }
+            }
+            // the rows
+            Rectangle {
+                horizontal-stretch: 1;
+                ScrollView {
+                    content-width: self.visible-width;
+                    content-height: rcol.preferred-height;
+                    rcol := VerticalLayout {
+                        width: parent.width;
+                        padding-bottom: 24px;
+                        if !root.wide: VerticalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 4px;
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                Text {
+                                    text: T.tr("Settings");
+                                    font-size: 26px; font-weight: 800; letter-spacing: -0.6px;
+                                    color: Theme.on-surface;
+                                    height: 44px; vertical-alignment: center;
+                                }
+                            }
+                            SearchBox { }
+                        }
+                        if !root.wide: Flickable {
+                            height: 52px;
+                            content-width: pills.preferred-width;
+                            pills := HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 6px;
+                                alignment: start;
+                                for c in Prefs.cats: VerticalLayout {
+                                    alignment: center;
+                                    NavButton {
+                                        c: c; on: Prefs.cat == c.key && Prefs.query == ""; pill: true;
+                                        clicked => { Prefs.query = ""; Prefs.open-cat(c.key); }
+                                    }
+                                }
+                            }
+                        }
+                        // the category's name at the top of its card, with its icon in a small circle
+                        if Prefs.query == "": HorizontalLayout {
+                            padding-left: 20px; padding-right: 20px; padding-top: 22px; padding-bottom: 14px;
+                            spacing: 12px;
+                            alignment: start;
+                            Rectangle {
+                                width: 40px; height: 40px; border-radius: 20px;
+                                background: Theme.accent-soft;
+                                Icon { d: Prefs.cat-icon; size: 22px; color: Theme.accent; }
+                            }
+                            Text { text: Prefs.cat-title; font-size: 20px; font-weight: 800; letter-spacing: -0.3px; color: Theme.on-surface; vertical-alignment: center; }
+                        }
+                        if Prefs.query != "": Rectangle { height: 16px; }
+                        for r in Prefs.rows: PrefLine { r: r; avail: rcol.width - 32px; }
+                        if Prefs.rows.length == 0: Text {
+                            height: 80px;
+                            text: T.tr("Nothing found");
+                            color: Theme.on-surface-variant;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // the choices for a row, or a list of things to do (Export, Google Takeout)
+    if Prefs.picking != "": Rectangle {
+        background: Theme.scrim;
+        TouchArea { clicked => { Prefs.picking = ""; } }
+        Rectangle {
+            width: min(420px, root.width - 48px);
+            height: min(pcol.preferred-height, root.height - 96px);
+            border-radius: 28px;
+            background: Theme.surface-container;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000066;
+            TouchArea { }
+            Flickable {
+                content-height: pcol.preferred-height;
+                pcol := VerticalLayout {
+                    width: parent.width;
+                    padding: 24px;
+                    spacing: 2px;
+                    Text { text: Prefs.picking-title; font-size: 22px; font-weight: 700; color: Theme.on-surface; min-height: 48px; vertical-alignment: center; wrap: word-wrap; }
+                    for o in Prefs.options: Rectangle {
+                        height: max(48px, orow.preferred-height);
+                        border-radius: 12px;
+                        background: ota.has-hover ? Theme.hover : transparent;
+                        ota := TouchArea { mouse-cursor: pointer; clicked => { Prefs.chose(Prefs.picking, o.key); Prefs.picking = ""; } }
+                        orow := HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px; padding-top: 10px; padding-bottom: 10px; spacing: 16px;
+                            if !Prefs.picking-plain: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 20px; height: 20px; border-radius: 10px;
+                                    border-width: 2px; border-color: o.on ? Theme.accent : Theme.on-surface-variant;
+                                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: o.on ? Theme.accent : transparent; }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: o.label; font-size: 16px; font-weight: Prefs.picking-plain ? 500 : 400; color: Theme.on-surface; wrap: word-wrap; }
+                                if o.sub != "": Text { text: o.sub; font-size: 13px; color: Theme.on-surface-variant; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        padding-top: 8px;
+                        PillButton { label: T.tr("Cancel"); clicked => { Prefs.picking = ""; } }
+                    }
+                }
+            }
+        }
+    }
+}

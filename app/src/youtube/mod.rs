@@ -51,7 +51,7 @@ pub struct Said { pub status: u16, pub body: Bytes, pub fresh: bool }
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum What {
     Search, Suggest, Popular, Chat, Resolve, Stats,
-    Channel(String), Tab(String, &'static str), Posts(String), Within(String),
+    Channel(String), About(String), Tab(String, &'static str), Posts(String), Within(String),
     Playlist(String), Mix(String), Comments(String), Related(String), Video(String),
 }
 
@@ -74,6 +74,7 @@ fn read(path: &str) -> Option<What> {
             "shorts" => What::Tab(c.into(), "shorts"),
             "streams" => What::Tab(c.into(), "streams"),
             "playlists" => What::Tab(c.into(), "playlists"),
+            "about" => What::About(c.into()),
             "community" | "posts" => What::Posts(c.into()),
             "search" => What::Within(c.into()),
             _ => return None,
@@ -97,7 +98,7 @@ impl What {
             Self::Suggest => 3600,
             Self::Popular | Self::Mix(_) => 1800,
             Self::Search | Self::Playlist(_) | Self::Related(_) => 900,
-            Self::Channel(_) | Self::Tab(..) | Self::Posts(_) | Self::Within(_) | Self::Comments(_) => 600,
+            Self::Channel(_) | Self::About(_) | Self::Tab(..) | Self::Posts(_) | Self::Within(_) | Self::Comments(_) => 600,
         }))
     }
 
@@ -114,6 +115,7 @@ impl What {
                 "playback": {}, "usage": { "users": { "total": 0 } }, "metadata": { "updatedAt": words::now() },
             })),
             Self::Channel(c) => l.channel(c, at).await.map(only),
+            Self::About(c) => l.channel_about(c, at).await,
             Self::Tab(c, tab) => l.channel_tab(c, tab, q, at).await.map(only),
             Self::Posts(c) => l.posts(c, q, at).await,
             Self::Within(c) => l.channel_search(c, q, at).await,

@@ -1,0 +1,302 @@
+//! `tubehaus --selftest <video id> [folder]`: the app tries itself as a person would and writes down what it saw,
+//! so a build can be checked without anyone at the screen: Home is shown, the video opened and played for about
+//! fifteen seconds, then Settings, then Music; each page is saved as a picture, the player's state as JSON
+//! (selftest.json), and the app quits.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use slint::{ComponentHandle, Model};
+
+use crate::models::Video;
+use crate::{Lists, Player, Screen, Ui, Watch};
+
+pub struct SelfTest {
+    id: String,
+    out: PathBuf,
+    t0: Instant,
+    step: u32,
+    at: Instant,
+    log: Vec<serde_json::Value>,
+    played_from: Option<(Instant, i64)>,
+}
+
+impl SelfTest {
+    pub fn from_args(args: &[String]) -> Option<SelfTest> {
+        let i = args.iter().position(|a| a == "--selftest")?;
+        let id = args.get(i + 1).cloned().unwrap_or_else(|| "jNQXAC9IVRw".into());
+        let out = args.get(i + 2).map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("tubehaus-selftest"));
+        let _ = std::fs::create_dir_all(&out);
+        let pf = out.join("panic.txt");
+        std::panic::set_hook(Box::new(move |i| { let _ = std::fs::write(&pf, format!("{i}\n{}", std::backtrace::Backtrace::force_capture())); }));
+        Some(SelfTest { id, out, t0: Instant::now(), step: 0, at: Instant::now(), log: vec![], played_from: None })
+    }
+}
+
+fn shot(u: &Ui, out: &PathBuf, name: &str) -> bool {
+    let Ok(px) = u.w.window().take_snapshot() else { return false };
+    let img = image::RgbaImage::from_raw(px.width(), px.height(), px.as_bytes().to_vec());
+    img.map(|i| i.save(out.join(name)).is_ok()).unwrap_or(false)
+}
+
+/// twice a second
+pub fn step(u: &mut Ui) {
+    let Some(mut t) = u.selftest.take() else { return };
+    let since = t.at.elapsed();
+    { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(t.out.join("steps.txt")) { let _ = writeln!(f, "{:.1} step {}", t.t0.elapsed().as_secs_f32(), t.step); } }
+    let note = |t: &mut SelfTest, what: &str, extra: serde_json::Value| {
+        let img: Vec<usize> = crate::IMG_STAT.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect();
+        t.log.push(json!({ "at": t.t0.elapsed().as_secs_f32(), "what": what, "extra": extra, "img": img, "kinds": serde_json::to_value(&*crate::IMG_KINDS.lock().unwrap()).unwrap_or_default() }));
+    };
+    match t.step {
+        // Home, once it has something
+        0 => {
+            let l_win = u.w.clone_strong(); let l = l_win.global::<Lists>();
+            let n = l.get_items().row_count();
+            if (n > 0 && since > Duration::from_secs(4)) || since > Duration::from_secs(25) {
+                let ok = shot(u, &t.out, "1-home.png");
+                note(&mut t, "home", json!({ "rows": n, "error": l.get_error().to_string(), "shot": ok }));
+                let id = t.id.clone();
+                u.open_video(Video { id, ..Default::default() }, None);
+                t.step = 1;
+                t.at = Instant::now();
+            }
+        }
+        // the video: playing, fifteen seconds on
+        1 => {
+            let st = u.player.state();
+            if st.playing && st.pos_ms > 0 && t.played_from.is_none() { t.played_from = Some((Instant::now(), st.pos_ms)); }
+            let long = t.played_from.map(|(i, _)| i.elapsed() > Duration::from_secs(15)).unwrap_or(false);
+            if long || since > Duration::from_secs(60) || st.error.is_some() {
+                let ok = shot(u, &t.out, "2-watch.png");
+                let frame = u.player.snapshot().map(|f| {
+                    image::RgbaImage::from_raw(f.width(), f.height(), f.as_bytes().to_vec()).map(|i| i.save(t.out.join("2-frame.png")).is_ok()).unwrap_or(false)
+                }).unwrap_or(false);
+                let p_win = u.w.clone_strong(); let p = p_win.global::<Player>();
+                let w_win = u.w.clone_strong(); let w = w_win.global::<Watch>();
+                let moved = t.played_from.map(|(_, p0)| st.pos_ms - p0).unwrap_or(0);
+                note(&mut t, "watch", json!({
+                    "pos_ms": st.pos_ms, "len_ms": st.len_ms, "moved_ms": moved, "playing": st.playing, "buffering": st.buffering,
+                    "first_frame": st.first_frame, "error": st.error, "sound": st.sound_issue, "hw": st.hw,
+                    "has_picture": p.get_has_picture(), "title": w.get_title().to_string(), "channel": w.get_channel().to_string(),
+                    "related": w.get_related().row_count(), "comments": w.get_comments().row_count(),
+                    "more_calls": crate::watch::MORE_CALLS.load(std::sync::atomic::Ordering::Relaxed), "scroll_y": w.get_scroll_y(), "scroll_h": w.get_scroll_h(), "view_h": w.get_view_h(), "time": p.get_time().to_string(),
+                    "quality": p.get_quality_now().to_string(), "shot": ok, "frame": frame,
+                }));
+                // paused, the controls stay up
+                u.player.pause();
+                // the extra buttons on, to see them on the bar
+                { let p = u.w.global::<Player>(); p.set_btn_speed(true); p.set_btn_shot(true); p.set_btn_picture(true); p.set_btn_boost(true); }
+                t.step = 10;
+                t.at = Instant::now();
+            }
+        }
+        10 => {
+            if since > Duration::from_secs(1) {
+                shot(u, &t.out, "2b-controls.png");
+                u.w.global::<Player>().set_menu("main".into());
+                t.step = 11;
+                t.at = Instant::now();
+            }
+        }
+        11 => {
+            if since > Duration::from_millis(700) {
+                shot(u, &t.out, "2c-menu.png");
+                u.w.global::<Player>().set_menu("".into());
+                u.pick_main("transcript");
+                u.player.play();
+                t.step = 12;
+                t.at = Instant::now();
+            }
+        }
+        12 => {
+            if since > Duration::from_secs(3) {
+                shot(u, &t.out, "2d-transcript.png");
+                let p = u.w.global::<Player>();
+                p.set_ctx_x(500.0);
+                p.set_ctx_y(200.0);
+                p.set_ctx_open(true);
+                t.step = 13;
+                t.at = Instant::now();
+            }
+        }
+        13 => {
+            if since > Duration::from_millis(700) {
+                shot(u, &t.out, "2e-ctx.png");
+                u.ctx("keys");
+                t.step = 14;
+                t.at = Instant::now();
+            }
+        }
+        14 => {
+            if since > Duration::from_millis(700) {
+                shot(u, &t.out, "2f-keys.png");
+                u.w.global::<Player>().set_keys_open(false);
+                u.player.seek(2000);
+                u.key("l", false, false);
+                t.step = 15;
+                t.at = Instant::now();
+            }
+        }
+        15 => {
+            if since > Duration::from_millis(250) {
+                shot(u, &t.out, "2g-jump.png");
+                u.player.pause();
+                { let p = u.w.global::<Player>(); p.set_btn_speed(true); p.set_btn_shot(true); p.set_btn_picture(true); p.set_btn_boost(true); p.set_menu("picture".into()); }
+                t.step = 16;
+                t.at = Instant::now();
+            }
+        }
+        16 => {
+            if since > Duration::from_millis(600) {
+                shot(u, &t.out, "2h-picture.png");
+                u.w.global::<Player>().set_menu("".into());
+                let w = u.w.global::<Watch>(); w.set_desc_open(true); w.set_scroll_to(560.0);
+                // the first thread's replies open too
+                if let Some(c) = u.watch.comments.iter().find(|c| c.replies_token.is_some()) { let id = c.id.clone(); u.w.global::<Watch>().invoke_replies(id.into()); }
+                t.step = 17;
+                t.at = Instant::now();
+            }
+        }
+        17 => {
+            if since > Duration::from_millis(1500) {
+                shot(u, &t.out, "2i-under.png");
+                u.w.global::<Watch>().set_scroll_to(1150.0);
+                t.step = 18;
+                t.at = Instant::now();
+            }
+        }
+        18 => {
+            if since > Duration::from_millis(1200) {
+                shot(u, &t.out, "2j-comments.png");
+                u.w.global::<Watch>().set_scroll_to(0.0);
+                if let Some(v) = u.watch.related.first().cloned() { u.video_menu(v, 1500.0, 200.0); }
+                t.step = 19;
+                t.at = Instant::now();
+            }
+        }
+        19 => {
+            if since > Duration::from_millis(600) {
+                shot(u, &t.out, "2k-video-menu.png");
+                u.w.global::<crate::Popup>().set_open(false);
+                u.w.global::<Watch>().set_scroll_to(0.0);
+                u.go(Screen::Settings(String::new()));
+                t.step = 2;
+                t.at = Instant::now();
+            }
+        }
+        2 => {
+            if since > Duration::from_secs(2) {
+                let ok = shot(u, &t.out, "3-settings.png");
+                note(&mut t, "settings", json!({ "rows": u.w.global::<crate::Prefs>().get_rows().row_count(), "shot": ok }));
+                u.go(Screen::Library);
+                t.step = 3;
+                t.at = Instant::now();
+            }
+        }
+        3 => {
+            if since > Duration::from_secs(5) {
+                let ok = shot(u, &t.out, "4-library.png");
+                note(&mut t, "library", json!({ "rows": u.w.global::<Lists>().get_items().row_count(), "shot": ok, "mini": u.w.global::<crate::Mini>().get_shown() }));
+                u.go(Screen::Music);
+                t.step = 4;
+                t.at = Instant::now();
+            }
+        }
+        4 => {
+            if since > Duration::from_secs(4) {
+                let ok = shot(u, &t.out, "5-music.png");
+                note(&mut t, "music", json!({ "shot": ok, "page": u.w.global::<crate::Music>().get_page().to_string() }));
+                // the light theme, on Home
+                u.patch(json!({ "dark": 1 }));
+                u.go(Screen::Home);
+                t.step = 5;
+                t.at = Instant::now();
+            }
+        }
+        5 => {
+            if since > Duration::from_secs(5) {
+                let ok = shot(u, &t.out, "6-home-light.png");
+                note(&mut t, "light", json!({ "shot": ok, "rows": u.w.global::<Lists>().get_items().row_count() }));
+                u.search("how to boil eggs".into());
+                t.step = 100;
+                t.at = Instant::now();
+            }
+        }
+        // Search, its Filters, Ask
+        100 => {
+            let n = u.w.global::<Lists>().get_items().row_count();
+            if (n > 0 && since > Duration::from_secs(5)) || since > Duration::from_secs(25) {
+                let ok = shot(u, &t.out, "7-search.png");
+                note(&mut t, "search", json!({ "rows": n, "mid": u.w.global::<Lists>().get_mid().row_count(), "error": u.w.global::<Lists>().get_error().to_string(), "shot": ok }));
+                u.search_chip("filters");
+                t.step = 101;
+                t.at = Instant::now();
+            }
+        }
+        101 => {
+            if since > Duration::from_secs(1) {
+                let ok = shot(u, &t.out, "8-filters.png");
+                note(&mut t, "filters", json!({ "groups": u.w.global::<Lists>().get_filter_groups().row_count(), "shot": ok }));
+                u.w.global::<Lists>().set_filters_open(false);
+                u.search_chip("ask");
+                t.step = 102;
+                t.at = Instant::now();
+            }
+        }
+        102 => {
+            let l_win = u.w.clone_strong(); let l = l_win.global::<Lists>();
+            if (!l.get_ask_busy() && since > Duration::from_secs(1)) || since > Duration::from_secs(60) {
+                let ok = shot(u, &t.out, "9-ask.png");
+                note(&mut t, "ask", json!({ "rows": l.get_ask_rows().row_count(), "busy": l.get_ask_busy(), "shot": ok }));
+                l.set_ask_open(false);
+                u.go(Screen::Playlists);
+                t.step = 103;
+                t.at = Instant::now();
+            }
+        }
+        103 => {
+            if since > Duration::from_secs(4) {
+                let ok = shot(u, &t.out, "10-playlists.png");
+                note(&mut t, "playlists", json!({ "tiles": u.w.global::<Lists>().get_items().row_count(), "shot": ok }));
+                u.go(Screen::Local("hist".into()));
+                t.step = 104;
+                t.at = Instant::now();
+            }
+        }
+        104 => {
+            if since > Duration::from_secs(4) {
+                let ok = shot(u, &t.out, "11-list.png");
+                note(&mut t, "list", json!({ "rows": u.w.global::<Lists>().get_items().row_count(), "shot": ok }));
+                u.local_action("sort");
+                t.step = 105;
+                t.at = Instant::now();
+            }
+        }
+        105 => {
+            if since > Duration::from_secs(1) {
+                shot(u, &t.out, "12-list-sort.png");
+                u.w.global::<crate::Popup>().set_open(false);
+                u.w.window().set_maximized(true);
+                t.step = 106;
+                t.at = Instant::now();
+            }
+        }
+        106 => {
+            if since > Duration::from_secs(2) {
+                let s = u.w.window().size();
+                let ok = shot(u, &t.out, "13-maximized.png");
+                note(&mut t, "maximized", json!({ "w": s.width, "h": s.height, "max": u.w.window().is_maximized(), "shot": ok }));
+                let _ = std::fs::write(t.out.join("selftest.json"), serde_json::to_string_pretty(&t.log).unwrap_or_default());
+                u.left_watch();
+                u.player.stop();
+                let _ = crate::engine::call_raw("flush", json!({}));
+                let _ = slint::quit_event_loop();
+                t.step = 6;
+            }
+        }
+        _ => {}
+    }
+    u.selftest = Some(t);
+}

@@ -41,7 +41,7 @@ impl Way {
         if cfg!(target_os = "macos") {
             return exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).filter(|p| p.parent().is_some_and(may_write)).map_or(Self::Page, |p| Self::App(p.to_path_buf()));
         }
-        if folder.join("web/index.html").is_file() && may_write(folder) { Self::Folder(folder.to_path_buf()) } else { Self::Page }
+        if folder.join("js/sabr-lite.js").is_file() && may_write(folder) { Self::Folder(folder.to_path_buf()) } else { Self::Page }
     }
 
     fn file(&self) -> Option<String> {

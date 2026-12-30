@@ -1,0 +1,381 @@
+// What only a computer's app shows: a sheet of choices (what to save a video as, where to send it, signing in with a
+// code), the box beside the video for its live chat and for watching together, the page of saved videos, and the icon
+// beside the clock. Filled by src/extra.rs.
+
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, Icon, IconButton, PillButton, Avatar, Spinner, Switch, RowGroup } from "parts.slint";
+
+export struct SheetRow {
+    key: string,
+    d: string,
+    label: string,
+    sub: string,
+    value: string,
+    head: bool,      // a title over the rows below it
+    on: bool,        // chosen, or a switch that is on
+    switch: bool,
+}
+
+export global Sheet {
+    in-out property <bool> open;
+    in-out property <string> title;
+    in-out property <string> text;
+    in-out property <string> code;       // shown large (signing in with a code)
+    in-out property <string> state;      // a line under it: what is waited for
+    in-out property <bool> bad;          // ... and that is an error
+    in-out property <bool> busy;
+    in-out property <bool> can-back;     // one of its rows opened another list
+    in-out property <string> ok;         // a button at the end, "" for none
+    in-out property <string> other;      // and one before it
+    in-out property <[SheetRow]> rows;
+    callback chosen(string);
+    callback back();
+    callback done();
+    callback other-done();
+    callback closed();
+}
+
+/** a line of a chat: who, what, and what was paid for it; `note`: something that happened */
+export struct SideLine { id: string, author: string, text: string, paid: string, note: bool, photo: image }
+
+export global Side {
+    // "", "chat" (the video's live chat) or "room" (watching together)
+    in-out property <string> kind;
+    in-out property <string> title;
+    in-out property <string> people;
+    in-out property <string> code;
+    in-out property <string> empty;
+    in-out property <bool> loading;
+    in-out property <[SideLine]> lines;
+    in-out property <int> tick;          // grows with new lines: down to them, unless scrolled up
+    in-out property <string> text;       // what is being written
+    // what the watch page may offer
+    in-out property <bool> has-chat;
+    in-out property <bool> chat-replay;
+    in-out property <bool> has-room;     // a server of one's own is in use: rooms and screens are there
+    in-out property <bool> has-cast;
+    in-out property <bool> in-room;
+    in-out property <string> casting;    // the screen the video plays on
+    in-out property <string> burst;      // a reaction rising over the video
+    in-out property <int> burst-tick;
+    callback open-chat();
+    callback open-room();
+    callback close();
+    callback leave();
+    callback copy();
+    callback say(string);
+    callback react(string);
+    callback save();
+    callback cast();
+    callback cast-do(string);
+}
+
+export struct SaveItem {
+    key: string,
+    id: string,
+    title: string,
+    line: string,
+    thumb: image,
+    pct: float,          // 0..1, below 0 when nothing is on its way
+    bad: bool,
+    go: string,          // "pause", "resume" or ""
+    can-show: bool,
+    can-remove: bool,
+    kept: bool,
+    head: bool,
+}
+
+export global Saves {
+    in-out property <[SaveItem]> items;
+    in-out property <string> folder;
+    in-out property <string> used;
+    in-out property <bool> loading: true;
+    in-out property <string> empty;
+    // the pill over the page while something is being saved elsewhere
+    in-out property <string> pill;
+    in-out property <float> pill-at;
+    callback tell(string, SaveItem);
+    callback open(SaveItem);
+    callback open-folder();
+}
+
+component SheetLine inherits Rectangle {
+    in property <SheetRow> r;
+    callback clicked();
+    min-height: r.head ? 36px : 52px;
+    height: max(self.min-height, sl.preferred-height);
+    border-radius: 12px * Theme.corners;
+    background: r.head ? transparent : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
+    sl := HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 6px; spacing: 14px;
+        if !r.head && r.d != "": VerticalLayout { alignment: center; Icon { d: r.d; size: 22px; } }
+        VerticalLayout {
+            alignment: r.head ? end : center;
+            horizontal-stretch: 1;
+            Text {
+                text: r.label;
+                font-size: r.head ? 13px : 15px;
+                font-weight: r.head ? 700 : 500;
+                color: r.head ? Theme.on-surface-variant : Theme.on-surface;
+                overflow: elide;
+            }
+            if r.sub != "": Text { text: r.sub; font-size: 12px; color: Theme.on-surface-variant; wrap: word-wrap; }
+        }
+        if r.value != "": Text { text: r.value; font-size: 13px; color: Theme.on-surface-variant; vertical-alignment: center; }
+        if r.on && !r.switch: VerticalLayout { alignment: center; Icon { d: Sym.check; size: 20px; color: Theme.accent; } }
+    }
+    ta := TouchArea { enabled: !r.head; mouse-cursor: r.head ? default : pointer; clicked => { root.clicked(); } }
+    if r.switch: Switch { x: parent.width - self.width - 12px; y: (parent.height - self.height) / 2; checked: r.on; toggled(on) => { root.clicked(); } }
+}
+
+export component SheetBox inherits Rectangle {
+    property <bool> on;
+    init => { self.on = true; }
+    opacity: on ? 1 : 0;
+    animate opacity { duration: 160ms * Theme.motion; }
+    background: Theme.scrim;
+    TouchArea { clicked => { Sheet.closed(); } }
+    Rectangle {
+        width: min(480px, root.width - 48px);
+        height: min(col.preferred-height, root.height - 48px);
+        border-radius: 24px * Theme.corners;
+        background: Theme.surface-container;
+        clip: true;
+        TouchArea { }
+        col := VerticalLayout {
+            padding-top: 12px; padding-bottom: 16px;
+            HorizontalLayout {
+                height: 48px;
+                padding-left: Sheet.can-back ? 8px : 24px; padding-right: 12px; spacing: 4px;
+                if Sheet.can-back: IconButton { y: 4px; d: Sym.material-back-fill; tip: T.tr("Back"); clicked => { Sheet.back(); } }
+                Text { text: Sheet.title; font-size: 19px; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                IconButton { y: 4px; d: Sym.close; tip: T.tr("Close"); clicked => { Sheet.closed(); } }
+            }
+            if Sheet.text != "": HorizontalLayout {
+                padding-left: 24px; padding-right: 24px; padding-bottom: 8px;
+                Text { text: Sheet.text; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; }
+            }
+            if Sheet.code != "": Text { text: Sheet.code; font-size: 44px; font-weight: 800; letter-spacing: 4px; color: Theme.on-surface; horizontal-alignment: center; height: 88px; vertical-alignment: center; }
+            if Sheet.busy: Rectangle { height: 72px; Spinner { } }
+            if Sheet.state != "": HorizontalLayout {
+                padding-left: 24px; padding-right: 24px; padding-bottom: 8px;
+                Text { text: Sheet.state; font-size: 14px; font-weight: 500; color: Sheet.bad ? Theme.error : Theme.on-surface; wrap: word-wrap; horizontal-alignment: Sheet.code != "" ? center : left; }
+            }
+            if Sheet.rows.length > 0: Flickable {
+                height: min(rows.preferred-height, max(120px, root.height - 260px));
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    padding-left: 12px; padding-right: 12px;
+                    for r in Sheet.rows: SheetLine { r: r; clicked => { Sheet.chosen(r.key); } }
+                }
+            }
+            if Sheet.ok != "" || Sheet.other != "": HorizontalLayout {
+                alignment: end; spacing: 8px;
+                padding-left: 24px; padding-right: 24px; padding-top: 12px;
+                if Sheet.other != "": PillButton { label: Sheet.other; clicked => { Sheet.other-done(); } }
+                if Sheet.ok != "": PillButton { label: Sheet.ok; filled: true; clicked => { Sheet.done(); } }
+            }
+        }
+    }
+}
+
+component Reaction inherits Rectangle {
+    in property <string> label;
+    width: 36px; height: 36px; border-radius: 18px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    Text { text: root.label; font-size: 20px; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { Side.react(root.label); } }
+}
+
+/** beside the video: its live chat, or the room it is watched in */
+export component SideBox inherits Rectangle {
+    height: 520px;
+    border-radius: 12px * Theme.corners;
+    border-width: 1px;
+    border-color: Theme.outline;
+    clip: true;
+    property <int> tick: Side.tick;
+    property <bool> at-end: true;
+    changed tick => { if self.at-end { down.running = true; } }
+    // (the new lines have their height a moment later)
+    down := Timer { interval: 30ms; running: false; triggered => { self.running = false; fl.content-y = min(0px, fl.height - fl.content-height); } }
+    VerticalLayout {
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 16px; padding-right: 4px;
+            Text { text: Side.title; font-size: 18px; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if Side.kind == "room": PillButton { y: 8px; label: T.tr("Leave"); clicked => { Side.leave(); } }
+            IconButton { y: 6px; d: Sym.close; tip: T.tr("Close"); clicked => { Side.close(); } }
+        }
+        if Side.kind == "room": HorizontalLayout {
+            padding-left: 16px; padding-right: 12px; padding-bottom: 8px; spacing: 8px;
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1;
+                Text { text: Side.code; font-size: 20px; font-weight: 800; letter-spacing: 3px; color: Theme.on-surface; }
+                Text { text: Side.people; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+            }
+            PillButton { d: Sym.link; label: T.tr("Copy link"); clicked => { Side.copy(); } }
+        }
+        Rectangle { height: 1px; background: Theme.outline; }
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            if Side.loading: Spinner { }
+            if !Side.loading && Side.lines.length == 0: Text { width: parent.width - 32px; text: Side.empty; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; horizontal-alignment: center; }
+            fl := Flickable {
+                content-height: lines.preferred-height;
+                changed content-y => { root.at-end = self.content-y - self.height < 60px - self.content-height; }
+                lines := VerticalLayout {
+                    alignment: start;
+                    padding-top: 8px; padding-bottom: 8px;
+                    for l in Side.lines: HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; padding-top: 4px; padding-bottom: 4px; spacing: 10px;
+                        if !l.note && Side.kind == "chat": VerticalLayout { alignment: start; Avatar { source: l.photo; name: l.author; size: 24px; } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            if !l.note: HorizontalLayout {
+                                spacing: 8px; alignment: start;
+                                Text { text: l.author; font-size: 12px; font-weight: 600; color: Theme.on-surface-variant; overflow: elide; }
+                                if l.paid != "": Text { text: l.paid; font-size: 12px; font-weight: 700; color: Theme.accent; }
+                            }
+                            Text { text: l.text; font-size: l.note ? 12px : 14px; color: l.note ? Theme.on-surface-variant : Theme.on-surface; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+        }
+        if Side.kind == "room": Rectangle { height: 1px; background: Theme.outline; }
+        if Side.kind == "room": HorizontalLayout {
+            height: 44px; padding-left: 10px; spacing: 2px; alignment: start;
+            for e in ["❤️", "😂", "😮", "👏", "🔥"]: Reaction { y: 4px; label: e; }
+        }
+        if Side.kind == "room": HorizontalLayout {
+            height: 56px; padding-left: 12px; padding-right: 8px; padding-bottom: 8px; spacing: 4px;
+            Rectangle {
+                horizontal-stretch: 1; height: 44px; border-radius: 22px * Theme.corners; background: Theme.surface-container;
+                if Side.text == "": Text { x: 16px; text: T.tr("Send a message"); font-size: 14px; color: Theme.on-surface-variant; }
+                TextInput {
+                    x: 16px; width: parent.width - 32px; height: 100%;
+                    text <=> Side.text;
+                    color: Theme.on-surface; font-size: 14px; vertical-alignment: center; single-line: true;
+                    accepted => { if Side.text != "" { Side.say(Side.text); Side.text = ""; } }
+                }
+            }
+            IconButton { y: 2px; d: Sym.send-fill; tip: T.tr("Send"); enabled: Side.text != ""; clicked => { Side.say(Side.text); Side.text = ""; } }
+        }
+    }
+}
+
+/** the video plays on another screen: what that does, from here */
+export component CastBox inherits Rectangle {
+    height: 64px;
+    border-radius: 12px * Theme.corners;
+    background: Theme.surface-container;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 8px; spacing: 4px;
+        VerticalLayout { alignment: center; Icon { d: Sym.cast-fill; color: Theme.accent; } }
+        Rectangle { width: 8px; }
+        Text { text: Side.casting; font-size: 14px; font-weight: 600; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        IconButton { y: 12px; d: Sym.replay10; tip: "-10"; clicked => { Side.cast-do("back"); } }
+        IconButton { y: 12px; d: Sym.play-arrow-fill; tip: T.tr("Play"); clicked => { Side.cast-do("toggle"); } }
+        IconButton { y: 12px; d: Sym.forward10; tip: "+10"; clicked => { Side.cast-do("on"); } }
+        IconButton { y: 12px; d: Sym.close; tip: T.tr("Stop"); clicked => { Side.cast-do("stop"); } }
+    }
+}
+
+component SaveRow inherits Rectangle {
+    in property <SaveItem> v;
+    height: v.head ? 52px : 88px;
+    border-radius: 16px * Theme.corners;
+    background: !v.head && ta.has-hover ? Theme.hover : transparent;
+    ta := TouchArea { enabled: !v.head; mouse-cursor: v.head ? default : pointer; clicked => { Saves.open(v); } }
+    if v.head: HorizontalLayout {
+        padding-left: 12px; spacing: 12px;
+        Text { text: v.title; font-size: 18px * Theme.text-scale; font-weight: 700; color: Theme.on-surface; vertical-alignment: bottom; }
+        Text { text: v.line; font-size: 13px; color: Theme.on-surface-variant; vertical-alignment: bottom; }
+    }
+    if !v.head: HorizontalLayout {
+        padding: 8px; padding-left: 12px; spacing: 14px;
+        Rectangle {
+            width: 128px; height: 72px; border-radius: 10px * Theme.corners; clip: true; background: Theme.surface-variant;
+            Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; }
+        }
+        VerticalLayout {
+            alignment: center; spacing: 4px; horizontal-stretch: 1;
+            Text { text: v.title; font-size: 15px * Theme.text-scale; font-weight: 500; color: Theme.on-surface; overflow: elide; }
+            Text { text: v.line; font-size: 13px * Theme.text-scale; color: v.bad ? Theme.error : Theme.on-surface-variant; overflow: elide; }
+            if v.pct >= 0: Rectangle {
+                height: 4px; border-radius: 2px; background: Theme.surface-highest; clip: true;
+                Rectangle { x: 0; width: parent.width * clamp(v.pct, 0, 1); background: Theme.accent; animate width { duration: 300ms * Theme.motion; } }
+            }
+        }
+        if v.go != "": IconButton { y: 16px; d: v.go == "pause" ? Sym.pause-fill : Sym.play-arrow-fill; tip: v.go == "pause" ? T.tr("Pause") : T.tr("Resume"); clicked => { Saves.tell(v.go, v); } }
+        if v.can-show: IconButton { y: 16px; d: Sym.video-library; tip: T.tr("Show in folder"); clicked => { Saves.tell("show", v); } }
+        if v.can-remove: IconButton { y: 16px; d: Sym.close; tip: v.kept ? T.tr("Delete") : T.tr("Remove from the list"); clicked => { Saves.tell("remove", v); } }
+    }
+}
+
+export component SavesPage inherits Rectangle {
+    Flickable {
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            alignment: start;
+            padding-left: max(24px, (root.width - 920px) / 2); padding-right: self.padding-left; padding-top: 16px; padding-bottom: 48px;
+            HorizontalLayout {
+                height: 56px; spacing: 12px;
+                Text { text: T.tr("Downloads"); font-size: 26px * Theme.text-scale; font-weight: 800; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; }
+                PillButton { y: 10px; d: Sym.video-library; label: T.tr("Open folder"); clicked => { Saves.open-folder(); } }
+            }
+            if Saves.folder != "": HorizontalLayout { padding-left: 12px; Text { text: Saves.folder; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; } }
+            if Saves.loading: Rectangle { height: 160px; Spinner { } }
+            if !Saves.loading && Saves.items.length == 0: Text {
+                height: 200px; text: Saves.empty; font-size: 15px; color: Theme.on-surface-variant; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+            }
+            for v in Saves.items: SaveRow { v: v; }
+        }
+    }
+}
+
+/** something is being saved while another page is looked at */
+export component SavePill inherits Rectangle {
+    width: min(320px, pl.preferred-width);
+    height: 40px;
+    border-radius: 20px * Theme.corners;
+    background: Theme.surface-high;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000055;
+    clip: true;
+    Rectangle { x: 0; y: parent.height - 3px; height: 3px; width: parent.width * clamp(Saves.pill-at, 0, 1); background: Theme.accent; }
+    pl := HorizontalLayout {
+        padding-left: 14px; padding-right: 16px; spacing: 8px;
+        Icon { y: 11px; d: Sym.downloading; size: 18px; }
+        Text { text: Saves.pill; font-size: 13px; font-weight: 500; color: Theme.on-surface; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    }
+    callback clicked();
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** the icon beside the clock (its words are given: it doesn't share the window's) */
+export component AppTray inherits SystemTrayIcon {
+    in property <string> open-label: "Open TubeHaus";
+    in property <string> play-label: "Play / pause";
+    in property <string> next-label: "Up next";
+    in property <string> quit-label: "Quit";
+    callback open();
+    callback play();
+    callback next();
+    callback quit();
+    icon: @image-url("../icon.png");
+    tooltip: "TubeHaus";
+    title: "TubeHaus";
+    clicked => { root.open(); }
+    Menu {
+        MenuItem { title: root.open-label; activated => { root.open(); } }
+        MenuSeparator { }
+        MenuItem { title: root.play-label; activated => { root.play(); } }
+        MenuItem { title: root.next-label; activated => { root.next(); } }
+        MenuSeparator { }
+        MenuItem { title: root.quit-label; activated => { root.quit(); } }
+    }
+}

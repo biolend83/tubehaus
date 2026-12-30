@@ -1,15 +1,15 @@
-//! What the window's page asks for, on 127.0.0.1 and for the window alone: it was given a key, and brings it as a
-//! cookie. The pages are web/, unchanged; what they ask of a TubeHaus server is answered by `youtube` and `own`.
+//! What the window asks for, on 127.0.0.1 and for the window alone: it was given a key, and brings it as a cookie. It asks
+//! what it would ask of a TubeHaus server (so that can be one of the person's own); here `youtube` and `own` answer.
 use std::convert::Infallible;
 use std::net::{SocketAddr, TcpListener};
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, combinators::BoxBody};
 use hyper::body::Incoming;
-use hyper::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderValue, LOCATION, ORIGIN, RANGE, SET_COOKIE};
+use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderValue, LOCATION, ORIGIN, RANGE};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
@@ -31,7 +31,6 @@ const FIRST_OLD: Duration = Duration::from_secs(3 * 86_400);
 const LONG: usize = 100 << 20;
 
 pub struct Server {
-    pub files: PathBuf,
     pub data: PathBuf,
     pub key: String,
     pub port: u16,
@@ -73,38 +72,14 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-fn kind(p: &Path) -> &'static str {
-    match p.extension().and_then(|e| e.to_str()).unwrap_or("") {
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "html" => "text/html; charset=utf-8",
-        "json" => "application/json",
-        "webmanifest" => "application/manifest+json",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "ico" => "image/x-icon",
-        "woff2" => "font/woff2",
-        _ => "application/octet-stream",
-    }
-}
-
-/// The addresses that are pages of the web app (deploy/Caddyfile.docker's @page).
-fn is_page(p: &str) -> bool {
-    if ["/feed/channel/", "/feed/playlist/", "/feed/private", "/feed/webhook"].iter().any(|x| p.starts_with(x)) {
-        return false;
-    }
-    matches!(p, "/" | "/watch" | "/results" | "/shorts" | "/playlist" | "/settings")
-        || ["/shorts/", "/channel/", "/c/", "/user/", "/@", "/feed/", "/hashtag/"].iter().any(|x| p.starts_with(x))
-}
-
 /// What Home is made of.
 fn is_first(p: &str) -> bool {
     matches!(p, "/api/v1/trending" | "/api/p/yt/feed" | "/api/p/yt/home" | "/api/p/yt/shorts/next" | "/api/p/yt/hist")
 }
 
 impl Server {
-    pub fn new(files: PathBuf, data: PathBuf, key: String, port: u16, deliver: Arc<Deliver>, pipe: Arc<Pipe>, youtube: Arc<YouTube>, own: Arc<Own>) -> Self {
-        Self { files, data, key, port, started: Instant::now(), deliver, pipe, youtube, own }
+    pub fn new(data: PathBuf, key: String, port: u16, deliver: Arc<Deliver>, pipe: Arc<Pipe>, youtube: Arc<YouTube>, own: Arc<Own>) -> Self {
+        Self { data, key, port, started: Instant::now(), deliver, pipe, youtube, own }
     }
 
     pub async fn run(self: Arc<Self>, on: TcpListener) -> std::io::Result<()> {
@@ -139,8 +114,7 @@ impl Server {
             && head(COOKIE).split(';').any(|c| c.trim().strip_prefix("thkey=").is_some_and(|k| same(k, &self.key)))
     }
 
-    /// Asked by this page, and not by another one the browser engine has open: any port of this computer is the same site to
-    /// it, and gets the cookie.
+    /// Not asked by a page in some browser: that one says where it is from.
     fn from_here(&self, r: &Request<Incoming>) -> bool {
         let head = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok());
         !matches!(head("sec-fetch-site"), Some("cross-site" | "same-site")) && head(ORIGIN.as_str()).is_none_or(|o| o == format!("http://127.0.0.1:{}", self.port))
@@ -149,39 +123,17 @@ impl Server {
     async fn answer(self: Arc<Self>, r: Request<Incoming>) -> Answer {
         let path = r.uri().path().to_owned();
         let query = r.uri().query().unwrap_or("").to_owned();
-        let host = r.headers().get(HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
-        // (the key, and after it the page that was asked for)
-        let (brought, page) = query.split_once('&').unwrap_or((&query, "/"));
-        if path == "/desk/open" && same(brought, &self.key) && host == format!("127.0.0.1:{}", self.port) {
-            let page = if page.starts_with("/watch?v=") { page } else { "/" };
-            let mut a = to(&self.own.desk.enter(page).await, "no-store");
-            if let Ok(v) = HeaderValue::from_str(&format!("thkey={}; Path=/; HttpOnly; SameSite=Strict", self.key)) {
-                a.headers_mut().insert(SET_COOKIE, v);
-            }
-            return a;
-        }
         if !self.mine(&r) || !self.from_here(&r) {
             return plain(StatusCode::FORBIDDEN);
         }
         let range = r.headers().get(RANGE).and_then(|v| v.to_str().ok()).map(str::to_owned);
         if matches!(*r.method(), Method::GET | Method::HEAD) {
-            if let Some(p) = path.strip_prefix("/y/") {
-                let keep = p.starts_with("font/") || (p.starts_with("lib/") && query.contains("v="));
-                return self.file(&self.files.join("web/y"), p, keep).await;
-            }
-            if let Some(p) = path.strip_prefix("/desk/") {
-                return if matches!(p, "desk.js" | "desk.css") { self.file(&self.files.join("desk"), p, false).await } else { plain(StatusCode::NOT_FOUND) };
-            }
             if path == "/companion/sabr" {
                 return self.deliver.track(&query, range.as_deref(), Side::Play).await;
             }
             if path == "/companion/videoplayback" {
                 let Some(url) = address(&query) else { return json(StatusCode::BAD_REQUEST, "{\"error\":\"Not a stream address\"}") };
                 return self.pipe.send(url, range.as_deref(), self.youtube.addresses()).await;
-            }
-            let html = r.headers().get(ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|a| a.contains("text/html"));
-            if html && is_page(&path) {
-                return self.file(&self.files.join("web"), "index.html", false).await;
             }
             return if is_first(&path) { self.first(path, query).await } else { self.route(&path, &query, range.as_deref()).await };
         }
@@ -196,28 +148,6 @@ impl Server {
             }
             Err(_) => json(StatusCode::PAYLOAD_TOO_LARGE, "{\"error\":\"That is too much to send at once\"}"),
         }
-    }
-
-    async fn file(&self, folder: &Path, name: &str, keep: bool) -> Answer {
-        let rel = Path::new(name);
-        if !rel.components().all(|c| matches!(c, Component::Normal(_))) || name.contains([':', '\\', '%']) {
-            return plain(StatusCode::NOT_FOUND);
-        }
-        let Ok(mut b) = tokio::fs::read(folder.join(rel)).await else { return plain(StatusCode::NOT_FOUND) };
-        if name == "index.html" {
-            // the window's own script goes first: it is there before the page reads its theme
-            const ADD: &[u8] = b"\n<script src=\"/desk/desk.js\"></script>\n<link rel=\"stylesheet\" href=\"/desk/desk.css\">";
-            if let Some(i) = b.windows(6).position(|w| w == b"<head>") {
-                b.splice(i + 6..i + 6, ADD.iter().copied());
-            }
-        }
-        let mut a = Response::new(full(b));
-        let h = a.headers_mut();
-        h.insert(CONTENT_TYPE, HeaderValue::from_static(kind(rel)));
-        h.insert(CACHE_CONTROL, HeaderValue::from_static(if keep { "private, max-age=2592000" } else { "no-cache" }));
-        h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
-        h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
-        a
     }
 
     /// One of Home's parts: last time's answer right after a start, so Home is there at once, and YouTube is asked
@@ -282,16 +212,6 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pages_are_the_web_apps_own() {
-        for p in ["/", "/watch", "/shorts/abc", "/@name", "/feed/music", "/hashtag/x"] {
-            assert!(is_page(p), "{p}");
-        }
-        for p in ["/api/p/health", "/feed/channel/UCx", "/feed/private", "/vi/x/y.jpg", "/watchx"] {
-            assert!(!is_page(p), "{p}");
-        }
-    }
 
     #[test]
     fn a_key_is_right_or_wrong() {

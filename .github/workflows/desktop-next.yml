@@ -19,30 +19,74 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: windows-x64 }
-          - { os: macos-latest, name: macos-arm64 }
-          - { os: ubuntu-22.04, name: linux-x64 }
+          # (FFmpeg is made with GCC on Windows, and what it goes into has to be too)
+          - { os: windows-latest, name: windows-x64, rust: stable-x86_64-pc-windows-gnu }
+          - { os: macos-latest, name: macos-arm64, rust: stable }
+          - { os: ubuntu-22.04, name: linux-x64, rust: stable }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: What the window needs
+      - name: What Windows builds with
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          update: false
+          install: >-
+            make diffutils tar xz mingw-w64-x86_64-toolchain mingw-w64-x86_64-clang mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-meson mingw-w64-x86_64-ninja mingw-w64-x86_64-nasm
+      - name: What Linux builds with
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libayatana-appindicator3-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nasm meson ninja-build libclang-dev pkg-config libasound2-dev libssl-dev libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev ffmpeg xvfb >/dev/null
+      - name: What a Mac builds with
+        if: runner.os == 'macOS'
+        run: brew install nasm meson ninja pkgconf >/dev/null || true; nasm -v && meson -v && ninja --version && pkg-config --version
       - name: Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install ${{ matrix.rust }} --profile minimal && rustup default ${{ matrix.rust }}
+      - uses: actions/cache@v4
+        id: ffmpeg
+        with:
+          path: ${{ runner.temp }}/ff
+          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('app/player/build-ffmpeg.sh') }}
+      - name: FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          to="$RUNNER_TEMP/ff"; [ "$RUNNER_OS" = Windows ] && to="$(cygpath -m "$to")"
+          bash app/player/build-ffmpeg.sh "$to"
       - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             app/target
-          key: desktop-next-${{ matrix.name }}-${{ github.run_id }}
-          restore-keys: desktop-next-${{ matrix.name }}-
+          key: desktop-rust-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: desktop-rust-${{ matrix.name }}-
+      - name: Where FFmpeg is
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            env="$(cygpath -u "$GITHUB_ENV")"
+            echo "PKG_CONFIG_PATH=$(cygpath -m "$RUNNER_TEMP/ff")/lib/pkgconfig" >> "$env"
+            echo "LIBCLANG_PATH=$(cygpath -m "$MINGW_PREFIX/bin")" >> "$env"
+            echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$env"
+            # (clang's headers for AMX have tiles that bindgen can't lay out in Rust: marked as read already)
+            echo "BINDGEN_EXTRA_CLANG_ARGS=$(cat "$MINGW_PREFIX"/lib/clang/*/include/amx*intrin.h | tr -d '\r' | sed -n 's/^#define \(__AMX[A-Z0-9_]*_H\)[[:space:]]*$/-D\1/p' | sort -u | tr '\n' ' ')" >> "$env"
+          else
+            echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ff/lib/pkgconfig" >> "$GITHUB_ENV"
+          fi
       - name: Tests
-        run: cargo test --release --manifest-path app/Cargo.toml
+        run: |
+          cargo test --release --features static --manifest-path app/Cargo.toml
+          cargo test --release --features static --manifest-path app/Cargo.toml -p tubehaus-window -p thplay
       # (also after a failure: what others wrote needn't be compiled again)
       - uses: actions/cache/save@v4
         if: ${{ !cancelled() }}
@@ -50,7 +94,7 @@ jobs:
           path: |
             ~/.cargo/registry
             app/target
-          key: desktop-next-${{ matrix.name }}-${{ github.run_id }}
+          key: desktop-rust-${{ matrix.name }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         with:
@@ -60,7 +104,24 @@ jobs:
       - name: The program
         id: program
         if: ${{ !cancelled() }}
-        run: cargo build --release --manifest-path app/Cargo.toml && node app/pack.mjs pack
+        run: cargo build --release --features static --manifest-path app/Cargo.toml && node app/pack.mjs pack
+      - name: It needs nothing Windows doesn't have
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.program.outcome == 'success' }}
+        run: |
+          objdump -p app/target/release/tubehaus.exe | grep "DLL Name" | tee deps.txt
+          ! grep -iE "lib(gcc|winpthread|stdc|dav1d|av|ssl|crypto)|zlib|c\+\+" deps.txt
+      - name: The player plays, and the window opens
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.program.outcome == 'success' }}
+        run: |
+          src="-f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 8"
+          ffmpeg -v error $src -c:v libx264 -pix_fmt yuv420p -c:a aac h264.mp4
+          ffmpeg -v error $src -c:v libvpx-vp9 -b:v 400k -deadline realtime -cpu-used 8 -c:a libopus vp9.webm
+          cargo build --release --features static --manifest-path app/Cargo.toml -p thplay --example smoke
+          for f in h264.mp4 vp9.webm; do app/target/release/examples/smoke $f; done
+          # (still there after twenty seconds: 124 is timeout's own)
+          code=0; TUBEHAUS_DATA="$RUNNER_TEMP/th" SLINT_BACKEND=winit-software xvfb-run -a timeout 20 pack/TubeHaus/tubehaus || code=$?
+          cat "$RUNNER_TEMP/th/log.txt" || true
+          [ "$code" = 124 ]
       - name: What makes Windows' setup
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
