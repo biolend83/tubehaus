@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ..core.base import LIVE_BASE, LIVE_CACHE, LIVE_ORIGIN, YT, YTDLP, YT_PROXY
+from ..core.base import LIVE_BASE, LIVE_CACHE, LIVE_ORIGIN, YT, YTDLP, YT_WAY, ytdlp_way
 from ..core.logs_caches import log
 from .translate import SUBS
 
@@ -50,12 +50,12 @@ def cap_direct(vid, lang, auto=False):
     with cap_sem:
         if fresh():      # fetched by another request while this one waited
             return open(cache, "rb").read()
-        tries = [None] + (["http://" + YT_PROXY] if YT_PROXY else [])
+        tries = [False] + ([True] if YT_WAY else [])
         rotated = False
         while tries:
-            proxy = tries.pop(0)
+            through = tries.pop(0)               # straight first, then the way everything else to YouTube goes
             with tempfile.TemporaryDirectory() as tmp:
-                cmd = [YTDLP] + (["--proxy", proxy] if proxy else []) + [
+                cmd = [YTDLP] + (ytdlp_way() if through else []) + [
                     "--skip-download", "--no-playlist", "--no-warnings", "--sub-format", "vtt", "--sub-langs", lang,
                     "--write-auto-subs" if auto else "--write-subs", "-o", os.path.join(tmp, "c"),
                     "https://www.youtube.com/watch?v=" + vid]
@@ -119,7 +119,7 @@ def resolve_master(vid):
     # working; android_vr needs no token but its segments 403 after ~20 s.
     t0 = time.time()
     # (install the bgutil-ytdlp-pot-provider plugin next to yt-dlp for the PO token)
-    out = subprocess.run([YTDLP] + (["--proxy", "http://" + YT_PROXY] if YT_PROXY else []) + ["--extractor-args",
+    out = subprocess.run([YTDLP] + ytdlp_way() + ["--extractor-args",
                           "youtube:player_client=mweb", "-j", "https://www.youtube.com/watch?v=" + vid],
                          capture_output=True, text=True, timeout=150,
                          env={**os.environ, "PATH": os.environ.get("PATH", "") + ":/usr/local/bin"})

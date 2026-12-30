@@ -2,6 +2,7 @@ import vm from "node:vm";
 // YouTube's BotGuard in JSDOM, as YouTube's page runs it: the home page's challenge, BotGuard's answer bound
 // to it, sent to att/log, which hands back the integrity token. Used by sabr.mjs.
 import { JSDOM, WebPoMinter, parseLooseJSON } from "./vendor.mjs";
+import { fetch } from "./way.mjs";
 // the browser's language and region follow the server's own settings (HT_HL, HT_REGION), as its other
 // requests to YouTube do: a page in Korean from an American address would stand out. With no HT_HL, the
 // region's main language

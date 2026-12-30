@@ -8,11 +8,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..core.base import SABR, SABR_PORT, SERVER_DIR, STATE, WARP_ROTATE, YT, YT_PROXY, env
+from ..core.base import SABR, SABR_PORT, SERVER_DIR, STATE, WARP_ROTATE, YT, YT_PROXY, YT_WAY, env
 from ..streams.video_cache import vid_cache, vid_lk
 from ..streams.hls import _qarg, hls_cache, hls_lk
 from ..core.logs_caches import log
-from ..core.warp import WARP_CTL, rot_hist, warp_rotate, yt_blocked
+from ..core.warp import rot_hist, warp_missing, warp_rotate, yt_blocked
 from ..recommend.topics import BROWSER_UA
 from .client import ENG_PLAYERS, EngError, eng_reroll, it_call, yt_region
 
@@ -111,11 +111,11 @@ def _eng_player(vid, tries):
 def warp_settle(tries=6):
     """at the start: an address YouTube refuses (some WARP ranges get 403 for every video) is changed before a viewer
     meets it"""
-    if not (WARP_ROTATE and YT_PROXY):
+    if not (WARP_ROTATE and YT_WAY):
         return
     client, cid, ua = ENG_PLAYERS[0]
-    for _ in range(120 if WARP_CTL else 0):          # a box's worker is up before its WARP container
-        if os.path.exists(WARP_CTL):
+    for _ in range(600):                             # a box's worker is up before its tunnel
+        if not warp_missing():
             break
         time.sleep(1)
     for _ in range(tries):
@@ -215,16 +215,20 @@ def sabr_live_first(vid):
     return SABR != "0" and env("HT_SABR_LIVE", "") == "first"
 
 
+def sabr_port():
+    """where the helper listens. On a box: this worker's thread there, begun now unless it runs already; it says on which port"""
+    if not SABR_BOX:
+        return SABR_PORT
+    with urllib.request.urlopen(SABR_BOX, timeout=50) as r:
+        return int(r.read())
+
+
 def sabr_get(path, rng=None, timeout=60):
     h = {"Range": rng} if rng else {}
     until = time.time() + (SABR_BOX_WAIT if SABR_BOX else 0)
     while True:
         try:
-            port = SABR_PORT
-            if SABR_BOX:             # this worker's thread there: begun now, or it runs already. It says on which port
-                with urllib.request.urlopen(SABR_BOX, timeout=50) as r:
-                    port = int(r.read())
-            return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), headers=h), timeout=timeout)
+            return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (sabr_port(), path), headers=h), timeout=timeout)
         except urllib.error.HTTPError:
             raise
         except OSError as ex:

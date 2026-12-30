@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 
-from .core.base import BIND, STATE, YT_PROXY
+from .core.base import BIND, STATE, YT_FROM, YT_PROXY
 from .core.logs_caches import log
 from .youtube.video import sabr_loop, warp_settle
 from .library.feed import feed_load, mem_gc_loop, yt_feed_loop
@@ -24,7 +24,7 @@ MODULES = (
     "captions.ytdlp", "streams.live_pull", "core.warp", "library.library", "library.shared_lists",
     "library.import_export", "recommend.words", "recommend.shorts", "recommend.home", "recommend.topics",
     "youtube.client", "youtube.text", "youtube.video", "youtube.tv_client", "youtube.search_channels",
-    "youtube.playlists_comments", "youtube.trending_cache", "streams.googlevideo", "core.images", "music.music",
+    "youtube.playlists_comments", "youtube.trending_cache", "streams.googlevideo", "streams.sabr_file", "core.images", "music.music",
     "music.lyrics", "youtube.replayed_dearrow", "library.feed", "library.offline_save", "library.saved",
     "library.autosave", "web.tv_party", "captions.live", "core.doctor", "accounts.accounts",
     "accounts.signin_codes", "accounts.invites", "accounts.server_settings", "accounts.oidc", "core.limits",
@@ -87,7 +87,7 @@ def main():
     threading.Thread(target=mem_gc_loop, name="mem-gc", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     threading.Thread(target=workers_loop, name="workers", daemon=True).start()
-    log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
+    log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through its own tunnel" if YT_FROM else ", through " + YT_PROXY if YT_PROXY else ""), every=0)
     fd = os.environ.get("HT_LISTEN_FD")
     if not fd:
         return Server(BIND, H).serve_forever()

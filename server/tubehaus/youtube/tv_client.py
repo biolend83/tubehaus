@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..core.base import PUBLIC, SABR, SERVER_DIR, STATE, YT, YTDLP, YT_PROXY, env
+from ..core.base import PUBLIC, SABR, SERVER_DIR, STATE, YT, YTDLP, env, ytdlp_way
 from ..streams.hls import _atrack
 from ..core.logs_caches import log
 from ..captions.ytdlp import get
@@ -196,7 +196,7 @@ def eng_age_ytdlp(vid):
     yt = shutil.which(YTDLP) or (YTDLP if os.path.exists(YTDLP) else "")
     if not yt:
         return None
-    out = subprocess.run([yt] + (["--proxy", "http://" + YT_PROXY] if YT_PROXY else []) + [
+    out = subprocess.run([yt] + ytdlp_way() + [
         "--extractor-args", "youtube:player_client=web_embedded", "--no-warnings", "-j", "https://www.youtube.com/watch?v=" + vid],
         capture_output=True, text=True, timeout=120, env={**os.environ, "PATH": os.environ.get("PATH", "") + ":/usr/local/bin"})
     try:

@@ -26,6 +26,8 @@ import urllib.parse
 
 STATE = tempfile.mkdtemp(prefix="tubehaus-test-")
 os.environ.update(HT_STATE=STATE, HT_YT_PROXY="", HT_WARP_ROTATE="0")
+from unittest import mock
+
 from server_modules import load      # (after the environment above: the settings are read as it loads)
 
 ts = load()
@@ -8466,7 +8468,7 @@ class ImageCache(unittest.TestCase):
                 pass
 
         def run(proxy, pic):
-            return mock.patch.multiple(ts, YT_PROXY=proxy, YT=Way("proxy"), PIC=Way("direct", pic), _IMG_CONNS={},
+            return mock.patch.multiple(ts, YT_WAY=bool(proxy), YT=Way("proxy"), PIC=Way("direct", pic), _IMG_CONNS={},
                                        _IMG_NO_WAY={}, _img_proxied=lambda h: False)
         with mock.patch.object(ts.http.client, "HTTPSConnection", Conn):
             with run("127.0.0.1:40000", OSError("no route")):
@@ -10343,14 +10345,14 @@ class RefusedAddress(unittest.TestCase):
     """YouTube answering 403 to every client is about the address: a new one, then the video again"""
 
     def setUp(self):
-        self.saved = ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_PROXY
+        self.saved = ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_WAY
         self.rotated, self.rerolled = [], []
         ts.warp_rotate = lambda why, t, gap=0: (self.rotated.append(why), True)[1]
         ts.eng_reroll = lambda: (self.rerolled.append(1), True)[1]
-        ts.WARP_ROTATE, ts.YT_PROXY = True, "127.0.0.1:1"
+        ts.WARP_ROTATE, ts.YT_WAY = True, True
 
     def tearDown(self):
-        ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_PROXY = self.saved
+        ts.it_call, ts.warp_rotate, ts.eng_reroll, ts.WARP_ROTATE, ts.YT_WAY = self.saved
 
     def answer(self, *a, **k):
         if not self.rotated:
@@ -10491,14 +10493,11 @@ class WorkerBox(unittest.TestCase):
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         out = m.compose(12)
-        for n in range(1, 13):
-            self.assertIn("\n  x%d:\n" % n, out)
-        self.assertNotIn("\n  x13:", out)
         self.assertIn('HT_BOX_WORKERS: "12"', out)
         self.assertNotIn("../server", out)
         self.assertIn("../server:/app/server:ro", m.compose(1, checkout=True))
-        late = m.compose(2, first=21)
-        self.assertEqual([("\n  x%d:\n" % n) in late for n in (1, 21, 22, 23)], [False, True, True, False])
+        self.assertIn('HT_BOX_FROM: "21"', m.compose(2, first=21))
+        self.assertEqual(re.findall(r"(?m)^  (\w+):", out), ["caddy", "box", "box"])       # one program (and its volume)
 
     def test_ports(self):
         f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server", "box.py")
@@ -10533,18 +10532,147 @@ class WorkerBox(unittest.TestCase):
             ts.SABR_BOX, ts.SABR_BOX_WAIT, ts.urllib.request.urlopen = saved
 
     def test_a_worker_without_its_way_out_says_so(self):
-        """no WARP container: its health is a 503, so the main server sends nobody there"""
+        """its tunnel is down: its health is a 503, so the main server sends nobody there"""
         from tubehaus.core import warp
-        saved = warp.WARP_CTL
+        saved = warp.YT_FROM
         try:
-            warp.WARP_CTL = os.path.join(STATE, "no-such-pipe")
+            warp.YT_FROM = os.path.join(STATE, "no-such-tunnel")
             self.assertFalse(ts.health()["ok"])
-            open(warp.WARP_CTL, "w").close()
+            open(warp.YT_FROM, "w").close()
             self.assertTrue(ts.health()["ok"])
-            warp.WARP_CTL = ""
+            warp.YT_FROM = ""
             self.assertTrue(ts.health()["ok"])
         finally:
-            warp.WARP_CTL = saved
+            warp.YT_FROM = saved
+
+    def test_everything_to_youtube_leaves_from_the_tunnel(self):
+        """from the address in the file, a new one as soon as it changes; without it nothing goes out at all"""
+        from tubehaus.core import base
+        seen, saved = [], base.YT_FROM
+        srv = socket.create_server(("127.0.0.1", 0))
+        srv.settimeout(5)
+        way = os.path.join(STATE, "tunnel")
+        try:
+            base.YT_FROM = way
+            for a in ("127.0.0.5", "127.0.0.9") if platform.system() != "Darwin" else ("127.0.0.1",):
+                with open(way, "w") as fh:
+                    fh.write(a + "\n")
+                self.assertEqual(base.ytdlp_way(), ["--source-address", a])
+                base._connect_from(srv.getsockname(), 5).close()
+                c, who = srv.accept()
+                c.close()
+                seen.append(who[0] == a)
+            self.assertTrue(all(seen))
+            self.assertIsInstance(base.yt_conn("www.youtube.com", 5), base._FromWay)
+            with open(way, "w") as fh:
+                fh.write("10.99.1.2")                      # the tunnel's address is gone from this machine
+            with self.assertRaises(OSError):
+                base._connect_from(srv.getsockname(), 5)
+            os.remove(way)
+            for go in (lambda: base._connect_from(srv.getsockname(), 5), lambda: base.yt_conn("www.youtube.com", 5).connect(), base.ytdlp_way):
+                with self.assertRaises(OSError):
+                    go()
+            srv.settimeout(0.2)
+            with self.assertRaises(OSError):
+                srv.accept()                               # nothing came another way
+        finally:
+            base.YT_FROM = saved
+            srv.close()
+
+    def test_a_video_goes_from_the_helpers_files_to_the_player(self):
+        """each byte once and in order, over the ends of the helper's files, also when a file is taken away under it, and
+        when the helper ends in the middle and begins again on another port"""
+        from tubehaus.streams import sabr_file
+        data = os.urandom(3_000_000)
+        d = os.path.join(STATE, "helper")
+        os.makedirs(d, exist_ok=True)
+        block, said = 1_000_000, []
+        state = {"die": 2, "hide": True, "port": 0}
+
+        def put(k):
+            with open(os.path.join(d, "f.%d" % k), "wb") as fh:
+                fh.write(data[k * block:(k + 1) * block])
+
+        class Helper(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                said.append((self.path.split("?")[0], q))
+                m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+                start, end = int(m[1]) if m else 0, int(m[2]) if m and m[2] else len(data) - 1
+                if self.path.startswith("/left"):
+                    return self.answer(200, b"bye")
+                if start >= len(data):
+                    return self.answer(416, b"")
+                at = int(q.get("at") or start)
+                k = at // block
+                if k == 2 and state["die"]:                 # the helper is gone, and gone again when asked once more
+                    state["die"] -= 1
+                    self.close_connection = True
+                    return
+                if k == 1 and state["hide"] and not q.get("lost"):
+                    if os.path.exists(os.path.join(d, "f.1")):
+                        os.remove(os.path.join(d, "f.1"))
+                else:
+                    put(k)
+                n = min(end + 1, (k + 1) * block, at + 300_000) - at
+                self.answer(200, json.dumps({"path": os.path.join(d, "f.%d" % k), "off": at - k * block, "n": n, "rq": 7, "start": start,
+                                             "end": end, "length": len(data), "type": "video/mp4", "ranged": bool(m)}).encode())
+
+            def answer(self, code, b):
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Helper)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def play(rng, read=None):
+            a, b = socket.socketpair()
+            f = sabr_file.SabrFile("v=x&itag=1", rng)
+            got = []
+
+            def reader():
+                while True:
+                    x = b.recv(65536)
+                    if not x:
+                        return
+                    got.append(x)
+                    if read and sum(map(len, got)) > read:
+                        return b.close()
+            t = threading.Thread(target=reader)
+            t.start()
+            try:
+                f.send_to(a)
+            finally:
+                f.close()
+                a.close()
+                t.join(5)
+                b.close()
+            return b"".join(got)
+        try:
+            with mock.patch.object(sabr_file, "sabr_port", lambda: srv.server_port):
+                self.assertTrue(play(None) == data)
+                self.assertEqual(state["die"], 0)
+                self.assertTrue(any(q.get("lost") for _, q in said))
+                self.assertEqual(said[-1][0], "/left")
+                state["hide"] = False
+                self.assertTrue(play("bytes=999990-1000009") == data[999990:1000010])
+                self.assertTrue(play("bytes=2999999-") == data[-1:])
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    play("bytes=3000000-")
+                self.assertEqual(e.exception.code, 416)
+                with self.assertRaises(OSError):                # the player leaves: no more is asked for, and the helper hears it
+                    play(None, read=200_000)
+                self.assertEqual(said[-1][0], "/left")
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_requests_are_counted(self):
         """a worker may only begin anew while nothing is being answered; health checks are nobody watching"""

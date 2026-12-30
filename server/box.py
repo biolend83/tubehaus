@@ -4,14 +4,13 @@
 Until 3.2 each worker was a whole server in its own container: Python, deno and WARP, 540 MB each, also with nobody
 watching. Here a worker is a small process begun as a copy of this one (they share its memory), the workers of a group
 use one deno (sabr/box.mjs) that gives a worker its own thread only while somebody watches there, one or two other
-denos make the tokens for all, and only WARP, the worker's address, stays a container of its own (deploy/warp-exit.sh).
+denos make the tokens for all, and each worker's WARP address is a tunnel of the kernel's (ways.py), not a program.
 
     HT_BOX_WORKERS=30            w1 ... w30, listening on 310<n>: 3101 ... 3109, 31010, 31011, ...
     HT_BOX_FROM=21               w21, w22, ... instead: beside workers that already run, whose viewers may finish there
     HT_BOX_ID=ca                 their names: ca1, ca2, ...
     HT_BOX_URL=https://<box>     their addresses: https://<box>/w1, ...
-    HT_BOX_EXIT=x%d:40001        worker n's WARP container (empty: straight out)
-    HT_BOX_CTL=/ctl              where the WARP containers take orders
+    HT_BOX_WARP=1                a tunnel for each worker (needs Linux and NET_ADMIN); 0: straight out
     HT_BOX_GROUPS=3              denos for the streams (one for ten workers): one that ends takes only its own along
     HT_BOX_MAKERS=2              denos that make tokens (two from twelve workers on: one goes on while the other begins)
     HT_BOX_DISK_MB=6000          for the pieces of all videos together
@@ -50,12 +49,12 @@ COUNT = max(1, min(99, _int("HT_BOX_WORKERS", 4)))
 FROM = max(1, min(100 - COUNT, _int("HT_BOX_FROM", 1)))
 ALL = range(FROM, FROM + COUNT)
 STATE = os.environ.get("HT_STATE") or "/data"
-EXIT = os.environ.get("HT_BOX_EXIT", "x%d:40001")
-CTL = os.environ.get("HT_BOX_CTL", "/ctl")
+WARP = os.environ.get("HT_BOX_WARP", "1") != "0"
+WAYS = os.path.join(STATE, "ways")
 GROUPS = max(1, min(COUNT, _int("HT_BOX_GROUPS", (COUNT + 9) // 10)))
 MAKERS = max(1, min(2, COUNT, _int("HT_BOX_MAKERS", 2 if COUNT >= 12 else 1)))
 DISK_MB = _int("HT_BOX_DISK_MB", 6000)
-BASE = _int("HT_BOX_PORTS", 3400)                  # 3400 + g: a group's deno; 3500 + m, 3510 + m: a maker and what it shares
+BASE = _int("HT_BOX_PORTS", 3400)                  # 3400 + g: a group's deno; 3500 + m, 3510 + m: a maker and what it shares; 3520: ways.py
 AGAIN = 75                                         # a worker that ended to give its memory back
 CHECK, ANSWER, MISSES = 20, 10, 3                  # each part is asked every 20 s and has 10 s; silent three times: begun again
 NO_TOKENS = 240                                    # a maker without a token for this long: begun again, through another address
@@ -75,6 +74,30 @@ def maker_port(m):
 
 def share_port(m):
     return BASE + 110 + m
+
+
+def ways_port():
+    return BASE + 120
+
+
+def way(n):
+    """the file that holds the address of worker n's tunnel, there while it works"""
+    return os.path.join(WAYS, "from", "w%d" % n) if WARP else ""
+
+
+def powerless():
+    """in a new process: only ways.py keeps the right to change the network (NET_ADMIN and the rest of what the container
+    was given). What talks to viewers and to YouTube has none"""
+    class Head(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+    c = ctypes.CDLL(None, use_errno=True)
+    c.prctl(38, 1, 0, 0, 0)                        # no program begun from here gets more than it has (PR_SET_NO_NEW_PRIVS)
+    if c.capset(ctypes.byref(Head(0x20080522, 0)), ctypes.byref((ctypes.c_uint32 * 6)())):
+        raise OSError(ctypes.get_errno(), "capset")
+
+
+def begin(cmd, env, rights=False):
+    return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, preexec_fn=powerless if WARP and not rights else None)
 
 
 def say(*a):
@@ -117,7 +140,7 @@ def worker_env(n, again):
     e = {"HT_WORKER_ID": "%s%d" % (os.environ.get("HT_BOX_ID", "w"), n),
          "HT_WORKER_URL": "%s/w%d" % (os.environ.get("HT_BOX_URL", "").rstrip("/"), n),
          "HT_STATE": os.path.join(STATE, "w%d" % n), "HT_PORT": str(port_of(n)),
-         "HT_YT_PROXY": EXIT % n if EXIT else "", "HT_WARP_CTL": os.path.join(CTL, "x%d" % n) if EXIT else "",
+         "HT_YT_PROXY": "", "HT_YT_FROM": way(n), "HT_WARP_CTL": "http://127.0.0.1:%d/?x=%d" % (ways_port(), n) if WARP else "",
          "HT_SABR_BOX": "http://127.0.0.1:%d/start?x=%d" % (streams_port((n - FROM) % GROUPS), n),
          "HT_BOX_WORKER": str(n), "HT_AGAIN": "1" if again else ""}
     if os.environ.get("HT_BOX_EGRESS"):
@@ -151,6 +174,8 @@ class Copy:
                 for k, s in socks.items():
                     if k != n:
                         s.close()
+                if WARP:
+                    powerless()
                 os.environ.update(worker_env(n, again), HT_LISTEN_FD=str(socks[n].fileno()))
                 serve_worker(n)
             except BaseException as ex:          # noqa: B036 (this copy must never go on as the program itself)
@@ -213,16 +238,28 @@ class Worker(Part):
     def begin(self, again):
         if hasattr(os, "fork"):
             return Copy(self.n, self.socks, again)
-        return subprocess.Popen([sys.executable, "-X", "utf8", os.path.abspath(__file__), "--worker", str(self.n)],
-                                env=dict(os.environ, **worker_env(self.n, again)), stdin=subprocess.DEVNULL)
+        return begin([sys.executable, "-X", "utf8", os.path.abspath(__file__), "--worker", str(self.n)],
+                     dict(os.environ, **worker_env(self.n, again)))
+
+
+class Tunnels(Part):
+    """ways.py. When it ends or hangs, the tunnels themselves go on; it finds them again"""
+    slowest = 30
+
+    def __init__(self):
+        super().__init__("ways", ways_port())
+
+    def begin(self, again):
+        return begin([sys.executable, "-X", "utf8", os.path.join(HERE, "ways.py")],
+                     dict(os.environ, HT_WAYS="%d-%d" % (ALL[0], ALL[-1]), HT_WAYS_PORT=str(self.port), HT_WAYS_DIR=WAYS), rights=True)
 
 
 def deno(script, **env):
     e = dict(os.environ, DENO_DIR=os.path.join(STATE, "deno"), DENO_NO_UPDATE_CHECK="1", NO_COLOR="1",
              MALLOC_ARENA_MAX="2", MALLOC_TRIM_THRESHOLD_="131072", **env)
     flags = "--v8-flags=--expose-gc" + ("" if script == "sabr.mjs" else ",--optimize-for-size,--max-semi-space-size=2")
-    return subprocess.Popen([shutil.which("deno") or "/usr/local/bin/deno", "run", "--allow-all", "--quiet", "--no-lock", flags,
-                             os.path.join(HERE, "sabr", script)], env=e, stdin=subprocess.DEVNULL)
+    return begin([shutil.which("deno") or "/usr/local/bin/deno", "run", "--allow-all", "--quiet", "--no-lock", flags,
+                  os.path.join(HERE, "sabr", script)], e)
 
 
 class Streams(Part):
@@ -233,7 +270,7 @@ class Streams(Part):
     def begin(self, again):
         # each group asks another maker first
         makers = ",".join("http://127.0.0.1:%d" % share_port((self.g + k) % MAKERS) for k in range(MAKERS))
-        return deno("box.mjs", HT_SABR_MINTER=makers, HT_BOX_PORT=str(self.port), HT_BOX_EXIT=EXIT,
+        return deno("box.mjs", HT_SABR_MINTER=makers, HT_BOX_PORT=str(self.port), HT_BOX_FROM_DIR=os.path.join(WAYS, "from") if WARP else "",
                     HT_BOX_DIR=os.path.join(STATE, "sabr", str(self.g + 1)), HT_BOX_DISK_MB=str(max(200, DISK_MB // GROUPS)),
                     HT_SABR_IDLE_SEC=os.environ.get("HT_SABR_IDLE_SEC") or "120")
 
@@ -245,17 +282,14 @@ class Maker(Part):
 
     def begin(self, again):
         # through one worker's address; the next one's each time, so that a dead one doesn't leave all without
-        ready = [n for n in ALL if not EXIT or os.path.exists(os.path.join(CTL, "x%d" % n))]
-        if not ready:                              # no WARP container is up yet
+        ready = [n for n in ALL if not WARP or os.path.exists(way(n))]
+        if not ready:                              # no tunnel is up yet
             return None
-        px = {}
-        if EXIT:
-            way = "http://" + EXIT % ready[self.turn % len(ready)]
-            px = {"HTTPS_PROXY": way, "HTTP_PROXY": way, "NO_PROXY": "127.0.0.1,localhost"}
+        through = way(ready[self.turn % len(ready)])
         self.turn += MAKERS
         self.had = time.monotonic()
         return deno("sabr.mjs", HT_SABR_PORT=str(self.port), HT_SABR_SHARE=str(share_port(self.m)), HT_SABR_SHARE_HOST="127.0.0.1",
-                    HT_SABR_DIR=os.path.join(STATE, "sabr-maker%d" % (self.m + 1)), HT_SABR_MINTER="", **px)
+                    HT_SABR_DIR=os.path.join(STATE, "sabr-maker%d" % (self.m + 1)), HT_SABR_MINTER="", HT_YT_FROM=through)
 
     def answered(self, body, now):
         try:
@@ -434,7 +468,7 @@ def main():
         say("could not prepare: %s" % repr(ex)[:160])
     socks = {n: listen(n) for n in ALL} if hasattr(os, "fork") else {}
     streams, makers, workers = [Streams(g) for g in range(GROUPS)], [Maker(m) for m in range(MAKERS)], [Worker(n, socks) for n in ALL]
-    box = Box(streams + makers + workers)
+    box = Box(([Tunnels()] if WARP else []) + streams + makers + workers)
     signal.signal(signal.SIGTERM, box.stop)
     signal.signal(signal.SIGINT, box.stop)
     now = time.monotonic()                         # (one processor: not all at once)

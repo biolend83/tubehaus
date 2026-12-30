@@ -54,7 +54,7 @@ class Proc:
 
 class Supervisor(unittest.TestCase):
     def setUp(self):
-        self.m = load(HT_BOX_WORKERS=2, HT_BOX_EXIT="")
+        self.m = load(HT_BOX_WORKERS=2, HT_BOX_WARP=0)
 
         class P(self.m.Part):
             def __init__(self, name, port=1):
@@ -189,18 +189,19 @@ class Supervisor(unittest.TestCase):
 
     def test_a_maker_without_a_token_begins_again_through_another_address(self):
         with tempfile.TemporaryDirectory() as d:
-            m = load(HT_BOX_WORKERS=3, HT_BOX_CTL=d)
+            m = load(HT_BOX_WORKERS=3, HT_STATE=d)
             made = []
             m.deno = lambda script, **e: (made.append(e), Proc())[1]
             k = m.Maker(0)
-            self.assertIsNone(k.begin(False))              # no WARP container yet
+            self.assertIsNone(k.begin(False))              # no tunnel yet
+            os.makedirs(os.path.join(d, "ways", "from"))
             for n in (1, 3):
-                open(os.path.join(d, "x%d" % n), "w").close()
+                open(m.way(n), "w").close()
             ways = []
             for _ in range(3):
                 k.proc = k.begin(True)
-                ways.append(made[-1]["HTTPS_PROXY"])
-            self.assertEqual(ways, ["http://x1:40001", "http://x3:40001", "http://x1:40001"])
+                ways.append(made[-1]["HT_YT_FROM"])
+            self.assertEqual(ways, [m.way(1), m.way(3), m.way(1)])
             yes, no = (b"HTTP/1.1 200 OK\r\n\r\n" + json.dumps({"minter": x}).encode() for x in (True, False))
             t = time.monotonic()
             k.answered(yes, t + 200)
@@ -208,6 +209,20 @@ class Supervisor(unittest.TestCase):
             self.assertEqual(k.proc.killed, 0)
             k.answered(no, t + 441)
             self.assertEqual(k.proc.killed, 1)
+
+    def test_only_the_tunnels_may_change_the_network(self):
+        m = load(HT_BOX_WORKERS=2, HT_STATE="/data")
+        with mock.patch.object(m.subprocess, "Popen") as p:
+            m.Tunnels().begin(False)
+            self.assertIsNone(p.call_args.kwargs["preexec_fn"])
+            for part in (m.Streams(0), m.Maker(0)):
+                with mock.patch.object(m.os.path, "exists", return_value=True):
+                    part.begin(False)
+                self.assertIs(p.call_args.kwargs["preexec_fn"], m.powerless)
+        with mock.patch.object(m.ctypes, "CDLL") as c, mock.patch.object(m.ctypes, "get_errno", return_value=1):
+            c.return_value.capset.return_value = -1                # refused: then the part doesn't begin at all
+            with self.assertRaises(OSError):
+                m.powerless()
 
     def test_all_are_ended_at_the_end(self):
         a, b = self.P("a"), self.P("b")
@@ -227,7 +242,7 @@ class Supervisor(unittest.TestCase):
         m = load(HT_BOX_WORKERS=30, HT_BOX_FROM=90)
         self.assertEqual((m.ALL[0], m.ALL[-1], m.GROUPS, m.MAKERS), (70, 99, 3, 2))
         ports = [m.port_of(n) for n in m.ALL] + [m.streams_port(g) for g in range(99)] \
-            + [f(i) for f in (m.maker_port, m.share_port) for i in range(2)]
+            + [f(i) for f in (m.maker_port, m.share_port) for i in range(2)] + [m.ways_port()]
         self.assertEqual(len(ports), len(set(ports)))
 
     def test_lines_of_many_threads_stay_whole(self):
@@ -250,7 +265,7 @@ class Supervisor(unittest.TestCase):
 class CopyOfAProcess(unittest.TestCase):
     """the part that needs Linux, with its calls played here"""
     def setUp(self):
-        self.m = load(HT_BOX_WORKERS=2, HT_BOX_EXIT="x%d:40001")
+        self.m = load(HT_BOX_WORKERS=2, HT_STATE="/data")
 
     def test_ending_is_seen_once_and_never_signals_a_strangers_pid(self):
         m = self.m
@@ -281,16 +296,17 @@ class CopyOfAProcess(unittest.TestCase):
         env = {}
         for how in (RuntimeError("x"), SystemExit(0), KeyboardInterrupt()):
             with mock.patch.object(m.os, "fork", create=True, return_value=0), mock.patch.object(m.signal, "signal"), \
-                    mock.patch.object(m.ctypes, "CDLL"), mock.patch.dict(os.environ, {"HT_BOX_ID": "kb", "HT_BOX_URL": "https://b.example/"}), \
+                    mock.patch.object(m, "powerless") as rights, mock.patch.object(m.ctypes, "CDLL"), mock.patch.dict(os.environ, {"HT_BOX_ID": "kb", "HT_BOX_URL": "https://b.example/"}), \
                     mock.patch.object(m, "serve_worker", side_effect=how), mock.patch.object(m.sys, "stdout", io.StringIO()), \
                     mock.patch.object(m.os, "_exit", side_effect=Left) as out:
                 with self.assertRaises(Left):
                     m.Copy(2, {1: other, 2: mine}, True)
                 env = dict(os.environ)
             out.assert_called_with(1)
-        self.assertEqual({k: env[k] for k in ("HT_WORKER_ID", "HT_WORKER_URL", "HT_LISTEN_FD", "HT_AGAIN", "HT_YT_PROXY", "HT_PORT")},
+            self.assertTrue(rights.called)                 # a worker can't change the network
+        self.assertEqual({k: env[k] for k in ("HT_WORKER_ID", "HT_WORKER_URL", "HT_LISTEN_FD", "HT_AGAIN", "HT_YT_PROXY", "HT_WARP_CTL", "HT_PORT")},
                          {"HT_WORKER_ID": "kb2", "HT_WORKER_URL": "https://b.example/w2", "HT_LISTEN_FD": "7", "HT_AGAIN": "1",
-                          "HT_YT_PROXY": "x2:40001", "HT_PORT": "3102"})
+                          "HT_YT_PROXY": "", "HT_WARP_CTL": "http://127.0.0.1:3520/?x=2", "HT_PORT": "3102"})
         self.assertTrue(other.close.called)
         self.assertFalse(mine.close.called)
 
@@ -325,7 +341,7 @@ class StreamThreads(unittest.TestCase):
         cls.port, cls.ports = free_port(), {}
         cls.p = subprocess.Popen(["deno", "run", "--allow-all", "--quiet", "--no-lock", "--v8-flags=--expose-gc",
                                   str(ROOT / "server" / "sabr" / "box.mjs")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 env=dict(os.environ, HT_BOX_PORT=str(cls.port), HT_BOX_EXIT="", FAKE_DIR=cls.tmp,
+                                 env=dict(os.environ, HT_BOX_PORT=str(cls.port), FAKE_DIR=cls.tmp,
                                           HT_BOX_DIR=cls.tmp + "/sabr", HT_BOX_SCRIPT=fake.as_uri(), HT_BOX_START_MS="1500",
                                           HT_BOX_SILENT_MS="1500", HT_BOX_DISK_MB="900"))
         for _ in range(100):

@@ -22,13 +22,11 @@
 // downloaded when this runs (see build-vendor.mjs). yt-dlp's EJS solver (server/ejs, Unlicense) solves n.
 import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor-sabr.mjs";
 import vm from "node:vm";
+import { FROM, THREAD, fetch } from "./way.mjs";
 
-// One worker's thread on a box (box.mjs): what differs from worker to worker comes with the thread, the rest from the environment
-const THREAD = globalThis.name?.startsWith?.("{") ? JSON.parse(globalThis.name) : null;
+// (THREAD: one worker's thread on a box, box.mjs. What differs from worker to worker comes with the thread, the rest from the environment)
 const PORT = THREAD ? 0 : +(Deno.env.get("HT_SABR_PORT") || 3033);      // (a thread: any that is free, box.mjs hears which)
 const DIR = (THREAD?.dir || Deno.env.get("HT_SABR_DIR") || "/tmp/tubehaus-sabr").replace(/\/+$/, "");
-const way = THREAD?.proxy ? Deno.createHttpClient({ proxy: { url: THREAD.proxy } }) : null;   // through this worker's own address
-const fetch = way ? (u, o) => globalThis.fetch(u, String(u?.url || u).startsWith("http://127.0.0.1:") ? o : { ...o, client: way }) : globalThis.fetch;
 const EJS = new URL("../ejs/", import.meta.url);
 let DISK_MAX = +(Deno.env.get("HT_SABR_DISK_MB") || 3000) * 1e6;
 if (THREAD) {
@@ -85,8 +83,8 @@ async function makeMinter() {
 }
 // A browser's BotGuard, when Chrome or Chromium is on the machine: the same steps in YouTube's own page.
 // Headless, with the browser's ordinary user agent ("HeadlessChrome" is refused).
-// (one that borrows its tokens needs none)
-const CHROME = REMOTE.length ? "" : Deno.env.get("HT_SABR_CHROME") ?? ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/google-chrome",
+// (one that borrows its tokens needs none, and Chrome wouldn't go out through the tunnel)
+const CHROME = REMOTE.length || FROM ? "" : Deno.env.get("HT_SABR_CHROME") ?? ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/google-chrome",
   "C:/Program Files/Google/Chrome/Application/chrome.exe"].find((p) => { try { return Deno.statSync(p).isFile; } catch { return false; } });
 const CHROME_PID = DIR + "-chrome.pid";
 let chrome = null;   // {proc, ws, call}
@@ -776,7 +774,7 @@ async function sweep() {
   const all = [...tracks.values()].sort((a, b) => a.used - b.used);
   for (const t of all) {
     // (too much on the disk: a format somebody is watching stays; see below)
-    if (t.waiters.length === 0 && (now - t.used > (t.open > 0 ? OPEN_IDLE_MS : IDLE_MS) || (total > DISK_MAX && now - t.used > 60e3))) {
+    if (t.waiters.length === 0 && (now - t.used > (watched(t) ? OPEN_IDLE_MS : IDLE_MS) || (total > DISK_MAX && now - t.used > 60e3))) {
       left = true;
       total -= size(t);
       tracks.delete(t.id);
@@ -828,8 +826,8 @@ async function caption(u, vid) {
   return new Response("captions turned down", { status: 502 });
 }
 
-// a range of a format, fetched where it is missing
-async function serveTrack(req, url) {
+// which format is asked for and which of its bytes: { t, mime, m (a range was named), start, end, length }, or the answer that says no
+async function asks(req, url) {
   const vid = url.searchParams.get("v") || "", itag = url.searchParams.get("itag") || "", xtags = url.searchParams.get("xtags") || "";
   if (!/^[\w-]{11}$/.test(vid) || !/^\d+$/.test(itag)) return new Response("bad request", { status: 400 });
   const s = await prepare(vid);
@@ -842,7 +840,42 @@ async function serveTrack(req, url) {
   let end = m && m[2] ? +m[2] : (length ? length - 1 : Infinity);
   if (length && end >= length) end = length - 1;
   if (length && start >= length) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${length}` } });
-  const mime = (f.mimeType || "application/octet-stream").split(";")[0];
+  return { t, m, start, end, length, mime: (f.mimeType || "application/octet-stream").split(";")[0] };
+}
+
+// The same for the server on this machine, which sends the bytes to the player itself, straight from the file: they never
+// pass through here. /where?...&at=<byte>&r=<reader>&rq=<from the first answer> waits until that byte is on disk and
+// says where; the next question says how far the player has come. /left?r=<reader>: it has gone.
+const PART = 2e6;               // at most this much between two questions, so that the fetch hears where the player is
+const READER_MS = 10 * 60e3;    // one not heard of for this long (a player that paused, or gone without a word) no longer holds the format
+const readers = new Map();      // reader -> { t, at }
+async function where(req, url) {
+  const id = url.searchParams.get("r") || "";
+  if (!/^\w{1,40}$/.test(id)) return new Response("bad request", { status: 400 });
+  const a = await asks(req, url);
+  if (a instanceof Response) return a;
+  const { t, end } = a, pos = +(url.searchParams.get("at") || a.start), rq = +(url.searchParams.get("rq") || 0) || ++reqSeq;
+  if (!(pos >= a.start && pos <= end)) return new Response("bad request", { status: 400 });
+  readers.set(id, { t, at: Date.now() });
+  t.used = Date.now();
+  // (the file wasn't there although it should be: that part is fetched again)
+  if (url.searchParams.get("lost") && t.blocks.has(Math.floor(pos / BLOCK))) await dropBlock(t, Math.floor(pos / BLOCK));
+  want(t, pos, rq);
+  try { await until(t, pos, rq); } catch (e) { return new Response(String(e.message), { status: 502 }); }
+  const k = Math.floor(pos / BLOCK);
+  t.used = Date.now();
+  if (t.blocks.has(k)) t.blocks.set(k, t.used);
+  return Response.json({ path: blockPath(t, k), off: pos - k * BLOCK, n: Math.min(end + 1, onDisk(t, pos), (k + 1) * BLOCK, pos + PART) - pos,
+    rq, start: a.start, end: end === Infinity ? null : end, length: a.length, type: a.mime, ranged: !!a.m });
+}
+const watched = (t) => { if (t.open > 0) return true; for (const r of readers.values()) if (r.t === t) return true; return false; };
+setInterval(() => { for (const [id, r] of readers) if (r.t.dead || Date.now() - r.at > READER_MS) readers.delete(id); }, 30e3);
+
+// a range of a format, fetched where it is missing
+async function serveTrack(req, url) {
+  const a = await asks(req, url);
+  if (a instanceof Response) return a;
+  const { t, m, start, end, length, mime } = a;
   let pos = start, fh = null, fk = -1;
   const rq = ++reqSeq;
   want(t, start, rq);
@@ -1131,6 +1164,8 @@ Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: ({ port }) => { log("l
       return Response.json(await answer(vid, s));
     }
     if (url.pathname === "/track") return await serveTrack(req, url);
+    if (url.pathname === "/where") return await where(req, url);
+    if (url.pathname === "/left") { readers.delete(url.searchParams.get("r") || ""); return new Response("bye"); }
     if (url.pathname.startsWith("/live/")) return await serveLive(url);
     if (url.pathname === "/caption") return await caption(url.searchParams.get("u") || "", url.searchParams.get("v") || "");
     return new Response("not found", { status: 404 });

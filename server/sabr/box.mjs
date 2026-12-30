@@ -1,10 +1,10 @@
 // The streams of a group of workers of one machine (server/box.py) in one deno: each worker's SABR helper (sabr.mjs) is a
-// thread of its own, through that worker's WARP address, begun when somebody watches there and ended, with all it held, when
+// thread of its own, through that worker's tunnel (way.mjs), begun when somebody watches there and ended, with all it held, when
 // they have left. The workers ask for it here (/start?x=<n>) and hear the port on which the thread itself listens: a new one
 // for each thread, because the one before may hold its own a while longer.
 // A thread that fails or hangs is ended and leaves the others alone.
 const env = (k, d = "") => Deno.env.get(k) || d;
-const PORT = +env("HT_BOX_PORT", "3400"), EXIT = env("HT_BOX_EXIT"), DIR = env("HT_BOX_DIR", "/tmp/tubehaus-sabr");
+const PORT = +env("HT_BOX_PORT", "3400"), WAYS = env("HT_BOX_FROM_DIR"), DIR = env("HT_BOX_DIR", "/tmp/tubehaus-sabr");
 const DISK_MB = +env("HT_BOX_DISK_MB", "2000"), START_MS = +env("HT_BOX_START_MS", "20000"), SILENT_MS = +env("HT_BOX_SILENT_MS", "60000");
 const SCRIPT = new URL(env("HT_BOX_SCRIPT", "./sabr.mjs"), import.meta.url);
 const up = new Map();   // n -> { ready (its port), w, seen }
@@ -22,7 +22,7 @@ async function begin(n) {
 function thread(n) {
   const x = { w: null, ready: null, seen: Date.now(), over: null };
   x.ready = new Promise((ok, no) => {
-    const settings = { dir: `${DIR}/w${n}`, proxy: EXIT && "http://" + EXIT.replace("%d", n), tag: "w" + n,
+    const settings = { dir: `${DIR}/w${n}`, from: WAYS && `${WAYS}/w${n}`, tag: "w" + n,
       fast: Date.now() - found.at < 3600e3 ? found.fast : null };
     const w = x.w = new Worker(SCRIPT, { type: "module", name: JSON.stringify(settings) });
     let ended = false;

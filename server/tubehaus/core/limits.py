@@ -8,7 +8,7 @@ import urllib.parse
 
 from . import base
 from ..accounts import oidc
-from .base import STATE, VERSION, WARP_ROTATE, YT_PROXY
+from .base import STATE, VERSION, WARP_ROTATE, YT_WAY
 from .logs_caches import log
 from ..captions.ytdlp import jload, jsave
 from .warp import rot_hist, warp_missing
@@ -94,7 +94,7 @@ def admin_stats():
 def health():
     from .workers import EGRESS_HARD, WORKER_ID, cpu_load, egress_state, stream_choices
     now = time.time()
-    return {"ok": not warp_missing(), "worker": WORKER_ID or None, "warp_proxy": bool(YT_PROXY), "warp_rotate": WARP_ROTATE,
+    return {"ok": not warp_missing(), "worker": WORKER_ID or None, "warp_proxy": YT_WAY, "warp_rotate": WARP_ROTATE,
             "warp_rotations_30min": len([t for t in rot_hist if now - t < 1800]),
             "live_captions": bool(LIVECC_ENGINES), "live_caption_engines": list(LIVECC_ENGINES), "public": base.PUBLIC_MODE,
             "max_height": base.MAX_HEIGHT or None, "viewers": len([1 for t in list(viewers.values()) if now - t < 180]),

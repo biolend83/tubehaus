@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import PIC, TLS, YT, YT_PROXY, google_host
+from .base import PIC, TLS, YT, YT_WAY, google_host
 from ..recommend.topics import BROWSER_UA
 
 _IMG_CACHE = {}        # url -> (ts, ctype, bytes); insertion order = LRU
@@ -18,7 +18,7 @@ _IMG_CACHE_TTL = 24 * 3600
 _IMG_CACHE_LK = threading.Lock()
 _IMG_CONNS = {}        # host -> [HTTPSConnection, ...]
 _IMG_CONN_LK = threading.Lock()
-_IMG_NO_WAY = {}       # host -> until when it goes through YT_PROXY: this server couldn't connect to it directly (#684)
+_IMG_NO_WAY = {}       # host -> until when it goes the way of YT: this server couldn't connect to it directly (#684)
 
 
 def _img_proxied(host):
@@ -30,16 +30,16 @@ def _img_proxied(host):
 
 
 def _img_fetch_ka(url, timeout=15):
-    """Fetch a Google/YouTube image; where this server can't reach the picture servers directly, through YT_PROXY (#684)"""
+    """Fetch a Google/YouTube image; where this server can't reach the picture servers directly, the way of YT (#684)"""
     host = urllib.parse.urlsplit(url).hostname or ""
-    if YT_PROXY and google_host(url) and _IMG_NO_WAY.get(host, 0) > time.time():
+    if YT_WAY and google_host(url) and _IMG_NO_WAY.get(host, 0) > time.time():
         return _img_open(YT, url, timeout)
     try:
         return _img_direct(url, timeout)
     except urllib.error.HTTPError:
         raise                      # an answer, only not a picture
     except OSError:
-        if not YT_PROXY:
+        if not YT_WAY:
             raise
         got = _img_open(YT, url, timeout)
         _IMG_NO_WAY[host] = time.time() + 600

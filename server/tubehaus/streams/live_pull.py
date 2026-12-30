@@ -1,20 +1,19 @@
 """Live streams: segments fetched before the player asks."""
 import base64
-import http.client
 import queue
 import re
 import threading
 import time
 import urllib.parse
 
-from ..core.base import LIVE_BASE, TLS, YT_PROXY
+from ..core.base import LIVE_BASE, yt_conn
 from ..core.logs_caches import log
 from ..captions.ytdlp import LIVE_WINDOW, live_back_lines, live_entry
 
 # ---------- live pull-ahead: segments are fetched before the player asks ----------
 # Measured: a 1-second live segment took 1.5 s through a proxy when every fetch
 # opened a new TCP + CONNECT + TLS session, 0.45 s on a kept-alive one. So:
-#  - GV_POOL keeps HTTPS connections to googlevideo open (through YT_PROXY if set);
+#  - GV_POOL keeps HTTPS connections to googlevideo open (yt_conn);
 #  - a LivePull per watched (video, itag) polls the playlist every second and pulls each
 #    new segment into memory with a few parallel workers. The player sits 20-30 s behind
 #    the edge (web/y/player.js, defaultPresentationDelay), so slow or failed segments are retried
@@ -26,7 +25,7 @@ PULL_IDLE = 30        # stop pulling a variant this long after the player last a
 
 
 class GVPool:
-    """Keep-alive HTTPS connections to googlevideo hosts, through YT_PROXY when set."""
+    """Keep-alive HTTPS connections to googlevideo hosts, the way everything to YouTube goes (yt_conn)."""
 
     def __init__(self, per_host=8):
         self.idle, self.lock, self.per_host = {}, threading.Lock(), per_host
@@ -40,12 +39,7 @@ class GVPool:
                 c = lst.pop() if lst else None
             fresh = c is None
             if fresh:
-                if YT_PROXY:
-                    ph, pp = YT_PROXY.rsplit(":", 1)
-                    c = http.client.HTTPSConnection(ph, int(pp), timeout=timeout, context=TLS)
-                    c.set_tunnel(host, 443)
-                else:
-                    c = http.client.HTTPSConnection(host, 443, timeout=timeout, context=TLS)
+                c = yt_conn(host, timeout)
             elif c.sock:
                 c.sock.settimeout(timeout)
             try:

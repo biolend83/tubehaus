@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from ..core.base import STATE, TLS, YT, YT_PROXY, env
+from ..core.base import STATE, YT, env, yt_conn
 from ..core.logs_caches import log
 from ..captions.ytdlp import jload, jsave
 from ..core.warp import ROTATE_GAP, rot_lock, warp_rotate, yt_sorry
@@ -235,13 +235,7 @@ def _it_conn(timeout, fresh=False):
             return c, True
         except queue.Empty:
             pass
-    if YT_PROXY:
-        host, _, port = YT_PROXY.rpartition(":")
-        c = http.client.HTTPSConnection(host, int(port), timeout=timeout, context=TLS)
-        c.set_tunnel("www.youtube.com", 443)
-    else:
-        c = http.client.HTTPSConnection("www.youtube.com", 443, timeout=timeout, context=TLS)
-    return c, False
+    return yt_conn("www.youtube.com", timeout), False
 
 
 def _it_post(path, data, headers, timeout):

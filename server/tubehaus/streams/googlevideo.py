@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..core.base import TLS, YT, YT_PROXY, env_int
+from ..core.base import YT, env_int, yt_conn
 from .video_cache import vid_cache, vid_lk
 from .hls import _atrack, _qarg, hls_cache, hls_lk
 from ..core.logs_caches import log
@@ -42,7 +42,7 @@ def gv_agent(url):
 
 
 def gv_open(url, rng=None, timeout=60):
-    """one stream (a googlevideo.com address or our /companion/ path for it) through YT_PROXY, the address it was given to"""
+    """one stream (a googlevideo.com address or our /companion/ path for it) from the address it was given to (yt_conn)"""
     if url.startswith("/companion/sabr?"):
         m = re.search(r"&range=(\d+-\d*)$", url)
         if m:
@@ -97,13 +97,7 @@ def _gv_conn(host, timeout):
                 c.sock.settimeout(timeout)
                 return c, True
             c.close()
-    if YT_PROXY:
-        ph, _, pp = YT_PROXY.rpartition(":")
-        c = http.client.HTTPSConnection(ph, int(pp), timeout=timeout, context=TLS)
-        c.set_tunnel(host, 443)
-    else:
-        c = http.client.HTTPSConnection(host, 443, timeout=timeout, context=TLS)
-    return c, False
+    return yt_conn(host, timeout), False
 
 
 def _gv_keep(host, c):

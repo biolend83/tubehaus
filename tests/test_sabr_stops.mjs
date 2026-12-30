@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 const src = readFileSync(process.argv[2] || new URL("../server/sabr/sabr.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const cut = (a, b) => { const i = src.indexOf(a); assert.ok(i >= 0, a); return src.slice(i, src.indexOf(b, i)); };
 const code = cut("function onDisk(t, n)", "\n") + "\n" + cut("function addRange(", "\n}\n") + "\n}\n"
-  + cut("async function fetchFrom(", "\nasync function sweep()") + "\n" + cut("async function sweep()", "\n}\n") + "\n}\n";
+  + cut("async function fetchFrom(", "\nasync function sweep()") + "\n" + cut("async function sweep()", "\n}\n") + "\n}\n"
+  + cut("const PART = 2e6", "\nsetInterval(() => { for (const [id, r] of readers)");
 
 const PIECE = 1e6;
 let streams = [];
@@ -38,8 +39,9 @@ class SabrStream {
   async abort() { this.dead = true; for (const k of ["video", "audio"]) try { this.trackCollection[k].output.controller.error(new Error("Stream aborted")); } catch { } }
 }
 const build = new Function("SabrStream", "buildSabrFormat", "prepare", "fetch", "Deno", "tracks", "sessions", "forbidden", "fkey", "log", "wake", "timeOf", "learnIndex",
-  "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "OPEN_IDLE_MS", "IDLE_MS", "DISK_MAX", "SESSION_MS", "SESSION_IDLE_MS", "setInterval", "lives", "liveSweep",
-  code + "\nreturn { ensure, until, sweep, track, want, onDisk, room: (n) => { DISK_MAX = n; } };");
+  "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "OPEN_IDLE_MS", "IDLE_MS", "DISK_MAX", "SESSION_MS", "SESSION_IDLE_MS", "setInterval", "lives", "liveSweep", "asks",
+  code + "\nreturn { ensure, until, sweep, track, want, onDisk, where, readers, room: (n) => { DISK_MAX = n; } };");
+let asked = null;       // the format the questions to where() are about
 const tracks = new Map(), logs = [];
 const written = [];      // (what was written to the disk, and whether anything still holds it)
 const fh = { seek: async () => { }, write: async (b) => { written.push(new WeakRef(b.buffer)); return b.length; }, close() { } };
@@ -47,7 +49,7 @@ const wake = (t) => { const w = t.waiters; t.waiters = []; for (const f of w) f(
 const S = build(SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
   async () => ({ status: 200 }), { open: async () => fh, SeekMode: { Start: 0 }, remove: async () => { } }, tracks, new Map(), new Map(), (f) => String(f.itag),
   (...a) => logs.push(a.join(" ")), wake, (t, n) => Math.max(0, (n - 1000) / PIECE) * 1000, () => { },
-  async () => null, () => { }, async () => ({}), null, "", "", 24e6, 6e6, 20 * 60e3, 2 * 60e3, 3e9, 4 * 3600e3, 6 * 60e3, () => { }, new Map(), () => { });
+  async () => null, () => { }, async () => ({}), null, "", "", 24e6, 6e6, 20 * 60e3, 2 * 60e3, 3e9, 4 * 3600e3, 6 * 60e3, () => { }, new Map(), () => { }, async (_, u) => ({ t: asked, start: 0, end: 4e7 - 1, length: 4e7, mime: "video/mp4", m: null }));
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const running = () => streams.filter((s) => !s.dead).length;
 const fresh = (vid) => { streams = []; const t = S.track(vid, { itag: 1, mimeType: "video/mp4", contentLength: 1e9 }); t.headEnd = 1000; return t; };
@@ -179,6 +181,34 @@ mode = "quiet";
   const s4 = await prepare("dQw4w9WgXcQ", "en", "US", true, true);
   assert.equal(s4, s3);
   assert.equal(calls, 2);
+}
+// where a byte lies, for the server that sends the file itself: by whole parts, over the ends of the files, and while a
+// reader is known the format stays although it is asked for seldom (a player that paused)
+{
+  mode = "good";
+  const t = asked = fresh("where"), ask = async (at, r = "a", rq = "") => await S.where({ headers: new Headers() }, new URL("http://x/where?r=" + r + "&at=" + at + rq));
+  S.onDisk(t, 0) || t.ranges.push([0, 1000]);
+  const one = await (await ask(1000)).json();
+  assert.deepEqual([one.off, one.path.endsWith(".0"), one.length, one.type], [1000, true, 4e7, "video/mp4"]);
+  assert.ok(one.n > 0 && one.n <= 2e6);
+  let at = 1000, parts = 0;
+  while (at < 3.4e7) {
+    const j = await (await ask(at, "a", "&rq=" + one.rq)).json();
+    assert.ok(j.n > 0 && Math.floor(at / 16e6) === Math.floor((at + j.n - 1) / 16e6), "a part never goes over the end of a file");
+    assert.equal(j.off, at % 16e6);
+    at += j.n; parts++;
+  }
+  assert.ok(parts < 40);
+  assert.equal((await ask(4e7)).status, 400);
+  assert.equal((await ask(5, "not ok")).status, 400);
+  t.run?.stop("dead");
+  await pause(50);
+  t.used = Date.now() - 5 * 60e3;
+  await S.sweep();
+  assert.ok(tracks.has(t.id), "a reader that paused keeps the format");
+  S.readers.clear();
+  await S.sweep();
+  assert.ok(!tracks.has(t.id), "and without one it goes");
 }
 console.log("SABR fetches stop: ok");
 process.exit(0);

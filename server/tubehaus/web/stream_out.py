@@ -1,4 +1,5 @@
 """A video's bytes on their way to the player, and downloads."""
+import http.client
 import re
 import time
 import urllib.error
@@ -8,11 +9,12 @@ import urllib.request
 from ..core import base
 from ..core.logs_caches import log
 from ..youtube.client import VIS_UA
-from ..youtube.video import gv_cut_off, sabr_get
+from ..youtube.video import gv_cut_off
 from ..streams.googlevideo import (
     GV_SLOW_LEFT, GV_SLOW_S, RA_AHEAD_S, eng_format_size, eng_format_url, gv_current, gv_fetch, gv_open, gv_slow_bps,
     gv_url, ra_serve
 )
+from ..streams.sabr_file import SabrFile
 from ..core.workers import _companion_url, self_stream_ok
 
 
@@ -208,27 +210,34 @@ class StreamOut:
         try:
             # (without a worker's thw/tht, which are the stream server's and not the helper's)
             q = "&".join(x for x in self.path.split("?", 1)[-1].split("&") if not x.startswith(("thw=", "tht=")))
-            r = sabr_get("/track?" + q, self.headers.get("Range"), 90)
+            r = SabrFile(q, self.headers.get("Range"))
         except urllib.error.HTTPError as e:
             log("stream", "SABR %d" % e.code, t0, every=0)
             return self.send(e.code if e.code in (400, 404, 416) else 502, {"error": "No SABR stream"})
         except Exception as ex:
             log("stream", "SABR FAIL %s" % repr(ex)[:80], t0, every=0)
             return self.send(502, {"error": "No SABR stream"})
-        self.send_response(r.status)
-        for h in ("Content-Type", "Content-Range", "Accept-Ranges", "Content-Length"):
-            if r.headers.get(h):
-                self.send_header(h, r.headers[h])
+        length = r.first["length"]
+        self.send_response(206 if length and r.first["ranged"] else 200)
+        self.send_header("Content-Type", r.first["type"])
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "private, max-age=3600")
+        if length:
+            self.send_header("Content-Length", str(r.end - r.start + 1))
+            if r.first["ranged"]:
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (r.start, r.end, length))
+        else:                                    # (a format whose size YouTube didn't say: until it ends)
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         try:
-            while True:
-                b = r.read(256 * 1024)
-                if not b:
-                    break
-                self.wfile.write(b)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+            self.wfile.flush()
+            r.send_to(self.connection)
+        except (OSError, http.client.HTTPException, ValueError) as ex:
+            self.close_connection = True         # cut short: the player sees it end and asks again
+            if not isinstance(ex, (BrokenPipeError, ConnectionError, TimeoutError)):
+                log("stream", "SABR cut %s" % repr(ex)[:80], t0, every=0)
         finally:
             r.close()
 

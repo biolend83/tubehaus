@@ -2,12 +2,12 @@
 import json
 import os
 import re
-import secrets
 import subprocess
 import threading
 import time
+import urllib.request
 
-from .base import WARP_ROTATE, YT, YT_PROXY, env
+from .base import WARP_ROTATE, YT, YT_FROM, YT_PROXY, YT_WAY, env
 from .logs_caches import log
 
 # ---------- self-healing egress: new WARP address when YouTube starts refusing ----------
@@ -17,7 +17,7 @@ from .logs_caches import log
 # back, so do that automatically and replay the request.
 ROTATE_GAP = 45            # seconds between two rotations
 ROTATE_BURST = (6, 1800)   # at most 6 rotations per 30 min, then pause and log
-WARP_CTL = env("HT_WARP_CTL", "")
+WARP_CTL = env("HT_WARP_CTL", "")          # a box's worker: where server/ways.py takes orders for its tunnel (http://...?x=<n>)
 rot_lock, rot_hist = threading.Lock(), []
 
 
@@ -47,35 +47,25 @@ def yt_sorry(body):
 
 
 def warp_missing():
-    """a box's worker whose WARP container isn't up (yet): it can't play anything"""
-    return bool(WARP_CTL) and not os.path.exists(WARP_CTL)
+    """a box's worker whose tunnel isn't up (yet): it can't play anything"""
+    return bool(YT_FROM) and not os.path.exists(YT_FROM)
 
 
 def warp_order(what):
-    """a box's worker (server/box.py): its WARP runs in a container of its own (deploy/warp-exit.sh), which takes
-    orders through a pipe and writes the order's word down when it is done"""
-    word = secrets.token_hex(4)
+    """a box's worker: its tunnel anew ("again": another way in to Cloudflare, "new": a new registration). Over when it is
+    done; what came of it shows in warp_ip()"""
     try:
-        with open(os.open(WARP_CTL, os.O_WRONLY | os.O_NONBLOCK), "w") as fh:     # (without a reader: an error, not a wait)
-            fh.write("%s %s\n" % (what, word))
-    except OSError as ex:                    # that container is just starting: it comes with an address of its own
-        log("warp", "no answer from %s: %s" % (WARP_CTL, repr(ex)[:80]), every=60)
-        return
-    for _ in range(60):
-        time.sleep(0.5)
-        try:
-            with open(WARP_CTL + ".done") as fh:
-                if fh.read().strip() == word:
-                    return
-        except OSError:
-            pass
+        with urllib.request.urlopen(WARP_CTL.replace("/?", "/%s?" % what), timeout=90) as r:
+            r.read()
+    except OSError as ex:                    # (503: it doesn't work just now; ways.py goes on trying by itself)
+        log("warp", "%s: %s" % (what, repr(ex)[:80]), every=60)
 
 
 def warp_rotate(why, started, gap=ROTATE_GAP):
     """Get a new WARP exit address. Requests that were already waiting when another
     thread rotated just retry instead of rotating again. Returns True if the caller
     should retry."""
-    if not (WARP_ROTATE and YT_PROXY):
+    if not (WARP_ROTATE and YT_WAY):
         return False
     with rot_lock:
         now = time.time()

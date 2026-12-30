@@ -5,8 +5,9 @@ docker-compose.worker.yml, whose own w1 ... w4 then stay off.
     python3 deploy/box.py 30 > deploy/box.yml
     docker compose --env-file .env -f deploy/docker-compose.worker.yml -f deploy/box.yml up -d caddy box
 
-The workers keep their names and addresses (ca1 ... ca30 at /w1 ... /w30), so the main server needs no change. Every
-worker's WARP registration is a small container of its own, x1 ... x30, and stays when the box program starts again.
+The workers keep their names and addresses (ca1 ... ca30 at /w1 ... /w30), so the main server needs no change. Each has a
+WARP tunnel of its own in the machine's kernel (server/ways.py; Linux 5.6 or newer, which every current distribution has).
+The registrations are kept in the volume "box" and stay when the container is made anew.
 --from 21: w21, w22, ... instead, to put them beside workers that already run and let those finish.
 --checkout: the code from this checkout instead of the image's.
 """
@@ -14,7 +15,6 @@ import sys
 
 
 def compose(n, checkout=False, disk_mb=6000, first=1):
-    each = range(first, first + n)
     out = ["services:",
            "  caddy:",
            "    environment:",
@@ -23,15 +23,15 @@ def compose(n, checkout=False, disk_mb=6000, first=1):
            "  box:",
            "    extends: {file: docker-compose.worker.yml, service: w1}",
            "    entrypoint: [python3, /app/server/box.py]",
-           "    cap_add: !reset []",
+           # for the tunnels and for Cloudflare's client while it registers; the workers themselves run without any
            "    cap_drop: [ALL]",
+           "    cap_add: !override [NET_ADMIN, NET_RAW, DAC_OVERRIDE, KILL]",
+           "    sysctls: {net.ipv6.conf.all.disable_ipv6: \"0\", net.ipv6.conf.default.disable_ipv6: \"0\"}",
            "    stop_grace_period: 10s",
            "    mem_limit: ${TUBEHAUS_BOX_MEM:-%dm}" % (1500 + 90 * n),
            "    pids_limit: %d" % (1000 + 300 * n),
-           "    depends_on: [%s]" % ", ".join("x%d" % i for i in each),
            "    volumes:",
-           "      - box:/data",
-           "      - ctl:/ctl"]
+           "      - box:/data"]
     if checkout:
         out.append("      - ../server:/app/server:ro")
     out += ["    environment:",
@@ -43,27 +43,9 @@ def compose(n, checkout=False, disk_mb=6000, first=1):
             "      HT_STATE: /data",
             "      HT_BOX_DISK_MB: \"%d\"" % disk_mb,
             "      MALLOC_ARENA_MAX: \"2\"",
-            "      MALLOC_TRIM_THRESHOLD_: \"131072\""]
-    for i in each:
-        out += ["  x%d:" % i,
-                "    image: ghcr.io/biolend83/tubehaus:latest",
-                "    entrypoint: [/bin/sh, /warp-exit.sh]",
-                "    restart: unless-stopped",
-                "    init: true",
-                "    cap_drop: [ALL]",
-                "    cap_add: [NET_ADMIN, NET_RAW, DAC_OVERRIDE, KILL]",
-                "    security_opt: [\"no-new-privileges:true\"]",
-                "    sysctls: {net.ipv4.conf.all.route_localnet: \"1\"}",
-                "    environment: {HT_EXIT_CTL: /ctl/x%d}" % i,
-                "    networks: [pub]",
-                "    mem_limit: 300m",
-                "    pids_limit: 128",
-                "    logging: {driver: json-file, options: {max-size: 1m, max-file: \"2\"}}",
-                "    volumes:",
-                "      - ctl:/ctl"]
-        if checkout:
-            out.append("      - ./warp-exit.sh:/warp-exit.sh:ro")
-    out += ["volumes:", "  box:", "  ctl:"]
+            "      MALLOC_TRIM_THRESHOLD_: \"131072\"",
+            "volumes:",
+            "  box:"]
     return "\n".join(out) + "\n"
 
 

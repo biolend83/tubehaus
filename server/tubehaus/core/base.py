@@ -1,7 +1,9 @@
 """What everything else builds on: settings from the environment and config.json, addresses, openers, JSON files."""
+import http.client
 import json
 import os
 import re
+import socket
 import ssl
 import threading
 import urllib.error
@@ -85,6 +87,10 @@ PUBLIC = PUBLICS[0]
 # Sending YouTube traffic out through Cloudflare WARP (warp-cli in proxy mode,
 # which listens on 127.0.0.1:40000 and speaks HTTP CONNECT) is what makes this work.
 YT_PROXY = env("HT_YT_PROXY", "127.0.0.1:40000")        # "" = connect to YouTube directly
+# a stream worker of a box (server/box.py) has a tunnel of its own instead (server/ways.py): this file holds the address to
+# connect from, and is there only while the tunnel works
+YT_FROM = env("HT_YT_FROM", "")
+YT_WAY = bool(YT_PROXY or YT_FROM)                      # YouTube is reached through WARP (or a proxy), not directly
 WARP_ROTATE = env("HT_WARP_ROTATE", "1") == "1"         # get a new WARP address when YouTube blocks us
 SABR = env("HT_SABR", "1")                               # "1": SABR when no other client plays a video, "first": before them, "only": SABR for every video but live and age-restricted ones, "0": never
 SABR_PORT = int(env("HT_SABR_PORT", "3033"))             # the SABR helper (server/sabr/sabr.mjs, run by deno), on 127.0.0.1
@@ -261,10 +267,74 @@ class _GoogleOnly(urllib.request.HTTPRedirectHandler):
 TLS = ssl.create_default_context()
 TLS.set_alpn_protocols(["http/1.1"])
 
-# every request to YouTube itself goes through YT_PROXY when one is set
+
+
+def way_from():
+    """the address of this worker's tunnel; OSError while it has none"""
+    try:
+        with open(YT_FROM) as fh:
+            a = fh.read().strip()
+    except OSError:
+        a = ""
+    if not a:
+        raise OSError("no way out just now")
+    return a
+
+
+def _connect_from(address, timeout=None, source_address=None):
+    """socket.create_connection from the tunnel's address, and from nowhere else: only addresses of its own kind are
+    tried, and a tunnel that is gone is an error"""
+    src, err = way_from(), None
+    fam = socket.AF_INET6 if ":" in src else socket.AF_INET
+    for *_, to in socket.getaddrinfo(address[0], address[1], fam, socket.SOCK_STREAM)[:3]:
+        s = socket.socket(fam, socket.SOCK_STREAM)
+        try:
+            s.settimeout(min(timeout, 10) if isinstance(timeout, (int, float)) else 10)      # (no answer in 10 s: the next one)
+            s.bind((src, 0))
+            s.connect(to)
+            s.settimeout(timeout if isinstance(timeout, (int, float)) else None)
+            return s
+        except OSError as ex:
+            err = ex
+            s.close()
+    raise err or OSError("no address for " + address[0])
+
+
+class _FromWay(http.client.HTTPSConnection):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self._create_connection = _connect_from
+
+
+class _WayHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_FromWay, req, context=TLS)
+
+
+def yt_conn(host, timeout):
+    """a new https connection to one of YouTube's servers (not open yet), the way everything to YouTube goes: from the
+    worker's tunnel, through YT_PROXY, or straight"""
+    if YT_FROM:
+        return _FromWay(host, 443, timeout=timeout, context=TLS)
+    if YT_PROXY:
+        ph, _, pp = YT_PROXY.rpartition(":")
+        c = http.client.HTTPSConnection(ph, int(pp), timeout=timeout, context=TLS)
+        c.set_tunnel(host, 443)
+        return c
+    return http.client.HTTPSConnection(host, 443, timeout=timeout, context=TLS)
+
+
+def ytdlp_way():
+    """yt-dlp's options for the same way"""
+    if YT_FROM:
+        return ["--source-address", way_from()]
+    return ["--proxy", "http://" + YT_PROXY] if YT_PROXY else []
+
+
+# every request to YouTube itself goes that way
 YT = urllib.request.build_opener(urllib.request.ProxyHandler(
-    {"http": "http://" + YT_PROXY, "https": "http://" + YT_PROXY} if YT_PROXY else {}), _GoogleOnly(),
-    urllib.request.HTTPSHandler(context=TLS))
+    {"http": "http://" + YT_PROXY, "https": "http://" + YT_PROXY} if YT_PROXY and not YT_FROM else {}), _GoogleOnly(),
+    _WayHandler(context=TLS) if YT_FROM else urllib.request.HTTPSHandler(context=TLS))
 # YouTube's pictures and get()'s pages, straight (not through YT_PROXY), with the same rule for redirects
 PIC = urllib.request.build_opener(_GoogleOnly(), urllib.request.HTTPSHandler(context=TLS))
 # inside live playlists the addresses start at the root: players resolve them against the address they asked,

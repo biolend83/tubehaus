@@ -4,7 +4,7 @@ import re
 import urllib.error
 import urllib.request
 
-from .base import STATE, WHISPER_BIN, WHISPER_MODEL, YT, YTDLP, YT_PROXY, env, whisper_needs_base
+from .base import STATE, WHISPER_BIN, WHISPER_MODEL, YT, YTDLP, YT_FROM, YT_PROXY, YT_WAY, env, whisper_needs_base
 from ..youtube.tv_client import eng_video
 from ..youtube.search_channels import eng_search
 from ..streams.googlevideo import gv_open
@@ -27,7 +27,8 @@ def doctor():
         return (opener or urllib.request.build_opener()).open(url, timeout=timeout).read()
 
     # 1. WARP, a custom proxy, or a direct connection
-    if YT_PROXY:
+    if YT_WAY:
+        name = YT_FROM or YT_PROXY
         warp_expected = env("HT_WARP", "1") != "0"
         proxy_name = "WARP proxy" if warp_expected else "HTTP proxy"
         route = "via WARP" if warp_expected else "via HTTP proxy"
@@ -35,14 +36,14 @@ def doctor():
             t = get("https://www.cloudflare.com/cdn-cgi/trace", YT).decode()
             warp = re.search(r"^warp=(\w+)$", t, re.M)
             ip = re.search(r"^ip=(.+)$", t, re.M)
-            trace_detail = f"{YT_PROXY} -> ip={ip.group(1) if ip else '?'}"
+            trace_detail = f"{name} -> ip={ip.group(1) if ip else '?'}"
             if warp_expected:
                 warp_status = warp.group(1) if warp else "?"
                 line(warp_status in ("on", "plus"), proxy_name, f"{trace_detail} warp={warp_status}")
             else:
                 line(True, proxy_name, trace_detail)
         except Exception as ex:
-            line(False, proxy_name, f"{YT_PROXY} unreachable ({type(ex).__name__}: {str(ex)[:80]})")
+            line(False, proxy_name, f"{name} unreachable ({type(ex).__name__}: {str(ex)[:80]})")
     else:
         route = "direct"
         line(True, "WARP proxy", "disabled (HT_YT_PROXY empty): YouTube is reached directly", required=False)
