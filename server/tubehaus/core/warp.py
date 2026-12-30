@@ -1,11 +1,13 @@
 """A fresh WARP address when YouTube refuses the current one."""
 import json
+import os
 import re
+import secrets
 import subprocess
 import threading
 import time
 
-from .base import WARP_ROTATE, YT, YT_PROXY
+from .base import WARP_ROTATE, YT, YT_PROXY, env
 from .logs_caches import log
 
 # ---------- self-healing egress: new WARP address when YouTube starts refusing ----------
@@ -15,6 +17,7 @@ from .logs_caches import log
 # back, so do that automatically and replay the request.
 ROTATE_GAP = 45            # seconds between two rotations
 ROTATE_BURST = (6, 1800)   # at most 6 rotations per 30 min, then pause and log
+WARP_CTL = env("HT_WARP_CTL", "")
 rot_lock, rot_hist = threading.Lock(), []
 
 
@@ -41,6 +44,26 @@ def yt_sorry(body):
     the WARP address is flagged. Search and browse get it as a 403 while playback can still work."""
     b = (body or b"")[:4000].lower()
     return b"<title>sorry...</title>" in b or b"google.com/sorry" in b or b"unusual traffic from your computer" in b
+
+
+def warp_order(what):
+    """a box's worker (server/box.py): its WARP runs in a container of its own (deploy/warp-exit.sh), which takes
+    orders through a pipe and writes the order's word down when it is done"""
+    word = secrets.token_hex(4)
+    try:
+        with open(os.open(WARP_CTL, os.O_WRONLY | os.O_NONBLOCK), "w") as fh:     # (without a reader: an error, not a wait)
+            fh.write("%s %s\n" % (what, word))
+    except OSError as ex:                    # that container is just starting: it comes with an address of its own
+        log("warp", "no answer from %s: %s" % (WARP_CTL, repr(ex)[:80]), every=60)
+        return
+    for _ in range(60):
+        time.sleep(0.5)
+        try:
+            with open(WARP_CTL + ".done") as fh:
+                if fh.read().strip() == word:
+                    return
+        except OSError:
+            pass
 
 
 def warp_rotate(why, started, gap=ROTATE_GAP):
@@ -71,18 +94,24 @@ def warp_rotate(why, started, gap=ROTATE_GAP):
                 if ip != "?":
                     return ip
             return "?"
-        cli("disconnect")
-        time.sleep(1)
-        cli("connect")
+        if WARP_CTL:
+            warp_order("again")
+        else:
+            cli("disconnect")
+            time.sleep(1)
+            cli("connect")
         new = wait()
         # a reconnect often keeps the same address: a new registration is a new one
         if new in (old, "?"):
-            port = YT_PROXY.rsplit(":", 1)[-1]
-            cli("registration", "delete")
-            cli("registration", "new")
-            cli("mode", "proxy")
-            cli("proxy", "port", port)
-            cli("connect")
+            if WARP_CTL:
+                warp_order("new")
+            else:
+                port = YT_PROXY.rsplit(":", 1)[-1]
+                cli("registration", "delete")
+                cli("registration", "new")
+                cli("mode", "proxy")
+                cli("proxy", "port", port)
+                cli("connect")
             new = wait()
         rot_hist.append(time.time())
         del rot_hist[:-20]

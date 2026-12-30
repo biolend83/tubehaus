@@ -131,6 +131,8 @@ class Server(ThreadingHTTPServer):
     # ~0.2 s extra behind Caddy, 1-7 s SYN retries for direct clients; the kernel still caps this at somaxconn
     request_queue_size = 128
     slots = threading.BoundedSemaphore(MAX_CONN) if MAX_CONN else None
+    busy, last = 0, 0.0              # requests being answered now, and when the last one that was no health check ended
+    busy_lk = threading.Lock()
     BUSY = b'{"error": "This server is busy right now. Try again soon"}'
 
     def process_request(self, request, client_address):

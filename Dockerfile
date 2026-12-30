@@ -39,6 +39,7 @@ RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir "yt-dl
 COPY --from=whisper /out/ /opt/whisper/
 COPY server/ /app/server/
 COPY deploy/entrypoint.sh /entrypoint.sh
+COPY deploy/warp-exit.sh /warp-exit.sh
 RUN chmod +x /entrypoint.sh
 
 ENV HT_BIND=0.0.0.0 HT_PORT=3010 HT_STATE=/data \

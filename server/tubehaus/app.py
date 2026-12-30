@@ -1,7 +1,9 @@
 """Starting the server: the loops that run beside it, then the requests."""
 import os
+import socket
 import sys
 import threading
+import time
 
 from .core.base import BIND, STATE, YT_PROXY
 from .core.logs_caches import log
@@ -31,6 +33,38 @@ MODULES = (
 )
 
 
+AGAIN = 75             # server/box.py starts a worker that ended with this again at once
+
+
+def _own_mb():
+    """memory only this process holds, in MB (what it shares with the program it is a copy of doesn't count)"""
+    try:
+        with open("/proc/self/smaps_rollup") as fh:
+            return sum(int(x.split()[1]) for x in fh if x.startswith(("Private_Dirty:", "Swap:"))) // 1024
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def leave_loop(srv, idle):
+    """a box's worker (server/box.py) whose viewers have left ends and begins anew: its memory is the shared copy's
+    again. The box holds the listening socket, so whoever comes in that moment waits a little and is served"""
+    time.sleep(60)
+    start = _own_mb()
+    while True:
+        time.sleep(10)
+        if srv.busy or not srv.last or time.time() - srv.last < idle or _own_mb() < start + 8:
+            continue
+        srv.shutdown()                       # takes no new connection
+        for _ in range(50):
+            if not srv.busy:
+                break
+            time.sleep(0.1)
+        if srv.busy:                         # somebody came after all, on a connection that was open
+            while srv.busy:
+                time.sleep(0.5)
+        os._exit(AGAIN)
+
+
 def main():
     if "--doctor" in sys.argv:
         sys.exit(1 if doctor() else 0)
@@ -41,9 +75,18 @@ def main():
         for loop in (yt_feed_loop, ytdl_gc_loop, autosave_loop, saved_info_loop):
             threading.Thread(target=loop, name=loop.__name__, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
-    threading.Thread(target=warp_settle, name="warp-settle", daemon=True).start()
+    if not os.environ.get("HT_AGAIN"):       # (a box's worker begun anew: its address was looked at the first time)
+        threading.Thread(target=warp_settle, name="warp-settle", daemon=True).start()
     threading.Thread(target=mem_gc_loop, name="mem-gc", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     threading.Thread(target=workers_loop, name="workers", daemon=True).start()
     log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
-    Server(BIND, H).serve_forever()
+    fd = os.environ.get("HT_LISTEN_FD")
+    if not fd:
+        return Server(BIND, H).serve_forever()
+    srv = Server(BIND, H, bind_and_activate=False)
+    srv.socket.close()
+    srv.socket = socket.socket(fileno=int(fd))
+    srv.server_name, srv.server_port = "box", BIND[1]
+    threading.Thread(target=srv.serve_forever, name="serve", daemon=True).start()
+    leave_loop(srv, int(os.environ.get("HT_SABR_IDLE_SEC") or 120))

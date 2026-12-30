@@ -12,7 +12,7 @@ from ..core.base import SABR, SABR_PORT, SERVER_DIR, STATE, WARP_ROTATE, YT, YT_
 from ..streams.video_cache import vid_cache, vid_lk
 from ..streams.hls import _qarg, hls_cache, hls_lk
 from ..core.logs_caches import log
-from ..core.warp import rot_hist, warp_rotate, yt_blocked
+from ..core.warp import WARP_CTL, rot_hist, warp_rotate, yt_blocked
 from ..recommend.topics import BROWSER_UA
 from .client import ENG_PLAYERS, EngError, eng_reroll, it_call, yt_region
 
@@ -114,6 +114,10 @@ def warp_settle(tries=6):
     if not (WARP_ROTATE and YT_PROXY):
         return
     client, cid, ua = ENG_PLAYERS[0]
+    for _ in range(120 if WARP_CTL else 0):          # a box's worker is up before its WARP container
+        if os.path.exists(WARP_CTL):
+            break
+        time.sleep(1)
     for _ in range(tries):
         try:
             bad = yt_blocked(it_call("player", {"videoId": "jNQXAC9IVRw", "contentCheckOk": True, "racyCheckOk": True},
@@ -132,6 +136,7 @@ def warp_settle(tries=6):
 # reads the watch page, makes a web proof-of-origin token (BotGuard in JSDOM, no account) and speaks SABR;
 # each format is then a file on this server, /companion/sabr?v=&itag=, with byte ranges like any other.
 SABR_DIR = os.path.join(SERVER_DIR, "sabr")
+SABR_BOX = env("HT_SABR_BOX", "")      # server/box.py: where this worker asks for its thread of the shared helper
 _sabr = {"proc": None, "ok": False, "fails": 0}
 
 
@@ -147,6 +152,14 @@ def sabr_loop():
     """keeps the SABR helper running (deno with the npm packages it names, cached under STATE/deno)"""
     import subprocess
     rt = _deno()
+    if SABR != "0" and SABR_BOX:     # one deno for every worker of this machine, looked after by server/box.py
+        while True:
+            try:
+                with urllib.request.urlopen(SABR_BOX.split("/start")[0] + "/health", timeout=10):
+                    _sabr["ok"] = True
+            except Exception:
+                _sabr["ok"] = False
+            time.sleep(30 if _sabr["ok"] else 1)
     if SABR == "0" or not rt:
         log("sabr", "off" if SABR == "0" else "no deno: SABR off", every=0)
         return
@@ -199,7 +212,16 @@ def sabr_live_first(vid):
 
 def sabr_get(path, rng=None, timeout=60):
     h = {"Range": rng} if rng else {}
-    return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (SABR_PORT, path), headers=h), timeout=timeout)
+    for last in (not SABR_BOX, True):
+        try:
+            if SABR_BOX:             # this worker's thread there: begun now, or it runs already
+                urllib.request.urlopen(SABR_BOX, timeout=25).close()
+            return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (SABR_PORT, path), headers=h), timeout=timeout)
+        except urllib.error.HTTPError:
+            raise
+        except OSError as ex:        # it was just ending because nobody had watched: once more
+            if last or not isinstance(getattr(ex, "reason", ex), ConnectionError):
+                raise
 
 
 def warp_sorry():

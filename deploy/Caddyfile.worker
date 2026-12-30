@@ -27,7 +27,7 @@
 		vars wn {re.worker.1}
 		uri path_regexp ^/w[0-9]{1,2}/ /
 		handle @tubehaus {
-			reverse_proxy w{vars.wn}:3010 {
+			reverse_proxy {$TUBEHAUS_WORKER_HOST:w}{vars.wn}{$TUBEHAUS_WORKER_PORT::3010} {
 				header_up X-Real-Ip {remote_host}
 				flush_interval -1
 			}

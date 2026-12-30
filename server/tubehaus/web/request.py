@@ -18,7 +18,26 @@ NEXT = object()     # a group of addresses says with this: not one of mine, try 
 class Request:
     """Reading a request and sending an answer: what every address uses."""
 
+    def parse_request(self):
+        ok = super().parse_request()
+        if ok:
+            self._busy = True
+            with self.server.busy_lk:
+                self.server.busy += 1
+        return ok
+
     def handle_one_request(self):
+        self._busy = False
+        try:
+            return self._one_request()
+        finally:
+            if self._busy:
+                with self.server.busy_lk:
+                    self.server.busy -= 1
+                    if not self.path.split("?")[0].endswith("/api/p/health"):
+                        self.server.last = time.time()
+
+    def _one_request(self):
         # Handler exceptions used to escape into a socketserver traceback nobody reads.
         t0 = time.time()
         try:

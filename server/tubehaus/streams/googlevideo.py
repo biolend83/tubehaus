@@ -2,6 +2,7 @@
 import http.client
 import json
 import re
+import select
 import threading
 import time
 import urllib.error
@@ -141,8 +142,25 @@ class _GvResp:
         return data
 
     def read1(self, n=-1):
-        # what has arrived (up to n), without waiting for all n: the player sees each piece as it comes
-        return self.read(n, True)
+        # what has arrived (up to n), without waiting for all n: the player sees each piece as it comes. TLS hands over
+        # 16 kB at a time; what else is there already goes along, so the write to the player, and everything the web
+        # server in front does for each write, happens for 256 kB at once
+        out = [self.read(n, True)]
+        size = len(out[0])
+        while out[-1] and not self.done and size < min(n, 1 << 18) and self._more():
+            try:
+                out.append(self.read(min(n, 1 << 18) - size, True))
+            except OSError:
+                break                # (what came before it still goes to the player; the next read says it again)
+            size += len(out[-1])
+        return out[0] if len(out) == 1 else b"".join(out)
+
+    def _more(self):
+        s = self.c.sock
+        try:
+            return bool(s and (s.pending() or select.select([s], [], [], 0)[0]))
+        except (OSError, ValueError, AttributeError):
+            return False
 
     def geturl(self):
         return self.url

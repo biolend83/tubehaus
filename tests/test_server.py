@@ -6,6 +6,7 @@ import base64
 import concurrent.futures
 import contextlib
 import gzip
+import http.client
 import http.server
 import importlib.util
 import io
@@ -10480,6 +10481,72 @@ class SabrLoginRequired(unittest.TestCase):
         self.rotate(exc=OSError("warp-cli missing"))
         self.assertIsNone(ts.eng_sabr("dQw4w9WgXcQ"))
         self.assertEqual([w for w, _ in self.rotated], ["watch page sorry"])
+
+
+class WorkerBox(unittest.TestCase):
+    """server/box.py: all the stream workers of a machine in one program"""
+    def test_compose(self):
+        f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deploy", "box.py")
+        spec = importlib.util.spec_from_file_location("box_compose", f)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        out = m.compose(12)
+        for n in range(1, 13):
+            self.assertIn("\n  x%d:\n" % n, out)
+        self.assertNotIn("\n  x13:", out)
+        self.assertIn('HT_BOX_WORKERS: "12"', out)
+        self.assertNotIn("../server", out)
+        self.assertIn("../server:/app/server:ro", m.compose(1, checkout=True))
+        late = m.compose(2, first=21)
+        self.assertEqual([("\n  x%d:\n" % n) in late for n in (1, 21, 22, 23)], [False, True, True, False])
+
+    @unittest.skipUnless(hasattr(os, "fork"), "Linux")
+    def test_lines_and_ports(self):
+        f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server", "box.py")
+        spec = importlib.util.spec_from_file_location("box", f)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        self.assertEqual([m.port_of(n) for n in (1, 9, 10, 31)], [3101, 3109, 31010, 31031])
+        out = io.StringIO()
+        w = m.Tagged(out, "w3 ")
+        w.write("one"); w.write(" line\ntwo\n"); w.write("three\n")
+        self.assertEqual(out.getvalue(), "w3 one line\nw3 two\nw3 three\n")
+
+    def test_the_helper_is_asked_for_and_asked_again(self):
+        """a worker's thread of the shared helper: begun before each request; one that was just ending, once more"""
+        calls, saved = [], (ts.SABR_BOX, ts.urllib.request.urlopen)
+
+        def urlopen(r, timeout=0):
+            url = r if isinstance(r, str) else r.full_url
+            calls.append(url)
+            if len(calls) == 2:
+                raise urllib.error.URLError(ConnectionRefusedError())
+            return io.BytesIO(b"ok")
+        ts.SABR_BOX, ts.urllib.request.urlopen = "http://127.0.0.1:1/start?x=3", urlopen
+        try:
+            self.assertEqual(ts.sabr_get("/track?v=x").read(), b"ok")
+            self.assertEqual([c.split("/")[-1] for c in calls], ["start?x=3", "track?v=x"] * 2)
+        finally:
+            ts.SABR_BOX, ts.urllib.request.urlopen = saved
+
+    def test_requests_are_counted(self):
+        """a worker may only begin anew while nothing is being answered; health checks are nobody watching"""
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            for path, seen in (("/api/p/health", False), ("/api/p/nothing", True)):
+                c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+                c.request("GET", path)
+                c.getresponse().read()
+                c.close()
+                for _ in range(100):
+                    if not srv.busy and bool(srv.last) == seen:
+                        break
+                    time.sleep(0.02)
+                self.assertEqual((srv.busy, bool(srv.last)), (0, seen), path)
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 class MoreWorkers(unittest.TestCase):
